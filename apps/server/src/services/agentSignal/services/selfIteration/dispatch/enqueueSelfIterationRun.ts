@@ -9,6 +9,7 @@ export type SelfIterationSlug =
   | typeof BUILTIN_AGENT_SLUGS.nightlyReview
   | typeof BUILTIN_AGENT_SLUGS.selfFeedbackIntent
   | typeof BUILTIN_AGENT_SLUGS.selfReflection
+  | typeof BUILTIN_AGENT_SLUGS.skillCurator
   | typeof BUILTIN_AGENT_SLUGS.skillManagement;
 
 export interface EnqueueSelfIterationRunInput {

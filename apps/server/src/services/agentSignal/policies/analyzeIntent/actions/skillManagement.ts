@@ -93,10 +93,10 @@ export const buildSkillManagementAgentSignalMarker = ({
 });
 
 /**
- * Step budget for a skill-management run: room to page through long sources with
+ * Step budget for a Skill Curator run: room to page through long sources with
  * `lh topic view` and still write the skill.
  */
-export const SKILL_MANAGEMENT_MAX_STEPS = 40;
+export const SKILL_CURATOR_MAX_STEPS = 40;
 
 const renderSourceRef = (source: AgentSignalSkillSourceRef, index: number) =>
   [
@@ -129,7 +129,9 @@ export const buildSkillFeedbackPrompt = (input: {
     `Agent id: ${input.agentId}`,
     `User id: ${input.userId}`,
     `Source id: ${input.sourceId}`,
-    'Request (already routed to the skill domain — a reusable procedure to capture as a managed skill):',
+    input.sources?.length
+      ? 'Request (a reusable procedure to capture as a managed skill):'
+      : 'User feedback (already routed to the skill domain — a reusable procedure to capture as a managed skill):',
     input.message,
     input.reason ? `Routing reason: ${input.reason}` : undefined,
     input.sources?.length
@@ -173,7 +175,7 @@ export interface DispatchSkillManagementRunInput {
 }
 
 /**
- * Starts one skill-management run under the builtin slug.
+ * Starts one background skill run: the Skill Curator or skill-management.
  *
  * With `sources` the run reads the source conversations itself with
  * `lh topic view` instead of receiving a transcript, so it is not capped to a
@@ -184,8 +186,9 @@ export interface DispatchSkillManagementRunInput {
  * inbound dispatch) the run stays in an isolation thread under the triggering
  * message, as before.
  *
- * Every skill run uses DeepSeek flash (`DEFAULT_MODEL`), passed explicitly so
- * agent rows created with the older mini model switch too.
+ * A run with `sources` executes under the Skill Curator (`skill-curator`: its own
+ * prompt, the skill-curation skill, `lh` through the cloud sandbox, DeepSeek flash);
+ * one without stays with `skill-management`.
  */
 export const dispatchSkillManagementRun = async (input: DispatchSkillManagementRunInput) => {
   const prompt = buildSkillFeedbackPrompt({
@@ -199,7 +202,7 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
     userId: input.userId,
   });
 
-  // The run executes under the builtin skill-management slug, so attribute the
+  // The run executes under a builtin slug, so attribute the
   // receipt to the reviewed user agent via `marker.agentId` (the operation's
   // own agentId is the builtin agent).
   const marker: AgentSignalOperationMarker = {
@@ -213,7 +216,10 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
     ...(input.trigger ? { trigger: input.trigger } : {}),
   };
 
-  const ownTopic = Boolean(input.sources?.length) && !input.visible;
+  // Runs that read their sources themselves belong to the Skill Curator; same-turn feedback
+  // with an embedded transcript stays with skill-management and its stored model.
+  const curated = Boolean(input.sources?.length);
+  const ownTopic = curated && !input.visible;
   // Keep child-thread isolation separate from receipt anchoring. The fallback
   // here prevents legacy inbound skill-management messages from flattening into
   // the main topic when there is no completed assistant boundary yet.
@@ -225,11 +231,16 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
     agentId: input.agentId,
     db: input.db,
     marker,
-    maxSteps: SKILL_MANAGEMENT_MAX_STEPS,
-    model: DEFAULT_MODEL,
+    ...(curated
+      ? {
+          maxSteps: SKILL_CURATOR_MAX_STEPS,
+          // Passed explicitly so a curator row can never fall back to another stored model.
+          model: DEFAULT_MODEL,
+          provider: DEFAULT_PROVIDER,
+          slug: BUILTIN_AGENT_SLUGS.skillCurator,
+        }
+      : { slug: BUILTIN_AGENT_SLUGS.skillManagement }),
     prompt,
-    provider: DEFAULT_PROVIDER,
-    slug: BUILTIN_AGENT_SLUGS.skillManagement,
     ...(!ownTopic && sourceMessageId ? { sourceMessageId } : {}),
     threadTitle: input.threadTitle ?? 'Agent Signal Skill',
     // No topic: execAgent opens a fresh builtin topic for the run.
