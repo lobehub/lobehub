@@ -82,11 +82,13 @@ async function callModel(
 ) {
   const { userId, agentId, operationId, topicId } = owner;
   const { provider } = input;
-  const scope: [] | [string] = owner.workspaceId ? [owner.workspaceId] : [];
+  const { readProviderConfig, workspaceId } = owner;
   const [runtime, apiMode, payload] = await hostPhase('adapter.prepare', () =>
     Promise.all([
-      initModelRuntimeFromDB(db, userId, provider, owner.workspaceId, undefined, { maxRetries: 0 }),
-      resolveProviderResponseApiMode(db, userId, provider, ...scope),
+      initModelRuntimeFromDB(db, userId, provider, workspaceId, readProviderConfig, {
+        maxRetries: 0,
+      }),
+      resolveProviderResponseApiMode(db, userId, provider, workspaceId, readProviderConfig),
       hostPhase('adapter.render', () => payloadFor(db, owner, input)),
     ]),
   );

@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from 'node:crypto';
+
 import { type GoogleGenAIOptions } from '@google/genai';
 import type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/heterogeneous-agents';
@@ -229,7 +231,11 @@ const canUseServerProviderConfig = (provider: string, payload: ClientSecretPaylo
  * @param payload - The JWT payload.
  * @returns The options object.
  */
-const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) => {
+const getParamsFromPayload = (
+  provider: string,
+  payload: ClientSecretPayload,
+  pick: (keys?: string) => string = (keys) => apiKeyManager.pick(keys),
+) => {
   const useServerConfig = canUseServerProviderConfig(provider, payload);
   const llmConfig = (useServerConfig ? getLLMConfig() : {}) as Record<string, any>;
   const runtimeProvider = payload.runtimeProvider ?? provider;
@@ -246,7 +252,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     default: {
       const upperProvider = runtimeProvider.toUpperCase();
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || llmConfig[`${upperProvider}_API_KEY`]);
+      const apiKey = pick(payload?.apiKey || llmConfig[`${upperProvider}_API_KEY`]);
       const baseURL =
         payload?.baseURL ||
         (useServerConfig ? process.env[`${upperProvider}_PROXY_URL`] : undefined);
@@ -263,7 +269,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
 
     case ModelProvider.Azure: {
       const { AZURE_API_KEY, AZURE_ENDPOINT } = llmConfig;
-      const apiKey = apiKeyManager.pick(payload?.apiKey || AZURE_API_KEY);
+      const apiKey = pick(payload?.apiKey || AZURE_API_KEY);
       const baseURL = payload?.baseURL || AZURE_ENDPOINT;
       return { apiKey, baseURL };
     }
@@ -288,7 +294,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
         return {
           accessKeyId: payload.awsAccessKeyId,
           accessKeySecret: payload.awsSecretAccessKey,
-          apiKey: apiKeyManager.pick(payload.apiKey),
+          apiKey: pick(payload.apiKey),
           region: payload.awsRegion || AWS_REGION,
           sessionToken: payload.awsSessionToken,
         };
@@ -305,7 +311,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.Cloudflare: {
       const { CLOUDFLARE_API_KEY, CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || CLOUDFLARE_API_KEY);
+      const apiKey = pick(payload?.apiKey || CLOUDFLARE_API_KEY);
       const baseURLOrAccountID =
         payload.cloudflareBaseURLOrAccountID || CLOUDFLARE_BASE_URL_OR_ACCOUNT_ID;
 
@@ -327,12 +333,12 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
       const credentials = hasUserCredentials
         ? {
             accessToken: payload.doubaoSpeechAccessToken,
-            apiKey: apiKeyManager.pick(payload.apiKey),
+            apiKey: pick(payload.apiKey),
             appId: payload.doubaoSpeechAppId,
           }
         : {
             accessToken: llmConfig.DOUBAOSPEECH_ACCESS_TOKEN,
-            apiKey: apiKeyManager.pick(llmConfig.DOUBAOSPEECH_API_KEY),
+            apiKey: pick(llmConfig.DOUBAOSPEECH_API_KEY),
             appId: llmConfig.DOUBAOSPEECH_APP_ID,
           };
 
@@ -399,7 +405,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.GiteeAI: {
       const { GITEE_AI_API_KEY } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || GITEE_AI_API_KEY);
+      const apiKey = pick(payload?.apiKey || GITEE_AI_API_KEY);
 
       return { apiKey };
     }
@@ -407,7 +413,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.Github: {
       const { GITHUB_TOKEN } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || GITHUB_TOKEN);
+      const apiKey = pick(payload?.apiKey || GITHUB_TOKEN);
 
       return { apiKey };
     }
@@ -415,7 +421,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.OllamaCloud: {
       const { OLLAMA_CLOUD_API_KEY } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || OLLAMA_CLOUD_API_KEY);
+      const apiKey = pick(payload?.apiKey || OLLAMA_CLOUD_API_KEY);
 
       return { apiKey };
     }
@@ -423,7 +429,7 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
     case ModelProvider.TencentCloud: {
       const { TENCENT_CLOUD_API_KEY } = llmConfig;
 
-      const apiKey = apiKeyManager.pick(payload?.apiKey || TENCENT_CLOUD_API_KEY);
+      const apiKey = pick(payload?.apiKey || TENCENT_CLOUD_API_KEY);
 
       return { apiKey };
     }
@@ -562,6 +568,57 @@ export interface ProviderConfigSnapshot {
 }
 
 export type ProviderConfigReader = () => Promise<ProviderConfigSnapshot | undefined>;
+
+// A process without deployment credentials cannot attest another process's
+// channel. Shared deployments derive the same opaque binding on every replica.
+const localBindingKey = randomBytes(32);
+
+/**
+ * Use the runtime's endpoint and credential precedence without consuming a
+ * random/round-robin key or initializing an SDK. The caller gets only an opaque
+ * revision. Neither the configured settings nor the selected account is logged.
+ */
+export async function inspectModelChannel(
+  provider: string,
+  userId: string,
+  snapshot: ProviderConfigSnapshot | undefined,
+  revision: string,
+) {
+  const sdk = resolveRuntimeProvider(provider, snapshot?.settings?.sdkType);
+  const vault = snapshot?.keyVaults
+    ? await KeyVaultsGateKeeper.getUserKeyVaults(snapshot.keyVaults, userId).catch(() => ({}))
+    : {};
+  const payload = buildPayloadFromKeyVaults(vault as ProviderKeyVaults, sdk);
+  // A hosted router can select different upstream accounts per request.
+  let replay = sdk !== ModelProvider.LobeHub;
+  const params = getParamsFromPayload(provider, payload, (keys = '') => {
+    if (keys.split(',').filter((key) => key.trim()).length > 1) replay = false;
+    return keys;
+  });
+  const vertex = sdk === ModelProvider.VertexAI && canUseServerProviderConfig(provider, payload);
+  if (sdk === ModelProvider.VertexAI && !payload.apiKey && !process.env.VERTEXAI_CREDENTIALS)
+    replay = false;
+  const binding = createHmac('sha256', process.env.LOOP_GATEWAY_JWT_SECRET || localBindingKey)
+    .update('lobehub.loop.model-channel.v1\0')
+    .update(
+      JSON.stringify([
+        userId,
+        provider,
+        sdk,
+        revision,
+        params,
+        sdk === ModelProvider.VertexAI && payload,
+        vertex && [
+          process.env.VERTEXAI_CREDENTIALS,
+          process.env.VERTEXAI_PROJECT,
+          process.env.VERTEXAI_LOCATION,
+        ],
+        sdk === ModelProvider.Azure && process.env.AZURE_API_VERSION,
+      ]),
+    )
+    .digest('hex');
+  return { binding, replay };
+}
 
 /**
  * Initialize ModelRuntime by reading user's provider configuration from database

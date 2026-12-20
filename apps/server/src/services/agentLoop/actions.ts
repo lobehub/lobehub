@@ -45,7 +45,7 @@ import {
 import { queueSuccessor } from './successor';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from './transaction';
 
-function parseArgs(value: string, schema: string) {
+export function parseArgs(value: string, schema: string) {
   try {
     const args = JSON.parse(value);
     if (

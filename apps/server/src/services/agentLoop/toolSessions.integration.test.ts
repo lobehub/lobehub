@@ -22,6 +22,9 @@ import {
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { claim, register } from './actions';
+import { codeName, includeCodeMode } from './code/definition';
+import { codeHistory, decideProxy, proxyId } from './code/ledger';
+import { resumeCode } from './code/run';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
@@ -114,7 +117,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function start() {
+async function start(source?: string, immediate = false) {
   const [connector] = await db
     .insert(userConnectors)
     .values({
@@ -136,10 +139,19 @@ async function start() {
     inputSchema: { type: 'object' },
     permission: 'auto',
   });
+  if (source)
+    await db.insert(userConnectorTools).values({
+      userId,
+      userConnectorId: connector.id,
+      toolName: 'write',
+      crudType: 'write',
+      inputSchema: { type: 'object' },
+      permission: 'needs_approval',
+    });
   const root = await fixture();
   const { turnId } = root;
   await root.dispatch();
-  const versions = await withLockedTurn(db, deployment, turnId, async (turn) => {
+  const { versions, tool } = await withLockedTurn(db, deployment, turnId, async (turn) => {
     const plan = await readPlan(turn);
     plan.tools.push(
       create(ToolDefinitionSchema, {
@@ -154,11 +166,31 @@ async function start() {
         schemaJson: '{"type":"object"}',
       }),
     );
+    if (source) {
+      plan.features.push('code.v1');
+      plan.tools.push(
+        create(ToolDefinitionSchema, {
+          name: 'write',
+          apiName: 'write',
+          namespace: target,
+          target,
+          executor: 'mcp',
+          version: 2n,
+          approvalRequired: true,
+          schemaJson: '{"type":"object"}',
+          timeoutMs: 60000n,
+        }),
+      );
+      plan.tools = includeCodeMode(plan.tools, true);
+    }
     await storePlan(turn.db, turnId, turn.state.branchId!, plan);
-    return plan.versions;
+    return {
+      versions: plan.versions,
+      tool: plan.tools.find((item) => item.name === (source ? codeName : 'mcp'))!,
+    };
   });
-  const argumentsJson = '{}';
-  const call = { id: 'source-call', name: 'mcp', argumentsJson };
+  const argumentsJson = source ? JSON.stringify({ source }) : '{}';
+  const call = { id: 'source-call', name: tool.name, argumentsJson };
   const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
   await withLockedTurn(db, deployment, turnId, (turn) =>
     register(
@@ -173,10 +205,10 @@ async function start() {
             actionId,
             originTurn: turnId,
             ownerTurn: turnId,
-            target,
+            target: tool.target,
             runNo: 1,
             deadlineMs: BigInt(Date.now() + 120000),
-            definitionVersion: 1n,
+            definitionVersion: tool.version,
             dispatchId,
             argsDigest,
             call,
@@ -195,8 +227,8 @@ async function start() {
         claimId: 'claim-mcp',
         actionId,
         version: 1n,
-        executor: 'mcp',
-        target,
+        executor: tool.executor,
+        target: tool.target,
         argsDigest,
       }),
     ),
@@ -206,9 +238,9 @@ async function start() {
     actionId,
     dispatchId,
     turnId,
-    target,
+    target: tool.target,
     call,
-    definitionVersion: 1n,
+    definitionVersion: tool.version,
     grant: grant.grant,
   });
   const invoke = async () => {
@@ -218,8 +250,9 @@ async function start() {
     return frames;
   };
   const frames = await invoke();
-  expect(frames.at(-1)?.receipt).toBeUndefined();
-  return { turnId, invoke };
+  const final = frames.at(-1)?.receipt;
+  if (!immediate) expect(final).toBeUndefined();
+  return { turnId, invoke, final };
 }
 
 async function session() {
@@ -317,4 +350,78 @@ describe('Durable private MCP continuation', () => {
     expect(server.requests).toHaveLength(count);
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(1);
   });
+});
+
+describe('Code Mode private action ledger', () => {
+  it('commits the complete proxy ledger together with the immediate parent receipt', async () => {
+    server = await startDurableServer(() => ({ content: [{ type: 'text', text: 'done' }] }));
+    const { final, invoke } = await start('return await tools.mcp({})', true);
+    expect(final?.status).toBe('completed');
+    expect(JSON.parse(final!.resultJson)).toMatchObject({
+      state: { codeActions: [{ name: 'mcp', status: 'completed' }] },
+    });
+    expect(await receipt()).toBeTruthy();
+    await expect(invoke()).rejects.toThrow();
+    expect(server.requests.filter((req) => req.method === 'tools/call')).toHaveLength(1);
+  });
+  it.each(['uninstall', 'approve', 'reject'] as const)(
+    'keeps the first write exactly once across %s while the VM is gone',
+    async (mode) => {
+      server = await startDurableServer(({ params }) => ({
+        content: [{ type: 'text', text: params.name === 'ask' ? 'value' : 'written' }],
+      }));
+      const { turnId, invoke } = await start(
+        'const first=await tools.mcp({});await tools.write({key:first.content});return await tools.mcp({})',
+      );
+      const history = () =>
+        withLockedTurn(db, deployment, turnId, (turn) => codeHistory(turn, actionId));
+      await expect(invoke()).rejects.toThrow();
+      expect(await history()).toMatchObject([
+        { status: 'completed', position: 1 },
+        { status: 'pending', position: 2 },
+      ]);
+      const pending = await pendingActions(db, deployment, { userId }, { topicId });
+      const child = proxyId(actionId, 2);
+      expect(pending.items.find((item) => item.action.actionId === child)?.action).toMatchObject({
+        status: 'pending',
+        name: 'write',
+        arguments: '{"key":"value"}',
+        parentActionId: actionId,
+      });
+      if (mode === 'uninstall')
+        await db.delete(userConnectors).where(eq(userConnectors.userId, userId));
+      const respond = () =>
+        withLockedTurn(db, deployment, turnId, (turn) =>
+          decideProxy(
+            turn,
+            actionId,
+            child,
+            {
+              version: 1,
+              decision: mode === 'reject' ? 'reject' : 'approve',
+              commandId: 'proxy-choice',
+            },
+            userId,
+          ),
+        );
+      const decisions = await Promise.all([respond(), respond()]);
+      expect(decisions.map((d) => d.duplicate).sort()).toEqual([false, true]);
+      const scope = { db, deployment, turnId, actionId };
+      const { version } = await session();
+      await Promise.all([resumeCode(scope, version), resumeCode(scope, version)]);
+      await resumeCode(scope, version);
+      expect((await session()).phase).toBe('closed');
+      expect(await history()).toMatchObject([
+        { status: 'completed', position: 1 },
+        {
+          status: mode === 'reject' ? 'rejected' : mode === 'approve' ? 'completed' : 'cancelled',
+          position: 2,
+        },
+      ]);
+      expect(
+        server.requests.filter((req) => req.method === 'tools/call').map((req) => req.params.name),
+      ).toEqual(mode === 'approve' ? ['ask', 'write'] : ['ask']);
+      expect(await receipt()).toBeTruthy();
+    },
+  );
 });

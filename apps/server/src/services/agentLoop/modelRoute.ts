@@ -1,12 +1,16 @@
 import { isRecord } from '@lobechat/utils/object';
+import { and, eq, sql } from 'drizzle-orm';
 import type { ModelAbilities } from 'model-bank';
 import { z } from 'zod';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
-import { AiModelModel } from '@/database/models/aiModel';
+import { aiModels, aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import {
   findEnabledServerChatModel,
+  inspectModelChannel,
+  type ProviderConfigReader,
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
 
@@ -57,6 +61,63 @@ export function capabilitiesFor(
   return capabilities;
 }
 
+/** Select the model and encrypted provider row in one statement. A route can
+ * legitimately have only a server model, so retain the empty side of each join.
+ * xmin distinguishes replacing a credential then restoring the original bytes.
+ * Keep the reader local to this dispatch, never inside a Plan or evidence. */
+export async function readModelChannel(
+  db: LobeChatDatabase,
+  owner: { userId: string; workspaceId?: string | null },
+  provider: string,
+  model: string,
+) {
+  const scope = { userId: owner.userId, workspaceId: owner.workspaceId ?? undefined };
+  const [row] = await db
+    .select({
+      provider: {
+        id: aiProviders._id,
+        config: aiProviders.config,
+        keyVaults: aiProviders.keyVaults,
+        settings: aiProviders.settings,
+      },
+      providerRevision: sql<string | null>`${aiProviders}.xmin::text`,
+      model: {
+        id: aiModels._id,
+        config: aiModels.config,
+        contextWindowTokens: aiModels.contextWindowTokens,
+        abilities: aiModels.abilities,
+      },
+      modelRevision: sql<string | null>`${aiModels}.xmin::text`,
+    })
+    .from(sql`(values (1)) as channel(origin)`)
+    .leftJoin(
+      aiProviders,
+      and(eq(aiProviders.id, provider), buildWorkspaceWhere(scope, aiProviders)),
+    )
+    .leftJoin(
+      aiModels,
+      and(
+        eq(aiModels.id, model),
+        eq(aiModels.providerId, provider),
+        buildWorkspaceWhere(scope, aiModels),
+      ),
+    )
+    .orderBy(aiProviders._id, aiModels._id)
+    .limit(1);
+  const snapshot = row.provider ?? undefined;
+  const read: ProviderConfigReader = async () => snapshot;
+  const revision = JSON.stringify([
+    scope.workspaceId,
+    model,
+    snapshot?.id,
+    row.providerRevision,
+    row.model?.id,
+    row.modelRevision,
+  ]);
+  const channel = await inspectModelChannel(provider, scope.userId, snapshot, revision);
+  return { ...channel, read, row: row.model };
+}
+
 export async function routeFacts(
   db: LobeChatDatabase,
   owner: { userId: string; workspaceId?: string | null },
@@ -65,14 +126,27 @@ export async function routeFacts(
   optionsJson: string,
 ) {
   const workspace = owner.workspaceId ?? undefined;
-  const [row, server, bank, mode] = await Promise.all([
-    new AiModelModel(db, owner.userId, workspace).findByIdAndProvider(model, provider),
+  const [channel, server, bank] = await Promise.all([
+    readModelChannel(db, owner, provider, model),
     findEnabledServerChatModel(provider, model).catch(() => undefined),
     loadModels(),
-    resolveProviderResponseApiMode(db, owner.userId, provider, workspace),
   ]);
+  const mode = await resolveProviderResponseApiMode(
+    db,
+    owner.userId,
+    provider,
+    workspace,
+    channel.read,
+  );
+  const { row } = channel;
   const card = server ?? bank.find((item) => item.id === model && item.providerId === provider);
-  const capabilities = capabilitiesFor(provider, model, row?.abilities, card?.abilities, mode);
+  const capabilities = capabilitiesFor(
+    provider,
+    model,
+    row?.abilities,
+    card?.abilities,
+    mode,
+  ).filter((ability) => channel.replay || (ability !== 'signatures' && ability !== 'reasoning'));
   const declaredWindow = limits(row?.contextWindowTokens) ?? limits(card?.contextWindowTokens);
   const window = declaredWindow ?? 32768;
   const raw = parameters.parse(JSON.parse(optionsJson));
@@ -88,6 +162,7 @@ export async function routeFacts(
   const options = Object.fromEntries(Object.entries(raw).filter(([, value]) => value != null));
   if (raw.max_tokens) options.max_tokens = reserved;
   return {
+    authorizationRef: channel.binding,
     capabilities,
     windowEstimated: declaredWindow === undefined,
     window,

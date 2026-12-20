@@ -12,6 +12,7 @@ const ids = z.array(z.string()).optional();
 export const hostSources = z.object({
   additionalPluginIds: ids,
   canUseChildren: z.boolean().optional(),
+  canUseCode: z.boolean().optional(),
   canUseDevice: z.boolean(),
   deviceAccessReason: z.enum([
     'first-party',

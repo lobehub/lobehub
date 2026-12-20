@@ -40,6 +40,7 @@ import { loadSpine } from './history';
 import { writeOutcome } from './outcome';
 import { leaseMs } from './plan';
 import { refreshPlan } from './sourceRefresh';
+import { PlanChanged } from './sources';
 import {
   assertEpoch,
   assertRevision,
@@ -358,7 +359,9 @@ export class TurnStore {
   }
 
   async dispatch(input: StreamModelRequest) {
-    return this.locked(input.turnId, (turn) => reserveAttempt(turn, input));
+    const reserved = await this.locked(input.turnId, (turn) => reserveAttempt(turn, input));
+    if (!reserved) throw new PlanChanged();
+    return reserved;
   }
 
   async commit(request: CommitRequest) {

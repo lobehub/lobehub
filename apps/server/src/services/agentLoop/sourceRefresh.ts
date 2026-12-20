@@ -176,7 +176,11 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
   const { materials, tools: projected } = await reproject(turn, deployment, previous, sources);
-  const tools = projected.filter((tool) => tool.executor !== 'child' || sources.canUseChildren);
+  const tools = projected.filter(
+    (tool) =>
+      (tool.executor !== 'child' || sources.canUseChildren) &&
+      (tool.executor !== 'code' || sources.canUseCode),
+  );
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = previous.materials.find((item) => item.id === 'parent-context');
   if (turn.state.child && inherited) materials.push(inherited);
@@ -184,11 +188,12 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
   plan.tools = tools;
   plan.materials = materials;
   const features = previous.features.filter(
-    (f) => !['tools.v1', 'actions.v1', 'device.v1', 'child.v1'].includes(f),
+    (f) => !['tools.v1', 'actions.v1', 'device.v1', 'child.v1', 'code.v1'].includes(f),
   );
   if (tools.length) features.push('actions.v1', 'tools.v1');
   if (tools.some((tool) => tool.executor === 'device')) features.push('device.v1');
   if (tools.some((tool) => tool.executor === 'child')) features.push('child.v1');
+  if (tools.some((tool) => tool.executor === 'code')) features.push('code.v1');
   plan.features = features;
   plan.versions = {
     ...previous.versions,

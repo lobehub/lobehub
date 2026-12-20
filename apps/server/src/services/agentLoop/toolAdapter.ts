@@ -22,6 +22,7 @@ import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, receive, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { cancelNamedChild } from './childRuns';
+import { runCode } from './code/run';
 import { enqueueChild } from './delivery';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
 import { ToolProgress } from './toolProgress';
@@ -197,6 +198,12 @@ export async function* invokeTool(
   const finished = (async () => {
     let receipt;
     try {
+      if (input.tool.executor === 'code')
+        return await runCode(
+          { db, deployment: config, turnId: input.run.operationId, actionId },
+          input.call.argumentsJson,
+          controller,
+        );
       const result = await execute(db, config, input, controller, progress);
       receipt = makeReceipt(
         actionId,

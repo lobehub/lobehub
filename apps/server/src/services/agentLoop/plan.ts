@@ -25,6 +25,7 @@ import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
+import { includeCodeMode } from './code/definition';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts } from './modelRoute';
@@ -95,7 +96,7 @@ export async function resolveRoute(
   const facts = await routeFacts(db, owner, provider, model, optionsJson);
   const routeRef = sha256(JSON.stringify([scopeKey(owner), provider, model, facts]));
   return create(RouteSchema, {
-    authorizationRef: sha256(JSON.stringify([owner.userId, routeRef])),
+    authorizationRef: facts.authorizationRef,
     capabilities: facts.capabilities,
     contextWindow: BigInt(facts.window),
     windowEstimated: facts.windowEstimated,
@@ -174,7 +175,7 @@ export function projectTools(
       schemaJson,
       scopes: [source ?? 'builtin', binding.type],
       target,
-      timeoutMs: child ? 1_800_000n : 120000n,
+      timeoutMs: child || executor === 'mcp' || executor === 'plugin' ? 1_800_000n : 120000n,
       waitInTurn: child || device || executor === 'browser',
     };
     return [create(ToolDefinitionSchema, { ...definition, version: version(definition) })];
@@ -278,7 +279,7 @@ export async function projectSources(
           !tool.approvalRequired &&
           tool.scopes[1] === 'builtin',
       )
-    : projected;
+    : includeCodeMode(projected, agentConfig.chatConfig?.enableCodeMode === true);
   const materials = await buildMaterials(deps, params, input, turn, settings, result);
   return { tools, materials };
 }
@@ -353,6 +354,7 @@ export async function buildPlan(
   const sources = hostSources.parse({
     additionalPluginIds: params.additionalPluginIds,
     canUseChildren: supported?.includes('child.v1') ?? false,
+    canUseCode: supported?.includes('code.v1') ?? false,
     canUseDevice: turn.canUseDevice,
     deviceAccessReason: turn.deviceAccessReason,
     deviceId: turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? undefined,
@@ -374,7 +376,11 @@ export async function buildPlan(
   const { tools: projected, materials } = external
     ? { tools: [external.tool], materials: [] }
     : await projectSources(deps, params, input, turn, deployment);
-  const tools = projected.filter((tool) => tool.executor !== 'child' || sources.canUseChildren);
+  const tools = projected.filter(
+    (tool) =>
+      (tool.executor !== 'child' || sources.canUseChildren) &&
+      (tool.executor !== 'code' || sources.canUseCode),
+  );
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
     agentConfig.params ?? {};
@@ -395,6 +401,7 @@ export async function buildPlan(
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'child') ? ['child.v1'] : []),
+    ...(tools.some((tool) => tool.executor === 'code') ? ['code.v1'] : []),
     ...(tracePolicy === 'full' ? ['trace.v1'] : []),
   ];
   const plan = create(PlanSchema, {

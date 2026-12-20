@@ -59,6 +59,11 @@ export async function startDurableServer(reply: Result, withTasks = false) {
         cacheScope: 'private',
         tools: [
           { name: 'ask', description: 'Read an approved value', inputSchema: { type: 'object' } },
+          {
+            name: 'write',
+            description: 'Write an approved value',
+            inputSchema: { type: 'object' },
+          },
         ],
       };
     else body = reply(incoming);

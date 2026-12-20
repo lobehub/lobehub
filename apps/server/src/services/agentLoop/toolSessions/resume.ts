@@ -8,6 +8,7 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 
 import { makeReceipt, record } from '../actions';
 import { lockAction, type StoredAction } from '../actionState';
+import { resumeCode } from '../code/run';
 import { scheduleCommand } from '../inbox';
 import { decode, type LockedTurn, revoked } from '../state';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from '../transaction';
@@ -191,7 +192,13 @@ export async function drainToolSessions(db: LobeChatDatabase, config: LoopDeploy
   for (const task of tasks) {
     if (running.has(task.actionId)) continue;
     // Keep slow peers out of admission, settlement and trace delivery.
-    const run = resumeSession(db, config, task);
+    const run =
+      task.kind === 'code'
+        ? resumeCode(
+            { db, deployment: config, turnId: task.owner, actionId: task.actionId },
+            task.version,
+          )
+        : resumeSession(db, config, task);
     running.set(task.actionId, run);
     void run.catch(() => {}).finally(() => running.delete(task.actionId));
   }

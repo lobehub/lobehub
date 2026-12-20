@@ -204,11 +204,12 @@ export async function payloadFor(
   for (const item of input.messages) {
     const { role, content, toolCalls, toolCallId, reasoning, signature } = item;
     if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'tool') invalid();
-    const scoped =
-      supports('signatures') &&
-      plan?.route &&
+    const sameChannel =
+      role === 'assistant' &&
+      !!plan?.route?.routeRef &&
       item.provider === input.provider &&
       item.routeRef === plan.route.routeRef;
+    const scoped = sameChannel && supports('signatures');
     const message: ChatStreamPayload['messages'][number] = { role, content };
     if ((toolCallId || toolCalls.length || role === 'tool') && !supports('tools'))
       throw new UnsupportedFeature();
@@ -220,7 +221,7 @@ export async function payloadFor(
         type: 'function',
         thoughtSignature: scoped && call.signature ? call.signature : undefined,
       }));
-    if ((reasoning && supports('reasoning')) || (signature && scoped))
+    if ((reasoning && sameChannel && supports('reasoning')) || (signature && scoped))
       message.reasoning = {
         content: reasoning,
         signature: scoped && signature ? signature : undefined,

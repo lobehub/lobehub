@@ -18,6 +18,7 @@ import {
 } from '@/server/routers/lambda/aiAgent/guards';
 
 import { loadActions, projectAction } from './actionState';
+import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
 import { externalHead } from './external/terminal';
 import { type LockedTurn, revoked, type Scope } from './state';
@@ -65,6 +66,10 @@ async function ownerActions(turn: LockedTurn) {
       action.inputRound = request.round;
     }
   }
+  const code = actions.filter((action) =>
+    requests.some((req) => req.actionId === action.actionId && req.kind === 'code'),
+  );
+  if (code.length) actions.push(...(await pendingCodeCalls(turn, code)));
   return actions;
 }
 

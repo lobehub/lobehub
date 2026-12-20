@@ -59,8 +59,37 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
       message,
       httpStatus: status,
     }) ?? code;
+  // A transport status or a named limit is stronger evidence than a generic
+  // sentence in a provider's error page. Only prompt overflow may shrink a
+  // complete history. In particular, a 429 often quotes model token limits.
   let errorClass = 'provider_error';
-  if (
+  const detailText = message ?? '';
+  if (status === 401 || status === 403 || status === 404) errorClass = 'provider_error';
+  else if (status === 429 || code === 'rate_limit_exceeded') errorClass = 'rate_limited';
+  else if (
+    status === 413 ||
+    code === 'request_too_large' ||
+    refined === AgentRuntimeErrorType.RequestBodyTooLarge ||
+    /(?:exceeds?|limit|maximum|too (?:large|long))[^\n]{0,64}\b\d+(?:\.\d+)?\s*(?:[kmg]i?b|bytes?)\b/i.test(
+      detailText,
+    )
+  )
+    errorClass = 'request_too_large';
+  else if (
+    code === 'too_many_images' ||
+    /(?:too many (?:images?|videos?|audio|media)|(?:maximum|at most)\s+(?:of\s+)?\d+\s+(?:images?|videos?|media)|(?:image|video|audio) count (?:limit|exceeds?))/i.test(
+      detailText,
+    )
+  )
+    errorClass = 'media_limit';
+  else if (
+    code === 'max_output_tokens_exceeded' ||
+    /(?:max_(?:output_|completion_)?tokens|output token(?:s| limit)?)\s+(?:is too (?:high|large)|must be|exceeds?|cannot exceed)/i.test(
+      detailText,
+    )
+  )
+    errorClass = 'output_limit';
+  else if (
     error instanceof UnsupportedFeature ||
     code === 'unsupported_parameter' ||
     code === 'unsupported_feature' ||
@@ -74,13 +103,7 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
     refined === AgentRuntimeErrorType.ExceededContextWindow
   )
     errorClass = 'context_length_exceeded';
-  else if (status === 413) errorClass = 'request_too_large';
-  else if (
-    status === 429 ||
-    code === 'rate_limit_exceeded' ||
-    refined === AgentRuntimeErrorType.RateLimitExceeded
-  )
-    errorClass = 'rate_limited';
+  else if (refined === AgentRuntimeErrorType.RateLimitExceeded) errorClass = 'rate_limited';
   const rejected =
     !boundary.output &&
     !response?.usage &&

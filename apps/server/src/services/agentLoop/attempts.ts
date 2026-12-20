@@ -11,6 +11,8 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { readModelChannel } from './modelRoute';
+import { switchRoute } from './plan';
 import { PlanChanged } from './sources';
 import { assertEpoch, encode, fenced, invalid, type LockedTurn, reused, sha256 } from './state';
 import { assertStillAuthorized, readCurrentPlan, writeState } from './transaction';
@@ -59,6 +61,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   if (row.status !== 'idle' || !row.topicId || !row.agentId || state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const plan = state.branchId ? await readCurrentPlan(turn) : undefined;
+  let channel: Awaited<ReturnType<typeof readModelChannel>> | undefined;
   if (plan) {
     const { route, versions, budget } = plan;
     if (
@@ -83,6 +86,13 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       fenced();
     if (encode(VersionsSchema, versions) !== encode(VersionsSchema, input.plan.versions))
       throw new PlanChanged();
+    channel = await readModelChannel(db, row, route.provider, route.model);
+    if (channel.binding !== route.authorizationRef) {
+      // Reauthorize the same logical model on the new channel. Commit its
+      // revision before notifying the worker, without reserving an attempt.
+      await switchRoute(turn, plan, route.model, route.provider);
+      return;
+    }
     const [attempt] = await db
       .insert(agentLoopAttempts)
       .values({
@@ -111,6 +121,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     userId: row.userId,
     workspaceId: row.workspaceId ?? undefined,
     plan,
+    ...(channel && { readProviderConfig: channel.read }),
     deploymentId: state.deploymentId,
     ...(!plan && state.modelDeployment && { modelDeployment: state.modelDeployment }),
   };

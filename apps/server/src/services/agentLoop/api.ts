@@ -27,6 +27,7 @@ import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { actionOwner, lockAction } from './actionState';
 import { recordBrowserTiming } from './browserTiming';
+import { decideProxy, proxyOwner } from './code/ledger';
 import { contextSummary } from './contextSummary';
 import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
@@ -125,6 +126,13 @@ export const loopApi = router({
     .input(z.object({ actionId: id, body: loopActionDecisionSchema }))
     .mutation(async ({ ctx, input }) => {
       const config = requireLoopDeployment();
+      if (/^code_[a-f0-9]{64}$/.test(input.actionId)) {
+        const { owner, parent } = await proxyOwner(ctx.serverDB, input.actionId);
+        return withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
+          if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+          return decideProxy(turn, parent, input.actionId, input.body, ctx.userId);
+        });
+      }
       const owner = await actionOwner(ctx.serverDB, input.actionId);
       const accepted = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
         if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();

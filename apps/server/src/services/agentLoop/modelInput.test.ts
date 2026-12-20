@@ -78,14 +78,17 @@ describe('frozen provider requests', () => {
 
   it('never replays a signature from another route', async () => {
     const { db, owner, input } = fixture();
+    input.messages[0].role = 'assistant';
     input.messages[0].reasoning = 'reason';
     input.messages[0].signature = 'signed';
     input.messages[0].provider = input.provider;
     input.messages[0].routeRef = 'another';
     owner.plan.route!.capabilities.push('signatures', 'reasoning');
-    expect((await payloadFor(db, owner, input)).messages[0].reasoning?.signature).toBeUndefined();
+    expect((await payloadFor(db, owner, input)).messages[0].reasoning).toBeUndefined();
     input.messages[0].routeRef = owner.plan.route!.routeRef;
     expect((await payloadFor(db, owner, input)).messages[0].reasoning?.signature).toBe('signed');
+    input.messages[0].role = 'user';
+    expect((await payloadFor(db, owner, input)).messages[0].reasoning).toBeUndefined();
   });
 
   it('preserves explicit negatives and never invents abilities for a custom endpoint', () => {

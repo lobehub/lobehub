@@ -14,7 +14,7 @@ import {
 } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { PreviewRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { ContextEstimateSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { ContextEstimateSchema, RouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { contextQuery, previewContext } from './previewContext';
 
@@ -22,11 +22,12 @@ const preview = vi.hoisted(() => vi.fn());
 vi.mock('./delivery', () => ({ contextService: () => ({ preview }) }));
 vi.mock('./plan', () => ({
   version: () => 1n,
-  resolveRoute: async (_db: unknown, _owner: unknown, provider: string, model: string) => ({
-    provider,
-    model,
-    capabilities: ['tools', 'text'],
-  }),
+  resolveRoute: async (_db: unknown, _owner: unknown, provider: string, model: string) =>
+    create(RouteSchema, {
+      provider,
+      model,
+      capabilities: ['tools', 'text'],
+    }),
 }));
 const db = await getTestDB();
 const deployment = {} as LoopDeployment;
@@ -67,6 +68,7 @@ describe('pre-send preview', () => {
     const result = await previewContext(db, deployment, caller, input);
     expect(result).toMatchObject({
       estimated: true,
+      safetyMargin: 0,
       input: 12,
       remaining: 8,
       unknown: ['dynamic_tools'],
