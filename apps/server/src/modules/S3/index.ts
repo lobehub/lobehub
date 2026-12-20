@@ -36,6 +36,8 @@ const DEFAULT_S3_REGION = 'us-east-1';
 
 /** Options for reading a whole object into memory. */
 export interface ReadObjectOptions {
+  /** Bound the lifetime of a whole-object download. */
+  abortSignal?: AbortSignal;
   /**
    * Refuse objects larger than this many bytes, before the body is read.
    * Throws {@link FileTooLargeError}.
@@ -237,7 +239,9 @@ export class S3 {
       ...(boundedLength ? { Range: `bytes=0-${boundedLength - 1}` } : {}),
     });
 
-    const response = await this.client.send(command);
+    const response = options.abortSignal
+      ? await this.client.send(command, { abortSignal: options.abortSignal })
+      : await this.client.send(command);
 
     if (!response.Body) {
       throw new Error(`No body in response with ${key}`);
@@ -254,7 +258,9 @@ export class S3 {
       Key: key,
     });
 
-    const response = await this.client.send(command);
+    const response = options.abortSignal
+      ? await this.client.send(command, { abortSignal: options.abortSignal })
+      : await this.client.send(command);
 
     if (!response.Body) {
       throw new Error(`No body in response with ${key}`);
@@ -525,6 +531,8 @@ export class S3 {
     options?: {
       abortSignal?: AbortSignal;
       ifMatch?: string;
+      /** Create an immutable object. A retry cannot replace bytes accepted earlier. */
+      ifNoneMatch?: '*';
       /** Never grant public read, even when S3_SET_ACL makes uploads public (e.g. data exports). */
       private?: boolean;
     },
@@ -536,6 +544,7 @@ export class S3 {
       CacheControl: cacheControl,
       ContentType: contentType,
       IfMatch: options?.ifMatch,
+      ...(options?.ifNoneMatch && { IfNoneMatch: options.ifNoneMatch }),
       Key: path,
     });
 

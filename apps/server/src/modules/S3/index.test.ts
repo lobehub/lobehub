@@ -481,6 +481,25 @@ describe('FileS3', () => {
   });
 
   describe('uploadBuffer ACL', () => {
+    it('preserves a private object on duplicate creation and forwards cancellation', async () => {
+      const s3 = new FileS3();
+      const signal = new AbortController().signal;
+      await s3.uploadBuffer('results/one', Buffer.from('ok'), undefined, 'private, no-store', {
+        abortSignal: signal,
+        ifNoneMatch: '*',
+        private: true,
+      });
+      expect(PutObjectCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ACL: undefined, IfNoneMatch: '*', Key: 'results/one' }),
+      );
+      expect(mockS3ClientSend).toHaveBeenLastCalledWith(expect.anything(), { abortSignal: signal });
+      mockS3ClientSend.mockResolvedValue({
+        Body: { transformToByteArray: async () => new Uint8Array() },
+      });
+      await s3.getFileByteArray('results/one', { abortSignal: signal });
+      expect(mockS3ClientSend).toHaveBeenLastCalledWith(expect.anything(), { abortSignal: signal });
+    });
+
     it('grants public-read under S3_SET_ACL unless the object is private', async () => {
       const s3 = new FileS3();
       const body = Buffer.from('{}');
