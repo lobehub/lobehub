@@ -167,7 +167,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
         }
         title={t('skillCapture.offer', {
           count: data.topicCount,
-          tools: data.tools.slice(0, OFFER_TOOL_LIMIT).map(toolLabel).join(', '),
+          tools: (data.tools ?? []).slice(0, OFFER_TOOL_LIMIT).map(toolLabel).join(', '),
         })}
       />
     </Flexbox>

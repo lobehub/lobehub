@@ -1,5 +1,6 @@
 import { messagePlugins, messages, topics } from '@lobechat/database/schemas';
 import type { TopicSkillCaptureState } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
@@ -252,7 +253,11 @@ export class SkillCaptureService {
       return detail.state;
     }
     if (!detail.current || !isCapturableWorkflow(detail.current)) {
-      throw new Error('This conversation has no tool workflow to save as a skill.');
+      // The user clicked on a conversation with nothing to save: a refusal, not a server fault.
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: 'This conversation has no tool workflow to save as a skill.',
+      });
     }
 
     const toolKeys = detail.current.toolKeys;
