@@ -251,6 +251,37 @@ const reachesServer = async (
   return (await getMcpParamsFingerprint(params)) === server;
 };
 
+/** Recheck the current install and synced tool before returning any
+ * historical, owner-only App result. The bridge independently revalidates
+ * the server again before serving HTML or dispatching a view's calls. */
+export async function canReadLoopApp(
+  params: { agentId: string; topicId: string; identifier: string; apiName: string; server: string },
+  ctx: ConnectorExecContext,
+) {
+  const [connector] = await resolveConnectorForRun(params, ctx);
+  if (
+    !connector?.isEnabled ||
+    !connector.mcpServerUrl ||
+    (connector.mcpConnectionType &&
+      connector.mcpConnectionType !== ConnectorMcpConnectionType.http) ||
+    shouldConnectViaDevice(connectorMcpEndpoint(connector), {
+      deviceGatewayConfigured: deviceGateway.isConfigured,
+    })
+  )
+    return false;
+  await assertInstallFinished(connector, ctx);
+  const matches = (await ctx.connectorToolModel.queryByConnector(connector.id)).filter(
+    (t) => t.toolName === params.apiName,
+  );
+  if (
+    matches.length !== 1 ||
+    matches[0].permission === ConnectorToolPermission.disabled ||
+    !isSyncedMcpToolVisibleTo(matches[0], 'model', true)
+  )
+    return false;
+  return reachesServer(connector, params.server);
+}
+
 /** The device an MCP App view names (`relayDeviceId`), from the call's input. */
 const viewDeviceOf = (params: {
   relayDeviceId?: string;

@@ -3,13 +3,19 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { AgentModel } from '@/database/models/agent';
+import { ConnectorModel } from '@/database/models/connector';
+import { ConnectorToolModel } from '@/database/models/connectorTool';
 import {
+  agentLoopActions,
   agentLoopAdmissions,
   agentLoopReceipts,
   agentLoopToolSessions as sessions,
   agentOperations,
   agents,
   devices,
+  messagePlugins,
+  messages,
   userConnectors,
   userConnectorTools,
   users,
@@ -20,15 +26,19 @@ import {
   InvokeToolRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
+import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import * as mcpFlags from '@/server/services/mcp/featureGate';
 
 import { claim, register } from './actions';
 import { codeName, includeCodeMode } from './code/definition';
 import { codeHistory, decideProxy, proxyId } from './code/ledger';
 import { resumeCode } from './code/run';
+import { persistHistory } from './history';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
+import { getLoopAppState } from './toolSessions/appAccess';
 import { deviceMcpProof, redeemDeviceMcp } from './toolSessions/device';
 import { resumeSession } from './toolSessions/resume';
 import { answerInput, getInput } from './toolSessions/state';
@@ -114,6 +124,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, plugins: [target] });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await server?.close();
   await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
@@ -546,5 +557,177 @@ describe('Device MCP single-dispatch authorization', () => {
     });
     expect(server.requests).toHaveLength(0);
     expect((await session()).checkpoint).toBeNull();
+  });
+});
+
+describe('authorized MCP App views', () => {
+  const result = () => ({
+    content: [{ type: 'text', text: 'ordinary', _meta: { secret: 'view-only-block' } }],
+    _meta: { secret: 'view-only-key' },
+    structuredContent: { answer: 5 },
+  });
+  const app = {
+    'ui': { resourceUri: 'ui://app/details' },
+    'lobehub/ui': { preferredModelDisplayMode: 'inline' },
+  };
+  const context = () => ({
+    userId,
+    serverDB: db,
+    agentModel: new AgentModel(db, userId),
+    connectorModel: new ConnectorModel(db, userId),
+    connectorToolModel: new ConnectorToolModel(db, userId),
+  });
+  it.each([true, false])(
+    'separates private App results from model history across pause=%s',
+    async (paused) => {
+      const enabled = vi.spyOn(mcpFlags, 'isMcpAppsEnabled').mockResolvedValue(true);
+      server = await startDurableServer(
+        ({ params }) =>
+          paused && !params.inputResponses
+            ? {
+                resultType: 'input_required',
+                inputRequests: { prompt: challenge() },
+                requestState: 'form-secret',
+              }
+            : result(),
+        false,
+        {},
+        undefined,
+        app,
+      );
+      const { turnId, final } = await start(undefined, !paused);
+      if (paused) {
+        const pending = await getInput(db, deployment, { userId }, actionId);
+        await answerInput(db, deployment, { userId }, actionId, {
+          ...response,
+          version: pending.version,
+        });
+        await due(turnId);
+      } else expect(final?.status).toBe('completed');
+      const privateSession = await session();
+      expect(privateSession?.phase).toBe('closed');
+      expect(privateSession?.checkpoint).toBeTruthy();
+      expect(privateSession?.checkpoint).not.toContain('view-only');
+      const [stored] = await db
+        .select({ version: agentLoopActions.version })
+        .from(agentLoopActions)
+        .where(eq(agentLoopActions.id, actionId));
+      const [saved] = await db
+        .select({ data: agentLoopReceipts.receipt })
+        .from(agentLoopReceipts)
+        .where(eq(agentLoopReceipts.actionId, actionId));
+      const raw = Buffer.from(saved.data, 'base64').toString('utf8');
+      expect(raw).toContain('ordinary');
+      expect(raw).not.toContain('view-only');
+      const call = { id: 'source-call', name: 'mcp', argumentsJson: '{}' };
+      await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const plan = await readPlan(turn);
+        await persistHistory(
+          turn,
+          create(ModelResultSchema, {
+            runs: [
+              {
+                runNo: 1,
+                attemptId: 'first',
+                response: { role: 'assistant', id: 'first', toolCalls: [call] },
+              },
+              {
+                runNo: 2,
+                attemptId: 'second',
+                inputs: [
+                  {
+                    role: 'tool',
+                    toolCallId: call.id,
+                    id: actionId + '/' + stored.version,
+                    content: final?.resultJson ?? 'ordinary',
+                  },
+                ],
+                response: { role: 'assistant', id: 'second', content: 'answer' },
+              },
+            ],
+          }),
+          plan,
+          undefined,
+          null,
+        );
+      });
+      const [anchor] = await db
+        .select({ id: messages.id, content: messages.content, state: messagePlugins.state })
+        .from(messagePlugins)
+        .innerJoin(messages, eq(messagePlugins.id, messages.id))
+        .where(eq(messages.userId, userId));
+      expect(anchor.state).toMatchObject({ loopMcpApp: true });
+      expect(JSON.stringify(anchor)).not.toContain('view-only');
+      const request = {
+        agentId,
+        messageId: anchor.id,
+        toolCallId: call.id,
+        identifier: target,
+        apiName: 'ask',
+      };
+      const ctx = context();
+      const get = () => getLoopAppState(ctx, deployment, request);
+      const view = await get();
+      expect(view?.mcpApp).toMatchObject({
+        resourceUri: app.ui.resourceUri,
+        preferredModelDisplayMode: 'inline',
+      });
+      expect(JSON.stringify(view)).toContain('view-only-key');
+      expect(await get()).toEqual(view);
+      await db
+        .update(sessions)
+        .set({ checkpoint: 'unverified' })
+        .where(eq(sessions.actionId, actionId));
+      expect(await get()).toBeNull();
+      await db
+        .update(sessions)
+        .set({ checkpoint: privateSession.checkpoint })
+        .where(eq(sessions.actionId, actionId));
+      expect(await get()).toEqual(view);
+      expect(await getLoopAppState({ ...ctx, userId: 'other' }, deployment, request)).toBeNull();
+      expect(
+        await getLoopAppState({ ...ctx, workspaceId: 'wrong' }, deployment, request),
+      ).toBeNull();
+      expect(await getLoopAppState(ctx, undefined, request)).toBeNull();
+      expect(
+        await getLoopAppState(ctx, deployment, { ...request, toolCallId: 'other' }),
+      ).toBeNull();
+      enabled.mockResolvedValue(false);
+      expect(await get()).toBeNull();
+      enabled.mockResolvedValue(true);
+      await db
+        .update(userConnectorTools)
+        .set({ permission: 'disabled' })
+        .where(eq(userConnectorTools.userId, userId));
+      expect(await get()).toBeNull();
+      await db
+        .update(userConnectorTools)
+        .set({ permission: 'auto' })
+        .where(eq(userConnectorTools.userId, userId));
+      await db
+        .update(userConnectors)
+        .set({ mcpServerUrl: server.url + '/changed' })
+        .where(eq(userConnectors.userId, userId));
+      expect(await get()).toBeNull();
+      await db.delete(userConnectors).where(eq(userConnectors.userId, userId));
+      expect(await get()).toBeNull();
+      expect(server.requests.filter((req) => req.method === 'tools/call')).toHaveLength(
+        paused ? 2 : 1,
+      );
+    },
+  );
+  it('falls back to text when the private view exceeds its storage limit', async () => {
+    vi.spyOn(mcpFlags, 'isMcpAppsEnabled').mockResolvedValue(true);
+    server = await startDurableServer(
+      () => ({ ...result(), _meta: { note: 'x'.repeat(530000) } }),
+      false,
+      {},
+      undefined,
+      app,
+    );
+    const { final } = await start(undefined, true);
+    expect(final?.status).toBe('completed');
+    expect(final?.resultJson).toContain('ordinary');
+    expect(await session()).toBeUndefined();
   });
 });

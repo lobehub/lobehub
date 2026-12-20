@@ -33,6 +33,7 @@ export async function startDurableServer(
   withTasks = false,
   capabilities: Record<string, unknown> = {},
   output?: () => Record<string, unknown> | undefined,
+  askMetadata?: Record<string, unknown>,
 ) {
   const requests: Wire[] = [];
   const serverInfo = { name: 'local-durable-mcp', version: '1.0.0' };
@@ -66,6 +67,7 @@ export async function startDurableServer(
         tools: [
           {
             name: 'ask',
+            ...(askMetadata && { _meta: askMetadata }),
             description: 'Read an approved value',
             inputSchema: { type: 'object' },
             outputSchema: output?.(),
