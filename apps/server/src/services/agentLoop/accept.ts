@@ -38,6 +38,7 @@ import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
 import { resolveRelay } from './sender';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
+import { allowedParent, readThread } from './threadScope';
 import { withLockedTurn, writeState } from './transaction';
 
 export type Acceptance = Pick<
@@ -332,6 +333,11 @@ export async function acceptLoopTurn(
           if (bound?.metadata?.harness !== 'go-v1') unsupported();
           if (!child && bound.metadata.runningOperation) conflict();
         }
+        if (appContext?.threadId && !appContext.topicId) unsupported();
+        const selectedThread =
+          !child && appContext?.threadId && appContext.topicId
+            ? await readThread(db, { userId, workspaceId }, appContext.topicId, appContext.threadId)
+            : undefined;
         const starting = await resolveRunStartingModel(
           { topicModel },
           {
@@ -346,7 +352,7 @@ export async function acceptLoopTurn(
         if (params.parentMessageId) {
           if (!appContext?.topicId) unsupported();
           const [parent] = await tx
-            .select({ id: messages.id })
+            .select({ id: messages.id, threadId: messages.threadId })
             .from(messages)
             .where(
               and(
@@ -358,7 +364,7 @@ export async function acceptLoopTurn(
                   : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
               ),
             );
-          if (!parent) unsupported();
+          if (!parent || !allowedParent(parent, appContext.threadId, selectedThread)) unsupported();
         }
         await verifyFiles(db, { userId, workspaceId, agentShare }, params.fileIds);
         const turn = await setupTurn(

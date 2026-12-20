@@ -29,6 +29,7 @@ import {
   revoked,
   sha256,
 } from './state';
+import { visibleThread } from './threadScope';
 
 export async function readTurn(
   db: LobeChatDatabase,
@@ -149,13 +150,18 @@ export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint)
 export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
   if (!row.agentId || !row.topicId) revoked();
   if (state.child && !row.threadId) revoked();
-  const thread = state.child
+  const thread = row.threadId
     ? exists(
         db
           .select({ id: threads.id })
           .from(threads)
           .where(
-            and(eq(threads.id, row.threadId!), childThreadScope(row, row.topicId, row.agentId)),
+            and(
+              eq(threads.id, row.threadId),
+              state.child
+                ? childThreadScope(row, row.topicId, row.agentId)
+                : visibleThread(row, row.topicId),
+            ),
           ),
       )
     : undefined;

@@ -4,7 +4,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { MessageModel } from '@/database/models/message';
-import { agentLoopBranches, agents, threads, topics } from '@/database/schemas';
+import { agentLoopBranches, agents, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -17,6 +17,7 @@ import { contextService } from './delivery';
 import { loadSpine } from './history';
 import { resolveRoute, version } from './plan';
 import { revoked, type Scope, scopeKey, sha256 } from './state';
+import { readThread } from './threadScope';
 
 const name = z.string().min(1).max(256);
 export const contextQuery = z
@@ -81,22 +82,7 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
       ),
     );
   if (topic?.metadata?.harness !== 'go-v1') revoked();
-  if (threadId) {
-    const [thread] = await db
-      .select({ id: threads.id })
-      .from(threads)
-      .where(
-        and(
-          eq(threads.id, threadId),
-          eq(threads.topicId, topicId),
-          notTrashed(threads.isDeleted),
-          workspaceId
-            ? eq(threads.workspaceId, workspaceId)
-            : and(isNull(threads.workspaceId), eq(threads.userId, userId)),
-        ),
-      );
-    if (!thread) revoked();
-  }
+  const thread = threadId ? await readThread(db, caller, topicId, threadId) : undefined;
   const [branch] = await db
     .select({
       historyRev: agentLoopBranches.historyRev,
@@ -116,13 +102,17 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
   const head =
     (await messages.getLatestSpineMessageId(selection)) ??
     (await messages.getLatestNonToolMessageId(selection));
+  const inherited =
+    !head && thread && ['continuation', 'standalone'].includes(thread.type) ? thread : undefined;
   return {
     agent,
     revision: branch?.historyRev ?? 0,
     generation: Math.max(1, branch?.generation ?? 1),
     active: branch?.active,
     topicUpdated: topic.updatedAt,
-    head,
+    head: head ?? inherited?.source ?? undefined,
+    historyThreadId: inherited ? inherited.parent : threadId,
+    sourceOnly: inherited?.type === 'standalone',
   };
 }
 
@@ -165,8 +155,10 @@ export async function previewContext(
       ? await loadSpine(
           {
             db,
+            sourceOnly: anchor.sourceOnly,
             row: {
               topicId: input.topicId,
+              threadId: anchor.historyThreadId,
               userId: caller.userId,
               workspaceId: caller.workspaceId ?? null,
             },
@@ -205,6 +197,8 @@ export async function previewContext(
   const current = await source(db, caller, input);
   if (
     current.head !== head ||
+    current.historyThreadId !== anchor.historyThreadId ||
+    current.sourceOnly !== anchor.sourceOnly ||
     current.active !== active ||
     current.generation !== generation ||
     current.revision !== revision ||

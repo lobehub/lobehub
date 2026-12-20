@@ -17,6 +17,7 @@ import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { composerContent } from './composerContent';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
+import { threadedSpine } from './threadScope';
 import {
   initialToolContent,
   projectNotification,
@@ -26,6 +27,8 @@ import {
 
 type SpineSource = {
   db: LockedTurn['db'];
+  /** Empty standalone previews can expose only the explicit source, even if a tool. */
+  sourceOnly?: boolean;
   row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
     Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
   state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
@@ -59,41 +62,53 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   // A preview head has no new user message yet. A real send includes that
   // message in addition to the configured number of historical messages.
   const count = selectedHead ? state.historyCount : resolveHistoryCount(state.historyCount);
-  const limit = Math.max(selectedHead ? 0 : 1, Math.min(2147483647, count ?? 2147483647));
+  const limit = Math.max(
+    selectedHead ? 0 : 1,
+    Math.min(turn.sourceOnly ? 1 : 2147483647, count ?? 2147483647),
+  );
   if (!limit) return [];
   if (state.child && !row.threadId) fenced();
   const where = and(
     scope(turn),
     eq(messages.topicId, row.topicId),
     notTrashed(messages.isDeleted),
-    state.child ? eq(messages.threadId, row.threadId!) : undefined,
+    state.child
+      ? eq(messages.threadId, row.threadId!)
+      : row.threadId
+        ? undefined
+        : isNull(messages.threadId),
   );
   // A history limit may land halfway through parallel results. Extend only
   // along the authorized parent chain, through the remaining tool rows and
   // their assistant. A matching call ID on a sibling is never a parent.
-  const chain = sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path) AS (
+  const extend = extended && !turn.sourceOnly;
+  const chain =
+    row.threadId && !state.child
+      ? threadedSpine({ ...row, topicId: row.topicId }, row.threadId, head, limit, extend)
+      : sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path) AS (
     SELECT id,parent_id,role,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
     UNION ALL
     SELECT messages.id,messages.parent_id,messages.role,chain.depth+1,chain.path||messages.id
       FROM ${messages} JOIN chain ON messages.id=chain.parent_id
       WHERE ${where} AND NOT messages.id=ANY(chain.path)
         AND (chain.depth<${limit} OR
-          (${extended} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
-  ) SELECT id FROM chain`;
+          (${extend} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
+  ) SELECT id,parent_id FROM chain`;
   const rows = await db
     .select({
       content: messages.content,
       id: messages.id,
       metadata: messages.metadata,
-      parentId: messages.parentId,
+      parentId: sql<string | null>`spine.parent_id`,
       provider: messages.provider,
       role: messages.role,
       toolCallId: messagePlugins.toolCallId,
       tools: messages.tools,
     })
     .from(messages)
+    .innerJoin(sql`(${chain}) AS spine`, sql`spine.id=${messages.id}`)
     .leftJoin(messagePlugins, eq(messages.id, messagePlugins.id))
-    .where(and(where, sql`${messages.id} IN (${chain})`));
+    .where(where);
   const byId = new Map(rows.map((item) => [item.id, item]));
   let current = byId.get(head);
   if (!current || (!extended && current.role !== 'user')) fenced();
@@ -133,7 +148,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
               : (current.content ?? ''),
         ...(extended && {
           id,
-          parentId: parentId ?? '',
+          parentId: turn.sourceOnly ? '' : (parentId ?? ''),
           provider: provider ?? '',
           routeRef,
           toolCallId: current.toolCallId ?? '',
@@ -152,7 +167,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       }),
     );
     byId.delete(id);
-    if (!parentId || (history.length >= limit && (!extended || role !== 'tool'))) break;
+    if (!parentId || (history.length >= limit && (!extend || role !== 'tool'))) break;
     current = byId.get(parentId);
     if (!current && history.length < limit) fenced();
   }

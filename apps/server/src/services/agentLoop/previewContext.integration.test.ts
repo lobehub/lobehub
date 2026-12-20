@@ -9,6 +9,7 @@ import {
   agentOperations,
   agents,
   messages,
+  threads,
   topics,
   users,
 } from '@/database/schemas';
@@ -62,6 +63,44 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, caller.userId));
 });
 describe('pre-send preview', () => {
+  it.each(['continuation', 'standalone', 'isolation'] as const)(
+    'previews the %s source before and after its first message',
+    async (type) => {
+      const threadId = 'preview-new-thread';
+      const sourceMessageId = 'preview-source';
+      await db
+        .insert(topics)
+        .values({ ...caller, id: topicId, agentId: input.agentId, metadata: { harness: 'go-v1' } });
+      await db.insert(threads).values({ ...caller, id: threadId, type, topicId, sourceMessageId });
+      await db.insert(messages).values([
+        { ...caller, topicId, id: 'preview-origin', role: 'user', content: 'origin' },
+        {
+          ...caller,
+          topicId,
+          id: sourceMessageId,
+          role: 'assistant',
+          content: 'source',
+          parentId: 'preview-origin',
+        },
+      ]);
+      const expected =
+        type === 'continuation' ? ['origin', 'source'] : type === 'standalone' ? ['source'] : [];
+      const read = async () => {
+        await previewContext(db, deployment, caller, { ...input, topicId, threadId });
+        return (preview.mock.calls.at(-1)![0] as PreviewRequest).messages.map((m) => m.content);
+      };
+      expect(await read()).toEqual(expected);
+      await db.insert(messages).values({
+        ...caller,
+        topicId,
+        threadId,
+        id: 'preview-first',
+        role: 'user',
+        content: 'first',
+      });
+      expect(await read()).toEqual([...expected, 'first']);
+    },
+  );
   it('keeps the draft local and creates no operation, branch or message', async () => {
     expect(contextQuery.safeParse({ ...input, text: 'draft' }).success).toBe(false);
     expect(contextQuery.safeParse({ ...input, threadId: 'orphan' }).success).toBe(false);
