@@ -23,6 +23,7 @@ export * from './channel';
 export * from './channelAsk';
 export * from './channelCli';
 export * from './channelCredential';
+export * from './channelDecision';
 export * from './channelDigest';
 export * from './channelMember';
 export * from './channelMessage';

@@ -1,3 +1,7 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +23,7 @@ const {
   archiveThread,
   postAsAgent,
   postMessage,
+  requestDecisions,
   startThread,
   detail,
   hasOperationToken,
@@ -37,6 +42,7 @@ const {
   archiveThread: vi.fn(),
   postAsAgent: vi.fn(),
   postMessage: vi.fn(),
+  requestDecisions: vi.fn(),
   startThread: vi.fn(),
   detail: vi.fn(),
   hasOperationToken: vi.fn(),
@@ -64,6 +70,7 @@ vi.mock('../api/client', () => ({
       archiveThread: { mutate: archiveThread },
       postAsAgent: { mutate: postAsAgent },
       postMessage: { mutate: postMessage },
+      requestDecisions: { mutate: requestDecisions },
       startThread: { mutate: startThread },
       detail: { query: detail },
       list: { query: list },
@@ -334,6 +341,30 @@ describe('Channel CLI', () => {
       threadId: undefined,
     });
     expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
+  it('puts a round of decisions from a JSON file as one card', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lh-decide-'));
+    const file = path.join(dir, 'items.json');
+    const items = {
+      items: [
+        { kind: 'decide', title: 'Merge #24765?' },
+        { instruction: 'Close it with a note', kind: 'execute', title: 'Close #24744' },
+      ],
+      title: 'Patrol round',
+    };
+    await writeFile(file, JSON.stringify(items));
+    const posted = { items: [], messageId: 'msg-1' };
+    requestDecisions.mockResolvedValue(posted);
+
+    await run(['channel', 'decide', '--file', file, '--request-key', 'retry-1']);
+    expect(requestDecisions).toHaveBeenCalledWith({ ...items, requestKey: 'retry-1' });
+    expect(output).toHaveBeenCalledWith(posted);
+
+    await writeFile(file, '{ not json');
+    await expect(run(['channel', 'decide', '--file', file])).rejects.toThrow(
+      'Cannot read the decisions file',
+    );
   });
 
   it('posts once when a run repeats the same post without --request-key', async () => {

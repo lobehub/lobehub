@@ -1,4 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { buffer } from 'node:stream/consumers';
+
 import { projectChannelHistory } from '@lobechat/prompts/channel';
+import type { ChannelRequestDecisionsParams } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 import type { Command } from 'commander';
 
@@ -439,6 +443,43 @@ export const registerChannelCommand = (program: Command) => {
         outputJson(await channel.postMessage.mutate({ ...input, requestKey }));
       },
     );
+  channel
+    .command('decide')
+    .description(
+      'Put a round of calls and work to your requester as one card: `decide` items become decisions in their inbox, `execute` items become Tasks started in a Thread under the card. Each answer comes back to you as a reply to the card',
+    )
+    .requiredOption(
+      '-f, --file <path>',
+      'JSON file `{ "title"?, "items": [...] }` (1 to 10 items, as the builtin requestDecisions takes them); - reads stdin',
+    )
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and the items, so repeating the same command in a run posts once',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (options: { file: string; requestKey?: string }) => {
+      if (!inChannelRun()) throw new Error(NO_RUN_POST);
+      let input: ChannelRequestDecisionsParams;
+      try {
+        const raw =
+          options.file === '-'
+            ? (await buffer(process.stdin)).toString('utf8')
+            : await readFile(options.file, 'utf8');
+        input = JSON.parse(raw);
+      } catch (error) {
+        throw new Error(`Cannot read the decisions file: ${(error as Error).message}`, {
+          cause: error,
+        });
+      }
+      const channel = await getChannelApi();
+      // A server that predates the procedure answers with procedureNotSupportedMessage.
+      outputJson(
+        await channel.requestDecisions!.mutate({
+          ...input,
+          requestKey: options.requestKey ?? defaultRequestKey('channel.decide', input),
+        }),
+      );
+    });
   channel
     .command('send <channelId>')
     .description(
