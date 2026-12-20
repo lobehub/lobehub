@@ -222,6 +222,8 @@ export const agentLoopActions = pgTable(
     registrationDigest: text('registration_digest').notNull(),
     /** Encoded Proposal, fixed before first exposure to an executor. */
     proposal: text('proposal').notNull(),
+    /** Device-observed version before first approval. Never refreshed after registration. */
+    resourceVersion: text('resource_version'),
     dispatchId: text('dispatch_id').notNull(),
     executor: text('executor').notNull(),
     waitInTurn: boolean('wait_in_turn').notNull(),

@@ -1312,6 +1312,9 @@ export default {
   'loop.action.directory': 'Working directory',
   'loop.action.directoryDefault': 'No directory bound. The device will use its default.',
   'loop.action.directoryLoading': 'Checking the working directory…',
+  'loop.action.fileVersion': 'File version',
+  'loop.action.fileVersionUnavailable':
+    'Approval requires a verified file version in a bound directory.',
   'loop.context.route.calibrated': 'Adjusted by ×{{factor}} using {{samples}} earlier samples',
   'loop.context.route.cost': 'Reported cost {{amount}}',
   'loop.context.route.estimated':

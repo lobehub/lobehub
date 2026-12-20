@@ -2053,6 +2053,8 @@
   "loop.action.directoryDefault": "未绑定目录，将使用设备默认目录。",
   "loop.action.directoryLoading": "正在确认工作目录…",
   "loop.action.execute": "在当前标签页执行",
+  "loop.action.fileVersion": "文件版本",
+  "loop.action.fileVersionUnavailable": "需先绑定工作目录并确认文件版本，才能批准。",
   "loop.action.inProgress": "执行中",
   "loop.action.loadError": "无法读取待审批操作。",
   "loop.action.pending": "等待审批",

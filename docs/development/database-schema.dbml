@@ -885,6 +885,7 @@ table agent_loop_actions {
   registration_id text [not null]
   registration_digest text [not null]
   proposal text [not null]
+  resource_version text
   dispatch_id text [not null]
   executor text [not null]
   wait_in_turn boolean [not null]

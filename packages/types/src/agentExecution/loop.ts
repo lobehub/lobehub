@@ -26,6 +26,11 @@ export const loopActionSchema = z.object({
   inputRound: seq.optional(),
   parentActionId: id.optional(),
   name: id,
+  /** Opaque owner-only version of the approved device file targets. */
+  resourceVersion: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   result: z.unknown().optional(),
   status,
   target: z.string(),
@@ -198,6 +203,7 @@ export type LoopCommandResult = z.infer<typeof loopCommandResultSchema>;
 export const loopActionDecisionSchema = z.object({
   commandId: commandIdentity.commandId,
   decision: z.enum(['approve', 'reject']),
+  resourceVersion: loopActionSchema.shape.resourceVersion,
   text: z.string().optional(),
   version: seq,
 });

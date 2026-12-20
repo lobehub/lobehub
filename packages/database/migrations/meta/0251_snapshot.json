@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "d8774348-0a3b-4f65-a427-8d1801b4275c",
+  "id": "63f570cf-02ae-4a49-aa03-6a2a49a382a1",
   "policies": {},
   "prevId": "3c066a19-3957-4338-a251-d746503cab68",
   "roles": {},
@@ -7804,6 +7804,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "resource_version": {
+          "name": "resource_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "dispatch_id": {
           "name": "dispatch_id",

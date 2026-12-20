@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_actions" (
 	"registration_id" text NOT NULL,
 	"registration_digest" text NOT NULL,
 	"proposal" text NOT NULL,
+	"resource_version" text,
 	"dispatch_id" text NOT NULL,
 	"executor" text NOT NULL,
 	"wait_in_turn" boolean NOT NULL,
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_actions" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "agent_loop_actions" ADD COLUMN IF NOT EXISTS "resource_version" text;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_admissions" (
 	"turn_id" text PRIMARY KEY NOT NULL,
 	"deployment_id" text NOT NULL,
