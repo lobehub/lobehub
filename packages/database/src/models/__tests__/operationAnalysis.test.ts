@@ -239,6 +239,47 @@ describe('OperationAnalysisModel', () => {
       expect(turn[1]).toMatchObject({ pluginFailed: true, role: 'tool' });
     });
 
+    it('includes the tool results a batch leaves beside the spine', async () => {
+      const base = { topicId, userId };
+      // The runtime's real shape: tool rows and the continuation assistant are all children of
+      // the calling assistant, so the tools are not on the user -> assistant parent chain.
+      await serverDB.insert(messages).values([
+        { ...base, content: 'first ask', id: 'user_1', role: 'user' },
+        {
+          ...base,
+          content: '',
+          id: 'a_call',
+          metadata: { operationId },
+          parentId: 'user_1',
+          role: 'assistant',
+        },
+        { ...base, content: 'ok', id: 'tool_ok', parentId: 'a_call', role: 'tool' },
+        {
+          ...base,
+          content: 'denied',
+          id: 'tool_bad',
+          metadata: { toolResultSuccess: false },
+          parentId: 'a_call',
+          role: 'tool',
+        },
+        {
+          ...base,
+          content: 'final answer',
+          id: 'a_final',
+          metadata: { operationId },
+          parentId: 'a_call',
+          role: 'assistant',
+        },
+        { ...base, content: '不对', id: 'user_2', parentId: 'a_final', role: 'user' },
+      ]);
+
+      const turn = await personalModel.readJudgedTurn('user_2');
+
+      expect(turn.map((m) => m.id)).toEqual(['a_final', 'a_call', 'tool_bad', 'tool_ok']);
+      expect(turn.find((m) => m.id === 'tool_bad')).toMatchObject({ pluginFailed: true });
+      expect(turn.find((m) => m.id === 'tool_ok')).toMatchObject({ pluginFailed: false });
+    });
+
     it("returns nothing for a first message or another owner's message", async () => {
       await seedTurn();
 

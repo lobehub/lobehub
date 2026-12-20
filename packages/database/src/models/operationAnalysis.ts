@@ -105,7 +105,8 @@ export class OperationAnalysisModel {
 
   /**
    * The previous turn a user message responds to: the messages on its parent chain back to (not
-   * including) the previous user message, nearest first. Empty when the message is not this
+   * including) the previous user message, nearest first, each followed by the tool results
+   * persisted as its children (a batch's tools sit beside the chain, not on it). Empty when the message is not this
    * owner's or has no parent. Depth-capped so a malformed parent chain cannot recurse forever.
    */
   readJudgedTurn = async (userMessageId: string): Promise<JudgedTurnMessage[]> => {
@@ -132,6 +133,20 @@ export class OperationAnalysisModel {
           AND m.user_id = ${this.userId}
           AND m.role <> 'user'
       )
+      ,
+      -- The runtime anchors a batch's tool results AND the continuation assistant on the calling
+      -- assistant, so tool rows hang beside the spine, not on it. Pull them in after their caller.
+      -- Rows already on the spine (older chains anchored on a tool row) are not repeated.
+      members (id, depth, sub) AS (
+        SELECT turn.id, turn.depth, 0 FROM turn
+        UNION ALL
+        SELECT m.id, turn.depth, 1
+        FROM turn
+        JOIN messages m ON m.parent_id = turn.id
+        WHERE m.role = 'tool'
+          AND m.user_id = ${this.userId}
+          AND m.id NOT IN (SELECT id FROM turn)
+      )
       SELECT
         m.id,
         m.role,
@@ -144,9 +159,9 @@ export class OperationAnalysisModel {
             SELECT 1 FROM message_plugins p WHERE p.id = m.id AND p.error IS NOT NULL
           )
         ) AS plugin_failed
-      FROM turn
-      JOIN messages m ON m.id = turn.id
-      ORDER BY turn.depth ASC
+      FROM members
+      JOIN messages m ON m.id = members.id
+      ORDER BY members.depth ASC, members.sub ASC, m.id ASC
     `);
 
     const rows = (
