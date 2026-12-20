@@ -13,6 +13,8 @@ export const streamSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('display') }),
   z.object({ kind: z.literal('simulator'), udid: z.string().min(1) }),
   z.object({ kind: z.literal('window'), windowId: z.number().int().positive() }),
+  // An Android phone plugged into the publisher, by its adb serial.
+  z.object({ kind: z.literal('android'), serial: z.string().min(1).max(128) }),
 ]);
 export type StreamSource = z.infer<typeof streamSourceSchema>;
 
@@ -25,6 +27,15 @@ const simulatorEntry = z.object({
   state: z.enum(['booted', 'booting', 'shutdown']),
   udid: z.string(),
 });
+
+const androidEntry = z.object({
+  /** e.g. `Pixel 9` */
+  model: z.string().max(200),
+  serial: z.string().max(128),
+  /** `unauthorized`: the phone has not accepted this computer's USB debugging key yet. */
+  state: z.enum(['device', 'unauthorized', 'offline']),
+});
+export type StreamAndroidEntry = z.infer<typeof androidEntry>;
 
 const windowEntry = z.object({
   app: z.string().max(200),
@@ -62,6 +73,9 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ t: z.number(), type: z.literal('pong') }),
   // publisher → viewer
   z.object({
+    /** Phones on adb; absent from publishers that predate Android sources. */
+    android: z.array(androidEntry).max(64).optional(),
+    androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
@@ -140,7 +154,8 @@ const inputSchema = z.discriminatedUnion('t', [
     t: z.literal('key'),
   }),
   z.object({
-    name: z.enum(['home', 'lock', 'siri', 'volumeDown', 'volumeUp']),
+    // `back` and `appSwitch` exist on Android only; a Simulator ignores them.
+    name: z.enum(['appSwitch', 'back', 'home', 'lock', 'siri', 'volumeDown', 'volumeUp']),
     phase: pressPhase,
     s: z.number().int(),
     t: z.literal('button'),

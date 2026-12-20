@@ -247,4 +247,85 @@ describe('SourceManager', () => {
       { code: 'screen_recording_denied', message: 'Screen Recording is off', type: 'error' },
     ]);
   });
+
+  describe('Android phones', () => {
+    const phone = (serial: string, state: 'device' | 'unauthorized' | 'offline' = 'device') => ({
+      model: `Phone ${serial}`,
+      serial,
+      state,
+    });
+
+    const androidSetup = (
+      phones: ReturnType<typeof phone>[],
+      open: (source: StreamSource) => ActiveSource | Promise<ActiveSource>,
+    ) => {
+      const sent: ControlMessage[] = [];
+      const manager = new SourceManager({
+        authorize: async () => true,
+        boot: async () => {},
+        display: () => ({ available: true }),
+        listAndroid: async () => phones,
+        listSimulators: async () => [],
+        open,
+        sendControl: (message) => sent.push(message),
+      });
+      return { manager, sent };
+    };
+
+    it('lists phones next to the Simulators', async () => {
+      const { manager, sent } = androidSetup([phone('P1')], () => ({ close: () => {} }));
+      await manager.sendSources();
+      expect(sent).toEqual([
+        {
+          android: [phone('P1')],
+          display: { available: true },
+          simulators: [],
+          type: 'sources',
+        },
+      ]);
+    });
+
+    it('says why phones are missing when adb is not there', async () => {
+      const sent: ControlMessage[] = [];
+      const manager = new SourceManager({
+        authorize: async () => true,
+        boot: async () => {},
+        display: () => ({ available: true }),
+        listAndroid: async () => {
+          throw new SourceError('adb_missing', 'adb was not found');
+        },
+        listSimulators: async () => [],
+        open: () => ({ close: () => {} }),
+        sendControl: (message) => sent.push(message),
+      });
+      await manager.sendSources();
+      expect(sent[0]).toMatchObject({ android: [], androidUnavailableReason: 'adb was not found' });
+    });
+
+    it('does not open a phone that has not allowed USB debugging', async () => {
+      const open = vi.fn(() => ({ close: () => {} }));
+      const { manager, sent } = androidSetup([phone('P1', 'unauthorized')], open);
+      await manager.select({ kind: 'android', serial: 'P1' });
+      expect(open).not.toHaveBeenCalled();
+      expect(sent).toEqual([
+        expect.objectContaining({ code: 'source_unavailable', type: 'error' }),
+      ]);
+    });
+
+    it('closes a phone that finished opening after a newer selection', async () => {
+      const closed: string[] = [];
+      let finish!: (source: ActiveSource) => void;
+      const { manager } = androidSetup([phone('P1')], (source) =>
+        source.kind === 'android'
+          ? new Promise<ActiveSource>((resolve) => (finish = resolve))
+          : { close: () => closed.push('display') },
+      );
+      const opening = manager.select({ kind: 'android', serial: 'P1' });
+      await flush();
+      await manager.select({ kind: 'display' });
+      finish({ close: () => closed.push('P1') });
+      await opening;
+      expect(closed).toEqual(['P1']);
+    });
+  });
 });

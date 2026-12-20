@@ -1,4 +1,8 @@
-import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc/streaming';
+import type {
+  ControlMessage,
+  StreamAndroidEntry,
+  StreamSource,
+} from '@lobechat/electron-client-ipc/streaming';
 
 import type { SimulatorEntry } from './simulators';
 
@@ -24,9 +28,14 @@ export interface SourceManagerDeps {
   boot: (udid: string, signal: AbortSignal) => Promise<void>;
   /** Whether the main display can be streamed, and why not. */
   display: () => { available: boolean; reason?: string };
+  /** Phones on adb; rejects with the reason when there is no adb to ask. */
+  listAndroid?: () => Promise<StreamAndroidEntry[]>;
   listSimulators: () => Promise<SimulatorEntry[]>;
-  /** Starts capturing `source` (`simulator` is its list entry); throws when it cannot. */
-  open: (source: StreamSource, simulator?: SimulatorEntry) => ActiveSource;
+  /**
+   * Starts capturing `source` (`simulator` is its list entry); throws when it cannot. A phone opens
+   * asynchronously (the helper is pushed and started over adb).
+   */
+  open: (source: StreamSource, simulator?: SimulatorEntry) => ActiveSource | Promise<ActiveSource>;
   sendControl: (message: ControlMessage) => void;
 }
 
@@ -45,17 +54,26 @@ export class SourceManager {
   constructor(private readonly deps: SourceManagerDeps) {}
 
   async sendSources() {
-    try {
-      const simulators = await this.deps.listSimulators();
-      this.deps.sendControl({ display: this.deps.display(), simulators, type: 'sources' });
-    } catch (error) {
-      this.deps.sendControl({
-        display: this.deps.display(),
-        simulators: [],
-        simulatorsUnavailableReason: (error as Error).message,
-        type: 'sources',
-      });
-    }
+    const [simulators, android] = await Promise.all([
+      this.deps.listSimulators().then(
+        (list) => ({ list }),
+        (error: Error) => ({ list: [], reason: error.message }),
+      ),
+      this.deps.listAndroid
+        ? this.deps.listAndroid().then(
+            (list) => ({ list }),
+            (error: Error) => ({ list: [], reason: error.message }),
+          )
+        : undefined,
+    ]);
+    this.deps.sendControl({
+      display: this.deps.display(),
+      simulators: simulators.list,
+      ...('reason' in simulators && { simulatorsUnavailableReason: simulators.reason }),
+      ...(android && { android: android.list }),
+      ...(android && 'reason' in android && { androidUnavailableReason: android.reason }),
+      type: 'sources',
+    });
   }
 
   async select(source: StreamSource) {
@@ -82,12 +100,45 @@ export class SourceManager {
       if (entry.state !== 'booted' && !(await this.boot(source.udid, generation))) return;
     }
 
+    if (source.kind === 'android' && !(await this.checkPhone(source.serial, generation))) return;
+
     try {
-      this.active = this.deps.open(source, entry);
+      const opened = await this.deps.open(source, entry);
+      // A newer selection came in while the phone was starting: this one is no longer wanted.
+      if (generation !== this.generation) {
+        opened.close();
+        return;
+      }
+      this.active = opened;
     } catch (error) {
+      if (generation !== this.generation) return;
       const code = error instanceof SourceError ? error.code : 'source_unavailable';
       this.sendError(code, (error as Error).message);
     }
+  }
+
+  /** Whether the phone is still on adb and allowed this computer, telling the viewer when not. */
+  private async checkPhone(serial: string, generation: number) {
+    let phones: StreamAndroidEntry[];
+    try {
+      phones = (await this.deps.listAndroid?.()) ?? [];
+    } catch (error) {
+      if (generation === this.generation) {
+        const code = error instanceof SourceError ? error.code : 'source_unavailable';
+        this.sendError(code, (error as Error).message);
+      }
+      return false;
+    }
+    if (generation !== this.generation) return false;
+    const phone = phones.find((entry) => entry.serial === serial);
+    if (phone?.state === 'device') return true;
+    this.sendError(
+      'source_unavailable',
+      phone?.state === 'unauthorized'
+        ? 'Allow USB debugging for this computer on the phone, then choose it again.'
+        : `The phone ${serial} is not connected.`,
+    );
+    return false;
   }
 
   /** Closes `source` if it is still the open one, leaving any selection in flight alone. */

@@ -2,20 +2,30 @@ import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc
 
 export type SourcesMessage = Extract<ControlMessage, { type: 'sources' }>;
 export type SimulatorEntry = SourcesMessage['simulators'][number];
+export type AndroidEntry = NonNullable<SourcesMessage['android']>[number];
 
-/** The picker value of the main display; `window:<id>` is one of its windows, anything else a udid. */
+/**
+ * The picker value of the main display; `window:<id>` is one of its windows, `android:<serial>` a
+ * phone on adb, anything else a udid.
+ */
 export const DISPLAY_SOURCE = 'display';
 const WINDOW_PREFIX = 'window:';
+const ANDROID_PREFIX = 'android:';
 
 export const toSourceValue = (source: StreamSource) =>
   source.kind === 'display'
     ? DISPLAY_SOURCE
     : source.kind === 'window'
       ? `${WINDOW_PREFIX}${source.windowId}`
-      : source.udid;
+      : source.kind === 'android'
+        ? `${ANDROID_PREFIX}${source.serial}`
+        : source.udid;
 
 export const fromSourceValue = (value: string): StreamSource => {
   if (value === DISPLAY_SOURCE) return { kind: 'display' };
+  if (value.startsWith(ANDROID_PREFIX) && value.length > ANDROID_PREFIX.length) {
+    return { kind: 'android', serial: value.slice(ANDROID_PREFIX.length) };
+  }
   const windowId = value.startsWith(WINDOW_PREFIX)
     ? Number(value.slice(WINDOW_PREFIX.length))
     : NaN;
@@ -27,6 +37,11 @@ export const fromSourceValue = (value: string): StreamSource => {
 /** The desktop or one of its windows: mouse input, and the desktop's place in the picker. */
 export const isDesktopValue = (value: string | undefined) =>
   value === DISPLAY_SOURCE || !!value?.startsWith(WINDOW_PREFIX);
+
+/** An Android phone: touch input like a Simulator, plus the wheel and Android's own buttons. */
+export const isAndroidValue = (value: string | undefined) => !!value?.startsWith(ANDROID_PREFIX);
+
+export const androidValue = (serial: string) => `${ANDROID_PREFIX}${serial}`;
 
 /**
  * What the viewer streams when the publisher first lists its sources: the Simulator the window was
@@ -101,6 +116,7 @@ export const toEndReason = (reason: string): StreamEndReason =>
   (END_REASONS as readonly string[]).includes(reason) ? (reason as StreamEndReason) : 'unknown';
 
 const ERROR_CODES = [
+  'adb_missing',
   'audio_unavailable',
   'boot_failed',
   'consent_denied',

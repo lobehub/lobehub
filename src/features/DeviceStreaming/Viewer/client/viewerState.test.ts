@@ -4,6 +4,7 @@ import {
   connectionFromPeerState,
   DISPLAY_SOURCE,
   fromSourceValue,
+  isAndroidValue,
   isDesktopValue,
   pickInitialSource,
   type SimulatorEntry,
@@ -25,6 +26,7 @@ describe('source values', () => {
       { kind: 'display' as const },
       { kind: 'simulator' as const, udid: 'ABC-123' },
       { kind: 'window' as const, windowId: 42 },
+      { kind: 'android' as const, serial: '192.168.1.5:5555' },
     ]) {
       expect(fromSourceValue(toSourceValue(source))).toEqual(source);
     }
@@ -35,6 +37,13 @@ describe('source values', () => {
     expect(isDesktopValue(DISPLAY_SOURCE)).toBe(true);
     expect(isDesktopValue('ABC-123')).toBe(false);
     expect(isDesktopValue(undefined)).toBe(false);
+  });
+
+  it('tells a phone apart: touch input, not the desktop', () => {
+    const value = toSourceValue({ kind: 'android', serial: 'R5CT1234' });
+    expect(isAndroidValue(value)).toBe(true);
+    expect(isDesktopValue(value)).toBe(false);
+    expect(isAndroidValue('ABC-123')).toBe(false);
   });
 });
 
