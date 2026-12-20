@@ -6,6 +6,7 @@ import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
 import { agentLoopActions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import type { McpAppResult, McpDispatch } from '@/libs/mcp/catalog';
 import { McpSuspended } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
@@ -127,6 +128,7 @@ async function execute(
   input: Awaited<ReturnType<typeof begin>>,
   signal: AbortSignal,
   progress: ToolProgress,
+  onAppResult: McpDispatch['onAppResult'],
 ) {
   const { run, tool, call } = input;
   signal.throwIfAborted();
@@ -141,6 +143,7 @@ async function execute(
     return executeConnector(db, run, tool, call.argumentsJson, {
       signal,
       onProgress: progress.report,
+      onAppResult,
       interaction: interactionFor(db, config, run.operationId, input.actionId),
     });
   }
@@ -197,6 +200,7 @@ export async function* invokeTool(
   const progress = new ToolProgress();
   const finished = (async () => {
     let receipt;
+    let app: McpAppResult | undefined;
     try {
       if (input.tool.executor === 'code')
         return await runCode(
@@ -204,7 +208,9 @@ export async function* invokeTool(
           input.call.argumentsJson,
           controller,
         );
-      const result = await execute(db, config, input, controller, progress);
+      const result = await execute(db, config, input, controller, progress, (view) => {
+        app = view;
+      });
       receipt = makeReceipt(
         actionId,
         dispatchId,
@@ -226,11 +232,16 @@ export async function* invokeTool(
         Date.now(),
       );
     }
-    await receive(db, config, {
-      ...request,
-      $typeName: 'lobehub.loop.v1.RecordReceiptRequest',
-      receipt,
-    });
+    await receive(
+      db,
+      config,
+      {
+        ...request,
+        $typeName: 'lobehub.loop.v1.RecordReceiptRequest',
+        receipt,
+      },
+      app,
+    );
     return receipt;
   })();
   // Persist even if the caller disconnects while a side effect is in flight.

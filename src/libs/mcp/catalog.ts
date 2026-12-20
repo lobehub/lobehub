@@ -12,6 +12,17 @@ export type DeviceMcpInvocation = {
   expectedSchema: Record<string, unknown>;
   requireReadOnly?: boolean;
 };
+/** Retained only by the authorizing UI host, never part of a model receipt. */
+export interface McpAppResult {
+  _meta?: unknown;
+  content: unknown[];
+  mcpApp: {
+    resourceUri: string;
+    server: string;
+    preferredModelDisplayMode?: 'inline' | 'fullscreen';
+  };
+  structuredContent?: unknown;
+}
 export interface McpDispatch {
   device?: {
     deviceId: string;
@@ -22,6 +33,7 @@ export interface McpDispatch {
    * different operation under the same name and accept the original args. */
   expectedSchema?: Record<string, unknown>;
   interaction?: McpInteraction;
+  onAppResult?: (result: McpAppResult) => void;
   onProgress?: (progress: Progress) => void;
   requireReadOnly?: boolean;
   signal: AbortSignal;

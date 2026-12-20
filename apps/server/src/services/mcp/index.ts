@@ -7,6 +7,7 @@ import {
   isMcpThreadEntrypoint,
   lacksUiResourceMeta,
   partitionMcpToolsForViews,
+  resolveMcpUiToolMeta,
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import {
@@ -517,6 +518,32 @@ export class MCPService {
         const result = call.project(raw);
         const processed = await MCPService.processToolCallResult(result, processContentBlocksFn);
         processed.content = withMcpStructuredContent(processed.content, result.structuredContent);
+        if (
+          mcpApps &&
+          options.dispatch.onAppResult &&
+          !result.isError &&
+          processed.success &&
+          clientParams.type === 'http'
+        ) {
+          const ui = resolveMcpUiToolMeta(
+            catalog.find((tool) => tool.name === toolName)?._meta,
+            true,
+          );
+          if (ui.resourceUri) {
+            options.dispatch.onAppResult({
+              content: raw.content,
+              structuredContent: raw.structuredContent,
+              ...('_meta' in raw && { _meta: raw._meta }),
+              mcpApp: {
+                resourceUri: ui.resourceUri,
+                ...(ui.preferredModelDisplayMode && {
+                  preferredModelDisplayMode: ui.preferredModelDisplayMode,
+                }),
+                server: await getMcpServerFingerprint(clientParams),
+              },
+            });
+          }
+        }
         return processed;
       }
 

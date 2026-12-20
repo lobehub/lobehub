@@ -8,6 +8,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DeviceModel } from '@/database/models/device';
 import { agentLoopActions, agentLoopReceipts } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import type { McpAppResult } from '@/libs/mcp/catalog';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   type ClaimRequest,
@@ -45,6 +46,7 @@ import {
   sha256,
 } from './state';
 import { queueSuccessor } from './successor';
+import { retainApp } from './toolSessions/app';
 import { assertStillAuthorized, readCurrentPlanBundle, withLockedTurn } from './transaction';
 import {
   assertWorkspaceDeviceGrant,
@@ -436,7 +438,12 @@ export function makeReceipt(
   });
 }
 
-export async function record(turn: LockedTurn, stored: StoredAction, receipt: Receipt) {
+export async function record(
+  turn: LockedTurn,
+  stored: StoredAction,
+  receipt: Receipt,
+  app?: McpAppResult,
+) {
   const { db, row, state } = turn;
   const { resultJson, status, receiptId, dispatchId } = receipt;
   if (
@@ -498,6 +505,7 @@ export async function record(turn: LockedTurn, stored: StoredAction, receipt: Re
     (evidenceOnly && (!stored.claimId || !stored.claimDigest || stored.claimedEpoch == null))
   )
     fenced();
+  if (app && !evidenceOnly && status === 'completed') await retainApp(turn, stored, app);
   const encoded = encode(ReceiptSchema, receipt);
   const [updated] = await db
     .update(agentLoopActions)
@@ -540,12 +548,13 @@ export async function receive(
   db: LobeChatDatabase,
   config: LoopDeployment,
   input: RecordReceiptRequest,
+  app?: McpAppResult,
 ) {
   const result = await withLockedTurn(db, config, input.turnId, async (turn) => {
     const stored = await lockAction(turn, input.actionId);
     if (!input.receipt || input.epoch !== BigInt(stored.claimedEpoch ?? -1)) fenced();
     verifyGrant(config, stored, input.grant);
-    return record(turn, stored, input.receipt);
+    return record(turn, stored, input.receipt, app);
   });
   scheduleCommand(db, config, result.eventId);
   return result.response;

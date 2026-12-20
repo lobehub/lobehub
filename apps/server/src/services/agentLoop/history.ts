@@ -25,6 +25,7 @@ import {
   restoreToolResults,
   toolDisplay,
 } from './toolHistory';
+import { toolAppIds } from './toolSessions/app';
 
 type SpineSource = {
   db: LockedTurn['db'];
@@ -280,6 +281,11 @@ export async function persistHistory(
     notifications.set(runNo, events);
     return false;
   });
+  const apps =
+    plan?.tools.some((t) => t.executor === 'mcp') &&
+    writes.some(({ message }) => message.role === 'tool')
+      ? await toolAppIds(turn)
+      : undefined;
   const links: (typeof agentLoopHistory.$inferInsert)[] = [];
   const plugins: (typeof messagePlugins.$inferInsert)[] = [];
   const inserts: (typeof messages.$inferInsert)[] = [];
@@ -378,7 +384,9 @@ export async function persistHistory(
         apiName: call?.apiName,
         arguments: call?.arguments,
         type: call?.type,
-        state: display?.state,
+        state: apps?.has(logicalId.split('/')[0])
+          ? { ...display?.state, loopMcpApp: true }
+          : display?.state,
         error: display?.error,
       });
     }

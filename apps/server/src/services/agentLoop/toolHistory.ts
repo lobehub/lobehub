@@ -18,6 +18,7 @@ import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/
 import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { decode, fenced, type LockedTurn, type Scope, sha256 } from './state';
+import { hasApp } from './toolSessions/app';
 
 function object(content: string) {
   try {
@@ -69,6 +70,7 @@ export async function projectNotification(turn: LockedTurn, message: ModelMessag
   if (!actionId || !version || extra) fenced();
   const [event] = await db
     .select({
+      app: hasApp(),
       origin: agentLoopActions.originTurn,
       proposal: agentLoopActions.proposal,
       status: agentLoopActions.status,
@@ -109,7 +111,10 @@ export async function projectNotification(turn: LockedTurn, message: ModelMessag
   const display = toolDisplay(raw, event.status);
   await db
     .update(messagePlugins)
-    .set({ state: display.state, error: display.error })
+    .set({
+      state: event.app ? { ...display.state, loopMcpApp: true } : display.state,
+      error: display.error,
+    })
     .where(eq(messagePlugins.id, original.id));
   await db
     .update(messages)
@@ -201,7 +206,7 @@ export async function restoreToolResults(
       // old acknowledgement with a receipt which arrived at a later version.
       if (
         anchor.content === display.content &&
-        isDeepStrictEqual(display.state, event.pluginState) &&
+        isDeepStrictEqual(display.state, publicPluginState(event.pluginState)) &&
         isDeepStrictEqual(display.error, event.pluginError)
       )
         anchor.content = receipt.resultJson;
@@ -227,4 +232,12 @@ export async function restoreToolResults(
     before.set(event.anchor, entries);
   }
   return history.flatMap((message) => [...(before.get(message.id) ?? []), message]);
+}
+
+function publicPluginState(value: unknown) {
+  if (value && typeof value === 'object' && 'loopMcpApp' in value && value.loopMcpApp === true) {
+    const { loopMcpApp: _, ...rest } = value;
+    return rest;
+  }
+  return value;
 }

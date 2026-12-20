@@ -2,6 +2,7 @@ import { and, eq, inArray, lte } from 'drizzle-orm';
 
 import { agentLoopActions as actions, agentLoopToolSessions as sessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import type { McpAppResult } from '@/libs/mcp/catalog';
 import { type McpContinuation, McpSuspended } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
@@ -18,7 +19,7 @@ import { open, seal } from './privateState';
 import { lockSession } from './state';
 
 type Due = { actionId: string; owner: string; version: number };
-type Outcome = { success: boolean; content: string; unknown?: boolean };
+type Outcome = { success: boolean; content: string; unknown?: boolean; app?: McpAppResult };
 const unavailable = { success: false, unknown: true, content: 'Tool continuation unavailable.' };
 
 export async function closeSession(turn: LockedTurn, action: StoredAction, response?: Outcome) {
@@ -37,7 +38,7 @@ export async function closeSession(turn: LockedTurn, action: StoredAction, respo
       action.dispatchedAt.getTime(),
       Date.now(),
     );
-    return (await record(turn, action, receipt)).eventId;
+    return (await record(turn, action, receipt, response.app)).eventId;
   }
 }
 
@@ -145,11 +146,15 @@ export async function resumeSession(db: LobeChatDatabase, config: LoopDeployment
       input.resume,
       input.version,
     );
+    let app: McpAppResult | undefined;
     const result = await executeConnector(db, input.run, input.tool, input.args, {
+      onAppResult: (view) => {
+        app = view;
+      },
       signal,
       interaction,
     });
-    if (!input.resume.cancel) await finishSession(db, config, expected, result);
+    if (!input.resume.cancel) await finishSession(db, config, expected, { ...result, app });
   } catch (error) {
     if (error instanceof McpSuspended) return;
     await finishSession(db, config, expected, unavailable);
