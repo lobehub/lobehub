@@ -464,6 +464,7 @@
     "pure-rand": "^7.0.1",
     "pwa-install-handler": "^2.6.5",
     "query-string": "^9.5.0",
+    "quickjs-emscripten": "0.32.0",
     "random-words": "^2.0.1",
     "rc-util": "^5.44.4",
     "react": "19.2.7",

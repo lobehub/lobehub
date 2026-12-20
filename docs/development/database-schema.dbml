@@ -1134,6 +1134,49 @@ table agent_loop_waits {
   }
 }
 
+table agent_loop_code_calls {
+  id text [pk, not null]
+  parent_action_id text [not null]
+  position integer [not null]
+  name text [not null]
+  definition_version text [not null]
+  args_digest text [not null]
+  sealed_arguments text [not null]
+  status text [not null]
+  version integer [not null]
+  decision_digest text
+  result_digest text
+  dispatched_at "timestamp with time zone"
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (parent_action_id, position) [name: 'agent_loop_code_position', unique]
+  }
+}
+
+table agent_loop_tool_sessions {
+  action_id text [pk, not null]
+  deployment_id text [not null]
+  binding text [not null]
+  kind text [not null]
+  phase text [not null]
+  version integer [not null]
+  round integer [not null]
+  checkpoint text
+  response_digests jsonb [not null]
+  next_due "timestamp with time zone"
+  deadline "timestamp with time zone" [not null]
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (deployment_id, next_due) [name: 'agent_loop_tool_due']
+  }
+}
+
 table agent_loop_trace_archives {
   operation_id text [pk, not null]
   deployment_id text [not null]
