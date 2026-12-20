@@ -80,6 +80,7 @@ import {
   waitForGatewayConnected,
 } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
+import { notifyLoopSuccessor } from './loopApprovalHints';
 import { createLoopSession, measureLoopStart } from './loopSession';
 import {
   type GatewayMuxIdentity,
@@ -194,7 +195,7 @@ export class GatewayActionImpl {
    * Mirror the hub's `op_lifecycle` notices into `gatewayFeed`. Attached once
    * per mux: the feed is connection-level, not per subscription.
    */
-  #attachGatewayFeed = (mux: GatewayMuxClient): void => {
+  #attachGatewayFeed = (mux: GatewayMuxClient, owner?: GatewayMuxIdentity): void => {
     if (this.#feedAttachedMuxes.has(mux)) return;
     this.#feedAttachedMuxes.add(mux);
     mux.on('lifecycle', (lifecycle: MuxOpLifecycleMessage) => {
@@ -216,6 +217,10 @@ export class GatewayActionImpl {
         false,
         'gateway/lifecycle',
       );
+      if (lifecycle.meta?.originActionId) {
+        if (owner) notifyLoopSuccessor(lifecycle.meta, owner.workspaceId);
+        return;
+      }
       // The hub repeats a status on every stored change; act on transitions only.
       if (lifecycle.status !== previousStatus) this.#followUnownedRun(lifecycle);
     });
@@ -410,7 +415,10 @@ export class GatewayActionImpl {
     let muxClient: OperationClient | undefined;
     if (useGatewayMux) {
       const mux = this.resolveGatewayMux(muxIdentity);
-      this.#attachGatewayFeed(mux);
+      this.#attachGatewayFeed(
+        mux,
+        go && !muxIdentity.observedOperationId && !agentShareId ? muxIdentity : undefined,
+      );
       if (!go) this.#attachMuxFallback(mux, muxIdentity);
       // The mux mints its own token via `getToken` on every dial, so `token`
       // is unused here and `auth_expired` never fires on this client.

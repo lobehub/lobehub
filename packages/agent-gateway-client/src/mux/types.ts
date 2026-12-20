@@ -190,7 +190,10 @@ export interface MuxSubscribeFailedMessage {
 export interface MuxOperationMeta {
   agentId?: string;
   groupId?: string;
+  /** Paired with originActionId on owner-only successor hints. */
+  historyRev?: number;
   mirrorToOperationId?: string;
+  originActionId?: string;
   parentOperationId?: string;
   rootOperationId?: string;
   scope?: string;

@@ -10,6 +10,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { LoopContextTrigger } from '@/features/ChatInput/ActionBar/Token/loopContextTrigger';
 import { createLoopClient, LoopRequestError, type PendingLoopAction } from '@/services/agentLoop';
 import { useChatStore } from '@/store/chat';
+import { watchLoopSuccessors } from '@/store/chat/slices/agentRun/actions/transports/gateway/loopApprovalHints';
 import { followQueuedTurn } from '@/store/chat/slices/agentRun/actions/transports/gateway/loopSession';
 
 import LoopApproval, { watchDecisions } from './LoopApproval';
@@ -62,15 +63,26 @@ const LoopPendingApprovals = ({ context }: { context: ConversationContext }) => 
         });
     };
     reload();
-    const stop = watchDecisions(() => {
+    const revalidate = () => {
       loop?.refresh();
       reload();
-    });
+    };
+    const stop = watchDecisions(revalidate);
+    const detach = watchLoopSuccessors(
+      { agentId, topicId, threadId, workspaceId },
+      (id) =>
+        previous.current?.key === key &&
+        !!previous.current.items?.some(({ action }) => action.actionId === id),
+      revalidate,
+    );
     window.addEventListener('focus', reload);
+    window.addEventListener('online', revalidate);
     return () => {
       inFlight?.abort();
       stop?.();
+      detach();
       window.removeEventListener('focus', reload);
+      window.removeEventListener('online', revalidate);
     };
   }, [
     active,

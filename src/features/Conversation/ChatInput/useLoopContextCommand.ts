@@ -10,17 +10,21 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { isContextCommand } from './loopContext';
 import { loopForTopic } from './loopRun';
 
-export const useLoopContextCommand = (context: ConversationContext, key: string) => {
-  const { agentId, agentShareId, topicId } = context;
+export const useLoopBinding = (agentId?: string | null, topicId?: string | null) => {
   const harness = useChatStore((state) =>
     topicId ? topicSelectors.getTopicById(topicId)(state)?.metadata?.harness : undefined,
   );
-  const connected = useChatStore((state) => !!loopForTopic(state, topicId, context.threadId));
   const initial = useAgentStore((state) =>
     !topicId && agentId ? state.agentMap[agentId]?.chatConfig?.newTopicHarness : undefined,
   );
-  const enabled =
-    !!agentId && !agentShareId && (connected || routesThroughGo(topicId, harness, initial));
+  return routesThroughGo(topicId, harness, initial);
+};
+
+export const useLoopContextCommand = (context: ConversationContext, key: string) => {
+  const { agentId, agentShareId, topicId } = context;
+  const go = useLoopBinding(agentId, topicId);
+  const connected = useChatStore((state) => !!loopForTopic(state, topicId, context.threadId));
+  const enabled = !!agentId && !agentShareId && (connected || go);
   const [openKey, setOpenKey] = useState<string>();
   const open = useCallback(() => setOpenKey(key), [key]);
   const close = useCallback(() => setOpenKey(undefined), []);

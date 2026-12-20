@@ -14,6 +14,7 @@ import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
 import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBar/useProjectTopicDirectory';
 import { ChatInput } from '@/features/Conversation';
+import { useLoopBinding } from '@/features/Conversation/ChatInput/useLoopContextCommand';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useProviderBindingValidation } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
@@ -98,6 +99,7 @@ const HeterogeneousChatInput = memo(() => {
   // The conversation's own topic: a side-by-side pane must gate on its topic's
   // device binding, not the main column's.
   const topicId = useConversationStore(contextSelectors.topicId);
+  const go = useLoopBinding(agentId, topicId);
   const { isConfigured, goToConfig } = useHeteroAgentCloudConfig(agentId);
   const navigate = useWorkspaceAwareNavigate();
 
@@ -167,7 +169,7 @@ const HeterogeneousChatInput = memo(() => {
       providerType,
     });
   const showApiModeModel = !!agentId && isApiAuth && executionTarget === 'local';
-  const apiModeTargetUnsupported = isApiAuth && executionTarget !== 'local';
+  const apiModeTargetUnsupported = isApiAuth && (go || executionTarget !== 'local');
   const validateProviderBinding =
     (apiConfigMissing || !!providerApiConfig) && executionTarget === 'local';
   const { blocked: apiModeBindingBlocked, error: apiModeBindingError } =
@@ -207,11 +209,13 @@ const HeterogeneousChatInput = memo(() => {
   // bound device (including desktop "local" opened from web). The
   // bound device must be online before we let the user send — guard it here
   // instead of failing at dispatch time.
+  // A delegated Go turn uses its own gateway. Legacy presence cannot establish
+  // availability there. The host checks registration and the device ticket.
   const isDeviceExecution = executionTarget === 'device' && !!agencyConfig?.boundDeviceId;
 
   const { status, refresh } = useRemoteAgentDeviceGuard({
     agentId,
-    enabled: isDeviceExecution,
+    enabled: isDeviceExecution && !go,
     topicId: scopeTopicId,
   });
 
@@ -220,7 +224,7 @@ const HeterogeneousChatInput = memo(() => {
   // dispatched into a machine that is still booting. Waking has a cost and cannot be undone, so
   // it waits for the member's own device preference: until then `boundDeviceId` may be the
   // shared row's machine, not the one this member picked.
-  const wakeEnabled = isDeviceExecution && !isPreferenceLoading;
+  const wakeEnabled = !go && isDeviceExecution && !isPreferenceLoading;
   const wake = useManagedDeviceWake(wakeEnabled ? (agencyConfig?.boundDeviceId ?? '') : '');
   const deviceWaking = wakeEnabled && wake.status === 'waking';
   const deviceWakeStalled = wakeEnabled && (wake.status === 'starting' || wake.status === 'failed');
@@ -439,12 +443,12 @@ const HeterogeneousChatInput = memo(() => {
       <ChatInput
         skipScrollMarginWithList
         allowExpand={false}
-        controlBarSlot={<HeteroControlBar deviceWaking={deviceWaking} />}
-        extraActionItems={extraActionItems}
+        controlBarSlot={go ? null : <HeteroControlBar deviceWaking={deviceWaking} />}
+        extraActionItems={go ? undefined : extraActionItems}
         leftActions={leftActions}
         notices={notices}
         rightActions={inputDisabled ? blockedRightActions : rightActions}
-        sendAreaPrefix={sendAreaPrefix}
+        sendAreaPrefix={go ? undefined : sendAreaPrefix}
         sendButtonProps={{ disabled: inputDisabled, shape: 'round' }}
         onEditorReady={(instance) => {
           // Sync to global ChatStore for compatibility with other features
