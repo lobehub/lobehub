@@ -15,6 +15,20 @@ export const resolveViteDevOrigin = () =>
 const SERVER_CONFIG_PLACEHOLDER =
   /window\.__SERVER_CONFIG__\s*=\s*undefined;\s*\/\*\s*SERVER_CONFIG\s*\*\//;
 
+// Chromium can fire beforeinstallprompt before the Get App page loads the installer.
+const pwaInstallHead = `<script>
+      window.__LOBE_PWA_INSTALL__ = { installed: false, promptEvent: null };
+      window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        window.__LOBE_PWA_INSTALL__.promptEvent = event;
+      });
+      window.addEventListener('appinstalled', () => {
+        window.__LOBE_PWA_INSTALL__.installed = true;
+        window.__LOBE_PWA_INSTALL__.promptEvent = null;
+      });
+    </script>
+    <link rel="manifest" href="/manifest.webmanifest" />`;
+
 async function rewriteViteAssetUrls(
   html: string,
   origin = resolveViteDevOrigin(),
@@ -94,7 +108,7 @@ export async function fetchViteDevTemplate(
 
 export function renderSpaHtml(
   template: string,
-  options: { seoMeta: string; serverConfig: unknown },
+  options: { enablePwaInstall?: boolean; seoMeta: string; serverConfig: unknown },
 ): Response {
   // Function replacers: a string replacement would expand `$&`, `$'` and `` $` `` in titles and config.
   let html = template.replace(
@@ -102,7 +116,9 @@ export function renderSpaHtml(
     () => `window.__SERVER_CONFIG__ = ${serializeForHtml(options.serverConfig)};`,
   );
 
-  html = html.replace('<!--SEO_META-->', () => options.seoMeta);
+  html = html.replace('<!--SEO_META-->', () =>
+    options.enablePwaInstall ? `${pwaInstallHead}\n    ${options.seoMeta}` : options.seoMeta,
+  );
   html = html.replace('<!--ANALYTICS_SCRIPTS-->', '');
 
   return new Response(html, {

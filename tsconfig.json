@@ -15,7 +15,7 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
-    "types": ["vitest/globals"],
+    "types": ["dom-chromium-installation-events", "vitest/globals"],
     "paths": {
       "@/database/*": ["./packages/database/src/*"],
       "@/const/*": ["./packages/const/src/*", "./src/const/*"],

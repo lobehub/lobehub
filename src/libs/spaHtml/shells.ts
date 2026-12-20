@@ -77,7 +77,7 @@ export const renderMainShell = async ({
 
   const serverConfig: SPAServerConfig = { ...(await buildMainSpaConfig()), isMobile };
 
-  return renderSpaHtml(template, { seoMeta, serverConfig });
+  return renderSpaHtml(template, { enablePwaInstall: true, seoMeta, serverConfig });
 };
 
 export const renderAuthShell = async ({
