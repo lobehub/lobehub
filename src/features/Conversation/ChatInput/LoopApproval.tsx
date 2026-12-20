@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import dynamic from '@/libs/next/dynamic';
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
 
-import { actionLabel, isLocalDeviceAction } from './loopRun';
+import { actionLabel, isLocalDeviceAction, requiresFileVersion } from './loopRun';
 
 export const ActionName = ({ action }: { action: LoopAction }) => (
   <>
@@ -72,19 +72,29 @@ const LoopApproval = (props: Props) => {
 const DecisionCard = ({ action, client, onSettled }: Props) => {
   const { t } = useTranslation(['chat', 'common']);
   const [busy, setBusy] = useState(false);
-  const [attempts] = useState(() => new Map<Decision, string>());
+  const [attempts] = useState(() => new Map<string, string>());
   const locked = useRef(false);
   const showDirectory = isLocalDeviceAction(action);
   const checkingDirectory = showDirectory && action.workingDirectory === undefined;
+  const bindFile = requiresFileVersion(action);
+  const canApprove =
+    !checkingDirectory && (!bindFile || (!!action.workingDirectory && !!action.resourceVersion));
   const decide = async (decision: Decision) => {
     if (locked.current || Date.now() >= action.deadlineMs) return;
-    if (decision === 'approve' && checkingDirectory) return;
-    const commandId = attempts.get(decision) ?? nanoid();
-    attempts.set(decision, commandId);
+    if (decision === 'approve' && !canApprove) return;
+    const resourceVersion = bindFile && decision === 'approve' ? action.resourceVersion : undefined;
+    const attempt = JSON.stringify([action.actionId, action.version, decision, resourceVersion]);
+    const commandId = attempts.get(attempt) ?? nanoid();
+    attempts.set(attempt, commandId);
     locked.current = true;
     setBusy(true);
     try {
-      await client.decide(action.actionId, { commandId, decision, version: action.version });
+      await client.decide(action.actionId, {
+        commandId,
+        decision,
+        ...(resourceVersion && { resourceVersion }),
+        version: action.version,
+      });
       announceDecision();
       toast.success(t('loop.command.accepted'));
     } catch (error) {
@@ -117,6 +127,18 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
               </code>
             </>
           )}
+          {bindFile && !checkingDirectory && (
+            <div>
+              {canApprove ? (
+                <>
+                  <Text type={'secondary'}>{t('loop.action.fileVersion')}</Text>{' '}
+                  <code dir={'ltr'}>{action.resourceVersion}</code>
+                </>
+              ) : (
+                t('loop.action.fileVersionUnavailable')
+              )}
+            </div>
+          )}
         </div>
       )}
       <pre
@@ -132,7 +154,7 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
       </pre>
       <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
         <Button
-          disabled={busy || checkingDirectory}
+          disabled={busy || !canApprove}
           size={'small'}
           type={'primary'}
           onClick={() => decide('approve')}

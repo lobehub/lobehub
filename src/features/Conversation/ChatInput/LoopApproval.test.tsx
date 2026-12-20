@@ -56,6 +56,42 @@ describe('device approval', () => {
     );
   });
 
+  it.each(['writeFile', 'editFile', 'moveFiles'])(
+    'only approves a confirmed %s revision',
+    async (api) => {
+      const decide = vi.fn();
+      const name = 'lobe-local-system____' + api + '____builtin';
+      const action = { ...fixture, name, workingDirectory: '/projects' };
+      const { rerender } = render(card(action, decide));
+      expect(button().disabled).toBe(true);
+      expect(screen.getByRole('status').textContent).toContain(
+        'loop.action.fileVersionUnavailable',
+      );
+      const resourceVersion = 'a'.repeat(64);
+      rerender(card({ ...action, workingDirectory: null, resourceVersion }, decide));
+      expect(button().disabled).toBe(true);
+      rerender(card({ ...action, resourceVersion }, decide));
+      expect(screen.getByRole('status').textContent).toContain(resourceVersion);
+      fireEvent.click(button());
+      await waitFor(() => expect(button().disabled).toBe(false));
+      expect(decide).toHaveBeenCalledWith(action.actionId, {
+        commandId: expect.any(String),
+        decision: 'approve',
+        resourceVersion,
+        version: action.version,
+      });
+      const next = 'b'.repeat(64);
+      rerender(card({ ...action, resourceVersion: next }, decide));
+      fireEvent.click(button());
+      await waitFor(() => expect(button().disabled).toBe(false));
+      expect(decide.mock.calls[1][1].commandId).not.toBe(decide.mock.calls[0][1].commandId);
+      expect(decide.mock.calls[1][1].resourceVersion).toBe(next);
+      fireEvent.click(screen.getByRole('button', { name: 'loop.action.reject' }));
+      await waitFor(() => expect(decide.mock.calls[2][1].decision).toBe('reject'));
+      expect(decide.mock.calls[2][1]).not.toHaveProperty('resourceVersion');
+    },
+  );
+
   it('distinguishes an unbound directory and leaves unrelated tools alone', () => {
     const { rerender } = render(card({ ...fixture, workingDirectory: null }));
     expect(screen.getByRole('status').textContent).toBe('loop.action.directoryDefault');

@@ -26,7 +26,7 @@ const applied = z.object({
   seq: z.number().int().nonnegative(),
 });
 // A local path must be confirmed by the current owner's REST projection.
-const streamAction = loopActionSchema.omit({ workingDirectory: true });
+const streamAction = loopActionSchema.omit({ resourceVersion: true, workingDirectory: true });
 const progress = z.object({
   actionId: z.string().optional(),
   message: z.string().optional(),
@@ -93,12 +93,15 @@ export class LoopProjection {
       if (
         action.executor !== 'device' ||
         action.status !== 'pending' ||
-        action.workingDirectory !== undefined
+        (action.workingDirectory !== undefined && action.resourceVersion !== undefined)
       )
         return action;
       const item = confirmed.get(action.actionId);
       if (
         item?.workingDirectory === undefined ||
+        (action.workingDirectory !== undefined &&
+          (action.workingDirectory !== item.workingDirectory || !item.resourceVersion)) ||
+        (action.resourceVersion !== undefined && action.resourceVersion !== item.resourceVersion) ||
         item.executor !== action.executor ||
         item.status !== action.status ||
         item.version !== action.version ||
@@ -111,7 +114,11 @@ export class LoopProjection {
       )
         return action;
       changed = true;
-      return { ...action, workingDirectory: item.workingDirectory };
+      return {
+        ...action,
+        ...(item.resourceVersion && { resourceVersion: item.resourceVersion }),
+        workingDirectory: item.workingDirectory,
+      };
     });
     if (changed) this.view = { ...view, pendingActions };
     return changed;

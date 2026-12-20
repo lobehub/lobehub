@@ -109,6 +109,33 @@ describe('authorized view', () => {
     expect(state.view.pendingActions[0].workingDirectory).toBeNull();
     expect(state.confirmDirectories(parked)).toBe(false);
   });
+  it('accepts a file revision only from the matching authorized owner read', () => {
+    const state = new LoopProjection(base);
+    const action = { ...proposal, name: 'lobe-local-system____writeFile' };
+    const confirmed = { ...action, workingDirectory: '/approved', resourceVersion: 'e'.repeat(64) };
+    expect(state.apply(frame({ kind: 'action.updated', payload: confirmed }))).toBe(true);
+    expect(state.view.pendingActions).toEqual([action]);
+    expect(
+      state.confirmDirectories({
+        ...parked,
+        pendingActions: [{ ...action, workingDirectory: '/approved' }],
+      }),
+    ).toBe(true);
+    expect(
+      state.confirmDirectories({
+        ...parked,
+        pendingActions: [{ ...confirmed, workingDirectory: '/other' }],
+      }),
+    ).toBe(false);
+    expect(state.confirmDirectories({ ...parked, pendingActions: [confirmed] })).toBe(true);
+    expect(
+      state.confirmDirectories({
+        ...parked,
+        pendingActions: [{ ...confirmed, resourceVersion: 'f'.repeat(64) }],
+      }),
+    ).toBe(false);
+    expect(state.view.pendingActions).toEqual([confirmed]);
+  });
   it.each(['workspace', 'visitor'])(
     'keeps owner-only details out of %s snapshots and events',
     (scope) => {

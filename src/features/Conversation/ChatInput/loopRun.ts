@@ -19,6 +19,10 @@ export const isLocalDeviceAction = (action: LoopAction) =>
   action.executor === 'device' &&
   action.name.startsWith('lobe-local-system' + PLUGIN_SCHEMA_SEPARATOR);
 
+export const requiresFileVersion = (action: LoopAction) =>
+  isLocalDeviceAction(action) &&
+  ['writeFile', 'editFile', 'moveFiles'].includes(action.name.split(PLUGIN_SCHEMA_SEPARATOR)[1]);
+
 const mayRequestInput = (a: LoopAction) =>
   a.status === 'claimed' && !a.inputRequired && (a.executor === 'mcp' || a.executor === 'code');
 
@@ -30,7 +34,10 @@ export function useWorkingToolRefresh(actions: LoopAction[], refresh?: () => voi
   // The socket never supplies a device path. Read it from the authorized
   // snapshot and stop refreshing as soon as that action version is confirmed.
   const needsDirectory = (item: LoopAction) =>
-    item.status === 'pending' && isLocalDeviceAction(item) && item.workingDirectory === undefined;
+    item.status === 'pending' &&
+    isLocalDeviceAction(item) &&
+    (item.workingDirectory === undefined ||
+      (requiresFileVersion(item) && !!item.workingDirectory && !item.resourceVersion));
   const checking = actions.some(needsDirectory);
   const deadline = actions.reduce(
     (latest, item) =>
