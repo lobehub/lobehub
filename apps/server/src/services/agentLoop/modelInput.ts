@@ -219,8 +219,28 @@ function attachmentId(part: ModelMessage['parts'][number]) {
   );
 }
 
+function visiblePart(owner: Owner, input: StreamModelRequest, part: ModelMessage['parts'][number]) {
+  if (!part.routeRef && !part.provider) return true;
+  const route = owner.plan?.route;
+  if (
+    route?.routeRef &&
+    part.routeRef === route.routeRef &&
+    part.provider &&
+    part.provider === route.provider &&
+    part.provider === input.provider
+  )
+    return true;
+  if (part.required) revoked();
+  return false;
+}
+
 async function attachments(db: LobeChatDatabase, owner: Owner, input: StreamModelRequest) {
-  const ids = input.messages.flatMap((item) => item.parts.map(attachmentId).filter(Boolean));
+  const ids = input.messages.flatMap((item) =>
+    item.parts
+      .filter((part) => visiblePart(owner, input, part))
+      .map(attachmentId)
+      .filter(Boolean),
+  );
   const attached = new Map<string, { mime: string; url: string; text?: string; version: bigint }>();
   if (!ids.length) return attached;
   const rows = await readAttachments(
@@ -276,6 +296,7 @@ export async function payloadFor(
     const sameChannel =
       role === 'assistant' &&
       !!plan?.route?.routeRef &&
+      input.provider === plan.route.provider &&
       item.provider === input.provider &&
       item.routeRef === plan.route.routeRef;
     const scoped = sameChannel && supports('signatures');
@@ -292,12 +313,20 @@ export async function payloadFor(
       }));
     if ((reasoning && sameChannel && supports('reasoning')) || (signature && scoped))
       message.reasoning = {
-        content: reasoning,
+        content: supports('reasoning') ? reasoning : '',
         signature: scoped && signature ? signature : undefined,
       };
     if (item.parts.length) {
       message.content = content ? [{ type: 'text', text: content }] : [];
       for (const part of item.parts) {
+        if (!visiblePart(owner, input, part)) {
+          // Match the worker's portable projection, including attachment-only turns.
+          message.content.push({
+            type: 'text',
+            text: '[Historical attachment unavailable on this route]',
+          });
+          continue;
+        }
         const reference = attachmentId(part);
         if (!reference) {
           if (part.text) message.content.push({ type: 'text', text: part.text });

@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { PlanSchema, ProjectionCursorSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import {
+  MaterialSchema,
+  PlanSchema,
+  ProjectionCursorSchema,
+} from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import {
   type AttemptBoundary,
@@ -89,6 +93,45 @@ describe('frozen provider requests', () => {
     expect((await payloadFor(db, owner, input)).messages[0].reasoning?.signature).toBe('signed');
     input.messages[0].role = 'user';
     expect((await payloadFor(db, owner, input)).messages[0].reasoning).toBeUndefined();
+  });
+
+  it('projects a signature without private reasoning when only signatures are enabled', async () => {
+    const { db, owner, input } = fixture();
+    owner.plan.route!.capabilities.push('signatures');
+    Object.assign(input.messages[0], {
+      provider: input.provider,
+      reasoning: 'hidden',
+      role: 'assistant',
+      routeRef: 'original',
+      signature: 'bound',
+    });
+    const payload = await payloadFor(db, owner, input);
+    expect(payload.messages[0].reasoning?.signature).toBe('bound');
+    expect(JSON.stringify(payload)).not.toContain('hidden');
+  });
+
+  it('drops optional material from another route and blocks required or incomplete bindings', async () => {
+    const { db, owner, input } = fixture();
+    const material = create(MaterialSchema, {
+      provider: input.provider,
+      routeRef: 'other',
+      text: 'private-part',
+    });
+    input.messages[0].parts.push(material);
+    input.messages[0].content = '';
+    material.attachmentRef = 'do-not-resolve';
+    const projected = await payloadFor(db, owner, input);
+    expect(JSON.stringify(projected)).not.toContain('private-part');
+    expect(projected.messages[0].content).toEqual([
+      { type: 'text', text: '[Historical attachment unavailable on this route]' },
+    ]);
+    material.required = true;
+    await expect(payloadFor(db, owner, input)).rejects.toThrow();
+    material.attachmentRef = '';
+    material.routeRef = '';
+    await expect(payloadFor(db, owner, input)).rejects.toThrow();
+    material.routeRef = 'original';
+    expect(JSON.stringify(await payloadFor(db, owner, input))).toContain('private-part');
   });
 
   it('preserves explicit negatives and never invents abilities for a custom endpoint', () => {
