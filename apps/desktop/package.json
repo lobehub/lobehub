@@ -47,8 +47,8 @@
     "stylelint": "stylelint \"src/**/*.{css,less}\" --fix --allow-empty-input",
     "test": "vitest --run",
     "test:core-ota": "vitest run --config scripts/core-ota-test/vitest.config.mjs",
-    "type-check": "tsrs --noEmit -p tsconfig.json",
-    "typecheck": "tsrs --noEmit -p tsconfig.json",
+    "type-check": "tsrs --fast --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --fast --noEmit -p tsconfig.json",
     "update-server": "sh scripts/update-test/run-test.sh"
   },
   "dependencies": {
@@ -133,7 +133,7 @@
     "strip-ansi": "7.2.0",
     "stylelint": "^18.1.0",
     "superjson": "^2.2.6",
-    "tsrs": "7.1.0-beta.tsrs6",
+    "tsrs": "7.1.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "undici": "^8.11.2",
