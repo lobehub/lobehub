@@ -118,7 +118,7 @@ export const sendToConversation = async (
         (turn) => turn && (turn.threadId ?? null) === (threadId ?? null),
       );
       if (running) {
-        if (running.engine !== 'go-v1')
+        if (running.engine !== 'go-v1' || running.heteroType)
           throw new Error(`Wait for the current turn of ${topicId} to finish before sending.`);
         const queued = await queueLoopFollowUp(running.turnId ?? running.operationId, {
           commandId: entryId,
@@ -184,7 +184,7 @@ const UNWAKEABLE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
 const resolveTargetDevice = async (
   client: TrpcClient,
   device: string,
-  { allowOffline = false }: { allowOffline?: boolean } = {},
+  { allowOffline = false, agentId }: { allowOffline?: boolean; agentId?: string } = {},
 ): Promise<{ asleep: boolean; deviceId: string; online: boolean }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
@@ -198,6 +198,7 @@ const resolveTargetDevice = async (
     identitySource?: string | null;
     managedPhase?: ManagedDevicePhase;
     online?: boolean;
+    registered?: boolean;
   }[];
   const matched = devices.find((candidate) => candidate.deviceId === deviceId);
   if (!matched) {
@@ -216,6 +217,14 @@ const resolveTargetDevice = async (
   }
   // A worktree turn is queued by the server and waits for its device.
   if (allowOffline) return { asleep: false, deviceId, online: false };
+  // The legacy gateway does not see a device connected only to Go. A
+  // registered device is still checked for ownership and availability by
+  // the selected gateway. Never reroute to a replacement device.
+  if (matched.registered && agentId) {
+    const config = await client.agent.getAgentConfigById.query({ agentId });
+    if (config?.chatConfig?.newTopicHarness === 'go-v1')
+      return { asleep: false, deviceId, online: false };
+  }
   throw new Error(
     device === 'local'
       ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
@@ -368,7 +377,10 @@ export const sendToNewConversation = async (
   if (params.device) {
     // A worktree turn is queued by the server and waits for its device, so an
     // offline one is accepted there; any other run needs the device now.
-    target = await resolveTargetDevice(client, params.device, { allowOffline: params.worktree });
+    target = await resolveTargetDevice(client, params.device, {
+      agentId,
+      allowOffline: params.worktree,
+    });
     request.deviceId = target.deviceId;
     if (target.asleep) deviceAsleep = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution

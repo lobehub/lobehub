@@ -74,7 +74,7 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
       >
         {context && (
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-            {owner ? (
+            {owner && !view.heteroType ? (
               <ModelSwitchPanel
                 model={context.model}
                 openOnHover={false}

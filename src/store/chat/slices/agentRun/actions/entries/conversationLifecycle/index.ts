@@ -1,7 +1,7 @@
 // Disable the auto sort key eslint rule to make the code more logic and readable
 import { createCallAgentManifest } from '@lobechat/builtin-tool-agent-management';
 import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
-import { isDesktop, isHeterogeneousAgentModelId, LOADING_FLAT } from '@lobechat/const';
+import { isDesktop, LOADING_FLAT } from '@lobechat/const';
 import { collectHeteroAttachedFiles } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopicMetadata,
@@ -58,7 +58,6 @@ import {
   topicSelectors,
 } from '@/store/chat/selectors';
 import { leaveBlankConversationBucket } from '@/store/chat/slices/agentRun/actions/clearBlankBucket';
-import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import {
   executeDirectMention,
   toDirectMentionThreadTitle,
@@ -137,7 +136,7 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
-import { resolveSendHarness, shouldUseGateway } from './sendHarness';
+import { resolveComposerRuntime, resolveSendHarness, shouldUseGateway } from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 
 /**
@@ -495,30 +494,31 @@ export class ConversationLifecycleActionImpl {
     const { inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
     if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
 
-    // Legacy agents may only carry `model: '<cli-type>'`. Keep gateway routing
-    // unchanged when it is available. Recover the provider when gateway mode is
-    // off so desktop can still spawn locally and non-desktop (Android/web) still
-    // routes through Gateway instead of the Provider API.
-    const heterogeneousProvider =
-      agencyConfig?.heterogeneousProvider ??
-      (!isGatewayMode && isHeterogeneousAgentModelId(agentConfig?.model)
-        ? { type: agentConfig.model }
-        : undefined);
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider,
+    const { external, heterogeneousProvider, runtimeType } = resolveComposerRuntime({
+      agencyConfig,
+      desktopId: getElectronStoreState().gatewayDeviceInfo?.deviceId,
+      forceRuntime,
+      go,
       isGatewayMode,
       isWorkspaceAgent: !!agent?.workspaceId,
-      // Callers that need to pin the runtime (e.g. task topics that were
-      // started server-side via runTask) pass `forceRuntime` to override
-      // the agent's local/cloud preference.
-      parentRuntime: forceRuntime,
+      model: agentConfig?.model,
       workspaceScoped,
     });
 
     if (
       unavailable ||
+      (external &&
+        (external.unsupported ||
+          files?.length ||
+          localFileReferences.length ||
+          context.threadId ||
+          isCreatingNewThread ||
+          selectedTools.length ||
+          selectedSkillIds.length ||
+          contextSelections?.length ||
+          pageSelections?.length ||
+          firstSendWorktree ||
+          (forceRuntime && forceRuntime !== 'gateway'))) ||
       (go && (directMentionRoute || runtimeType !== 'gateway' || onlyAddUserMessage))
     ) {
       const key = unavailable ? 'runHarness.unavailable' : 'runHarness.unsupported';
@@ -1586,6 +1586,7 @@ export class ConversationLifecycleActionImpl {
         // keeps it in the chat instead of handing the text back to the composer.
         const result = await this.#get().executeGatewayAgent({
           browserSubmittedAt,
+          ...(external?.deviceId && { externalDeviceId: external.deviceId }),
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.
           clientIds: {

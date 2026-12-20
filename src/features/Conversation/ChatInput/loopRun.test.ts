@@ -123,4 +123,12 @@ describe('live composer commands', () => {
     await expect(sendLoopText(loop, 'followUp', 'next')).resolves.toBe(false);
     expect(command).toHaveBeenCalledTimes(2);
   });
+
+  it('does not send steer or queued model turns to an external CLI execution', async () => {
+    const { command, loop, view } = setup();
+    Object.assign(view, { heteroType: 'codex' });
+    await expect(sendLoopText(loop, 'steer', 'text')).resolves.toBe(false);
+    await expect(sendLoopText(loop, 'followUp', 'text')).resolves.toBe(false);
+    expect(command).not.toHaveBeenCalled();
+  });
 });

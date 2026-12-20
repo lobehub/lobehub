@@ -6,7 +6,48 @@ import { topicService } from '@/services/topic';
 import * as agentStore from '@/store/agent';
 import type { ChatStore } from '@/store/chat/store';
 
-import { resolveSendHarness } from './sendHarness';
+import { externalLoopDevice, resolveComposerRuntime, resolveSendHarness } from './sendHarness';
+
+describe('external CLI loop selection', () => {
+  it('pins the configured device or this desktop and never picks a device for an ordinary model', () => {
+    expect(externalLoopDevice({ boundDeviceId: 'pinned' }, 'claude-code', 'desktop')).toEqual({
+      deviceId: 'pinned',
+      unsupported: false,
+    });
+    expect(
+      externalLoopDevice({ heterogeneousProvider: { type: 'claude-code' } }, 'external', 'desktop'),
+    ).toEqual({ deviceId: 'desktop', unsupported: false });
+    expect(externalLoopDevice(undefined, 'model', 'desktop')).toBeUndefined();
+  });
+  it('routes a signed-in desktop CLI through Go and never uses the current computer for a workspace', () => {
+    const desktop = {
+      model: 'codex',
+      go: true,
+      desktopId: 'local',
+      isGatewayMode: true,
+      isWorkspaceAgent: false,
+    };
+    expect(resolveComposerRuntime(desktop)).toMatchObject({
+      external: { deviceId: 'local', unsupported: false },
+      runtimeType: 'gateway',
+    });
+    expect(resolveComposerRuntime({ ...desktop, workspaceScoped: true })).toMatchObject({
+      external: { unsupported: true },
+      runtimeType: 'gateway',
+    });
+    expect(resolveComposerRuntime({ ...desktop, go: false }).external).toBeUndefined();
+  });
+  it.each([
+    { executionTarget: 'device' as const },
+    { executionTarget: 'sandbox' as const },
+    { executionTarget: 'none' as const },
+    { heterogeneousProvider: { type: 'claude-code' as const, command: 'private' } },
+    { heterogeneousProvider: { type: 'claude-code' as const, authMode: 'api' as const } },
+    { heterogeneousProvider: { type: 'claude-code' as const, env: { TOKEN: 'private' } } },
+  ])('blocks unsupported targets and launch overrides before dispatch', (agency) => {
+    expect(externalLoopDevice(agency, 'claude-code', 'desktop')?.unsupported).toBe(true);
+  });
+});
 
 const context = { agentId: 'a', scope: 'main' as const, topicId: 't' };
 const bound = { id: 't', metadata: { harness: 'go-v1' } } as ChatTopic;

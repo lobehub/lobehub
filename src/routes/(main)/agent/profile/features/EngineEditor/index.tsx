@@ -81,6 +81,32 @@ const EngineEditor = memo(() => {
         </Text>
       </Flexbox>
       <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
+      {showHarness && (
+        <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+          <Flexbox gap={4}>
+            <Text weight={500}>{t('settingAgent.newTopicHarness.title')}</Text>
+            <Text type={'secondary'}>{t('settingAgent.newTopicHarness.desc')}</Text>
+          </Flexbox>
+          <Switch
+            aria-label={t('settingAgent.newTopicHarness.title')}
+            checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
+            disabled={!canEdit || savingHarness}
+            onChange={async (checked) => {
+              if (!canEdit || savingHarness) return;
+              setSavingHarness(true);
+              try {
+                await updateAgentConfigById(agentId, {
+                  chatConfig: { newTopicHarness: checked ? 'go-v1' : 'legacy' },
+                });
+              } catch {
+                toast.error(t('operationFailed', { ns: 'common' }));
+              } finally {
+                setSavingHarness(false);
+              }
+            }}
+          />
+        </Flexbox>
+      )}
     </Flexbox>
   );
 
@@ -237,36 +263,6 @@ const EngineEditor = memo(() => {
                         ),
                         desc: t('settingAgent.reasoning.desc'),
                         label: t('settingAgent.reasoning.title'),
-                        layout: 'horizontal' as const,
-                        minWidth: undefined,
-                      },
-                    ]
-                  : []),
-                ...(showHarness
-                  ? [
-                      {
-                        children: (
-                          <Switch
-                            aria-label={t('settingAgent.newTopicHarness.title')}
-                            checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
-                            disabled={!canEdit || savingHarness}
-                            onChange={async (checked) => {
-                              if (!canEdit || savingHarness) return;
-                              setSavingHarness(true);
-                              try {
-                                await updateAgentConfigById(agentId, {
-                                  chatConfig: { newTopicHarness: checked ? 'go-v1' : 'legacy' },
-                                });
-                              } catch {
-                                toast.error(t('operationFailed', { ns: 'common' }));
-                              } finally {
-                                setSavingHarness(false);
-                              }
-                            }}
-                          />
-                        ),
-                        desc: t('settingAgent.newTopicHarness.desc'),
-                        label: t('settingAgent.newTopicHarness.title'),
                         layout: 'horizontal' as const,
                         minWidth: undefined,
                       },

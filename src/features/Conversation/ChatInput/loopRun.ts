@@ -76,7 +76,7 @@ export const sendLoopText = async (
   text: string,
 ) => {
   const view = loop.getSnapshot();
-  if (!view || view.scope !== 'owner') return false;
+  if (!view || view.scope !== 'owner' || view.heteroType) return false;
   const key = JSON.stringify([view.turnId, view.generation, kind, text]);
   const previous = pending.get(loop);
   const command = previous?.key === key ? previous : { commandId: nanoid(), key };

@@ -833,12 +833,14 @@ export class GatewayActionImpl {
       ? this.#get().getOperationAbortSignal(parentOperationId)
       : undefined;
 
-    const desktopDeviceHints = await resolveDesktopDeviceHints(
-      executionContext.agentId,
-      executionContext.topicId
-        ? topicSelectors.getTopicById(executionContext.topicId)(this.#get())
-        : undefined,
-    );
+    const desktopDeviceHints = params.externalDeviceId
+      ? { deviceId: params.externalDeviceId, requireDevice: true }
+      : await resolveDesktopDeviceHints(
+          executionContext.agentId,
+          executionContext.topicId
+            ? topicSelectors.getTopicById(executionContext.topicId)(this.#get())
+            : undefined,
+        );
     const userInterventionConfig = resolveUserInterventionConfig();
 
     if (abortSignal?.aborted && !precreatedResult) {
@@ -1313,7 +1315,7 @@ export class GatewayActionImpl {
       onSilentEnd: () =>
         this.#isRunOverAfterSilentEnd({
           agentShareId,
-          heteroType: result.heteroType,
+          heteroType: result.engine === 'go-v1' ? null : result.heteroType,
           serverOperationId: result.operationId,
           topicId: result.topicId,
         }),
@@ -1332,7 +1334,7 @@ export class GatewayActionImpl {
         // op is authoritative; otherwise the server owns the settle, and the
         // local row only follows once the server proves the run over. Unknown
         // (`undefined`, rolling deploys) is preserved; normal runs send `null`.
-        if (!terminalReceived && result.heteroType !== null) {
+        if (!terminalReceived && result.engine !== 'go-v1' && result.heteroType !== null) {
           const { agentId, groupId } = resolvedMessageContext;
           const { operationId, topicId } = result;
           if (topicId && !agentShareId)
@@ -1689,7 +1691,7 @@ export class GatewayActionImpl {
       onSilentEnd: () =>
         this.#isRunOverAfterSilentEnd({
           agentShareId,
-          heteroType,
+          heteroType: params.engine === 'go-v1' ? null : heteroType,
           serverOperationId: operationId,
           topicId,
         }),
@@ -1701,7 +1703,7 @@ export class GatewayActionImpl {
         if (!terminalReceived) this.#get().completeOperation(gatewayOpId);
 
         // External producer: no transport signal proves it ended (see `executeGatewayAgent`).
-        if (!terminalReceived && heteroType !== null) {
+        if (!terminalReceived && params.engine !== 'go-v1' && heteroType !== null) {
           const { agentId } = context;
           if (!agentShareId) this.#retireExternalRow({ agentId, operationId, topicId });
           return;

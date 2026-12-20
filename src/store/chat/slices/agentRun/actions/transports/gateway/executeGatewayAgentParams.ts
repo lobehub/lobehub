@@ -26,6 +26,8 @@ export interface ExecuteGatewayAgentParams {
   clientOperations?: ClientOperationSnapshot[];
   /** Agent/runtime context used to execute the server operation. */
   context: ConversationContext;
+  /** A registered, account-owned CLI target. No execution profile comes from this client. */
+  externalDeviceId?: string;
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds?: string[];
   /**

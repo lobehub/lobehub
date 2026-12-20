@@ -7,6 +7,7 @@ import { registerTopicSendCommand } from './send';
 
 const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() => ({
   client: {
+    agent: { getAgentConfigById: { query: vi.fn() } },
     agentSteerQueue: { append: { mutate: vi.fn() } },
     aiAgent: { execAgent: { mutate: vi.fn() }, submitWorktreeTurn: { mutate: vi.fn() } },
     device: { listDevices: { query: vi.fn() }, wakeManagedDevice: { mutate: vi.fn() } },
@@ -170,6 +171,35 @@ describe('sending into a new conversation', () => {
     expect(exit).toHaveBeenCalledTimes(2);
     expect(errorLogged()).toContain('"dev-off" is not online');
     expect(errorLogged()).toContain('"dev-gone" was not found');
+  });
+
+  it('routes a registered device on a Go agent without assuming legacy gateway presence', async () => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'go-device', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockResolvedValue({
+      chatConfig: { newTopicHarness: 'go-v1' },
+    });
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'go-device');
+    expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientCapabilities: ['go-v1'],
+        deviceId: 'go-device',
+        requireDevice: true,
+      }),
+    );
+    expect(client.device.wakeManagedDevice.mutate).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a registered offline target under a legacy agent default', async () => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'offline', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockResolvedValue({ chatConfig: {} });
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
+    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    expect(errorLogged()).toContain('is not online');
   });
 
   describe('a sleeping cloud device', () => {
