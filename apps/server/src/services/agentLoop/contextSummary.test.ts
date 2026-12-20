@@ -122,6 +122,20 @@ describe('read-only context preview', () => {
       );
     },
   );
+  it('routes active summaries through the current owner and rejects a changed recipient', async () => {
+    const turn = fixture('dispatched');
+    turn.state.workerId = 'worker-a';
+    turn.state.checkpointStoreId = 'local';
+    const result = await contextSummary(turn, deployment, caller);
+    expect(deps.getSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ workerId: 'worker-a', scope: 'owner', epoch: 4n }),
+    );
+    expect(JSON.stringify(result)).not.toContain('worker-a');
+    deps.readTurn.mockResolvedValue({ ...turn, state: { ...turn.state, workerId: 'worker-b' } });
+    await expect(contextSummary(turn, deployment, caller)).rejects.toMatchObject({
+      code: Code.Aborted,
+    });
+  });
   it('rejects non-owner access before loading any source', async () => {
     deps.authorizeProjection.mockResolvedValue('workspace');
     await expect(contextSummary(fixture(), deployment, caller)).rejects.toMatchObject({

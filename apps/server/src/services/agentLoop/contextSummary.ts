@@ -79,6 +79,7 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     ? await viewService(deployment)
         .getSnapshot({
           operationId,
+          workerId: state.checkpointStoreId ? state.workerId : undefined,
           scope: 'owner',
           userId: caller.userId,
           workspaceId: row.workspaceId ?? '',
@@ -112,6 +113,7 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     current.state.epoch !== state.epoch ||
     current.state.acceptedSeq !== state.acceptedSeq ||
     current.state.generation !== state.generation ||
+    current.state.workerId !== state.workerId ||
     current.state.phase !== state.phase
   )
     throw new ConnectError('Context changed, refresh the preview', Code.Aborted);

@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { loopContextSchema, type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
@@ -200,6 +201,7 @@ export async function snapshot(
   const live = await viewService(deployment)
     .getSnapshot({
       operationId: row.id,
+      workerId: state.checkpointStoreId ? state.workerId : undefined,
       userId: caller.userId,
       workspaceId: row.workspaceId ?? '',
       scope,
@@ -218,11 +220,23 @@ export async function snapshot(
     live.historyRev === BigInt(state.historyRev) &&
     live.viewSeq <= BigInt(Number.MAX_SAFE_INTEGER)
   ) {
+    // A remote observation can cross a lease transfer or revocation.
+    // Recheck the scope and authoritative revision after the reply.
+    const current = await readTurn(db, deployment, row.id);
+    if ((await authorizeProjection(current, caller)) !== scope) revoked();
+    if (
+      current.state.historyRev !== state.historyRev ||
+      current.state.epoch !== state.epoch ||
+      current.state.generation !== state.generation ||
+      current.state.workerId !== state.workerId
+    ) {
+      throw new ConnectError('Live view changed', Code.Aborted);
+    }
     base.viewSeq = Number(live.viewSeq);
-    base.text = live.text;
     base.status = live.status || base.status;
-    if (live.messageId) base.messageId = live.messageId;
     if (scope === 'owner') {
+      base.text = live.text;
+      if (live.messageId) base.messageId = live.messageId;
       base.attemptId = live.attemptId || base.attemptId;
       base.context = context(live.contextJson) ?? base.context;
     }
