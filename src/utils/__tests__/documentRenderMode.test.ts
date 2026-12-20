@@ -119,4 +119,20 @@ describe('getDocumentRenderMode', () => {
       getDocumentRenderMode({ fileId: 'file-1', fileType: 'text/html', filename: 'a.html' }),
     ).toEqual({ mode: 'file' });
   });
+
+  it('opens a knowledge-base page in the editor, not as its placeholder mirror file', () => {
+    /** @example Every page created in a library gets a placeholder file row; its body is `content`. */
+    expect(
+      getDocumentRenderMode({
+        fileId: 'kb-mirror',
+        fileType: 'custom/document',
+        filename: '10 分钟把你的智能体接入 Slack｜LobeHub × Slack',
+        sourceType: 'api',
+      }),
+    ).toEqual({ mode: 'editor' });
+    /** @example An uploaded Markdown file in a library has a MIME type and is still a file. */
+    expect(
+      getDocumentRenderMode({ fileId: 'file-1', fileType: 'text/markdown', filename: 'note.md' }),
+    ).toEqual({ mode: 'file' });
+  });
 });

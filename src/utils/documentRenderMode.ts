@@ -59,8 +59,12 @@ export const getDocumentRenderMode = (document: DocumentRenderModeFields): Docum
   // `content`, so the type wins over the upload check below.
   if (document.fileType === HTML_DOCUMENT_FILE_TYPE) return { mode: 'html' };
 
+  // A rich-text page in a knowledge base has the same placeholder mirror file,
+  // so its page type wins over the upload check as well.
+  const isPage = document.fileType === CUSTOM_DOCUMENT_FILE_TYPE;
+
   // Keep deleted uploads in the file view even after their fileId FK is cleared.
-  if (document.fileId || document.sourceType === 'file') return { mode: 'file' };
+  if (!isPage && (document.fileId || document.sourceType === 'file')) return { mode: 'file' };
 
   if (isSkillMarkdownDocument(document)) return { mode: 'editor' };
 
