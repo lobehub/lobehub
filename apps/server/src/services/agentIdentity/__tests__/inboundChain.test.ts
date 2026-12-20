@@ -414,17 +414,13 @@ describe('Agent inbound webhook — end to end over the real route', () => {
       .from(agentMails)
       .where(eq(agentMails.accountId, accountId));
     expect(mails).toHaveLength(1);
-    expect(mails[0]).toMatchObject({
-      fromAddress: 'noreply@github.com',
-      providerMessageId: 'msg_loop',
-      subject: '[GitHub] Please verify your device',
-    });
+    expect(mails[0]).toMatchObject({ providerMessageId: 'msg_loop', signalId: expect.any(String) });
     const rows = await serverDB
       .select()
       .from(agentInboxMessages)
       .where(eq(agentInboxMessages.accountId, accountId));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ sender: 'noreply@github.com', sourceType: 'mail' });
+    expect(rows[0]).toMatchObject({ sourceType: 'mail', title: 'Your verification code' });
     expect(rows[0].readAt).toBeNull();
   });
 
