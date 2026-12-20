@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { assertCanViewTopicTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import {
   assertOperationStreamReadable,
   assertOperationVisibleToCaller,
@@ -213,15 +214,20 @@ export const operationStatusRouter = router({
 
       log('getSubAgentTaskStatus: threadId=%s', threadId);
 
-      // 1. Find thread by threadId
-      const thread = await ctx.threadModel.findById(threadId);
-
-      if (!thread) {
-        throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: 'Thread not found',
-        });
-      }
+      // A thread can outlive its parent in the recycle bin. Old threads
+      // without an operation id still use the parent's ordinary read policy.
+      const readThread = async (expectedTopicId?: string) => {
+        const row = await ctx.threadModel.findVisibleById(threadId);
+        if (!row || (expectedTopicId && row.topicId !== expectedTopicId))
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Thread not found' });
+        if (ctx.workspaceId)
+          await assertCanViewTopicTargets(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+            [row.topicId],
+          );
+        return row;
+      };
+      const thread = await readThread();
 
       // 2. Map Thread status to task status
       const threadStatusToTaskStatus: Record<string, TaskStatusResult['status']> = {
@@ -350,10 +356,19 @@ export const operationStatusRouter = router({
         }
       }
 
-      // 5. Re-fetch thread to get updated metadata
-      const updatedThread = await ctx.threadModel.findById(threadId);
-      const updatedMetadata = updatedThread?.metadata ?? metadata;
-      const updatedStatus = updatedThread?.status ?? thread.status;
+      // 5. Query thread messages for result content or current activity
+      const threadMessages = await ctx.messageModel.query(
+        { threadId },
+        {
+          postProcessUrl: createUiMessageFileUrlResolver(),
+        },
+      );
+
+      // 6. Recheck after polling and file URL resolution. Never return the
+      // stale title, result or message list if access changed in flight.
+      const updatedThread = await readThread(thread.topicId);
+      const updatedMetadata = updatedThread.metadata;
+      const updatedStatus = updatedThread.status;
       const updatedTaskStatus = threadStatusToTaskStatus[updatedStatus] || 'processing';
 
       if (updatedTaskStatus === 'failed') {
@@ -364,13 +379,6 @@ export const operationStatusRouter = router({
         });
       }
 
-      // 6. Query thread messages for result content or current activity
-      const threadMessages = await ctx.messageModel.query(
-        { threadId },
-        {
-          postProcessUrl: createUiMessageFileUrlResolver(),
-        },
-      );
       const sortedMessages = threadMessages.sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );

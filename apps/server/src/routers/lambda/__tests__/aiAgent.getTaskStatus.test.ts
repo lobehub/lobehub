@@ -143,6 +143,26 @@ describe('aiAgentRouter.getSubAgentTaskStatus', () => {
   });
 
   describe('query by threadId', () => {
+    it('does not return stored task details after the parent is trashed', async () => {
+      const caller = aiAgentRouter.createCaller(createTestContext());
+      await serverDB.update(topics).set({ isDeleted: true }).where(eq(topics.id, testTopicId));
+      await expect(caller.getSubAgentTaskStatus({ threadId: testThreadId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(mockGetOperationStatus).not.toHaveBeenCalled();
+    });
+
+    it('rechecks a parent removed during a runtime read', async () => {
+      const caller = aiAgentRouter.createCaller(createTestContext());
+      mockGetOperationStatus.mockImplementationOnce(async () => {
+        await serverDB.update(topics).set({ isDeleted: true }).where(eq(topics.id, testTopicId));
+        return null;
+      });
+      await expect(caller.getSubAgentTaskStatus({ threadId: testThreadId })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(mockGetOperationStatus).toHaveBeenCalledTimes(1);
+    });
     it('should return task status from Thread table', async () => {
       const caller = aiAgentRouter.createCaller(createTestContext());
 
