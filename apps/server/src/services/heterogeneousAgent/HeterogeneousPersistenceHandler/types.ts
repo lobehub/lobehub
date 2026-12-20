@@ -76,6 +76,18 @@ export interface OperationState {
 }
 
 export interface HeterogeneousPersistenceHandlerDeps {
+  /** A fenced Go producer owns one transaction-local reducer. Its durable
+   * cursor and tool pointers are scoped to this operation, never the topic. */
+  delegated?: {
+    assistantId: string;
+    afterCommit: (() => void)[];
+    createdAssistants: Set<string>;
+    lastStepIndex: number;
+    scrubText: (text: string) => string;
+    states: Map<string, OperationState>;
+    tailId: string;
+    toolIndex: Map<string, string>;
+  };
   /**
    * Liveness probe against the operation row, used only when the topic has lost
    * its `runningOperation` marker: it answers whether this operation is still

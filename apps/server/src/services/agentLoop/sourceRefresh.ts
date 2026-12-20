@@ -170,6 +170,9 @@ async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
 export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) {
   const { plan: previous, sources, snapshot, changed } = await readPlanBundle(turn);
   if (!changed || !sources) return previous;
+  // A running delegate owns a frozen lease. Never reinterpret it as an LLM
+  // plan or replace its arguments after the device has begun work.
+  if (previous.delegatedCall) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
   const { materials, tools: projected } = await reproject(turn, deployment, previous, sources);

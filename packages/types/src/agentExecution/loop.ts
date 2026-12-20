@@ -87,6 +87,7 @@ export const loopViewSnapshotSchema = z.object({
   ...viewVersions,
   attemptId: z.string().optional(),
   context: loopContextSchema.optional(),
+  heteroType: z.string().optional(),
   historyRev: seq,
   messageId: z.string(),
   operationId: id,

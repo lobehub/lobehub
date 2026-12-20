@@ -45,6 +45,7 @@ import {
   resolveActiveHeteroOperationPrincipal,
 } from '@/server/services/heterogeneousAgent/operationPrincipal';
 import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
+import { AgentStreamEventSchema } from '@/server/services/heterogeneousAgent/streamSchema';
 import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
 import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
 
@@ -57,44 +58,6 @@ import {
 import { aiAgentBaseProcedure, aiAgentWriteProcedure, heteroAgentProcedure } from './procedures';
 
 const log = debug('lobe-server:ai-agent-router');
-
-/**
- * Wire shape of an `AgentStreamEvent` produced by `lh hetero exec`. Mirrors
- * `AgentStreamEvent` in `@lobechat/agent-gateway-client` (kept here as a Zod
- * schema for tRPC input validation; tRPC's type inference takes care of the
- * client-side typing). Republished verbatim through `StreamEventManager` so
- * gateway WS subscribers see the same shape regardless of producer.
- */
-const AgentStreamEventSchema = z.object({
-  data: z.any(),
-  operationId: z.string(),
-  stepIndex: z.number().int().nonnegative(),
-  timestamp: z.number().int().nonnegative(),
-  type: z.enum([
-    'agent_runtime_init',
-    'agent_runtime_end',
-    'stream_start',
-    'stream_chunk',
-    'stream_end',
-    'visible_output_end',
-    'stream_retry',
-    'tool_start',
-    'tool_end',
-    'tool_execute',
-    'llm_execute',
-    'llm_cancel',
-    'tool_result',
-    'agent_intervention_request',
-    'agent_intervention_response',
-    'caller_tool_request',
-    'caller_tool_response',
-    'step_start',
-    'step_complete',
-    'background_task',
-    'notify_update',
-    'error',
-  ]),
-});
 
 /**
  * Schema for `aiAgent.heteroIngest` — accepts a batch of producer-side
@@ -304,6 +267,8 @@ const authorizeOperationCallback = async (
   capability: 'hetero:finish' | 'hetero:ingest' | 'hetero:intervention:read',
   options: { allowTerminalOperation?: boolean } = {},
 ) => {
+  // A delegated Go operation binds its own producer and durable cursor.
+  if (operationId.startsWith('op_go_')) throw new TRPCError({ code: 'FORBIDDEN' });
   if (ctx.heteroAuthKind !== 'operation') return;
   if (!ctx.heteroOperation) throw new TRPCError({ code: 'UNAUTHORIZED' });
   try {

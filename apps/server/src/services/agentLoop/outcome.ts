@@ -14,6 +14,7 @@ import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { parseUsage, summarizeAttempts } from './attempts';
 import { finishChildThread } from './childThread';
 import { enqueue } from './delivery';
+import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
 import { conflict, invalid, type LockedTurn, type LoopState } from './state';
@@ -27,15 +28,19 @@ export async function writeOutcome(
 ) {
   const { db, row, state } = turn;
   const evidence = state.branchId ? await summarizeAttempts(turn) : undefined;
-  const usage = evidence ? evidence.usage : parseUsage(result.usage);
   const failed = !!result.errorMessage || ['error', 'interrupted'].includes(result.finishReason);
   const stopped = !!state.stopRequested || ['stopped', 'cancelled'].includes(result.finishReason);
   const status = stopped ? 'interrupted' : failed ? 'error' : 'done';
+  const external = state.external
+    ? await finishExternal(turn, result, status === 'done')
+    : undefined;
+  const usage = external?.usage ?? (evidence ? evidence.usage : parseUsage(result.usage));
   const error =
     failed && !stopped
       ? {
-          message:
-            result.finishReason === 'interrupted'
+          message: state.external
+            ? 'External agent execution failed.'
+            : result.finishReason === 'interrupted'
               ? 'Model execution was interrupted.'
               : 'Model request failed.',
           type: 'ServerAgentRuntimeError',
@@ -122,7 +127,8 @@ export async function writeOutcome(
         : status === 'done' && finished.pendingCount > 0 && !result.outputText
           ? 'waiting_for_human'
           : status;
-    finished.tailMessageId = await persistHistory(turn, result, plan, evidence, error);
+    finished.tailMessageId =
+      external?.tailId ?? (await persistHistory(turn, result, plan, evidence, error));
     if (state.child)
       await finishChildThread(turn, status, now, plan?.route?.model ?? row.model, {
         totalLlmCalls: evidence?.attempts.size ?? result.runs.length,
@@ -148,7 +154,8 @@ export async function writeOutcome(
       completedAt: now,
       completionReason: status,
       error,
-      llmCalls: evidence?.attempts.size ?? (state.phase === 'dispatched' ? 1 : 0),
+      llmCalls:
+        external?.llmCalls ?? evidence?.attempts.size ?? (state.phase === 'dispatched' ? 1 : 0),
       metadata: { ...row.metadata, loop: finished },
       model: plan?.route?.model ?? row.model,
       provider: plan?.route?.provider ?? row.provider,
@@ -157,8 +164,12 @@ export async function writeOutcome(
         Math.max(0, now.getTime() - (row.startedAt ?? row.createdAt).getTime()),
       ),
       status,
-      stepCount: state.branchId ? result.runs.length : state.phase === 'dispatched' ? 1 : 0,
-      toolCalls: result.runs.reduce((n, run) => n + (run.response?.toolCalls.length ?? 0), 0),
+      stepCount:
+        external?.stepCount ??
+        (state.branchId ? result.runs.length : state.phase === 'dispatched' ? 1 : 0),
+      toolCalls:
+        external?.toolCalls ??
+        result.runs.reduce((n, run) => n + (run.response?.toolCalls.length ?? 0), 0),
       totalCost: usage?.cost,
       totalInputTokens: usage?.totalInputTokens,
       totalOutputTokens: usage?.totalOutputTokens,

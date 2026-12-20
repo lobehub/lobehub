@@ -27,6 +27,8 @@ import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { actionOwner, lockAction } from './actionState';
 import { recordBrowserTiming } from './browserTiming';
 import { contextSummary } from './contextSummary';
+import { receiveExternal } from './external/ingress';
+import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
 import { contextQuery, previewContext } from './previewContext';
 import { revoked } from './state';
@@ -82,6 +84,19 @@ export const loopApi = router({
         input.timing,
       );
       return recorded ? input.timing : null;
+    }),
+  external: deviceProcedure
+    .use(withScopedPermission('message:create'))
+    .input(z.object({ turnId: id, body: externalInput }))
+    .mutation(async ({ ctx, input }) => {
+      const { deviceId } = input.body;
+      const device = ctx.workspaceId
+        ? await ctx.deviceModel.findWorkspaceDeviceById(deviceId)
+        : await ctx.deviceModel.findByDeviceId(deviceId);
+      if (!device || device.userId !== ctx.userId) revoked();
+      await assertDeviceOperable(ctx, deviceId, 'stream a delegated agent');
+      await assertDeviceExecAllowed(ctx, deviceId);
+      return receiveExternal(ctx.serverDB, requireLoopDeployment(), input.turnId, ctx, input.body);
     }),
   command: write
     .input(z.object({ turnId: id, body: loopCommandInputSchema }))

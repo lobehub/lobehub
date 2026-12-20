@@ -31,6 +31,7 @@ import { negotiate, requireFeatures } from './capabilities';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
 import { deliver, enqueue, scheduleWatch } from './delivery';
+import { bindExternal, prepareExternal } from './external/plan';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { hostCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
@@ -135,7 +136,6 @@ export async function acceptLoopTurn(
       params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat)) ||
     (appContext?.taskId && !input.operationTaskId) ||
     (params.files?.length && loopSource?.kind !== 'bot') ||
-    agentConfig.agencyConfig?.heterogeneousProvider ||
     input.conversationAgentId !== resolvedAgentId ||
     input.assistantAgentId !== resolvedAgentId
   )
@@ -223,6 +223,7 @@ export async function acceptLoopTurn(
             topicId: existing.topicId,
             userMessageId: existing.appContext.sourceMessageId,
             generation: state.generation,
+            heteroType: state.external?.agentType ?? null,
             historyRev: state.historyRev,
             eventId: undefined,
           };
@@ -387,11 +388,19 @@ export async function acceptLoopTurn(
           !userMessageId ||
           !turn.model ||
           !turn.provider ||
-          turn.isHeteroAgent ||
-          turn.model !== starting.model ||
-          turn.provider !== starting.provider
+          (!turn.isHeteroAgent &&
+            (turn.model !== starting.model || turn.provider !== starting.provider))
         )
           unsupported();
+        const external = await prepareExternal(
+          db,
+          deps,
+          operationId,
+          deployment,
+          params,
+          input,
+          turn,
+        );
         const branch = await reserveBranch(
           db,
           deps,
@@ -409,6 +418,7 @@ export async function acceptLoopTurn(
           branch.generation,
           commandId,
           child?.child.virtual ? supported?.filter((feature) => feature !== 'child.v1') : supported,
+          external,
         );
         if (child) await constrainChildPlan(plan, child);
         if (supported) requireFeatures(supported, plan.features);
@@ -423,6 +433,7 @@ export async function acceptLoopTurn(
           branchId: branch.id,
           causeId: commandId,
           child: child?.child,
+          external: external?.head,
           generation: branch.generation,
           historyRev: branch.historyRev,
           epoch: 0,
@@ -462,6 +473,7 @@ export async function acceptLoopTurn(
           })
           .returning({ createdAt: agentOperations.createdAt });
         await storePlan(db, operationId, branch.id, plan, hostContext, sources);
+        if (external) await bindExternal(db, operationId, turn.assistantMessageId, external);
         const [admitted] = await db
           .insert(agentLoopInbox)
           .values({
@@ -503,7 +515,7 @@ export async function acceptLoopTurn(
                 engine: 'go-v1',
                 generation: branch.generation,
                 turnId: operationId,
-                heteroType: null,
+                heteroType: external?.head.agentType ?? null,
                 operationId,
                 scope: appContext?.scope ?? undefined,
                 startedAt: startedAt.toISOString(),
@@ -522,6 +534,7 @@ export async function acceptLoopTurn(
           userMessageId,
           generation: branch.generation,
           historyRev: branch.historyRev,
+          heteroType: external?.head.agentType ?? null,
           eventId,
         };
       });
@@ -563,7 +576,7 @@ export async function acceptLoopTurn(
     engine: 'go-v1',
     generation: accepted.generation,
     historyRev: accepted.historyRev,
-    heteroType: null,
+    heteroType: accepted.heteroType,
     message: 'Operation accepted',
     operationId,
     status: 'created',

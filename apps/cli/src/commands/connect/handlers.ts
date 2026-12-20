@@ -18,6 +18,7 @@ import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
+import { runDelegatedAgent } from '../../device/delegatedRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { redeemRunCredentials } from '../../device/runCredentials';
@@ -36,6 +37,8 @@ export interface GatewayHandlerContext {
   browser?: Awaited<ReturnType<typeof resolveBrowserDevice>>;
   /** Present when `--auv` enabled Computer Use on this device. */
   computerUse?: Awaited<ReturnType<typeof resolveComputerUseDevice>>;
+  /** Signed-in, dedicated Go device connection. */
+  delegated?: boolean;
   deps: DeviceControlDeps;
   error: (msg: string) => void;
   /**
@@ -116,6 +119,27 @@ export function bindGatewayClientHandlers(
     recordRequest();
     const endActivity = activity?.begin();
     const { operationId, requestId, timeout, toolCall } = request;
+    if (toolCall.identifier === 'lobe-heterogeneous-agent' && toolCall.apiName === 'runAgent') {
+      // Keep session ids, prompts and credentials out of the normal tool logger.
+      try {
+        const deviceId = client.currentDeviceId;
+        if (!ctx.delegated || externalOnly || !deviceId)
+          throw new Error('External execution disabled');
+        await maintenance.run(() =>
+          runDelegatedAgent(request, {
+            client,
+            deviceId,
+            getAuth,
+            workspaceId: connectionWorkspaceId,
+          }),
+        );
+      } catch {
+        error('Delegated agent request was not acknowledged.');
+      } finally {
+        endActivity?.();
+      }
+      return;
+    }
     if (isDaemonChild) {
       appendLog(
         `[TOOL] ${toolCall.apiName}${operationId ? ` op=${operationId}` : ''} (${requestId})`,

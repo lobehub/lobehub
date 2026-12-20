@@ -136,6 +136,9 @@ export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, a
   await assertStillAuthorized(turn);
   if (input.generation !== undefined && input.generation !== state.generation) fenced();
   if (state.stopRequested || (state.phase === 'committed' && input.kind !== 'followUp')) fenced();
+  // The device controls sampling and its native session. A new send must
+  // receive a fresh server-authorized delegation, never replay the old one.
+  if (state.external && input.kind !== 'stop') fenced();
   if (input.kind === 'switch') {
     await switchRoute(turn, await readPlan(turn), input.model, input.provider);
   }

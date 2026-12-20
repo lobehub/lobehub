@@ -13,6 +13,7 @@ import {
 
 import { loadActions, projectAction } from './actionState';
 import { viewService } from './delivery';
+import { externalHead } from './external/terminal';
 import { type LockedTurn, revoked, type Scope } from './state';
 import { assertStillAuthorized, readTurn } from './transaction';
 
@@ -62,6 +63,7 @@ export async function pendingActions(
   for (const { operationId } of owners) {
     const turn = await readTurn(db, deployment, operationId);
     if ((await authorizeProjection(turn, caller)) !== 'owner') revoked();
+    if (turn.state.external) continue;
     for (const action of await loadActions(turn, true)) {
       if (action.status === 'pending' && Number(action.proposal?.deadlineMs) > Date.now())
         items.push({ operationId, action: projectAction(action) });
@@ -87,7 +89,7 @@ export async function snapshot(
   const scope = await authorizeProjection(turn, caller);
   const { row, state, db } = turn;
   const pendingActions =
-    scope === 'owner' ? (await loadActions(turn, true)).map(projectAction) : [];
+    scope === 'owner' && !state.external ? (await loadActions(turn, true)).map(projectAction) : [];
   const base: LoopViewSnapshot = {
     operationId: row.id,
     turnId: row.id,
@@ -97,6 +99,7 @@ export async function snapshot(
     viewSeq: 0,
     historyRev: state.historyRev,
     messageId: state.assistantMessageId,
+    ...(state.external && { heteroType: state.external.agentType }),
     text: '',
     status: state.phase === 'committed' ? row.status : state.phase,
     pendingActions,
@@ -123,14 +126,18 @@ export async function snapshot(
     base.pendingFollowUp = queued.some(({ successor }) => !successor);
     base.successorTurnId = queued.findLast(({ successor }) => !!successor)?.successor ?? undefined;
   }
-  if (state.phase === 'committed') {
+  if (state.phase === 'committed' || state.external) {
+    const external = state.external ? await externalHead(turn) : undefined;
     if (row.topicId) {
       const [tail] = await db
         .select({ content: messages.content, id: messages.id })
         .from(messages)
         .where(
           and(
-            eq(messages.id, state.tailMessageId ?? state.assistantMessageId),
+            eq(
+              messages.id,
+              external?.assistantId ?? state.tailMessageId ?? state.assistantMessageId,
+            ),
             eq(messages.topicId, row.topicId),
             eq(messages.role, 'assistant'),
             notTrashed(messages.isDeleted),

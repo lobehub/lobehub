@@ -666,6 +666,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     deps: deviceControlDeps,
     error,
     externalOnly: options.externalOnly,
+    delegated: loop && !managed,
     // Read at dispatch time — `auth` may be refreshed mid-session.
     getAuth: () => auth,
     // Never hand a managed-device token to a general-purpose tool.

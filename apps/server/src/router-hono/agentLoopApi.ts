@@ -203,6 +203,11 @@ app.get('/context', async (c) =>
 app.get('/context/:operationId', async (c) =>
   c.json(await (await caller(c)).contextSummary(c.req.param('operationId'))),
 );
+app.post('/turns/:turnId/external', bodyLimit({ maxSize: 640 * 1024 }), async (c) =>
+  c.json(
+    await (await caller(c)).external({ turnId: c.req.param('turnId'), body: await c.req.json() }),
+  ),
+);
 app.post('/turns/:turnId/commands', async (c) =>
   c.json(
     await (

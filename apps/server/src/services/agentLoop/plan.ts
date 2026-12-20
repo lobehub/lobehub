@@ -25,6 +25,7 @@ import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
+import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts } from './modelRoute';
 import {
@@ -335,6 +336,7 @@ export async function buildPlan(
   generation: number,
   causeId: string,
   supported?: readonly string[],
+  external?: Awaited<ReturnType<typeof prepareExternal>>,
 ) {
   const [stored] = await deps.db
     .select({
@@ -369,27 +371,26 @@ export async function buildPlan(
     taskId: input.operationTaskId,
     version: 1,
   });
-  const { tools: projected, materials } = await projectSources(
-    deps,
-    params,
-    input,
-    turn,
-    deployment,
-  );
+  const { tools: projected, materials } = external
+    ? { tools: [external.tool], materials: [] }
+    : await projectSources(deps, params, input, turn, deployment);
   const tools = projected.filter((tool) => tool.executor !== 'child' || sources.canUseChildren);
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
     agentConfig.params ?? {};
-  const route = await resolveRoute(
-    deps.db,
-    deps,
-    turn.provider,
-    turn.model,
-    JSON.stringify({ temperature, top_p, frequency_penalty, presence_penalty, max_tokens }),
-  );
+  const route =
+    external?.route ??
+    (await resolveRoute(
+      deps.db,
+      deps,
+      turn.provider,
+      turn.model,
+      JSON.stringify({ temperature, top_p, frequency_penalty, presence_penalty, max_tokens }),
+    ));
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,
+    ...(external ? ['hetero.v1'] : []),
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
@@ -398,13 +399,16 @@ export async function buildPlan(
   ];
   const plan = create(PlanSchema, {
     budget: {
-      maxRuns: params.maxSteps ?? 500,
-      maxParallel: 4,
+      maxRuns: external ? 1 : (params.maxSteps ?? 500),
+      maxParallel: external ? 1 : 4,
       maxDepth: 8,
-      deadlineMs: BigInt(Date.now() + (params.timeLimitMs ?? 24 * 60 * 60 * 1000)),
+      deadlineMs: BigInt(
+        Date.now() + (external?.timeoutMs ?? params.timeLimitMs ?? 24 * 60 * 60 * 1000),
+      ),
       parentTurn: params.parentOperationId,
     },
     causeId,
+    delegatedCall: external?.call,
     features,
     generation: BigInt(generation),
     groupId: params.appContext?.groupId ?? undefined,

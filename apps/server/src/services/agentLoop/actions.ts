@@ -28,6 +28,8 @@ import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
 import { enqueueChild } from './delivery';
+import { verifyDelegation } from './external/plan';
+import { validateExternalReceipt } from './external/terminal';
 import { appendCommand, replay, scheduleCommand } from './inbox';
 import {
   assertEpoch,
@@ -112,6 +114,23 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
   if (state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const plan = await readCurrentPlan(turn);
+  if (state.external) {
+    if (
+      proposals.length !== 1 ||
+      proposals[0].runNo !== 1 ||
+      proposals[0].target !== state.external.deviceId ||
+      !plan.budget ||
+      proposals[0].deadlineMs > plan.budget.deadlineMs
+    )
+      revoked();
+    verifyDelegation(plan, row.id, proposals[0].call);
+    const [previous] = await db
+      .select({ id: agentLoopActions.id })
+      .from(agentLoopActions)
+      .where(eq(agentLoopActions.originTurn, row.id))
+      .limit(1);
+    if (previous) reused();
+  } else if (plan.delegatedCall) revoked();
   if (
     !versions ||
     !plan.versions ||
@@ -183,6 +202,7 @@ export async function claim(
   const proposal = decode(ProposalSchema, stored.proposal);
   const plan = await readCurrentPlan(turn);
   const definition = plan.tools.find((item) => item.name === proposal.call?.name);
+  if (state.external) verifyDelegation(plan, row.id, proposal.call);
   if (
     !definition ||
     definition.version !== proposal.definitionVersion ||
@@ -198,6 +218,7 @@ export async function claim(
       ? await device.findWorkspaceDeviceById(proposal.target)
       : await device.findByDeviceId(proposal.target);
     if (!visible || !config.LOOP_DEVICE_RECEIPT_TOKEN || !config.LOOP_DEVICE_GATEWAY_URL) revoked();
+    if (state.external && visible.userId !== row.userId) revoked();
   }
   const claimDigest = sha256(toBinary(ClaimRequestSchema, request));
   const response = (action: StoredAction, duplicate: boolean) =>
@@ -319,6 +340,7 @@ export async function record(turn: LockedTurn, stored: StoredAction, receipt: Re
     Buffer.from(receipt.resultDigest).toString('hex') !== sha256(resultJson)
   )
     invalid();
+  if (state.external) await validateExternalReceipt(turn, dispatchId, status, resultJson);
   let canonical = resultJson;
   try {
     const value = JSON.parse(resultJson);

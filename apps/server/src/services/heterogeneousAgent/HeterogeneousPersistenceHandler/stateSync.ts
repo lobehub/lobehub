@@ -73,7 +73,8 @@ export async function loadOrCreateState(
   options: OperationStateLoadOptions = {},
 ): Promise<OperationStateLoadResult> {
   const { allowMissingRunningOperation = false, refreshSpine = true } = options;
-  let state = operationStates.get(operationId);
+  const states = deps.delegated?.states ?? operationStates;
+  let state = states.get(operationId);
   // A cached state must never be reused for another topic.
   if (state && state.topicId !== topicId) {
     throw new Error(
@@ -168,9 +169,10 @@ export async function loadOrCreateState(
   // seeded assistantMessageId (P1 fix).
   const stored = topic?.metadata?.heteroCurrentMsgId;
   const currentAssistantMessageId =
-    stored?.operationId === operationId
+    deps.delegated?.assistantId ??
+    (stored?.operationId === operationId
       ? (stored.msgId ?? baseAssistantMessageId)
-      : baseAssistantMessageId;
+      : baseAssistantMessageId);
 
   state = {
     // A direct @Agent run keeps the topic under the conversation owner while
@@ -186,7 +188,7 @@ export async function loadOrCreateState(
     // which differs from the actual id when a fork/new session occurred.
     heteroSessionId: undefined,
     sourceUserMessageId: baseAssistantMessage?.parentId ?? undefined,
-    lastStepIndex: 0,
+    lastStepIndex: deps.delegated?.lastStepIndex ?? 0,
     lastAppliedToolStateSeqByCallId: new Map(),
     main: createMainAgentRunState(currentAssistantMessageId),
     operationId,
@@ -205,8 +207,9 @@ export async function loadOrCreateState(
     topicId,
   };
   await refreshToolMessageIndex(deps, state);
-  await refreshMainStateFromDb(deps, state, refreshSpine);
-  operationStates.set(operationId, state);
+  await refreshMainStateFromDb(deps, state, refreshSpine && !deps.delegated);
+  if (deps.delegated) state.main.lastSpineMessageId = deps.delegated.tailId;
+  states.set(operationId, state);
   log(
     'created state for operation %s on topic %s msgId=%s tools=%d restored(content=%d tools=%d)',
     operationId,
@@ -278,6 +281,10 @@ export async function refreshToolMessageIndex(
   deps: HeterogeneousPersistenceHandlerDeps,
   state: OperationState,
 ): Promise<void> {
+  if (deps.delegated) {
+    state.toolMsgIdByCallId = new Map(deps.delegated.toolIndex);
+    return;
+  }
   // Tool-facing, terminal and cold-replica paths scan the whole topic: read
   // only the index columns, not every tool's arguments and state.
   const toolPlugins = await deps.messageModel.listToolCallIndexByTopic(state.topicId, {

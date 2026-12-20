@@ -30,6 +30,7 @@ export function createAdmissionFixture(
   topicId: string,
   userMessageId: string,
   assistantMessageId: string,
+  agentOverride: Partial<Parameters<typeof acceptLoopTurn>[2]['agentConfig']> = {},
 ) {
   const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
     acceptLoopTurn(
@@ -57,6 +58,7 @@ export function createAdmissionFixture(
           provider: 'provider',
           chatConfig: {},
           systemRole: 'role',
+          ...agentOverride,
         },
         assistantAgentId: agentId,
         conversationAgentId: agentId,
