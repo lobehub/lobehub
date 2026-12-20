@@ -67,6 +67,49 @@ const parked: LoopViewSnapshot = {
 };
 
 describe('authorized view', () => {
+  it('keeps progress on an older action update and ignores it after settlement', () => {
+    const active: LoopAction = { ...proposal, status: 'claimed', version: 18 };
+    const state = new LoopProjection({ ...base, pendingActions: [active] });
+    const update = (version: number, payload: LoopAction | { message: string }) => {
+      const viewSeq = state.view.viewSeq + 1;
+      return state.apply(
+        frame({
+          entity: active.actionId,
+          entityVersion: version,
+          eventId: 'event-' + viewSeq,
+          kind: 'message' in payload ? 'action.progress' : 'action.updated',
+          payload,
+          viewSeq,
+        }),
+      );
+    };
+    expect(update(9, { message: 'nine' })).toBe(true);
+    expect(update(7, { message: 'seven' })).toBe(true);
+    expect(update(17, { ...active, version: 17 })).toBe(true);
+    expect(state.view.progress?.get(active.actionId)).toBe('nine');
+    expect(update(19, { ...active, status: 'completed', version: 19 })).toBe(true);
+    expect(update(20, { message: 'late' })).toBe(true);
+    expect(state.view.progress?.has(active.actionId)).toBe(false);
+    expect(state.view.pendingActions).toMatchObject([{ status: 'completed', version: 19 }]);
+    expect(state.view.viewSeq).toBe(9);
+  });
+  it.each(['completed', 'failed', 'cancelled', 'rejected', 'expired', 'unknown'] as const)(
+    'does not restore progress over a %s snapshot',
+    (status) => {
+      const state = new LoopProjection({ ...base, pendingActions: [{ ...proposal, status }] });
+      expect(
+        state.apply(
+          frame({
+            entity: proposal.actionId,
+            kind: 'action.progress',
+            payload: { actionId: proposal.actionId, message: 'late' },
+          }),
+        ),
+      ).toBe(true);
+      expect(state.view.progress?.get(proposal.actionId)).toBeUndefined();
+      expect(state.view.viewSeq).toBe(5);
+    },
+  );
   it('refuses directory details from a different owner view or proposal', () => {
     const state = new LoopProjection({ ...base, pendingActions: [proposal] });
     for (const other of [
@@ -425,6 +468,23 @@ describe('loop subscription', () => {
 });
 
 describe('stream and snapshot UTF-8 reconciliation', () => {
+  it.each([
+    ['😀tail', 2],
+    ['中tail', -1],
+    ['bad', 4.5],
+    ['\uD800', 3],
+  ] as const)(
+    'requests repair instead of emitting an invalid fragment %s at %i',
+    (text, offset) => {
+      const cursor = new LoopText();
+      const emit = vi.fn();
+      cursor.seed({ ...base, attemptId: 'a', text: '中' }, emit);
+      expect(cursor.forward(chunk(text, offset), emit)).toBe(false);
+      expect(emit).toHaveBeenCalledTimes(2);
+      expect(cursor.forward(chunk('😀tail', 3), emit)).toBe(true);
+      expect(emit.mock.calls[2][0].data.content).toBe('😀tail');
+    },
+  );
   it('clips overlap, deduplicates replayed prefixes and rejects stale attempts', () => {
     const cursor = new LoopText(),
       emit = vi.fn();

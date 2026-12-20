@@ -2,6 +2,7 @@ import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import type { LoopViewSnapshot } from '@lobechat/types';
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
  * Offsets are bytes of UTF-8 within one provider attempt. The REST read can
@@ -25,17 +26,24 @@ export class LoopText {
       if (this.#attempt === attemptId) return true;
       this.#reset(attemptId);
     }
-    if (
-      event.type === 'stream_chunk' &&
-      chunkType === 'text' &&
-      typeof content === 'string' &&
-      Number.isSafeInteger(textOffset)
-    ) {
-      if (attemptId !== this.#attempt || textOffset > this.#bytes) return false;
+    if (event.type === 'stream_chunk' && chunkType === 'text') {
+      if (
+        attemptId !== this.#attempt ||
+        !Number.isSafeInteger(textOffset) ||
+        textOffset < 0 ||
+        textOffset > this.#bytes ||
+        typeof content !== 'string' ||
+        /[\uD800-\uDFFF]/u.test(content)
+      )
+        return false;
       const bytes = encoder.encode(content);
       if (textOffset + bytes.length <= this.#bytes) return true;
       if (textOffset < this.#bytes) {
-        const suffix = new TextDecoder().decode(bytes.subarray(this.#bytes - textOffset));
+        // A splice starting on a UTF-8 continuation byte is corrupt. Repair
+        // from an authorized snapshot instead of advancing past a replacement.
+        const skip = this.#bytes - textOffset;
+        if ((bytes[skip] & 0xc0) === 0x80) return false;
+        const suffix = decoder.decode(bytes.subarray(skip));
         event = { ...event, data: { ...event.data, content: suffix } };
       }
       this.#bytes = textOffset + bytes.length;

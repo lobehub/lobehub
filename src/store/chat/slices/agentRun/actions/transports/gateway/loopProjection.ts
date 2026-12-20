@@ -166,17 +166,23 @@ export class LoopProjection {
       case 'action.updated': {
         const action = streamAction.safeParse(event.payload);
         if (!action.success) return;
+        // A snapshot can be newer than this socket's first action frame.
+        // A stale update must not clear the live progress label.
+        const pendingActions = updateActions(this.view.pendingActions, action.data);
+        if (pendingActions === this.view.pendingActions) return {};
         const next = new Map(this.view.progress);
         next.delete(action.data.actionId);
-        return {
-          pendingActions: updateActions(this.view.pendingActions, action.data),
-          progress: next,
-        };
+        return { pendingActions, progress: next };
       }
       case 'action.progress': {
         const info = progress.safeParse(event.payload);
         if (!info.success) return;
         const { actionId = event.entity, message, percent } = info.data;
+        if (event.entity !== actionId) return;
+        const action = this.view.pendingActions.find((item) => item.actionId === actionId);
+        // Progress and durable results have independent version clocks.
+        // Even a later progress event cannot reopen a settled action.
+        if (action && !['pending', 'approved', 'claimed'].includes(action.status)) return {};
         const label = message ?? (percent === undefined ? '' : String(percent) + '%');
         return { progress: new Map(this.view.progress).set(actionId, label) };
       }
