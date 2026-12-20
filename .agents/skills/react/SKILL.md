@@ -8,12 +8,14 @@ user-invocable: false
 
 ## Styling
 
-| Scenario                                                   | Approach                                                                                                                                                                                                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Files already on StyleX, and new SPA styles                | `stylex.create` + `@lobehub/ui/stylex/cssVar.stylex` / `@lobehub/ui/stylex/media.stylex`. The SPA compiler is `plugins/vite/stylex.ts` (`@stylexjs/unplugin`, prefix `lh`). Do not copy those token modules into the app. |
-| Existing styles not yet migrated                           | `createStaticStyles` + `cssVar.*` (zero-runtime, module-level)                                                                                                                                                            |
-| Simple one-off                                             | Inline `style` attribute                                                                                                                                                                                                  |
-| Truly dynamic (JS color fns like `readableColor`/`chroma`) | `createStyles` + `token` — **last resort**                                                                                                                                                                                |
+| Scenario                                    | Approach                                                                                                                                                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files already on StyleX, and new SPA styles | `stylex.create` + `@lobehub/ui/stylex/cssVar.stylex` / `@lobehub/ui/stylex/media.stylex`. The SPA compiler is `plugins/vite/stylex.ts` (`@stylexjs/unplugin`, prefix `lh`). Do not copy those token modules into the app. |
+| Existing files in `legacyFiles.json`        | Keep existing Emotion styles until migrating the file                                                                                                                                                                     |
+| Simple one-off                              | Inline `style` attribute                                                                                                                                                                                                  |
+| Runtime values (including computed colors)  | Use a dynamic StyleX function and spread `stylex.props(...)` or `sx(...)` so the inline values reach the element.                                                                                                         |
+
+For standalone HTML without a StyleX compiler, follow [design-prototype](../design-prototype/SKILL.md#pitfalls). Port those styles to StyleX when moving the prototype into the SPA.
 
 ### StyleX
 

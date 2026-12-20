@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   loadAgentState: vi.fn(),
   publishStreamEvent: vi.fn(),
   mergeMetadata: vi.fn(),
+  recordCallerToolTimings: vi.fn(),
   queueFollowUp: vi.fn(),
   resumeParkedClientTools: vi.fn(),
   runContextGet: vi.fn(),
@@ -75,6 +76,9 @@ vi.mock('@/server/modules/AgentRuntime/factory', () => ({
     getStreamHistory: async () => [],
     publishStreamEvent: mocks.publishStreamEvent,
   }),
+}));
+vi.mock('@/server/services/heterogeneousAgent/finalizeTrace', () => ({
+  createHeteroTraceRecorder: () => ({ recordCallerToolTimings: mocks.recordCallerToolTimings }),
 }));
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
@@ -232,7 +236,7 @@ describe('toRunStatus', () => {
     ['error', null, 'failed'],
     ['interrupted', null, 'cancelled'],
     ['abandoned', null, 'abandoned'],
-  ])('row %s + state %j → %s', (row, state, expected) => {
+  ] as const)('row %s + state %j → %s', (row, state, expected) => {
     expect(toRunStatus(row, state as any)).toBe(expected);
   });
 
@@ -583,6 +587,47 @@ describe('RunRestService.createRun', () => {
       expect.objectContaining({ oauthClientId: 'lca_cli' }),
     );
   });
+
+  it("keeps the caller's metadata on the run it started", async () => {
+    mocks.execAgent.mockResolvedValue({ operationId: 'op-9', success: true, topicId: 'tpc-9' });
+    const service = new RunRestService(fakeDb([]), 'user-1');
+    vi.spyOn(service as any, 'resolveOperationPermission').mockResolvedValue({ isPermitted: true });
+
+    await service.createRun({
+      agentId: 'agt-1',
+      input: 'hi',
+      metadata: { 'acme.sessionId': 's-1', 'part': 3 },
+    } as any);
+
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-9', {
+      client: { 'acme.sessionId': 's-1', 'part': 3 },
+    });
+  });
+
+  it('answers with the started run even when its metadata cannot be written', async () => {
+    mocks.execAgent.mockResolvedValue({ operationId: 'op-9', success: true, topicId: 'tpc-9' });
+    mocks.mergeMetadata.mockRejectedValueOnce(new Error('connection reset'));
+    const service = new RunRestService(fakeDb([]), 'user-1');
+    vi.spyOn(service as any, 'resolveOperationPermission').mockResolvedValue({ isPermitted: true });
+
+    const run = await service.createRun({
+      agentId: 'agt-1',
+      input: 'hi',
+      metadata: { 'acme.sessionId': 's-1' },
+    } as any);
+
+    expect(run).toMatchObject({ id: 'op-9' });
+  });
+
+  it('writes no metadata for a run started without any', async () => {
+    mocks.execAgent.mockResolvedValue({ operationId: 'op-9', success: true, topicId: 'tpc-9' });
+    const service = new RunRestService(fakeDb([]), 'user-1');
+    vi.spyOn(service as any, 'resolveOperationPermission').mockResolvedValue({ isPermitted: true });
+
+    await service.createRun({ agentId: 'agt-1', input: 'hi' } as any);
+
+    expect(mocks.mergeMetadata).not.toHaveBeenCalled();
+  });
 });
 
 describe('RunRestService with caller tools on an external agent runtime', () => {
@@ -625,6 +670,71 @@ describe('RunRestService with caller tools on an external agent runtime', () => 
     expect(mocks.resumeParkedClientTools).not.toHaveBeenCalled();
   });
 
+  it("records the caller's timings and the submit time of each result for the run's trace", async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall, { ...pendingCall, id: 'call-2' }]);
+    const timings = {
+      clientReceivedAt: '2026-12-17T00:00:02.000Z',
+      computeFinishedAt: '2026-12-17T00:00:17.000Z',
+      computeStartedAt: '2026-12-17T00:00:03.000Z',
+    };
+
+    await new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults('op-1', {
+      results: [
+        { callId: 'call-1', output: 'extruded', timings },
+        { callId: 'call-2', output: 'drilled' },
+      ],
+    });
+
+    expect(mocks.publishStreamEvent).toHaveBeenCalledWith('op-1', {
+      data: { output: 'extruded', toolCallId: 'call-1' },
+      stepIndex: 0,
+      type: 'caller_tool_response',
+    });
+    expect(mocks.recordCallerToolTimings).toHaveBeenCalledWith('op-1', [
+      { callId: 'call-1', ...timings, submittedAt: expect.any(String) },
+      { callId: 'call-2', submittedAt: expect.any(String) },
+    ]);
+  });
+
+  it('drops timings outside the run lifetime instead of refusing the results', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    const recent = new Date(Date.now() - 60_000).toISOString();
+
+    const result = await new RunRestService(
+      fakeDb([{ ...heteroRow, createdAt: new Date(Date.now() - 3_600_000), startedAt: null }]),
+      'user-1',
+    ).submitToolResults('op-1', {
+      results: [
+        {
+          callId: 'call-1',
+          output: 'extruded',
+          timings: {
+            clientReceivedAt: '2001-01-01T00:00:00.000Z',
+            computeFinishedAt: '2999-01-01T00:00:00.000Z',
+            computeStartedAt: recent,
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({ state: 'resumed' });
+    expect(mocks.recordCallerToolTimings).toHaveBeenCalledWith('op-1', [
+      { callId: 'call-1', computeStartedAt: recent, submittedAt: expect.any(String) },
+    ]);
+  });
+
+  it('accepts the results when their timings cannot be recorded', async () => {
+    mocks.heteroList.mockResolvedValue([pendingCall]);
+    mocks.recordCallerToolTimings.mockRejectedValueOnce(new Error('store down'));
+
+    const result = await new RunRestService(fakeDb([heteroRow]), 'user-1').submitToolResults(
+      'op-1',
+      { results: [{ callId: 'call-1', output: 'extruded' }] },
+    );
+
+    expect(result).toMatchObject({ state: 'resumed' });
+  });
+
   it('puts back the calls whose results did not reach the agent, so they can be sent again', async () => {
     const secondCall = { ...pendingCall, id: 'call-2' };
     mocks.heteroList.mockResolvedValue([pendingCall, secondCall]);
@@ -643,6 +753,33 @@ describe('RunRestService with caller tools on an external agent runtime', () => 
       }),
     ).rejects.toThrow('XADD failed');
     expect(mocks.heteroRestore).toHaveBeenCalledWith('op-1', [secondCall]);
+  });
+
+  it('keeps the timings of results delivered before a later one failed', async () => {
+    const secondCall = { ...pendingCall, id: 'call-2' };
+    mocks.heteroList.mockResolvedValue([pendingCall, secondCall]);
+    mocks.heteroTake.mockResolvedValue(['call-1', 'call-2']);
+    mocks.heteroRestore.mockResolvedValue(undefined);
+    mocks.recordCallerToolTimings.mockRejectedValueOnce(new Error('store down'));
+    mocks.publishStreamEvent
+      .mockResolvedValueOnce('1-0')
+      .mockRejectedValueOnce(new Error('XADD failed'));
+    const timings = { computeStartedAt: new Date(Date.now() - 1000).toISOString() };
+
+    await expect(
+      new RunRestService(
+        fakeDb([{ ...heteroRow, createdAt: new Date(Date.now() - 60_000), startedAt: null }]),
+        'user-1',
+      ).submitToolResults('op-1', {
+        results: [
+          { callId: 'call-1', output: 'a', timings },
+          { callId: 'call-2', output: 'b', timings },
+        ],
+      }),
+    ).rejects.toThrow('XADD failed');
+    expect(mocks.recordCallerToolTimings).toHaveBeenCalledWith('op-1', [
+      { callId: 'call-1', ...timings, submittedAt: expect.any(String) },
+    ]);
   });
 
   it('refuses two results for the same call', async () => {

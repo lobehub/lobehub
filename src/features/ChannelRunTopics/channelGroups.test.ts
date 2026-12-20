@@ -1,7 +1,7 @@
 import type { ChannelRunTopic } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { getChannelRunTopicIdFromPath, groupChannelRunTopicsByChannel } from './channelGroups';
+import { groupChannelRunTopicsByChannel } from './channelGroups';
 
 const topic = (id: string, channelId: string, updatedAt: string): ChannelRunTopic => ({
   channel: { id: channelId, projectId: null, title: `# ${channelId}` },
@@ -31,21 +31,5 @@ describe('groupChannelRunTopicsByChannel', () => {
 
   it('has no groups without topics', () => {
     expect(groupChannelRunTopicsByChannel([])).toEqual([]);
-  });
-});
-
-describe('getChannelRunTopicIdFromPath', () => {
-  it('reads the topic from a Channel run topic URL, with or without a workspace slug', () => {
-    expect(getChannelRunTopicIdFromPath('/agent/agt_1/channel-topic/tpc_1')).toBe('tpc_1');
-    expect(getChannelRunTopicIdFromPath('/acme/agent/agt_1/channel-topic/tpc_1/')).toBe('tpc_1');
-    expect(
-      getChannelRunTopicIdFromPath('/_dangerous_local_dev_proxy/agent/agt_1/channel-topic/tpc_1'),
-    ).toBe('tpc_1');
-  });
-
-  it('ignores other Agent pages', () => {
-    expect(getChannelRunTopicIdFromPath('/agent/agt_1/topics')).toBeUndefined();
-    expect(getChannelRunTopicIdFromPath('/agent/agt_1/channel')).toBeUndefined();
-    expect(getChannelRunTopicIdFromPath('/agent/agt_1/visitor/tpc_1')).toBeUndefined();
   });
 });

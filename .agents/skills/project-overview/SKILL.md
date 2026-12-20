@@ -31,7 +31,7 @@ This repo is the **open-source root** (`github.com/lobehub/lobehub`, package `@l
 | Routing       | SPA inside Next.js with `react-router-dom` |
 | Language      | TypeScript                                 |
 | UI Components | `@lobehub/ui`                              |
-| CSS-in-JS     | `@lobehub/ui` `createStaticStyles`         |
+| SPA styles    | StyleX + lobe-ui tokens (see `react`)      |
 | Icons         | lucide-react, `@ant-design/icons`          |
 | i18n          | react-i18next                              |
 | State         | zustand                                    |

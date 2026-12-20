@@ -17,7 +17,7 @@ import { MessageAggregationContext } from '../../Contexts/MessageAggregationCont
 import { formatReasoningDuration } from '../toolDisplayNames';
 import { CollapsedMessage } from './CollapsedMessage';
 import type { GroupChainInput, GroupChainView } from './groupChain';
-import { buildChainView, getChainDurationsMs, getLastBlockCreatedAt } from './groupChain';
+import { buildChainViews, getChainDurationsMs, getLastBlockCreatedAt } from './groupChain';
 import ProcessFold from './ProcessFold';
 import type { ChainSegmentRenderOptions } from './renderChainSegment';
 import {
@@ -148,14 +148,12 @@ const Group = memo<GroupChildrenProps>(
 
     const views = useMemo(
       () =>
-        chainsWithFinishTypes.map((chain, index) =>
-          buildChainView(chain, {
-            enableMcpApps,
-            hasActiveOperation: !!activeFlags[index],
-            isGenerating: !!generatingFlags[index],
-            showImageReads,
-          }),
-        ),
+        buildChainViews(chainsWithFinishTypes, {
+          activeFlags,
+          enableMcpApps,
+          generatingFlags,
+          showImageReads,
+        }),
       [activeFlags, chainsWithFinishTypes, enableMcpApps, generatingFlags, showImageReads],
     );
     const lastView = views.at(-1)!;

@@ -7,10 +7,13 @@ import {
   ReactMathPlugin,
   ReactMentionPlugin,
   ReactVirtualBlockPlugin,
+  useLexicalEditor,
 } from '@lobehub/editor';
 import { Editor } from '@lobehub/editor/react';
+import { IS_APPLE, IS_CHROME } from 'lexical';
 
 import { ReactActionTagPlugin } from './ActionTag';
+import { registerEmptyInputSelection } from './emptyInputSelection';
 import { ReactImageRefTagPlugin } from './ImageRefTag';
 import { ReactLocalFileTagPlugin } from './LocalFileTag';
 import { ReactReferArtboardPlugin } from './ReferArtboard';
@@ -18,6 +21,11 @@ import { ReactReferDocumentPlugin } from './ReferDocument';
 import { ReactReferTopicPlugin } from './ReferTopic';
 
 type EditorPlugins = NonNullable<Parameters<typeof Editor>[0]['plugins']>;
+
+const EmptyInputSelectionPlugin = () => {
+  useLexicalEditor(registerEmptyInputSelection);
+  return null;
+};
 
 interface CreateChatInputRichPluginsOptions {
   linkPlugin?: EditorPlugins[number] | false;
@@ -55,4 +63,5 @@ export const createChatInputRichPlugins = ({
   ReactVirtualBlockPlugin,
   ...(mathPlugin ? [mathPlugin] : []),
   ...CHAT_INPUT_EMBED_PLUGINS,
+  ...(IS_APPLE && IS_CHROME ? [EmptyInputSelectionPlugin] : []),
 ];

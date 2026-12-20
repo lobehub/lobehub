@@ -14,7 +14,6 @@ import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import {
   alwaysOnToolIds,
-  chatModeAllowedToolIds,
   defaultToolIds,
   groupSupervisorToolIds,
   runtimeManagedToolIds,
@@ -82,16 +81,6 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   const localToolsEnabled =
     !request.disableLocalSystem && runtimeMode === 'local' && request.localExecutionReady;
 
-  // Chat mode: a strict outer whitelist. No always-on tools, no runtime
-  // injection, no activator — each entry still passes its own gate.
-  const chatModeRules = {
-    [AttachmentsManifest.identifier]: attachmentsEnabled,
-    [ImageGenerationManifest.identifier]: imageGenerationEnabled,
-    [VideoGenerationManifest.identifier]: videoGenerationEnabled,
-    [KnowledgeBaseManifest.identifier]: kbEnabled,
-    [MemoryManifest.identifier]: memoryEnabled,
-    [WebBrowsingManifest.identifier]: isSearchEnabled,
-  };
   // Custom mode: the tool set is EXACTLY the agent's declared plugins, for
   // focused builtin sub-agents that configure themselves precisely.
   const customModeRules = enableAll(pinnedPluginIds);
@@ -105,6 +94,12 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
     [AttachmentsManifest.identifier]: attachmentsEnabled,
     [CloudSandboxManifest.identifier]:
       runtimeMode === 'cloud' || executionTarget === 'auto' || !!request.pageScope,
+    ...(pinnedPluginIds.includes(ImageGenerationManifest.identifier) && {
+      [ImageGenerationManifest.identifier]: imageGenerationEnabled,
+    }),
+    ...(pinnedPluginIds.includes(VideoGenerationManifest.identifier) && {
+      [VideoGenerationManifest.identifier]: videoGenerationEnabled,
+    }),
     [KnowledgeBaseManifest.identifier]: kbEnabled,
     [LocalSystemManifest.identifier]: localToolsEnabled,
     // The in-app browser drives the same machine as local-system.
@@ -172,23 +167,16 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
     defaultToolIds:
       toolMode === 'custom'
         ? [...pinnedPluginIds]
-        : toolMode === 'chat'
-          ? [...chatModeAllowedToolIds]
-          : [
-              ...defaultToolIds,
-              ...(request.hasMailAccount ? [AgentEmailManifest.identifier] : []),
-              ...(request.hasEventConnector ? [McpEventsManifest.identifier] : []),
-              ...(request.isGroupSupervisor ? groupSupervisorToolIds : []),
-            ],
+        : [
+            ...defaultToolIds,
+            ...(request.hasMailAccount ? [AgentEmailManifest.identifier] : []),
+            ...(request.hasEventConnector ? [McpEventsManifest.identifier] : []),
+            ...(request.isGroupSupervisor ? groupSupervisorToolIds : []),
+          ],
     deviceCapable,
     deviceLocked,
     excludedIdentifiers,
-    rules:
-      toolMode === 'custom'
-        ? customModeRules
-        : toolMode === 'chat'
-          ? chatModeRules
-          : agentModeRules,
+    rules: toolMode === 'custom' ? customModeRules : agentModeRules,
     runtimeMode,
     toolMode,
   };

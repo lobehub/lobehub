@@ -28,6 +28,7 @@ const { fakeRedis } = vi.hoisted(() => {
       return entry || hashes.has(key) ? 1 : 0;
     },
     get: async (key: string) => live(key)?.value ?? null,
+    hget: async (key: string, field: string) => hashes.get(key)?.[field] ?? null,
     hmget: async (key: string, ...fields: string[]) =>
       fields.map((field) => hashes.get(key)?.[field] ?? null),
     hmset: async (key: string, values: Record<string, unknown>) => {
@@ -224,7 +225,70 @@ describe('AgentStateManager fixed parts by hash', () => {
     fakeRedis.calls.length = 0;
 
     expect(await manager.loadAgentState('op-1')).toEqual(buildState());
-    expect(fakeRedis.calls.map(([name]) => name)).toEqual(['get']);
+    // Neither the parts nor the blob: only whether the blob is still the saved one.
+    expect(fakeRedis.calls.map(([name]) => name)).toEqual(['hmget']);
+  });
+
+  describe('loading a step result back in the process that saved it', () => {
+    const names = () => fakeRedis.calls.map(([name]) => name);
+
+    it('reads the blob another process saved since', async () => {
+      await save(manager, 'op-1', buildState());
+      await new AgentStateManager().saveAgentState(
+        'op-1',
+        buildState({ status: 'interrupted' }) as any,
+      );
+
+      expect(await manager.loadAgentState('op-1')).toMatchObject({ status: 'interrupted' });
+    });
+
+    it('reads a blob saved by an instance that writes no revision', async () => {
+      await save(manager, 'op-1', buildState());
+      const changed = JSON.stringify({ ...storedBlob('op-1'), stepCount: 9 });
+      await (fakeRedis as any).setex('agent_runtime_state:op-1', 7200, changed);
+      await (fakeRedis as any).hmset('agent_runtime_meta:op-1', {
+        lastActiveAt: '2030-01-01T00:00:00Z',
+      });
+
+      expect(await manager.loadAgentState('op-1')).toMatchObject({ stepCount: 9 });
+    });
+
+    it('reads the stored blob after a save that stored it but failed', async () => {
+      await save(manager, 'op-1', buildState());
+      fakeRedis.failing.add('hmset');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(save(manager, 'op-1', buildState({ stepCount: 2 }))).rejects.toThrow();
+
+      expect(await manager.loadAgentState('op-1')).toMatchObject({ stepCount: 2 });
+    });
+
+    it('hands out a fresh object and holds the blob for one load only', async () => {
+      await save(manager, 'op-1', buildState());
+      const first = await manager.loadAgentState('op-1');
+      (first as any).stepCount = 99;
+      fakeRedis.calls.length = 0;
+
+      expect(await manager.loadAgentState('op-1')).toEqual(buildState());
+      expect(names()).toEqual(['get']);
+    });
+
+    it('holds nothing once the step lock is released', async () => {
+      await save(manager, 'op-1', buildState());
+      await manager.releaseStepLock('op-1', 1).catch(() => {});
+      fakeRedis.calls.length = 0;
+
+      await manager.loadAgentState('op-1');
+      expect(names()).toEqual(['get']);
+    });
+  });
+
+  it('resolves a save with the status it replaced', async () => {
+    const running = buildState();
+    await expect(save(manager, 'op-1', running)).resolves.toEqual({ previousStatus: undefined });
+    await expect(
+      manager.saveAgentState('op-1', buildState({ status: 'done' }) as any),
+    ).resolves.toEqual({ previousStatus: 'running' });
+    await expect(save(manager, 'op-1', running)).resolves.toEqual({ previousStatus: 'done' });
   });
 
   it('re-uploads a cached part whose key expired', async () => {
@@ -386,7 +450,7 @@ describe('AgentStateManager fixed parts by hash', () => {
     await save(manager, 'op-1', buildState());
     // The next step runs in another process on the loaded state.
     resetStatePartCache();
-    const loaded = (await manager.loadAgentState('op-1')) as Record<string, unknown>;
+    const loaded = (await manager.loadAgentState('op-1')) as unknown as Record<string, unknown>;
     setFlags({ parts: second, slim: true });
     await save(manager, 'op-1', { ...loaded, stepCount: 2 });
 

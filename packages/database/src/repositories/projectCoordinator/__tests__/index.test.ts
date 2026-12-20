@@ -60,14 +60,15 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
   it('hands a dedicated coordinator history to the new main agent, then deletes it', async () => {
     const project = await createLegacyProject('Handover');
-    const coordinatorId = project.coordinatorAgentId;
+    expect(project.coordinatorAgentId).toBeTruthy();
+    const coordinatorId = project.coordinatorAgentId!;
     const lead = await new AgentModel(serverDB, userId).create({ title: 'Lead' });
     const topic = await new TopicModel(serverDB, userId).create({
       agentId: coordinatorId,
       projectId: project.id,
       title: 'Planning',
     });
-    const [message] = await serverDB
+    const [message] = (await serverDB
       .insert(messages)
       .values({
         agentId: coordinatorId,
@@ -76,8 +77,8 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
         topicId: topic.id,
         userId,
       })
-      .returning();
-    const [addressed] = await serverDB
+      .returning()) as Array<{ id: string }>;
+    const [addressed] = (await serverDB
       .insert(messages)
       .values({
         content: 'Plan the release',
@@ -86,7 +87,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
         topicId: topic.id,
         userId,
       })
-      .returning();
+      .returning()) as Array<{ id: string }>;
     const task = await new TaskModel(serverDB, userId).create({
       assigneeAgentId: coordinatorId,
       createdByAgentId: coordinatorId,
@@ -194,7 +195,8 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
   it('keeps a coordinator that another project counts as a member when it is replaced', async () => {
     const project = await createProject({ name: 'Origin' });
     const other = await createProject({ name: 'Borrower' });
-    const coordinatorId = project.coordinatorAgentId;
+    expect(project.coordinatorAgentId).toBeTruthy();
+    const coordinatorId = project.coordinatorAgentId!;
     await model.addAgent(other.id, { agentId: coordinatorId, role: 'Advisor' });
     const topic = await new TopicModel(serverDB, userId).create({
       agentId: coordinatorId,
@@ -218,7 +220,8 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
   it('keeps a coordinator that answers in a Channel when it is replaced', async () => {
     const project = await createProject({ name: 'Default channel' });
-    const coordinatorId = project.coordinatorAgentId;
+    expect(project.coordinatorAgentId).toBeTruthy();
+    const coordinatorId = project.coordinatorAgentId!;
     const [channel] = await serverDB
       .insert(channels)
       .values({ projectId: project.id, title: 'General', userId })
@@ -280,7 +283,8 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
   it('gives a project that fell back to LobeAI a main agent of its own', async () => {
     const project = await createProject({ name: 'Orphaned' });
-    await new AgentModel(serverDB, userId).delete(project.coordinatorAgentId);
+    expect(project.coordinatorAgentId).toBeTruthy();
+    await new AgentModel(serverDB, userId).delete(project.coordinatorAgentId!);
     const lead = await new AgentModel(serverDB, userId).create({ title: 'Lead' });
 
     const updated = await repo.replaceCoordinator(project.id, lead.id);

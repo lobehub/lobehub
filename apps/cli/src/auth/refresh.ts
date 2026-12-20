@@ -1,3 +1,4 @@
+import { cliFetch } from '../api/fetch';
 import { CLI_PRIMARY_BIN, isInsideAgentRun } from '../constants/identity';
 import { resolveServerUrl } from '../settings';
 import { loadCredentials, saveCredentials, type StoredCredentials } from './credentials';
@@ -182,7 +183,7 @@ async function refreshAccessToken(serverUrl: string, refreshToken: string): Prom
   let res: Response;
 
   try {
-    res = await fetch(`${serverUrl}/oidc/token`, {
+    res = await cliFetch(`${serverUrl}/oidc/token`, {
       body: new URLSearchParams({
         client_id: CLIENT_ID,
         grant_type: 'refresh_token',

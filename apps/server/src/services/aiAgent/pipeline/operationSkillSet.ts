@@ -196,6 +196,44 @@ export const buildOperationSkillSet = async (
     const injectedSkillIds = new Set(
       selectedSkillIds.filter((id) => !id.startsWith(FILESYSTEM_SKILL_SELECTION_PREFIX)),
     );
+
+    // The remaining reads are independent of one another and of the awaits
+    // below, so they start together; each is awaited where it stood, under
+    // a no-op handler until then, so an early failure is never unhandled
+    // and still surfaces (as `undefined`, below) at its original point.
+    const started = <T>(task: Promise<T>): Promise<T> => {
+      task.catch(() => undefined);
+      return task;
+    };
+    // With the run's agent, the registry also returns the skills this agent
+    // owns (`ownerAgentId`); without it, the library alone.
+    const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId, resolvedAgentId);
+    const dbSkillsPromise = started(skillModel.findAll());
+    const agentSkillsPromise = started(deps.agentDocumentsService.getAgentSkills(resolvedAgentId));
+    // The caller's agent visibility gates the private skill library. The
+    // resolved agent config already carries it; only a config without one
+    // falls back to reading it at its original point below.
+    const userSkills =
+      deps.workspaceId && !agentConfig.visibility
+        ? undefined
+        : new UserSkillService(
+            deps.db,
+            deps.userId,
+            deps.workspaceId,
+            deps.workspaceId ? agentConfig.visibility : undefined,
+          );
+    const listedPromise = userSkills
+      ? started(userSkills.listCatalog({ includeGenerated: false }))
+      : undefined;
+    const taskSkillIdsPromise = started(
+      (async () =>
+        taskId
+          ? readTaskSkillIds(
+              (await new TaskModel(deps.db, deps.userId, deps.workspaceId).findById(taskId))
+                ?.config,
+            )
+          : [])(),
+    );
     // Business connector skills join the builtin source: same precedence, same
     // device gate, listed only when offered, turned on or selected.
     const builtinMetas = [...builtinSkills, ...(await businessSkillsPromise)].map((s) => ({
@@ -204,10 +242,7 @@ export const buildOperationSkillSet = async (
       identifier: s.identifier,
       name: s.name,
     }));
-    // With the run's agent, the registry also returns the skills this agent
-    // owns (`ownerAgentId`); without it, the library alone.
-    const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId, resolvedAgentId);
-    const { data: dbSkills } = await skillModel.findAll();
+    const { data: dbSkills } = await dbSkillsPromise;
 
     // Only a topic selection requests a body up front. A saved (legacy)
     // pin, like auto, advertises the skill for on-demand activation.
@@ -253,7 +288,7 @@ export const buildOperationSkillSet = async (
     // `<skill name="...">` line and the model's `activateSkill(name)` call
     // carry the same value. A registry skill the agent owns uses the same
     // identifier prefix; where both exist the registry row is the skill.
-    const agentSkills = await deps.agentDocumentsService.getAgentSkills(resolvedAgentId);
+    const agentSkills = await agentSkillsPromise;
     const agentSkillMetas = agentSkills
       .filter((skill) => !ownedIdentifiers.has(skill.identifier))
       .map((skill) => ({
@@ -273,21 +308,19 @@ export const buildOperationSkillSet = async (
     // theirs, so a library that grows with every batch stays cheap to list.
     // A workspace-public agent never reads its caller's private skills — every
     // user skill is private — so its runs see none of them.
-    const userSkills = new UserSkillService(
-      deps.db,
-      deps.userId,
-      deps.workspaceId,
-      deps.workspaceId ? await deps.agentModel.getAgentVisibility(resolvedAgentId) : undefined,
-    );
+    const resolvedUserSkills =
+      userSkills ??
+      new UserSkillService(
+        deps.db,
+        deps.userId,
+        deps.workspaceId,
+        await deps.agentModel.getAgentVisibility(resolvedAgentId),
+      );
     // The skills the run's own Task names (a goal batch's plan) load even
     // through a public agent — and only those; nothing the model or a picker
     // supplies widens that.
-    const taskSkillIds = taskId
-      ? readTaskSkillIds(
-          (await new TaskModel(deps.db, deps.userId, deps.workspaceId).findById(taskId))?.config,
-        )
-      : [];
-    const namedUserSkills = await userSkills.loadRuntimeSkills(
+    const taskSkillIds = await taskSkillIdsPromise;
+    const namedUserSkills = await resolvedUserSkills.loadRuntimeSkills(
       [...injectedSkillIds, ...(agentPlugins ?? []), ...taskSkillIds],
       { trustedGenerated: taskSkillIds },
     );
@@ -295,7 +328,9 @@ export const buildOperationSkillSet = async (
     // listed to every run — one accumulates per batch, so the query leaves them
     // out — only joined where the run pins or names them, as that batch's units
     // do. Those come in with their bodies.
-    const listed = await userSkills.listCatalog({ includeGenerated: false });
+    const listed = listedPromise
+      ? await listedPromise
+      : await resolvedUserSkills.listCatalog({ includeGenerated: false });
     const listedIds = new Set(listed.map((skill) => skill.identifier));
     const namedContent = new Map(
       namedUserSkills.map((skill) => [skill.identifier, skill.content] as const),

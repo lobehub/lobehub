@@ -21,6 +21,7 @@ import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
 import pMap from 'p-map';
 
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
+import type { MessageRowCache } from '@/database/models/message';
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
@@ -214,6 +215,8 @@ export class MessageService {
        * authorized may opt in.
        */
       allowShareVisitor?: boolean;
+      /** See `QueryMessagesOptions.rowCache`. */
+      rowCache?: MessageRowCache;
       /** Agent Share boundary for the Work summaries (see `MessageModel.query`). */
       workAccessScope?: WorkAccessScope;
     },
@@ -221,6 +224,7 @@ export class MessageService {
     return this.messageModel.query(params, {
       ...this.getQueryOptions(),
       ...(options?.allowShareVisitor && { allowShareVisitor: true }),
+      ...(options?.rowCache && { rowCache: options.rowCache }),
       ...(options?.workAccessScope && { workAccessScope: options.workAccessScope }),
     });
   }

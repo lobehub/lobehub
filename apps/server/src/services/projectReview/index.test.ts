@@ -20,6 +20,7 @@ import { ProjectModel } from '@/database/models/project';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import {
   cleanupTestUser,
+  createTestAgent,
   createTestUser,
 } from '@/server/routers/lambda/__tests__/integration/setup';
 
@@ -59,6 +60,7 @@ describe('ProjectReviewService', () => {
       { role: 'member', userId: memberId, workspaceId },
     ]);
     const project = await new ProjectModel(db, ownerId, workspaceId).create({
+      coordinatorAgentId: await createTestAgent(db, ownerId),
       identifier: 'SITE',
       name: 'Fieldnotes 官网',
     });
@@ -258,6 +260,7 @@ describe('ProjectReviewService', () => {
 
     it('does not offer member management on a personal project', async () => {
       const personal = await new ProjectModel(db, ownerId).create({
+        coordinatorAgentId: await createTestAgent(db, ownerId),
         identifier: 'MEP',
         name: 'Personal',
       });
@@ -343,6 +346,7 @@ describe('ProjectReviewService', () => {
 
     it('lets an active creator hand over their own project without the admin role', async () => {
       const own = await new ProjectModel(db, memberId, workspaceId).create({
+        coordinatorAgentId: await createTestAgent(db, memberId),
         identifier: 'MINE',
         name: 'Mine',
       });
@@ -356,7 +360,11 @@ describe('ProjectReviewService', () => {
     });
 
     it('ignores the per-user indexes, which only bind personal projects', async () => {
-      await new ProjectModel(db, memberId).create({ identifier: 'SITE', name: 'Personal SITE' });
+      await new ProjectModel(db, memberId).create({
+        coordinatorAgentId: await createTestAgent(db, memberId),
+        identifier: 'SITE',
+        name: 'Personal SITE',
+      });
       await expect(as(ownerId).transferProject(projectId, memberId)).resolves.toMatchObject({
         userId: memberId,
       });
@@ -411,6 +419,7 @@ describe('ProjectReviewService', () => {
 
     it('lists who a creator without the admin role can hand their project to', async () => {
       const own = await new ProjectModel(db, memberId, workspaceId).create({
+        coordinatorAgentId: await createTestAgent(db, memberId),
         identifier: 'MINE',
         name: 'Mine',
       });
@@ -433,6 +442,7 @@ describe('ProjectReviewService', () => {
 
     it('does not transfer a personal project', async () => {
       const personal = await new ProjectModel(db, ownerId).create({
+        coordinatorAgentId: await createTestAgent(db, ownerId),
         identifier: 'MEP',
         name: 'Personal',
       });
@@ -498,6 +508,7 @@ describe('ProjectReviewService', () => {
       const service = as(ownerId);
       await service.setMemberRole(projectId, memberId, 'admin');
       const other = await new ProjectModel(db, ownerId, workspaceId).create({
+        coordinatorAgentId: await createTestAgent(db, ownerId),
         identifier: 'OTH',
         name: 'Other',
       });

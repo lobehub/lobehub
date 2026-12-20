@@ -7,7 +7,6 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
-  agentChannelRunTopicRouteMeta,
   agentCredentialsRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
@@ -36,6 +35,8 @@ import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
 import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
+import { LegacyChannelRunTopicRedirect } from '@/spa/router/legacyPathRedirect';
+import { LEGACY_REDIRECT_HANDLE } from '@/spa/router/marketplaceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
 import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
 import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
@@ -236,11 +237,8 @@ export const agentPageChildren: RouteObject[] = [
     path: 'visitor/:topicId',
   },
   {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/channel-topic/[topicId]'),
-      'Desktop > Chat > Channel Run Topic',
-    ),
-    handle: { meta: agentChannelRunTopicRouteMeta },
+    element: <LegacyChannelRunTopicRedirect />,
+    handle: LEGACY_REDIRECT_HANDLE,
     path: 'channel-topic/:topicId',
   },
   {

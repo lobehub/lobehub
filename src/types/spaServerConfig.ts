@@ -9,7 +9,6 @@ export interface AnalyticsConfig {
   posthog?: { debug: boolean; host: string; key: string };
   reactScan?: { apiKey: string };
   umami?: { scriptUrl: string; websiteId: string };
-  vercel?: { debug: boolean; enabled: boolean };
   xAds?: {
     eventIds?: Record<string, string | undefined>;
     pixelId: string;
@@ -40,3 +39,5 @@ export interface SPAServerConfig {
   featureFlags: Partial<IFeatureFlags>;
   isMobile: boolean;
 }
+
+export type MainSPAConfig = Omit<SPAServerConfig, 'isMobile'>;

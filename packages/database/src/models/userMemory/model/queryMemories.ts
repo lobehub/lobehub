@@ -11,6 +11,7 @@ import {
 } from '../../../schemas';
 import { normalizeBm25MatchQuery, SAFE_BM25_QUERY_OPTIONS } from '../../../utils/bm25';
 import { inJsonStringArray } from '../../../utils/inJsonStringArray';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryModelContext } from './context';
 import type { GetMemoriesResult, QueryUserMemoriesParams } from './types';
 import { buildTextSearchCondition, isPGliteDatabase } from './utils';
@@ -178,12 +179,10 @@ export const queryMemories = async (
         userMemoriesContexts.updatedAt,
         userMemoriesContexts.createdAt,
       );
+      const memoryIds = contextMemoryIds(ctx.db);
       const joinCondition = and(
         eq(userMemories.userId, userMemoriesContexts.userId),
-        // Use jsonb key-existence (jsonb_exists) to check membership without expanding the array
-        sql<boolean>`
-          COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-        `,
+        eq(userMemories.id, memoryIds.memoryId),
       );
 
       const contextFilters: Array<SQL | undefined> = [
@@ -250,16 +249,18 @@ export const queryMemories = async (
           },
           memory: baseSelection,
         })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
         .where(contextWhereClause)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)
         .offset(offset);
       const totalQuery = ctx.db
         .select({ count: sql<number>`COUNT(DISTINCT ${userMemories.id})::int` })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
         .where(contextWhereClause);
 
       const [rows, totalResult] = await Promise.all([rowsQuery, totalQuery]);

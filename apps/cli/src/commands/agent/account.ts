@@ -546,12 +546,11 @@ export function registerAgentAccountCommand(agent: Command) {
 
 /** Everything under `lh agent email`, registered once per group name. */
 const registerEmailSubcommands = (email: Command) => {
-
   // ── list ───────────────────────────────────────────────
 
   email
     .command('list [agentId]')
-    .description("List received mail for the agent, newest first")
+    .description('List received mail for the agent, newest first')
     .option('-s, --slug <slug>', 'Agent slug')
     .option('--account <accountId>', 'Only messages delivered to this account')
     .option('-u, --unread', 'Only unread messages')
@@ -884,7 +883,7 @@ const registerEmailSubcommands = (email: Command) => {
   email
     .command('read [messageIds...]')
     .description('Mark messages as read (or every message of an agent with --all)')
-    .option('--all <agentId>', "Mark everything the agent has received as read")
+    .option('--all <agentId>', 'Mark everything the agent has received as read')
     .action(async (messageIds: string[], options: { all?: string }) => {
       const client = await getTrpcClient();
 

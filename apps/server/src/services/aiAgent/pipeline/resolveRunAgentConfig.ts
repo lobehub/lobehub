@@ -2,7 +2,12 @@ import { getUserDisabledToolIds, isOnDemandBuiltinTool } from '@lobechat/builtin
 import { resolveSubAgentChatConfig } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { type AgentConfigSnapshot, resolveAgentConfig } from '@lobechat/mecha';
-import type { AgentModelOverride, LobeAgentAgencyConfig, MessageMapScope } from '@lobechat/types';
+import type {
+  AgentModelOverride,
+  LobeAgentAgencyConfig,
+  LobeAgentChatConfig,
+  MessageMapScope,
+} from '@lobechat/types';
 import {
   applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
@@ -22,6 +27,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import { isResourceAuthorOrAdmin } from '@/server/services/resourcePermission';
 import { isSandboxAvailableForUser } from '@/server/services/sandbox/availability';
 
+import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
 import { preferredConversationMode } from './userTurnConversationMode';
 
@@ -34,7 +40,12 @@ export interface ResolveRunAgentConfigDeps {
    * `TopicModel.includesShareVisitors`), so its topic may be one.
    */
   includeShareVisitor?: boolean;
-  resolveAgentConfigOrThrow: (identifier: string) => Promise<AgentConfigWithId>;
+  resolveAgentConfigOrThrow: (
+    identifier: string,
+    runFacts?: Pick<RunFacts, 'userSettings'>,
+  ) => Promise<AgentConfigWithId>;
+  /** The turn's shared facts; the reply language comes from its settings read. */
+  runFacts?: Pick<RunFacts, 'userSettings'>;
   userId: string;
   workspaceId?: string;
 }
@@ -83,6 +94,12 @@ export interface ResolvedRunAgentConfig {
   persistAgentId: string;
   /** The actual executing agent row id resolved from id/slug. */
   resolvedAgentId: string;
+  /**
+   * Unnormalized stored `chatConfig` mode markers for Agent Share auto-grant
+   * evaluation, decoupled from the forced Agent-mode upgrade applied to
+   * `agentConfig.chatConfig` for runtime execution.
+   */
+  shareGrantChatConfig?: LobeAgentChatConfig;
 }
 
 export interface WorkspaceMemberOverrides {
@@ -158,6 +175,13 @@ const loadUserLocale = async (
   userId: string,
 ): Promise<string | undefined> => {
   try {
+    // The turn's fact reader holds this user's settings row, whose general
+    // config carries the same reply language the join below returns.
+    if (deps.runFacts) {
+      const settings = await deps.runFacts.userSettings(userId);
+      const general = settings?.general as { responseLanguage?: string } | undefined;
+      return general?.responseLanguage || undefined;
+    }
     const userInfo = await UserModel.getInfoForAIGeneration(deps.db, userId);
     return userInfo.preferredReplyLanguage;
   } catch (error) {
@@ -239,19 +263,20 @@ export const resolveRunAgentConfig = async (
     workspaceId: agentWorkspaceId,
   });
 
+  const normalizedToolModeOverride =
+    toolModeOverride === 'chat' ? ('agent' as const) : toolModeOverride;
   const preferredMode =
-    toolModeOverride ??
+    normalizedToolModeOverride ??
     preferredConversationMode({
       canManage: canManageAgent,
       chatConfig: row.chatConfig,
-      memberMode: overrides.mode,
     });
   const conversationMode =
     appContext?.topicId && !appContext.isSubAgent
       ? await new TopicModel(deps.db, deps.userId, deps.workspaceId, undefined, {
           includeShareVisitor: deps.includeShareVisitor || !!shareVisitorUserId,
         }).resolveConversationMode(appContext.topicId, preferredMode)
-      : toolModeOverride;
+      : normalizedToolModeOverride;
 
   const snapshot: AgentConfigSnapshot = {
     agent: {
@@ -269,11 +294,16 @@ export const resolveRunAgentConfig = async (
     // The shared resolver filters saved pins before composing runtime tools.
     // Give it the conversation's mode now; filtered pins cannot be recovered later.
     chatConfig: resolveSubAgentChatConfig(row.chatConfig, chatConfigOverride) ?? row.chatConfig,
-    memberModeOverride: overrides.mode,
     memberModelOverride: overrides.model,
     slug: row.slug ?? undefined,
     userLocale,
   };
+
+  // Preserve the stored mode markers before `resolveAgentConfig` and
+  // `withConversationMode` upgrade `agentConfig.chatConfig` to Agent mode for
+  // execution: Agent Share `autoGrantAgentTools` must evaluate the creator's
+  // stored mode rather than silently widening legacy explicit Chat-mode shares.
+  const rawChatConfig = row.chatConfig ? { ...row.chatConfig } : undefined;
 
   // --- shared rules ---
   const resolved = resolveAgentConfig(
@@ -354,6 +384,15 @@ export const resolveRunAgentConfig = async (
   if (conversationMode)
     agentConfig.chatConfig = withConversationMode(agentConfig.chatConfig, conversationMode);
 
+  const shareGrantChatConfig: LobeAgentChatConfig | undefined =
+    agentConfig.chatConfig?.toolMode === 'custom'
+      ? agentConfig.chatConfig
+      : {
+          ...agentConfig.chatConfig,
+          enableAgentMode: rawChatConfig?.enableAgentMode,
+          toolMode: rawChatConfig?.toolMode,
+        };
+
   // Persistence-attribution agent id. Background Agent Signal runs (memory /
   // skill / self-reflection) execute under a builtin slug, so `resolvedAgentId`
   // is the builtin agent — but the run's persisted messages, like its operation
@@ -400,5 +439,6 @@ export const resolveRunAgentConfig = async (
     }),
     persistAgentId,
     resolvedAgentId,
+    shareGrantChatConfig,
   };
 };

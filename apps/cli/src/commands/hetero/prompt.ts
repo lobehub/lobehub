@@ -85,6 +85,7 @@ const coerceJsonPrompt = (
   | 'permissionMode'
   | 'prompt'
   | 'resumeFallbackPrompt'
+  | 'runtimePrompt'
   | 'systemPrompt'
 > => {
   if (typeof parsed === 'string') return { prompt: parsed };
@@ -105,6 +106,7 @@ const coerceJsonPrompt = (
         ...(Array.isArray(obj.resumeFallback)
           ? { resumeFallbackPrompt: obj.resumeFallback as AgentContentBlock[] }
           : {}),
+        ...(obj.runtimePrompt === 'none' && { runtimePrompt: 'none' as const }),
         ...(typeof obj.systemPrompt === 'string' &&
           obj.systemPrompt.trim() && { systemPrompt: obj.systemPrompt }),
       };
@@ -142,6 +144,8 @@ export interface ResolvedPrompt {
   prompt: AgentPromptInput;
   /** Full prompt used only when native resume fails and the CLI retries fresh. */
   resumeFallbackPrompt?: AgentPromptInput;
+  /** The run carries no LobeHub runtime context, so no `lh` guide skill either. An older `lh` ignores it. */
+  runtimePrompt?: 'none';
   /**
    * Text the dispatch envelope appends to the agent's own system prompt (the
    * agent's core instruction, after LobeHub's rules). An older `lh` ignores it.

@@ -69,7 +69,6 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetad
               </Button>
             </form>
             <SwitchAccountForm
-              clientId={clientId}
               disabled={!isUserStateInit || isLoading}
               loading={isSwitching}
               uid={uid}

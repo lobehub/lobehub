@@ -220,10 +220,10 @@ export const contextEngineeringDetailed = async ({
 
   // Agent store state: chat mode, knowledge and identity of the responding agent.
   const agentStoreState = getAgentStoreState();
-  // Example: preset-task calls omit `enableAgentMode`; preserve explicit chat mode
-  // from stored config instead of letting MessagesEngine treat `undefined` as agent mode.
+  const storedChatConfig = agentChatConfigSelectors.currentChatConfig(agentStoreState);
   const effectiveEnableAgentMode =
-    enableAgentMode ?? agentChatConfigSelectors.currentChatConfig(agentStoreState).enableAgentMode;
+    enableAgentMode ??
+    (storedChatConfig.toolMode === 'custom' ? storedChatConfig.enableAgentMode : true);
 
   // Get enabled agent files with content and knowledge bases from agent store
   const agentFiles = agentSelectors.currentAgentFiles(agentStoreState);

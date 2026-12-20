@@ -113,6 +113,12 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card`), derived from
+   * `aiAgent.execAgent`'s `streamFeatures`.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * The calling client handles `member_runtime_end`, derived from the
    * `streamFeatures` it declared on `aiAgent.execAgent`. See
    * `OperationCreationParams.acceptsMemberRuntimeEnd`.
@@ -226,6 +232,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     /** External URL — fetched if no buffer provided */
     url?: string;
   }>;
+  /**
+   * This start stopped the run the topic had, which may still be saving its last text. Set by
+   * `runWithTopicStart`.
+   */
+  followsStoppedRun?: boolean;
   /** Client-side function tools from Response API — injected into LLM with source='client' */
   functionTools?: Array<{ description?: string; name: string; parameters?: Record<string, any> }>;
   /** External lifecycle hooks (auto-adapt to local/production mode) */

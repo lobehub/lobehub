@@ -132,8 +132,10 @@ const createCtx = (agencyConfig: Record<string, unknown>): ExecRunContext =>
   ({
     agentConfig: { agencyConfig, id: 'agent-1', userId: 'creator-1' },
     assistantMessageId: 'asst-1',
+    autoSkillIds: [],
     canUseDevice: true,
     deviceAccessReason: 'owner',
+    disabledPluginIds: [],
     model: 'model',
     parentMessageId: 'parent-1',
     persistAgentId: 'agent-1',
@@ -144,7 +146,7 @@ const createCtx = (agencyConfig: Record<string, unknown>): ExecRunContext =>
     shareGate,
     topicId: 'topic-1',
     userMessageId: 'user-msg-1',
-  }) as ExecRunContext;
+  }) as unknown as ExecRunContext;
 
 const input: HeteroDispatchInput = {
   canManageAgent: false,

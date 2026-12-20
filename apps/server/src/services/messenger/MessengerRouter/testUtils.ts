@@ -210,17 +210,8 @@ export const resourcePermissionModule = () => ({
 });
 /** Factory for `vi.mock('@/server/services/bot/replyTemplate')`. */
 export const replyTemplateModule = () => ({
-  renderCommandReply: (key: string) => {
-    if (key === 'cmdModeSetAgent') return 'Switched to Agent Mode';
-    if (key === 'cmdModeSetChat') return 'Switched to Chat Mode';
-    if (key === 'cmdModeUsage') return 'Usage: /mode agent | chat';
-    return key;
-  },
+  renderCommandReply: (key: string) => key,
   renderInlineError: (msg: string) => msg,
-  renderModeStatus: (mode?: 'agent' | 'chat') =>
-    mode
-      ? `Current mode: ${mode === 'agent' ? 'Agent Mode' : 'Chat Mode'}`
-      : 'Current mode: default',
 });
 
 // Stub the binder classes (leaf modules) so the real platform definitions +

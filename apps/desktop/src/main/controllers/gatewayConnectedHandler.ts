@@ -26,9 +26,11 @@ interface ServerAuth {
  * - report this machine's Codex login and every Claude Code login (one profile
  *   per account), so an account pool can route a run here and rank accounts on
  *   fresh readings, and keep reporting them while the app runs — whether or not
- *   a window is open.
+ *   a window is open;
+ * - stop the runs a quit, update or crash ended without settling them, so their
+ *   topics stop queueing follow-ups behind a process that is gone.
  *
- * Both are best-effort: anything missed waits for the next connect (or, for the
+ * All are best-effort: anything missed waits for the next connect (or, for the
  * cleanups, the renderer's drain on startup).
  */
 export const createGatewayConnectedHandler = ({
@@ -36,6 +38,7 @@ export const createGatewayConnectedHandler = ({
   getServerAuth,
   logger,
   heterogeneousAgentCtr,
+  sweepOrphanRuns,
 }: {
   gateway: Pick<GatewayConnectionService, 'getStatus' | 'matchesDeviceId'>;
   /** `null` when the desktop is signed out of its server. */
@@ -49,6 +52,8 @@ export const createGatewayConnectedHandler = ({
     getCodexQuota: () => Promise<CodexQuotaSnapshot>;
     listClaudeCodeAccounts: () => Promise<ClaudeCodeLocalAccount[]>;
   };
+  /** Stops the gateway runs whose process exited without settling them (`GatewayRunSettlement`). */
+  sweepOrphanRuns?: () => Promise<unknown>;
 }) => {
   const mutate = async (procedure: string, input: unknown, workspaceId?: string) => {
     const auth = await getServerAuth();
@@ -90,6 +95,7 @@ export const createGatewayConnectedHandler = ({
   return async ({ deviceId, workspaceId }: { deviceId: string; workspaceId?: string }) => {
     void codexLogins.report({ deviceId, workspaceId });
     void claudeLogins.report({ deviceId, workspaceId });
+    void sweepOrphanRuns?.().catch((error) => logger.warn(`Gateway run sweep failed: ${error}`));
     const auth = await getServerAuth();
     if (auth) await requestWorktreeCleanupDrain({ deviceId, workspaceId }, auth);
   };

@@ -620,7 +620,7 @@ describe('assertSsrfSafeUrl', () => {
     it('rejects a hostname resolving to a private address', async () => {
       vi.spyOn(dns.promises, 'lookup').mockResolvedValue([
         { address: '10.1.2.3', family: 4 },
-      ] as dns.LookupAddress[]);
+      ] as unknown as dns.LookupAddress);
 
       await expect(assertSsrfSafeUrl('http://comfy.intranet.example:8188')).rejects.toThrow(
         /SSRF blocked: .*10\.1\.2\.3.*private IP address/,
@@ -631,7 +631,7 @@ describe('assertSsrfSafeUrl', () => {
       vi.spyOn(dns.promises, 'lookup').mockResolvedValue([
         { address: '93.184.215.14', family: 4 },
         { address: '127.0.0.1', family: 4 },
-      ] as dns.LookupAddress[]);
+      ] as unknown as dns.LookupAddress);
 
       await expect(assertSsrfSafeUrl('http://mixed.example')).rejects.toThrow(/SSRF blocked/);
     });
@@ -640,7 +640,7 @@ describe('assertSsrfSafeUrl', () => {
       vi.spyOn(dns.promises, 'lookup').mockResolvedValue([
         { address: '93.184.215.14', family: 4 },
         { address: '93.184.215.15', family: 4 },
-      ] as dns.LookupAddress[]);
+      ] as unknown as dns.LookupAddress);
 
       await expect(assertSsrfSafeUrl('http://public.example')).resolves.toBeUndefined();
     });

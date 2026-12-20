@@ -85,12 +85,17 @@ describe('initialToolSelection', () => {
     ]);
   });
 
-  it('does not defer capabilities in chat mode or when skipDefaultTools is true', () => {
-    const chatSelection = initialToolSelection(['lobe-web-browsing', 'lobe-user-memory'], {
+  it('does not defer capabilities in custom mode or when skipDefaultTools is true, while normalizing legacy enableAgentMode=false', () => {
+    const legacyChatSelection = initialToolSelection(['lobe-web-browsing', 'lobe-user-memory'], {
       enableAgentMode: false,
     });
-    expect(chatSelection.excludeDefaultToolIds).toBeUndefined();
-    expect(chatSelection.toolIds).toEqual(['lobe-web-browsing', 'lobe-user-memory']);
+    expect(legacyChatSelection.excludeDefaultToolIds).toContain('lobe-user-memory');
+
+    const customSelection = initialToolSelection(['lobe-web-browsing', 'lobe-user-memory'], {
+      toolMode: 'custom',
+    });
+    expect(customSelection.excludeDefaultToolIds).toBeUndefined();
+    expect(customSelection.toolIds).toEqual(['lobe-web-browsing', 'lobe-user-memory']);
 
     const exclusiveSelection = initialToolSelection(
       ['lobe-web-browsing', 'lobe-user-memory'],

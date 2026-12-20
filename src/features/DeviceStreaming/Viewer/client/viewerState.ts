@@ -1,0 +1,131 @@
+import type { ControlMessage, StreamSource } from '@lobechat/electron-client-ipc/streaming';
+
+export type SourcesMessage = Extract<ControlMessage, { type: 'sources' }>;
+export type SimulatorEntry = SourcesMessage['simulators'][number];
+
+/** The picker value of the main display; `window:<id>` is one of its windows, anything else a udid. */
+export const DISPLAY_SOURCE = 'display';
+const WINDOW_PREFIX = 'window:';
+
+export const toSourceValue = (source: StreamSource) =>
+  source.kind === 'display'
+    ? DISPLAY_SOURCE
+    : source.kind === 'window'
+      ? `${WINDOW_PREFIX}${source.windowId}`
+      : source.udid;
+
+export const fromSourceValue = (value: string): StreamSource => {
+  if (value === DISPLAY_SOURCE) return { kind: 'display' };
+  const windowId = value.startsWith(WINDOW_PREFIX)
+    ? Number(value.slice(WINDOW_PREFIX.length))
+    : NaN;
+  return Number.isInteger(windowId) && windowId > 0
+    ? { kind: 'window', windowId }
+    : { kind: 'simulator', udid: value };
+};
+
+/** The desktop or one of its windows: mouse input, and the desktop's place in the picker. */
+export const isDesktopValue = (value: string | undefined) =>
+  value === DISPLAY_SOURCE || !!value?.startsWith(WINDOW_PREFIX);
+
+/**
+ * What the viewer streams when the publisher first lists its sources: the Simulator the window was
+ * opened for, else the first booted one. The desktop is never picked on the viewer's behalf: showing
+ * it asks the person at the Mac, so it is the user's choice.
+ */
+export const pickInitialSource = (
+  sources: Pick<SourcesMessage, 'simulators'>,
+  preferredUdid?: string,
+): string | undefined =>
+  (
+    sources.simulators.find((simulator) => simulator.udid === preferredUdid) ??
+    sources.simulators.find((simulator) => simulator.state === 'booted')
+  )?.udid;
+
+export type ViewerConnection = 'connected' | 'connecting' | 'ended' | 'reconnecting';
+
+/**
+ * The title bar's connection state from the PeerConnection's. `disconnected` is ICE trying again
+ * (the session manager ends the session if it stays down), so it reads as reconnecting; `failed` and
+ * `closed` are followed by the host's `ended`.
+ */
+export const connectionFromPeerState = (
+  state: string,
+  previous: ViewerConnection,
+): ViewerConnection => {
+  if (previous === 'ended') return 'ended';
+  switch (state) {
+    case 'connected': {
+      return 'connected';
+    }
+    case 'disconnected': {
+      return 'reconnecting';
+    }
+    case 'new':
+    case 'connecting': {
+      return previous === 'connected' ? 'reconnecting' : 'connecting';
+    }
+    default: {
+      return previous;
+    }
+  }
+};
+
+const END_REASONS = [
+  'busy',
+  'connect_timeout',
+  'connection_failed',
+  'connection_lost',
+  'disconnected_on_host',
+  'host_exited',
+  'host_start_failed',
+  'local_network_denied',
+  'not_personal',
+  'peer_closed',
+  'peer_local_network_denied',
+  'relay_unavailable',
+  'replaced',
+  'self',
+  'signed_out',
+  'target_cannot_stream',
+  'target_offline',
+  'viewer_closed',
+] as const;
+export type StreamEndReason = (typeof END_REASONS)[number] | 'unknown';
+
+/** Sorts the session's end reason into the ones the viewer words; anything else is `unknown`. */
+export const toEndReason = (reason: string): StreamEndReason =>
+  (END_REASONS as readonly string[]).includes(reason) ? (reason as StreamEndReason) : 'unknown';
+
+const ERROR_CODES = [
+  'audio_unavailable',
+  'boot_failed',
+  'consent_denied',
+  'input_unavailable',
+  'screen_recording_denied',
+  'source_stopped',
+  'source_unavailable',
+  'windows_unavailable',
+] as const;
+export type StreamErrorCode = (typeof ERROR_CODES)[number] | 'unknown';
+
+/** Sorts a publisher error code into the ones the viewer words; anything else is `unknown`. */
+export const toErrorCode = (code: string): StreamErrorCode =>
+  (ERROR_CODES as readonly string[]).includes(code) ? (code as StreamErrorCode) : 'unknown';
+
+/**
+ * Errors that leave nothing streaming: the chosen source never opened after the Mac had already
+ * closed the previous one, or the streamed one stopped. A refused desktop (`consent_denied`) is
+ * asked before closing anything.
+ */
+const FAILURES_AFTER_CLOSING: Partial<Record<StreamErrorCode, true>> = {
+  boot_failed: true,
+  screen_recording_denied: true,
+  source_stopped: true,
+  source_unavailable: true,
+};
+
+export const endsStreaming = (code: StreamErrorCode) => FAILURES_AFTER_CLOSING[code] === true;
+
+export const isCapabilityWarning = (code: StreamErrorCode | undefined) =>
+  code === 'input_unavailable' || code === 'audio_unavailable';

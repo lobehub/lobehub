@@ -308,6 +308,7 @@ describe('builtin tool registry', () => {
         identifier: AuvIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-capture',
         toolCallId: 'computer-use-capture',
       }),
     );
@@ -323,6 +324,7 @@ describe('builtin tool registry', () => {
         identifier: LocalSystemIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-image',
         toolCallId: 'computer-use-image',
       }),
     );
@@ -340,6 +342,7 @@ describe('builtin tool registry', () => {
         arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
         identifier: 'lobe-auv',
         isExpanded: false,
+        messageId: 'msg-historical-auv',
         result: { content: null, error: { message: 'Input failed' } },
         toolCallId: 'historical-auv',
       }),

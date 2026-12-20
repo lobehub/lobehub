@@ -80,6 +80,8 @@ export interface SpawnHeteroAgentRunParams {
    * its env alone, and is never logged or saved to the task registry.
    */
   runCredential?: AgentRunCredential;
+  /** See `AgentRunRequestMessage.runtimePrompt`. */
+  runtimePrompt?: 'none';
   serverUrl: string;
   systemContext?: string;
   /**
@@ -244,6 +246,7 @@ function startHeteroAgentRun(
     permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext,
+    runtimePrompt: params.runtimePrompt,
     systemContext,
     systemPrompt: params.systemPrompt,
   });

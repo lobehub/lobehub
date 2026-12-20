@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agentOperations, threads, topics } from '@lobechat/database/schemas';
+import { agentOperations, type ThreadItem, threads, topics } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -246,7 +246,7 @@ describe('aiAgentRouter operation control guard', () => {
         .insert(topics)
         .values({ title: 'caller chat', userId: otherUserId })
         .returning();
-      const [thread] = await serverDB
+      const [thread] = (await serverDB
         .insert(threads)
         .values({
           metadata: { operationId },
@@ -254,7 +254,7 @@ describe('aiAgentRouter operation control guard', () => {
           type: 'standalone',
           userId: otherUserId,
         })
-        .returning();
+        .returning()) as ThreadItem[];
 
       await expect(
         callerFor(otherUserId).interruptTask({ threadId: thread.id }),
@@ -267,7 +267,7 @@ describe('aiAgentRouter operation control guard', () => {
         .insert(topics)
         .values({ title: 'owner chat', userId: ownerId })
         .returning();
-      const [thread] = await serverDB
+      const [thread] = (await serverDB
         .insert(threads)
         .values({
           metadata: { operationId },
@@ -275,7 +275,7 @@ describe('aiAgentRouter operation control guard', () => {
           type: 'standalone',
           userId: ownerId,
         })
-        .returning();
+        .returning()) as ThreadItem[];
 
       await callerFor(ownerId).interruptTask({ threadId: thread.id });
       expect(mockInterruptTask).toHaveBeenCalledWith(
@@ -288,7 +288,7 @@ describe('aiAgentRouter operation control guard', () => {
         .insert(topics)
         .values({ title: 'owner chat', userId: ownerId })
         .returning();
-      const [thread] = await serverDB
+      const [thread] = (await serverDB
         .insert(threads)
         .values({
           metadata: { operationId },
@@ -296,7 +296,7 @@ describe('aiAgentRouter operation control guard', () => {
           type: 'standalone',
           userId: ownerId,
         })
-        .returning();
+        .returning()) as ThreadItem[];
 
       await expect(
         callerFor(otherUserId).interruptTask({ threadId: thread.id }),

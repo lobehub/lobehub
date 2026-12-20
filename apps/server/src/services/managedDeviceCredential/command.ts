@@ -15,7 +15,19 @@ import { findApprovedCredential } from './approval';
 import { resolveManagedCredentialEnv } from './market';
 import { credentialSource } from './source';
 
-export const findManagedCredentialOperation = async (
+/**
+ * Why a run cannot use a managed credential on the selected computer:
+ * - `service`: managed cloud computers are unavailable
+ * - `device`: the computer is not a managed cloud computer in the run's space
+ * - `run`: the run has ended, or belongs to another user, conversation or space
+ */
+export type ManagedCredentialUnavailableReason = 'device' | 'run' | 'service';
+
+export type ManagedCredentialOperationResult =
+  | { operation: NonNullable<Awaited<ReturnType<AgentOperationModel['findOwnOperationById']>>> }
+  | { reason: ManagedCredentialUnavailableReason };
+
+export const resolveManagedCredentialOperation = async (
   db: LobeChatDatabase,
   {
     deviceId,
@@ -27,8 +39,8 @@ export const findManagedCredentialOperation = async (
     ManagedCredentialCommandInput,
     'deviceId' | 'operationId' | 'topicId' | 'userId' | 'workspaceId'
   >,
-) => {
-  if (!(await managedDeviceProvider.isAvailable())) return;
+): Promise<ManagedCredentialOperationResult> => {
+  if (!(await managedDeviceProvider.isAvailable())) return { reason: 'service' };
   const devices = new DeviceModel(db, userId, workspaceId);
   const [operation, member, device] = await Promise.all([
     // Visitor runs use the creator's userId but must not use the creator's credentials.
@@ -45,13 +57,20 @@ export const findManagedCredentialOperation = async (
     operation.status !== 'running' ||
     operation.userId !== userId ||
     operation.workspaceId !== (workspaceId ?? null) ||
-    operation.topicId !== topicId ||
-    !device ||
-    !isManagedCloudDevice(device) ||
-    device.workspaceId !== (workspaceId ?? null)
+    operation.topicId !== topicId
   )
-    return;
-  return operation;
+    return { reason: 'run' };
+  if (!device || !isManagedCloudDevice(device) || device.workspaceId !== (workspaceId ?? null))
+    return { reason: 'device' };
+  return { operation };
+};
+
+export const findManagedCredentialOperation = async (
+  db: LobeChatDatabase,
+  input: Parameters<typeof resolveManagedCredentialOperation>[1],
+) => {
+  const result = await resolveManagedCredentialOperation(db, input);
+  return 'operation' in result ? result.operation : undefined;
 };
 
 /** The run's operation while it may still use this credential on that device. */

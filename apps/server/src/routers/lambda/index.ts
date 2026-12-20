@@ -2,7 +2,6 @@
  * This file contains the root router of Lobe Chat tRPC-backend
  */
 import { accountDeletionRouter } from '@/business/server/lambda-routers/accountDeletion';
-import { accountPoolRouter } from '@/business/server/lambda-routers/accountPool';
 import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
 import { channelRouter } from '@/business/server/lambda-routers/channel';
@@ -92,6 +91,7 @@ import { knowledgeRouter } from './knowledge';
 import { knowledgeBaseRouter } from './knowledgeBase';
 import { linearRouter } from './linear';
 import { linkPreviewRouter } from './linkPreview';
+import { liveSurfaceRouter } from './liveSurface';
 import { llmGenerationTracingRouter } from './llmGenerationTracing';
 import { marketRouter } from './market';
 import { mcpElicitationRouter } from './mcpElicitation';
@@ -132,6 +132,7 @@ import { userRouter } from './user';
 import { userMemoriesRouter } from './userMemories';
 import { userMemoryRouter } from './userMemory';
 import { userSkillRouter } from './userSkill';
+import { vaultRouter } from './vault';
 import { verifyRouter } from './verify';
 import { videoRouter } from './video';
 import { webBrowsingRouter } from './webBrowsing';
@@ -175,7 +176,6 @@ export const lambdaRouter = router({
   aiChat: aiChatRouter,
   aiModel: aiModelRouter,
   agentAvailability: agentAvailabilityRouter,
-  accountPool: accountPoolRouter,
   agentQuota: agentQuotaRouter,
   agentShare: agentShareRouter,
   aiProvider: aiProviderRouter,
@@ -214,6 +214,7 @@ export const lambdaRouter = router({
   knowledgeBase: knowledgeBaseRouter,
   linear: linearRouter,
   linkPreview: linkPreviewRouter,
+  liveSurface: liveSurfaceRouter,
   llmGenerationTracing: llmGenerationTracingRouter,
   market: marketRouter,
   meeting: meetingRouter,
@@ -252,6 +253,7 @@ export const lambdaRouter = router({
   userMemories: userMemoriesRouter,
   userMemory: userMemoryRouter,
   userSkill: userSkillRouter,
+  vault: vaultRouter,
   verify: verifyRouter,
   video: videoRouter,
   webBrowsing: webBrowsingRouter,
