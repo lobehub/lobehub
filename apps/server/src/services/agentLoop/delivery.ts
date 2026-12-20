@@ -9,8 +9,9 @@ import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ContextService, DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { hostPhase } from '@/server/utils/loopHostObservation';
 
-import { finalEventId, type LockedTurn, type LoopState } from './state';
+import { finalEventId, type LockedTurn, type LoopState, scopeKey, sha256 } from './state';
 
+export const queueTimeoutMs = 120_000;
 export const childStartPrefix = 'child-start:';
 export const childCancelPrefix = 'child-cancel:';
 
@@ -104,7 +105,9 @@ export async function enqueue(
 }
 
 export async function scheduleWatch(db: LobeChatDatabase, turnId: string, state: LoopState) {
-  const nextAt = new Date(state.leaseUntilMs ?? Date.now() + 60 * 60_000);
+  const nextAt = new Date(
+    state.leaseUntilMs ?? Date.now() + (state.branchId ? queueTimeoutMs : 60 * 60_000),
+  );
   await db
     .insert(agentLoopOutbox)
     .values({
@@ -139,6 +142,8 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
       kind: agentLoopOutbox.kind,
       acceptedSeq: agentLoopOutbox.acceptedSeq,
       generation: agentLoopOutbox.generation,
+      userId: agentOperations.userId,
+      workspaceId: agentOperations.workspaceId,
       routeVersion: sql<string | null>`${agentOperations.metadata}->'loop'->>'gatewayRouteVersion'`,
     })
     .from(agentLoopOutbox)
@@ -171,6 +176,7 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
         eventId: event.eventId,
         generation: BigInt(event.generation),
         kind: event.kind,
+        workspaceKey: event.routeVersion ? sha256(scopeKey(event)) : undefined,
         // Turns accepted by stage one predate negotiated routes.
         routeVersion: BigInt(event.routeVersion ?? '1'),
         finalEventId: event.kind === 'final' ? event.eventId : undefined,

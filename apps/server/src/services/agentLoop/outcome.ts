@@ -17,6 +17,7 @@ import { enqueue } from './delivery';
 import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
+import { retireLease } from './leaseTransfer';
 import { forgetPlan } from './planProjection';
 import { conflict, invalid, type LockedTurn, type LoopState } from './state';
 import { scheduleFollowUps } from './successor';
@@ -150,6 +151,7 @@ export async function writeOutcome(
       ).settleRunningOperation(row.topicId, row.id, stopped ? 'active' : 'unread');
   }
   await db
+    .with(retireLease(turn))
     .update(agentOperations)
     .set({
       completedAt: now,

@@ -39,6 +39,18 @@ const stateSchema = z.object({
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),
   modelDeployment: z.string().optional(),
+  checkpointStoreId: z.string().min(1).max(80).optional(),
+  leaseTransfers: z.number().int().nonnegative().optional(),
+  leaseTransfer: z
+    .object({
+      priorClaimId: z.string().min(1).max(256),
+      priorEpoch: z.number().int().positive(),
+      priorGeneration: z.number().int().positive(),
+      lastAttemptId: z.string().optional(),
+      acknowledged: z.enum(['ready', 'missing']).optional(),
+      coveredTrace: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
   leaseUntilMs: z.number().optional(),
   needsReconciliation: z.boolean().optional(),
   originActionId: z.string().min(1).max(512).optional(),
@@ -127,8 +139,13 @@ export function conflict(state: LoopState, reason: 'HISTORY_CHANGED' | 'INBOX_AH
   ]);
 }
 
-export function assertEpoch(state: LoopState, epoch: bigint) {
+export function assertEpoch(
+  state: LoopState,
+  epoch: bigint,
+  purpose: 'effect' | 'sync' | 'interrupt' = 'effect',
+) {
   if (
+    (purpose === 'effect' && state.leaseTransfer && state.leaseTransfer.acknowledged !== 'ready') ||
     !epoch ||
     epoch !== BigInt(state.epoch) ||
     !['claimed', 'dispatched'].includes(state.phase) ||

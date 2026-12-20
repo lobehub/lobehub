@@ -37,9 +37,18 @@ import { markSettled } from './admission';
 import { reserveAttempt } from './attempts';
 import { scheduleWatch } from './delivery';
 import { loadSpine } from './history';
+import {
+  acknowledgeTransfer,
+  ownerLifetime,
+  previousOwner,
+  retireLease,
+  selectStore,
+  sharedLeaseMs,
+  transferExpired,
+} from './leaseTransfer';
 import { releasePrefix } from './modelInput';
 import { writeOutcome } from './outcome';
-import { leaseMs } from './plan';
+import { forgetPlan } from './planProjection';
 import { refreshPlan } from './sourceRefresh';
 import { PlanChanged } from './sources';
 import {
@@ -73,7 +82,7 @@ async function loadRecovery(turn: LockedTurn) {
     .orderBy(desc(agentLoopWaits.epoch))
     .limit(1);
   const actions = await loadActions(turn);
-  if (!checkpoint && !actions.length && state.acceptedSeq === 1) return;
+  if (!checkpoint && !actions.length && state.acceptedSeq === 1 && !state.leaseTransfer) return;
   const recovery = checkpoint
     ? decode(RecoverySchema, checkpoint.value)
     : create(RecoverySchema, {
@@ -81,6 +90,7 @@ async function loadRecovery(turn: LockedTurn) {
         lastApplied: 1n,
         nextRun: 1,
       });
+  if (state.leaseTransfer) recovery.traceSeq = BigInt(state.traceSeq);
   recovery.actions = actions;
   recovery.commands = await readCommands(turn, recovery.lastApplied);
   return recovery;
@@ -154,7 +164,10 @@ export class TurnStore {
       });
       const inputDigest = sha256(toBinary(StreamModelRequestSchema, input));
       if (!fresh && state.inputDigest && state.inputDigest !== inputDigest) fenced();
-      const leaseUntilMs = fresh ? Date.now() + leaseMs : state.leaseUntilMs;
+      const checkpointStoreId = selectStore(state, request);
+      const leaseUntilMs = fresh
+        ? Date.now() + ownerLifetime({ ...state, checkpointStoreId })
+        : state.leaseUntilMs;
       if (plan) {
         plan.leaseUntilMs = BigInt(leaseUntilMs ?? 0);
         plan.generation = generation;
@@ -179,6 +192,7 @@ export class TurnStore {
         }
         await writeState(turn, {
           ...state,
+          checkpointStoreId,
           claimId,
           ...(state.epoch === 0 && {
             claimedAtMs: Date.now(),
@@ -208,6 +222,7 @@ export class TurnStore {
         assistantMessageId: state.assistantMessageId,
         epoch: input.epoch,
         historyRev: BigInt(state.historyRev),
+        leaseTransfer: previousOwner(state),
         messages: input.messages,
         model: input.model,
         operationId: row.id,
@@ -233,7 +248,7 @@ export class TurnStore {
     return this.locked(request.turnId, async (turn) => {
       const { row } = turn;
       let { state } = turn;
-      assertEpoch(state, request.epoch);
+      assertEpoch(state, request.epoch, 'sync');
       if (request.workerId !== state.workerId || !state.branchId) fenced();
       if (request.historyRev !== BigInt(state.historyRev)) conflict(state, 'HISTORY_CHANGED');
       if (request.lastApplied > BigInt(state.acceptedSeq)) invalid();
@@ -249,6 +264,8 @@ export class TurnStore {
         response.revoked = true;
         return response;
       }
+      if (request.transfer) await acknowledgeTransfer(turn, request.transfer);
+      else if (state.leaseTransfer && !state.leaseTransfer.acknowledged) fenced();
       const plan = await hostPhase('plan.refresh', () => refreshPlan(turn, this.deployment));
       state = turn.state;
       response.acceptedSeq = BigInt(state.acceptedSeq);
@@ -266,6 +283,7 @@ export class TurnStore {
       // The host run slot expires independently of the much longer worker
       // lease. Do not let a long provider stream disappear from concurrency.
       const now = Date.now();
+      const leaseMs = ownerLifetime(state);
       const renewLease = (state.leaseUntilMs ?? 0) < now + leaseMs / 2;
       const renewSlot = usesSlot(turn) && now - (state.slotRenewedAtMs ?? 0) >= slotRenewalMs;
       if (renewSlot) await renewAgentRunSlot(row.userId, row.id);
@@ -334,27 +352,34 @@ export class TurnStore {
           ),
         );
       if (waiting.length !== waitFor.length) fenced();
-      await db.insert(agentLoopWaits).values({
-        active: true,
-        deadline: new Date(Number(deadlineMs)),
-        deploymentId: state.deploymentId,
-        digest,
-        epoch: state.epoch,
-        parkId,
-        recovery: encode(RecoverySchema, recovery),
-        seenSeq: state.acceptedSeq,
-        turnId,
-        waitFor,
-      });
+      await db
+        .with(retireLease(turn))
+        .insert(agentLoopWaits)
+        .values({
+          active: true,
+          deadline: new Date(Number(deadlineMs)),
+          deploymentId: state.deploymentId,
+          digest,
+          epoch: state.epoch,
+          parkId,
+          recovery: encode(RecoverySchema, recovery),
+          seenSeq: state.acceptedSeq,
+          turnId,
+          waitFor,
+        });
       await writeState(turn, {
         ...state,
         phase: 'parked',
+        leaseTransfer: undefined,
+        leaseTransfers: undefined,
+        checkpointStoreId: undefined,
         waitStartedAtMs: Date.now(),
         leaseUntilMs: undefined,
         pendingCount: waiting.length,
         traceSeq: Math.max(state.traceSeq, Number(recovery.traceSeq)),
       });
       if (usesSlot(turn)) await releaseAgentRunSlot(row.userId, row.id);
+      forgetPlan(turn);
       releasePrefix(request);
       return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
     });
@@ -397,7 +422,15 @@ export class TurnStore {
           fenced();
         return state;
       }
-      assertEpoch(state, epoch);
+      const interrupted =
+        state.leaseTransfer?.acknowledged === 'missing' &&
+        result.finishReason === 'interrupted' &&
+        !result.runs.length &&
+        !result.outputText &&
+        !result.reasoning &&
+        !result.usage &&
+        result.traceSeq <= BigInt(state.traceSeq);
+      assertEpoch(state, epoch, interrupted ? 'interrupt' : 'effect');
       assertRevision(state, historyRev, seenSeq);
       if (row.status !== 'idle' || !state.claimId) fenced();
       if (!state.branchId) {
@@ -463,9 +496,11 @@ export class TurnStore {
         return true;
       if (
         (state.leaseUntilMs ??
-          row.updatedAt.getTime() + (state.startPending ? 120_000 : abandonmentMs)) > Date.now()
+          row.updatedAt.getTime() +
+            (state.startPending || state.branchId ? sharedLeaseMs : abandonmentMs)) > Date.now()
       )
         return false;
+      if (await transferExpired(turn)) return 'transferred';
       const result = create(ModelResultSchema, {
         attemptId: state.attemptId,
         errorMessage: 'Turn expired',
@@ -477,7 +512,7 @@ export class TurnStore {
       });
       return true;
     });
-    if (done) await this.settle(turnId);
-    return done;
+    if (done === true) await this.settle(turnId);
+    return !!done;
   }
 }
