@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_attempts" (
 	"provider" text NOT NULL,
 	"digest" text NOT NULL,
 	"status" text NOT NULL,
+	"disposition" text,
 	"evidence_version" integer DEFAULT 1 NOT NULL,
 	"timing" jsonb,
 	"usage" jsonb,
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_attempts" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "agent_loop_attempts" ADD COLUMN IF NOT EXISTS "disposition" text;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_branches" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"topic_id" text NOT NULL,

@@ -949,6 +949,7 @@ table agent_loop_attempts {
   provider text [not null]
   digest text [not null]
   status text [not null]
+  disposition text
   evidence_version integer [not null, default: 1]
   timing jsonb
   usage jsonb

@@ -285,6 +285,8 @@ export const agentLoopAttempts = pgTable(
     /** Digest of the model input, never a request with authorization headers. */
     digest: text('digest').notNull(),
     status: text('status').$type<'dispatched' | 'completed' | 'failed' | 'unknown'>().notNull(),
+    /** Adapter evidence differs from reservation and settlement status. */
+    disposition: text('disposition').$type<'not_sent' | 'rejected' | 'sent' | 'unknown'>(),
     evidenceVersion: integer('evidence_version').notNull().default(1),
     timing: jsonb('timing').$type<LoopAttemptTiming>(),
     usage: jsonb('usage').$type<ModelUsage>(),

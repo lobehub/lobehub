@@ -126,7 +126,26 @@ export const loopContextSchema = z.object({
 });
 export type LoopContext = z.infer<typeof loopContextSchema>;
 
+/** A reservation may never reach the provider. Never infer missing counts
+ * from the total or add cache hits to the provider's input. */
+export const loopContextAttemptSchema = z.object({
+  attemptId: id,
+  attemptNo: seq.positive(),
+  cached: seq.optional(),
+  input: seq.optional(),
+  model: id,
+  output: seq.optional(),
+  provider: id,
+  runNo: seq,
+  sentAtMs: seq.optional(),
+  status: z.enum(['reserved', 'not_sent', 'rejected', 'completed', 'failed', 'unknown']),
+  total: seq.optional(),
+});
+export type LoopContextAttempt = z.infer<typeof loopContextAttemptSchema>;
+
 export const loopContextSummarySchema = z.object({
+  attempts: z.array(loopContextAttemptSchema).optional(),
+  moreAttempts: z.boolean().optional(),
   generation: seq,
   historyRev: seq,
   last: loopContextSchema.optional(),

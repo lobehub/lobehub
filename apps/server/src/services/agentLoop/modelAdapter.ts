@@ -314,7 +314,15 @@ export async function* streamModel(
     const clocks = finishTiming(timing, boundary.diagnostics, boundary.startedAt);
     observeAttemptTiming(clocks);
     return hostPhase('adapter.finalize', () =>
-      finalizeAttempt(db, input, status, frame?.usage, frame?.evidence?.upstreamId, clocks),
+      finalizeAttempt(
+        db,
+        input,
+        status,
+        frame?.usage,
+        frame?.evidence?.upstreamId,
+        clocks,
+        frame?.evidence?.disposition,
+      ),
     );
   };
   const emit = async (frame: Frame) => {

@@ -5,6 +5,7 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { ContextEstimate, Route } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { loadActions } from './actionState';
+import { parkedContext, recentAttempts } from './contextAttempts';
 import { contextService, viewService } from './delivery';
 import { loadSpine } from './history';
 import { type LockedTurn, revoked, type Scope } from './state';
@@ -75,20 +76,22 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
   const active = state.phase !== 'committed';
   const messages = await loadSpine(turn, plan, active ? undefined : state.tailMessageId);
   const pending = await loadActions(turn, true);
-  const live = active
-    ? await viewService(deployment)
-        .getSnapshot({
-          operationId,
-          workerId: state.checkpointStoreId ? state.workerId : undefined,
-          scope: 'owner',
-          userId: caller.userId,
-          workspaceId: row.workspaceId ?? '',
-          generation,
-          historyRev,
-          epoch: BigInt(state.epoch),
-        })
-        .catch(() => undefined)
-    : undefined;
+  const parked = state.phase === 'parked' ? await parkedContext(turn) : undefined;
+  const live =
+    active && state.phase !== 'parked'
+      ? await viewService(deployment)
+          .getSnapshot({
+            operationId,
+            workerId: state.checkpointStoreId ? state.workerId : undefined,
+            scope: 'owner',
+            userId: caller.userId,
+            workspaceId: row.workspaceId ?? '',
+            generation,
+            historyRev,
+            epoch: BigInt(state.epoch),
+          })
+          .catch(() => undefined)
+      : undefined;
   const estimate = await contextService(deployment).preview({
     operationId,
     plan,
@@ -106,10 +109,12 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     estimate.model !== plan.route.model
   )
     throw new ConnectError('Mismatched context projection', Code.FailedPrecondition);
+  const timeline = await recentAttempts(turn);
   const current = await readTurn(db, deployment, operationId);
   if ((await authorizeProjection(current, caller)) !== 'owner') revoked();
   if (
     current.state.historyRev !== state.historyRev ||
+    current.state.attemptId !== state.attemptId ||
     current.state.epoch !== state.epoch ||
     current.state.acceptedSeq !== state.acceptedSeq ||
     current.state.generation !== state.generation ||
@@ -127,12 +132,15 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     live.historyRev === historyRev
       ? lastAttempt(live.contextJson)
       : undefined;
+  const parkedLast =
+    parked?.disposition === 'sent' || parked?.disposition === 'rejected' ? parked : undefined;
   return loopContextSummarySchema.parse({
+    ...timeline,
     operationId,
     turnId: operationId,
     generation: state.generation,
     historyRev: state.historyRev,
     preview: publicEstimate(estimate, plan.route),
-    last: liveLast ?? lastAttempt(state.contextJson),
+    last: liveLast ?? parkedLast ?? lastAttempt(state.contextJson),
   });
 }

@@ -8,6 +8,7 @@ import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency'
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
+  agentLoopAttempts,
   agentLoopOutbox,
   agentLoopWaits,
   agentOperations,
@@ -24,8 +25,11 @@ import {
   ModelResultSchema,
   RecoveryDeltaSchema,
   StreamModelRequestSchema,
+  TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { finalizeAttempt } from './attempts';
+import { parkedContext, recentAttempts } from './contextAttempts';
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
 import { parkedView, readParkedView } from './parkedView';
@@ -337,6 +341,19 @@ describe('durable single-model turn', () => {
 
 describe('parked view recovery', () => {
   const delta = create(RecoveryDeltaSchema, {
+    contextJson: JSON.stringify({
+      attemptId: 'last',
+      disposition: 'sent',
+      model: 'model',
+      provider: 'provider',
+      input: 10,
+      window: 50,
+      reserved: 10,
+      remaining: 30,
+      estimated: false,
+      sections: [],
+      secret: 'not public',
+    }),
     viewSeq: 9n,
     publicViewSeq: 2n,
     runs: [
@@ -401,6 +418,9 @@ describe('parked view recovery', () => {
       text: 'private draft',
       viewSeq: 10,
     });
+    const summary = await withLockedTurn(db, deployment, 'turn', parkedContext);
+    expect(summary).toMatchObject({ attemptId: 'last', input: 10 });
+    expect(summary).not.toHaveProperty('secret');
     const publicView = await read('workspace');
     expect(publicView).toMatchObject({ text: '', viewSeq: 3 });
     expect(publicView).not.toHaveProperty('attemptId');
@@ -424,5 +444,89 @@ describe('parked view recovery', () => {
     expect(() => parkedView({ ...delta, [key]: BigInt(Number.MAX_SAFE_INTEGER) })).toThrow(
       'Invalid turn request',
     );
+  });
+});
+
+describe('context attempt history', () => {
+  const read = () => withLockedTurn(db, deployment, 'turn', recentAttempts);
+  const row = (n: number) => ({
+    turnId: 'turn',
+    attemptId: 'try-' + n,
+    requestKey: 'request-' + n,
+    digest: 'private digest',
+    epoch: 1,
+    runNo: 1,
+    model: 'model',
+    provider: 'provider',
+    createdAt: new Date(10_000 + n),
+    status: 'dispatched' as const,
+  });
+  it('keeps a refusal, partial response, missing output and a later reservation separate', async () => {
+    await db
+      .insert(agentLoopAttempts)
+      .values([row(1), row(2), { ...row(3), runNo: 2 }, { ...row(4), runNo: 2 }]);
+    const req = (n: number) =>
+      create(StreamModelRequestSchema, { ...dispatch, attemptId: 'try-' + n });
+    await finalizeAttempt(db, req(1), 'failed', undefined, undefined, undefined, 'rejected');
+    await finalizeAttempt(
+      db,
+      req(2),
+      'completed',
+      create(TokenUsageSchema, {
+        inputTokens: 900n,
+        cacheRead: 501n,
+        totalTokens: 1000n,
+        outputTokens: 100n,
+      }),
+      'private upstream',
+      { providerSentAtMs: 1234 },
+      'sent',
+    );
+    await finalizeAttempt(
+      db,
+      req(3),
+      'unknown',
+      create(TokenUsageSchema, {
+        totalTokens: 73n,
+      }),
+      undefined,
+      undefined,
+      'unknown',
+    );
+    const { attempts, moreAttempts } = await read();
+    expect(moreAttempts).toBe(false);
+    expect(attempts).toMatchObject([
+      { runNo: 1, attemptNo: 1, status: 'rejected' },
+      {
+        runNo: 1,
+        attemptNo: 2,
+        status: 'completed',
+        input: 900,
+        cached: 501,
+        output: 100,
+        total: 1000,
+        sentAtMs: 1234,
+      },
+      { runNo: 2, attemptNo: 1, status: 'unknown', total: 73 },
+      { runNo: 2, attemptNo: 2, status: 'reserved' },
+    ]);
+    expect(attempts[2].input).toBeUndefined();
+    expect(attempts[2].output).toBeUndefined();
+    expect(JSON.stringify(attempts)).not.toMatch(/private|request-/);
+  });
+  it('numbers attempts before clipping the window and preserves genuine zeros', async () => {
+    await db.insert(agentLoopAttempts).values(
+      Array.from({ length: 12 }, (_, n) => ({
+        ...row(n + 1),
+        usage: { totalInputTokens: 0 },
+        status: 'failed' as const,
+        disposition: 'not_sent' as const,
+      })),
+    );
+    const { attempts, moreAttempts } = await read();
+    expect(moreAttempts).toBe(true);
+    expect(attempts).toHaveLength(8);
+    expect(attempts[0]).toMatchObject({ attemptNo: 5, input: 0, status: 'not_sent' });
+    expect(attempts.at(-1)).toMatchObject({ attemptNo: 12 });
   });
 });

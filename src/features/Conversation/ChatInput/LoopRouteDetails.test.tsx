@@ -3,6 +3,7 @@ import type { LoopContext } from '@lobechat/types';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LoopAttempts } from './LoopAttempts';
 import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
 
 vi.mock('react-i18next', () => ({
@@ -128,5 +129,43 @@ describe('route usage', () => {
     );
     expect(container.textContent).not.toContain('route.hit');
     expect(container.textContent).not.toContain('route.cost');
+  });
+});
+
+describe('model attempts in the context panel', () => {
+  it('keeps each retry independent, including missing counts and actual zeros', () => {
+    const route = { provider: 'p', model: 'm', runNo: 8 };
+    const { container, getByText } = render(
+      <LoopAttempts
+        more
+        attempts={[
+          { ...route, attemptId: 'one', attemptNo: 1, status: 'rejected', total: 88 },
+          {
+            ...route,
+            attemptId: 'two',
+            attemptNo: 2,
+            status: 'unknown',
+            input: 91,
+            cached: 12,
+            output: 0,
+          },
+        ]}
+      />,
+    );
+    expect(getByText('loop.context.attempt.more 2')).toBeTruthy();
+    expect(getByText('loop.context.attempt.run 8 1')).toBeTruthy();
+    expect(getByText('loop.context.attempt.run 8 2')).toBeTruthy();
+    expect(getByText('loop.context.attempt.rejected')).toBeTruthy();
+    expect(getByText('loop.context.attempt.unknown')).toBeTruthy();
+    expect(container.textContent).toContain(
+      'counts loop.context.unknown loop.context.unknown · loop.context.total 88',
+    );
+    expect(container.textContent).toContain('counts 91 0 · loop.context.cacheRead 12');
+    expect(container.textContent).not.toContain('103');
+    expect(container.textContent).not.toContain('attempt.sent');
+  });
+  it('omits the list for an older response or an empty draft', () => {
+    const { container } = render(<LoopAttempts />);
+    expect(container.textContent).toBe('');
   });
 });

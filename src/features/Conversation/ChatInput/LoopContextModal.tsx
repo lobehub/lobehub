@@ -16,6 +16,7 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 
 import { dataSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
+import { LoopAttempts } from './LoopAttempts';
 import {
   branchOperation,
   confirmedBudget,
@@ -402,6 +403,7 @@ const LoopContextModal = ({
             ) : (
               <Text type={'secondary'}>{t('loop.context.empty')}</Text>
             )}
+            <LoopAttempts attempts={result.attempts} more={result.moreAttempts} />
             {view?.context?.disposition === 'unknown' && (
               <Text type={'warning'}>{t('loop.context.unconfirmed')}</Text>
             )}

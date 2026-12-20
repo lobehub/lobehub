@@ -156,12 +156,20 @@ export async function finalizeAttempt(
   usage?: TokenUsage,
   upstreamId?: string,
   timing?: LoopAttemptTiming,
+  disposition?: string,
 ) {
   const now = new Date();
   await db
     .update(agentLoopAttempts)
     .set({
       completedAt: now,
+      disposition:
+        disposition === 'not_sent' ||
+        disposition === 'rejected' ||
+        disposition === 'sent' ||
+        disposition === 'unknown'
+          ? disposition
+          : undefined,
       status,
       timing,
       updatedAt: now,

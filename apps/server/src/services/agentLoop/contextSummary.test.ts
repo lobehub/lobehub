@@ -10,12 +10,18 @@ import type { LockedTurn } from './state';
 
 const deps = vi.hoisted(() => ({
   authorizeProjection: vi.fn(),
+  attempts: vi.fn(),
+  parkedContext: vi.fn(),
   loadActions: vi.fn(),
   loadSpine: vi.fn(),
   preview: vi.fn(),
   getSnapshot: vi.fn(),
   readPlan: vi.fn(),
   readTurn: vi.fn(),
+}));
+vi.mock('./contextAttempts', () => ({
+  recentAttempts: deps.attempts,
+  parkedContext: deps.parkedContext,
 }));
 vi.mock('./views', () => ({ authorizeProjection: deps.authorizeProjection }));
 vi.mock('./actionState', () => ({ loadActions: deps.loadActions }));
@@ -79,12 +85,42 @@ describe('read-only context preview', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     deps.authorizeProjection.mockResolvedValue('owner');
+    deps.attempts.mockResolvedValue({ attempts: [], moreAttempts: false });
     deps.readPlan.mockResolvedValue(plan);
     deps.loadActions.mockResolvedValue([{ id: 'private action' }]);
     deps.loadSpine.mockResolvedValue([{ content: 'private message' }]);
     deps.preview.mockResolvedValue(estimate);
     deps.getSnapshot.mockResolvedValue(undefined);
   });
+  it('keeps the confirmed request while the next retry has no certain outcome', async () => {
+    const turn = fixture('parked');
+    delete turn.state.contextJson;
+    deps.parkedContext.mockResolvedValue(JSON.parse(contextJson('sent')));
+    const route = { runNo: 2, model: 'prior', provider: 'provider' };
+    const attempts = [
+      { ...route, attemptId: 'first', attemptNo: 1, status: 'completed', input: 10, cached: 5 },
+      { ...route, attemptId: 'next', attemptNo: 2, status: 'unknown', total: 11 },
+    ];
+    deps.attempts.mockResolvedValue({ attempts, moreAttempts: false });
+    const result = await contextSummary(turn, deployment, caller);
+    expect(result).toMatchObject({ attempts, last: { attemptId: 'first', input: 10 } });
+    expect(result.attempts?.[1]).not.toHaveProperty('input');
+    expect(deps.getSnapshot).not.toHaveBeenCalled();
+    expect(deps.parkedContext).toHaveBeenCalledOnce();
+    expect(deps.preview).toHaveBeenCalledOnce();
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+
+  it('does not query attempt metadata for another workspace member', async () => {
+    deps.authorizeProjection.mockResolvedValue('workspace');
+    await expect(contextSummary(fixture('parked'), deployment, caller)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(deps.attempts).not.toHaveBeenCalled();
+    expect(deps.parkedContext).not.toHaveBeenCalled();
+    expect(deps.preview).not.toHaveBeenCalled();
+  });
+
   it('includes a committed tail and separates the prior attempt from a negative budget', async () => {
     const turn = fixture();
     const result = await contextSummary(turn, deployment, caller);

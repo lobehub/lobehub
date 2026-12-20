@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "63f570cf-02ae-4a49-aa03-6a2a49a382a1",
+  "id": "e01d965c-fbfe-474b-9b68-9638fde175ea",
   "policies": {},
   "prevId": "3c066a19-3957-4338-a251-d746503cab68",
   "roles": {},
@@ -8251,6 +8251,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "disposition": {
+          "name": "disposition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "evidence_version": {
           "name": "evidence_version",
