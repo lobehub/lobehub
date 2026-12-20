@@ -49,6 +49,7 @@ const FOREIGN_BREAKOUT_TAGS = new Set([
 type ForeignRootTag = 'math' | 'svg';
 
 interface ForeignSegment {
+  integrationTag?: string;
   math: number;
   svg: number;
   tags: ForeignRootTag[];
@@ -122,12 +123,11 @@ const findCommentEnd = (html: string, start: number): number => {
   if (html.startsWith('<!-->', start)) return start + 5;
   if (html.startsWith('<!--->', start)) return start + 6;
 
-  const standardEnd = html.indexOf('-->', start + 4);
-  const bangEnd = html.indexOf('--!>', start + 4);
-
-  if (standardEnd === -1) return bangEnd === -1 ? -1 : bangEnd + 4;
-  if (bangEnd === -1 || standardEnd < bangEnd) return standardEnd + 3;
-  return bangEnd + 4;
+  for (let i = start + 4; i < html.length; i += 1) {
+    if (html.startsWith('-->', i)) return i + 3;
+    if (html.startsWith('--!>', i)) return i + 4;
+  }
+  return -1;
 };
 
 const findRawTextClose = (
@@ -151,10 +151,9 @@ const findRawTextClose = (
       continue;
     }
 
-    const gtIndex = html.indexOf('>', nameEnd);
-    if (gtIndex === -1) return;
-
-    return { closeEnd: gtIndex + 1, closeStart };
+    const close = scanTagEnd(html, closeStart);
+    if (!close) return;
+    return { closeEnd: close.end, closeStart };
   }
 };
 
@@ -182,7 +181,7 @@ export const walkHtmlTags = (
     const segment = segments.at(-1)!;
 
     if (firstChar === '!' || firstChar === '?') {
-      if (segment.tags.length > 0 && html.startsWith('<![CDATA[', start)) {
+      if ((segment.tags.length > 0 || segment.integrationTag) && html.startsWith('<![CDATA[', start)) {
         const cdataEnd = html.indexOf(']]>', start + 9);
         if (cdataEnd === -1) return;
         index = cdataEnd + 3;
@@ -210,14 +209,14 @@ export const walkHtmlTags = (
       }
 
       let nameEnd = start + 2;
-      while (nameEnd < html.length && /[a-z0-9-]/i.test(html[nameEnd])) nameEnd += 1;
+      while (!isTagNameBoundary(html[nameEnd])) nameEnd += 1;
 
       const tagEnd = scanTagEnd(html, start);
       if (!tagEnd) return;
 
       if (isTagNameBoundary(html[nameEnd])) {
         const closeTagName = html.slice(start + 2, nameEnd).toLowerCase();
-        if (closeTagName === 'foreignobject') {
+        if (closeTagName === segment.integrationTag) {
           if (segments.length > 1) segments.pop();
         } else if (
           (closeTagName === 'svg' || closeTagName === 'math') &&
@@ -241,12 +240,7 @@ export const walkHtmlTags = (
     }
 
     let nameEnd = start + 1;
-    while (nameEnd < html.length && /[a-z0-9-]/i.test(html[nameEnd])) nameEnd += 1;
-
-    if (!isTagNameBoundary(html[nameEnd])) {
-      index = nameEnd;
-      continue;
-    }
+    while (!isTagNameBoundary(html[nameEnd])) nameEnd += 1;
 
     const tagEnd = scanTagEnd(html, start);
     if (!tagEnd) return;
@@ -264,7 +258,9 @@ export const walkHtmlTags = (
     let body: string | undefined;
     let nextIndex = end;
 
-    if (RAW_TEXT_TAGS.has(tagName) && !(inForeign && selfClosing)) {
+    const svgIntegration =
+      segment.tags.at(-1) === 'svg' && ['foreignobject', 'desc', 'title'].includes(tagName);
+    if (!svgIntegration && RAW_TEXT_TAGS.has(tagName) && !(inForeign && selfClosing)) {
       const close = findRawTextClose(html, tagName, end);
       if (close) {
         body = html.slice(end, close.closeStart);
@@ -276,8 +272,8 @@ export const walkHtmlTags = (
       if (tagName === 'svg' || tagName === 'math') {
         segment.tags.push(tagName);
         segment[tagName] += 1;
-      } else if (segment.tags.at(-1) === 'svg' && tagName === 'foreignobject') {
-        segments.push({ math: 0, svg: 0, tags: [] });
+      } else if (svgIntegration) {
+        segments.push({ integrationTag: tagName, math: 0, svg: 0, tags: [] });
       }
     }
 

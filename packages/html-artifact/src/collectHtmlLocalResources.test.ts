@@ -507,6 +507,12 @@ describe('path helpers', () => {
     );
   });
 
+  it('skips quoted markup and distinguishes SVG titles from page titles', () => {
+    const html = '<!-- a --!><!-- b --><x.a data-x="<img>"></x.a><script></script x="> <img>">';
+    expect(findOpeningTag(html, 'img')).toBeUndefined();
+    expect(extractHtmlTitle('<svg><title>Icon</title></svg><title>Page</title>')).toBe('Page');
+  });
+
   it('extracts a title and returns undefined when missing', () => {
     expect(extractHtmlTitle('<html><title> Demo Page </title></html>')).toBe('Demo Page');
     expect(
