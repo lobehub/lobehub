@@ -31,6 +31,7 @@ import { negotiate, requireFeatures } from './capabilities';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
 import { deliver, enqueue, scheduleWatch } from './delivery';
+import { projectDeviceLookup } from './deviceDiscovery';
 import { bindExternal, prepareExternal } from './external/plan';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { hostCommandId, hostTurnId } from './identity';
@@ -40,6 +41,7 @@ import { resolveRelay } from './sender';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
 import { allowedParent, readThread } from './threadScope';
 import { withLockedTurn, writeState } from './transaction';
+import { workspaceDeviceFeature } from './workspaceDevice';
 
 export type Acceptance = Pick<
   TurnSetupInput,
@@ -207,6 +209,14 @@ export async function acceptLoopTurn(
       params.selectedSkillIds,
       params.deviceId,
       appContext?.threadId,
+      ...(appContext?.projectId || appContext?.projectWorkingDirectoryId
+        ? [
+            {
+              projectId: appContext.projectId,
+              projectWorkingDirectoryId: appContext.projectWorkingDirectoryId,
+            },
+          ]
+        : []),
       ...(params.sourceOperationId === undefined
         ? []
         : [{ sourceOperationId: params.sourceOperationId }]),
@@ -396,8 +406,15 @@ export async function acceptLoopTurn(
           if (!parent || !allowedParent(parent, appContext.threadId, selectedThread)) unsupported();
         }
         await verifyFiles(db, { userId, workspaceId, agentShare }, params.fileIds);
+        const projectDevice = projectDeviceLookup(
+          { db, userId, workspaceId },
+          deployment,
+          profile?.gateway,
+          !agentShare && !!supported?.includes(workspaceDeviceFeature),
+        );
         const turn = await setupTurn(
           {
+            isProjectDeviceOnline: projectDevice.check,
             afterCommit: (work) => afterCommit.push(work),
             operationId,
             db,
@@ -477,7 +494,7 @@ export async function acceptLoopTurn(
           params.historyRev,
         );
         const { plan, sources } = await buildPlan(
-          { ...deps, db },
+          { ...deps, db, projectDevice },
           child ? { ...params, appContext } : params,
           input,
           turn,

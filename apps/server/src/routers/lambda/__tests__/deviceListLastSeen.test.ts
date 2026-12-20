@@ -4,11 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceRouter } from '../device';
 
 const mocks = vi.hoisted(() => ({
+  registryPresence: vi.fn(),
   markSeen: vi.fn(),
   queryDeviceList: vi.fn(),
   queryPersonal: vi.fn(),
   querySharedWorkspaceDevices: vi.fn(),
   queryWorkspaceDevices: vi.fn(),
+}));
+vi.mock('@/server/services/agentLoop/deviceRegistry', () => ({
+  loopRegistryPresence: mocks.registryPresence,
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn() }));
@@ -61,6 +65,24 @@ const live = (deviceId: string) => ({
 });
 
 describe('device.listDevices last seen', () => {
+  it('uses only the requested independent gateway for the visible registry', async () => {
+    const own = [row('device')],
+      group = [row('device', 'workspace')];
+    mocks.queryPersonal.mockResolvedValue(own);
+    mocks.queryWorkspaceDevices.mockResolvedValue(group);
+    mocks.registryPresence.mockResolvedValue([[live('device')], []]);
+    const result = await deviceRouter
+      .createCaller({ userId: 'user', workspaceId: 'workspace', workspaceRole: 'member' } as never)
+      .listDevices({ engine: 'go-v1' });
+    expect(mocks.registryPresence).toHaveBeenCalledWith('user', 'workspace', own, group);
+    expect(mocks.queryDeviceList).not.toHaveBeenCalled();
+    expect(result).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scope: 'personal', online: true }),
+        expect.objectContaining({ scope: 'workspace', online: false }),
+      ]),
+    );
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.markSeen.mockResolvedValue(undefined);

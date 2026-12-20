@@ -28,7 +28,7 @@ import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
 import { includeCodeMode } from './code/definition';
-import { loopDeviceDiscovery } from './deviceDiscovery';
+import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts } from './modelRoute';
@@ -46,19 +46,21 @@ import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
 import { bindWorkspaceDevice, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
-export type PlanDeps = Pick<
-  ExecAgentTurnDeps,
-  | 'agentDocumentsService'
-  | 'composioService'
-  | 'connectorModel'
-  | 'connectorToolModel'
-  | 'db'
-  | 'getMarketService'
-  | 'messageModel'
-  | 'pluginModel'
-  | 'userId'
-  | 'workspaceId'
->;
+type ProjectLookup = { projectDevice?: ReturnType<typeof projectDeviceLookup> };
+export type PlanDeps = ProjectLookup &
+  Pick<
+    ExecAgentTurnDeps,
+    | 'agentDocumentsService'
+    | 'composioService'
+    | 'connectorModel'
+    | 'connectorToolModel'
+    | 'db'
+    | 'getMarketService'
+    | 'messageModel'
+    | 'pluginModel'
+    | 'userId'
+    | 'workspaceId'
+  >;
 export type PlanTurn = Pick<
   TurnSetupResult,
   | 'assistantMessageId'
@@ -245,7 +247,7 @@ export async function projectSources(
     const materials = await buildMaterials(deps, params, input, turn, settings);
     return { tools: [], materials };
   }
-  const deviceDiscovery = loopDeviceDiscovery(deps, deployment, gateway, {
+  const policy = {
     canUseDevice: turn.canUseDevice && !params.shareGate,
     canUseSharedDevice: canUseSharedDevice && !params.shareGate,
     requestedId:
@@ -254,7 +256,9 @@ export async function projectSources(
       agentConfig.agencyConfig?.boundDeviceId ??
       undefined,
     target: agentConfig.agencyConfig?.executionTarget ?? undefined,
-  });
+  };
+  const deviceDiscovery =
+    deps.projectDevice?.reuse(policy) ?? loopDeviceDiscovery(deps, deployment, gateway, policy);
   const result = await discoverTools(
     {
       ...deps,
@@ -390,7 +394,7 @@ export async function reserveBranch(
 }
 
 export async function buildPlan(
-  deps: ExecAgentTurnDeps,
+  deps: ExecAgentTurnDeps & ProjectLookup,
   params: InternalExecAgentParams,
   input: Acceptance,
   turn: TurnSetupResult,

@@ -61,6 +61,8 @@ export interface TurnSetupDeps {
   /** Defer side effects when acceptance is part of a larger transaction. */
   afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
+  /** Optional gateway-specific liveness check after directory authorization. */
+  isProjectDeviceOnline?: (deviceId: string) => Promise<boolean>;
   messageModel: MessageModel;
   /** An atomic admission already knows its operation before creating the placeholder. */
   operationId?: string;
@@ -449,11 +451,15 @@ export const setupTurn = async (
     // trip — so the send path keeps the latency fix, and the dispatch remains
     // the authority on whether the directory still exists on the device.
     const { canUseDevice: canUseProjectDevice } = resolveDeviceAccessPolicy({ botContext });
-    const projectDevices = canUseProjectDevice
-      ? await getScopedOnlineDevices(deps.db, deps.userId, deps.workspaceId)
-      : [];
-    if (!projectDevices.some((device) => device.deviceId === directory.deviceId && device.online))
-      throw new Error('Device is offline or working directory is unavailable');
+    const online =
+      canUseProjectDevice &&
+      directory.deviceId &&
+      (deps.isProjectDeviceOnline
+        ? await deps.isProjectDeviceOnline(directory.deviceId)
+        : (await getScopedOnlineDevices(deps.db, deps.userId, deps.workspaceId)).some(
+            (device) => device.deviceId === directory.deviceId && device.online,
+          ));
+    if (!online) throw new Error('Device is offline or working directory is unavailable');
     const deviceId = directory.deviceId ?? undefined;
     resolvedRequestedDeviceId = deviceId;
     effectiveRequestedDeviceId = deviceId;

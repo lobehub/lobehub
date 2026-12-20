@@ -7,7 +7,7 @@ import { devices, users } from '@/database/schemas';
 import { GatewayRouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { resolveDevicePlan } from '../aiAgent/pipeline/toolDiscovery/devicePlan';
-import { loopDeviceDiscovery } from './deviceDiscovery';
+import { loopDeviceDiscovery, projectDeviceLookup } from './deviceDiscovery';
 
 const listDevices = vi.hoisted(() => vi.fn());
 vi.mock('./delivery', () => ({ viewService: () => ({ listDevices }) }));
@@ -63,6 +63,22 @@ afterEach(async () => {
 });
 
 describe('independent gateway presence', () => {
+  it('reuses the exact project pin within one admission and checks again on a new turn', async () => {
+    const lookup = () => projectDeviceLookup({ db, userId }, config, route, false);
+    const source = lookup(),
+      policy = { canUseDevice: true, requestedId: deviceId };
+    expect(source.reuse(policy)).toBeUndefined();
+    expect(await source.check('other-cli')).toBe(false);
+    expect(listDevices).not.toHaveBeenCalled();
+    expect(await source.check(deviceId)).toBe(true);
+    expect(await source.reuse(policy)?.read()).toMatchObject({ online: [{ deviceId }] });
+    expect(source.reuse({ ...policy, canUseDevice: false })).toBeUndefined();
+    expect(source.reuse({ ...policy, requestedId: 'other-cli' })).toBeUndefined();
+    expect(listDevices).toHaveBeenCalledTimes(1);
+    listDevices.mockResolvedValueOnce({ items: [] });
+    expect(await lookup().check(deviceId)).toBe(false);
+    expect(listDevices).toHaveBeenCalledTimes(2);
+  });
   it('routes required CLI devices via Go without querying the old gateway', async () => {
     const source = discovery();
     const pool = await source.read();
