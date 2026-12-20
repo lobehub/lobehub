@@ -1,6 +1,6 @@
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { agents, chatGroups, messages, topics, users } from '../../../schemas';
@@ -26,6 +26,13 @@ const modelWithCandidates = (ids: string[]) =>
       total: ids.length,
     }),
   });
+
+// Files of a worker share one database: leaving the `kw-*` topics behind makes any later file
+// that reads topics without an owner filter (e.g. topic.scopeGuards) see them.
+afterEach(async () => {
+  await serverDB.delete(users).where(eq(users.id, userId));
+  await serverDB.delete(users).where(eq(users.id, otherUserId));
+});
 
 beforeEach(async () => {
   await serverDB.delete(users).where(eq(users.id, userId));
