@@ -33,6 +33,7 @@ import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { acceptLoopTurn } from '@/server/services/agentLoop/accept';
+import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
@@ -422,7 +423,7 @@ export const execAgentTurn = async (
         runSlot,
         throwIfExecutionAborted,
       },
-    );
+    ).catch(rethrowLoopAdmissionError);
   }
 
   // Before the turn writes any row: a refused send leaves nothing behind.
