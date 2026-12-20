@@ -3,7 +3,7 @@
 import type { ConversationContext, LoopContext } from '@lobechat/types';
 import { Button, Flexbox, Modal, Spin, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -11,23 +11,21 @@ import { useChatInputStore } from '@/features/ChatInput/store';
 import { createLoopClient } from '@/services/agentLoop';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
+import { visibleLoopBranch } from '@/store/chat/utils/loopBranch';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 
-import { dataSelectors, useConversationStore } from '../store';
+import { dataSelectors, messageStateSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
 import { LoopAttempts } from './LoopAttempts';
 import { LoopCompactionRange } from './LoopCompactionRange';
-import {
-  branchOperation,
-  confirmedBudget,
-  includeDraft,
-  inputCapacity,
-  type LoopBudgetDetails,
-  readLoopContext,
-} from './loopContext';
+import { includeDraft, inputCapacity, type LoopBudgetDetails } from './loopContext';
 import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
 import { loopForTopic } from './loopRun';
+import { loopBudgetIdentity, type LoopBudgetRequest, useLoopBudget } from './useLoopBudget';
+import { LoopControlScope } from './useLoopControl';
 
 const noSubscription = () => () => {};
 const noSnapshot = () => undefined;
@@ -245,6 +243,28 @@ const BudgetCard = ({
   );
 };
 
+const ScopedBudget = ({
+  children,
+  request,
+}: {
+  children: (details: LoopBudgetDetails) => ReactNode;
+  request: LoopBudgetRequest;
+}) => {
+  const { t } = useTranslation('chat');
+  const { data, error, isValidating, mutate } = useLoopBudget(request);
+
+  if (error)
+    return (
+      <Flexbox gap={8}>
+        <Text>{t('loop.context.unavailable')}</Text>
+        <Button loading={isValidating} onClick={() => void mutate()}>
+          {t('loop.context.reload')}
+        </Button>
+      </Flexbox>
+    );
+  return data ? children(data) : <Spin />;
+};
+
 const LoopContextModal = ({
   context,
   onClose,
@@ -255,25 +275,31 @@ const LoopContextModal = ({
   const { t } = useTranslation(['chat', 'common']);
   const { agentId, topicId, threadId } = context;
   const selected = useEffectiveConversationModelConfig(context);
-  const loop = useChatStore((s) => loopForTopic(s, topicId, threadId));
-  const view = useSyncExternalStore(
-    loop?.subscribe ?? noSubscription,
-    loop?.getSnapshot ?? noSnapshot,
+  const session = useChatStore((s) => loopForTopic(s, topicId, threadId));
+  const snapshot = useSyncExternalStore(
+    session?.subscribe ?? noSubscription,
+    session?.getSnapshot ?? noSnapshot,
     noSnapshot,
   );
   const workspaceId = useActiveWorkspaceId();
-  const historyId = useConversationStore((s) =>
-    branchOperation(dataSelectors.dbMessages(s), topicId, threadId),
-  );
-  const operationId = useChatStore((s) => {
-    if (loop) return loop.operationId;
+  const liveId = useChatStore((s) => {
+    if (session) return session.operationId;
     if (!topicId) return;
-    const meta = topicSelectors.getTopicById(topicId)(s)?.metadata;
-    const running = meta?.runningOperation;
+    const running = topicSelectors.getTopicById(topicId)(s)?.metadata?.runningOperation;
     if (running?.engine === 'go-v1' && (running.threadId ?? null) === (threadId ?? null))
       return running.operationId;
-    return historyId ?? (!threadId ? meta?.lastSettledOperationId : undefined);
   });
+  const { parentMessageId, operationId } = useConversationStore((s) =>
+    visibleLoopBranch(
+      dataSelectors.dbMessages(s),
+      dataSelectors.displayMessages(s),
+      context,
+      (id) => messageStateSelectors.isMessageCreating(id)(s),
+      liveId,
+    ),
+  );
+  const loop = session?.operationId === operationId ? session : undefined;
+  const view = loop ? snapshot : undefined;
   const model = view?.context?.model ?? selected.model;
   const provider = view?.context?.provider ?? selected.provider;
   const client = useMemo(() => loop?.client ?? createLoopClient(workspaceId), [loop, workspaceId]);
@@ -284,27 +310,11 @@ const LoopContextModal = ({
       fileChatSelectors.chatUploadFileList(key)(s).length > 0 ||
       fileChatSelectors.chatContextSelections(key)(s).length > 0,
   );
-  const [revision, setRevision] = useState(0);
-
-  const [loaded, setLoaded] = useState<{
-    key: string;
-    identity: string;
-    value: LoopBudgetDetails | 'error';
-  }>();
-  const scope = view?.scope;
+  const accountId = useUserStore(userProfileSelectors.userId);
+  const scope = snapshot?.scope;
   const active = !!loop;
-  const identity = JSON.stringify([workspaceId, agentId, topicId, threadId, operationId, scope]);
-  const requestKey = JSON.stringify([
-    key,
-    workspaceId,
-    agentId,
-    model,
-    provider,
-    operationId,
-    threadId,
-    topicId,
-    revision,
-    scope,
+  const evidence = JSON.stringify([
+    active,
     view?.generation,
     view?.historyRev,
     view?.context?.attemptId,
@@ -312,59 +322,22 @@ const LoopContextModal = ({
     view?.context?.evidenceVersion,
     view?.pendingActions.map((action) => [action.actionId, action.version]),
   ]);
-  const result =
-    !agentId || !model || !provider || (scope && scope !== 'owner')
-      ? 'error'
-      : loaded?.key === requestKey
-        ? loaded.value
-        : undefined;
-  // Only an authorized version change invalidates the source. Typing a draft never issues a request.
-  useEffect(() => {
-    if (!agentId || !model || !provider || (scope && scope !== 'owner')) return;
-    const controller = new AbortController();
-    const complete = (value: LoopBudgetDetails | 'error') => {
-      const receivedAt = Date.now();
-      if (!controller.signal.aborted)
-        setLoaded((previous) => ({
-          key: requestKey,
-          identity,
-          value:
-            value === 'error'
-              ? value
-              : confirmedBudget(
-                  {
-                    ...value,
-                    preview: { ...value.preview, sampledAt: value.preview.sampledAt ?? receivedAt },
-                  },
-                  previous?.identity === identity && previous.value !== 'error'
-                    ? previous.value
-                    : undefined,
-                ),
-        }));
-    };
-    void readLoopContext(
-      client,
-      { agentId, model, provider, topicId, threadId },
-      operationId,
-      controller.signal,
-      active,
-    )
-      .then(complete)
-      .catch(() => complete('error'));
-    return () => controller.abort();
-  }, [
-    active,
-    agentId,
-    client,
-    model,
-    provider,
-    operationId,
-    threadId,
-    topicId,
-    requestKey,
-    scope,
-    identity,
-  ]);
+  const request: LoopBudgetRequest | undefined =
+    accountId &&
+    !context.agentShareId &&
+    !context.topicShareId &&
+    agentId &&
+    model &&
+    provider &&
+    (!scope || scope === 'owner')
+      ? {
+          active,
+          client,
+          evidence,
+          operationId,
+          query: { agentId, model, provider, topicId, threadId, parentMessageId },
+        }
+      : undefined;
   return (
     <Modal
       open
@@ -378,50 +351,53 @@ const LoopContextModal = ({
         gap={12}
         style={{ maxHeight: 'min(70vh, calc(100dvh - 144px))', overflowY: 'auto', minWidth: 0 }}
       >
-        {!result ? (
-          <Spin />
-        ) : result === 'error' ? (
-          <Flexbox gap={8}>
-            <Text>{t('loop.context.unavailable')}</Text>
-            <Button size={'small'} onClick={() => setRevision((r) => r + 1)}>
-              {t('loop.context.reload')}
-            </Button>
-          </Flexbox>
+        {!request ? (
+          <Text>{t('loop.context.unavailable')}</Text>
         ) : (
-          <>
-            <Flexbox horizontal gap={10} justify={'space-between'} wrap={'wrap'}>
-              <Text type={'secondary'}>
-                {t(threadId ? 'loop.context.branch' : 'loop.context.main')}
-              </Text>
-              {result.preview.sampledAt !== undefined && (
-                <Text type={'secondary'}>
-                  {t('loop.context.quickUpdated', {
-                    time: new Date(result.preview.sampledAt).toLocaleTimeString(),
-                  })}
-                </Text>
+          <LoopControlScope client={client} identity={loopBudgetIdentity(request)}>
+            <ScopedBudget request={request}>
+              {(result) => (
+                <>
+                  <Flexbox horizontal gap={10} justify={'space-between'} wrap={'wrap'}>
+                    <Text type={'secondary'}>
+                      {t(threadId ? 'loop.context.branch' : 'loop.context.main')}
+                    </Text>
+                    {result.preview.sampledAt !== undefined && (
+                      <Text type={'secondary'}>
+                        {t('loop.context.quickUpdated', {
+                          time: new Date(result.preview.sampledAt).toLocaleTimeString(),
+                        })}
+                      </Text>
+                    )}
+                  </Flexbox>
+                  {result.preview.manualCompaction && (
+                    <LoopCompactionRange
+                      context={context}
+                      range={result.preview.manualCompaction}
+                      onClose={onClose}
+                    />
+                  )}
+                  <BudgetCard
+                    preview
+                    extraDraft={extras}
+                    value={includeDraft(result.preview, draft)}
+                  />
+                  {result.last ? (
+                    <BudgetCard value={result.last} />
+                  ) : (
+                    <Text type={'secondary'}>{t('loop.context.empty')}</Text>
+                  )}
+                  <LoopAttempts attempts={result.attempts} more={result.moreAttempts} />
+                  {view?.context?.disposition === 'unknown' && (
+                    <Text type={'warning'}>{t('loop.context.unconfirmed')}</Text>
+                  )}
+                  {view?.context?.disposition === 'prepared' && (
+                    <Text type={'secondary'}>{t('loop.context.prepared')}</Text>
+                  )}
+                </>
               )}
-            </Flexbox>
-            {result.preview.manualCompaction && (
-              <LoopCompactionRange
-                context={context}
-                range={result.preview.manualCompaction}
-                onClose={onClose}
-              />
-            )}
-            <BudgetCard preview extraDraft={extras} value={includeDraft(result.preview, draft)} />
-            {result.last ? (
-              <BudgetCard value={result.last} />
-            ) : (
-              <Text type={'secondary'}>{t('loop.context.empty')}</Text>
-            )}
-            <LoopAttempts attempts={result.attempts} more={result.moreAttempts} />
-            {view?.context?.disposition === 'unknown' && (
-              <Text type={'warning'}>{t('loop.context.unconfirmed')}</Text>
-            )}
-            {view?.context?.disposition === 'prepared' && (
-              <Text type={'secondary'}>{t('loop.context.prepared')}</Text>
-            )}
-          </>
+            </ScopedBudget>
+          </LoopControlScope>
         )}
       </Flexbox>
     </Modal>

@@ -225,6 +225,16 @@ const rowTailId = (id: string) => (s: State) => {
   return byHost.get(hostId)?.continuations.at(-1)?.groupId ?? hostId;
 };
 
+/** A row can include steered turns. Unlike text actions, a fork includes
+ * the final step even when it ends in tools, up to its last actual result. */
+const rowForkAnchor = (id: string) => (s: State) => {
+  const row = getDisplayMessageById(rowTailId(id)(s))(s);
+  if (!row) return;
+  const block: AssistantContentBlock = row.children?.at(-1) ?? toAssistantContentBlock(row);
+  const result = block.tools?.findLast((tool) => tool.result_msg_id || tool.result?.id);
+  return result?.result_msg_id || result?.result?.id || block.id;
+};
+
 const collectDeletableMessageIds = (message: UIChatMessage | undefined): string[] => {
   if (!message) return [];
   if ((message.role !== 'assistantGroup' && message.role !== 'supervisor') || !message.children) {
@@ -368,6 +378,7 @@ export const dataSelectors = {
   isSecondLastMessageFromUser,
   messagesInit,
   pendingInterventions,
+  rowForkAnchor,
   rowMemberIds,
   rowTailId,
   skipFetch,

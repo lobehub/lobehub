@@ -121,7 +121,14 @@ describe('manual Go compaction', () => {
         .executeCompression(context, '', { beforeMessageId: 'failed-turn' }),
     ).toBe(true);
     expect(compact).toHaveBeenCalledWith(
-      { agentId, topicId, model: 'pinned', provider: 'configured', beforeMessageId: 'failed-turn' },
+      {
+        agentId,
+        topicId,
+        model: 'pinned',
+        provider: 'configured',
+        beforeMessageId: 'failed-turn',
+        parentMessageId: 'assistant-1',
+      },
       expect.any(AbortSignal),
     );
     expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);

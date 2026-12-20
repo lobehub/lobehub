@@ -6,7 +6,10 @@ import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { getEffectiveConversationModelConfig } from '@/features/Conversation/store/utils/effectiveModel';
 import { createLoopClient, LoopRequestError } from '@/services/agentLoop';
 import { scheduleQueuedFollowUp } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUp';
+import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { ChatStore } from '@/store/chat/store';
+import { visibleLoopBranch } from '@/store/chat/utils/loopBranch';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import type { ContextCompressionParams } from './compression';
 
@@ -52,7 +55,15 @@ export const compactLoopContext = async (
     toast.error(t('loop.compact.refresh', { ns: 'chat' }));
     return false;
   }
-  const { operationId, abortController } = get().startOperation({
+  const state = get();
+  const key = messageMapKey(context);
+  const { parentMessageId } = visibleLoopBranch(
+    state.dbMessagesMap[key] ?? [],
+    state.messagesMap[key] ?? [],
+    context,
+    (id) => operationSelectors.isMessageCreating(id)(state),
+  );
+  const { operationId, abortController } = state.startOperation({
     context,
     parentOperationId,
     type: 'contextCompression',
@@ -60,7 +71,15 @@ export const compactLoopContext = async (
   const { signal } = abortController;
   try {
     const result = await createLoopClient(workspaceId).compact(
-      { agentId, topicId, threadId: threadId ?? undefined, model, provider, beforeMessageId },
+      {
+        agentId,
+        topicId,
+        threadId: threadId ?? undefined,
+        model,
+        provider,
+        beforeMessageId,
+        parentMessageId,
+      },
       signal,
     );
     if (signal.aborted) return false;

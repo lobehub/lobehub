@@ -56,6 +56,7 @@ describe('gateway send: user message parent', () => {
             content: 'selected answer',
             createdAt: 2,
             id: 'msg_selected_answer',
+            metadata: { loopHistoryRev: 2 },
             parentId: 'msg_question',
             role: 'assistant',
           }),
@@ -63,6 +64,7 @@ describe('gateway send: user message parent', () => {
             content: 'regenerated answer',
             createdAt: 3,
             id: 'msg_regenerated_answer',
+            metadata: { loopHistoryRev: 4 },
             parentId: 'msg_question',
             role: 'assistant',
           }),
@@ -72,10 +74,39 @@ describe('gateway send: user message parent', () => {
     });
 
     await act(async () => {
-      await result.current.sendMessage({ context, message: 'follow up' });
+      const send = result.current.sendMessage({ context, message: 'follow up' });
+      // A concurrent refresh must not advance the expected revision while
+      // the async preflight of the original submission is still pending.
+      useChatStore.getState().replaceMessages(
+        [
+          createMockMessage({
+            id: 'msg_question',
+            createdAt: 1,
+            role: 'user',
+            metadata: { activeBranchIndex: 0 },
+          }),
+          createMockMessage({
+            id: 'msg_selected_answer',
+            createdAt: 2,
+            parentId: 'msg_question',
+            role: 'assistant',
+            metadata: { loopHistoryRev: 2 },
+          }),
+          createMockMessage({
+            id: 'msg_later_answer',
+            createdAt: 3,
+            parentId: 'msg_question',
+            role: 'assistant',
+            metadata: { loopHistoryRev: 6 },
+          }),
+        ],
+        { context },
+      );
+      await send;
     });
 
     await waitFor(() => expect(executeGatewayAgent).toHaveBeenCalledOnce());
+    expect(executeGatewayAgent.mock.calls[0][0].historyPrecondition).toEqual({ historyRev: 4 });
     expect(executeGatewayAgent.mock.calls[0][0].clientIds).toMatchObject({
       userMessageParentId: 'msg_selected_answer',
     });

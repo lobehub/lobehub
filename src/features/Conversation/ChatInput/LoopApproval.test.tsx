@@ -1,11 +1,38 @@
 // @vitest-environment happy-dom
-import type { LoopAction } from '@lobechat/types';
+import type { ConversationContext, LoopAction } from '@lobechat/types';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LoopClient } from '@/services/agentLoop';
+import { LoopContextTrigger } from '@/features/ChatInput/ActionBar/Token/loopContextTrigger';
+import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
+import { notifyLoopSuccessor } from '@/store/chat/slices/agentRun/actions/transports/gateway/loopApprovalHints';
 
 import LoopApproval from './LoopApproval';
+import LoopPendingApprovals from './LoopPendingApprovals';
+
+const branch = vi.hoisted(() => ({
+  user: 'u1',
+  workspace: 'w1',
+  actions: vi.fn(),
+  follow: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@/store/user', () => ({ useUserStore: () => branch.user }));
+vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: { userId: () => branch.user } }));
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  useActiveWorkspaceId: () => branch.workspace,
+}));
+vi.mock('@/store/chat', () => ({ useChatStore: () => undefined }));
+vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/loopSession', () => ({
+  followQueuedTurn: branch.follow,
+}));
+vi.mock('@/services/agentLoop', () => ({
+  createLoopClient: () => ({ actions: branch.actions }),
+  LoopRequestError: class extends Error {
+    constructor(readonly status: number) {
+      super('denied');
+    }
+  },
+}));
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/libs/next/dynamic', () => ({ default: () => () => null }));
@@ -24,6 +51,10 @@ const fixture = {
 } satisfies LoopAction;
 
 describe('device approval', () => {
+  beforeEach(() => {
+    branch.actions.mockReset();
+    branch.follow.mockClear();
+  });
   afterEach(cleanup);
   const card = (action: LoopAction, decide = vi.fn()) => (
     <LoopApproval
@@ -34,6 +65,100 @@ describe('device approval', () => {
   );
   const button = () =>
     screen.getByRole('button', { name: 'loop.action.approve' }) as HTMLButtonElement;
+
+  const pending = (threadId = 'thread') => (
+    <LoopContextTrigger value={() => {}}>
+      <LoopPendingApprovals
+        context={{ agentId: 'agent', topicId: 'topic', threadId } as ConversationContext}
+      />
+    </LoopContextTrigger>
+  );
+  const offered = {
+    items: [{ operationId: 'op', action: { ...fixture, workingDirectory: '/approved' } }],
+  };
+  it('refreshes on focus and online and cannot follow after permission was denied', async () => {
+    branch.actions
+      .mockResolvedValueOnce(offered)
+      .mockRejectedValueOnce(new LoopRequestError(403))
+      .mockResolvedValueOnce({ items: [] });
+    render(pending());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    window.dispatchEvent(new Event('focus'));
+    await screen.findByText('loop.action.loadError');
+    expect(screen.queryByText('loop.action.approve')).toBeNull();
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(screen.queryByText('loop.action.loadError')).toBeNull());
+    expect(branch.actions).toHaveBeenCalledTimes(3);
+    expect(branch.follow).not.toHaveBeenCalled();
+  });
+  it('discards late reads for the previous thread and cancels outstanding reads on exit', async () => {
+    const stale = Promise.withResolvers<typeof offered>();
+    const active = Promise.withResolvers<typeof offered>();
+    branch.actions.mockReturnValueOnce(stale.promise).mockReturnValueOnce(active.promise);
+    const view = render(pending('old'));
+    await waitFor(() => expect(branch.actions).toHaveBeenCalledOnce());
+    view.rerender(pending('new'));
+    await waitFor(() => expect(branch.actions).toHaveBeenCalledTimes(2));
+    const [old, current] = branch.actions.mock.calls;
+    expect(old[1]).toBe('old');
+    expect(current[1]).toBe('new');
+    await waitFor(() => expect(old[2].aborted).toBe(true));
+    stale.resolve(offered);
+    expect(screen.queryByText('loop.action.approve')).toBeNull();
+    view.unmount();
+    await waitFor(() => expect(current[2].aborted).toBe(true));
+    active.resolve(offered);
+  });
+  it('removes actionable private data when accounts switch and discards revoked results on retry', async () => {
+    branch.actions
+      .mockResolvedValueOnce(offered)
+      .mockRejectedValueOnce(new LoopRequestError(403))
+      .mockResolvedValueOnce({ items: [] });
+    const view = render(pending());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    branch.user = 'u2';
+    try {
+      view.rerender(pending());
+      expect(screen.queryByRole('button', { name: 'loop.action.approve' })).toBeNull();
+      await screen.findByText('loop.action.loadError');
+      fireEvent.click(screen.getByText('loop.action.retry'));
+      await waitFor(() => expect(screen.queryByText('loop.action.loadError')).toBeNull());
+      expect(branch.follow).not.toHaveBeenCalled();
+    } finally {
+      branch.user = 'u1';
+    }
+  });
+  it('drops cached actions on background errors and only follows an authorized handoff', async () => {
+    branch.actions
+      .mockResolvedValueOnce(offered)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ items: [] });
+    const view = render(pending());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    const meta = {
+      agentId: 'agent',
+      topicId: 'topic',
+      threadId: 'thread',
+      originActionId: fixture.actionId,
+      historyRev: 4,
+    };
+    notifyLoopSuccessor(meta, 'other');
+    expect(branch.actions).toHaveBeenCalledOnce();
+    notifyLoopSuccessor(meta, 'w1');
+    await screen.findByText('loop.action.loadError');
+    expect(screen.queryByRole('button', { name: 'loop.action.approve' })).toBeNull();
+    fireEvent.click(screen.getByText('loop.action.retry'));
+    await waitFor(() => expect(branch.follow).toHaveBeenCalledOnce());
+    expect(branch.follow).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ operationId: 'op', topicId: 'topic' }),
+      expect.objectContaining({ threadId: 'thread' }),
+      'w1',
+    );
+    view.unmount();
+    window.dispatchEvent(new Event('online'));
+    expect(branch.actions).toHaveBeenCalledTimes(3);
+  });
 
   it('does not approve the stream-only version and sends the version with a confirmed directory', async () => {
     const decide = vi.fn();

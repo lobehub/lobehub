@@ -73,7 +73,7 @@ import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
 import {
-  branchPrecondition,
+  gatewayBranchPrecondition,
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   rememberAdmittedHarness,
@@ -842,6 +842,7 @@ export class GatewayActionImpl {
       ? this.#get().getOperationAbortSignal(parentOperationId)
       : undefined;
 
+    const revision = gatewayBranchPrecondition(this.#get(), params);
     const desktopDeviceHints = params.externalDeviceId
       ? { deviceId: params.externalDeviceId, requireDevice: true }
       : await resolveDesktopDeviceHints(
@@ -857,11 +858,6 @@ export class GatewayActionImpl {
     }
 
     const { agentShareId } = executionContext;
-    const revision = branchPrecondition(
-      this.#get().dbMessagesMap?.[messageMapKey(messageContext)],
-      executionContext,
-      clientIds?.userMessageParentId,
-    );
     const measureResponse = measureLoopStart(params);
     const startRequest = precreatedResult
       ? undefined

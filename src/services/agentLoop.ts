@@ -39,6 +39,7 @@ export type PendingLoopAction = z.infer<typeof pendingActionSchema>['items'][num
 export interface LoopPreviewQuery {
   agentId: string;
   model: string;
+  parentMessageId?: string;
   provider: string;
   threadId?: string | null;
   topicId?: string | null;
@@ -146,13 +147,14 @@ export const createLoopClient = (workspaceId?: string | null) => {
         signal,
       ),
     preview: (
-      { agentId, model, provider, topicId, threadId }: LoopPreviewQuery,
+      { agentId, model, provider, topicId, threadId, parentMessageId }: LoopPreviewQuery,
       signal?: AbortSignal,
     ) => {
       // Explicit allowlist: the unsent prompt and attachment contents stay in the editor.
       const query = new URLSearchParams({ agentId, model, provider });
       if (topicId) query.set('topicId', topicId);
       if (threadId) query.set('threadId', threadId);
+      if (topicId && parentMessageId) query.set('parentMessageId', parentMessageId);
       return request(`context?${query.toString()}`, loopContextSchema, undefined, signal);
     },
     decide: (actionId: string, input: LoopActionDecision, signal?: AbortSignal) =>

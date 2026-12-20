@@ -30,6 +30,8 @@ export interface ExecuteGatewayAgentParams {
   externalDeviceId?: string;
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds?: string[];
+  /** Captured before asynchronous send preparation or a transport handoff. */
+  historyPrecondition?: { historyRev?: number };
   /**
    * Agents the user @-mentioned in this message (multi-mention). Forwarded to
    * the server so the supervisor run enables the callAgent tool and injects the

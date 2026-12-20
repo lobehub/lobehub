@@ -11,29 +11,6 @@ export interface LoopBudgetDetails {
   preview: LoopContext;
 }
 
-/** A branched conversation may also contain earlier main-topic messages. The
- * topic-level settled marker does not identify which thread produced it. */
-export const branchOperation = (
-  messages: readonly {
-    role: string;
-    metadata?: { copied?: boolean; operationId?: string } | null;
-    topicId?: string | null;
-    threadId?: string | null;
-  }[],
-  topicId?: string | null,
-  threadId?: string | null,
-) => {
-  if (!topicId) return;
-  return messages.findLast(
-    (message) =>
-      message.role === 'assistant' &&
-      !!message.metadata?.operationId &&
-      !message.metadata.copied &&
-      message.topicId === topicId &&
-      (message.threadId ?? null) === (threadId ?? null),
-  )?.metadata?.operationId;
-};
-
 /** The live projection can be preparing its next call. That does not erase the
  * previous confirmed dispatch. Callers scope the previous value to one owner,
  * workspace, topic, branch and operation; authorization errors clear it. */

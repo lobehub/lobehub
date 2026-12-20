@@ -129,6 +129,26 @@ describe('bound Go compact commands', () => {
 });
 
 describe('sendComposerDraft while project preflight is pending (#20824)', () => {
+  it('captures the selected branch before an async directory check', async () => {
+    const release = holdPreflight();
+    const { deps, sendMessage, state } = createComposer(topicA);
+    const original = {
+      id: 'original',
+      role: 'assistant',
+      topicId: topicA.topicId,
+      metadata: { loopHistoryRev: 1 },
+    };
+    const other = { ...original, id: 'other', metadata: { loopHistoryRev: 2 } };
+    Object.assign(state, { dbMessages: [original], displayMessages: [original] });
+    const sending = sendComposerDraft(createEditor('reply', {}).handlers, deps as any);
+    Object.assign(state, { dbMessages: [original, other], displayMessages: [other] });
+    release();
+    await sending;
+    expect(sendMessage.mock.calls[0][0]).toMatchObject({
+      branchAtSend: { context: topicA, dbMessages: [original], displayMessages: [original] },
+    });
+  });
+
   /**
    * @example Send "Original message", then keep typing before the directory check returns.
    */

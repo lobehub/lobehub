@@ -4,11 +4,12 @@ import {
   getMcpFormOptions,
   validateMcpElicitationResponse,
 } from '@lobechat/mcp-elicitation/form';
-import { Alert, Button, Flexbox, Input, InputNumber, Select, Switch, Text } from '@lobehub/ui';
+import { Button, Flexbox, Input, InputNumber, Select, Switch, Text } from '@lobehub/ui';
 import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import InlineErrorText from '@/components/InlineErrorText';
 import { electronSystemService } from '@/services/electron/system';
 
 export function McpRequestForm({
@@ -25,21 +26,24 @@ export function McpRequestForm({
   const { t } = useTranslation('plugin');
   const fieldPrefixId = useId();
   const [values, setValues] = useState(() => getMcpFormDefaults(request));
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<'open' | string[]>();
   const [opened, setOpened] = useState(false);
   const url = request.mode === 'url' ? new URL(request.url) : undefined;
   const accept = async () => {
+    if (disabled || (url && !opened)) return;
     const response: ElicitResult =
       request.mode === 'url' ? { action: 'accept' } : { action: 'accept', content: values };
     const errors = validateMcpElicitationResponse(request, response);
     if (errors.length) {
-      setError(t('mcpElicitation.invalidInput', { detail: errors.join('; ') }));
+      setError(errors);
       return;
     }
     await onResponse(response);
   };
   const open = async () => {
     if (!url || disabled) return;
+    setOpened(false);
+    setError(undefined);
     try {
       if (isDesktop) await electronSystemService.openExternalLink(url.href);
       else {
@@ -49,9 +53,9 @@ export function McpRequestForm({
         external?.blur();
       }
       setOpened(true);
-    } catch (cause) {
-      console.error('MCP external page could not be opened', cause);
-      setError(t('mcpElicitation.openError'));
+    } catch {
+      // The failing URL may contain private authorization parameters.
+      setError('open');
     }
   };
   return (
@@ -73,11 +77,13 @@ export function McpRequestForm({
         Object.entries(request.requestedSchema.properties).map(([name, field]) => {
           const options = getMcpFormOptions(field);
           const fieldValue = Object.hasOwn(values, name) ? values[name] : undefined;
-          const update = (value: string | number | boolean | string[] | null | undefined) =>
+          const update = (value: string | number | boolean | string[] | null | undefined) => {
+            setError(undefined);
             setValues((previous) => {
               if (value !== null && value !== undefined) return { ...previous, [name]: value };
               return Object.fromEntries(Object.entries(previous).filter(([key]) => key !== name));
             });
+          };
           const label = `${field.title ?? name}${request.requestedSchema.required?.includes(name) ? ' *' : ''}`;
           return (
             <Flexbox gap={6} key={name}>
@@ -133,7 +139,11 @@ export function McpRequestForm({
           );
         })
       )}
-      {error && <Alert showIcon title={error} type="error" />}
+      {error && (
+        <InlineErrorText detail={error === 'open' ? undefined : error.join('\n')}>
+          {t(error === 'open' ? 'mcpElicitation.openError' : 'mcpElicitation.checkValues')}
+        </InlineErrorText>
+      )}
       <Flexbox horizontal gap={8} wrap="wrap">
         <Button
           disabled={disabled || (request.mode === 'url' && !opened)}

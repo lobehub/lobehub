@@ -1,10 +1,5 @@
 import type { ConnectionStatus } from '@lobechat/agent-gateway-client';
-import type {
-  AgentHarness,
-  ConversationContext,
-  ExecAgentResult,
-  UIChatMessage,
-} from '@lobechat/types';
+import type { AgentHarness, ConversationContext, ExecAgentResult } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
 import { getGatewayServerConfig, operationGatewayUrl } from '@/helpers/gatewayMode';
@@ -13,6 +8,10 @@ import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import { topicSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
+import { branchPrecondition } from '@/store/chat/utils/loopBranch';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+
+import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
 
 /** Existing topics can be upgraded by another tab or a workspace editor.
  * Persist the confirmed binding across sidebar and detail caches. A late
@@ -34,31 +33,20 @@ export function rememberAdmittedHarness(
   });
 }
 
-/** The optimistic user and assistant are already in the list at send time.
- * Only the exact persisted parent can supply the revision that the user saw.
- * The first message on a new thread also has a parent, but belongs to a
- * different branch. A missing revision is not the same as revision zero. */
-export const branchPrecondition = (
-  messages:
-    readonly Pick<UIChatMessage, 'id' | 'metadata' | 'role' | 'topicId' | 'threadId'>[] | undefined,
-  context: Pick<ConversationContext, 'isNew' | 'topicId' | 'threadId'>,
-  parentId?: string,
-): { historyRev?: number } => {
-  if (!context.topicId || context.isNew || !parentId) return {};
-  const parent = messages?.findLast((message) => message.id === parentId);
-  if (
-    parent?.role !== 'assistant' ||
-    // Older transcript copies still carry their source branch's revision.
-    parent.metadata?.copied ||
-    parent.topicId !== context.topicId ||
-    (parent.threadId ?? null) !== (context.threadId ?? null)
-  )
-    return {};
-  const historyRev = parent.metadata?.loopHistoryRev;
-  return typeof historyRev === 'number' && Number.isSafeInteger(historyRev) && historyRev >= 0
-    ? { historyRev }
-    : {};
-};
+/** Keep the submit-time snapshot even when the transport is retried. */
+export function gatewayBranchPrecondition(
+  state: Pick<ChatStore, 'dbMessagesMap'>,
+  { clientIds, context, historyPrecondition, messageContext = context }: ExecuteGatewayAgentParams,
+) {
+  return (
+    historyPrecondition ??
+    branchPrecondition(
+      state.dbMessagesMap?.[messageMapKey(messageContext)],
+      context,
+      clientIds?.userMessageParentId,
+    )
+  );
+}
 
 export const requireOperationGateway = (
   engine?: AgentHarness,

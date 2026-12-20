@@ -16,6 +16,8 @@ const throwIfAborted = (signal?: AbortSignal) => {
 };
 
 export interface ConversationSendMessageParams extends SendMessageParams {
+  /** One immutable store snapshot taken before asynchronous composer preflight. */
+  branchAtSend?: Pick<ConversationStore, 'context' | 'dbMessages' | 'displayMessages'>;
   /** Monotonic composer submission time, kept only in this tab. */
   browserSubmittedAt?: number;
   /**
@@ -45,10 +47,10 @@ export const sendMessage = (
   get: () => ConversationStore,
 ) => {
   return async (params: ConversationSendMessageParams) => {
-    const { composerKept, conversationContext, ...sendParams } = params;
+    const { branchAtSend, composerKept, conversationContext, ...sendParams } = params;
     throwIfAborted(sendParams.signal);
     const state = get();
-    const { context, editor, hooks, displayMessages } = state;
+    const { context, editor, hooks } = state;
     const targetContext = conversationContext ?? context;
     const { preserveComposer } = sendParams;
 
@@ -85,9 +87,16 @@ export const sendMessage = (
 
     // Get global chat store
     const chatStore = useChatStore.getState();
-    const usesProviderContext = messageMapKey(targetContext) === messageMapKey(context);
-    const sourceMessages =
-      sendParams.messages ?? (usesProviderContext ? displayMessages : undefined);
+    // Upload transactions can migrate to a new topic. A prior branch is usable
+    // only when the target still matches that exact conversation bucket.
+    const key = messageMapKey(targetContext);
+    const branch =
+      branchAtSend && messageMapKey(branchAtSend.context) === key
+        ? branchAtSend
+        : messageMapKey(context) === key
+          ? state
+          : undefined;
+    const sourceMessages = sendParams.messages ?? branch?.displayMessages;
     const messages = sourceMessages?.filter((message) => !isLocalOnlyMessage(message));
 
     // Forward to ChatStore.sendMessage with context and messages
@@ -120,6 +129,7 @@ export const sendMessage = (
         // conversation took over meanwhile.
         inputEditor: preserveComposer || ownsComposer ? editor : null,
         ...(messages ? { messages } : undefined),
+        ...(branch && messages && { historyAtSend: branch.dbMessages }),
         onTopicCreated: hooks.onTopicCreated,
       })
       .catch((error) => {

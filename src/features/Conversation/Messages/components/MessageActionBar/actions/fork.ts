@@ -7,8 +7,7 @@ import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 
-import { messageStateSelectors, useConversationStore } from '../../../../store';
-import { findLastMessageIdRecursive } from '../../../../store/slices/data/selectors';
+import { dataSelectors, messageStateSelectors, useConversationStore } from '../../../../store';
 import { defineAction } from '../defineAction';
 
 /**
@@ -34,16 +33,13 @@ export const forkAction = defineAction({
     const inThread = useConversationStore(messageStateSelectors.isThreadMode);
     const isGroupSession = useSessionStore(sessionSelectors.isCurrentSessionGroupSession);
     const isAssistant = ctx.role === 'assistant' || ctx.role === 'group';
-    // A `group` context id is the aggregated turn's FIRST row, but the reply the
-    // user picked runs on past it (tool results, final text). Anchor the fork on
-    // the turn's real tail so the copy carries the whole reply; for a plain
-    // assistant message the message itself is already the tail.
-    const anchorId =
-      ctx.role === 'group' ? (findLastMessageIdRecursive(ctx.data) ?? ctx.id) : ctx.id;
+    const anchorId = useConversationStore((s) =>
+      isAssistant ? dataSelectors.rowForkAnchor(ctx.id)(s) : undefined,
+    );
 
     return useMemo(
       () =>
-        isAssistant && !inThread && !isGroupSession
+        anchorId && !inThread && !isGroupSession
           ? {
               handleClick: async () => {
                 if (!topic) {
@@ -58,7 +54,7 @@ export const forkAction = defineAction({
               label: t('forkTopic'),
             }
           : null,
-      [isAssistant, inThread, isGroupSession, t, anchorId, topic, forkTopic],
+      [inThread, isGroupSession, t, anchorId, topic, forkTopic],
     );
   },
 });

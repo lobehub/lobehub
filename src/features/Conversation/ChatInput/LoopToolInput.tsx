@@ -2,15 +2,18 @@
 
 import { validateMcpElicitationRequest } from '@lobechat/mcp-elicitation/form';
 import type { LoopAction, LoopToolAnswer, LoopToolInput } from '@lobechat/types';
-import { Alert, Button, Flexbox, Spin, Text } from '@lobehub/ui';
+import { Button, Flexbox, Spin, Text } from '@lobehub/ui';
 import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
 import { nanoid } from 'nanoid';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import InlineErrorText from '@/components/InlineErrorText';
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
 
 import { McpRequestForm } from '../InterventionBar/McpRequestForm';
+import { useConversationStore } from '../store';
+import { LoopControlScope, useLoopControl } from './useLoopControl';
 
 type Props = {
   action: LoopAction;
@@ -36,54 +39,58 @@ type Batch = ReturnType<typeof validate>;
 type Responses = LoopToolAnswer['responses'];
 
 export default function LoopToolInputCard(props: Props) {
+  const { agentId, topicId, threadId, workspaceSlug } = useConversationStore((s) => s.context);
+  const { actionId, callId, argsDigest, version, inputRound } = props.action;
+  const identity = JSON.stringify([
+    agentId,
+    workspaceSlug,
+    topicId,
+    threadId,
+    actionId,
+    callId,
+    argsDigest,
+    version,
+    inputRound,
+  ]);
+  return (
+    <LoopControlScope client={props.client} identity={identity}>
+      <ScopedInput {...props} />
+    </LoopControlScope>
+  );
+}
+
+function ScopedInput(props: Props) {
   const { action, client, onSettled } = props;
   const { t } = useTranslation(['plugin', 'chat']);
   const { actionId, version, inputRound } = action;
-  const identity = JSON.stringify([actionId, version, inputRound]);
-  const [loaded, setLoaded] = useState<{
-    client: Props['client'];
-    identity: string;
-    data: Batch | 'error';
-  }>();
-  const batch = loaded?.data;
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    void client
-      .toolInput(actionId, controller.signal)
-      .then((input) => {
-        if (!controller.signal.aborted)
-          setLoaded({ client, identity, data: validate(input, version, inputRound) });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoaded({ client, identity, data: 'error' });
-      });
-    return () => controller.abort();
-  }, [client, identity, actionId, version, inputRound, attempt]);
-  if (!batch || loaded?.client !== client || loaded.identity !== identity) return <Spin />;
-  if (batch === 'error')
+  const [revoked, setRevoked] = useState(false);
+  const {
+    data: batch,
+    error,
+    isValidating,
+    mutate,
+  } = useLoopControl(
+    'loop-tool-input',
+    async (signal) => validate(await client.toolInput(actionId, signal), version, inputRound),
+    { onSuccess: () => setRevoked(false) },
+  );
+  if (error || revoked)
     return (
-      <Flexbox gap={8}>
-        <Alert title={t('mcpElicitation.readError')} type={'error'} />
+      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+        <InlineErrorText>{t('mcpElicitation.readError')}</InlineErrorText>
         <Button
-          size={'small'}
+          loading={isValidating}
           onClick={() => {
             onSettled();
-            setLoaded(undefined);
-            setAttempt((n) => n + 1);
+            void mutate();
           }}
         >
           {t('chat:loop.action.retry')}
         </Button>
       </Flexbox>
     );
-  return (
-    <BatchQuestions
-      {...props}
-      batch={batch}
-      onRevoked={() => setLoaded({ client, identity, data: 'error' })}
-    />
-  );
+  if (!batch) return <Spin />;
+  return <BatchQuestions {...props} batch={batch} onRevoked={() => setRevoked(true)} />;
 }
 
 function BatchQuestions({
@@ -99,15 +106,24 @@ function BatchQuestions({
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<LoopToolAnswer>();
   const locked = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const submit = async (answer: LoopToolAnswer) => {
-    if (locked.current || Date.now() >= deadlineMs) return;
+    if (!mounted.current || locked.current || Date.now() >= deadlineMs) return;
     locked.current = true;
     setBusy(true);
     try {
       const result = await client.answer(actionId, answer);
+      if (!mounted.current) return;
       if (!result.accepted && !result.duplicate) throw new Error('Tool input was not accepted');
       onSettled();
     } catch (error) {
+      if (!mounted.current) return;
       if (error instanceof LoopRequestError && [401, 403, 404, 409, 410].includes(error.status)) {
         onRevoked();
         onSettled();
@@ -123,8 +139,8 @@ function BatchQuestions({
 
   if (retry)
     return (
-      <Flexbox gap={8}>
-        <Alert title={t('mcpElicitation.submitError')} type={'error'} />
+      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+        <InlineErrorText>{t('mcpElicitation.submitError')}</InlineErrorText>
         <Button disabled={busy} loading={busy} onClick={() => submit(retry)}>
           {t('mcpElicitation.retry')}
         </Button>

@@ -1,10 +1,11 @@
-import { type LoopContext, loopContextSchema } from '@lobechat/types';
+import { parse } from '@lobechat/conversation-flow';
+import { type LoopContext, loopContextSchema, type UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LoopRequestError } from '@/services/agentLoop';
+import { visibleLoopBranch } from '@/store/chat/utils/loopBranch';
 
 import {
-  branchOperation,
   confirmedBudget,
   draftTokens,
   includeDraft,
@@ -73,26 +74,73 @@ describe('read-only Loop context', () => {
       ).toBe(false);
     }
   });
-  it('selects the latest operation on the visible topic and branch only', () => {
-    const assistant = {
-      role: 'assistant',
+  it('keeps the selected grouped reply and its operation when a newer branch exists', () => {
+    const row = { topicId: 'topic', content: 'text', createdAt: 1, updatedAt: 1 };
+    const messages: UIChatMessage[] = [
+      { ...row, id: 'u', role: 'user', metadata: { activeBranchIndex: 0 } },
+      {
+        ...row,
+        id: 'a',
+        role: 'assistant',
+        parentId: 'u',
+        createdAt: 2,
+        metadata: { operationId: 'selected' },
+        tools: [
+          { id: 'call', apiName: 'query', arguments: '{}', identifier: 'lookup', type: 'default' },
+        ],
+      },
+      { ...row, id: 't', role: 'tool', parentId: 'a', createdAt: 3, tool_call_id: 'call' },
+      {
+        ...row,
+        id: 'alt',
+        role: 'assistant',
+        parentId: 'u',
+        createdAt: 4,
+        metadata: { operationId: 'other' },
+      },
+    ];
+    const rendered = parse(messages).flatList;
+    expect(rendered.at(-1)?.role).toBe('assistantGroup');
+    expect(visibleLoopBranch(messages, rendered, query, () => false, 'other')).toEqual({
+      parentMessageId: 'a',
+      operationId: 'selected',
+    });
+    const switched = [{ ...messages[0], metadata: { activeBranchIndex: 1 } }, ...messages.slice(1)];
+    expect(visibleLoopBranch(switched, parse(switched).flatList, query, () => false)).toEqual({
+      parentMessageId: 'alt',
+      operationId: 'other',
+    });
+  });
+
+  it('never uses copied operation IDs, local rows, virtual groups or inherited thread history', () => {
+    const row = {
+      content: 'x',
+      createdAt: 1,
+      updatedAt: 1,
       topicId: 'topic',
       threadId: 'branch',
-      metadata: { operationId: 'old' },
+      role: 'assistant' as const,
     };
-    const messages = [
-      assistant,
-      { ...assistant, metadata: { operationId: 'target' } },
-      { ...assistant, metadata: { copied: true, operationId: 'from-source' } },
-      { ...assistant, role: 'user' },
-      { ...assistant, topicId: 'other' },
-      { ...assistant, threadId: 'other' },
-      { ...assistant, threadId: null, metadata: { operationId: 'main' } },
+    const messages: UIChatMessage[] = [
+      { ...row, id: 'target', metadata: { operationId: 'answer' } },
+      { ...row, id: 'copy', metadata: { copied: true, operationId: 'old' } },
+      { ...row, id: 'other', topicId: 'other', metadata: { operationId: 'other' } },
+      { ...row, id: 'main', threadId: undefined, metadata: { operationId: 'main' } },
+      { ...row, id: 'tmp_123' },
+      { ...row, id: 'virtual', role: 'compressedGroup' },
+      { ...row, id: 'pending' },
     ];
-    expect(branchOperation(messages, 'topic', 'branch')).toBe('target');
-    expect(branchOperation(messages, 'topic')).toBe('main');
-    expect(branchOperation(messages, 'topic', 'new')).toBeUndefined();
-    expect(branchOperation(messages, undefined)).toBeUndefined();
+    const select = (threadId?: string) =>
+      visibleLoopBranch(
+        messages,
+        messages,
+        { threadId, topicId: 'topic' },
+        (id) => id === 'pending',
+      );
+    expect(select('branch')).toEqual({ parentMessageId: 'copy', operationId: 'answer' });
+    expect(select()).toEqual({ parentMessageId: 'main', operationId: 'main' });
+    expect(select('new')).toEqual({});
+    expect(visibleLoopBranch(messages, messages, {}, () => false)).toEqual({});
   });
   it('recognizes only a standalone command', () => {
     expect(isContextCommand(' /context\n')).toBe(true);

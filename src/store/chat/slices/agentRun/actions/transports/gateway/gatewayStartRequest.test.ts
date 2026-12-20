@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
 import type { ChatStore } from '@/store/chat/store';
+import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
+import { branchPrecondition } from '@/store/chat/utils/loopBranch';
 
 import {
-  branchPrecondition,
   refreshOperationTicket,
   rememberAdmittedHarness,
   requireOperationGateway,
@@ -58,6 +59,34 @@ describe('branch history precondition', () => {
       branchPrecondition([{ ...parent, metadata: { loopHistoryRev: 0 } }], context, 'm1'),
     ).toEqual({ historyRev: 0 });
   });
+  it('accounts for a newer sibling only when this snapshot proves the selected path', () => {
+    const user = { ...context, id: 'u', role: 'user' as const, metadata: { activeBranchIndex: 0 } };
+    const selected = { ...parent, parentId: user.id };
+    const sibling = { ...parent, id: 'm2', parentId: user.id, metadata: { loopHistoryRev: 8 } };
+    const later = { ...parent, id: 'm3', parentId: 'm2', metadata: { loopHistoryRev: 10 } };
+    const snapshot = [user, selected, sibling, later];
+    expect(branchPrecondition(snapshot, context, selected.id)).toEqual({ historyRev: 10 });
+    for (const rows of [
+      [selected, sibling],
+      [user, selected, { ...sibling, id: 'tmp_optimistic' }],
+      [
+        user,
+        selected,
+        { ...sibling, metadata: { ...sibling.metadata, scope: LOCAL_MESSAGE_SCOPE } },
+      ],
+      [{ ...user, parentId: selected.id }, selected, sibling],
+      [{ ...user, metadata: { activeBranchIndex: 1 } }, selected, sibling],
+      [user, selected, { ...sibling, threadId: 'other' }],
+      [user, selected, { ...sibling, metadata: { ...sibling.metadata, copied: true } }],
+      [user, selected, { ...sibling, parentId: selected.id }],
+      [
+        ...snapshot,
+        { ...later, id: 'unseen', parentId: selected.id, metadata: { loopHistoryRev: 9 } },
+      ],
+    ])
+      expect(branchPrecondition(rows, context, selected.id)).toEqual({ historyRev: 7 });
+  });
+
   it('omits revisions for other topics, new branches, legacy rows or missing parents', () => {
     for (const target of [
       { ...context, isNew: true },

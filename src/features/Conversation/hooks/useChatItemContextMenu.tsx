@@ -250,7 +250,8 @@ export const useChatItemContextMenu = ({
             toast.warning(t('forkRequiresSavedTopic'));
             break;
           }
-          await forkTopic(id);
+          const anchorId = dataSelectors.rowForkAnchor(id)(storeApi.getState());
+          if (anchorId) await forkTopic(anchorId);
           break;
         }
         case 'branching': {
@@ -324,6 +325,7 @@ export const useChatItemContextMenu = ({
       regenerateUserMessage,
       resendThreadMessage,
       role,
+      storeApi,
       t,
       toggleMessageCollapsed,
       toggleMessageEditing,

@@ -9,6 +9,7 @@ import type {
   MessageMetadata,
   SendMessageParams,
   SendMessageServerResponse,
+  UIChatMessage,
 } from '@lobechat/types';
 import {
   applicableAgentDeviceOverride,
@@ -96,6 +97,7 @@ import {
   resolveActiveTopicDocumentInitialContext,
 } from '@/store/chat/utils/activeTopicDocumentContext';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
+import { branchPrecondition, renderedTail } from '@/store/chat/utils/loopBranch';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
@@ -153,6 +155,8 @@ export interface SendMessageWithContextParams extends SendMessageParams {
    * Contains sessionId, topicId, and threadId
    */
   context: ConversationContext;
+  /** Raw counterpart of the display snapshot shown when the composer submitted. */
+  historyAtSend?: UIChatMessage[];
   /**
    * Editor owned by the calling ConversationProvider. Embedded conversations
    * must not fall back to ChatStore's global editor, which may belong to a
@@ -278,6 +282,7 @@ export class ConversationLifecycleActionImpl {
     contextSelections,
     inputEditor,
     messages: inputMessages,
+    historyAtSend,
     firstSendWorktree,
     newTopicWorkingDirectory,
     optimisticUserMessageId,
@@ -305,6 +310,10 @@ export class ConversationLifecycleActionImpl {
     // below). Agent and group are pinned too: two blank views share
     // `activeTopicId === null`. The workspace scopes the agent CLI run it may start.
     const sendOriginWorkspaceId = getActiveWorkspaceId();
+    const contextKey = messageMapKey(context);
+    const originRows = historyAtSend ?? this.#get().dbMessagesMap[contextKey];
+    const originDisplay =
+      inputMessages ?? displayMessageSelectors.getDisplayMessagesByKey(contextKey)(this.#get());
     const sendOriginActiveTopicId = this.#get().activeTopicId || null;
     const sendOriginActiveAgentId = this.#get().activeAgentId ?? null;
     const sendOriginActiveGroupId = this.#get().activeGroupId ?? null;
@@ -761,22 +770,11 @@ export class ConversationLifecycleActionImpl {
       return;
     }
 
-    // Use provided messages or query from store
-    // For /newTopic from existing topic, start with empty message list (fresh topic)
-    const contextKey = messageMapKey(context);
-    const messages = (
-      forceNewTopicFromExisting
-        ? []
-        : (inputMessages ??
-          displayMessageSelectors.getDisplayMessagesByKey(contextKey)(this.#get()))
-    ).filter((item) => !isLocalOnlyMessage(item));
-    // Historical callback/tool sibling forks are rendered with the recovered
-    // taskCallback card as supplemental history. It is not the active
-    // conversational tail: using it here lets findLastMessageId descend into
-    // the callback's inactive assistant branch, so the next user message is
-    // persisted there and disappears from the main flow after reconciliation.
-    const lastMessage =
-      messages.findLast((message) => message.role !== 'taskCallback') ?? messages.at(-1);
+    // Keep the clicked branch stable across preflight awaits and a gateway handoff.
+    const messages = forceNewTopicFromExisting
+      ? []
+      : originDisplay.filter((item) => !isLocalOnlyMessage(item));
+    const lastMessage = renderedTail(messages) ?? messages.at(-1);
 
     useUserMemoryStore.getState().setActiveMemoryContext({
       agent: agentSelectors.getAgentMetaById(agentId)(getAgentStoreState()),
@@ -785,11 +783,9 @@ export class ConversationLifecycleActionImpl {
       sendingMessage: message,
     });
 
-    // Use provided parentId or calculate from messages
-    let parentId: string | undefined = forceNewTopicFromExisting ? undefined : inputParentId;
-    if (!parentId && lastMessage) {
-      parentId = displayMessageSelectors.findLastMessageId(lastMessage.id)(this.#get());
-    }
+    const parentId = forceNewTopicFromExisting
+      ? undefined
+      : (inputParentId ?? displayMessageSelectors.renderedParentId(lastMessage));
 
     // Mint the ids this turn will live under, up front. These are the FINAL
     // ids: the server honours them verbatim (`newUserMessage.id` /
@@ -1580,6 +1576,7 @@ export class ConversationLifecycleActionImpl {
         // Keep the send operation alive until admission; a later Stop interrupts the persisted turn.
         const result = await this.#get().executeGatewayAgent({
           browserSubmittedAt,
+          historyPrecondition: branchPrecondition(originRows, context, parentId),
           ...(external?.deviceId && { externalDeviceId: external.deviceId }),
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.

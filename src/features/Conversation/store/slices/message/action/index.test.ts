@@ -131,6 +131,34 @@ describe('sendMessage composer ownership', () => {
     expect(store.getState().inputMessage).toBe('keep this draft');
   });
 
+  it('forwards one submission snapshot, ignoring it after a media transaction migrates', async () => {
+    const store = createTestStore();
+    const send = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage: send } as any);
+    const original = {
+      id: 'original',
+      role: 'assistant',
+      metadata: { loopHistoryRev: 1 },
+    } as UIChatMessage;
+    const other = { ...original, id: 'other', metadata: { loopHistoryRev: 2 } };
+    const context = { ...store.getState().context, topicId: 'topic-a' };
+    const branchAtSend = { context, dbMessages: [original], displayMessages: [original] };
+    store.setState({ context, dbMessages: [original, other], displayMessages: [other] });
+    await store.getState().sendMessage({ message: 'same', branchAtSend });
+    expect(send.mock.calls[0][0]).toMatchObject({
+      messages: [original],
+      historyAtSend: [original],
+    });
+    expect(send.mock.calls[0][0]).not.toHaveProperty('branchAtSend');
+    await store.getState().sendMessage({
+      message: 'migrated',
+      conversationContext: { ...context, topicId: 'b' },
+      branchAtSend,
+    });
+    expect(send.mock.calls[1][0]).not.toHaveProperty('messages');
+    expect(send.mock.calls[1][0]).not.toHaveProperty('historyAtSend');
+  });
+
   /**
    * @example Send in topic A, switch to topic B while the before-send hook waits.
    */
@@ -146,7 +174,17 @@ describe('sendMessage composer ownership', () => {
         }),
     );
     vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
-    store.setState({ editor, hooks: { onBeforeSendMessage } } as any);
+    const first = {
+      id: 'original',
+      role: 'assistant',
+      metadata: { loopHistoryRev: 2 },
+    } as UIChatMessage;
+    store.setState({
+      editor,
+      hooks: { onBeforeSendMessage },
+      dbMessages: [first],
+      displayMessages: [first],
+    } as any);
     const origin = store.getState().context;
 
     const result = store.getState().sendMessage({
@@ -156,13 +194,20 @@ describe('sendMessage composer ownership', () => {
     store.setState({
       context: { ...origin, topicId: 'topic-2' },
       inputMessage: 'draft of B',
+      dbMessages: [],
+      displayMessages: [],
     });
     releaseHook();
     await result;
 
     expect(store.getState().inputMessage).toBe('draft of B');
     expect(sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ context: origin, inputEditor: null }),
+      expect.objectContaining({
+        context: origin,
+        inputEditor: null,
+        messages: [first],
+        historyAtSend: [first],
+      }),
     );
   });
 

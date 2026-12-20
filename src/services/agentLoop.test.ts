@@ -98,12 +98,13 @@ describe('loop control client', () => {
       provider: 'p',
       threadId: 'thread',
       topicId: 'topic',
+      parentMessageId: 'a/selected',
       draft: 'private',
     };
     await expect(client.preview(input)).resolves.toEqual(preview);
     await expect(client.context('op/1')).resolves.toEqual(summary);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      '/api/loop/v1/context?agentId=a&model=m%2F1&provider=p&topicId=topic&threadId=thread',
+      '/api/loop/v1/context?agentId=a&model=m%2F1&provider=p&topicId=topic&threadId=thread&parentMessageId=a%2Fselected',
     );
     expect(fetchMock.mock.calls[1][0]).toBe('/api/loop/v1/context/op%2F1');
     for (const [, init] of fetchMock.mock.calls) {
@@ -120,6 +121,7 @@ describe('loop control client', () => {
       provider: 'p',
       threadId: 'thread',
       beforeMessageId: 'failed-question',
+      parentMessageId: 'selected',
     };
     const manualCompaction = {
       firstMessageId: 'first',

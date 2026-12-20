@@ -8,6 +8,7 @@ const MSG_CONTENT_CLASSNAME = 'msg-content';
 
 const mocks = vi.hoisted(() => ({
   messages: {} as Record<string, any>,
+  forkTopic: vi.fn(),
   openShareMessageModal: vi.fn(),
   showContextMenu: vi.fn(),
 }));
@@ -21,7 +22,7 @@ vi.mock('@/features/Conversation/Error/heterogeneous', () => ({
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
 vi.mock('@/libs/contextMenu', () => ({ showContextMenu: mocks.showContextMenu }));
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (s: object) => unknown) => selector({ forkTopic: vi.fn() }),
+  useChatStore: (selector: (s: object) => unknown) => selector({ forkTopic: mocks.forkTopic }),
 }));
 vi.mock('@/store/session', () => ({ useSessionStore: () => false }));
 vi.mock('@/store/session/selectors', () => ({ sessionSelectors: {} }));
@@ -53,20 +54,20 @@ vi.mock('./useChatListActionsBar', () => {
     }),
   };
 });
-vi.mock('../store', () => {
+vi.mock('../store', async () => {
+  const { dataSelectors } = await import('../store/slices/data/selectors');
   const state = () => ({
     context: { agentId: 'agent-1', topicId: 'topic-1' },
     hooks: {},
-    messages: mocks.messages,
+    displayMessages: Object.values(mocks.messages),
+    compressedHistoryPages: {},
     skipFetch: false,
   });
   const alwaysFalse = () => () => false;
 
   return {
     createStore: vi.fn(),
-    dataSelectors: {
-      getDisplayMessageById: (id: string) => (s: ReturnType<typeof state>) => s.messages[id],
-    },
+    dataSelectors,
     messageStateSelectors: {
       hasThreadBySourceMsgId: alwaysFalse,
       isMessageCollapsed: alwaysFalse,
@@ -79,7 +80,9 @@ vi.mock('../store', () => {
 });
 
 const rightClickAndChoose = (id: string, key: string) => {
-  const { result } = renderHook(() => useChatItemContextMenu({ id, inPortalThread: false }));
+  const { result } = renderHook(() =>
+    useChatItemContextMenu({ id, inPortalThread: false, topic: 'topic-1' }),
+  );
 
   const target = document.createElement('div');
   target.className = MSG_CONTENT_CLASSNAME;
@@ -103,6 +106,20 @@ const rightClickAndChoose = (id: string, key: string) => {
 
   target.remove();
 };
+
+it('forks the last real result when an assistant hosts a steered continuation', async () => {
+  mocks.messages = {
+    reply: { id: 'reply', role: 'assistant', content: 'first' },
+    steer: { id: 'steer', role: 'user', metadata: { steer: true } },
+    answer: {
+      id: 'answer',
+      role: 'assistantGroup',
+      children: [{ id: 'call', tools: [{ result_msg_id: 'result' }] }],
+    },
+  };
+  rightClickAndChoose('reply', 'fork');
+  await vi.waitFor(() => expect(mocks.forkTopic).toHaveBeenCalledWith('result'));
+});
 
 describe('useChatItemContextMenu share', () => {
   beforeEach(() => {
