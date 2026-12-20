@@ -79,6 +79,14 @@ describe('Go turn host observation', () => {
       );
       expect(metrics).not.toContain('lobehub_loop_host_io_bytes_total{phase="trace.download"');
       expect(metrics).toContain(
+        'lobehub_loop_host_io_without_size_total{phase="trace.download",resource="s3"} 1',
+      );
+      expect(metrics).toContain(
+        'lobehub_loop_host_io_without_size_total{phase="turn.acquire",resource="db"} 2',
+      );
+      expect(metrics).not.toMatch(/io_without_size_total\{[^}]*resource="pool"/);
+      expect(metrics).not.toMatch(/io_bytes_total\{[^}]*resource="db"/);
+      expect(metrics).toContain(
         'lobehub_loop_host_io_bytes_total{phase="trace.upload",resource="s3"} 42',
       );
       expect(metrics).toContain(
@@ -88,6 +96,47 @@ describe('Go turn host observation', () => {
       expect(metrics).toContain('lobehub_loop_host_trace_steps_total 2');
       expect(metrics).not.toContain('lobehub_agent_step');
     } finally {
+      uninstall();
+    }
+  });
+  it('keeps acknowledged I/O successful when sizing fails and distinguishes a measured empty body', async () => {
+    const registry = new Registry();
+    const uninstall = installLoopHostMetrics([registry]);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const write = vi.fn(async () => 'accepted');
+      await expect(
+        objectIo('result.upload', write, () => {
+          throw new Error('private transport ticket');
+        }),
+      ).resolves.toBe('accepted');
+      expect(write).toHaveBeenCalledOnce();
+      await objectIo(
+        'result.download',
+        async () => '',
+        (text) => text.length,
+      );
+      await objectIo(
+        'trace.upload',
+        async () => 'ok',
+        () => Number.NaN,
+      );
+      const metrics = await registry.metrics();
+      expect(metrics).toContain(
+        'lobehub_loop_host_phase_seconds_count{phase="result.upload",outcome="ok"} 1',
+      );
+      for (const phase of ['result.upload', 'trace.upload']) {
+        expect(metrics).toContain(
+          `lobehub_loop_host_io_without_size_total{phase="${phase}",resource="s3"} 1`,
+        );
+      }
+      expect(metrics).not.toContain(
+        'lobehub_loop_host_io_without_size_total{phase="result.download"',
+      );
+      expect(metrics).not.toContain('private');
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
       uninstall();
     }
   });

@@ -162,7 +162,13 @@ export function objectIo<T>(
     let bytes: number | undefined;
     try {
       const value = await run();
-      bytes = size(value);
+      try {
+        const measured = size(value);
+        if (Number.isSafeInteger(measured) && measured >= 0) bytes = measured;
+      } catch {
+        // A failed size probe is missing telemetry. The storage operation
+        // itself has completed and must not be retried or exposed in logs.
+      }
       return value;
     } finally {
       observeHostIo('s3', performance.now() - start, bytes);

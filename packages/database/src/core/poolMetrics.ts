@@ -112,11 +112,15 @@ export const registerPoolForMetrics = (name: string, pool: MeasurablePool) => {
     if (typeof callback === 'function') {
       // pg-pool hands a freed connection to a waiting checkout from the releasing caller's async
       // context. Run the callback (and `pool.query()`'s statement inside it) in this caller's.
-      const resume = AsyncResource.bind(callback);
-      return connect.call(this, (error, ...rest) => {
-        settle(start, error);
-        resume(error, ...rest);
-      });
+      // The wait and the query both belong to the borrower, even when a
+      // different request releases the connection and wakes this checkout.
+      return connect.call(
+        this,
+        AsyncResource.bind((error: unknown, ...rest: unknown[]) => {
+          settle(start, error);
+          callback(error, ...rest);
+        }),
+      );
     }
     return (connect.call(this) as Promise<unknown>).then(
       (client) => {

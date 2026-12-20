@@ -23,8 +23,14 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 export const safely = (observe: () => void) => {
   try {
     observe();
-  } catch (error) {
-    console.error('[dbQueryTiming] observer failed:', (error as Error)?.message ?? error);
+  } catch {
+    // A third-party observer error can include a statement or request credentials.
+    // Diagnostics must also be safe when the log sink itself is unavailable.
+    try {
+      console.error('[dbQueryTiming] observer failed');
+    } catch {
+      // Never interrupt the checkout, query or its release.
+    }
   }
 };
 

@@ -32,6 +32,12 @@ export function installLoopHostMetrics(registers: Registry[]) {
     registers,
     labelNames: ['phase', 'resource'] as const,
   });
+  const ioWithoutSize = new Counter({
+    name: 'lobehub_loop_host_io_without_size_total',
+    help: 'I/O calls without a byte measurement. Pool checkouts do not transfer payloads.',
+    registers,
+    labelNames: ['phase', 'resource'] as const,
+  });
   const traceBytes = new Counter({
     name: 'lobehub_loop_host_trace_bytes_total',
     help: 'Bytes processed by the diagnostic pipeline, including retried batches.',
@@ -47,7 +53,14 @@ export function installLoopHostMetrics(registers: Registry[]) {
     duration: (phase, ms, outcome) => phaseDuration.observe({ phase, outcome }, ms / 1000),
     io: (phase, resource, ms, bytes) => {
       ioDuration.observe({ phase, resource }, ms / 1000);
-      if (bytes && bytes > 0 && Number.isFinite(bytes)) ioBytes.inc({ phase, resource }, bytes);
+      if (resource === 'pool') return;
+      // The shared DB/Redis hooks use zero when no size was recorded.
+      // Object I/O preserves measured zero separately from a missing value.
+      if (bytes !== undefined && bytes > 0 && Number.isSafeInteger(bytes)) {
+        ioBytes.inc({ phase, resource }, bytes);
+      } else if (resource !== 's3' || bytes !== 0) {
+        ioWithoutSize.inc({ phase, resource });
+      }
     },
     volume: (stage, n) => {
       if (stage === 'trace.steps') steps.inc(n);
