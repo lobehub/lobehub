@@ -48,7 +48,8 @@ const TaskCredentialConfig = memo(() => {
   }, [open, data?.keys]);
 
   if (!taskId || !automationMode || !data) return null;
-  if (!canEdit && data.keys.length === 0) return null;
+  const allowedKeys = data.keys ?? [];
+  if (!canEdit && allowedKeys.length === 0) return null;
 
   const stale = !!data.status && data.status !== 'active';
 
@@ -69,7 +70,9 @@ const TaskCredentialConfig = memo(() => {
   };
 
   // Every saved key, plus allowed ones no longer listed, so they can still be unticked.
-  const options = [...new Set([...(creds ?? []).map((cred) => cred.key), ...data.keys])].toSorted();
+  const options = [
+    ...new Set([...(creds ?? []).map((cred) => cred.key), ...allowedKeys]),
+  ].toSorted();
 
   const content = (
     <Flexbox gap={12} style={{ maxWidth: 320 }}>
@@ -99,7 +102,7 @@ const TaskCredentialConfig = memo(() => {
         </Flexbox>
       )}
       <Flexbox horizontal gap={8} justify={'flex-end'}>
-        {data.keys.length > 0 && (
+        {allowedKeys.length > 0 && (
           <Button disabled={saving} size={'small'} onClick={() => save([])}>
             {t('taskDetail.credentials.clear')}
           </Button>
@@ -134,7 +137,7 @@ const TaskCredentialConfig = memo(() => {
           size={ICON_SIZE.sm}
         />
       </span>
-      {data.keys.length === 0 ? (
+      {allowedKeys.length === 0 ? (
         <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
           {t('taskDetail.credentials.empty')}
         </Text>
@@ -142,7 +145,7 @@ const TaskCredentialConfig = memo(() => {
         <Text ellipsis style={{ fontSize: 'inherit', minWidth: 0 }} weight={500}>
           {stale
             ? t(`taskDetail.credentials.status.${data.status}` as never)
-            : data.keys.join(', ')}
+            : allowedKeys.join(', ')}
         </Text>
       )}
     </Block>
