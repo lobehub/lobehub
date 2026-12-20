@@ -16,7 +16,7 @@ import { file_lobehub_loop_v1_plan } from './plan_pb';
 export const file_lobehub_loop_v1_control: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1sb2JlaHViL2xvb3AvdjEvY29udHJvbC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIk8KEkxpc3REZXZpY2VzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRISCgpkZXZpY2VfaWRzGAMgAygJIpEBCg5EZXZpY2VQcmVzZW5jZRIRCglkZXZpY2VfaWQYASABKAkSGQoRY2FwYWJpbGl0aWVzX2pzb24YAiABKAkSEAoIcGxhdGZvcm0YAyABKAkSFQoNc2Vzc2lvbl9lcG9jaBgEIAEoBBIRCglhdXRob3JpdHkYBSABKAkSFQoNcm91dGVfdmVyc2lvbhgGIAEoBCJFChNMaXN0RGV2aWNlc1Jlc3BvbnNlEi4KBWl0ZW1zGAEgAygLMh8ubG9iZWh1Yi5sb29wLnYxLkRldmljZVByZXNlbmNlIs4BCgdDb21tYW5kEgsKA3NlcRgBIAEoBBISCgpjb21tYW5kX2lkGAIgASgJEgwKBGtpbmQYAyABKAkSDAoEdGV4dBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRINCgVtb2RlbBgGIAEoCRInCgZhY3Rpb24YByABKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhIKCm1lc3NhZ2VfaWQYCCABKAkSFgoOYWNjZXB0ZWRfYXRfbXMYCSABKAMSEAoIYWN0b3JfaWQYCiABKAkimAEKC1N5bmNSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSDQoFZXBvY2gYAiABKAQSFAoMbGFzdF9hcHBsaWVkGAMgASgEEisKCHZlcnNpb25zGAQgASgLMhkubG9iZWh1Yi5sb29wLnYxLlZlcnNpb25zEhMKC2hpc3RvcnlfcmV2GAUgASgEEhEKCXdvcmtlcl9pZBgGIAEoCSLMAQoMU3luY1Jlc3BvbnNlEhQKDGFjY2VwdGVkX3NlcRgBIAEoBBIqCghjb21tYW5kcxgCIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kEiMKBHBsYW4YAyABKAsyFS5sb2JlaHViLmxvb3AudjEuUGxhbhITCgtoaXN0b3J5X3JldhgEIAEoBBIXCg9pbnZhbGlkYXRlX2Zyb20YBSABKAkSFgoObGVhc2VfdW50aWxfbXMYBiABKAMSDwoHcmV2b2tlZBgHIAEoCCLpAQoIUmVjb3ZlcnkSEAoIbmV4dF9ydW4YASABKA0SFAoMbGFzdF9hcHBsaWVkGAIgASgEEhEKCXRyYWNlX3NlcRgDIAEoBBIoCgdhY3Rpb25zGAQgAygLMhcubG9iZWh1Yi5sb29wLnYxLkFjdGlvbhISCgpjaGVja3BvaW50GAUgASgMEg4KBmRpZ2VzdBgGIAEoDBIWCg5jaGVja3BvaW50X3JlZhgHIAEoCRIQCghjYXVzZV9pZBgIIAEoCRIqCghjb21tYW5kcxgJIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kIskBCgtQYXJrUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEg8KB3BhcmtfaWQYAiABKAkSDQoFZXBvY2gYAyABKAQSEAoIc2Vlbl9zZXEYBCABKAQSEwoLaGlzdG9yeV9yZXYYBSABKAQSKwoIcmVjb3ZlcnkYBiABKAsyGS5sb2JlaHViLmxvb3AudjEuUmVjb3ZlcnkSEAoId2FpdF9mb3IYByADKAkSEwoLZGVhZGxpbmVfbXMYCCABKAMSDgoGcmVhc29uGAkgASgJIjQKDFBhcmtSZXNwb25zZRIOCgZwYXJrZWQYASABKAgSFAoMYWNjZXB0ZWRfc2VxGAIgASgEIjkKE0NhcGFiaWxpdGllc1JlcXVlc3QSEAoIcHJvdG9jb2wYASABKAkSEAoIcmVxdWlyZWQYAiADKAkijQEKFENhcGFiaWxpdGllc1Jlc3BvbnNlEhAKCHByb3RvY29sGAEgASgJEhEKCXN1cHBvcnRlZBgCIAMoCRIPCgdtaXNzaW5nGAMgAygJEg8KB3ZlcnNpb24YBCABKAQSLgoHZ2F0ZXdheRgFIAEoCzIdLmxvYmVodWIubG9vcC52MS5HYXRld2F5Um91dGUipwEKD1NuYXBzaG90UmVxdWVzdBIUCgxvcGVyYXRpb25faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRINCgVzY29wZRgDIAEoCRITCgtoaXN0b3J5X3JldhgEIAEoBBISCgpnZW5lcmF0aW9uGAUgASgEEg0KBWVwb2NoGAYgASgEEhAKCHZpZXdfc2VxGAcgASgEEhQKDHdvcmtzcGFjZV9pZBgIIAEoCSKcAgoQU25hcHNob3RSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAkSDQoFc2NvcGUYAiABKAkSEwoLaGlzdG9yeV9yZXYYAyABKAQSEgoKZ2VuZXJhdGlvbhgEIAEoBBINCgVlcG9jaBgFIAEoBBIQCgh2aWV3X3NlcRgGIAEoBBITCgtpbnZhbGlkYXRlZBgHIAEoCBIOCgZzdGF0dXMYCCABKAkSEgoKbWVzc2FnZV9pZBgJIAEoCRIMCgR0ZXh0GAogASgJEigKB2FjdGlvbnMYCyADKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhQKDGNvbnRleHRfanNvbhgMIAEoCRISCgphdHRlbXB0X2lkGA0gASgJMpgCCgtWaWV3U2VydmljZRJSCgtHZXRTbmFwc2hvdBIgLmxvYmVodWIubG9vcC52MS5TbmFwc2hvdFJlcXVlc3QaIS5sb2JlaHViLmxvb3AudjEuU25hcHNob3RSZXNwb25zZRJbCgxDYXBhYmlsaXRpZXMSJC5sb2JlaHViLmxvb3AudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLmxvYmVodWIubG9vcC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZRJYCgtMaXN0RGV2aWNlcxIjLmxvYmVodWIubG9vcC52MS5MaXN0RGV2aWNlc1JlcXVlc3QaJC5sb2JlaHViLmxvb3AudjEuTGlzdERldmljZXNSZXNwb25zZUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
+    'Ch1sb2JlaHViL2xvb3AvdjEvY29udHJvbC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIk8KEkxpc3REZXZpY2VzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRISCgpkZXZpY2VfaWRzGAMgAygJIpEBCg5EZXZpY2VQcmVzZW5jZRIRCglkZXZpY2VfaWQYASABKAkSGQoRY2FwYWJpbGl0aWVzX2pzb24YAiABKAkSEAoIcGxhdGZvcm0YAyABKAkSFQoNc2Vzc2lvbl9lcG9jaBgEIAEoBBIRCglhdXRob3JpdHkYBSABKAkSFQoNcm91dGVfdmVyc2lvbhgGIAEoBCJFChNMaXN0RGV2aWNlc1Jlc3BvbnNlEi4KBWl0ZW1zGAEgAygLMh8ubG9iZWh1Yi5sb29wLnYxLkRldmljZVByZXNlbmNlIs4BCgdDb21tYW5kEgsKA3NlcRgBIAEoBBISCgpjb21tYW5kX2lkGAIgASgJEgwKBGtpbmQYAyABKAkSDAoEdGV4dBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRINCgVtb2RlbBgGIAEoCRInCgZhY3Rpb24YByABKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhIKCm1lc3NhZ2VfaWQYCCABKAkSFgoOYWNjZXB0ZWRfYXRfbXMYCSABKAMSEAoIYWN0b3JfaWQYCiABKAkizAEKC1N5bmNSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSDQoFZXBvY2gYAiABKAQSFAoMbGFzdF9hcHBsaWVkGAMgASgEEisKCHZlcnNpb25zGAQgASgLMhkubG9iZWh1Yi5sb29wLnYxLlZlcnNpb25zEhMKC2hpc3RvcnlfcmV2GAUgASgEEhEKCXdvcmtlcl9pZBgGIAEoCRIyCgh0cmFuc2ZlchgHIAEoCzIgLmxvYmVodWIubG9vcC52MS5UcmFuc2ZlclJlY2VpcHQijAEKDUxlYXNlVHJhbnNmZXISGwoTY2hlY2twb2ludF9zdG9yZV9pZBgBIAEoCRITCgtwcmlvcl9lcG9jaBgCIAEoBBIYChBwcmlvcl9nZW5lcmF0aW9uGAMgASgEEhYKDnByaW9yX2NsYWltX2lkGAQgASgJEhcKD2xhc3RfYXR0ZW1wdF9pZBgFIAEoCSJMCg9UcmFuc2ZlclJlY2VpcHQSEwoLcHJpb3JfZXBvY2gYASABKAQSEQoJdHJhY2Vfc2VxGAIgASgEEhEKCXJlY292ZXJlZBgDIAEoCCLMAQoMU3luY1Jlc3BvbnNlEhQKDGFjY2VwdGVkX3NlcRgBIAEoBBIqCghjb21tYW5kcxgCIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kEiMKBHBsYW4YAyABKAsyFS5sb2JlaHViLmxvb3AudjEuUGxhbhITCgtoaXN0b3J5X3JldhgEIAEoBBIXCg9pbnZhbGlkYXRlX2Zyb20YBSABKAkSFgoObGVhc2VfdW50aWxfbXMYBiABKAMSDwoHcmV2b2tlZBgHIAEoCCLpAQoIUmVjb3ZlcnkSEAoIbmV4dF9ydW4YASABKA0SFAoMbGFzdF9hcHBsaWVkGAIgASgEEhEKCXRyYWNlX3NlcRgDIAEoBBIoCgdhY3Rpb25zGAQgAygLMhcubG9iZWh1Yi5sb29wLnYxLkFjdGlvbhISCgpjaGVja3BvaW50GAUgASgMEg4KBmRpZ2VzdBgGIAEoDBIWCg5jaGVja3BvaW50X3JlZhgHIAEoCRIQCghjYXVzZV9pZBgIIAEoCRIqCghjb21tYW5kcxgJIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kIskBCgtQYXJrUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEg8KB3BhcmtfaWQYAiABKAkSDQoFZXBvY2gYAyABKAQSEAoIc2Vlbl9zZXEYBCABKAQSEwoLaGlzdG9yeV9yZXYYBSABKAQSKwoIcmVjb3ZlcnkYBiABKAsyGS5sb2JlaHViLmxvb3AudjEuUmVjb3ZlcnkSEAoId2FpdF9mb3IYByADKAkSEwoLZGVhZGxpbmVfbXMYCCABKAMSDgoGcmVhc29uGAkgASgJIjQKDFBhcmtSZXNwb25zZRIOCgZwYXJrZWQYASABKAgSFAoMYWNjZXB0ZWRfc2VxGAIgASgEIjkKE0NhcGFiaWxpdGllc1JlcXVlc3QSEAoIcHJvdG9jb2wYASABKAkSEAoIcmVxdWlyZWQYAiADKAkijQEKFENhcGFiaWxpdGllc1Jlc3BvbnNlEhAKCHByb3RvY29sGAEgASgJEhEKCXN1cHBvcnRlZBgCIAMoCRIPCgdtaXNzaW5nGAMgAygJEg8KB3ZlcnNpb24YBCABKAQSLgoHZ2F0ZXdheRgFIAEoCzIdLmxvYmVodWIubG9vcC52MS5HYXRld2F5Um91dGUipwEKD1NuYXBzaG90UmVxdWVzdBIUCgxvcGVyYXRpb25faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRINCgVzY29wZRgDIAEoCRITCgtoaXN0b3J5X3JldhgEIAEoBBISCgpnZW5lcmF0aW9uGAUgASgEEg0KBWVwb2NoGAYgASgEEhAKCHZpZXdfc2VxGAcgASgEEhQKDHdvcmtzcGFjZV9pZBgIIAEoCSKcAgoQU25hcHNob3RSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAkSDQoFc2NvcGUYAiABKAkSEwoLaGlzdG9yeV9yZXYYAyABKAQSEgoKZ2VuZXJhdGlvbhgEIAEoBBINCgVlcG9jaBgFIAEoBBIQCgh2aWV3X3NlcRgGIAEoBBITCgtpbnZhbGlkYXRlZBgHIAEoCBIOCgZzdGF0dXMYCCABKAkSEgoKbWVzc2FnZV9pZBgJIAEoCRIMCgR0ZXh0GAogASgJEigKB2FjdGlvbnMYCyADKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhQKDGNvbnRleHRfanNvbhgMIAEoCRISCgphdHRlbXB0X2lkGA0gASgJMpgCCgtWaWV3U2VydmljZRJSCgtHZXRTbmFwc2hvdBIgLmxvYmVodWIubG9vcC52MS5TbmFwc2hvdFJlcXVlc3QaIS5sb2JlaHViLmxvb3AudjEuU25hcHNob3RSZXNwb25zZRJbCgxDYXBhYmlsaXRpZXMSJC5sb2JlaHViLmxvb3AudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLmxvYmVodWIubG9vcC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZRJYCgtMaXN0RGV2aWNlcxIjLmxvYmVodWIubG9vcC52MS5MaXN0RGV2aWNlc1JlcXVlc3QaJC5sb2JlaHViLmxvb3AudjEuTGlzdERldmljZXNSZXNwb25zZUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
     [file_lobehub_loop_v1_action, file_lobehub_loop_v1_plan],
   );
 
@@ -213,6 +213,13 @@ export type SyncRequest = Message<'lobehub.loop.v1.SyncRequest'> & {
    * @generated from field: string worker_id = 6;
    */
   workerId: string;
+
+  /**
+   * Acknowledge import before any new side effect can be reserved.
+   *
+   * @generated from field: lobehub.loop.v1.TransferReceipt transfer = 7;
+   */
+  transfer?: TransferReceipt | undefined;
 };
 
 /**
@@ -222,6 +229,77 @@ export type SyncRequest = Message<'lobehub.loop.v1.SyncRequest'> & {
 export const SyncRequestSchema: GenMessage<SyncRequest> =
   /*@__PURE__*/
   messageDesc(file_lobehub_loop_v1_control, 4);
+
+/**
+ * @generated from message lobehub.loop.v1.LeaseTransfer
+ */
+export type LeaseTransfer = Message<'lobehub.loop.v1.LeaseTransfer'> & {
+  /**
+   * @generated from field: string checkpoint_store_id = 1;
+   */
+  checkpointStoreId: string;
+
+  /**
+   * @generated from field: uint64 prior_epoch = 2;
+   */
+  priorEpoch: bigint;
+
+  /**
+   * @generated from field: uint64 prior_generation = 3;
+   */
+  priorGeneration: bigint;
+
+  /**
+   * @generated from field: string prior_claim_id = 4;
+   */
+  priorClaimId: string;
+
+  /**
+   * A checkpoint behind this durable attempt cannot authorize replay.
+   *
+   * @generated from field: string last_attempt_id = 5;
+   */
+  lastAttemptId: string;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.LeaseTransfer.
+ * Use `create(LeaseTransferSchema)` to create a new message.
+ */
+export const LeaseTransferSchema: GenMessage<LeaseTransfer> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_control, 5);
+
+/**
+ * @generated from message lobehub.loop.v1.TransferReceipt
+ */
+export type TransferReceipt = Message<'lobehub.loop.v1.TransferReceipt'> & {
+  /**
+   * @generated from field: uint64 prior_epoch = 1;
+   */
+  priorEpoch: bigint;
+
+  /**
+   * @generated from field: uint64 trace_seq = 2;
+   */
+  traceSeq: bigint;
+
+  /**
+   * False means no complete checkpoint was found. Only an interrupted
+   * terminal outcome is allowed, never another paid dispatch.
+   *
+   * @generated from field: bool recovered = 3;
+   */
+  recovered: boolean;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.TransferReceipt.
+ * Use `create(TransferReceiptSchema)` to create a new message.
+ */
+export const TransferReceiptSchema: GenMessage<TransferReceipt> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_control, 6);
 
 /**
  * @generated from message lobehub.loop.v1.SyncResponse
@@ -271,7 +349,7 @@ export type SyncResponse = Message<'lobehub.loop.v1.SyncResponse'> & {
  */
 export const SyncResponseSchema: GenMessage<SyncResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 5);
+  messageDesc(file_lobehub_loop_v1_control, 7);
 
 /**
  * @generated from message lobehub.loop.v1.Recovery
@@ -331,7 +409,7 @@ export type Recovery = Message<'lobehub.loop.v1.Recovery'> & {
  */
 export const RecoverySchema: GenMessage<Recovery> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 6);
+  messageDesc(file_lobehub_loop_v1_control, 8);
 
 /**
  * @generated from message lobehub.loop.v1.ParkRequest
@@ -389,7 +467,7 @@ export type ParkRequest = Message<'lobehub.loop.v1.ParkRequest'> & {
  */
 export const ParkRequestSchema: GenMessage<ParkRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 7);
+  messageDesc(file_lobehub_loop_v1_control, 9);
 
 /**
  * @generated from message lobehub.loop.v1.ParkResponse
@@ -412,7 +490,7 @@ export type ParkResponse = Message<'lobehub.loop.v1.ParkResponse'> & {
  */
 export const ParkResponseSchema: GenMessage<ParkResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 8);
+  messageDesc(file_lobehub_loop_v1_control, 10);
 
 /**
  * @generated from message lobehub.loop.v1.CapabilitiesRequest
@@ -435,7 +513,7 @@ export type CapabilitiesRequest = Message<'lobehub.loop.v1.CapabilitiesRequest'>
  */
 export const CapabilitiesRequestSchema: GenMessage<CapabilitiesRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 9);
+  messageDesc(file_lobehub_loop_v1_control, 11);
 
 /**
  * @generated from message lobehub.loop.v1.CapabilitiesResponse
@@ -473,7 +551,7 @@ export type CapabilitiesResponse = Message<'lobehub.loop.v1.CapabilitiesResponse
  */
 export const CapabilitiesResponseSchema: GenMessage<CapabilitiesResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 10);
+  messageDesc(file_lobehub_loop_v1_control, 12);
 
 /**
  * @generated from message lobehub.loop.v1.SnapshotRequest
@@ -526,7 +604,7 @@ export type SnapshotRequest = Message<'lobehub.loop.v1.SnapshotRequest'> & {
  */
 export const SnapshotRequestSchema: GenMessage<SnapshotRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 11);
+  messageDesc(file_lobehub_loop_v1_control, 13);
 
 /**
  * @generated from message lobehub.loop.v1.SnapshotResponse
@@ -606,7 +684,7 @@ export type SnapshotResponse = Message<'lobehub.loop.v1.SnapshotResponse'> & {
  */
 export const SnapshotResponseSchema: GenMessage<SnapshotResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 12);
+  messageDesc(file_lobehub_loop_v1_control, 14);
 
 /**
  * Only the authenticated host may request a projection. Possession of an

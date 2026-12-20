@@ -59,6 +59,25 @@ message SyncRequest {
   Versions versions = 4;
   uint64 history_rev = 5;
   string worker_id = 6;
+  // Acknowledge import before any new side effect can be reserved.
+  TransferReceipt transfer = 7;
+}
+
+message LeaseTransfer {
+  string checkpoint_store_id = 1;
+  uint64 prior_epoch = 2;
+  uint64 prior_generation = 3;
+  string prior_claim_id = 4;
+  // A checkpoint behind this durable attempt cannot authorize replay.
+  string last_attempt_id = 5;
+}
+
+message TransferReceipt {
+  uint64 prior_epoch = 1;
+  uint64 trace_seq = 2;
+  // False means no complete checkpoint was found. Only an interrupted
+  // terminal outcome is allowed, never another paid dispatch.
+  bool recovered = 3;
 }
 
 message SyncResponse {
