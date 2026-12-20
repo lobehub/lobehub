@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { agentLoop } from '@/server/router-hono/agentLoop';
 
-import { getLoopClientConfig, issueLoopGatewayTicket, readLoopDeployment } from './configuration';
+import {
+  getLoopClientConfig,
+  issueLoopGatewayTicket,
+  readLoopDeployment,
+  requireLoopConfiguration,
+  requireLoopDeployment,
+} from './configuration';
 
 const env = {
   APP_URL: 'http://localhost:3010',
@@ -23,7 +29,9 @@ describe('Go deployment policy', () => {
   it.each([
     { LOOP_DEPLOYMENT_ID: '' },
     { LOOP_ENABLED_AGENTS: ' , ' },
-    { LOOP_ENABLED_USERS: '' },
+    { LOOP_ENABLED_USERS: undefined },
+    { LOOP_ENABLED_AGENTS: undefined },
+    { LOOP_ENABLED_USERS: ' , ' },
     { LOOP_SERVICE_TOKEN: 'wrong' },
     { LOOP_GATEWAY_JWT_SECRET: env.LOOP_SERVICE_TOKEN },
     { LOOP_DEVICE_GRANT_TOKEN: env.LOOP_GATEWAY_JWT_SECRET },
@@ -35,6 +43,30 @@ describe('Go deployment policy', () => {
   ])('keeps incomplete or invalid deployments off (%j)', (change) => {
     expect(readLoopDeployment({ ...env, ...change })).toBeUndefined();
   });
+
+  it.each(['LOOP_ENABLED_AGENTS', 'LOOP_ENABLED_USERS'] as const)(
+    'keeps the runtime available when %s explicitly suspends new selections',
+    async (field) => {
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+      vi.stubEnv(field, '');
+      const config = requireLoopDeployment();
+      expect(config[field]).toEqual([]);
+      expect(() => requireLoopConfiguration('alice', 'a')).toThrow();
+      expect(await getLoopClientConfig('alice', config)).toEqual({
+        goAgentGatewayUrl: 'http://localhost:8001',
+        goAgentGatewayAgentIds: [],
+      });
+      const token = await issueLoopGatewayTicket('alice', config, {
+        scope: 'owner',
+        operationId: 'prior',
+      });
+      const { payload } = await jwtVerify(
+        token,
+        new TextEncoder().encode(env.LOOP_GATEWAY_JWT_SECRET),
+      );
+      expect(payload).toMatchObject({ sub: 'alice', operationId: 'prior', scope: 'owner' });
+    },
+  );
 
   it('issues only an actor-bound, short-lived gateway ticket', async () => {
     const deployment = readLoopDeployment(env)!;

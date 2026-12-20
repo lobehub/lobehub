@@ -25,7 +25,11 @@ const allowlist = z
         .filter(Boolean),
     ),
   ])
-  .pipe(z.array(z.string().max(128)).min(1).max(256));
+  .pipe(z.array(z.string().max(128)).min(1).max(256))
+  // An explicitly empty list closes configuration without disabling
+  // admission, recovery or tickets for persistent bindings. Missing list
+  // variables still count as incomplete service configuration.
+  .or(z.literal('').transform(() => [] as string[]));
 const secret = z.string().refine((s) => Buffer.byteLength(s) >= 32 && s.trim() === s);
 
 const deploymentSchema = z
@@ -98,7 +102,7 @@ export function requireLoopDeployment(deployment = readLoopDeployment()) {
 /** Never send the deployment object or the complete allowlists to the browser. */
 export async function getLoopClientConfig(userId?: string, deployment = readLoopDeployment()) {
   if (!userId || !deployment) return {};
-  if (!deployment.LOOP_ENABLED_USERS.includes(userId))
+  if (!deployment.LOOP_ENABLED_USERS.includes(userId) || !deployment.LOOP_ENABLED_AGENTS.length)
     return { goAgentGatewayUrl: deployment.LOOP_GATEWAY_URL, goAgentGatewayAgentIds: [] };
 
   const db = await getServerDB();
