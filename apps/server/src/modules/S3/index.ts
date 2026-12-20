@@ -165,13 +165,15 @@ export class S3 {
         : this.presignClient;
   }
 
-  public async deleteFile(key: string) {
+  public async deleteFile(key: string, options?: { abortSignal?: AbortSignal }) {
     const command = new DeleteObjectCommand({
       Bucket: this.bucket,
       Key: key,
     });
 
-    return this.client.send(command);
+    return options?.abortSignal
+      ? this.client.send(command, { abortSignal: options.abortSignal })
+      : this.client.send(command);
   }
 
   public async deleteFiles(keys: string[]) {

@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { Registry } from '@prometheus-io/client';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { FileS3 } from '@/server/modules/S3';
+import { installLoopHostMetrics } from '@/server/router-hono/lifecycle/metrics/loopHost';
 
 import { loadSpine, persistHistory } from './history';
 import { objectKey, restoreObject, type Store } from './resultObjects/codec';
@@ -395,6 +397,18 @@ describe('sealed result storage', () => {
       const original = await complete({ ...large, content });
       const start = await job();
       const key = objectKey(start);
+      const profile = async (storage: 'inline' | 'object') => {
+        if (process.env.LOOP_RESULT_PROFILE !== '1') return;
+        const samples: number[] = [];
+        for (let n = 0; n < 105; n++) {
+          const t = performance.now();
+          const item = await tool();
+          const us = Math.round((performance.now() - t) * 1000);
+          expect(item.content === original.resultJson).toBe(true);
+          if (n >= 5) samples.push(us);
+        }
+        console.info('cold-result-read-us', JSON.stringify({ kind, storage, samples }));
+      };
       try {
         await expect(
           db.transaction(async (tx) => {
@@ -409,11 +423,13 @@ describe('sealed result storage', () => {
         if (kind === 'repeated') expect(bytes.byteLength).toBeLessThan(2048);
         else expect(bytes.byteLength).toBeGreaterThan(65_536);
         expect((await tool()).content === original.resultJson).toBe(true);
+        await profile('inline');
         await drainResultObjects(db, loop.deploymentId, storage);
         expect((await job()).readyAt).not.toBeNull();
         expect(sha256(await storage.getFileByteArray(key))).toBe(sha256(bytes));
         expect((await raw()).resultJson).toBe('');
         expect((await tool()).content === original.resultJson).toBe(true);
+        await profile('object');
         console.info(
           'cold-result-bytes',
           JSON.stringify({
@@ -438,6 +454,7 @@ describe('sealed result storage', () => {
         await storage.deleteFile(key);
       }
     },
+    60_000,
   );
 
   it('does no storage work by default or below the configured threshold', async () => {
@@ -511,6 +528,58 @@ describe('sealed result storage', () => {
       restoreObject(disk, await job(), receipt, { ...scope, userId: collaborator }),
     ).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
     expect(disk.uploadBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['revoke', 'delete'])(
+    'discards downloaded bytes if the operation changes during a GET (%s)',
+    async (change) => {
+      await complete(large);
+      await drain();
+      disk.getFileByteArray.mockImplementationOnce(async (key) => {
+        const bytes = files.get(key)!;
+        if (change === 'delete')
+          await db.delete(agentOperations).where(eq(agentOperations.id, turnId));
+        else
+          await db
+            .update(agentOperations)
+            .set({ metadata: { loop: { ...loop, accessRevoked: true } } })
+            .where(eq(agentOperations.id, turnId));
+        return bytes;
+      });
+      await expect(read()).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
+      await read();
+      expect(disk.getFileByteArray).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('accounts for verification, reads and failed GETs separately without high cardinality labels', async () => {
+    const registry = new Registry();
+    const remove = installLoopHostMetrics([registry]);
+    try {
+      await complete(large);
+      await drain();
+      await read();
+      disk.getFileByteArray.mockRejectedValueOnce(new Error('offline'));
+      await expect(read()).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
+      const metrics = await registry.metrics();
+      const bytes = files.values().next().value!.byteLength;
+      for (const phase of ['result.upload', 'result.verify', 'result.download']) {
+        expect(metrics).toContain(
+          `lobehub_loop_host_io_bytes_total{phase="${phase}",resource="s3"} ${bytes}\n`,
+        );
+      }
+      expect(metrics).toContain(
+        'lobehub_loop_host_phase_seconds_count{phase="result.restore",outcome="error"} 1',
+      );
+      expect(metrics).toContain(
+        'lobehub_loop_host_phase_seconds_count{phase="result.download",outcome="error"} 1',
+      );
+      for (const id of [userId, workspaceId, turnId, actionId, ...files.keys()])
+        expect(metrics).not.toContain(id);
+      expect(metrics).not.toContain('lobehub_loop_host_trace_bytes_total{stage=');
+    } finally {
+      remove();
+    }
   });
 
   it('cannot rebind a deleted receipt, even when deletion races the verification GET', async () => {

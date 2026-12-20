@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import {
   agentLoopActions,
@@ -17,8 +17,8 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { restoreResults } from './resultObjects/read';
-import { decode, fenced, type LockedTurn, type Scope, sha256 } from './state';
+import { historyAccess, type HistoryOwner, restoreResults } from './resultObjects/read';
+import { decode, fenced, type LockedTurn, sha256 } from './state';
 import { hasApp } from './toolSessions/app';
 
 function object(content: string) {
@@ -135,11 +135,12 @@ export async function restoreToolResults(
   db: LobeChatDatabase,
   history: ModelMessage[],
   marked: string[],
-  scope: Scope & { topicId: string; agentShare?: LockedTurn['state']['agentShare'] },
+  scope: HistoryOwner,
 ) {
   if (!marked.length) return history;
   const events = await db
     .select({
+      reference: agentLoopHistory.id,
       anchor: agentLoopHistory.messageId,
       logicalId: agentLoopHistory.logicalId,
       id: agentLoopActions.id,
@@ -163,20 +164,7 @@ export async function restoreToolResults(
     )
     .leftJoin(messagePlugins, eq(messagePlugins.id, agentLoopHistory.messageId))
     .leftJoin(agentLoopReceipts, eq(agentLoopReceipts.actionId, agentLoopActions.id))
-    .where(
-      and(
-        inArray(agentLoopHistory.messageId, marked),
-        eq(agentOperations.userId, scope.userId),
-        eq(agentOperations.topicId, scope.topicId),
-        scope.workspaceId
-          ? eq(agentOperations.workspaceId, scope.workspaceId)
-          : isNull(agentOperations.workspaceId),
-        sql`${agentOperations.metadata}->'loop'->>'accessRevoked' IS DISTINCT FROM 'true'`,
-        scope.agentShare
-          ? sql`${agentOperations.metadata}->'loop'->'agentShare' = ${JSON.stringify(scope.agentShare)}::jsonb`
-          : sql`${agentOperations.metadata}->'loop'->'agentShare' IS NULL`,
-      ),
-    )
+    .where(and(inArray(agentLoopHistory.messageId, marked), historyAccess(scope)))
     .orderBy(agentLoopHistory.runNo, agentLoopHistory.logicalId);
   const anchors = new Map(history.map((message) => [message.id, message]));
   const before = new Map<string, ModelMessage[]>();

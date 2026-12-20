@@ -7,6 +7,7 @@ import type { agentLoopResultObjects } from '@/database/schemas';
 import type { Receipt } from '@/server/modules/AgentLoop/proto/action_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type { FileS3 } from '@/server/modules/S3';
+import { objectIo } from '@/server/utils/loopHostObservation';
 
 import { type Scope, sha256 } from '../state';
 
@@ -64,13 +65,25 @@ function binding(job: Job) {
   return objectKey(job) + '\n' + job.size + '\n';
 }
 
-export async function restoreObject(store: Store, job: Job, receipt: Receipt, owner: Owner) {
+export async function restoreObject(
+  store: Store,
+  job: Job,
+  receipt: Receipt,
+  owner: Owner,
+  options?: { verifying?: boolean; signal?: AbortSignal },
+) {
   verify(job, receipt, owner);
   try {
-    const data = await store.getFileByteArray(objectKey(job), {
-      maxBytes: maxEncoded,
-      abortSignal: AbortSignal.timeout(10_000),
-    });
+    const data = await objectIo(
+      options?.verifying ? 'result.verify' : 'result.download',
+      () =>
+        store.getFileByteArray(objectKey(job), {
+          maxBytes: maxEncoded,
+          abortSignal: options?.signal ?? AbortSignal.timeout(10_000),
+        }),
+      (data) => data.byteLength,
+    );
+    if (data.byteLength > maxEncoded) unavailable();
     const vault = await KeyVaultsGateKeeper.initWithEnvKey();
     const packed = await vault.decryptObject(data, binding(job));
     const bytes = await decompress(packed, {
@@ -92,21 +105,20 @@ export async function persistObject(store: Store, job: Job, receipt: Receipt, ow
   const body = await vault.encryptObject(packed, binding(job));
   if (body.length > maxEncoded) unavailable();
   try {
-    await store.uploadBuffer(
-      objectKey(job),
-      body,
-      'application/octet-stream',
-      'private, no-store',
-      {
-        private: true,
-        ifNoneMatch: '*',
-        abortSignal: AbortSignal.timeout(30_000),
-      },
+    await objectIo(
+      'result.upload',
+      () =>
+        store.uploadBuffer(objectKey(job), body, 'application/octet-stream', 'private, no-store', {
+          private: true,
+          ifNoneMatch: '*',
+          abortSignal: AbortSignal.timeout(30_000),
+        }),
+      () => body.byteLength,
     );
   } catch (error) {
     // PUT may have succeeded before a process exit or acknowledgement loss.
     // Only a verified object can be bound after a conditional-write conflict.
     if (!(error instanceof Error) || error.name !== 'PreconditionFailed') throw error;
   }
-  await restoreObject(store, job, receipt, owner);
+  await restoreObject(store, job, receipt, owner, { verifying: true });
 }

@@ -11,6 +11,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { FileS3 } from '@/server/modules/S3';
+import { hostPhase, objectIo } from '@/server/utils/loopHostObservation';
 
 import { decode, encode, scopeKey } from '../state';
 import { type Job, objectKey, persistObject, type Store, unavailable } from './codec';
@@ -65,7 +66,11 @@ async function collect(db: LobeChatDatabase, job: Job, store: Store) {
     await db.update(objects).set({ retireAt: afterGrace, nextAt: afterGrace }).where(removed);
     return;
   }
-  await store.deleteFile(objectKey(job));
+  await objectIo(
+    'result.delete',
+    () => store.deleteFile(objectKey(job), { abortSignal: AbortSignal.timeout(10_000) }),
+    () => 0,
+  );
   await db.delete(objects).where(and(removed, lte(objects.retireAt, sql`now()`)));
 }
 
@@ -183,7 +188,7 @@ export async function drainResultObjects(db: LobeChatDatabase, deployment: strin
   const storage = store ?? new FileS3();
   for (const job of jobs) {
     try {
-      await archive(db, job, storage);
+      await hostPhase('result.archive', () => archive(db, job, storage));
     } catch {
       console.warn('[AgentLoop] Tool result storage deferred', { attempt: job.attempts });
     }

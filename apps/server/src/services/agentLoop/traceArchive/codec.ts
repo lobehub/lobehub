@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import type { TraceBatch } from '@/server/modules/AgentLoop/proto/trace_pb';
 import type { FileS3 } from '@/server/modules/S3';
-import { hostPhase, hostVolume, traceIo } from '@/server/utils/loopHostObservation';
+import { hostPhase, hostVolume, objectIo } from '@/server/utils/loopHostObservation';
 
 import { contextSchema, digest, indexContext } from './pool';
 
@@ -160,7 +160,7 @@ export class SegmentDigestError extends Error {}
 export async function readSegment(objects: TraceObjects, key: string, root?: string) {
   if (root && (!key.startsWith(root) || !/^[a-f0-9]{64}\.zst$/.test(key.slice(root.length))))
     throw new Error('Invalid trace segment');
-  const compressed = await traceIo(
+  const compressed = await objectIo(
     'trace.download',
     () => objects.getFileByteArray(key, { maxBytes: maxSegment + 65_536 }),
     (value) => value.byteLength,
@@ -177,7 +177,7 @@ export async function readSegment(objects: TraceObjects, key: string, root?: str
 export async function storeSegment(objects: TraceObjects, segment: ReturnType<typeof encodeBatch>) {
   const bytes = await hostPhase('trace.compress', () => compress(segment.bytes));
   hostVolume('trace.compressed', bytes.byteLength);
-  await traceIo(
+  await objectIo(
     'trace.upload',
     () =>
       objects.uploadBuffer(segment.objectKey, bytes, 'application/zstd', 'private, no-store', {

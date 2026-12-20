@@ -33,6 +33,12 @@ type HostPhase =
   | 'adapter.prepare'
   | 'adapter.evidence'
   | 'adapter.notify'
+  | 'result.upload'
+  | 'result.download'
+  | 'result.verify'
+  | 'result.delete'
+  | 'result.archive'
+  | 'result.restore'
   | 'trace.append'
   | 'trace.encode'
   | 'trace.compress'
@@ -139,8 +145,14 @@ export async function hostPhase<T>(phase: HostPhase, run: () => Promise<T>): Pro
   }
 }
 
-export function traceIo<T>(
-  phase: 'trace.upload' | 'trace.download',
+export function objectIo<T>(
+  phase:
+    | 'trace.upload'
+    | 'trace.download'
+    | 'result.upload'
+    | 'result.verify'
+    | 'result.download'
+    | 'result.delete',
   run: () => Promise<T>,
   size: (value: T) => number,
 ) {

@@ -10,9 +10,9 @@ import {
   hostStream,
   hostVolume,
   LOOP_HOST_OBSERVER,
+  objectIo,
   observeAttemptTiming,
   observeHostIo,
-  traceIo,
 } from '../../../utils/loopHostObservation';
 import { countExecutingAgentRuns, recordAgentLoopIo } from './agentLoop';
 import { installLoopHostMetrics } from './loopHost';
@@ -38,13 +38,13 @@ describe('Go turn host observation', () => {
           }),
         ),
         hostPhase('trace.append', async () => {
-          await traceIo(
+          await objectIo(
             'trace.upload',
             async () => 42,
             (n) => n,
           );
           await expect(
-            traceIo(
+            objectIo(
               'trace.download',
               async () => {
                 throw new Error('fail');
