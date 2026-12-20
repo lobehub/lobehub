@@ -8,6 +8,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { operationAnalyses, type OperationAnalysisItem } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { buildWorkspaceWhere } from '../utils/workspace';
 
 /** The operation an analysis belongs to, with the scope copied onto the row. */
 export interface OperationAnalysisTarget {
@@ -106,13 +107,19 @@ export class OperationAnalysisModel {
   /**
    * The previous turn a user message responds to: the messages on its parent chain back to (not
    * including) the previous user message, nearest first, each followed by the tool results
-   * persisted as its children (a batch's tools sit beside the chain, not on it). Empty when the message is not this
-   * owner's or has no parent. Depth-capped so a malformed parent chain cannot recurse forever.
+   * persisted as its children (a batch's tools sit beside the chain, not on it). Empty when the message is not
+   * visible in this scope or has no parent. Depth-capped so a malformed parent chain cannot recurse forever.
    */
   readJudgedTurn = async (userMessageId: string): Promise<JudgedTurnMessage[]> => {
-    const workspaceScope = this.workspaceId
-      ? sql`m.workspace_id = ${this.workspaceId}`
-      : sql`m.workspace_id IS NULL`;
+    // Same scope as `buildWorkspaceWhere` for messages: in a team workspace every member's rows
+    // are visible (`user_id` is only the creator), so a reply another member's run produced in a
+    // shared topic is still the turn being judged. Personal mode stays owner-only.
+    const visible = (alias: 'm' | 'u') => {
+      const scope = this.workspaceId
+        ? sql`${sql.raw(alias)}.workspace_id = ${this.workspaceId}`
+        : sql`${sql.raw(alias)}.user_id = ${this.userId} AND ${sql.raw(alias)}.workspace_id IS NULL`;
+      return sql`${scope} AND ${sql.raw(alias)}.is_deleted IS NOT TRUE`;
+    };
 
     const result = await this.db.execute(sql`
       WITH RECURSIVE turn (id, parent_id, role, depth) AS (
@@ -120,17 +127,16 @@ export class OperationAnalysisModel {
         FROM messages m
         WHERE m.id = (
           SELECT u.parent_id FROM messages u
-          WHERE u.id = ${userMessageId} AND u.user_id = ${this.userId}
+          WHERE u.id = ${userMessageId} AND ${visible('u')}
         )
-          AND m.user_id = ${this.userId}
-          AND ${workspaceScope}
+          AND ${visible('m')}
           AND m.role <> 'user'
         UNION ALL
         SELECT m.id, m.parent_id, m.role, turn.depth + 1
         FROM messages m
         JOIN turn ON m.id = turn.parent_id
         WHERE turn.depth < ${MAX_JUDGED_TURN_MESSAGES}
-          AND m.user_id = ${this.userId}
+          AND ${visible('m')}
           AND m.role <> 'user'
       )
       ,
@@ -144,7 +150,7 @@ export class OperationAnalysisModel {
         FROM turn
         JOIN messages m ON m.parent_id = turn.id
         WHERE m.role = 'tool'
-          AND m.user_id = ${this.userId}
+          AND ${visible('m')}
           AND m.id NOT IN (SELECT id FROM turn)
       )
       SELECT
@@ -206,13 +212,13 @@ export class OperationAnalysisModel {
     return row ?? null;
   };
 
+  /**
+   * Workspace rows belong to the workspace (any member's write lands on the same operation's row,
+   * e.g. feedback from one member on a run another member's turn classified); personal rows to
+   * their owner.
+   */
   private ownership = () =>
-    and(
-      eq(operationAnalyses.userId, this.userId),
-      this.workspaceId
-        ? eq(operationAnalyses.workspaceId, this.workspaceId)
-        : sql`${operationAnalyses.workspaceId} IS NULL`,
-    );
+    buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, operationAnalyses);
 
   private upsert = async (
     { agentId, operationId, topicId }: OperationAnalysisTarget,

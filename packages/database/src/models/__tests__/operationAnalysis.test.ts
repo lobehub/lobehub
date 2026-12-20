@@ -157,6 +157,22 @@ describe('OperationAnalysisModel', () => {
     expect(await personalModel.findByOperationId(workspaceOperationId)).toBeUndefined();
   });
 
+  it("lets another workspace member's feedback land on the same operation row", async () => {
+    await workspaceModel.saveClassification({
+      operationId: workspaceOperationId,
+      result: classification(),
+    });
+
+    const member = new OperationAnalysisModel(serverDB, otherUserId, workspaceId);
+    const written = await member.saveFeedback({
+      feedback: feedback(),
+      operationId: workspaceOperationId,
+    });
+
+    expect(written).toMatchObject({ category: 'coding', result: 'not_satisfied', userId });
+    expect(await serverDB.select().from(operationAnalyses)).toHaveLength(1);
+  });
+
   it('keeps reviews across re-analysis and clears them per source', async () => {
     await personalModel.saveFeedback({ feedback: feedback(), operationId });
     const review: OperationAnalysisReview = {
@@ -278,6 +294,39 @@ describe('OperationAnalysisModel', () => {
       expect(turn.map((m) => m.id)).toEqual(['a_final', 'a_call', 'tool_bad', 'tool_ok']);
       expect(turn.find((m) => m.id === 'tool_bad')).toMatchObject({ pluginFailed: true });
       expect(turn.find((m) => m.id === 'tool_ok')).toMatchObject({ pluginFailed: false });
+    });
+
+    it("reads a turn another member's run produced in a shared workspace topic", async () => {
+      const wsTopic = 'tpc_op_analysis_ws';
+      await serverDB.insert(topics).values({ id: wsTopic, userId, workspaceId });
+      const base = { topicId: wsTopic, workspaceId };
+      await serverDB.insert(messages).values([
+        { ...base, content: 'ask', id: 'ws_user_1', role: 'user', userId },
+        {
+          ...base,
+          content: 'answer',
+          id: 'ws_a1',
+          metadata: { operationId: workspaceOperationId },
+          parentId: 'ws_user_1',
+          role: 'assistant',
+          userId,
+        },
+        {
+          ...base,
+          content: '不对',
+          id: 'ws_user_2',
+          parentId: 'ws_a1',
+          role: 'user',
+          userId: otherUserId,
+        },
+      ]);
+
+      const member = new OperationAnalysisModel(serverDB, otherUserId, workspaceId);
+      expect((await member.readJudgedTurn('ws_user_2')).map((m) => m.id)).toEqual(['ws_a1']);
+      // The same rows stay out of reach from personal mode.
+      expect(
+        await new OperationAnalysisModel(serverDB, otherUserId).readJudgedTurn('ws_user_2'),
+      ).toEqual([]);
     });
 
     it("returns nothing for a first message or another owner's message", async () => {
