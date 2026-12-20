@@ -698,6 +698,23 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     />
   );
 
+  // Owning a cloud machine already hides the create card below, so the way to
+  // another one sits at the foot of the cloud machines submenu: the new machine
+  // joins the same pool and the conversation switches to it once created.
+  const cloudMachineCreateFooter = (
+    <ManagedDeviceCreateEntry
+      defaultName={agentDefaultDeviceName}
+      placement={'menuFooter'}
+      scope={isWorkspaceAgent ? 'workspace' : 'personal'}
+      surface={'chat_switcher'}
+      visibility={createManagedVisibility}
+      onBeforeOpen={() => setOpen(false)}
+      onCreated={(created) => {
+        void handleSelect('device', created.deviceId);
+      }}
+    />
+  );
+
   const content = (
     <Flexbox style={{ maxWidth: 280, minWidth: 240 }}>
       <div {...stylex.props(styles.header)}>
@@ -877,6 +894,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           activeDeviceId={activeDeviceId}
           devices={workspaceCloudDevices}
           kind={'cloud'}
+          footer={cloudMachineCreateFooter}
           label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={(d) =>
             renderDeviceRow(d, {
@@ -910,6 +928,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         <DeviceGroupSubmenu
           activeDeviceId={activeDeviceId}
           devices={personalCloudDevices}
+          footer={cloudMachineCreateFooter}
           kind={'cloud'}
           label={t('heteroAgent.executionTarget.cloudMachinesGroup')}
           renderDevice={renderDeviceRow}
