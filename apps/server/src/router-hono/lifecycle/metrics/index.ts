@@ -22,6 +22,7 @@ import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop'
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
 import { installLoopBrowserMetrics } from './loopBrowser';
+import { installLoopHostMetrics } from './loopHost';
 import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
 import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
 
@@ -77,6 +78,7 @@ export const createServerMetrics = ({
   stalls.start();
   const uninstallAgentLoopMetrics = installAgentLoopMetrics(registers);
   const uninstallLoopBrowserMetrics = installLoopBrowserMetrics(registers);
+  const uninstallLoopHostMetrics = installLoopHostMetrics(registers);
   let stackWatchdog: StallStackWatchdog | undefined;
   if (stallStackCaptureMs > 0) {
     try {
@@ -188,6 +190,7 @@ export const createServerMetrics = ({
       stalls.stop();
       uninstallAgentLoopMetrics();
       uninstallLoopBrowserMetrics();
+      uninstallLoopHostMetrics();
       void stackWatchdog?.stop();
       registry.clear();
     },

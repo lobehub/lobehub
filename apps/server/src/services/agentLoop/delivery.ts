@@ -7,6 +7,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ContextService, DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import { finalEventId, type LockedTurn, type LoopState } from './state';
 
@@ -161,15 +162,17 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
     return;
   const client = createClient(DispatchService, connect(deployment));
   try {
-    const receipt = await client.wake({
-      acceptedSeq: BigInt(event.acceptedSeq),
-      turnId: event.turnId,
-      eventId: event.eventId,
-      generation: BigInt(event.generation),
-      kind: event.kind,
-      routeVersion: 1n,
-      finalEventId: event.kind === 'final' ? event.eventId : undefined,
-    });
+    const receipt = await hostPhase('turn.wake', () =>
+      client.wake({
+        acceptedSeq: BigInt(event.acceptedSeq),
+        turnId: event.turnId,
+        eventId: event.eventId,
+        generation: BigInt(event.generation),
+        kind: event.kind,
+        routeVersion: 1n,
+        finalEventId: event.kind === 'final' ? event.eventId : undefined,
+      }),
+    );
     if (receipt.acceptedSeq >= BigInt(event.acceptedSeq)) return acknowledge(db, event);
   } catch {
     // The durable outbox will retry without changing the event identity.

@@ -269,6 +269,11 @@ export async function startSuccessor(
           generation,
           historyCount: state.historyCount,
           historyRev,
+          // Capture the originating approval before moving its mutable owner.
+          originActionId:
+            command.kind === 'decision' && command.action?.status === 'approved'
+              ? command.action.proposal?.actionId
+              : undefined,
           pending: true,
           pendingCount: command.action ? 1 : 0,
           phase: 'queued',

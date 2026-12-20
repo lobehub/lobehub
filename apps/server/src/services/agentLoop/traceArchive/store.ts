@@ -16,6 +16,7 @@ import {
   type TraceBatch,
   type TraceSeal,
 } from '@/server/modules/AgentLoop/proto/trace_pb';
+import { hostEncode, hostPhase, hostVolume } from '@/server/utils/loopHostObservation';
 
 import { loopState } from '../state';
 import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
@@ -242,10 +243,14 @@ export async function appendTrace(
   request: TraceBatch,
 ) {
   const { row } = await owner(db, deployment, request, false);
-  const segment = encodeBatch(request, JSON.stringify([row.workspaceId, row.userId]));
+  const segment = hostEncode('trace.encode', () =>
+    encodeBatch(request, JSON.stringify([row.workspaceId, row.userId])),
+  );
+  hostVolume('trace.raw', segment.bytes.byteLength);
+  hostVolume('trace.steps', segment.entries.length);
   // No PG transaction remains open while the object service is slow.
   await storeSegment(objects, segment);
-  return publish(db, deployment, request, segment);
+  return hostPhase('trace.index', () => publish(db, deployment, request, segment));
 }
 
 export function sealTrace(db: LobeChatDatabase, deployment: LoopDeployment, request: TraceSeal) {

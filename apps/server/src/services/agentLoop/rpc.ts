@@ -7,6 +7,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ActionService } from '@/server/modules/AgentLoop/proto/action_pb';
 import { AdapterService, TurnService } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { hostPhase, hostStream } from '@/server/utils/loopHostObservation';
 
 import { claim, receive, register } from './actions';
 import { streamModel } from './modelAdapter';
@@ -38,20 +39,26 @@ export function createLoopHandlers(db: LobeChatDatabase, deployment: LoopDeploym
   registerLoopTrace(router, db, deployment);
   router.service(ActionService, {
     register: (request) =>
-      withLockedTurn(db, deployment, request.turnId, (turn) => register(turn, request)),
+      hostPhase('action.register', () =>
+        withLockedTurn(db, deployment, request.turnId, (turn) => register(turn, request)),
+      ),
     claim: (request) =>
-      withLockedTurn(db, deployment, request.turnId, (turn) => claim(turn, deployment, request)),
-    recordReceipt: (request) => receive(db, deployment, request),
+      hostPhase('action.claim', () =>
+        withLockedTurn(db, deployment, request.turnId, (turn) => claim(turn, deployment, request)),
+      ),
+    recordReceipt: (request) => hostPhase('action.receipt', () => receive(db, deployment, request)),
   });
   router.service(TurnService, {
-    sync: (request) => store.sync(request),
-    park: (request) => store.park(request),
-    acquire: (request) => store.acquire(request),
-    commit: (request) => store.commit(request),
+    sync: (request) => hostPhase('turn.sync', () => store.sync(request)),
+    park: (request) => hostPhase('turn.park', () => store.park(request)),
+    acquire: (request) => hostPhase('turn.acquire', () => store.acquire(request)),
+    commit: (request) => hostPhase('turn.commit', () => store.commit(request)),
   });
   router.service(AdapterService, {
-    invokeTool: (request, ctx) => invokeTool(db, deployment, request, ctx.signal),
-    streamModel: (request, ctx) => streamModel(db, store, request, ctx.signal),
+    invokeTool: (request, ctx) =>
+      hostStream('tool.stream', invokeTool(db, deployment, request, ctx.signal)),
+    streamModel: (request, ctx) =>
+      hostStream('adapter.stream', streamModel(db, store, request, ctx.signal)),
   });
   return new Map(
     router.handlers.map((handler) => [

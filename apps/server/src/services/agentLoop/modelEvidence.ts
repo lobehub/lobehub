@@ -13,6 +13,7 @@ import {
   type ProjectionCursor,
   RequestEvidenceSchema,
 } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { hostEncode } from '@/server/utils/loopHostObservation';
 
 export class UnsupportedFeature extends Error {}
 
@@ -146,6 +147,13 @@ function projection(boundary: AttemptBoundary, payload: ChatStreamPayload) {
 }
 
 export function evidenceFor(
+  boundary: AttemptBoundary,
+  error?: { disposition: string; errorClass: string },
+) {
+  return hostEncode('adapter.evidence', () => buildEvidence(boundary, error));
+}
+
+function buildEvidence(
   boundary: AttemptBoundary,
   error?: { disposition: string; errorClass: string },
 ) {

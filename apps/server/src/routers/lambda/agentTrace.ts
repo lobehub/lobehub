@@ -12,6 +12,7 @@ import { exportTrace } from '@/server/services/agentLoop/traceArchive/export';
 import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
 import { publication, traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
 import { archiveSummaries } from '@/server/services/agentLoop/traceArchive/store';
+import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import {
   assertCanViewConversationTargets,
@@ -70,7 +71,9 @@ export const agentTraceRouter = router({
     )
     .query(async ({ ctx, input }) => ({
       success: true as const,
-      data: await operationTiming(ctx.serverDB, ctx.operation, input),
+      data: await hostPhase('trace.read_timing', () =>
+        operationTiming(ctx.serverDB, ctx.operation, input),
+      ),
     })),
   getTraceIndex: scopedOperation
     .input(
@@ -81,7 +84,7 @@ export const agentTraceRouter = router({
     )
     .query(async ({ ctx, input }) => ({
       success: true as const,
-      data: await traceIndex(ctx.serverDB, input),
+      data: await hostPhase('trace.read_index', () => traceIndex(ctx.serverDB, input)),
     })),
   getTraceStep: scopedOperation
     .input(
@@ -92,7 +95,7 @@ export const agentTraceRouter = router({
     )
     .query(async ({ ctx, input }) => ({
       success: true as const,
-      data: await traceStep(ctx.serverDB, input),
+      data: await hostPhase('trace.read_step', () => traceStep(ctx.serverDB, input)),
     })),
   operationsByMessage: agentTraceProcedure
     .input(z.object({ messageId: z.string().min(1).max(256), topicId: z.string().optional() }))
@@ -127,7 +130,9 @@ export const agentTraceRouter = router({
             message: 'Trace archive is not readable yet',
           });
         }
-        key = await exportTrace(ctx.serverDB, operation, new FileS3(), version.version);
+        key = await hostPhase('trace.export', () =>
+          exportTrace(ctx.serverDB, operation, new FileS3(), version.version),
+        );
       }
 
       if (!key) {

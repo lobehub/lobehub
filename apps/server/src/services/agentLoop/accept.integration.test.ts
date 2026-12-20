@@ -373,6 +373,7 @@ describe('share projection', () => {
       const admitted = await store.acquire(acquireRequest(operationId));
       expect(admitted.plan?.materials.map((item) => item.text)).not.toContain('owner only');
       expect(admitted).toMatchObject({ userId, viewerUserId: visitorUserId, viewScope: 'visitor' });
+      expect(admitted.originActionId).toBeUndefined();
       await db
         .update(agentShares)
         .set({ visibility: 'private' })
@@ -653,6 +654,9 @@ describe('coordinated multi-run turn', () => {
     expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
     const next = (await approval()).result;
     expect(next.turnId).not.toEqual(turnId);
+    const request = acquireRequest(next.turnId, 2n);
+    expect((await store.acquire(request)).originActionId).toEqual(actionId);
+    expect((await store.acquire(request)).originActionId).toEqual(actionId);
     expect(await reconnect()).toMatchObject({
       pendingFollowUp: false,
       successorTurnId: next.turnId,
@@ -865,6 +869,7 @@ describe('coordinated multi-run turn', () => {
       successorTurnId: next.turnId,
     });
     const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
+    expect(acquired.originActionId).toBeUndefined();
     expect(acquired.messages.map((item) => item.content)).toEqual(['user input', 'answer', 'next']);
     expect(acquired.plan?.causeId).toBe('next');
     expect(

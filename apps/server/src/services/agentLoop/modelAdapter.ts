@@ -20,6 +20,7 @@ import {
   initModelRuntimeFromDB,
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
+import { hostPhase, observeAttemptTiming } from '@/server/utils/loopHostObservation';
 
 import { finalizeAttempt } from './attempts';
 import { finishTiming, noteOutput } from './attemptTiming';
@@ -82,11 +83,13 @@ async function callModel(
   const { userId, agentId, operationId, topicId } = owner;
   const { provider } = input;
   const scope: [] | [string] = owner.workspaceId ? [owner.workspaceId] : [];
-  const [runtime, apiMode, payload] = await Promise.all([
-    initModelRuntimeFromDB(db, userId, provider, owner.workspaceId, undefined, { maxRetries: 0 }),
-    resolveProviderResponseApiMode(db, userId, provider, ...scope),
-    payloadFor(db, owner, input),
-  ]);
+  const [runtime, apiMode, payload] = await hostPhase('adapter.prepare', () =>
+    Promise.all([
+      initModelRuntimeFromDB(db, userId, provider, owner.workspaceId, undefined, { maxRetries: 0 }),
+      resolveProviderResponseApiMode(db, userId, provider, ...scope),
+      hostPhase('adapter.render', () => payloadFor(db, owner, input)),
+    ]),
+  );
   boundary.payload = payload;
   boundary.protocol = apiMode ?? 'chatCompletion';
   let calls: OnFinishData['toolsCalling'];
@@ -192,7 +195,7 @@ async function callModel(
   evidence.upstreamId = completion.routeAttempt?.requestId ?? evidence.upstreamId;
   // Progress hooks are notifications. A failed delivery must not reclassify
   // a completed provider request or permit another billable attempt.
-  await notifyStep(db, !!owner.hasHooks, {
+  const data = {
     agentId,
     userId,
     operationId,
@@ -207,7 +210,10 @@ async function callModel(
     stepType: 'call_llm',
     stepIndex: input.runNo,
     totalSteps: input.runNo,
-  }).catch(() => console.warn('[AgentLoop] Progress delivery failed', { operationId }));
+  } satisfies Parameters<typeof notifyStep>[2];
+  await hostPhase('adapter.notify', () => notifyStep(db, !!owner.hasHooks, data)).catch(() =>
+    console.warn('[AgentLoop] Progress delivery failed', { operationId }),
+  );
   await emit({
     complete: true,
     evidence,
@@ -252,7 +258,7 @@ export async function* streamModel(
   input = expanded;
   let owner: Awaited<ReturnType<TurnStore['dispatch']>>;
   try {
-    owner = await store.dispatch(input);
+    owner = await hostPhase('adapter.reserve', () => store.dispatch(input));
     timing.admittedAtMs = Date.now();
   } catch (error) {
     if (!(error instanceof PlanChanged)) throw error;
@@ -271,19 +277,22 @@ export async function* streamModel(
   const writer = bridge.writable.getWriter();
   let seq = 0n;
   let finished = false;
+  const finish = (status: 'unknown' | 'completed' | 'failed', frame?: Frame) => {
+    const clocks = finishTiming(timing, boundary.diagnostics, boundary.startedAt);
+    observeAttemptTiming(clocks);
+    return hostPhase('adapter.finalize', () =>
+      finalizeAttempt(db, input, status, frame?.usage, frame?.evidence?.upstreamId, clocks),
+    );
+  };
   const emit = async (frame: Frame) => {
     if (frame.complete && owner.plan) {
-      await finalizeAttempt(
-        db,
-        input,
+      await finish(
         frame.evidence?.disposition === 'unknown'
           ? 'unknown'
           : frame.errorMessage
             ? 'failed'
             : 'completed',
-        frame.usage,
-        frame.evidence?.upstreamId,
-        finishTiming(timing, boundary.diagnostics, boundary.startedAt),
+        frame,
       );
       finished = true;
       if (!frame.errorMessage) rememberPrefix(input, owner, frame.evidence?.projectionCursor);
@@ -321,15 +330,7 @@ export async function* streamModel(
           finishReason: 'error',
           evidence: evidenceFor(boundary, classifyFailure(boundary, error)),
         });
-      else if (owner.plan)
-        await finalizeAttempt(
-          db,
-          input,
-          'unknown',
-          undefined,
-          undefined,
-          finishTiming(timing, boundary.diagnostics, boundary.startedAt),
-        );
+      else if (owner.plan) await finish('unknown');
     })
     .finally(() => writer.close())
     .catch(() => {

@@ -40,6 +40,7 @@ const stateSchema = z.object({
   modelDeployment: z.string().optional(),
   leaseUntilMs: z.number().optional(),
   needsReconciliation: z.boolean().optional(),
+  originActionId: z.string().min(1).max(512).optional(),
   pending: z.boolean(),
   pendingCount: z.number().nonnegative().default(0),
   phase: z.enum(['queued', 'claimed', 'dispatched', 'parked', 'committed']),

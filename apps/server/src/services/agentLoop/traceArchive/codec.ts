@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import type { TraceBatch } from '@/server/modules/AgentLoop/proto/trace_pb';
 import type { FileS3 } from '@/server/modules/S3';
+import { hostPhase, hostVolume, traceIo } from '@/server/utils/loopHostObservation';
 
 import { contextSchema, digest, indexContext } from './pool';
 
@@ -157,19 +158,32 @@ export const archiveRoot = (tenant: string, operationId: string) =>
 export async function readSegment(objects: TraceObjects, key: string, root?: string) {
   if (root && (!key.startsWith(root) || !/^[a-f0-9]{64}\.zst$/.test(key.slice(root.length))))
     throw new Error('Invalid trace segment');
-  const compressed = await objects.getFileByteArray(key, { maxBytes: maxSegment + 65_536 });
-  const segment = await decompress(compressed, { maxOutputLength: maxSegment });
+  const compressed = await traceIo(
+    'trace.download',
+    () => objects.getFileByteArray(key, { maxBytes: maxSegment + 65_536 }),
+    (value) => value.byteLength,
+  );
+  hostVolume('trace.download', compressed.byteLength);
+  const segment = await hostPhase('trace.decompress', () =>
+    decompress(compressed, { maxOutputLength: maxSegment }),
+  );
   if (!key.endsWith(`/${digest(segment)}.zst`)) throw new Error('Archive digest mismatch');
   return segment;
 }
 
 export async function storeSegment(objects: TraceObjects, segment: ReturnType<typeof encodeBatch>) {
-  const bytes = await compress(segment.bytes);
-  await objects.uploadBuffer(segment.objectKey, bytes, 'application/zstd', 'private, no-store', {
-    private: true,
-  });
+  const bytes = await hostPhase('trace.compress', () => compress(segment.bytes));
+  hostVolume('trace.compressed', bytes.byteLength);
+  await traceIo(
+    'trace.upload',
+    () =>
+      objects.uploadBuffer(segment.objectKey, bytes, 'application/zstd', 'private, no-store', {
+        private: true,
+      }),
+    () => bytes.byteLength,
+  );
   // A successful PUT alone is insufficient to release the producer outbox.
-  await readSegment(objects, segment.objectKey);
+  await hostPhase('trace.verify', () => readSegment(objects, segment.objectKey));
 }
 
 export function selectStep(entry: AgentTraceSegmentEntry & { seq?: number }, data: Buffer) {

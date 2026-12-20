@@ -30,6 +30,7 @@ import {
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { hostPhase, hostSpan } from '@/server/utils/loopHostObservation';
 
 import { loadActions } from './actionState';
 import { markSettled } from './admission';
@@ -91,13 +92,16 @@ export class TurnStore {
   ) {}
 
   private locked<T>(turnId: string, callback: (turn: LockedTurn) => Promise<T>) {
-    return withLockedTurn(this.db, this.deployment, turnId, callback);
+    return hostPhase('turn.transaction', () =>
+      withLockedTurn(this.db, this.deployment, turnId, callback),
+    );
   }
 
   async acquire(request: AcquireRequest) {
     const { claimId, generation, turnId, workerId } = request;
     if (!claimId || !workerId || claimId.length > 128 || workerId.length > 128) invalid();
-    return this.locked(turnId, async (turn) => {
+    let firstClaim: { accepted: number; claimed?: number } | undefined;
+    const acquired = await this.locked(turnId, async (turn) => {
       const { row } = turn;
       let { state } = turn;
       if (state.phase === 'committed')
@@ -122,7 +126,9 @@ export class TurnStore {
       )
         fenced();
       await assertStillAuthorized(turn);
-      const plan = state.branchId ? await refreshPlan(turn, this.deployment) : undefined;
+      const plan = state.branchId
+        ? await hostPhase('plan.refresh', () => refreshPlan(turn, this.deployment))
+        : undefined;
       state = turn.state;
       if (plan && plan.features.some((key) => !request.capabilities.includes(key))) {
         throw new ConnectError('UNSUPPORTED_PLAN', Code.FailedPrecondition);
@@ -136,7 +142,9 @@ export class TurnStore {
       const input = create(StreamModelRequestSchema, {
         attemptId: attemptIdFor(claimId),
         epoch: BigInt(epoch),
-        messages: state.external ? [] : await loadSpine(turn, plan),
+        messages: state.external
+          ? []
+          : await hostPhase('history.load', () => loadSpine(turn, plan)),
         model: plan?.route?.model ?? row.model,
         provider: plan?.route?.provider ?? row.provider,
         systemRole,
@@ -149,7 +157,9 @@ export class TurnStore {
         plan.leaseUntilMs = BigInt(leaseUntilMs ?? 0);
         plan.generation = generation;
       }
-      const recovery = plan ? await loadRecovery(turn) : undefined;
+      const recovery = plan
+        ? await hostPhase('recovery.load', () => loadRecovery(turn))
+        : undefined;
       if (fresh) {
         if (
           plan &&
@@ -184,6 +194,11 @@ export class TurnStore {
           workerId,
         });
         await scheduleWatch(turn.db, row.id, turn.state);
+        if (state.epoch === 0)
+          firstClaim = {
+            accepted: (row.startedAt ?? row.createdAt).getTime(),
+            claimed: turn.state.claimedAtMs,
+          };
       }
       return create(AcquireResponseSchema, {
         acceptedSeq: BigInt(state.acceptedSeq),
@@ -194,6 +209,7 @@ export class TurnStore {
         messages: input.messages,
         model: input.model,
         operationId: row.id,
+        originActionId: state.agentShare ? undefined : state.originActionId,
         plan,
         provider: input.provider,
         recovery,
@@ -207,6 +223,8 @@ export class TurnStore {
         workspaceId: row.workspaceId ?? undefined,
       });
     });
+    if (firstClaim) hostSpan('turn.accept_claim', firstClaim.accepted, firstClaim.claimed);
+    return acquired;
   }
 
   async sync(request: SyncRequest) {
@@ -229,7 +247,7 @@ export class TurnStore {
         response.revoked = true;
         return response;
       }
-      const plan = await refreshPlan(turn, this.deployment);
+      const plan = await hostPhase('plan.refresh', () => refreshPlan(turn, this.deployment));
       state = turn.state;
       response.acceptedSeq = BigInt(state.acceptedSeq);
       if (!plan.versions) fenced();
@@ -349,6 +367,7 @@ export class TurnStore {
     const result = delta.value;
     const commitDigest = sha256(toBinary(ModelResultSchema, result));
     if (commitDigest !== Buffer.from(request.digest).toString('hex')) invalid();
+    let startedAtMs: number | undefined;
     const committed = await this.locked(turnId, async (turn) => {
       const { row, state } = turn;
       if (state.phase === 'committed') {
@@ -392,8 +411,13 @@ export class TurnStore {
         )
           fenced();
       } else if (result.causeId && result.causeId !== state.causeId) fenced();
+      startedAtMs = (row.startedAt ?? row.createdAt).getTime();
       return writeOutcome(turn, result, { commitDigest, commitId });
     });
+    if (startedAtMs !== undefined) {
+      hostSpan('turn.wall', startedAtMs, Date.now());
+      hostSpan('turn.wait', 0, committed.waitDurationMs);
+    }
     await this.settle(turnId);
     return create(CommitResponseSchema, {
       committedRevision: BigInt(committed.historyRev),
