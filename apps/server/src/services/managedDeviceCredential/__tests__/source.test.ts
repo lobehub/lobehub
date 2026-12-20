@@ -42,22 +42,21 @@ describe('credentialSource', () => {
     expect(await credentialSource(null, input)).toEqual({ userId: 'requester' });
   });
 
-  it("includes the creator's private credentials for a Task tick that carries the Task's allowance", async () => {
+  it("resolves a Task tick's allowed keys from the responsible person who allowed them", async () => {
     const tick = {
       attachedCredentials: ['GITHUB_TOKEN'],
+      taskCredentialOwner: 'lead',
       taskRun: { taskId: 't', trigger: 'schedule' },
     };
     expect(await credentialSource({ ...tick, taskCredentialRun: true }, input)).toEqual({
       includePrivate: true,
-      userId: 'requester',
+      userId: 'lead',
     });
-    // The keys alone, without the runner's flag, are not the creator's choice.
+    // The keys alone, without the runner's flag, are nobody's choice.
     expect(await credentialSource(tick, input)).toEqual({ userId: 'requester' });
+    // Another key of the same run stays with the requester's shared credentials.
     expect(
-      await credentialSource(
-        { taskCredentialRun: true, taskRun: { taskId: 't', trigger: 'schedule' } },
-        input,
-      ),
+      await credentialSource({ ...tick, taskCredentialRun: true }, { ...input, key: 'NPM_TOKEN' }),
     ).toEqual({ userId: 'requester' });
   });
 

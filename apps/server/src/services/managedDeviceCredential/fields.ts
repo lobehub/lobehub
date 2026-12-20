@@ -19,8 +19,14 @@ export const TOPIC_CREDENTIAL_RUN_FIELD = 'topicCredentialRun';
 
 /**
  * Operation metadata flag of a scheduled or heartbeat Task run that carries the keys the Task's
- * creator allowed on the Task itself (`tasks.credential_allowance`). Only the Task runner sets it,
+ * responsible person allowed on the Task itself (`tasks.credential_allowance`). Only the Task runner sets it,
  * and only while the allowance still matches the Task's instruction and assignee; it stands for
  * what `channelRun.requesterAuthored` says of a Channel run.
  */
 export const TASK_CREDENTIAL_RUN_FIELD = 'taskCredentialRun';
+
+/**
+ * Operation metadata field of such a Task run naming whose vault its keys resolve from: the
+ * responsible person who allowed them, who need not be the user the tick runs as.
+ */
+export const TASK_CREDENTIAL_OWNER_FIELD = 'taskCredentialOwner';

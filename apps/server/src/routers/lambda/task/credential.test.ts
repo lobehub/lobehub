@@ -25,10 +25,12 @@ const { taskRouter } = await import('.');
 
 const task = {
   assigneeAgentId: 'agt_ops',
-  createdByUserId: 'owner',
+  assigneeUserId: 'owner',
+  createdByUserId: 'creator',
   credentialAllowance: null,
   id: 'task_1',
   instruction: 'Analyse new payments',
+  workspaceId: 'ws_1',
 };
 
 const caller = (ctx: Record<string, unknown> = {}) =>
@@ -47,7 +49,7 @@ describe('task credential allowance', () => {
     mocks.setCredentialAllowance.mockResolvedValue({ ...task });
   });
 
-  it("binds the creator's allowance to the instruction and assignee as they are now", async () => {
+  it("binds the responsible person's allowance to the Task as it is now", async () => {
     await caller().setCredentialAllowance({ id: 'T-1', keys: ['DC_CLI_TOKEN', 'DC_CLI_TOKEN'] });
 
     expect(mocks.setCredentialAllowance).toHaveBeenCalledWith('task_1', {
@@ -82,9 +84,16 @@ describe('task credential allowance', () => {
     expect(mocks.setCredentialAllowance).not.toHaveBeenCalled();
   });
 
-  it('refuses anyone but the creator, and a Task with no Agent to bind to', async () => {
+  it('refuses anyone but the responsible person, and a Task with no Agent to bind to', async () => {
+    // The creator of a workspace Task assigned to someone else.
     await expectCode(
-      caller({ userId: 'member' }).setCredentialAllowance({ id: 'T-1', keys: ['DC_CLI_TOKEN'] }),
+      caller({ userId: 'creator' }).setCredentialAllowance({ id: 'T-1', keys: ['DC_CLI_TOKEN'] }),
+      'FORBIDDEN',
+    );
+    // A workspace Task nobody is assigned to has no responsible person.
+    mocks.resolve.mockResolvedValue({ ...task, assigneeUserId: null });
+    await expectCode(
+      caller({ userId: 'creator' }).setCredentialAllowance({ id: 'T-1', keys: ['DC_CLI_TOKEN'] }),
       'FORBIDDEN',
     );
     mocks.resolve.mockResolvedValue({ ...task, assigneeAgentId: null });
@@ -95,6 +104,18 @@ describe('task credential allowance', () => {
     expect(mocks.setCredentialAllowance).not.toHaveBeenCalled();
   });
 
+  it('lets the creator allow keys on a Task in their personal space', async () => {
+    mocks.resolve.mockResolvedValue({ ...task, assigneeUserId: null, workspaceId: null });
+    await caller({ userId: 'creator' }).setCredentialAllowance({
+      id: 'T-1',
+      keys: ['DC_CLI_TOKEN'],
+    });
+    expect(mocks.setCredentialAllowance).toHaveBeenCalledWith(
+      'task_1',
+      expect.objectContaining({ allowedBy: 'creator' }),
+    );
+  });
+
   it('refuses names a managed computer would never accept', async () => {
     await expectCode(
       caller().setCredentialAllowance({ id: 'T-1', keys: ['LD_PRELOAD'] }),
@@ -102,7 +123,11 @@ describe('task credential allowance', () => {
     );
   });
 
-  it('reports whether the allowance still reaches the Task runs', async () => {
+  it('reports the allowance, whether it still reaches the runs, and who may change it', async () => {
+    expect(await caller().getCredentialAllowance({ id: 'T-1' })).toEqual({
+      canEdit: true,
+      keys: [],
+    });
     mocks.resolve.mockResolvedValue({
       ...task,
       credentialAllowance: {
@@ -113,8 +138,9 @@ describe('task credential allowance', () => {
         keys: ['DC_CLI_TOKEN'],
       },
     });
-    expect(await caller().getCredentialAllowance({ id: 'T-1' })).toEqual({
+    expect(await caller({ userId: 'creator' }).getCredentialAllowance({ id: 'T-1' })).toEqual({
       allowedAt: '2026-12-20T09:00:00.000Z',
+      canEdit: false,
       keys: ['DC_CLI_TOKEN'],
       status: 'instructionChanged',
     });

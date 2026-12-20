@@ -1,5 +1,5 @@
 import { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
-import { MAX_TASK_CREDENTIAL_KEYS } from '@lobechat/types';
+import { MAX_TASK_CREDENTIAL_KEYS, type TaskCredentialAllowanceView } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -8,6 +8,7 @@ import { resolveTaskOrThrow } from '@/server/services/task/utils';
 import {
   hashTaskInstruction,
   taskCredentialAllowanceStatus,
+  taskCredentialOwnerId,
 } from '@/server/services/taskRunner/credentialAllowance';
 
 import { isPersonSession } from '../_helpers/personSession';
@@ -18,23 +19,28 @@ const keysInput = z
   .max(MAX_TASK_CREDENTIAL_KEYS);
 
 export const credentialRouter = router({
-  /** The keys allowed on a Task and whether they reach its runs as it is now. */
-  getCredentialAllowance: taskProcedure.input(idInput).query(async ({ ctx, input }) => {
-    const task = await resolveTaskOrThrow(ctx.taskModel, input.id);
-    const allowance = task.credentialAllowance;
-    if (!allowance?.keys?.length) return null;
-    return {
-      allowedAt: allowance.allowedAt,
-      keys: allowance.keys,
-      status: taskCredentialAllowanceStatus(task)!,
-    };
-  }),
+  /** The keys allowed on a Task, whether they reach its runs as it is now, and who may change them. */
+  getCredentialAllowance: taskProcedure
+    .input(idInput)
+    .query(async ({ ctx, input }): Promise<TaskCredentialAllowanceView> => {
+      const task = await resolveTaskOrThrow(ctx.taskModel, input.id);
+      const canEdit = taskCredentialOwnerId(task) === ctx.userId;
+      const allowance = task.credentialAllowance;
+      if (!allowance?.keys?.length) return { canEdit, keys: [] };
+      return {
+        allowedAt: allowance.allowedAt,
+        canEdit,
+        keys: allowance.keys,
+        status: taskCredentialAllowanceStatus(task),
+      };
+    }),
 
   /**
-   * Allow saved credentials for the Task's own scheduled and heartbeat runs, or clear them with
-   * an empty list. Only the Task's creator, in their own LobeHub session: never an API key, a run's
-   * token or the `lh` login an Agent's shell can reach, so an Agent can never allow itself keys.
-   * The allowance is bound to the instruction and assignee as they are now.
+   * Allow saved credentials for the Task's own scheduled and heartbeat runs, from the caller's
+   * vault, or clear them with an empty list. Only the Task's responsible person (its assigned
+   * member, or in a personal space its creator), in their own LobeHub session: never an API key, a
+   * run's token or the `lh` login an Agent's shell can reach, so an Agent can never allow itself
+   * keys. The allowance is bound to the instruction, Agent and responsible person as they are now.
    */
   setCredentialAllowance: taskProcedureWrite
     .input(idInput.merge(z.object({ keys: keysInput })))
@@ -42,13 +48,13 @@ export const credentialRouter = router({
       if (!isPersonSession(ctx))
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the person who created this Task can allow credentials on it, in LobeHub',
+          message: "Only the Task's responsible person can allow credentials on it, in LobeHub",
         });
       const task = await resolveTaskOrThrow(ctx.taskModel, input.id);
-      if (task.createdByUserId !== ctx.userId)
+      if (taskCredentialOwnerId(task) !== ctx.userId)
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the person who created this Task can allow credentials on it',
+          message: "Only the Task's responsible person can allow credentials on it",
         });
 
       const keys = [...new Set(input.keys)];

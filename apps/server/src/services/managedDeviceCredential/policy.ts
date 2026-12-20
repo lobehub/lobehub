@@ -26,7 +26,7 @@ const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCre
 /**
  * Whether every request the run answers is the requester's own words: a Channel run's dispatcher
  * records it, so does the dispatcher of a run in their own conversation that carries keys, and so
- * does the Task runner for a tick of a Task whose creator allowed keys on it.
+ * does the Task runner for a tick of a Task whose responsible person allowed keys on it.
  */
 export const isRequesterAuthoredRun = (
   metadata: Record<string, unknown> | null | undefined,

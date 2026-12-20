@@ -311,7 +311,7 @@ const taskRowShape = {
   createdAt: dateTimeSchema,
   createdByAgentId: z.string().nullable(),
   createdByUserId: z.string(),
-  /** Saved credentials the Task's own ticks may use, set only by its creator in LobeHub. */
+  /** Saved credentials the Task's own ticks may use, set only by its responsible person in LobeHub. */
   credentialAllowance: TaskCredentialAllowanceSchema.nullable(),
   currentTopicId: z.string().nullable(),
   deletedAt: dateTimeSchema.nullable(),

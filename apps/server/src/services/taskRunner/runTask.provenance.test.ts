@@ -51,11 +51,12 @@ describe('TaskRunnerService.runTask run provenance', () => {
     task = {
       assigneeAgentId: 'agt_1',
       config: { model: 'm', provider: 'p' },
+      assigneeUserId: 'lead-1',
       createdByUserId: 'user-1',
       credentialAllowance: {
         agentId: 'agt_1',
         allowedAt: '2026-12-20T09:00:00.000Z',
-        allowedBy: 'user-1',
+        allowedBy: 'lead-1',
         instructionHash: hashTaskInstruction('Analyse new payments'),
         keys: ['DC_CLI_TOKEN'],
       },
@@ -72,6 +73,7 @@ describe('TaskRunnerService.runTask run provenance', () => {
         .mockResolvedValueOnce({ ...task })
         .mockResolvedValue({ ...task, status: 'running' }),
       getCheckpointConfig: vi.fn().mockReturnValue({}),
+      getComments: vi.fn().mockResolvedValue([{ authorUserId: 'lead-1' }]),
       getReviewConfig: vi.fn().mockReturnValue(undefined),
       incrementTopicCount: vi.fn(),
       lockForUpdate: vi.fn().mockResolvedValue(true),
@@ -142,7 +144,7 @@ describe('TaskRunnerService.runTask run provenance', () => {
     },
   );
 
-  it('stamps the keys allowed on the Task on a scheduled tick, and only there', async () => {
+  it('stamps the keys the responsible person allowed on a scheduled tick, and only there', async () => {
     const stamped = async (params: { extraPrompt?: string; trigger: 'manual' | 'schedule' }) => {
       vi.clearAllMocks();
       await new TaskRunnerService(db, 'user-1').runTask({ taskId: 'T-1', ...params });
@@ -152,6 +154,7 @@ describe('TaskRunnerService.runTask run provenance', () => {
 
     expect(await stamped({ trigger: 'schedule' })).toMatchObject({
       attachedCredentials: ['DC_CLI_TOKEN'],
+      taskCredentialOwner: 'lead-1',
       taskCredentialRun: true,
     });
     expect(await stamped({ trigger: 'manual' })).not.toHaveProperty('attachedCredentials');

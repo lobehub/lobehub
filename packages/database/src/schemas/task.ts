@@ -95,7 +95,7 @@ export const tasks = pgTable(
     context: jsonb('context').default({}),
     config: jsonb('config').default({}), // CheckpointConfig, ReviewConfig, TaskExecutionConfig, etc.
     // Saved credentials the Task's own scheduled / heartbeat runs may use. Kept out of `config`,
-    // which Task updates, Agent tools and the CLI all write: only the creator's own session sets it.
+    // which Task updates, Agent tools and the CLI all write: only the responsible person's own session sets it.
     credentialAllowance: jsonb('credential_allowance').$type<TaskCredentialAllowance>(),
     error: text('error'),
 

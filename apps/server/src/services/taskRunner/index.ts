@@ -436,6 +436,11 @@ export class TaskRunnerService {
 
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
+      // Who commented decides whether the Task's credential allowance reaches this run.
+      const allowanceComments = task.credentialAllowance
+        ? await this.taskModel.getComments(task.id)
+        : [];
+
       const result = await aiAgentService.execAgent({
         // What started this run, on the operation itself: a tool deciding whether
         // an unattended run is the owner's own automation reads it from there.
@@ -444,8 +449,12 @@ export class TaskRunnerService {
             operationId,
             {
               ...taskRunMetadata(task.id, trigger),
-              // Keys the creator allowed on the Task, for a tick of the Task as they wrote it.
-              ...taskRunCredentialMetadata(task, { extraPrompt, trigger, userId: this.userId }),
+              // Keys the responsible person allowed on the Task, for a tick of the Task as it is.
+              ...taskRunCredentialMetadata(task, {
+                comments: allowanceComments,
+                extraPrompt,
+                trigger,
+              }),
             },
           );
           await onOperationCreated?.(operationId);
