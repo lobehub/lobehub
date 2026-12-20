@@ -47,10 +47,20 @@ describe('MessageModel.queryTopicTranscript', () => {
     await serverDB.insert(files).values([
       { ...file, url: 'storage/private-key', userId },
       { ...file, id: 'hidden', name: 'hidden.txt', url: 'storage/other', userId: otherUserId },
+      { ...file, id: 'trashed', isDeleted: true, url: 'storage/trash', userId },
+      {
+        ...file,
+        id: 'visitor',
+        metadata: { agentShare: { shareId: 'share-a', visitorUserId: 'visitor-a' } },
+        url: 'storage/visitor',
+        userId,
+      },
     ]);
     await serverDB.insert(messagesFiles).values([
       { fileId: file.id, messageId, userId },
       { fileId: 'hidden', messageId, userId },
+      { fileId: 'trashed', messageId, userId },
+      { fileId: 'visitor', messageId, userId },
     ]);
     const read = (owner: string, includeFiles?: boolean) =>
       new MessageModel(serverDB, owner).queryTopicTranscript({

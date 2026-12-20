@@ -1,12 +1,25 @@
 import { create } from '@bufbuild/protobuf';
-import { eq } from 'drizzle-orm';
+import { Code } from '@connectrpc/connect';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { messagePlugins, messages, topics, users } from '@/database/schemas';
+import {
+  documents,
+  files,
+  messageGroups,
+  messagePlugins,
+  messages,
+  messagesFiles,
+  topics,
+  users,
+} from '@/database/schemas';
+import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { verifyFiles } from './attachments';
 import { loadSpine } from './history';
+import { payloadFor } from './modelInput';
 
 const db = await getTestDB();
 const userId = 'history-channel-user';
@@ -70,6 +83,109 @@ afterEach(async () => {
 });
 
 describe('canonical history as complete exchanges', () => {
+  it.each(['compression', 'parallel'] as const)(
+    'reconstructs only visible members of a legacy %s group without mutating its UI summary',
+    async (type) => {
+      const group = {
+        ...row,
+        id: 'legacy-group',
+        type,
+        content: 'stale summary with unrelated branch',
+        metadata: { unknown: [1, null] },
+      };
+      await db.insert(messageGroups).values(group);
+      await db
+        .update(messages)
+        .set({ messageGroupId: group.id })
+        .where(inArray(messages.id, [assistant, resultA, resultB, 'msg_other_branch']));
+      const read = async () =>
+        (await loadSpine(turns(5), plan, head)).map((entry) => entry.content);
+      expect(await read()).toEqual([
+        'before window',
+        'visible answer',
+        '',
+        'second result',
+        'current',
+      ]);
+      await db.update(messages).set({ content: 'edited member' }).where(eq(messages.id, resultA));
+      expect(await read()).toEqual([
+        'before window',
+        'visible answer',
+        'edited member',
+        'second result',
+        'current',
+      ]);
+      const [unchanged] = await db
+        .select()
+        .from(messageGroups)
+        .where(eq(messageGroups.id, group.id));
+      expect(unchanged).toMatchObject(group);
+    },
+  );
+
+  it('rechecks the active file and parse after compiling an authorized text substitute', async () => {
+    const fileId = 'file_spine_document';
+    const docId = 'doc_spine_parse';
+    await db.insert(files).values({
+      id: fileId,
+      userId,
+      fileType: 'text/plain',
+      name: 'report.txt',
+      size: 6,
+      url: 'private-key',
+    });
+    await db.insert(messagesFiles).values({ fileId, messageId: head, userId });
+    await db.insert(documents).values({
+      id: docId,
+      userId,
+      fileId,
+      fileType: 'custom/document',
+      content: 'report body',
+      totalCharCount: 11,
+      totalLineCount: 1,
+      source: 'private-key',
+      sourceType: 'file',
+    });
+    const input = create(StreamModelRequestSchema, {
+      messages: await loadSpine(turns(1), plan, head),
+      plan,
+    });
+    const part = input.messages[0].parts[0];
+    expect(part.kind).toBe('excerpt');
+    part.attachmentRef = '';
+    part.kind = 'text';
+    const payload = () =>
+      payloadFor(
+        db,
+        {
+          userId,
+          topicId,
+          agentId: 'agent',
+          operationId: 'turn',
+          hasHooks: undefined,
+          deploymentId: 'deploy',
+          workspaceId: undefined,
+          plan,
+          trigger: undefined,
+          agentShare: undefined,
+        },
+        input,
+      );
+    expect(JSON.stringify((await payload()).messages)).toContain('report body');
+    await db.update(documents).set({ isDeleted: true }).where(eq(documents.id, docId));
+    await expect(payload()).rejects.toMatchObject({ code: Code.PermissionDenied });
+    expect(
+      (await loadSpine(turns(1), plan, head))[0].parts.map((part) => part.text),
+    ).not.toContainEqual(expect.stringContaining('report body'));
+    await db.update(files).set({ isDeleted: true }).where(eq(files.id, fileId));
+    await expect(verifyFiles(db, row, [fileId])).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    await expect(loadSpine(turns(1), plan, head)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+  });
+
   it('extends a window only to the parent call, never to an identically named sibling or an earlier prompt', async () => {
     const read = await loadSpine(turns(2), plan, head);
     expect(read.map((m) => m.id)).toEqual([assistant, resultA, resultB, head]);

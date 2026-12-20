@@ -15,6 +15,7 @@ import type { SQL } from 'drizzle-orm';
 import { and, asc, count, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 
 import { files, messagePlugins, messages, messagesFiles } from '../../schemas';
+import { notAgentShareFile } from '../../utils/fileVisibility';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
@@ -434,6 +435,8 @@ export class MessageConversationQueries extends MessageScope {
               items.map(({ id }) => id),
             ),
             buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
+            // Visitor uploads can share the creator's user id but never this creator-facing grant.
+            notAgentShareFile(files.metadata),
           ),
         )
         .orderBy(asc(files.id));
