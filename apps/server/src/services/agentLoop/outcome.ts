@@ -24,13 +24,37 @@ import { retireLease } from './leaseTransfer';
 import { forgetPlan } from './planProjection';
 import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
 import { scheduleFollowUps } from './successor';
+import { policyNotice } from './terminalHistory';
 import { assertStillAuthorized, readPlan } from './transaction';
 
 function failureMessage(state: LoopState, reason: string, context?: LoopContext) {
   if (state.external) return 'External agent execution failed.';
+  const explanation = policyNotice(reason);
+  if (explanation) return explanation;
   switch (reason) {
     case 'interrupted': {
       return 'Model execution was interrupted.';
+    }
+    case 'budget': {
+      return 'The agent reached its execution budget.';
+    }
+    case 'deadline': {
+      return 'The agent reached its execution deadline.';
+    }
+    case 'plan_changed': {
+      return 'The execution settings changed during a model request.';
+    }
+    case 'action_rejected': {
+      return 'The requested tool action is no longer authorized.';
+    }
+    case 'dependency_failed': {
+      return 'A required tool action did not complete successfully.';
+    }
+    case 'invalid_tool': {
+      return 'The model returned a tool request that could not be validated.';
+    }
+    case 'invalid_context': {
+      return 'The agent could not prepare the model input.';
     }
     case 'context_budget': {
       return budgetFeedback(state.agentShare ? undefined : context?.blocked);

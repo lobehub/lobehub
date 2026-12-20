@@ -75,7 +75,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function complete(value = result, delayed = false) {
+async function complete(value = result, delayed = false, reason = '', consumed = false) {
   const [row] = await db
     .insert(agentOperations)
     .values({
@@ -126,28 +126,55 @@ async function complete(value = result, delayed = false) {
     digest: 'digest',
     receipt: encode(ReceiptSchema, receipt),
   });
+  const steer = { id: 'msg_turn_steer', role: 'user', content: 'still here' };
+  if (reason) {
+    state.acceptedSeq = 3;
+    const command = create(CommandSchema, {
+      seq: 3n,
+      commandId: 'extra-input',
+      kind: 'steer',
+      messageId: steer.id,
+      text: steer.content,
+    });
+    await db.insert(agentLoopInbox).values({
+      command: encode(CommandSchema, command),
+      commandId: command.commandId,
+      digest: 'digest',
+      kind: command.kind,
+      scopeKey: scopeKey(scope),
+      seq: 3,
+      turnId,
+    });
+  }
   const tail = await persistHistory(
     { db, row, state },
     create(ModelResultSchema, {
+      finishReason: reason,
       runs: [
         {
           runNo: 1,
           attemptId: 'first',
+          actionIds: [actionId],
           response: { role: 'assistant', id: 'first', toolCalls: [call] },
         },
-        {
-          runNo: 2,
-          attemptId: 'second',
-          inputs: [
-            {
-              role: 'tool',
-              toolCallId: call.id,
-              id: actionId + (delayed ? '/1' : '/3'),
-              content: delayed ? JSON.stringify(ack) : resultJson,
-            },
-          ],
-          response: { role: 'assistant', id: 'second', content: 'answer' },
-        },
+        ...(!reason || consumed
+          ? [
+              {
+                runNo: 2,
+                attemptId: 'second',
+                inputs: [
+                  {
+                    role: 'tool',
+                    toolCallId: call.id,
+                    id: actionId + (delayed ? '/1' : '/3'),
+                    content: delayed ? JSON.stringify(ack) : resultJson,
+                  },
+                  ...(consumed ? [steer] : []),
+                ],
+                response: { role: 'assistant', id: 'second', content: 'answer' },
+              },
+            ]
+          : []),
         ...(delayed
           ? [
               {
@@ -173,6 +200,75 @@ async function complete(value = result, delayed = false) {
 }
 
 describe('durable tool inputs', () => {
+  it('does not publish or authorize an unregistered over-budget proposal', async () => {
+    const [row] = await db
+      .insert(agentOperations)
+      .values({
+        ...scope,
+        id: turnId,
+        status: 'done',
+        appContext: { sourceMessageId },
+        metadata: { loop },
+      })
+      .returning();
+    const state = loopState(row, 'test-cold')!;
+    const reply = create(ModelResultSchema, {
+      finishReason: 'max_steps',
+      runs: [
+        {
+          runNo: 1,
+          attemptId: 'first',
+          response: { role: 'assistant', id: 'first', toolCalls: [call] },
+        },
+      ],
+    });
+    const tail = await persistHistory({ db, row, state }, reply, plan, undefined, null);
+    expect(tail).toBe(assistantMessageId);
+    expect(reply.runs[0].response?.toolCalls[0].id).toBe(call.id);
+    const [message] = await db.select().from(messages).where(eq(messages.id, assistantMessageId));
+    expect(message.content).toMatch(/step limit/);
+    expect(message.tools).toBeNull();
+    expect(message.error).toBeNull();
+  });
+
+  it.each(['tool_call_repeat_limit', 'max_steps', 'interrupted'])(
+    'closes an outstanding tool exchange and preserves unconsumed steers at %s',
+    async (reason) => {
+      await complete(result, false, reason);
+      const history = await read();
+      expect(history.map((entry) => entry.role)).toEqual([
+        'user',
+        'assistant',
+        'tool',
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(history[1].toolCalls.map((item) => item.id)).toEqual([call.id]);
+      expect(history[2].toolCallId).toBe(call.id);
+      expect(JSON.parse(history[2].content)).toEqual(result);
+      expect(history[3].content).toBe('still here');
+      expect(history[4].content).toMatch(
+        reason === 'interrupted' ? /^$/ : reason === 'max_steps' ? /step limit/ : /no progress/,
+      );
+      const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
+      expect(rows.filter((m) => m.role === 'assistant' && m.usage)).toHaveLength(0);
+      const [card] = await db
+        .select()
+        .from(messagePlugins)
+        .where(eq(messagePlugins.id, history[2].id));
+      expect(card.state).toMatchObject({ status: 'completed', summary: 'structured detail' });
+    },
+  );
+
+  it('does not duplicate the last result or steer when it was consumed before a stop', async () => {
+    await complete(result, false, 'stopped', true);
+    const history = await read();
+    expect(history.filter((m) => m.role === 'tool')).toHaveLength(1);
+    expect(history.filter((m) => m.content === 'still here')).toHaveLength(1);
+    expect(history.at(-2)?.content).toBe('answer');
+  });
+
   it.each(['', 'x'.repeat(96 * 1024)])(
     'restores the exact immediate result independently of the display card, case %#',
     async (content) => {

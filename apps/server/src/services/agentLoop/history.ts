@@ -19,6 +19,7 @@ import { composerContent } from './composerContent';
 import { messageTimestamp } from './environment';
 import { countHistoryOmissions, type HistoryOmissions } from './historyOmissions';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
+import { closeHistory } from './terminalHistory';
 import { threadedSpine } from './threadScope';
 import {
   initialToolContent,
@@ -212,7 +213,13 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
 }
 
 type UsageEvidence = Awaited<ReturnType<typeof summarizeAttempts>>;
-type Write = { message: ModelMessage; run?: RunRecord; runNo: number; usage?: ModelUsage };
+type Write = {
+  message: ModelMessage;
+  run?: RunRecord;
+  runNo: number;
+  toolStatus?: string;
+  usage?: ModelUsage;
+};
 
 function records(result: ModelResult, evidence: UsageEvidence | undefined): Write[] {
   const writes: Write[] = [];
@@ -288,6 +295,7 @@ export async function persistHistory(
     notifications.set(runNo, events);
     return false;
   });
+  await closeHistory(turn, result, writes);
   const apps =
     plan?.tools.some((t) => t.executor === 'mcp') &&
     writes.some(({ message }) => message.role === 'tool')
@@ -308,7 +316,7 @@ export async function persistHistory(
   let parentId = source;
   let first = true;
   const lastAssistant = writes.findLastIndex((item) => item.message.role === 'assistant');
-  for (const [index, { message, run, runNo, usage }] of writes.entries()) {
+  for (const [index, { message, run, runNo, toolStatus, usage }] of writes.entries()) {
     const { role, content, reasoning } = message;
     const logicalId = message.id || [role, runNo, index].join(':');
     const placeholderRow = role === 'assistant' && first;
@@ -328,8 +336,8 @@ export async function persistHistory(
       calls.set(tool.id, tool);
       return tool;
     });
-    const events = role === 'assistant' ? notifications.get(runNo) : undefined;
-    const display = role === 'tool' ? toolDisplay(content) : undefined;
+    const events = role === 'assistant' && run ? notifications.get(runNo) : undefined;
+    const display = role === 'tool' ? toolDisplay(content, toolStatus) : undefined;
     const metadata = {
       loopRoute: message.routeRef || plan?.route?.routeRef,
       ...(role === 'assistant' &&
