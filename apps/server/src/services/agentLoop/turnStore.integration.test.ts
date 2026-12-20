@@ -1,5 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
+import type { LoopViewSnapshot } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +9,7 @@ import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentLoopOutbox,
+  agentLoopWaits,
   agentOperations,
   agents,
   messages,
@@ -15,16 +17,19 @@ import {
   users,
 } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { RecoverySchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   AcquireRequestSchema,
   CommitRequestSchema,
   ModelResultSchema,
+  RecoveryDeltaSchema,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
-import { loopState, sha256 } from './state';
+import { parkedView, readParkedView } from './parkedView';
+import { encode, loopState, sha256 } from './state';
 import { withLockedTurn } from './transaction';
 import { TurnStore } from './turnStore';
 
@@ -327,5 +332,97 @@ describe('durable single-model turn', () => {
     await drainOutbox(db, deployment);
     expect(loopState(await operation(), 'loop-test')).toMatchObject({ pending: false });
     expect(settleAgentRunFee).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('parked view recovery', () => {
+  const delta = create(RecoveryDeltaSchema, {
+    viewSeq: 9n,
+    publicViewSeq: 2n,
+    runs: [
+      { attemptId: 'first', response: { content: 'previous' } },
+      { attemptId: 'last', response: { content: 'private draft' } },
+    ],
+  });
+  const read = (scope: string) =>
+    withLockedTurn(db, deployment, 'turn', async (turn) => {
+      const base: LoopViewSnapshot = {
+        epoch: turn.state.epoch,
+        generation: turn.state.generation,
+        historyRev: turn.state.historyRev,
+        messageId: 'reply',
+        operationId: 'turn',
+        pendingActions: [],
+        scope,
+        status: 'parked',
+        text: '',
+        turnId: 'turn',
+        viewSeq: 0,
+      };
+      return readParkedView(turn, base);
+    });
+
+  async function insert(legacy: boolean) {
+    const state = loopState(await operation(), 'loop-test')!;
+    const checkpoint = toBinary(
+      RecoveryDeltaSchema,
+      create(RecoveryDeltaSchema, {
+        ...delta,
+        historyRev: BigInt(state.historyRev),
+      }),
+    );
+    await db.insert(agentLoopWaits).values({
+      active: true,
+      deadline: new Date(Date.now() + 60_000),
+      deploymentId: state.deploymentId,
+      digest: 'park',
+      epoch: state.epoch,
+      parkId: 'park',
+      parkedView: legacy ? null : parkedView(delta),
+      recovery: legacy
+        ? encode(
+            RecoverySchema,
+            create(RecoverySchema, {
+              checkpoint,
+              digest: Buffer.from(sha256(checkpoint), 'hex'),
+            }),
+          )
+        : 'intentionally not a recovery record',
+      seenSeq: state.acceptedSeq,
+      turnId: 'turn',
+      waitFor: ['pending'],
+    });
+  }
+
+  it('uses only the stored projection and isolates the public cursor', async () => {
+    await insert(false);
+    await expect(read('owner')).resolves.toMatchObject({
+      attemptId: 'last',
+      text: 'private draft',
+      viewSeq: 10,
+    });
+    const publicView = await read('workspace');
+    expect(publicView).toMatchObject({ text: '', viewSeq: 3 });
+    expect(publicView).not.toHaveProperty('attemptId');
+    expect(publicView).not.toHaveProperty('context');
+    await db.update(agentLoopWaits).set({ active: false }).where(eq(agentLoopWaits.turnId, 'turn'));
+    await expect(read('owner')).rejects.toMatchObject({ code: Code.Aborted });
+    await expect(read('workspace')).rejects.toMatchObject({ code: Code.Aborted });
+  });
+
+  it('decodes a pre-projection wait only for its owner', async () => {
+    await insert(true);
+    await expect(read('workspace')).resolves.toMatchObject({ text: '', viewSeq: 0 });
+    await expect(read('owner')).resolves.toMatchObject({
+      attemptId: 'last',
+      text: 'private draft',
+      viewSeq: 10,
+    });
+  });
+
+  it.each(['viewSeq', 'publicViewSeq'])('rejects an unsafe %s for the final frame', (key) => {
+    expect(() => parkedView({ ...delta, [key]: BigInt(Number.MAX_SAFE_INTEGER) })).toThrow(
+      'Invalid turn request',
+    );
   });
 });

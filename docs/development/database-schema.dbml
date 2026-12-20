@@ -1126,6 +1126,7 @@ table agent_loop_waits {
   epoch integer [not null]
   seen_seq integer [not null]
   recovery text [not null]
+  parked_view jsonb
   wait_for jsonb [not null]
   deadline "timestamp with time zone" [not null]
   active boolean [not null]

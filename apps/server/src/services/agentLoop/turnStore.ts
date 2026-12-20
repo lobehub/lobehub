@@ -49,6 +49,7 @@ import {
 } from './leaseTransfer';
 import { releasePrefix } from './modelInput';
 import { closeIfRevoked, writeOutcome } from './outcome';
+import { parkedView } from './parkedView';
 import { forgetPlan } from './planProjection';
 import { refreshPlan } from './sourceRefresh';
 import { PlanChanged } from './sources';
@@ -377,6 +378,7 @@ export class TurnStore {
           digest,
           epoch: state.epoch,
           parkId,
+          parkedView: parkedView(checkpoint),
           recovery: encode(RecoverySchema, recovery),
           seenSeq: state.acceptedSeq,
           turnId,

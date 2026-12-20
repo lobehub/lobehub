@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "ca31b5a6-a345-4e2b-90ae-19603877ea4b",
+  "id": "d8774348-0a3b-4f65-a427-8d1801b4275c",
   "policies": {},
   "prevId": "3c066a19-3957-4338-a251-d746503cab68",
   "roles": {},
@@ -9498,6 +9498,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "parked_view": {
+          "name": "parked_view",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "wait_for": {
           "name": "wait_for",

@@ -695,7 +695,11 @@ describe('coordinated multi-run turn', () => {
     const { turnId, actionId, argsDigest, acquired, dispatch } = await registerBrowserAction();
     const checkpoint = toBinary(
       RecoveryDeltaSchema,
-      create(RecoveryDeltaSchema, { historyRev: 1n }),
+      create(RecoveryDeltaSchema, {
+        historyRev: 1n,
+        runs: [{ attemptId: 'attempt', response: { content: 'waiting for approval' } }],
+        viewSeq: 4n,
+      }),
     );
     const park = create(ParkRequestSchema, {
       turnId,
@@ -713,6 +717,11 @@ describe('coordinated multi-run turn', () => {
       },
     });
     await store.park(park);
+    const view = await withLockedTurn(db, deployment, turnId, (turn) =>
+      snapshot(turn, deployment, { userId }),
+    );
+    expect(view).toMatchObject({ status: 'parked', text: 'waiting for approval', viewSeq: 5 });
+    expect(view.pendingActions).toMatchObject([{ actionId, status: 'pending' }]);
     const decision = () =>
       withLockedTurn(db, deployment, turnId, (turn) =>
         decide(turn, actionId, { version: 1, commandId: 'approve', decision: 'approve' }, userId),

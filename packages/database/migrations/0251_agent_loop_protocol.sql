@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_waits" (
 	"epoch" integer NOT NULL,
 	"seen_seq" integer NOT NULL,
 	"recovery" text NOT NULL,
+	"parked_view" jsonb,
 	"wait_for" jsonb NOT NULL,
 	"deadline" timestamp with time zone NOT NULL,
 	"active" boolean NOT NULL,
@@ -194,6 +195,8 @@ CREATE TABLE IF NOT EXISTS "agent_loop_waits" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+-- A development database may already contain an earlier draft of this wait table.
+ALTER TABLE "agent_loop_waits" ADD COLUMN IF NOT EXISTS "parked_view" jsonb;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_code_calls" (
 	"id" text PRIMARY KEY NOT NULL,
 	"parent_action_id" text NOT NULL,

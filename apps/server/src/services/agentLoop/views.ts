@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { loopContextSchema, type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
+import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import {
@@ -22,6 +22,7 @@ import { loadActions, projectAction } from './actionState';
 import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
 import { externalHead } from './external/terminal';
+import { projectedContext as context, readParkedView } from './parkedView';
 import { type LockedTurn, revoked, type Scope } from './state';
 import { assertStillAuthorized, readPlanBundle, readTurn } from './transaction';
 import { grantableDeviceTool } from './workspaceDevice';
@@ -139,15 +140,6 @@ export async function pendingActions(
   return { items };
 }
 
-function context(raw?: string) {
-  if (!raw) return;
-  try {
-    return loopContextSchema.safeParse(JSON.parse(raw)).data;
-  } catch {
-    return;
-  }
-}
-
 export async function snapshot(
   turn: LockedTurn,
   deployment: LoopDeployment,
@@ -216,6 +208,8 @@ export async function snapshot(
     }
     return loopViewSnapshotSchema.parse(base);
   }
+  if (state.phase === 'parked')
+    return loopViewSnapshotSchema.parse(await readParkedView(turn, base));
   const live = await viewService(deployment)
     .getSnapshot({
       operationId: row.id,

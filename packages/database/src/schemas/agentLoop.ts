@@ -1,4 +1,9 @@
-import type { AgentSenderMetadata, LoopAttemptTiming, ModelUsage } from '@lobechat/types';
+import type {
+  AgentSenderMetadata,
+  LoopAttemptTiming,
+  LoopViewSnapshot,
+  ModelUsage,
+} from '@lobechat/types';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -175,6 +180,10 @@ export const agentLoopWaits = pgTable(
     seenSeq: integer('seen_seq').notNull(),
     /** Snapshot plus ordered changes encoded as Recovery. No live execution credentials. */
     recovery: text('recovery').notNull(),
+    /** Only the last visible output and cursor. An observer never reads the recovery journal. */
+    parkedView: jsonb('parked_view').$type<
+      Pick<LoopViewSnapshot, 'attemptId' | 'context' | 'text' | 'viewSeq'> & { publicSeq: number }
+    >(),
     waitFor: jsonb('wait_for').$type<string[]>().notNull(),
     deadline: timestamptz('deadline').notNull(),
     active: boolean('active').notNull(),
