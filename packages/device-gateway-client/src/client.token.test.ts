@@ -82,10 +82,12 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       gatewayUrl: 'https://old.test',
       getToken,
       issueLoopTicket,
+      terminalRpc: true,
       token: 'account-secret',
       tokenType: 'apiKey',
       workspaceId: 'ws-1',
     });
+    client.setCapabilities({ loopMcpV1: true });
     await client.connect();
     await vi.advanceTimersByTimeAsync(1);
     expect(issueLoopTicket).toHaveBeenCalledWith('device-1', 'ws-1');
@@ -96,6 +98,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
     expect(url.searchParams.get('workspaceId')).toBe('ws-1');
     expect(url.searchParams.has('userId')).toBe(false);
     expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({
+      capabilities: { loopMcpV1: true, terminalRpc: true },
       token: 'scoped-token',
       tokenType: 'jwt',
       type: 'auth',

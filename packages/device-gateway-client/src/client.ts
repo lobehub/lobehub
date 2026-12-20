@@ -142,6 +142,8 @@ export interface GatewayClientOptions {
    */
   platform?: string;
   serverUrl?: string;
+  /** This connection has an operational terminal RPC handler. */
+  terminalRpc?: boolean;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
   /**
@@ -209,6 +211,7 @@ export class GatewayClient extends EventEmitter {
   private gatewayUrl: string;
   private getToken?: GatewayClientOptions['getToken'];
   private issueLoopTicket?: IssueLoopDeviceTicket;
+  private readonly terminalRpc: boolean;
   private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -224,6 +227,7 @@ export class GatewayClient extends EventEmitter {
   constructor(options: GatewayClientOptions) {
     super();
     this.issueLoopTicket = options.issueLoopTicket;
+    this.terminalRpc = !!this.issueLoopTicket && options.terminalRpc === true;
     this.token = this.issueLoopTicket ? '' : options.token;
     this.tokenType = this.issueLoopTicket ? 'jwt' : options.tokenType;
     this.clientVersion = options.clientVersion;
@@ -589,7 +593,10 @@ export class GatewayClient extends EventEmitter {
 
     // Send token as first message instead of in URL
     this.sendMessage({
-      capabilities: this.capabilities,
+      // Streaming capabilities may be refreshed independently between connects.
+      capabilities: this.terminalRpc
+        ? { ...this.capabilities, terminalRpc: true }
+        : this.capabilities,
       ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,
       token: this.token,

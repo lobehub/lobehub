@@ -602,6 +602,7 @@ export default class GatewayConnectionService extends ServiceModule {
       deviceId: this.getDeviceId(),
       gatewayUrl,
       issueLoopTicket: session.issueLoopTicket,
+      terminalRpc: !!session.issueLoopTicket && !!this.rpcHandler,
       getToken: () =>
         this.isCurrentSession(session)
           ? resolveFreshPersonalToken({
@@ -829,6 +830,7 @@ export default class GatewayConnectionService extends ServiceModule {
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
       issueLoopTicket: session.issueLoopTicket,
+      terminalRpc: !!session.issueLoopTicket && !!this.rpcHandler,
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,

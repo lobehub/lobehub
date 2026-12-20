@@ -82,6 +82,8 @@ export interface DeviceCapabilities {
   loopMcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
+  /** Supports the gateway-routed create, write, read, resize and close operations. */
+  terminalRpc?: boolean;
 }
 
 export interface AuthMessage {
