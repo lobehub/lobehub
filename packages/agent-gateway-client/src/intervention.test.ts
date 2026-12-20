@@ -55,6 +55,22 @@ describe('sanitizeAgentInterventionRequestForReview', () => {
     ).toMatchObject({ identifier: 'opencode', interactionKind: 'question', provider: 'opencode' });
   });
 
+  it('accepts a grok-build question while retaining its producer identity', () => {
+    expect(
+      sanitizeAgentInterventionRequestForReview(
+        request({
+          identifier: 'claude-code',
+          interactionKind: 'question',
+          provider: 'grok-build',
+        }),
+      ),
+    ).toMatchObject({
+      identifier: 'claude-code',
+      interactionKind: 'question',
+      provider: 'grok-build',
+    });
+  });
+
   it('keeps only canonical review fields and exact provider option ids', () => {
     const sanitized = sanitizeAgentInterventionRequestForReview(request());
 

@@ -56,13 +56,17 @@ export const startInterventionRelay = async ({
     agentType === 'copilot' ||
     agentType === 'cursor' ||
     agentType === 'devin' ||
-    agentType === 'droid'
+    agentType === 'droid' ||
+    agentType === 'grok-build'
       ? agentType
       : undefined;
   if (serverIngester && (mcpAskUserProvider || nativeAskUserProvider)) {
     if (nativeAskUserProvider) {
       askBridge = new AskUserBridge(operationId, {
-        identifier: nativeAskUserProvider === 'cursor' ? 'claude-code' : nativeAskUserProvider,
+        identifier:
+          nativeAskUserProvider === 'cursor' || nativeAskUserProvider === 'grok-build'
+            ? 'claude-code'
+            : nativeAskUserProvider,
         provider: nativeAskUserProvider,
       });
     } else if (mcpAskUserProvider) {

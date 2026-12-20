@@ -79,6 +79,42 @@ describe('startInterventionRelay', () => {
     );
   });
 
+  it('creates a claude-code-identified AskUserBridge for grok-build questions', async () => {
+    const ingester = { push: vi.fn() };
+    relay.query.mockImplementation(idle);
+
+    const { askBridge, dispose } = await startInterventionRelay({
+      agentType: 'grok-build',
+      operationId: 'op-grok',
+      resolved: { builtinTools: 'default', callerTools: [] },
+      serverIngester: ingester as never,
+    });
+    disposers.push(dispose);
+
+    expect(askBridge).toBeInstanceOf(AskUserBridge);
+
+    const pending = askBridge!.pending({
+      arguments: { questions: [] },
+      interactionKind: 'question',
+      toolCallId: 'grok-q-1',
+    });
+    await vi.waitFor(() => {
+      expect(ingester.push).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            identifier: 'claude-code',
+            interactionKind: 'question',
+            provider: 'grok-build',
+            toolCallId: 'grok-q-1',
+          }),
+          type: 'agent_intervention_request',
+        }),
+      );
+    });
+    askBridge!.resolve('grok-q-1', { result: { question: 'answer' } });
+    await expect(pending).resolves.toEqual({ result: { question: 'answer' } });
+  });
+
   it('refuses caller tools on a runtime it cannot hold to them', async () => {
     await expect(
       startInterventionRelay({
