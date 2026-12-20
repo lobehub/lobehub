@@ -9,16 +9,16 @@ import {
 import type { AcquireRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { enqueue } from './delivery';
-import { leaseMs } from './plan';
 import { fenced, invalid, type LockedTurn, type LoopState, queueTimeoutMs } from './state';
 import { writeState } from './transaction';
 
 // A heartbeat arrives before expiry. No per-step control RPC is required.
 // A local-journal worker never claims this capability, so its existing
 // shutdown, timeout and in-place recovery behavior is unchanged.
+const localLeaseMs = 15 * 60_000;
 export const sharedLeaseMs = queueTimeoutMs;
 export const ownerLifetime = (state: LoopState) =>
-  state.checkpointStoreId ? sharedLeaseMs : leaseMs;
+  state.checkpointStoreId ? sharedLeaseMs : localLeaseMs;
 
 export function selectStore(state: LoopState, request: AcquireRequest) {
   if (!state.branchId) return;

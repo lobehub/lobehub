@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   CapabilitiesRequestSchema,
@@ -11,7 +11,11 @@ import {
 import { GatewayRouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { negotiate, requireFeatures, validGateway } from './capabilities';
-import { baseFeatures, protocol } from './plan';
+import { baseFeatures, protocol } from './protocol';
+
+vi.mock('./plan', () => {
+  throw new Error('Gateway discovery must work without loading the turn planner');
+});
 
 describe('host to worker negotiation', () => {
   const gateway = create(GatewayRouteSchema, {

@@ -4,7 +4,7 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { GatewayRoute } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { viewService } from './delivery';
-import { baseFeatures, protocol } from './plan';
+import { baseFeatures, protocol } from './protocol';
 import { sha256 } from './state';
 
 type Profile = { gateway: GatewayRoute; supported: readonly string[] };

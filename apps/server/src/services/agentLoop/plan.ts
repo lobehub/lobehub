@@ -37,6 +37,7 @@ import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature, toolAnchorMode } from './modelToolChanges';
+import { baseFeatures } from './protocol';
 import {
   bindToolGrants,
   canonical,
@@ -101,9 +102,6 @@ export type PlanInput = Pick<
   | 'operationTaskId'
   | 'throwIfExecutionAborted'
 > & { inheritedSkillIds?: string[]; historicalSkillCalls?: boolean };
-export const leaseMs = 15 * 60_000;
-export const protocol = 'lobehub.loop.v1';
-export const baseFeatures = ['turn.v1', 'sync.v1', 'park.v1', 'view.v1', 'switch.v1', 'context.v1'];
 
 type Ownership = { userId: string; workspaceId?: string | null };
 
