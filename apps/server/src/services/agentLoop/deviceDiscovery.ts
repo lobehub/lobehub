@@ -16,6 +16,7 @@ const deviceCapabilities = z
   .object({
     loopMcpV1: z.boolean().optional(),
     loopDirectoryV1: z.boolean().optional(),
+    loopFileVersionV1: z.boolean().optional(),
     loopPtyV1: z.enum(['cli', 'cli-dev', 'desktop', 'desktop-dev']).optional(),
     streaming: z.object({ desktop: z.boolean(), simulator: z.boolean() }).optional(),
   })
@@ -85,11 +86,13 @@ export function loopDeviceDiscovery(
   );
   const mcp = new Set<string>();
   const directories = new Set<string>();
+  const fileVersions = new Set<string>();
   const shared = new Map<string, WorkspaceDeviceGrant>();
   async function read(): Promise<DevicePool> {
     shared.clear();
     mcp.clear();
     directories.clear();
+    fileVersions.clear();
     const empty = { online: [], sleepingCloud: [] };
     if (!configured || !policy.canUseDevice || !gateway) return empty;
     if (!policy.requestedId && (policy.target === 'none' || policy.target === 'sandbox'))
@@ -133,12 +136,12 @@ export function loopDeviceDiscovery(
       userId,
       targetUser,
       workspaceId,
-      { directories, mcp: grant ? undefined : mcp },
+      { directories, fileVersions, mcp: grant ? undefined : mcp },
     );
     if (grant && online.length) shared.set(online[0].deviceId, grant);
     return { online, sleepingCloud: [], soleOwnDeviceId: resolveSoleOwnDeviceId(online) };
   }
-  return { configured, read, mcp, shared, directories };
+  return { configured, read, mcp, shared, directories, fileVersions };
 }
 
 export type RegisteredDevice = Pick<
@@ -162,7 +165,12 @@ export async function registeredPresence(
   viewer: string,
   targetUser: string,
   workspaceId?: string,
-  projection?: { directories?: Set<string>; mcp?: Set<string>; picker?: boolean },
+  projection?: {
+    directories?: Set<string>;
+    fileVersions?: Set<string>;
+    mcp?: Set<string>;
+    picker?: boolean;
+  },
 ) {
   if (
     candidates.some(
@@ -197,6 +205,8 @@ export async function registeredPresence(
       const caps = deviceCapabilities.safeParse(JSON.parse(item.capabilitiesJson));
       if (!caps.success) throw conflict();
       if (caps.data.loopDirectoryV1) projection?.directories?.add(item.deviceId);
+      if (caps.data.loopDirectoryV1 && caps.data.loopFileVersionV1)
+        projection?.fileVersions?.add(item.deviceId);
       if (caps.data.loopMcpV1) projection?.mcp?.add(item.deviceId);
       const channel = projection?.picker && caps.data.loopPtyV1;
       online.push({

@@ -31,6 +31,7 @@ import { enqueueChild } from './delivery';
 import { deviceArguments } from './deviceArguments';
 import { verifyDelegation } from './external/plan';
 import { validateExternalReceipt } from './external/terminal';
+import { FileVersionBatch, requireResourceVersion } from './fileVersion';
 import { appendCommand, replay, scheduleCommand } from './inbox';
 import {
   assertEpoch,
@@ -48,6 +49,7 @@ import { assertStillAuthorized, readCurrentPlanBundle, withLockedTurn } from './
 import {
   assertWorkspaceDeviceGrant,
   grantableDeviceTool,
+  isDeviceFileWrite,
   workspaceDeviceFeature,
 } from './workspaceDevice';
 
@@ -78,6 +80,7 @@ export function grantFor(config: LoopDeployment, action: StoredAction) {
         action.claimedEpoch,
         action.dispatchId,
         action.expiresAt?.getTime(),
+        ...(action.resourceVersion ? [action.resourceVersion] : []),
       ]),
     )
     .digest('base64url');
@@ -89,7 +92,35 @@ export function verifyGrant(config: LoopDeployment, action: StoredAction, grant:
     revoked();
 }
 
+/** File metadata is read only after a complete authorization pass. Never
+ * hold a database transaction or turn lock across a device round trip. */
+export async function registerActionGroup(
+  db: LobeChatDatabase,
+  config: LoopDeployment,
+  request: RegisterRequest,
+) {
+  const batch = new FileVersionBatch();
+  const enter = (files: FileVersionBatch) =>
+    withLockedTurn(db, config, request.turnId, (turn) => prepareRegistration(turn, request, files));
+  const first = await enter(batch);
+  if (first) return first;
+  const confirmed = await enter(await batch.read(config));
+  if (!confirmed) revoked();
+  return confirmed;
+}
+
+/** Callers that already hold a lock can register ordinary tools only. */
 export async function register(turn: LockedTurn, request: RegisterRequest) {
+  const response = await prepareRegistration(turn, request);
+  if (!response) revoked();
+  return response;
+}
+
+async function prepareRegistration(
+  turn: LockedTurn,
+  request: RegisterRequest,
+  files?: FileVersionBatch,
+) {
   const { db, row, state } = turn;
   const { epoch, proposals, registrationId, versions } = request;
   assertEpoch(state, epoch);
@@ -143,7 +174,12 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
     encode(VersionsSchema, versions) !== encode(VersionsSchema, plan.versions)
   )
     fenced();
-  const values = proposals.map((proposal) => {
+  const writes: Array<{
+    index: number;
+    tool: (typeof plan.tools)[number];
+    wire: string;
+  }> = [];
+  const values = proposals.map((proposal, index) => {
     const { actionId, call, definitionVersion, dispatchId, deadlineMs } = proposal;
     if (
       !actionId ||
@@ -178,7 +214,13 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
     )
       revoked();
     parseArgs(call.argumentsJson, tool.schemaJson);
-    if (tool.executor === 'device') deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
+    if (tool.executor === 'device') {
+      const wire = deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
+      if (isDeviceFileWrite(tool)) {
+        if (!wire || !files) revoked();
+        writes.push({ index, tool, wire });
+      }
+    }
     return {
       deadline: new Date(Number(deadlineMs)),
       dispatchId,
@@ -189,11 +231,18 @@ export async function register(turn: LockedTurn, request: RegisterRequest) {
       proposal: encode(ProposalSchema, proposal),
       registrationDigest: digest,
       registrationId,
+      resourceVersion: null as null | string,
       status: tool.approvalRequired ? ('pending' as const) : ('approved' as const),
       version: 1,
       waitInTurn: tool.waitInTurn,
     };
   });
+  if (files && writes.length) {
+    for (const { index, tool, wire } of writes)
+      values[index].resourceVersion =
+        (await files.prepare(turn, tool, proposals[index], wire, digest)) ?? null;
+    if (files.needed) return;
+  }
   const inserted = await db
     .insert(agentLoopActions)
     .values(values)
@@ -265,7 +314,15 @@ export async function claim(
       grant: grantFor(config, action),
       deviceArgumentsJson:
         stored.executor === 'device' && !duplicate
-          ? deviceArguments(turn, plan, sources?.deviceDirectory, proposal)
+          ? deviceArguments(
+              turn,
+              plan,
+              sources?.deviceDirectory,
+              proposal,
+              isDeviceFileWrite(definition)
+                ? requireResourceVersion(stored.resourceVersion)
+                : undefined,
+            )
           : undefined,
     });
   const now = new Date();
@@ -320,9 +377,14 @@ export async function decide(
     const { plan, sources } = await readCurrentPlanBundle(turn);
     const proposal = decode(ProposalSchema, action.proposal);
     deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
+    const definition = plan.tools.find((item) => item.name === proposal.call?.name);
+    if (!definition) revoked();
+    if (
+      isDeviceFileWrite(definition) &&
+      input.resourceVersion !== requireResourceVersion(action.resourceVersion)
+    )
+      fenced();
     if (proposal.deviceOwnerId) {
-      const definition = plan.tools.find((item) => item.name === proposal.call?.name);
-      if (!definition) revoked();
       await assertWorkspaceDeviceGrant(db, turn.row, definition, proposal);
     }
   }

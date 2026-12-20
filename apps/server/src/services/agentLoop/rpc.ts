@@ -9,7 +9,7 @@ import { ActionService } from '@/server/modules/AgentLoop/proto/action_pb';
 import { AdapterService, TurnService } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { hostPhase, hostStream } from '@/server/utils/loopHostObservation';
 
-import { claim, receive, register } from './actions';
+import { claim, receive, registerActionGroup } from './actions';
 import { streamModel } from './modelAdapter';
 import { invokeTool } from './toolAdapter';
 import { registerLoopTrace } from './trace';
@@ -39,9 +39,7 @@ export function createLoopHandlers(db: LobeChatDatabase, deployment: LoopDeploym
   registerLoopTrace(router, db, deployment);
   router.service(ActionService, {
     register: (request) =>
-      hostPhase('action.register', () =>
-        withLockedTurn(db, deployment, request.turnId, (turn) => register(turn, request)),
-      ),
+      hostPhase('action.register', () => registerActionGroup(db, deployment, request)),
     claim: (request) =>
       hostPhase('action.claim', () =>
         withLockedTurn(db, deployment, request.turnId, (turn) => claim(turn, deployment, request)),

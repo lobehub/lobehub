@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { LocalSystemIdentifier, LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { eq } from 'drizzle-orm';
+import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -19,7 +20,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { claim, decide, register } from './actions';
+import { claim, decide, registerActionGroup } from './actions';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { storePlan } from './plan';
 import { PlanChanged } from './sources';
@@ -112,6 +113,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
@@ -142,7 +144,7 @@ async function setup(
     version: 1n,
     timeoutMs: 60000n,
   });
-  await withLockedTurn(db, deployment, turnId, async (turn) => {
+  const registration = await withLockedTurn(db, deployment, turnId, async (turn) => {
     const { plan, sources } = await readPlanBundle(turn);
     if (!sources || !turn.state.branchId) throw new Error('missing fixture plan');
     plan.tools = [tool];
@@ -167,33 +169,37 @@ async function setup(
       origin: 'device:AGENTS.md',
     });
     await storePlan(turn.db, turnId, turn.state.branchId, plan, undefined, sources);
-    return register(
-      turn,
-      create(RegisterRequestSchema, {
-        turnId,
-        epoch: 1n,
-        registrationId: 'reg',
-        versions: plan.versions,
-        proposals: [
-          {
-            actionId,
-            originTurn: turnId,
-            ownerTurn: turnId,
-            target: deviceId,
-            runNo: 1,
-            deadlineMs: BigInt(Date.now() + 60000),
-            definitionVersion: tool.version,
-            dispatchId: 'dispatch-dir',
-            argsDigest,
-            call: { id: 'call', name, argumentsJson },
-          },
-        ],
-      }),
-    );
+    return create(RegisterRequestSchema, {
+      turnId,
+      epoch: 1n,
+      registrationId: 'reg',
+      versions: plan.versions,
+      proposals: [
+        {
+          actionId,
+          originTurn: turnId,
+          ownerTurn: turnId,
+          target: deviceId,
+          runNo: 1,
+          deadlineMs: BigInt(Date.now() + 60000),
+          definitionVersion: tool.version,
+          dispatchId: 'dispatch-dir',
+          argsDigest,
+          call: { id: 'call', name, argumentsJson },
+        },
+      ],
+    });
   });
-  const decideOnce = () =>
+  const registerOnce = () => registerActionGroup(db, deployment, registration);
+  await registerOnce();
+  const decideOnce = (resourceVersion?: string) =>
     withLockedTurn(db, deployment, turnId, (turn) =>
-      decide(turn, actionId, { commandId: 'approve', decision: 'approve', version: 1 }, userId),
+      decide(
+        turn,
+        actionId,
+        { commandId: 'approve', decision: 'approve', version: 1, resourceVersion },
+        userId,
+      ),
     );
   const claimOnce = () =>
     withLockedTurn(db, deployment, turnId, (turn) =>
@@ -214,7 +220,7 @@ async function setup(
     );
   const current = () =>
     withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
-  return { turnId, decideOnce, claimOnce, current, argumentsJson };
+  return { turnId, decideOnce, claimOnce, current, argumentsJson, registerOnce };
 }
 
 describe('authorized directory and approval', () => {
@@ -287,4 +293,137 @@ describe('authorized directory and approval', () => {
     });
     expect(args).not.toHaveProperty('sandboxRoot');
   });
+});
+
+describe('immutable device file versions', () => {
+  const version = 'a'.repeat(64);
+  const body = (resourceVersion = version) => new Response(JSON.stringify({ resourceVersion }));
+  it.each([
+    {
+      api: 'writeFile',
+      args: { path: 'note.txt', content: 'private' },
+      targets: { path: path + '/note.txt' },
+    },
+    {
+      api: 'editFile',
+      args: { file_path: 'note.txt', old_string: 'old', new_string: 'private' },
+      targets: { file_path: path + '/note.txt' },
+    },
+    {
+      api: 'moveFiles',
+      args: { items: [{ oldPath: 'note.txt', newPath: 'new.txt' }] },
+      targets: { items: [{ oldPath: path + '/note.txt', newPath: path + '/new.txt' }] },
+    },
+  ])(
+    'binds $api at registration and replays without refreshing an approval',
+    async ({ api, args, targets }) => {
+      const probe = vi.fn(async (_url: string, _init: RequestInit) => body());
+      vi.stubGlobal('fetch', probe);
+      const { current, decideOnce, claimOnce, registerOnce } = await setup(api, args);
+      const [url, init] = probe.mock.calls[0];
+      expect(url).toBe(deployment.LOOP_DEVICE_GATEWAY_URL + '/loop/v1/file-version');
+      expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+      const raw = init.body as string;
+      expect(JSON.parse(raw)).toEqual({
+        api,
+        args: targets,
+        __loopDirectory: { path, root: path },
+      });
+      const { payload } = await jwtVerify(
+        new Headers(init.headers).get('authorization')!.slice(7),
+        new TextEncoder().encode(deployment.LOOP_GATEWAY_JWT_SECRET),
+        { issuer: 'urn:lobehub:loop', audience: 'urn:lobehub:loop:file-version' },
+      );
+      expect(payload).toMatchObject({ sub: userId, deviceId, bodyDigest: sha256(raw) });
+      expect(payload.exp! - payload.iat!).toBe(30);
+      expect(payload).not.toHaveProperty('deviceOwnerId');
+      probe.mockImplementation(async () => body('b'.repeat(64)));
+      await registerOnce();
+      expect((await current()).pendingActions[0]).toMatchObject({
+        workingDirectory: path,
+        resourceVersion: version,
+      });
+      expect(
+        (await pendingActions(db, deployment, { userId }, { topicId })).items[0].action
+          .resourceVersion,
+      ).toBe(version);
+      await expect(decideOnce()).rejects.toThrow();
+      await expect(decideOnce('b'.repeat(64))).rejects.toThrow();
+      await decideOnce(version);
+      const delivery = await claimOnce();
+      expect(JSON.parse(delivery.deviceArgumentsJson!).__loopDirectory).toEqual({
+        path,
+        root: path,
+        resourceVersion: version,
+      });
+      expect((await claimOnce()).deviceArgumentsJson).toBeUndefined();
+      expect(probe).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each([false, true])('blocks unversioned historical writes (approved=%s)', async (approved) => {
+    vi.stubGlobal('fetch', async () => body());
+    const { decideOnce, claimOnce } = await setup('writeFile', {
+      path: 'note.txt',
+      content: 'new',
+    });
+    if (approved) await decideOnce(version);
+    await db
+      .update(agentLoopActions)
+      .set({ resourceVersion: null })
+      .where(eq(agentLoopActions.id, actionId));
+    await expect(approved ? claimOnce() : decideOnce(version)).rejects.toThrow();
+    const [action] = await db
+      .select({ sent: agentLoopActions.dispatchedAt })
+      .from(agentLoopActions)
+      .where(eq(agentLoopActions.id, actionId));
+    expect(action.sent).toBeNull();
+  });
+  it.each([
+    { api: 'writeFile', args: { path: 'x'.repeat(4097), content: 'private' } },
+    {
+      api: 'moveFiles',
+      args: {
+        items: Array.from({ length: 33 }, (_, i) => ({ newPath: 'b' + i, oldPath: 'a' + i })),
+      },
+    },
+  ])('rejects oversized $api requests before reaching the device', async ({ api, args }) => {
+    const probe = vi.fn(async () => body());
+    vi.stubGlobal('fetch', probe);
+    await expect(setup(api, args)).rejects.toThrow();
+    expect(probe).not.toHaveBeenCalled();
+  });
+  it('revalidates the grant after reading device metadata and before revealing the group', async () => {
+    vi.stubGlobal('fetch', async () => {
+      await db.update(devices).set({ defaultCwd: '/next' }).where(eq(devices.deviceId, deviceId));
+      return body();
+    });
+    await expect(setup('writeFile', { path: 'note.txt', content: 'new' })).rejects.toBeInstanceOf(
+      PlanChanged,
+    );
+    expect(
+      await db
+        .select({ id: agentLoopActions.id })
+        .from(agentLoopActions)
+        .where(eq(agentLoopActions.id, actionId)),
+    ).toEqual([]);
+  });
+  it.each([200, 403])(
+    'fails closed before registration if version proof is invalid (%s)',
+    async (status) => {
+      vi.stubGlobal(
+        'fetch',
+        async () =>
+          new Response(JSON.stringify({ resourceVersion: version, private: 'hidden' }), { status }),
+      );
+      await expect(setup('writeFile', { path: 'note.txt', content: 'new' })).rejects.toThrow(
+        'File version unavailable',
+      );
+      expect(
+        await db
+          .select({ id: agentLoopActions.id })
+          .from(agentLoopActions)
+          .where(eq(agentLoopActions.id, actionId)),
+      ).toEqual([]);
+    },
+  );
 });

@@ -50,6 +50,7 @@ export function deviceArguments(
   plan: Plan,
   directory: DeviceDirectory | undefined,
   proposal: Proposal,
+  resourceVersion?: string,
 ) {
   const call = proposal.call;
   const tool = plan.tools.find((item) => item.name === call?.name);
@@ -77,12 +78,17 @@ export function deviceArguments(
   const args = Object.fromEntries(
     Object.entries(input).filter(([key]) => Object.hasOwn(schema.properties!, key)),
   );
+  if (resourceVersion && !directory.path) revoked();
   if (directory.path) {
     if (!directory.registeredRoot) revoked();
     scopeArguments(api, args, directory.path);
     // The endpoint checks the physical path against the enrolled root and
     // the narrower approval scope. Only a claim can supply this envelope.
-    args.__loopDirectory = { root: directory.registeredRoot, path: directory.path };
+    args.__loopDirectory = {
+      root: directory.registeredRoot,
+      path: directory.path,
+      resourceVersion,
+    };
   }
   if (api === LocalSystemApiName.runCommand) {
     if (

@@ -79,6 +79,21 @@ describe('independent gateway presence', () => {
     expect(await lookup().check(deviceId)).toBe(false);
     expect(listDevices).toHaveBeenCalledTimes(2);
   });
+  it('admits file changes only while both explicit device capabilities are present', async () => {
+    const source = discovery();
+    const update = async (caps: Record<string, unknown>) => {
+      listDevices.mockResolvedValue({
+        items: [{ ...online, capabilitiesJson: JSON.stringify(caps) }],
+      });
+      await source.read();
+      return source.fileVersions.has(deviceId);
+    };
+    expect(await update({ loopDirectoryV1: true, loopFileVersionV1: true })).toBe(true);
+    expect(await update({ loopDirectoryV1: true })).toBe(false);
+    expect(await update({ loopFileVersionV1: true })).toBe(false);
+    await expect(update({ loopDirectoryV1: true, loopFileVersionV1: 'true' })).rejects.toThrow();
+    expect(source.fileVersions.size).toBe(0);
+  });
   it('routes required CLI devices via Go without querying the old gateway', async () => {
     const source = discovery();
     const pool = await source.read();

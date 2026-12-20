@@ -18,7 +18,7 @@ import {
   assertCanUseAgentRunConversation,
 } from '@/server/routers/lambda/aiAgent/guards';
 
-import { loadActions, projectAction } from './actionState';
+import { asAction, loadStoredActions, projectAction } from './actionState';
 import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
 import { externalHead } from './external/terminal';
@@ -46,7 +46,8 @@ export async function authorizeProjection(turn: LockedTurn, caller: Scope, write
 /** Non-blocking approvals can outlive both the original turn and the next
  * foreground send. Resolve the current owner before exposing any arguments. */
 async function ownerActions(turn: LockedTurn) {
-  const stored = await loadActions(turn, true);
+  const rows = await loadStoredActions(turn, true);
+  const stored = rows.map(({ action, receipt }) => asAction(action, receipt));
   const actions = stored.map(projectAction);
   if (actions.some((action) => action.executor === 'device')) {
     const { plan, sources, changed } = await readPlanBundle(turn);
@@ -60,8 +61,11 @@ async function ownerActions(turn: LockedTurn) {
           definition &&
           grantableDeviceTool(definition) &&
           definition.version === stored[index].proposal?.definitionVersion
-        )
+        ) {
           action.workingDirectory = directory.path ?? null;
+          const resourceVersion = rows[index].action.resourceVersion;
+          if (resourceVersion) action.resourceVersion = resourceVersion;
+        }
       }
   }
   const claimed = actions

@@ -110,6 +110,12 @@ export function grantableDeviceTool(
   );
 }
 
+export function isDeviceFileWrite(
+  tool: Pick<ToolDefinition, 'namespace' | 'executor' | 'scopes' | 'apiName'>,
+) {
+  return grantableDeviceTool(tool) && ['writeFile', 'editFile', 'moveFiles'].includes(tool.apiName);
+}
+
 /** Share only a specifically selected machine. Never inherit a user's MCP,
  * browser, desktop agent or remote-device controller on that machine. */
 export function bindWorkspaceDevice(

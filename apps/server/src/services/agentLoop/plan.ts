@@ -44,7 +44,7 @@ import {
   version,
 } from './sources';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
-import { bindWorkspaceDevice, workspaceDeviceFeature } from './workspaceDevice';
+import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
 type ProjectLookup = { projectDevice?: ReturnType<typeof projectDeviceLookup> };
@@ -187,6 +187,8 @@ export function projectTools(
       ? policy.readOnly
       : api?.annotations?.readOnlyHint === true || api?.readOnly === true;
     const approvalRequired =
+      (identifier === 'lobe-local-system' &&
+        ['writeFile', 'editFile', 'moveFiles'].includes(apiName)) ||
       api?.humanIntervention === 'always' ||
       api?.humanIntervention === 'required' ||
       typeof api?.humanIntervention === 'object' ||
@@ -365,7 +367,15 @@ export async function projectSources(
     result.executionPlan?.target === 'local',
     deviceDiscovery.directories,
   );
-  return { tools, materials, deviceDirectory };
+  return {
+    tools: tools.filter(
+      (tool) =>
+        !isDeviceFileWrite(tool) ||
+        (!!deviceDirectory?.path && deviceDiscovery.fileVersions.has(tool.target)),
+    ),
+    materials,
+    deviceDirectory,
+  };
 }
 
 export async function reserveBranch(

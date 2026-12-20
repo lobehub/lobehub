@@ -1,11 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
-
 import { readBlobWithLimit } from '@lobechat/utils/imageToBase64';
 import { TRPCError } from '@trpc/server';
-import { SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { deviceProof } from '@/server/modules/AgentLoop/deviceProof';
 import { workspaceDeviceGrant } from '@/server/services/agentLoop/workspaceDevice';
 
 import { assertDeviceExecAllowed } from './guards';
@@ -97,21 +95,7 @@ export async function relayLoopTerminal<M extends Method>(
   }
 
   const body = JSON.stringify({ method, params: params.data, client: input.client });
-  const now = Math.floor(Date.now() / 1000);
-  const token = await new SignJWT({
-    ...grant,
-    bodyDigest: createHash('sha256').update(body).digest('hex'),
-    deviceId,
-    workspaceId: ctx.workspaceId,
-  })
-    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-    .setSubject(ctx.userId)
-    .setIssuer('urn:lobehub:loop')
-    .setAudience('urn:lobehub:loop:terminal-rpc')
-    .setIssuedAt(now)
-    .setExpirationTime(now + 30)
-    .setJti(randomUUID())
-    .sign(new TextEncoder().encode(config.LOOP_GATEWAY_JWT_SECRET));
+  const token = await deviceProof(config, 'terminal-rpc', ctx, { deviceId, ...grant }, body);
 
   try {
     // Deployment URLs are validated HTTP(S) service roots, never caller input.

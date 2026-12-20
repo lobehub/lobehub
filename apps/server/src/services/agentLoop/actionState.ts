@@ -46,7 +46,12 @@ export function projectAction(action: Action): LoopAction {
   });
 }
 
-export async function loadActions({ db, row }: LockedTurn, pendingOnly = false) {
+export async function loadActions(turn: LockedTurn, pendingOnly = false) {
+  const rows = await loadStoredActions(turn, pendingOnly);
+  return rows.map(({ action, receipt }) => asAction(action, receipt));
+}
+
+export async function loadStoredActions({ db, row }: LockedTurn, pendingOnly = false) {
   const actions = await db
     .select({ action: agentLoopActions, receipt: agentLoopReceipts.receipt })
     .from(agentLoopActions)
@@ -60,7 +65,7 @@ export async function loadActions({ db, row }: LockedTurn, pendingOnly = false) 
       ),
     )
     .orderBy(agentLoopActions.createdAt, agentLoopActions.id);
-  return actions.map(({ action, receipt }) => asAction(action, receipt));
+  return actions;
 }
 
 export async function actionOwner(db: LobeChatDatabase, actionId: string) {
