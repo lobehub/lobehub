@@ -335,7 +335,7 @@ class OperationSubscriptionImpl implements OperationSubscription {
  * (from the per-op `lastEventId`) before `resume_complete`, so subscriptions
  * emit in arrival order with no client-side resume buffering.
  *
- * Protocol reference: packages/agent-gateway-client/PROTOCOL_V2.md §4, §6.
+ * Protocol reference: packages/agent-gateway-client/PROTOCOL_V2.md `4, `6.
  */
 /**
  * Linear-time trailing-slash strip (a `/\/+$/` regex is flagged as polynomial
@@ -600,9 +600,19 @@ export class GatewayMuxClient {
 
   // ─── Connection logic ───
 
+  /** A token can settle in the microtask before the idle-close timer fires.
+   * A replacement subscription added synchronously still owns this dial. */
+  private finishTokenRequest(generation: number): boolean {
+    if (generation !== this.connectGeneration) return false;
+    this.connectInFlight = false;
+    if (!this.isIdle()) return true;
+    this.disconnect();
+    return false;
+  }
+
   private async doConnect(): Promise<void> {
     if (this.declaredUnavailable) return;
-    if (this.intentionalDisconnect || this.ws || this.connectInFlight) return;
+    if (this.intentionalDisconnect || this.ws || this.connectInFlight || this.isIdle()) return;
     const generation = ++this.connectGeneration;
     this.connectInFlight = true;
     this.clearReconnectTimer();
@@ -618,8 +628,7 @@ export class GatewayMuxClient {
     try {
       token = await this.getToken();
     } catch (error) {
-      if (generation !== this.connectGeneration) return;
-      this.connectInFlight = false;
+      if (!this.finishTokenRequest(generation)) return;
       this.listeners.emit(
         'error',
         error instanceof Error ? error : new Error('Failed to obtain gateway token'),
@@ -627,9 +636,7 @@ export class GatewayMuxClient {
       this.handleConnectionLost(undefined, true);
       return;
     }
-    // `disconnect()` or a newer attempt superseded this one while awaiting.
-    if (generation !== this.connectGeneration) return;
-    this.connectInFlight = false;
+    if (!this.finishTokenRequest(generation)) return;
 
     try {
       const ws = new WebSocket(this.buildWsUrl(token));
