@@ -136,7 +136,7 @@ export class TurnStore {
       const input = create(StreamModelRequestSchema, {
         attemptId: attemptIdFor(claimId),
         epoch: BigInt(epoch),
-        messages: await loadSpine(turn, plan),
+        messages: state.external ? [] : await loadSpine(turn, plan),
         model: plan?.route?.model ?? row.model,
         provider: plan?.route?.provider ?? row.provider,
         systemRole,
@@ -168,6 +168,15 @@ export class TurnStore {
         await writeState(turn, {
           ...state,
           claimId,
+          ...(state.epoch === 0 && {
+            claimedAtMs: Date.now(),
+            workerStartedAtMs:
+              request.workerStartedAtMs &&
+              request.workerStartedAtMs > 0n &&
+              request.workerStartedAtMs <= BigInt(Number.MAX_SAFE_INTEGER)
+                ? Number(request.workerStartedAtMs)
+                : undefined,
+          }),
           epoch,
           inputDigest,
           leaseUntilMs,

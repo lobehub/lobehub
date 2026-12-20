@@ -1,6 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import { consumeStreamUntilDone, type OnFinishData } from '@lobechat/model-runtime';
-import { type ModelUsage, ModelUsageSchema, RequestTrigger } from '@lobechat/types';
+import {
+  type LoopAttemptTiming,
+  type ModelUsage,
+  ModelUsageSchema,
+  RequestTrigger,
+} from '@lobechat/types';
 
 import { loopAttemptMetadata } from '@/business/server/agent-run/loopAccounting';
 import type { LobeChatDatabase } from '@/database/type';
@@ -17,6 +22,7 @@ import {
 } from '@/server/modules/ModelRuntime';
 
 import { finalizeAttempt } from './attempts';
+import { finishTiming, noteOutput } from './attemptTiming';
 import { notifyStep } from './hostHooks';
 import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
 import { evidencePrefix, expandPrefix, payloadFor, rememberPrefix } from './modelInput';
@@ -71,6 +77,7 @@ async function callModel(
   signal: AbortSignal,
   emit: (frame: Frame) => Promise<void>,
   boundary: AttemptBoundary,
+  timing: LoopAttemptTiming,
 ) {
   const { userId, agentId, operationId, topicId } = owner;
   const { provider } = input;
@@ -98,6 +105,8 @@ async function callModel(
       callback: {
         onCompletion: async (data) => {
           completion = data;
+          if (data.usage) timing.usageAtMs ??= Date.now();
+          if (data.toolsCalling?.length && !calls?.length) noteOutput(timing, 'tool');
           if (data.error) {
             failed = true;
             failure = data.error;
@@ -108,6 +117,7 @@ async function callModel(
         },
         onToolsCalling: ({ toolsCalling }) => {
           calls = toolsCalling;
+          if (toolsCalling.length) noteOutput(timing, 'tool');
           if (toolsCalling.length) boundary.output = true;
         },
         onError: async (error: unknown) => {
@@ -116,12 +126,14 @@ async function callModel(
         },
         onText: async (text) => {
           if (!text) return;
+          noteOutput(timing, 'text');
           streamedText = true;
           boundary.output = true;
           await emit({ textDelta: text });
         },
         onThinking: async (reasoning) => {
           if (!reasoning) return;
+          noteOutput(timing, 'reasoning');
           streamedReasoning = true;
           boundary.output = true;
           await emit({ reasoningDelta: reasoning });
@@ -152,6 +164,7 @@ async function callModel(
     },
   );
   await consumeStreamUntilDone(response);
+  timing.streamEndedAtMs = Date.now();
   signal.throwIfAborted();
   if (failed || !completion || (!streamedText && !completion.text && !calls?.length)) {
     const evidence = evidenceFor(
@@ -167,9 +180,14 @@ async function callModel(
     });
     return;
   }
-  if (!streamedReasoning && completion.reasoning?.content)
+  if (!streamedReasoning && completion.reasoning?.content) {
+    noteOutput(timing, 'reasoning');
     await emit({ reasoningDelta: completion.reasoning.content });
-  if (!streamedText && completion.text) await emit({ textDelta: completion.text });
+  }
+  if (!streamedText && completion.text) {
+    noteOutput(timing, 'text');
+    await emit({ textDelta: completion.text });
+  }
   const evidence = evidenceFor(boundary);
   evidence.upstreamId = completion.routeAttempt?.requestId ?? evidence.upstreamId;
   // Progress hooks are notifications. A failed delivery must not reclassify
@@ -220,6 +238,7 @@ export async function* streamModel(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
+  const timing: LoopAttemptTiming = { adapterReceivedAtMs: Date.now() };
   const expanded = expandPrefix(input);
   if (!expanded) {
     yield create(StreamModelResponseSchema, {
@@ -234,6 +253,7 @@ export async function* streamModel(
   let owner: Awaited<ReturnType<TurnStore['dispatch']>>;
   try {
     owner = await store.dispatch(input);
+    timing.admittedAtMs = Date.now();
   } catch (error) {
     if (!(error instanceof PlanChanged)) throw error;
     yield create(StreamModelResponseSchema, {
@@ -263,6 +283,7 @@ export async function* streamModel(
             : 'completed',
         frame.usage,
         frame.evidence?.upstreamId,
+        finishTiming(timing, boundary.diagnostics, boundary.startedAt),
       );
       finished = true;
       if (!frame.errorMessage) rememberPrefix(input, owner, frame.evidence?.projectionCursor);
@@ -290,7 +311,7 @@ export async function* streamModel(
     route: owner.plan?.route?.routeRef,
     trace: owner.plan?.tracePolicy === 'full',
   };
-  const producer = callModel(db, owner, input, cancellation, emit, boundary)
+  const producer = callModel(db, owner, input, cancellation, emit, boundary, timing)
     .catch(async (error: unknown) => {
       if (finished) return;
       if (!cancellation.aborted)
@@ -300,7 +321,15 @@ export async function* streamModel(
           finishReason: 'error',
           evidence: evidenceFor(boundary, classifyFailure(boundary, error)),
         });
-      else if (owner.plan) await finalizeAttempt(db, input, 'unknown');
+      else if (owner.plan)
+        await finalizeAttempt(
+          db,
+          input,
+          'unknown',
+          undefined,
+          undefined,
+          finishTiming(timing, boundary.diagnostics, boundary.startedAt),
+        );
     })
     .finally(() => writer.close())
     .catch(() => {

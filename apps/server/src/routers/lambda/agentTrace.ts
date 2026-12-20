@@ -7,6 +7,7 @@ import { GoalTraceModel } from '@/database/models/goalTrace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileS3 } from '@/server/modules/S3';
+import { operationTiming } from '@/server/services/agentLoop/operationTiming';
 import { exportTrace } from '@/server/services/agentLoop/traceArchive/export';
 import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
 import { publication, traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
@@ -60,6 +61,17 @@ const scopedOperation = agentTraceProcedure
   });
 
 export const agentTraceRouter = router({
+  getOperationTiming: scopedOperation
+    .input(
+      operationInput.extend({
+        offset: z.number().int().nonnegative().max(1_000_000).default(0),
+        limit: z.number().int().min(1).max(100).default(100),
+      }),
+    )
+    .query(async ({ ctx, input }) => ({
+      success: true as const,
+      data: await operationTiming(ctx.serverDB, ctx.operation, input),
+    })),
   getTraceIndex: scopedOperation
     .input(
       traceInput.extend({

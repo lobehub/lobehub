@@ -61,6 +61,43 @@ describe('agentTraceRouter', () => {
     router = createCaller(ctx);
   });
 
+  describe('getOperationTiming', () => {
+    it('keeps absent native timing unknown for legacy operations without reading a snapshot', async () => {
+      mocks.findOwnOperationById.mockResolvedValue({
+        id: 'op-legacy',
+        topicId: 'topic',
+        status: 'done',
+        startedAt: new Date(1000),
+        completedAt: new Date(2000),
+      });
+      await expect(router.getOperationTiming({ operationId: 'op-legacy' })).resolves.toEqual({
+        success: true,
+        data: {
+          operationId: 'op-legacy',
+          engine: 'legacy',
+          status: 'done',
+          legacyStartedAtMs: 1000,
+          completedAtMs: 2000,
+          attempts: [],
+        },
+      });
+      expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledOnce();
+      expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
+    });
+    it('rejects missing ownership and revoked access before querying attempt timing', async () => {
+      mocks.findOwnOperationById
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'op-a', topicId: 'topic' });
+      await expect(router.getOperationTiming({ operationId: 'op-a' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      mocks.assertCanViewTopicTargets.mockRejectedValueOnce(forbidden());
+      await expect(router.getOperationTiming({ operationId: 'op-a' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+  });
+
   describe('getSnapshotUrl', () => {
     it('signs the key recorded on the operation', async () => {
       mocks.findOwnOperationById.mockResolvedValue({ id: 'op-1', traceS3Key: TRACE_KEY });

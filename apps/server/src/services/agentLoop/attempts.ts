@@ -1,5 +1,5 @@
 import { toBinary } from '@bufbuild/protobuf';
-import { type ModelUsage, ModelUsageSchema } from '@lobechat/types';
+import { type LoopAttemptTiming, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
 import { agentLoopAttempts } from '@/database/schemas';
@@ -52,6 +52,7 @@ export function sumUsage(values: (ModelUsage | null | undefined)[]) {
 /** Admission precedes dispatch. Both request and attempt identities are fenced.
  * Absence of a completion receipt does not authorize another provider call. */
 export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest) {
+  if (turn.state.external) fenced();
   const { db, row, state } = turn;
   if (state.phase === 'committed' || (!state.branchId && state.phase === 'dispatched')) reused();
   assertEpoch(state, input.epoch);
@@ -123,6 +124,7 @@ export async function finalizeAttempt(
   status: 'completed' | 'failed' | 'unknown',
   usage?: TokenUsage,
   upstreamId?: string,
+  timing?: LoopAttemptTiming,
 ) {
   const now = new Date();
   await db
@@ -130,6 +132,7 @@ export async function finalizeAttempt(
     .set({
       completedAt: now,
       status,
+      timing,
       updatedAt: now,
       usage: parseUsage(usage),
       upstreamId,
