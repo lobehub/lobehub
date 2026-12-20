@@ -21,7 +21,7 @@ import { getAuthInfo } from '../../../api/http';
 import { log } from '../../../utils/logger';
 import { loadTraceSelection, resolveTraceTarget } from './selection';
 import { resolveSnapshotOrExit } from './snapshot';
-import { printTrajectorySummary, TrajectoryStrip } from './trajectoryView';
+import { formatReplayUsage, printTrajectorySummary, TrajectoryStrip } from './trajectoryView';
 
 type ReplaySource = Pick<ExecutionSnapshot, 'model' | 'operationId' | 'provider' | 'steps'>;
 
@@ -298,19 +298,15 @@ const printAttempt = (attempt: ReplayAttempt) => {
     return;
   }
 
-  const meta = [
-    `${attempt.durationMs}ms`,
-    attempt.usage?.promptTokens === undefined ? undefined : `in ${attempt.usage.promptTokens}`,
-    attempt.usage?.completionTokens === undefined
-      ? undefined
-      : `out ${attempt.usage.completionTokens}`,
-  ]
+  const meta = [`${attempt.durationMs}ms`, formatReplayUsage(attempt.usage)]
     .filter(Boolean)
     .join('  ');
   console.log(pc.dim(`  ${meta}`));
 
   if (attempt.judge) {
     const verdict = attempt.judge.passed ? pc.green('PASS') : pc.red('FAIL');
+    if (attempt.judge.usage)
+      console.log(pc.dim('  Judge tokens  ' + formatReplayUsage(attempt.judge.usage)));
     console.log(
       `  ${verdict} ${attempt.judge.score.toFixed(2)} ${pc.dim(attempt.judge.reason ?? '')}`,
     );

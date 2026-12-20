@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { replayFrozenCall } from './replayFrozenCall';
+import { judgeReplay, replayFrozenCall } from './replayFrozenCall';
 
 const target = { label: 'test/model', model: 'model', provider: 'test' };
 const tool = {
@@ -15,6 +15,47 @@ const connection = (fetcher: typeof fetch) => ({
 });
 
 describe('model-only replay', () => {
+  it('records the new request and the judge separately, preserving reported zeroes', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: 'ok' } }],
+          usage: { input_tokens: 3, output_tokens: 0 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: '{"score":1}' } }],
+          usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+        }),
+      );
+    const route = connection(fetcher);
+    const attempt = await replayFrozenCall({ call, connection: route, target });
+    const judge = await judgeReplay({
+      actual: attempt.content,
+      criteria: 'test',
+      connection: route,
+      judgeModel: { ...target, provider: 'grader' },
+    });
+    expect(attempt.usage).toEqual({ promptTokens: 3, completionTokens: 0 });
+    expect(judge?.usage).toEqual({ promptTokens: 5, completionTokens: 1, totalTokens: 6 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[1][0]).toBe('https://local.example/webapi/chat/grader');
+    expect(fetcher.mock.calls[1][1].redirect).toBe('error');
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).not.toHaveProperty('tools');
+  });
+
+  it('does not count a provider total as input or output', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ choices: [], usage: { prompt_tokens: -1, total_tokens: 7 } }),
+      );
+    const result = await replayFrozenCall({ call, connection: connection(fetcher), target });
+    expect(result.usage).toEqual({ totalTokens: 7 });
+  });
+
   it('only sends inert schema fields and generation controls, returning tool calls as data', async () => {
     const fetcher = vi.fn().mockResolvedValue(
       Response.json({

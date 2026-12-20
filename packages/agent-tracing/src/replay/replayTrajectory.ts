@@ -42,7 +42,7 @@ export interface TrajectoryResult {
    * demanding an identical tool sequence would fail it for succeeding
    * differently.
    */
-  verdict?: { passed: boolean; reason?: string; score: number };
+  verdict?: ReplayAttempt['judge'];
 }
 
 export interface ReplayTrajectoryParams {

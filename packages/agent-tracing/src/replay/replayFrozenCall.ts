@@ -8,6 +8,7 @@ import {
   type FrozenCall,
   type ModelTarget,
 } from './payload';
+import { replayChatUrl, type ReplayUsage, replayUsage } from './transport';
 
 const JUDGE_THRESHOLD = 0.6;
 
@@ -15,10 +16,10 @@ export interface ReplayAttempt {
   content: string;
   durationMs: number;
   error?: string;
-  judge?: { passed: boolean; reason?: string; score: number };
+  judge?: { passed: boolean; reason?: string; score: number; usage?: ReplayUsage };
   model: string;
   toolCalls: Array<{ arguments?: string; name: string }>;
-  usage?: { completionTokens?: number; promptTokens?: number };
+  usage?: ReplayUsage;
 }
 
 /** How a caller reaches `/webapi/chat/<provider>` — CLIs differ only in auth. */
@@ -56,23 +57,12 @@ export const replayFrozenCall = async ({
   const fetchImpl = connection.fetch ?? fetch;
   try {
     const request = buildReplayRequest({ call, maxTokens, target, temperature, withTools });
-    if (
-      !target.provider ||
-      target.provider === '.' ||
-      target.provider === '..' ||
-      /[\\/?#]/.test(target.provider)
-    ) {
-      throw new Error('Invalid provider for model replay.');
-    }
-    const res = await fetchImpl(
-      `${connection.serverUrl}/webapi/chat/${encodeURIComponent(target.provider)}`,
-      {
-        body: JSON.stringify(request),
-        headers: connection.headers,
-        method: 'POST',
-        redirect: 'error',
-      },
-    );
+    const res = await fetchImpl(replayChatUrl(connection.serverUrl, target.provider), {
+      body: JSON.stringify(request),
+      headers: connection.headers,
+      method: 'POST',
+      redirect: 'error',
+    });
 
     if (!res.ok) {
       return {
@@ -85,7 +75,7 @@ export const replayFrozenCall = async ({
     }
 
     const body = (await res.json()) as {
-      usage?: { completion_tokens?: number; prompt_tokens?: number };
+      usage?: unknown;
     };
 
     return {
@@ -93,10 +83,7 @@ export const replayFrozenCall = async ({
       durationMs: Date.now() - startedAt,
       model: target.label,
       toolCalls: extractToolCalls(body),
-      usage: {
-        completionTokens: body?.usage?.completion_tokens,
-        promptTokens: body?.usage?.prompt_tokens,
-      },
+      usage: replayUsage(body?.usage),
     };
   } catch (error) {
     return {
@@ -130,6 +117,7 @@ export const judgeReplay = async ({
   expected,
   judgeModel,
 }: JudgeReplayParams): Promise<ReplayAttempt['judge']> => {
+  let usage: ReplayUsage | undefined;
   const result = await match(
     {
       actual,
@@ -144,8 +132,19 @@ export const judgeReplay = async ({
         weight: 1,
       },
     },
-    createJudgeContext({ ...connection, judgeModel }),
+    createJudgeContext({
+      ...connection,
+      judgeModel,
+      reportUsage: (value) => {
+        usage = value;
+      },
+    }),
   );
 
-  return { passed: result.passed, reason: result.reason, score: result.score };
+  return {
+    passed: result.passed,
+    reason: result.reason,
+    score: result.score,
+    ...(usage ? { usage } : {}),
+  };
 };
