@@ -163,6 +163,20 @@ describe('aiAgentRouter.getSubAgentTaskStatus', () => {
       });
       expect(mockGetOperationStatus).toHaveBeenCalledTimes(1);
     });
+    it('uses the ordinary thread default for legacy rows without a status', async () => {
+      await serverDB.update(threads).set({ status: null }).where(eq(threads.id, testThreadId));
+      const caller = aiAgentRouter.createCaller(createTestContext());
+      const result = await caller.getSubAgentTaskStatus(threadTaskInput(testThreadId));
+
+      expect(result.status).toBe('processing');
+      expect(result.taskDetail?.status).toBe(ThreadStatus.Active);
+      const [stored] = await serverDB
+        .select({ status: threads.status })
+        .from(threads)
+        .where(eq(threads.id, testThreadId));
+      expect(stored.status).toBeNull();
+    });
+
     it('should return task status from Thread table', async () => {
       const caller = aiAgentRouter.createCaller(createTestContext());
 

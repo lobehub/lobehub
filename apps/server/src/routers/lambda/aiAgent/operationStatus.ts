@@ -20,6 +20,13 @@ import { createUiMessageFileUrlResolver } from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
+// The thread table predates task status. Project the same default used by
+// ThreadModel.create for historical rows, without changing the stored value.
+const taskThreadStatus = z
+  .enum(ThreadStatus)
+  .nullable()
+  .transform((status) => status ?? ThreadStatus.Active);
+
 const extractTaskErrorMessage = (error: unknown): string | undefined => {
   if (!error || typeof error !== 'object') return undefined;
 
@@ -241,7 +248,8 @@ export const operationStatusRouter = router({
         [ThreadStatus.Todo]: 'processing',
       };
 
-      const taskStatus = threadStatusToTaskStatus[thread.status] || 'processing';
+      const taskStatus =
+        threadStatusToTaskStatus[taskThreadStatus.parse(thread.status)] || 'processing';
       const metadata = thread.metadata;
 
       // 3. Try to get real-time status from Redis (for active tasks)
@@ -368,7 +376,7 @@ export const operationStatusRouter = router({
       // stale title, result or message list if access changed in flight.
       const updatedThread = await readThread(thread.topicId);
       const updatedMetadata = updatedThread.metadata;
-      const updatedStatus = updatedThread.status;
+      const updatedStatus = taskThreadStatus.parse(updatedThread.status);
       const updatedTaskStatus = threadStatusToTaskStatus[updatedStatus] || 'processing';
 
       if (updatedTaskStatus === 'failed') {
