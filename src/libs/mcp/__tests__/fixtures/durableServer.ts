@@ -28,7 +28,11 @@ export function task(status: string) {
     lastUpdatedAt: timestamp,
   };
 }
-export async function startDurableServer(reply: Result, withTasks = false) {
+export async function startDurableServer(
+  reply: Result,
+  withTasks = false,
+  capabilities: Record<string, unknown> = {},
+) {
   const requests: Wire[] = [];
   const serverInfo = { name: 'local-durable-mcp', version: '1.0.0' };
   const server = createServer(async (req, res) => {
@@ -50,6 +54,7 @@ export async function startDurableServer(reply: Result, withTasks = false) {
         ttlMs: 0,
         capabilities: {
           tools: { listChanged: true },
+          ...capabilities,
           ...(withTasks && { extensions: { 'io.modelcontextprotocol/tasks': {} } }),
         },
       };
