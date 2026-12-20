@@ -1,6 +1,7 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
 import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
+import { readTaskChannelDelivery } from './delivery';
 import type { TaskLabelRef } from './label';
 
 export * from './archive';
@@ -362,7 +363,33 @@ export interface TaskContext {
   lifecycle?: TaskLifecycleAudit;
   origin?: TaskOriginContext;
   scheduler?: TaskSchedulerContext;
+  skip?: {
+    /** The running operation of an automation task that judged its tick had
+     * nothing to do. When that operation finishes cleanly the lifecycle settles
+     * its run as `skipped` instead of `completed`: no success notification, no
+     * brief, no Channel post, and it does not count against `maxExecutions`. */
+    requestedByOperationId?: string;
+  };
 }
+
+/** Run (`task_topics.status`) a clean automation tick lands as when its agent
+ *  reported there was nothing to do this time. */
+export const TASK_RUN_SKIPPED_STATUS = 'skipped';
+
+/**
+ * Whether a successful scheduled run notifies the owner, from
+ * `config.schedule.notifyOnSuccess`. Missing = on when results only reach the
+ * creator's Topic, off when the task has a Channel delivery (`config.delivery`)
+ * because the run's answer is already posted there. An explicit value always
+ * wins. Failure notifications are not affected by this switch.
+ */
+export const readScheduleNotifyOnSuccess = (config: unknown): boolean => {
+  const notifyOnSuccess = (
+    config as { schedule?: { notifyOnSuccess?: unknown } } | null | undefined
+  )?.schedule?.notifyOnSuccess;
+  if (typeof notifyOnSuccess === 'boolean') return notifyOnSuccess;
+  return !readTaskChannelDelivery(config);
+};
 
 // ── Task list item (shared between router response and client) ──
 
@@ -437,7 +464,7 @@ export interface TaskRecentRun {
   completedAt: Date | null;
   createdAt: Date;
   seq: number;
-  /** `task_topics.status`: 'running', 'completed', 'failed', 'timeout', 'canceled', … */
+  /** `task_topics.status`: 'running', 'completed', 'skipped', 'failed', 'timeout', 'canceled', … */
   status: string;
   topicId: string | null;
   /** Null for runs recorded before the trigger was tracked. */
@@ -639,7 +666,7 @@ export interface TaskDetailActivity {
   briefType?: string;
   /**
    * Topic-only: ISO timestamp when the topic run terminated (any of
-   * completed / failed / canceled / timeout). Pair with `time` (start) to
+   * completed / skipped / failed / canceled / timeout). Pair with `time` (start) to
    * compute elapsed duration.
    */
   completedAt?: string;
@@ -778,6 +805,12 @@ export interface TaskDetailData {
   projectId?: string | null;
   schedule?: {
     maxExecutions?: number | null;
+    /**
+     * `config.schedule.notifyOnSuccess`: whether a successful scheduled run notifies the
+     * owner. Failures always notify. Missing = on, unless the task has a Channel
+     * delivery (`channelDelivery`), then off.
+     */
+    notifyOnSuccess?: boolean;
     pattern?: string | null;
     timezone?: string | null;
   };

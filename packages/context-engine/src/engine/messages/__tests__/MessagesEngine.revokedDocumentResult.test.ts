@@ -55,7 +55,6 @@ const historyWithDocumentRead = (fileIds = [DOC_ID]): UIChatMessage[] =>
 
 const createParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngineParams => ({
   capabilities: { isCanUseFC: () => true },
-  enableSystemDate: false,
   messages: historyWithDocumentRead(),
   model: 'gpt-4',
   provider: 'openai',

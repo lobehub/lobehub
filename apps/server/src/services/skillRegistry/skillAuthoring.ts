@@ -1,8 +1,10 @@
-import type {
-  AgentSkillDetail,
-  AgentSkillSummary,
-  AgentSkillWriteResult,
-  SkillAuthoringService,
+import type { SkillChangeType } from '@lobechat/builtin-tool-skills';
+import {
+  type AgentSkillDetail,
+  type AgentSkillSummary,
+  type AgentSkillWriteResult,
+  type SkillAuthoringService,
+  withLearningLog,
 } from '@lobechat/builtin-tool-skills/executionRuntime';
 
 import type { RegistrySkill } from '@/database/models/agentSkillRegistry';
@@ -18,10 +20,24 @@ const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
 
 const filePaths = (skill: RegistrySkill) => Object.keys(skill.resources ?? {}).sort();
 
+/** Carries the change type into the version note — the history the next run reads. */
+const withChangeType = (changeType?: SkillChangeType, note?: string) => {
+  if (!changeType) return note;
+  return note ? `${changeType}: ${note}` : changeType;
+};
+
 const toWriteResult = (skill: RegistrySkill): AgentSkillWriteResult => ({
   ...toSummary(skill),
   files: filePaths(skill),
 });
+
+const withUrl = async (
+  service: SkillRegistryService,
+  skill: RegistrySkill,
+): Promise<AgentSkillWriteResult> => {
+  const url = await service.buildSkillPageUrl(skill.id);
+  return { ...toWriteResult(skill), ...(url ? { url } : {}) };
+};
 
 const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   ...toSummary(skill),
@@ -45,8 +61,17 @@ export const createSkillAuthoringService = (
   service: SkillRegistryService,
 ): SkillAuthoringService => ({
   createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
-    toWriteResult(
-      await service.createAgentSkill({ agentId, body, description, files, name, note, origin }),
+    withUrl(
+      service,
+      await service.createAgentSkill({
+        agentId,
+        body,
+        description,
+        files: withLearningLog(files),
+        name,
+        note,
+        origin,
+      }),
     ),
   getSkill: async ({ agentId, id, name }) =>
     toDetail(
@@ -57,15 +82,27 @@ export const createSkillAuthoringService = (
       ),
     ),
   listSkills: async ({ agentId }) => (await service.listAgentSkills(agentId)).map(toSummary),
-  updateSkill: async ({ agentId, baseVersion, body, description, files, id, name, note, origin }) =>
-    toWriteResult(
+  updateSkill: async ({
+    agentId,
+    baseVersion,
+    body,
+    changeType,
+    description,
+    files,
+    id,
+    name,
+    note,
+    origin,
+  }) =>
+    withUrl(
+      service,
       await service.updateAgentSkill({
         agentId,
         baseVersion,
         body,
         description,
         files,
-        note,
+        note: withChangeType(changeType, note),
         origin,
         target: { id, name },
       }),

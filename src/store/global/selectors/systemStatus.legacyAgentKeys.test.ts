@@ -75,10 +75,11 @@ describe('legacy `private` sidebar key', () => {
 
       expect(items).not.toContain('private');
       expect(items.filter((key) => key === 'agent')).toHaveLength(1);
-      // Stays at the end of the accordion block, with Channels right below it.
+      // Stays at the end of the accordion block, with Channels right below it;
+      // Recents, saved in a former default spot, moves to the bottom.
       expect(
-        items.slice(items.indexOf(SIDEBAR_SPACER_ID) - 2, items.indexOf(SIDEBAR_SPACER_ID)),
-      ).toEqual(['agent', 'channels']);
+        items.slice(items.indexOf(SIDEBAR_SPACER_ID) - 3, items.indexOf(SIDEBAR_SPACER_ID)),
+      ).toEqual(['agent', 'channels', 'recents']);
     });
 
     it('does not resurrect `private` through the missing-key backfill', () => {
@@ -96,6 +97,8 @@ describe('legacy `private` sidebar key', () => {
         'recents',
         'channels',
         'channels:hidden-by-default',
+        'image',
+        'image:in-more-by-default',
       ]);
       expect(systemStatusSelectors.sidebarExpandedKeys('ws-1')(legacyWorkspace)).toEqual([
         'favorites',

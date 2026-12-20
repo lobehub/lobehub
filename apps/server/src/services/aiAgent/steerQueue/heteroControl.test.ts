@@ -105,6 +105,18 @@ describe('sendHeteroControl', () => {
     expect(await readHeteroControlResult('op-1', id)).toEqual({ status: 'expired' });
   });
 
+  it('settles as expired before the wait deadline, not at it', async () => {
+    const { state } = await sendHeteroControl('op-1', 'test_command', null, {
+      pollMs: 10,
+      timeoutMs: 400,
+    });
+
+    // The message expires an interval before the caller gives up, so the wait
+    // answers the settled `expired` instead of timing out on a `pending` it
+    // happened to read before the expiry.
+    expect(state).toEqual({ status: 'expired' });
+  });
+
   it('returns what the run reported', async () => {
     const sending = sendHeteroControl('op-1', 'test_command', null, {
       pollMs: 5,

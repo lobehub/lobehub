@@ -181,7 +181,7 @@ describe('updateToolMessage guards', () => {
       metadata: { foo: 'bar' },
     });
 
-    expect(result).toEqual({ applied: false, success: false });
+    expect(result).toEqual({ applied: false, notFound: true, success: false });
   });
 
   it('merges a metadata patch over a falsy (non-object) stored metadata value', async () => {

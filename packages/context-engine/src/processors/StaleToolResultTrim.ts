@@ -1,7 +1,10 @@
+import { estimateTextTokens } from '@lobechat/token-estimator';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
+import { toEpochMs } from '../utils/toEpochMs';
+import { webResultExcerpt } from './webResultExcerpt';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
@@ -53,7 +56,7 @@ export interface StaleToolResultTrimConfig {
    */
   commandKeepChars?: number;
   /**
-   * Head chars kept when an old web-browsing search/crawl result is trimmed.
+   * Body chars kept alongside source URLs and errors in an old web result.
    * @default 1000
    */
   crawlKeepChars?: number;
@@ -77,14 +80,14 @@ export interface StaleToolResultTrimConfig {
    */
   imageCharEquivalent?: number;
   /**
-   * Trailing message count that is never trimmed. The model is actively
+   * Trailing message count protected from ordinary trims. The model is actively
    * working with the tail of the conversation; trimming there saves little and
    * risks evicting context it is about to use.
    * @default 20
    */
   keepRecentMessages?: number;
   /**
-   * Total chars of tool results below which the trim is skipped entirely —
+   * Total chars of tool results below which ordinary trims are skipped —
    * small conversations gain nothing and the gate keeps the no-op path cheap.
    * Monotone within a growing history, so it cannot flip the prefix back and
    * forth between requests.
@@ -99,6 +102,20 @@ export interface StaleToolResultTrimConfig {
    * @default 1000
    */
   pageTextKeepChars?: number;
+  /**
+   * Tool identifiers whose results and tool-call arguments are never trimmed
+   * (instructional/activation tools such as skills and tool activator).
+   * @default ['builtin-skills', 'lobe-skills', 'lobe-activator']
+   */
+  protectedToolIdentifiers?: string[];
+  /**
+   * Maximum chars kept for a single large string argument (e.g. `content`,
+   * `code`, `old_string`/`new_string`, `search`/`replace`) in historical
+   * `writeFile`, `editFile`, and `executeCode` tool calls before replacing it
+   * with a compact placeholder.
+   * @default 2000
+   */
+  toolCallArgMaxChars?: number;
   /**
    * Warm-cache break-even: assumed number of remaining LLM steps the current
    * turn will run. The trim fires on a warm cache only when
@@ -115,11 +132,21 @@ export interface StaleToolResultTrimConfig {
   warmSafetyMargin?: number;
 }
 
-interface TrimCandidate {
-  content: string;
-  index: number;
-  rule: string;
-}
+type TrimCandidate =
+  | {
+      content: string;
+      index: number;
+      kind: 'toolResult';
+      rule: string;
+    }
+  | {
+      index: number;
+      kind: 'toolCallArgs';
+      rule: string;
+      savedChars: number;
+      tool_calls?: any[];
+      tools?: any[];
+    };
 
 /** One turn's trim decision, made at its trigger and replayed by every later turn. */
 interface TurnPlan {
@@ -136,6 +163,15 @@ interface TurnPlan {
  * boundaries only move forward, so every field grows incrementally and each
  * message is indexed once per request however many turns are replayed.
  */
+/** A `readFile` result's delivered window, plus whether the service cut its tail. */
+interface ReadWindow {
+  /** 0-based end-exclusive. */
+  end: number;
+  index: number;
+  start: number;
+  truncated: boolean;
+}
+
 interface ReplayIndex {
   /** Tool chars (images weighted) in messages [0, scanned), for the size gate. */
   closedToolChars: number;
@@ -144,16 +180,42 @@ interface ReplayIndex {
   pending: Map<number, TrimCandidate>;
   /** `rawCharsPrefix[i]` = untrimmed chars (images weighted) of messages [0, i). */
   rawCharsPrefix: number[];
-  readWindowsByPath: Map<string, { end: number; index: number; start: number }[]>;
+  readWindowsByPath: Map<string, ReadWindow[]>;
   /** Messages [0, scanned) are indexed. */
   scanned: number;
   /** Chars removed by each trim accepted so far, keyed by message index. */
   trimmedSavedByIndex: Map<number, number>;
   /** Untrimmed readFile windows in [0, scanned) per path, re-derived when a later write or covering re-read arrives. */
-  untrimmedReadsByPath: Map<string, { end: number; index: number; start: number }[]>;
+  untrimmedReadsByPath: Map<string, ReadWindow[]>;
+  /** Closed web results, oldest first. The total includes summaries and notices. */
+  web: {
+    pending: Map<number, { stage: (typeof WEB_TRIM_ORDER)[number]; tokens: number }>;
+    scanned: number;
+    tokens: number;
+  };
 }
 
 const LOCAL_SYSTEM = 'lobe-local-system';
+const CLOUD_SANDBOX = 'lobe-cloud-sandbox';
+
+export const DEFAULT_PROTECTED_TOOL_IDENTIFIERS = [
+  'builtin-skills',
+  'lobe-skills',
+  'lobe-activator',
+] as const;
+
+const TOOL_CALL_ARG_IDENTIFIERS = new Set([LOCAL_SYSTEM, CLOUD_SANDBOX]);
+
+/**
+ * Runtimes whose file-system and shell results follow the same supersede rules.
+ * Both are `ComputerRuntime` subclasses, so one implementation covers them.
+ * Paths are namespaced per identifier (see `filePathKey`) because a desktop
+ * `/workspace/a.ts` and a sandbox `/workspace/a.ts` are different files — in a
+ * hybrid session an untagged key would let one supersede the other.
+ */
+const FILE_SYSTEM_IDENTIFIERS = new Set([LOCAL_SYSTEM, CLOUD_SANDBOX]);
+const filePathKey = (identifier: string | undefined, path: string) => `${identifier ?? ''}:${path}`;
+const EDIT_FILE_LARGE_FIELDS = ['old_string', 'new_string', 'search', 'replace'] as const;
 
 const imageCountOf = (message: Message) =>
   (message.pluginState as { images?: unknown[] } | undefined)?.images?.length ?? 0;
@@ -161,14 +223,8 @@ const imageCountOf = (message: Message) =>
 const charsOf = (value: unknown): number =>
   typeof value === 'string' ? value.length : value == null ? 0 : JSON.stringify(value).length;
 
-/**
- * Model-visible chars of a message for cache pricing: its content (text or
- * parts) plus the arguments of the tool calls it issued, which reach the
- * provider as `tool_calls[].function.arguments`. A large `writeFile` call is
- * mostly arguments, and leaving them out underprices the rewrite behind it.
- */
-const payloadCharsOf = (message: Message): number => {
-  let chars = charsOf(message.content);
+const toolCallArgsCharsOf = (message: Message): number => {
+  let chars = 0;
   for (const tool of (message.tools as { arguments?: unknown }[] | undefined) ?? []) {
     chars += charsOf(tool?.arguments);
   }
@@ -177,6 +233,28 @@ const payloadCharsOf = (message: Message): number => {
     chars += charsOf(call?.function?.arguments);
   }
   return chars;
+};
+
+/**
+ * Model-visible chars of a message for cache pricing: its content (text or
+ * parts) plus the arguments of the tool calls it issued, which reach the
+ * provider as `tool_calls[].function.arguments`. A large `writeFile` call is
+ * mostly arguments, and leaving them out underprices the rewrite behind it.
+ */
+const payloadCharsOf = (message: Message): number =>
+  charsOf(message.content) + toolCallArgsCharsOf(message);
+
+const parseToolCallName = (name: unknown): { apiName?: string; identifier?: string } => {
+  if (typeof name !== 'string' || name.length === 0) return {};
+  if (name.includes('____')) {
+    const [identifier, apiName] = name.split('____');
+    return { apiName, identifier };
+  }
+  const dotIndex = name.indexOf('.');
+  if (dotIndex > 0) {
+    return { apiName: name.slice(dotIndex + 1), identifier: name.slice(0, dotIndex) };
+  }
+  return {};
 };
 const BROWSER = 'lobe-browser';
 const WEB_BROWSING = 'lobe-web-browsing';
@@ -232,7 +310,12 @@ export const cacheEconomicsForProvider = (provider?: string): CacheEconomics =>
 const READ_APIS = new Set(['readFile']);
 const WRITE_APIS = new Set(['writeFile', 'editFile']);
 const COMMAND_APIS = new Set(['runCommand', 'getCommandOutput']);
+/** Sandbox-only: code runs in the same shell, so its stdout goes stale the same way. */
+const SANDBOX_CODE_APIS = new Set(['executeCode']);
 const CRAWL_APIS = new Set(['search', 'crawlSinglePage', 'crawlMultiPages']);
+const WEB_HISTORY_TOKENS = 12_000;
+const WEB_TRIM_NOTICE = '[web result trimmed]';
+const WEB_TRIM_ORDER = ['body', 'sources', 'errors', 'notice'] as const;
 const MESSAGE_READ_APIS = new Set(['readMessages', 'searchMessages']);
 
 interface PluginInfo {
@@ -286,30 +369,52 @@ const locOf = (message: Message, plugin: PluginInfo | undefined): [number, numbe
  * unless `fullContent` was requested — treating it as an unbounded full-file
  * read would let a later default read claim to cover ranges it never returned.
  */
-const effectiveReadWindow = (
+interface ReadCoverage {
+  /** 0-based end-exclusive window the result actually delivered. */
+  end: number;
+  start: number;
+  /** The service cut the body at its char cap, so the window's tail never arrived. */
+  truncated: boolean;
+}
+
+const readCoverageOf = (
   message: Message,
   plugin: PluginInfo | undefined,
-): [number, number] => {
-  const explicit = locOf(message, plugin);
-  if (explicit) return explicit;
-  return parseArguments(plugin?.arguments)?.fullContent
-    ? [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]
-    : [0, 200];
-};
+  identifier: string | undefined,
+): ReadCoverage => {
+  const state = message.pluginState as
+    | { endLine?: unknown; startLine?: unknown; totalLines?: unknown; truncated?: unknown }
+    | undefined;
+  const truncated = state?.truncated === true;
 
-/**
- * `UIChatMessage.createdAt` is an epoch-milliseconds number on the canonical
- * path; DB dumps and tests carry ISO strings. `Date.parse(number)` coerces to
- * a garbage string and yields NaN, so normalize explicitly.
- */
-const toEpochMs = (value: unknown): number | undefined => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'string') {
-    const t = Date.parse(value);
-    return Number.isFinite(t) ? t : undefined;
+  const explicit = locOf(message, plugin);
+  if (explicit) return { end: explicit[1], start: explicit[0], truncated };
+
+  if (identifier === CLOUD_SANDBOX) {
+    // The sandbox reads with 1-based inclusive `startLine`/`endLine` and
+    // returns no `loc` (see `ComputerRuntime.readFile`); an omitted range
+    // means the whole file. Normalize to the 0-based end-exclusive shape the
+    // rules compare, or a full-file read would look like a 200-line read and a
+    // later partial re-read would trim content it never covered.
+    const num = (value: unknown) => (typeof value === 'number' ? value : undefined);
+    const startLine = num(state?.startLine);
+    const endLine = num(state?.endLine);
+    const totalLines = num(state?.totalLines);
+    const start = Math.max((startLine ?? 1) - 1, 0);
+    // Clamp to the file length when both are known: the service never delivers
+    // past EOF, so claiming more would let a re-read look bigger than it was.
+    const end =
+      endLine !== undefined && totalLines !== undefined
+        ? Math.min(endLine, totalLines)
+        : (endLine ?? totalLines);
+    return { end: end ?? Number.POSITIVE_INFINITY, start, truncated };
   }
-  return undefined;
+
+  return {
+    end: parseArguments(plugin?.arguments)?.fullContent ? Number.POSITIVE_INFINITY : 200,
+    start: 0,
+    truncated,
+  };
 };
 
 /**
@@ -326,12 +431,14 @@ const toEpochMs = (value: unknown): number | undefined => {
  * the presence of LATER messages, so once trimmed a message trims identically
  * on every later request and the already-trimmed prefix stays byte-stable;
  * the trim never touches messages from the in-flight turn (after the last
- * user message), because every LLM step of a running operation re-runs this
+ * user message that starts a turn — a steer sent into the running operation
+ * continues it), because every LLM step of a running operation re-runs this
  * pipeline and rewriting the prefix mid-operation would cold the warm prompt
  * cache for every remaining step; and when the turn boundary itself has a
  * warm cache (user followed up within the provider's cache TTL), the trim is
  * a paid rewrite, so it only fires when the savings clear the warm
- * thresholds. Trimming is truly free at cold boundaries — the first turn,
+ * thresholds. The web history ceiling takes precedence over this cost gate,
+ * but also only changes at real turn boundaries. Trimming is free at cold boundaries — the first turn,
  * or any gap longer than the cache TTL. A trim an earlier turn accepted is
  * kept by every later turn, warm or cold: the warm gate only decides whether
  * to add new trims, never whether to undo old ones.
@@ -343,10 +450,14 @@ const toEpochMs = (value: unknown): number | undefined => {
 export class StaleToolResultTrimProcessor extends BaseProcessor {
   readonly name = 'StaleToolResultTrimProcessor';
 
-  private config: Required<Omit<StaleToolResultTrimConfig, 'economics' | 'enabled'>> & {
+  private config: Required<
+    Omit<StaleToolResultTrimConfig, 'economics' | 'enabled' | 'protectedToolIdentifiers'>
+  > & {
     economics: CacheEconomics;
     enabled: boolean;
   };
+
+  private protectedTools: Set<string>;
 
   constructor(config: StaleToolResultTrimConfig = {}, options: ProcessorOptions = {}) {
     super(options);
@@ -363,9 +474,13 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       keepRecentMessages: config.keepRecentMessages ?? 20,
       minTotalToolChars: config.minTotalToolChars ?? 100_000,
       pageTextKeepChars: config.pageTextKeepChars ?? 1000,
+      toolCallArgMaxChars: config.toolCallArgMaxChars ?? 2000,
       warmRemainingStepsEstimate: config.warmRemainingStepsEstimate ?? 20,
       warmSafetyMargin: config.warmSafetyMargin ?? 1.5,
     };
+    this.protectedTools = new Set(
+      config.protectedToolIdentifiers ?? DEFAULT_PROTECTED_TOOL_IDENTIFIERS,
+    );
   }
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
@@ -388,8 +503,18 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     // re-created at the end of the payload on every step and never persist, so
     // they are not turn triggers: counting one would move the boundary on every
     // step of a running operation.
+    //
+    // Steers (`metadata.steer`) are not turn triggers either: the user sent them
+    // into the running operation, which continues the same turn on a cache every
+    // earlier step kept warm. Counting one closed the in-flight history
+    // mid-operation and priced the warmth from the previous row's `createdAt` —
+    // for a flattened assistant-group row that is the group's start, so any
+    // steer more than a TTL into a long operation read as cold and trimmed
+    // results the previous step had just sent.
     const userIndexes = messages.flatMap((m, i) =>
-      m.role === 'user' && m.meta?.virtualLastUser !== true ? [i] : [],
+      m.role === 'user' && m.meta?.virtualLastUser !== true && m.metadata?.steer !== true
+        ? [i]
+        : [],
     );
     const turnTriggers = userIndexes.length > 0 ? userIndexes : [-1];
 
@@ -410,12 +535,16 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       trimmedSavedByIndex: new Map(),
       pending: new Map(),
       untrimmedReadsByPath: new Map(),
+      web: { pending: new Map(), scanned: 0, tokens: 0 },
     };
 
     const trimmed = new Map<number, TrimCandidate>();
+    let carriedMessages = 0;
     let current: TurnPlan | undefined;
     for (const lastUserIndex of turnTriggers) {
+      carriedMessages = trimmed.size;
       current = this.planTurn(messages, lastUserIndex, replay);
+      this.budgetWebHistory(messages, lastUserIndex, replay.web, current.accepted);
       if (current.accepted.length === 0) continue;
       for (const candidate of current.accepted) {
         trimmed.set(candidate.index, candidate);
@@ -430,8 +559,9 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       const touchedPaths = new Set<string>();
       for (const candidate of current.accepted) {
         const m = messages[candidate.index];
-        const path = pathOf(m, getPlugin(m));
-        if (path) touchedPaths.add(path);
+        const plugin = getPlugin(m);
+        const path = pathOf(m, plugin);
+        if (path) touchedPaths.add(filePathKey(plugin?.identifier, path));
       }
       for (const path of touchedPaths) {
         const reads = replay.untrimmedReadsByPath.get(path);
@@ -442,7 +572,6 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       }
     }
 
-    const carriedMessages = trimmed.size - (current?.accepted.length ?? 0);
     if (trimmed.size === 0) {
       if (!current?.skipped) return this.markAsExecuted(context);
       const skipped = this.cloneContext(context);
@@ -460,6 +589,13 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
       savedChars += this.savedCharsOf(message, candidate);
       byRule[candidate.rule] = (byRule[candidate.rule] ?? 0) + 1;
+      if (candidate.kind === 'toolCallArgs') {
+        return {
+          ...message,
+          ...(candidate.tools ? { tools: candidate.tools } : undefined),
+          ...(candidate.tool_calls ? { tool_calls: candidate.tool_calls } : undefined),
+        };
+      }
       // A trimmed image read must not keep its attachments: MessageContentProcessor
       // (later in the pipeline) would still turn pluginState.images into
       // model-visible image_url parts, billing the stale image while the text
@@ -489,7 +625,77 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     return this.markAsExecuted(clonedContext);
   }
 
+  /**
+   * Per-result excerpts still accumulate without bound in research threads. Charge only
+   * closed turns, after ordinary trims, and evict oldest first. Calls keep their queries
+   * and URLs. Replaying the queue keeps an evicted body from coming back when a newer
+   * result shrinks to an excerpt on a later turn.
+   */
+  private budgetWebHistory(
+    messages: Message[],
+    boundary: number,
+    web: ReplayIndex['web'],
+    accepted: TrimCandidate[],
+  ): void {
+    if (boundary < 0 || this.protectedTools.has(WEB_BROWSING)) return;
+
+    for (; web.scanned < boundary; web.scanned++) {
+      const message = messages[web.scanned];
+      if (message.role !== 'tool' || message.pluginError || typeof message.content !== 'string')
+        continue;
+      const plugin = getPlugin(message);
+      if (plugin?.identifier !== WEB_BROWSING || !CRAWL_APIS.has(plugin.apiName ?? '')) continue;
+
+      const tokens = estimateTextTokens(message.content);
+      web.tokens += tokens;
+      web.pending.set(web.scanned, { stage: 'body', tokens });
+    }
+    for (const candidate of accepted) {
+      if (candidate.kind !== 'toolResult' || candidate.rule !== 'staleCrawlResult') continue;
+      const tokens = estimateTextTokens(candidate.content);
+      web.tokens += tokens - web.pending.get(candidate.index)!.tokens;
+      web.pending.set(candidate.index, { stage: 'body', tokens });
+    }
+
+    // Only sacrifice source lists if metadata alone exceeds the ceiling. Keep
+    // failed pages longest, and never upgrade an earlier turn's replacement.
+    for (const stage of WEB_TRIM_ORDER) {
+      for (const [index, entry] of web.pending) {
+        if (web.tokens <= WEB_HISTORY_TOKENS) return;
+        if (entry.stage !== stage) continue;
+        const original = messages[index].content as string;
+        let content = WEB_TRIM_NOTICE;
+        if (stage === 'body') {
+          const excerpt = webResultExcerpt(original, this.config.crawlKeepChars, WEB_TRIM_NOTICE);
+          const available = WEB_HISTORY_TOKENS - web.tokens + entry.tokens;
+          if (excerpt.length < original.length && estimateTextTokens(excerpt) <= available) {
+            content = excerpt;
+          } else {
+            content = webResultExcerpt(original, 0, WEB_TRIM_NOTICE);
+            entry.stage = content === WEB_TRIM_NOTICE ? 'notice' : 'sources';
+          }
+        } else if (stage === 'sources') {
+          content = webResultExcerpt(original, 'errors', WEB_TRIM_NOTICE);
+          entry.stage = content === WEB_TRIM_NOTICE ? 'notice' : 'errors';
+        } else if (stage === 'notice') {
+          // Even the notices can overflow in a history of thousands of calls.
+          content = '';
+        } else {
+          entry.stage = 'notice';
+        }
+
+        const tokens = estimateTextTokens(content);
+        if (tokens >= entry.tokens || content.length >= original.length) continue;
+        accepted.push({ content, index, kind: 'toolResult', rule: 'webHistoryBudget' });
+        web.tokens += tokens - entry.tokens;
+        entry.tokens = tokens;
+        if (!tokens) web.pending.delete(index);
+      }
+    }
+  }
+
   private savedCharsOf(message: Message, candidate: TrimCandidate): number {
+    if (candidate.kind === 'toolCallArgs') return candidate.savedChars;
     return (
       (message.content as string).length -
       candidate.content.length +
@@ -497,10 +703,28 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     );
   }
 
-  /** Re-derive whether the closed-history tool row at `index` is a trim candidate now. */
+  /** Re-derive whether the closed-history row at `index` is a trim candidate now. */
   private refreshCandidate(messages: Message[], index: number, replay: ReplayIndex): void {
+    // The web ceiling can evict a result before it reaches the ordinary recency cutoff.
+    if (replay.trimmedSavedByIndex.has(index)) return;
     replay.pending.delete(index);
     const message = messages[index];
+
+    if (message.role === 'assistant') {
+      const replacement = this.trimAssistantToolCalls(message);
+      if (replacement) {
+        replay.pending.set(index, {
+          index,
+          kind: 'toolCallArgs',
+          rule: 'staleToolCallArgs',
+          savedChars: replacement.savedChars,
+          tool_calls: replacement.tool_calls,
+          tools: replacement.tools,
+        });
+      }
+      return;
+    }
+
     if (typeof message.content !== 'string' || message.content.length === 0) return;
     // Error results are the most valuable debugging context — never trim.
     if (message.pluginError) return;
@@ -518,7 +742,12 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     const hasImages =
       ((message.pluginState as { images?: unknown[] } | undefined)?.images?.length ?? 0) > 0;
     if (!hasImages && replacement.content.length >= message.content.length) return;
-    replay.pending.set(index, { content: replacement.content, index, rule: replacement.rule });
+    replay.pending.set(index, {
+      content: replacement.content,
+      index,
+      kind: 'toolResult',
+      rule: replacement.rule,
+    });
   }
 
   /**
@@ -568,20 +797,28 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     const affected = new Set<number>();
     for (let index = firstNew; index < boundary; index++) {
       const m = messages[index];
+      if (m.role === 'assistant') {
+        replay.closedToolChars += toolCallArgsCharsOf(m);
+        continue;
+      }
       if (m.role !== 'tool') continue;
       if (typeof m.content === 'string') replay.closedToolChars += m.content.length;
       replay.closedToolChars += imageCountOf(m) * this.config.imageCharEquivalent;
 
       if (m.pluginError) continue;
       const plugin = getPlugin(m);
-      if (plugin?.identifier !== LOCAL_SYSTEM) continue;
+      const identifier = plugin?.identifier;
+      if (!identifier || !FILE_SYSTEM_IDENTIFIERS.has(identifier)) continue;
 
       const path = pathOf(m, plugin);
       if (!path) continue;
+      // Namespaced per runtime: desktop and sandbox paths must never supersede
+      // each other in a session that used both.
+      const key = filePathKey(identifier, path);
 
-      const earlierReads = replay.untrimmedReadsByPath.get(path) ?? [];
+      const earlierReads = replay.untrimmedReadsByPath.get(key) ?? [];
       if (WRITE_APIS.has(plugin.apiName ?? '')) {
-        replay.lastWriteIndexByPath.set(path, index);
+        replay.lastWriteIndexByPath.set(key, index);
         // A write supersedes every earlier read of the path, even one already
         // pending as covered by a re-read (the write rule takes precedence).
         for (const read of earlierReads) {
@@ -590,24 +827,32 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
           }
         }
       } else if (READ_APIS.has(plugin.apiName ?? '')) {
-        const loc = effectiveReadWindow(m, plugin);
-        const window = { end: loc[1], index, start: loc[0] };
-        const windows = replay.readWindowsByPath.get(path) ?? [];
+        const coverage = readCoverageOf(m, plugin, identifier);
+        const window = {
+          end: coverage.end,
+          index,
+          start: coverage.start,
+          truncated: coverage.truncated,
+        };
+        const windows = replay.readWindowsByPath.get(key) ?? [];
         windows.push(window);
-        replay.readWindowsByPath.set(path, windows);
+        replay.readWindowsByPath.set(key, windows);
         // A re-read only changes the earlier reads it fully covers; one that is
-        // already pending stays superseded either way.
-        for (const read of earlierReads) {
-          if (
-            !replay.pending.has(read.index) &&
-            window.start <= read.start &&
-            window.end >= read.end
-          ) {
-            affected.add(read.index);
+        // already pending stays superseded either way. A char-capped read never
+        // delivered its window's tail, so it covers nothing.
+        if (!coverage.truncated) {
+          for (const read of earlierReads) {
+            if (
+              !replay.pending.has(read.index) &&
+              window.start <= read.start &&
+              window.end >= read.end
+            ) {
+              affected.add(read.index);
+            }
           }
         }
         earlierReads.push(window);
-        replay.untrimmedReadsByPath.set(path, earlierReads);
+        replay.untrimmedReadsByPath.set(key, earlierReads);
       }
     }
     replay.scanned = Math.max(replay.scanned, boundary);
@@ -624,7 +869,8 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       if (index < firstNew) this.refreshCandidate(messages, index, replay);
     }
     for (let index = firstNew; index < boundary; index++) {
-      if (messages[index].role === 'tool') this.refreshCandidate(messages, index, replay);
+      const role = messages[index].role;
+      if (role === 'tool' || role === 'assistant') this.refreshCandidate(messages, index, replay);
     }
 
     if (replay.closedToolChars < this.config.minTotalToolChars) return none;
@@ -722,23 +968,147 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     return { accepted: candidates, cacheWarm, gapMs };
   }
 
+  /**
+   * Trims oversized string arguments (e.g. file bodies or code payloads) inside
+   * historical `writeFile`, `editFile`, and `executeCode` tool calls while
+   * keeping valid JSON structure.
+   */
+  private trimToolCallArguments(
+    identifier: string | undefined,
+    apiName: string | undefined,
+    rawArgs: unknown,
+  ): { arguments: unknown; savedChars: number } | undefined {
+    if (!identifier || !apiName) return undefined;
+    if (this.protectedTools.has(identifier)) return undefined;
+    if (!TOOL_CALL_ARG_IDENTIFIERS.has(identifier)) return undefined;
+
+    const parsed = parseArguments(rawArgs);
+    if (!parsed || Array.isArray(parsed)) return undefined;
+
+    const maxChars = this.config.toolCallArgMaxChars;
+    let changed = false;
+    const nextArgs: Record<string, unknown> = { ...parsed };
+
+    if (apiName === 'writeFile') {
+      const content = nextArgs.content;
+      if (typeof content === 'string' && content.length > maxChars) {
+        const path =
+          typeof nextArgs.path === 'string' && nextArgs.path.length > 0
+            ? nextArgs.path
+            : typeof nextArgs.file_path === 'string' && nextArgs.file_path.length > 0
+              ? nextArgs.file_path
+              : undefined;
+        nextArgs.content = path
+          ? `[omitted ${content.length} chars written to ${path}]`
+          : `[omitted ${content.length} chars written]`;
+        changed = true;
+      }
+    } else if (apiName === 'editFile') {
+      const path =
+        typeof nextArgs.file_path === 'string' && nextArgs.file_path.length > 0
+          ? nextArgs.file_path
+          : typeof nextArgs.path === 'string' && nextArgs.path.length > 0
+            ? nextArgs.path
+            : undefined;
+      for (const field of EDIT_FILE_LARGE_FIELDS) {
+        const value = nextArgs[field];
+        if (typeof value === 'string' && value.length > maxChars) {
+          nextArgs[field] = path
+            ? `[omitted ${value.length} chars for editFile on ${path}]`
+            : `[omitted ${value.length} chars for editFile]`;
+          changed = true;
+        }
+      }
+    } else if (apiName === 'executeCode') {
+      const code = nextArgs.code;
+      if (typeof code === 'string' && code.length > maxChars) {
+        const language =
+          typeof nextArgs.language === 'string' && nextArgs.language.length > 0
+            ? nextArgs.language
+            : 'script';
+        nextArgs.code = `[omitted ${code.length} chars of ${language} code]`;
+        changed = true;
+      }
+    }
+
+    if (!changed) return undefined;
+
+    const serialized = JSON.stringify(nextArgs);
+    const oldLen = charsOf(rawArgs);
+    if (serialized.length >= oldLen) return undefined;
+
+    return {
+      arguments: typeof rawArgs === 'string' ? serialized : nextArgs,
+      savedChars: oldLen - serialized.length,
+    };
+  }
+
+  private trimAssistantToolCalls(
+    message: Message,
+  ): { savedChars: number; tool_calls?: any[]; tools?: any[] } | undefined {
+    let totalSaved = 0;
+    let nextTools: any[] | undefined;
+    let nextToolCalls: any[] | undefined;
+
+    const tools = message.tools as
+      { apiName?: string; arguments?: unknown; identifier?: string }[] | undefined;
+    if (Array.isArray(tools) && tools.length > 0) {
+      let anyChanged = false;
+      const mapped = tools.map((tool) => {
+        const trimmed = this.trimToolCallArguments(
+          tool?.identifier,
+          tool?.apiName,
+          tool?.arguments,
+        );
+        if (!trimmed) return tool;
+        anyChanged = true;
+        totalSaved += trimmed.savedChars;
+        return { ...tool, arguments: trimmed.arguments };
+      });
+      if (anyChanged) nextTools = mapped;
+    }
+
+    const toolCalls = message.tool_calls as
+      { function?: { arguments?: unknown; name?: string } }[] | undefined;
+    if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+      let anyChanged = false;
+      const mapped = toolCalls.map((call) => {
+        const { identifier, apiName } = parseToolCallName(call?.function?.name);
+        const trimmed = this.trimToolCallArguments(identifier, apiName, call?.function?.arguments);
+        if (!trimmed) return call;
+        anyChanged = true;
+        totalSaved += trimmed.savedChars;
+        return {
+          ...call,
+          function: { ...call.function, arguments: trimmed.arguments },
+        };
+      });
+      if (anyChanged) nextToolCalls = mapped;
+    }
+
+    if (totalSaved <= 0) return undefined;
+    return { savedChars: totalSaved, tool_calls: nextToolCalls, tools: nextTools };
+  }
+
   /** Returns the replacement, or undefined when the message must stay untouched. */
   private trimMessage(
     message: Message,
     index: number,
     lastWriteIndexByPath: Map<string, number>,
-    readWindowsByPath: Map<string, { end: number; index: number; start: number }[]>,
+    readWindowsByPath: Map<string, ReadWindow[]>,
   ): { content: string; rule: string } | undefined {
     const plugin = getPlugin(message);
     const identifier = plugin?.identifier;
+    if (identifier && this.protectedTools.has(identifier)) return undefined;
     const apiName = plugin?.apiName ?? '';
     const content = message.content as string;
 
-    if (identifier === LOCAL_SYSTEM && READ_APIS.has(apiName)) {
+    if (identifier && FILE_SYSTEM_IDENTIFIERS.has(identifier) && READ_APIS.has(apiName)) {
       const path = pathOf(message, plugin);
       if (!path) return undefined;
+      const key = filePathKey(identifier, path);
 
-      const writeIndex = lastWriteIndexByPath.get(path);
+      const writeIndex = lastWriteIndexByPath.get(key);
       if (writeIndex !== undefined && writeIndex > index) {
         return {
           content: `[readFile result trimmed: ${path} — superseded by a later write to this file. Call readFile again if you need the current content.]`,
@@ -746,13 +1116,14 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
         };
       }
 
-      const loc = effectiveReadWindow(message, plugin);
-      const covered = (readWindowsByPath.get(path) ?? []).some(
-        (w) => w.index > index && w.start <= loc[0] && w.end >= loc[1],
+      const coverage = readCoverageOf(message, plugin, identifier);
+      const covered = (readWindowsByPath.get(key) ?? []).some(
+        (w) =>
+          !w.truncated && w.index > index && w.start <= coverage.start && w.end >= coverage.end,
       );
       if (covered) {
         return {
-          content: `[readFile result trimmed: ${path} (lines ${loc[0]}-${loc[1]}) — the same range was read again later. Refer to the newer read, or call readFile again if needed.]`,
+          content: `[readFile result trimmed: ${path} (lines ${coverage.start}-${coverage.end}) — the same range was read again later. Refer to the newer read, or call readFile again if needed.]`,
           rule: 'readSupersededByRead',
         };
       }
@@ -784,7 +1155,11 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     if (identifier === WEB_BROWSING && CRAWL_APIS.has(apiName)) {
       if (content.length <= this.config.crawlKeepChars) return undefined;
       return {
-        content: `${content.slice(0, this.config.crawlKeepChars)}\n[... trimmed ${content.length - this.config.crawlKeepChars} chars of stale web-browsing result. Search or crawl again if you need the full content.]`,
+        content: webResultExcerpt(
+          content,
+          this.config.crawlKeepChars,
+          '[... trimmed stale web-browsing result. Search or crawl again if you need the full content.]',
+        ),
         rule: 'staleCrawlResult',
       };
     }
@@ -801,8 +1176,10 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     }
 
     if (
-      identifier === LOCAL_SYSTEM &&
-      COMMAND_APIS.has(apiName) &&
+      identifier &&
+      FILE_SYSTEM_IDENTIFIERS.has(identifier) &&
+      (COMMAND_APIS.has(apiName) ||
+        (identifier === CLOUD_SANDBOX && SANDBOX_CODE_APIS.has(apiName))) &&
       content.length > this.config.commandKeepChars * 2
     ) {
       const head = content.slice(0, this.config.commandKeepChars);

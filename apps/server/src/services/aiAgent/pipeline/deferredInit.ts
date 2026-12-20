@@ -176,7 +176,7 @@ export const runDeferredOperationInit = async (
     state.principal?.actor?.shareVisitor,
     {
       autoSkillIds: ctx.autoSkillIds,
-      chatConfig: ctx.agentConfig.chatConfig,
+      chatConfig: state.world?.shareGrantChatConfig ?? ctx.agentConfig.chatConfig,
       createdAt: ctx.agentConfig.createdAt,
       disabledPluginIds: ctx.disabledPluginIds,
       plugins: ctx.agentConfig.plugins,

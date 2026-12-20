@@ -59,7 +59,7 @@ const MainContent = memo(() => {
   }, [knowledgeBaseId, setLibraryId, location.pathname]);
 
   // Sync file view mode from URL
-  useInitFileCheck(itemId);
+  const { isOpeningItem } = useInitFileCheck(itemId);
 
   // Items used to open as `/resource/library/<id>?file=<itemId>`; keep old links working.
   const legacyRedirect =
@@ -97,7 +97,12 @@ const MainContent = memo(() => {
   if (!data) return <NotFound />;
 
   // The cover header belongs to the library's root, not to every folder in it.
-  return <ResourceManager explorerHero={folderId ? undefined : <LibraryHero library={data} />} />;
+  return (
+    <ResourceManager
+      explorerHero={folderId ? undefined : <LibraryHero library={data} />}
+      pendingItem={isOpeningItem ? <RouteLoading /> : undefined}
+    />
+  );
 });
 
 MainContent.displayName = 'LibraryMainContent';

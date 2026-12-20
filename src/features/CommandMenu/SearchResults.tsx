@@ -43,6 +43,7 @@ import { styles } from './styles';
 import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
 import { type ValidSearchType } from './utils/queryParser';
+import { taskResultStatusKey } from './utils/taskResults';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
@@ -340,7 +341,7 @@ const SearchResults = memo<SearchResultsProps>(
 
       // Task results: identifier first so the ID the user typed stays visible.
       if (result.type === 'task') {
-        const status = tChat(`taskDetail.status.${result.status}` as any, {
+        const status = tChat(taskResultStatusKey(result) as any, {
           defaultValue: result.status,
         });
         return [result.identifier, status, description].filter(Boolean).join(' · ');

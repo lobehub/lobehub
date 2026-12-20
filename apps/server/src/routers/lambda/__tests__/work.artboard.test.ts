@@ -33,7 +33,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 
 const userId = 'work-artboard-share-user';
 const projectId = 'prj_work_artboard_share';
-const caller = () => workRouter.createCaller({ serverDB, userId });
+const caller = () => workRouter.createCaller({ userId });
 
 const publishedArtboardWork = async (publisherUserId = userId) => {
   const board = await new ArtboardModel(serverDB, userId).create({

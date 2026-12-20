@@ -35,6 +35,9 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   disableContextCaching?: boolean;
 
+  /** Vault keys opted out for this agent. Existing and new credentials default to enabled. */
+  disabledCredentialKeys?: string[];
+
   /**
    * Whether to enable adaptive thinking (Claude Opus 4.6)
    */
@@ -98,9 +101,10 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   imageAspectRatio2?: string;
   /**
-   * Image resolution for image generation models
+   * Image resolution for image generation models. The levels a model offers come from its
+   * card's `parameters.resolution` (1K / 2K / 4K when absent); 8K only where a card lists it.
    */
-  imageResolution?: '1K' | '2K' | '4K';
+  imageResolution?: '1K' | '2K' | '4K' | '8K';
   /**
    * Image resolution for image generation models (with 512 support)
    */
@@ -183,7 +187,17 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   urlContext?: boolean;
 
   useModelBuiltinSearch?: boolean;
+
+  /**
+   * The agent's own word for working (e.g. "Drafting"), shown in place of the default
+   * "Working" wherever its reply in progress is described, such as a Channel's typing line.
+   * Empty or unset keeps the default.
+   */
+  workingStatusText?: string;
 }
+
+/** Longest `workingStatusText` an agent may set; it shares one line with the agent's name. */
+export const WORKING_STATUS_TEXT_MAX_LENGTH = 20;
 
 /**
  * Zod schema for RuntimeEnvConfig
@@ -213,6 +227,7 @@ export const SelfIterationChatConfigSchema = z.object({
 export const AgentChatConfigSchema = z
   .object({
     disableContextCaching: z.boolean().optional(),
+    disabledCredentialKeys: z.array(z.string()).optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
     toolMode: z.enum(['agent', 'chat', 'custom']).optional(),
@@ -229,7 +244,7 @@ export const AgentChatConfigSchema = z
     historyCount: z.number().optional(),
     imageAspectRatio: z.string().optional(),
     imageAspectRatio2: z.string().optional(),
-    imageResolution: z.enum(['1K', '2K', '4K']).optional(),
+    imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     preserveThinking: z.boolean().optional(),
@@ -256,6 +271,7 @@ export const AgentChatConfigSchema = z
     topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
+    workingStatusText: z.string().max(WORKING_STATUS_TEXT_MAX_LENGTH).optional(),
   })
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

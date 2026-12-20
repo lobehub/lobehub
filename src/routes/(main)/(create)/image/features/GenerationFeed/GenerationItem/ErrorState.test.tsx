@@ -17,14 +17,18 @@ vi.mock('./styles', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: (namespace: string | string[]) => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-    t: (key: string, options?: { time?: string }) => {
+    t: (key: string, options?: { group?: string; time?: string }) => {
       const namespaces = Array.isArray(namespace) ? namespace : [namespace];
       if (
         namespaces.includes('error') &&
-        key.startsWith('response.ProviderImageContentModerationCooldown')
+        /^response\.ProviderImageContentModeration(?:Group)?Cooldown/.test(key)
       ) {
         const value = zhCNError[key as keyof typeof zhCNError];
-        return value?.replace('{{time}}', options?.time ?? '') ?? key;
+        return (
+          value
+            ?.replace('{{group}}', options?.group ?? '')
+            .replace('{{time}}', options?.time ?? '') ?? key
+        );
       }
       if (
         namespaces.includes('error') &&
@@ -133,6 +137,50 @@ describe('ErrorState', () => {
       screen.getByText('此次生成因内容安全限制暂停，本次等待期已结束。请调整提示词后重试。'),
     ).toBeTruthy();
     expect(screen.queryByText(/预计于/)).toBeNull();
+  });
+
+  it('names the paused model family so the user can switch to another image model', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-08T10:00:00Z'));
+    const retryAt = '2026-09-08T12:00:00Z';
+    const generation: Generation = {
+      asyncTaskId: 'task-id',
+      createdAt: new Date(),
+      id: 'generation-id',
+      task: {
+        id: 'task-id',
+        status: AsyncTaskStatus.Error,
+        error: {
+          name: AsyncTaskErrorType.ProviderContentModeration,
+          body: {
+            detail: 'response.ProviderImageContentModerationCooldown',
+            pausedModelGroup: 'Gemini',
+            retryAt,
+          },
+        },
+      },
+    };
+    render(
+      <ErrorState
+        aspectRatio="1 / 1"
+        generation={generation}
+        generationBatch={generationBatch}
+        onCopyError={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    const time = new Intl.DateTimeFormat('zh-CN', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(new Date(retryAt));
+    expect(
+      screen.getByText(
+        `因多次触发内容安全限制，Gemini 生图模型已暂停，预计于 ${time} 恢复。可以调整提示词，或先换其他生图模型。`,
+      ),
+    ).toBeTruthy();
   });
 
   it.each([

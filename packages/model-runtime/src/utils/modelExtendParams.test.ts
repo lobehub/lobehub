@@ -1,5 +1,5 @@
 import type { LobeAgentChatConfig } from '@lobechat/types';
-import type { AiModelReasoningEffortSettings } from 'model-bank/aiModel';
+import type { ResolvedReasoningEffortSettings } from 'model-bank/aiModel';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,16 +11,16 @@ import {
 const chatConfig = (config: Partial<LobeAgentChatConfig> = {}): LobeAgentChatConfig =>
   ({ ...config }) as LobeAgentChatConfig;
 
-const GPT_EFFORT: AiModelReasoningEffortSettings = {
+const GPT_EFFORT: ResolvedReasoningEffortSettings = {
   default: 'medium',
   levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
 };
-const DEEPSEEK_EFFORT: AiModelReasoningEffortSettings = {
+const DEEPSEEK_EFFORT: ResolvedReasoningEffortSettings = {
   controlsThinking: true,
   default: 'high',
   levels: ['none', 'low', 'high', 'max'],
 };
-const GLM53_EFFORT: AiModelReasoningEffortSettings = {
+const GLM53_EFFORT: ResolvedReasoningEffortSettings = {
   controlsThinking: true,
   default: 'max',
   levels: ['low', 'high', 'max'],
@@ -203,6 +203,39 @@ describe('applyModelExtendParams', () => {
     });
 
     expect(result.thinking).toEqual({ type: 'disabled' });
+  });
+
+  describe('image resolution', () => {
+    it('forwards 8K when the card lists it', () => {
+      const result = applyModelExtendParams({
+        chatConfig: chatConfig({ imageResolution: '8K' }),
+        extendParams: ['imageResolution'],
+        imageResolutions: ['1K', '2K', '4K', '8K'],
+        model: 'gemini-nano-banana-3',
+      });
+
+      expect(result.imageResolution).toBe('8K');
+    });
+
+    it('drops a level the current model does not list, after switching from an 8K model', () => {
+      const result = applyModelExtendParams({
+        chatConfig: chatConfig({ imageResolution: '8K' }),
+        extendParams: ['imageResolution'],
+        model: 'gemini-nano-banana-2.1',
+      });
+
+      expect(result).not.toHaveProperty('imageResolution');
+    });
+
+    it('keeps the default levels for cards without a resolution list', () => {
+      const result = applyModelExtendParams({
+        chatConfig: chatConfig({ imageResolution: '4K' }),
+        extendParams: ['imageResolution'],
+        model: 'gemini-3-pro-image-preview',
+      });
+
+      expect(result.imageResolution).toBe('4K');
+    });
   });
 });
 

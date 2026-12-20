@@ -7,7 +7,15 @@ import type { TaskStatus } from './task';
  * generic Work lists.
  */
 export type WorkType =
-  'artboard' | 'canvas' | 'document' | 'external' | 'file' | 'collection' | 'goal_report' | 'task';
+  | 'artboard'
+  | 'canvas'
+  | 'document'
+  | 'external'
+  | 'file'
+  | 'collection'
+  | 'goal_report'
+  | 'live_report'
+  | 'task';
 /** Work types the generic Work lists return; a `goal_report` is read through its goal. */
 export type ListedWorkType = Exclude<WorkType, 'goal_report'>;
 export type LinearWorkResourceType = 'linear_document' | 'linear_issue';
@@ -30,6 +38,7 @@ export type WorkResourceType =
   | 'file'
   | 'collection'
   | 'goal_report'
+  | 'live_report'
   | 'task';
 export type WorkVisibility = 'private' | 'public';
 /**
@@ -164,6 +173,11 @@ export interface CollectionWorkVersionMetadata {
   items: CollectionWorkItem[];
 }
 
+export interface LiveReportWorkVersionMetadata {
+  latestOkRunId?: string | null;
+  surfaceId: string;
+}
+
 export interface WorkVersionMetadata {
   agentDocumentId?: string;
   /** `external` GitHub PR Work — the branch the pull request merges into. */
@@ -196,6 +210,8 @@ export interface WorkVersionMetadata {
   linesAdded?: number;
   /** `file` Work — lines deleted by this version's edit (0 when the source tool reports none). */
   linesDeleted?: number;
+  /** `live_report` Work — linked LiveSurface identity and latest snapshot pointer. */
+  liveReport?: LiveReportWorkVersionMetadata;
   /** `file` Work — MIME type of the edited file. */
   mimeType?: string;
   /**
@@ -322,6 +338,8 @@ export type WorkVersionPreview = Pick<
 export interface TaskWorkListItem extends WorkListBaseItem {
   resourceType: 'task';
   task: {
+    /** Live only: null once the task row is gone. Set when the task runs on a schedule or heartbeat. */
+    automationMode: string | null;
     /** Short reference (`TASK-1`), live-coalesced like the other fields; card display + open target. */
     identifier: string | null;
     /**
@@ -380,6 +398,11 @@ export interface CollectionWorkListItem extends WorkListBaseItem {
   type: 'collection';
 }
 
+export interface LiveReportWorkListItem extends WorkListBaseItem {
+  resourceType: 'live_report';
+  type: 'live_report';
+}
+
 export type WorkListItem =
   | ArtboardWorkListItem
   | CanvasWorkListItem
@@ -387,6 +410,7 @@ export type WorkListItem =
   | ExternalWorkListItem
   | FileWorkListItem
   | CollectionWorkListItem
+  | LiveReportWorkListItem
   | TaskWorkListItem;
 
 export interface TaskWorkVersionEventItem extends TaskWorkListItem {
@@ -417,6 +441,10 @@ export interface CollectionWorkVersionEventItem extends CollectionWorkListItem {
   version: WorkVersionPreview;
 }
 
+export interface LiveReportWorkVersionEventItem extends LiveReportWorkListItem {
+  version: WorkVersionPreview;
+}
+
 export type WorkVersionEventItem =
   | ArtboardWorkVersionEventItem
   | CanvasWorkVersionEventItem
@@ -424,6 +452,7 @@ export type WorkVersionEventItem =
   | ExternalWorkVersionEventItem
   | FileWorkVersionEventItem
   | CollectionWorkVersionEventItem
+  | LiveReportWorkVersionEventItem
   | TaskWorkVersionEventItem;
 export type WorkVersionEventMap = Record<string, WorkVersionEventItem[]>;
 
@@ -472,6 +501,12 @@ export interface CollectionWorkSummaryItem extends CollectionWorkListItem {
   version: Pick<WorkVersionItem, 'createdAt' | 'id' | 'version'> | null;
 }
 
+export interface LiveReportWorkSummaryItem extends LiveReportWorkListItem {
+  event: WorkSummaryVersionPreview;
+  totalCost: number | null;
+  version: Pick<WorkVersionItem, 'createdAt' | 'id' | 'version'> | null;
+}
+
 export type WorkSummaryItem =
   | ArtboardWorkSummaryItem
   | CanvasWorkSummaryItem
@@ -479,6 +514,7 @@ export type WorkSummaryItem =
   | ExternalWorkSummaryItem
   | FileWorkSummaryItem
   | CollectionWorkSummaryItem
+  | LiveReportWorkSummaryItem
   | TaskWorkSummaryItem;
 export type WorkSummaryMap = Record<string, WorkSummaryItem[]>;
 

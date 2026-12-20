@@ -73,6 +73,8 @@ export interface ResolvedModelExtendParamList {
   modelExtendParams?: string[];
   /** True when the model has a reasoning effort control or a `reasoningMode` param. */
   modelHasReasoningControls: boolean;
+  /** Chat image resolutions of the card that supplied the extend params; absent means 1K / 2K / 4K. */
+  modelImageResolutions?: string[];
   /** Effective reasoning effort control with its default resolved: user row → provider card → same model elsewhere. */
   modelReasoningEffort?: ResolvedReasoningEffortSettings;
   userModelRow?: UserModelRowFacts;

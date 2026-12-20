@@ -52,7 +52,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 
 const userId = 'work-canvas-cleanup-user';
 const caller = (id = userId, workspaceId?: string) =>
-  workRouter.createCaller({ serverDB, userId: id, workspaceId });
+  workRouter.createCaller({ userId: id, workspaceId });
 
 beforeEach(async () => {
   objects.clear();

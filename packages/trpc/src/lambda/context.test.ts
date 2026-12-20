@@ -1,9 +1,9 @@
 import { AUTH_FAILURE_HEADER } from '@lobechat/desktop-bridge';
 import { API_KEY_PREFIX } from '@lobechat/utils/apiKey';
-import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiKeyModel } from '@/database/models/apiKey';
+import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { createContextInner, createLambdaContext } from './context';
 
@@ -224,7 +224,7 @@ describe('createLambdaContext', () => {
   });
 
   it('should expose parsed web client metadata', async () => {
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'user-agent': 'Mozilla/5.0 Chrome/140.0.0.0',
         'x-lobe-client-version': '2.2.10',
@@ -240,7 +240,7 @@ describe('createLambdaContext', () => {
   });
 
   it('reads the Work types the client renders', async () => {
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'x-lobe-work-types': 'artboard,file' },
     });
 
@@ -250,14 +250,16 @@ describe('createLambdaContext', () => {
   });
 
   it('leaves the Work opt-in empty when the client sent none', async () => {
-    const context = await createLambdaContext(new NextRequest('https://example.com/trpc/lambda'));
+    const context = await createLambdaContext(
+      createRouteRequest('https://example.com/trpc/lambda'),
+    );
 
     expect(context.workTypeOptIn).toEqual({});
   });
 
   it('should carry the one-shot relay headers of the requesting tab', async () => {
     const channel = 'llmcall:user-1:0b7c1d2e-aaaa';
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'x-lobe-client-id': 'tab-a', 'x-lobe-llm-relay-channel': channel },
     });
 
@@ -271,7 +273,7 @@ describe('createLambdaContext', () => {
   // sends relayed calls unbatched, so a batch never gets relayed.
   it('should ignore the one-shot relay headers on a batched request', async () => {
     const channel = 'llmcall:user-1:0b7c1d2e-aaaa';
-    const request = new NextRequest(
+    const request = createRouteRequest(
       'https://example.com/trpc/lambda/task.analyzeIntent,verify.generateGoalPlan?batch=1',
       { headers: { 'x-lobe-client-id': 'tab-a', 'x-lobe-llm-relay-channel': channel } },
     );
@@ -282,7 +284,7 @@ describe('createLambdaContext', () => {
   });
 
   it('should resolve clientIp through the overridable request IP module', async () => {
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'x-forwarded-for': '198.51.100.3, 10.0.0.1' },
     });
 
@@ -295,7 +297,7 @@ describe('createLambdaContext', () => {
   it('should resolve clientGeo through the overridable request geo module', async () => {
     const geo = { city: 'Tokyo', country: 'JP', region: 'JP-13' };
     mockGetRequestClientGeo.mockReturnValueOnce(geo);
-    const request = new NextRequest('https://example.com/trpc/lambda');
+    const request = createRouteRequest('https://example.com/trpc/lambda');
 
     const context = await createLambdaContext(request);
 
@@ -310,7 +312,7 @@ describe('createLambdaContext', () => {
 
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(apiKeyRecord);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
       },
@@ -343,7 +345,7 @@ describe('createLambdaContext', () => {
   it('should reject a personal API key that requests workspace data', async () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(makeApiKeyRecord(null));
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
         'X-Workspace-Id': 'ws-1',
@@ -360,7 +362,7 @@ describe('createLambdaContext', () => {
   it('should reject a workspace API key replayed against another workspace', async () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(makeApiKeyRecord('ws-1'));
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
         'X-Workspace-Id': 'ws-2',
@@ -376,7 +378,7 @@ describe('createLambdaContext', () => {
   it('should bind a workspace API key to its own workspace even without the header', async () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(makeApiKeyRecord('ws-1'));
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
       },
@@ -392,7 +394,7 @@ describe('createLambdaContext', () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(makeApiKeyRecord('ws-1'));
     mockHasActiveWorkspaceMembership.mockResolvedValueOnce(false);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
         'X-Workspace-Id': 'ws-1',
@@ -413,7 +415,7 @@ describe('createLambdaContext', () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(makeApiKeyRecord('ws-1'));
     mockCanUseWorkspaceApiKeys.mockResolvedValueOnce(false);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
         'X-Workspace-Id': 'ws-1',
@@ -460,7 +462,7 @@ describe('createLambdaContext', () => {
   it('should accept a workspace API key with a matching workspace header', async () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(makeApiKeyRecord('ws-1'));
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'X-API-Key': `${API_KEY_PREFIX}aaaaaaaaaaaaaaaa`,
         'X-Workspace-Id': 'ws-1',
@@ -476,7 +478,7 @@ describe('createLambdaContext', () => {
   it('should reject invalid API key without falling back to OIDC or session', async () => {
     vi.mocked(ApiKeyModel.findByKey).mockResolvedValue(null);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: {
         'Oidc-Auth': 'oidc-token',
         'X-API-Key': `${API_KEY_PREFIX}bbbbbbbbbbbbbbbb`,
@@ -491,7 +493,7 @@ describe('createLambdaContext', () => {
   });
 
   it('should use session auth when no API key header is present', async () => {
-    const request = new NextRequest('https://example.com/trpc/lambda');
+    const request = createRouteRequest('https://example.com/trpc/lambda');
 
     const context = await createLambdaContext(request);
 
@@ -500,7 +502,7 @@ describe('createLambdaContext', () => {
   });
 
   it('should authenticate with active OIDC auth and skip session fallback', async () => {
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'oidc-token' },
     });
 
@@ -512,6 +514,21 @@ describe('createLambdaContext', () => {
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
+  it('carries the sandbox Topic posting grant only for the signed sandbox purpose', async () => {
+    for (const purpose of ['cli-sandbox', undefined]) {
+      mockValidateOIDCJWT.mockResolvedValueOnce({
+        payload: { channel_post_operation_id: 'op-topic' },
+        tokenData: { purpose, sub: 'oidc-user' },
+        userId: 'oidc-user',
+      });
+      const request = createRouteRequest('https://example.com/trpc/lambda', {
+        headers: { 'Oidc-Auth': 'oidc-token' },
+      });
+      const context = await createLambdaContext(request);
+      expect(context.oidcAuth?.channel_post_operation_id).toBe(purpose ? 'op-topic' : undefined);
+    }
+  });
+
   it('should carry oidcClientId from the validated OIDC JWT', async () => {
     mockValidateOIDCJWT.mockResolvedValueOnce({
       clientId: 'lca_dev_app_1',
@@ -519,7 +536,7 @@ describe('createLambdaContext', () => {
       userId: 'oidc-user',
     });
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'oidc-token' },
     });
 
@@ -529,7 +546,7 @@ describe('createLambdaContext', () => {
   });
 
   it('should leave oidcClientId undefined when the JWT has no client_id', async () => {
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'oidc-token' },
     });
 
@@ -543,7 +560,7 @@ describe('createLambdaContext', () => {
     mockAssertOIDCUserActive.mockRejectedValueOnce(inactiveError);
     mockIsOIDCUserInactiveError.mockReturnValueOnce(true);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'oidc-token' },
     });
 
@@ -564,7 +581,7 @@ describe('createLambdaContext', () => {
     );
     mockGetSession.mockResolvedValueOnce(null);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'stale-token' },
     });
 
@@ -577,7 +594,7 @@ describe('createLambdaContext', () => {
   it('does not record a failure when the session fallback authenticates the user', async () => {
     mockValidateOIDCJWT.mockRejectedValueOnce(new Error('JWT token validation failed'));
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'stale-token' },
     });
 
@@ -591,7 +608,7 @@ describe('createLambdaContext', () => {
     mockAssertOIDCUserActive.mockRejectedValueOnce(new Error('OIDC user is no longer active'));
     mockIsOIDCUserInactiveError.mockReturnValueOnce(true);
 
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': 'oidc-token' },
     });
 
@@ -603,7 +620,9 @@ describe('createLambdaContext', () => {
   it('records no_token when neither Oidc-Auth nor a session is present', async () => {
     mockGetSession.mockResolvedValueOnce(null);
 
-    const context = await createLambdaContext(new NextRequest('https://example.com/trpc/lambda'));
+    const context = await createLambdaContext(
+      createRouteRequest('https://example.com/trpc/lambda'),
+    );
 
     expect(context.userId).toBeUndefined();
     expect(context.resHeaders?.get(AUTH_FAILURE_HEADER)).toBe('no_token');

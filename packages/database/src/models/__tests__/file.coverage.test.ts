@@ -101,6 +101,7 @@ describe('FileModel coverage', () => {
 
     it('returns [] and keeps the global file while another row still references its hash', async () => {
       await fileModel.createGlobalFile({
+        creator: userId,
         fileType: 'text/plain',
         hashId: sharedHash,
         size: 10,

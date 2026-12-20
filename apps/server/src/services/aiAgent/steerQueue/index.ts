@@ -19,9 +19,14 @@ import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/wor
 import { foldLegacyUserMessageFields } from '@/server/routers/lambda/aiAgent/execSchemas';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { redisService } from '@/server/services/redis';
-import type { SteerQueueEntry, SteerQueueScope } from '@/server/services/redis/steerQueue';
+import {
+  type SteerQueueEntry,
+  type SteerQueueScope,
+  SteerQueueUnavailableError,
+} from '@/server/services/redis/steerQueue';
 
 import { type ComposerRunContext, type ComposerRunRequest, startComposerRun } from '../composerRun';
+import { followUpsSentAt } from '../sentAt';
 import {
   createFollowUpModeResolver,
   entryFollowUpMode,
@@ -268,7 +273,12 @@ export const drainOwnFollowUps = async (
     });
   const drained = await drain().catch((error) => {
     log('[%s] Drain %s failed, reading it back once: %O', operationId, drainId, error);
-    return drain();
+    // The failed drain was sent and may have taken the batch. A read-back that
+    // found the circuit open (that failure opened it) sent nothing and settles
+    // nothing, so report the drain's own failure rather than a clean outage.
+    return drain().catch((retryError) => {
+      throw retryError instanceof SteerQueueUnavailableError ? error : retryError;
+    });
   });
 
   const entries = drained
@@ -447,6 +457,8 @@ export const startQueuedFollowUp = async (
         // A drained follow-up starts its own turn — it did not steer the run
         // it waited behind, so the user message stays unmarked.
         queuedSuccessor: true,
+        // It was sent when queued, not when the run it waited behind ended.
+        sentAt: followUpsSentAt(entries),
       },
     );
     log(

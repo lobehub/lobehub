@@ -1,3 +1,7 @@
+import {
+  LEARNING_LOG_PATH,
+  LEARNING_LOG_TEMPLATE,
+} from '@lobechat/builtin-tool-skills/executionRuntime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -18,6 +22,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     buildDeviceLhEnv: vi.fn(),
+    signDeviceRunToken: vi.fn(async () => undefined),
     checkHash: vi.fn(),
     createSandboxService: vi.fn(function () {
       return sandboxService;
@@ -128,6 +133,7 @@ vi.mock('@/server/services/toolExecution/preprocessLhCommand', () => ({
   buildDeviceLhEnv: mocks.buildDeviceLhEnv,
   isLhCommand: mocks.isLhCommand,
   preprocessLhCommand: mocks.preprocessLhCommand,
+  signDeviceRunToken: mocks.signDeviceRunToken,
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -151,6 +157,7 @@ vi.mock('../resolveWorkspaceScope', () => ({
 
 const { registry, SkillRegistryService } = vi.hoisted(() => {
   const registry = {
+    buildSkillPageUrl: vi.fn(async () => undefined),
     createAgentSkill: vi.fn(),
     getAgentSkill: vi.fn(),
     listAgentSkills: vi.fn(),
@@ -196,8 +203,12 @@ describe('skillsRuntime skill authoring', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getUserSettings.mockResolvedValue({});
+    // The skill gate chains on the agent config promise; the real model method is async.
+    mocks.getAgentConfigById.mockResolvedValue(undefined);
     mocks.findAll.mockResolvedValue({ data: [], total: 0 });
     mocks.getAgentSkills.mockResolvedValue([]);
+    // The library-skill gate reads the run agent's config as a promise.
+    mocks.getAgentConfigById.mockResolvedValue(undefined);
   });
 
   it('creates through the registry for the run agent, with the agent origin', async () => {
@@ -209,6 +220,7 @@ describe('skillsRuntime skill authoring', () => {
       description: 'Weekly report',
       files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
       name: 'weekly-report',
+      note: 'first version',
     });
 
     expect(SkillRegistryService).toHaveBeenCalledWith({}, 'user-1', 'ws-1');
@@ -216,9 +228,13 @@ describe('skillsRuntime skill authoring', () => {
       agentId: 'agent-1',
       body: '## Steps',
       description: 'Weekly report',
-      files: [{ content: 'print(1)', path: 'scripts/collect.py' }],
+      // The authoring view seeds the self-update ledger beside the author's own files.
+      files: [
+        { content: 'print(1)', path: 'scripts/collect.py' },
+        { content: LEARNING_LOG_TEMPLATE, path: LEARNING_LOG_PATH },
+      ],
       name: 'weekly-report',
-      note: undefined,
+      note: 'first version',
       origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
     });
     expect(result.success).toBe(true);
@@ -275,6 +291,7 @@ describe('skillsRuntime skill authoring', () => {
       baseVersion: 3,
       files: { remove: ['scripts/collect.py'] },
       id: 'skill-1',
+      note: 'drop collector',
     });
 
     expect(registry.updateAgentSkill).toHaveBeenCalledWith({
@@ -283,7 +300,7 @@ describe('skillsRuntime skill authoring', () => {
       body: undefined,
       description: undefined,
       files: { remove: ['scripts/collect.py'] },
-      note: undefined,
+      note: 'drop collector',
       origin: { agentId: 'agent-1', kind: 'agent' },
       target: { id: 'skill-1', name: undefined },
     });
@@ -300,6 +317,7 @@ describe('skillsRuntime skill authoring', () => {
       baseVersion: 3,
       body: 'new',
       name: 'weekly-report',
+      note: 'tighten the window',
     });
 
     expect(result.success).toBe(false);
@@ -307,18 +325,48 @@ describe('skillsRuntime skill authoring', () => {
     expect(result.content).toContain('Call getSkill again');
   });
 
-  it("surfaces FORBIDDEN when the caller cannot change another member's agent", async () => {
-    const message = "Only the agent's creator or a workspace owner can change this agent's skills.";
+  it('surfaces FORBIDDEN when the caller has no edit access to the agent', async () => {
+    const message = "You don't have edit access to this agent, so you can't change its skills.";
     registry.updateAgentSkill.mockRejectedValue(
       Object.assign(new Error(message), { code: 'FORBIDDEN' }),
     );
     const runtime = await createRuntime();
 
-    const result = await runtime.updateSkill({ body: 'new', name: 'weekly-report' });
+    const result = await runtime.updateSkill({
+      body: 'new',
+      name: 'weekly-report',
+      note: 'tighten the window',
+    });
 
     expect(result.success).toBe(false);
     expect(result.error).toEqual({ message, type: 'FORBIDDEN' });
-    expect(result.content).toContain('can change its skills; tell the user instead of retrying');
+    expect(result.content).toContain("skills can't be changed; tell the user instead of retrying");
+  });
+
+  it('refuses a create without a note, without touching the registry', async () => {
+    const runtime = await createRuntime();
+
+    const result = await runtime.createSkill({
+      body: '## Steps',
+      description: 'Weekly report',
+      name: 'weekly-report',
+    } as never);
+
+    expect(result.success).toBe(false);
+    expect(result.error.type).toBe('INVALID');
+    expect(result.content).toContain('Pass note');
+    expect(registry.createAgentSkill).not.toHaveBeenCalled();
+  });
+
+  it('refuses an update without a note, without touching the registry', async () => {
+    const runtime = await createRuntime();
+
+    const result = await runtime.updateSkill({ body: 'new', name: 'weekly-report' } as never);
+
+    expect(result.success).toBe(false);
+    expect(result.error.type).toBe('INVALID');
+    expect(result.content).toContain('Pass note');
+    expect(registry.updateAgentSkill).not.toHaveBeenCalled();
   });
 
   it.each(['createSkill', 'updateSkill', 'getSkill', 'listSkills'] as const)(

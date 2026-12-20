@@ -3,7 +3,11 @@ import {
   isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { ExecAgentResult } from '@lobechat/types';
-import { ChatErrorType, resolveHeterogeneousRuntimeConfig } from '@lobechat/types';
+import {
+  ChatErrorType,
+  HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
+  resolveHeterogeneousRuntimeConfig,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -14,6 +18,7 @@ import {
 } from '@/server/modules/AgentRuntime/factory';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
+import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
@@ -97,6 +102,13 @@ const dispatchHeteroAgentImpl = async (
     ),
     operationId,
   };
+  // The row records the model the CLI is told to run, not the Agent's chat model a
+  // reservation (a Channel claim) was seeded with. A device default stays NULL until
+  // heteroFinish backfills the model the run reported. No operation token carries a
+  // model claim on this path, so the row may change before the token is minted.
+  const runtimeModel = runtimeConfig.fields.find((field) => field.key === 'model')?.value;
+  const operationModel =
+    runtimeModel && runtimeModel !== HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? runtimeModel : null;
 
   // Hooks belong to this operation's lifecycle. Persist their serializable
   // form on the durable operation row before dispatch; runningOperation below
@@ -129,9 +141,14 @@ const dispatchHeteroAgentImpl = async (
         ...(shareGate && {
           agentShareVisitor: { shareId: shareGate.shareId, visitorUserId: shareGate.visitorUserId },
         }),
+        ...(input.apiKeyId && { apiKeyId: input.apiKeyId }),
+        ...(input.oauthClientId && { clientId: input.oauthClientId }),
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
+        // GET /runs reads the pending caller tool calls only for such a run.
+        ...(input.callerTools?.length && { heteroCallerTools: true }),
       },
+      model: operationModel,
       operationId,
       parentOperationId,
       provider: heteroType,
@@ -198,8 +215,6 @@ const dispatchHeteroAgentImpl = async (
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
-    poolAssignment,
-    poolFailure,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,
@@ -368,6 +383,26 @@ const dispatchHeteroAgentImpl = async (
     );
   }
 
+  // Only Claude Code can be held to the caller's tools: Qoder has no switch for
+  // its own, and every other runtime would run without them.
+  const callerToolsRequested = !!input.callerTools?.length || input.builtinTools === 'none';
+  const callerToolRefusal =
+    prepared.callerToolConflict ??
+    (callerToolsRequested && heteroType !== 'claude-code'
+      ? `Caller tools and builtinTools 'none' are not supported on ${heteroType} agents yet`
+      : undefined) ??
+    (input.callerTools?.length && !(await redisService.heteroCallerTools.available())
+      ? 'Caller tools need Redis, which this server does not have'
+      : undefined);
+  if (callerToolRefusal) {
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail: callerToolRefusal, message: callerToolRefusal },
+      { error: callerToolRefusal, message: callerToolRefusal },
+    );
+  }
+
   if (isRemoteHetero && agentConfig.agencyConfig?.heterogeneousProvider?.delivery === 'inbox') {
     const failure = await traceHeteroStage('platform_dispatch', () =>
       queueToExternalInbox(deps, run, {
@@ -464,6 +499,19 @@ const dispatchHeteroAgentImpl = async (
     }
 
     const heteroPlan = deviceHeteroPlan!;
+    if (
+      callerToolsRequested &&
+      heteroPlan.kind !== 'device' &&
+      heteroPlan.kind !== 'device-wakeable'
+    ) {
+      const detail = 'Caller tools need an online device to run this agent on';
+      return failHeteroDispatch(
+        deps,
+        run,
+        { detail, message: detail },
+        { error: detail, message: detail },
+      );
+    }
     // `setupTurn` already refused a share run whose device is not online; this
     // keeps the sandbox (creator JWT + GitHub token in a box the visitor's
     // prompt controls) out of reach even if routing changed in between.
@@ -488,15 +536,18 @@ const dispatchHeteroAgentImpl = async (
       cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
-      poolAssignment,
-      poolFailure,
       prepared,
     };
     let failure: ExecAgentResult | undefined;
     switch (heteroPlan.kind) {
       case 'sandbox': {
         failure = await traceHeteroStage('sandbox_spawn', () =>
-          spawnInCloudSandbox(deps, run, { deviceAccessDenied, heteroType, prepared }),
+          spawnInCloudSandbox(deps, run, {
+            deviceAccessDenied,
+            disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+            heteroType,
+            prepared,
+          }),
         );
         break;
       }

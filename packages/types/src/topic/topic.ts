@@ -19,8 +19,30 @@ import type { OwnedWorktree } from '../ownedWorktree';
 import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
 import type { TopicPullRequestsMeta } from '../work';
+import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
 
 export type ShareVisibility = 'private' | 'link';
+
+/**
+ * Who in a team workspace may view a topic, stored on `topics.visibility`.
+ *
+ * - `null` is a business value, not a missing one: the topic follows its
+ *   agent / group's view access. Every existing row carries it and the column
+ *   has no default, so a topic only leaves that behavior when something sets it.
+ * - `'private'`: only the topic's creator may view it.
+ * - `'public'`: every member of the topic's workspace may view it.
+ *
+ * Only meaningful for workspace topics; personal topics ignore it.
+ */
+export const TOPIC_VISIBILITIES = ['private', 'public'] as const;
+export type TopicVisibility = (typeof TOPIC_VISIBILITIES)[number];
+
+/**
+ * `ChatTopicMetadata.heteroRunAccount.accountId` of an explicit choice of the device's own CLI
+ * login: the run takes no deployment-supplied account, whatever the deployment would give a run
+ * with no choice. It names no account, so it is never recorded as one.
+ */
+export const DEVICE_LOGIN_RUN_ACCOUNT_ID = 'device-login';
 export type TimeGroupId =
   'today' | 'yesterday' | 'week' | 'month' | `${number}-${string}` | `${number}`;
 
@@ -158,6 +180,22 @@ export interface TopicOpenedBy {
 
 export type ConversationMode = 'agent' | 'chat';
 
+/** Topic fields a machine move stashes, see `ChatTopicMetadata.heteroSessionCarryover`. */
+export type HeteroSessionCarryoverFields = Pick<
+  ChatTopicMetadata,
+  | 'heteroSessionBindingKey'
+  | 'heteroSessionBindingKeyByWorkingDirectory'
+  | 'heteroSessionId'
+  | 'heteroSessionIdByWorkingDirectory'
+  | 'workingDirectory'
+  | 'workingDirectoryConfig'
+>;
+
+export interface HeteroSessionCarryover extends HeteroSessionCarryoverFields {
+  /** Gateway device id of the machine the session lives on. */
+  fromDeviceId: string;
+}
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -176,12 +214,20 @@ export interface ChatTopicMetadata {
   };
   bot?: ChatTopicBotContext;
   botCreator?: BotSenderMetadata | null;
-
   boundDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
+
   /** Committed with the first user turn; later turns inherit this intent. */
   conversationMode?: ConversationMode;
+  /**
+   * Keys the topic's owner allowed an agent to use in this conversation, by agent id then key,
+   * from a credential card. Written only by `vault.decideCredentialRequest`; the agent's next
+   * external run here gets them in its environment.
+   */
+  credentialAllowances?: TopicCredentialAllowances;
+  /** Credential cards external agent runs posted here (`lh vault request`). */
+  credentialRequests?: TopicCredentialRequest[];
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -264,6 +310,17 @@ export interface ChatTopicMetadata {
    * the user turns it off (the switch, or Execute plan).
    */
   heteroPlanMode?: boolean;
+  /**
+   * The deployment-supplied account this topic's heterogeneous runs use on one
+   * device (gateway `deviceId`), instead of that device's own CLI login.
+   * `DEVICE_LOGIN_RUN_ACCOUNT_ID` is an explicit choice of the device's own
+   * login, which no deployment account may replace; `null` takes whatever the
+   * deployment gives a run with no choice. Applies only while runs go
+   * to that device; on any other device the agent's default for it applies.
+   * Absent until the topic's first run there, which records the agent's default
+   * for the device (see `resolveDeviceAgentRunAccountDefault`).
+   */
+  heteroRunAccount?: { accountId: string | null; deviceId: string };
   /** Latest Task run's dispatched settings; no args, credentials or system context. */
   heteroRuntimeConfig?: {
     /** Per-field configuration and provenance captured before dispatch. */
@@ -278,6 +335,16 @@ export interface ChatTopicMetadata {
   heteroSessionBindingKey?: string;
   /** Binding identities paired with `heteroSessionIdByWorkingDirectory`. */
   heteroSessionBindingKeyByWorkingDirectory?: Record<string, string>;
+  /**
+   * The CLI session and working directory a topic left on the machine it was
+   * moved away from. Kept until the first run on the new machine restores that
+   * context there, which is lossy: Claude Code resumes a transcript rebuilt
+   * from the conversation, other agents start fresh with its recent turns.
+   * Moving back to `fromDeviceId` before that run puts the fields back as they
+   * were, so nothing is rebuilt. Cleared once the new machine persists its own
+   * session id.
+   */
+  heteroSessionCarryover?: HeteroSessionCarryover;
   /**
    * Persistent session id for a heterogeneous agent.
    * Saved after each turn so the next message in the same topic can resume
@@ -772,6 +839,17 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   heteroSessionBindingKey: z.string().optional(),
   heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+  heteroSessionCarryover: z
+    .object({
+      fromDeviceId: z.string(),
+      heteroSessionBindingKey: z.string().optional(),
+      heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+      heteroSessionId: z.string().optional(),
+      heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+      workingDirectory: z.string().optional(),
+      workingDirectoryConfig: workingDirConfigSchema.optional(),
+    })
+    .optional(),
   heteroSessionId: z.string().optional(),
   heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
   heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
@@ -891,8 +969,10 @@ export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
   provider?: string | null;
   /**
    * Start time of the topic's current run — the latest top-level running
-   * `agent_operations.startedAt`, only set while `status === 'running'` and
-   * null otherwise. Present on list queries that select the column (per-agent
+   * `agent_operations.startedAt`, set while `status === 'running'` — or, on a
+   * topic still `active`, while its `metadata.runningOperation` names a live
+   * top-level run the server started on its own (`lh topic send`, an API call)
+   * — and null otherwise. Present on list queries that select the column (per-agent
    * / group sidebar lists, the queryTopics feed); absent on slim projections.
    * Lets lists show live elapsed time for runs that have no local operation
    * (e.g. after a page refresh, where only the active topic is reconnected).

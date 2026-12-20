@@ -74,7 +74,6 @@ export async function executeWithHooksLocalMode(
       gatewayConnectionId?: string;
       progressMessage?: SentMessage;
     }>;
-    toolModeOverride?: ThreadState['toolMode'];
     topicId?: string;
     trigger?: string;
     userMessage?: Message;
@@ -97,7 +96,6 @@ export async function executeWithHooksLocalMode(
     prompt,
     reactionMode = DEFAULT_BOT_REACTION_MODE,
     replyLocale,
-    toolModeOverride,
     topicId,
     trigger,
     userMessage,
@@ -495,7 +493,6 @@ export async function executeWithHooksLocalMode(
           prompt,
           signal,
           title: '',
-          toolModeOverride,
           trigger,
           userInterventionConfig: { approvalMode: 'headless' },
         }),

@@ -121,7 +121,7 @@ export default {
 
   'cmdk.keywords.image': 'image picture photo',
 
-  'cmdk.keywords.memory': 'identities contexts preferences experiences',
+  'cmdk.keywords.memory': 'identities contexts preferences',
 
   'cmdk.keywords.pages': 'documents write notes',
 
@@ -391,6 +391,10 @@ export default {
   'importPreview.title': 'Data import preview',
   'importPreview.totalRecords': 'A total of {{count}} records will be imported',
   'importPreview.totalTables': '{{count}} tables',
+  'importUrlSettings.confirm.content':
+    'This link wants to change the settings of these model providers: {{providers}}. Their API keys and endpoints will be replaced with the ones in the link. Continue only if you trust where this link came from.',
+  'importUrlSettings.confirm.ok': 'Import',
+  'importUrlSettings.confirm.title': 'Import settings from this link?',
   'information': 'Community and news',
   'installPWA': 'Install browser app',
   'labs': 'Labs',
@@ -459,7 +463,9 @@ export default {
   'navPanel.hidden': 'Hidden',
   'navPanel.hideSection': 'Hide section',
   'navPanel.library': 'Knowledge base',
+  'navPanel.more': 'More',
   'navPanel.moveDown': 'Move down',
+  'navPanel.moveToMore': 'Move to More',
   'navPanel.pinned': 'Pinned',
   'navPanel.privateAgents': 'Private',
   'navPanel.publicAgents': 'Workspace',

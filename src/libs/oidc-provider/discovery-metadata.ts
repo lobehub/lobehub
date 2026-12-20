@@ -7,9 +7,9 @@ import { OIDC_DISCOVERY_PATH, OIDC_ISSUER_PATH } from './routes';
  *
  * RFC 9728 places a resource's metadata at the well-known prefix inserted before the
  * resource path, and its `resource` must equal that resource URL; RFC 8414 does the
- * same for the authorization server, whose issuer is `<origin>/oidc`. Both documents
- * therefore live on the deployment's own origin (APP_URL), next to the API and the
- * issuer they describe.
+ * same for the authorization server, whose issuer is `<origin>/oidc`. The resource's
+ * document lives on the deployment's own origin (APP_URL), next to the API; the issuer may
+ * live on another origin (`OIDC_ISSUER_ORIGIN`), so the resource names it explicitly.
  */
 export const API_V1_PATH = '/api/v1';
 
@@ -29,12 +29,17 @@ export const oidcDiscoveryUrl = (origin: string) => urlJoin(origin, OIDC_DISCOVE
 
 /**
  * RFC 9728 metadata of `<origin>/api/v1`. Without OIDC the API still takes API keys,
- * so the document stays but names no authorization server.
+ * so the document stays but names no authorization server. `issuer` defaults to the
+ * resource's own `<origin>/oidc`.
  */
-export const buildProtectedResourceMetadata = (origin: string, oidcEnabled: boolean) => ({
+export const buildProtectedResourceMetadata = (
+  origin: string,
+  oidcEnabled: boolean,
+  issuer: string = urlJoin(origin, OIDC_ISSUER_PATH),
+) => ({
   ...(oidcEnabled
     ? {
-        authorization_servers: [urlJoin(origin, OIDC_ISSUER_PATH)],
+        authorization_servers: [issuer],
         scopes_supported: API_TOKEN_SCOPES,
       }
     : {}),

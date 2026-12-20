@@ -144,6 +144,38 @@ describe('OIDCService', () => {
     );
   });
 
+  it('grantConsentPrompt should grant every scope, claim and resource scope the prompt asks for', async () => {
+    const provider = createMockProvider();
+    const grant = {
+      addOIDCClaims: vi.fn(),
+      addOIDCScope: vi.fn(),
+      addResourceScope: vi.fn(),
+      save: vi.fn().mockResolvedValue('grant-saved'),
+    };
+    provider.Grant.mockImplementation(function () {
+      return grant as any;
+    });
+
+    const service = new OIDCService(provider as any);
+    const grantId = await service.grantConsentPrompt('account-1', {
+      params: { client_id: 'client-1' },
+      prompt: {
+        details: {
+          missingOIDCClaims: ['email'],
+          missingOIDCScope: ['openid', 'profile'],
+          missingResourceScopes: { 'urn:lobehub:chat': ['read', 'write'] },
+        },
+        name: 'consent',
+      },
+    } as any);
+
+    expect(provider.Grant).toHaveBeenCalledWith({ accountId: 'account-1', clientId: 'client-1' });
+    expect(grant.addOIDCScope).toHaveBeenCalledWith('openid profile');
+    expect(grant.addOIDCClaims).toHaveBeenCalledWith(['email']);
+    expect(grant.addResourceScope).toHaveBeenCalledWith('urn:lobehub:chat', 'read write');
+    expect(grantId).toBe('grant-saved');
+  });
+
   it('findOrCreateGrants should reuse existing matching grant', async () => {
     const provider = createMockProvider();
     const existingGrant = { accountId: 'account-1', clientId: 'client-1' };
@@ -157,7 +189,7 @@ describe('OIDCService', () => {
     expect(grant).toBe(existingGrant);
   });
 
-  it('findOrCreateGrants should destroy mismatched grant and create a new one', async () => {
+  it('findOrCreateGrants should keep another account grant and create a new one', async () => {
     const provider = createMockProvider();
     const staleGrant = {
       accountId: 'other-account',
@@ -174,7 +206,7 @@ describe('OIDCService', () => {
     const service = new OIDCService(provider as any);
     const grant = await service.findOrCreateGrants('account-2', 'client-1', 'grant-2');
 
-    expect(staleGrant.destroy).toHaveBeenCalledTimes(1);
+    expect(staleGrant.destroy).not.toHaveBeenCalled();
     expect(provider.Grant).toHaveBeenCalledWith({ accountId: 'account-2', clientId: 'client-1' });
     expect(grant).toBe(createdGrant);
   });
@@ -231,30 +263,8 @@ describe('OIDCService', () => {
       'grant-client-mismatch',
     );
 
-    expect(staleGrant.destroy).toHaveBeenCalledTimes(1);
+    expect(staleGrant.destroy).not.toHaveBeenCalled();
     expect(provider.Grant).toHaveBeenCalledWith({ accountId: 'account-5', clientId: 'client-5' });
-    expect(grant).toBe(createdGrant);
-  });
-
-  it('findOrCreateGrants should continue when destroy throws during mismatch cleanup', async () => {
-    const provider = createMockProvider();
-    const staleGrant = {
-      accountId: 'wrong-account',
-      clientId: 'client-6',
-      destroy: vi.fn().mockRejectedValue(new Error('destroy failed')),
-    };
-    provider.Grant.find.mockResolvedValue(staleGrant as any);
-
-    const createdGrant = { accountId: 'account-6', clientId: 'client-6' };
-    provider.Grant.mockImplementation(function () {
-      return createdGrant as any;
-    });
-
-    const service = new OIDCService(provider as any);
-    const grant = await service.findOrCreateGrants('account-6', 'client-6', 'grant-error');
-
-    expect(staleGrant.destroy).toHaveBeenCalledTimes(1);
-    expect(provider.Grant).toHaveBeenCalledWith({ accountId: 'account-6', clientId: 'client-6' });
     expect(grant).toBe(createdGrant);
   });
 

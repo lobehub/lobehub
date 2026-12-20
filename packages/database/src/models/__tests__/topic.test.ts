@@ -686,7 +686,7 @@ describe('TopicModel', () => {
         {
           id: 'ri-op-done',
           startedAt: new Date('2026-01-02T00:00:00Z'),
-          status: 'completed',
+          status: 'done',
           topicId: 'ri-done',
           userId: otherUserId,
         },
@@ -1527,7 +1527,7 @@ describe('TopicModel', () => {
 
     it('drops a stale reasoning pin and keeps heteroEffort when not given', async () => {
       const topic = await topicModel.create({
-        metadata: { heteroEffort: 'high', reasoningConfig: { effort: 'max' } },
+        metadata: { heteroEffort: 'high', reasoningConfig: { reasoningEffort: 'max' } },
         model: 'a',
         provider: 'claude-code',
         title: 'pin',

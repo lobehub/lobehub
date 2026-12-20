@@ -26,9 +26,8 @@ import {
   formatWorkspaceMembers,
   priorityLabel,
 } from '@lobechat/prompts';
-import type { TaskAutomationMode, TaskChannelDeliveryInput, TaskStatus } from '@lobechat/types';
+import type { TaskStatus } from '@lobechat/types';
 import { invertTaskLabelChange } from '@lobechat/types';
-import { formatInvalidScheduleMessage, validateScheduleUpdate } from '@lobechat/utils/cronEval';
 import pMap from 'p-map';
 
 import { AgentModel } from '@/database/models/agent';
@@ -42,11 +41,11 @@ import { formatPgError, unwrapPgError } from '@/server/modules/AgentRuntime/pgEr
 import { taskRouter } from '@/server/routers/lambda/task';
 import { taskLabelRouter } from '@/server/routers/lambda/taskLabel';
 import { TaskService } from '@/server/services/task';
-import { queueTaskDelivery } from '@/server/services/task/channelDelivery';
 import { resolveTaskOrThrow, resolveTasksOrThrow } from '@/server/services/task/utils';
 
 import { resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createTaskAssigneeHelpers } from './taskAssignees';
+import { createTaskAutomationRuntime } from './taskAutomation';
 import { taskResult, taskResultLabel } from './taskResults';
 import { type ServerRuntimeRegistration } from './types';
 
@@ -283,6 +282,8 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
   };
 
   return {
+    ...createTaskAutomationRuntime(deps),
+
     addTaskComment: async (args: { content: string; identifier?: string }) => {
       const id = args.identifier?.trim() || taskId;
       if (!id) {
@@ -724,106 +725,6 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         const message = error instanceof Error ? error.message : 'Failed to list members';
         return { content: `Failed to list workspace members: ${message}`, success: false };
       }
-    },
-
-    setTaskSchedule: async (args: {
-      automationMode?: TaskAutomationMode | null;
-      channelDelivery?: TaskChannelDeliveryInput | null;
-      heartbeatInterval?: number;
-      identifier: string;
-      maxExecutions?: number | null;
-      schedulePattern?: string | null;
-      scheduleTimezone?: string | null;
-    }) => {
-      const task = await taskModel().resolve(args.identifier);
-      if (!task) return { content: `Task not found: ${args.identifier}`, success: false };
-
-      // Validate the schedule the task will end up with before writing anything,
-      // so an unsupported pattern is refused instead of stored and misfired.
-      const schedule = validateScheduleUpdate(
-        { pattern: task.schedulePattern, timezone: task.scheduleTimezone },
-        args,
-      );
-      if (schedule && !schedule.valid) {
-        return {
-          content: formatInvalidScheduleMessage(task.identifier, schedule.error),
-          success: false,
-        };
-      }
-      const schedulePreview = schedule?.valid ? schedule.preview : undefined;
-
-      const changes: string[] = [];
-      const ops: Promise<unknown>[] = [];
-      // Checked first, so a refused Channel delivery leaves the schedule untouched too.
-      const deliveryError = await queueTaskDelivery(deps, task, args.channelDelivery, ops, changes);
-      if (deliveryError) return { content: deliveryError, success: false };
-
-      // Mirrors client executor: schedule columns go through taskCaller.update;
-      // maxExecutions lives in `tasks.config.schedule.maxExecutions` (JSONB) and
-      // routes through updateConfig so server-side merge preserves siblings.
-      const scheduleUpdate: {
-        automationMode?: TaskAutomationMode | null;
-        heartbeatInterval?: number;
-        schedulePattern?: string | null;
-        scheduleTimezone?: string | null;
-      } = {};
-      if (args.automationMode !== undefined) {
-        scheduleUpdate.automationMode = args.automationMode;
-        changes.push(
-          args.automationMode ? `automation mode → ${args.automationMode}` : 'automation disabled',
-        );
-      }
-      if (args.heartbeatInterval !== undefined) {
-        scheduleUpdate.heartbeatInterval = args.heartbeatInterval;
-        changes.push(
-          args.heartbeatInterval > 0
-            ? `heartbeat interval → ${args.heartbeatInterval}s`
-            : 'heartbeat interval cleared',
-        );
-      }
-      if (args.schedulePattern !== undefined) {
-        scheduleUpdate.schedulePattern = args.schedulePattern;
-        changes.push(
-          args.schedulePattern
-            ? `schedule pattern → "${args.schedulePattern}"`
-            : 'schedule pattern cleared',
-        );
-      }
-      if (args.scheduleTimezone !== undefined) {
-        scheduleUpdate.scheduleTimezone = args.scheduleTimezone;
-        changes.push(
-          args.scheduleTimezone
-            ? `schedule timezone → ${args.scheduleTimezone}`
-            : 'schedule timezone cleared',
-        );
-      }
-      if (Object.keys(scheduleUpdate).length > 0) {
-        ops.push(taskCaller().update({ id: task.id, ...scheduleUpdate }));
-      }
-
-      if (args.maxExecutions !== undefined) {
-        ops.push(
-          taskCaller().updateConfig({
-            config: { schedule: { maxExecutions: args.maxExecutions } },
-            id: task.id,
-          }),
-        );
-        changes.push(
-          args.maxExecutions === null
-            ? 'max executions cleared (unlimited)'
-            : `max executions → ${args.maxExecutions}`,
-        );
-      }
-
-      if (ops.length === 0) {
-        return { content: 'No schedule fields provided; nothing to update.', success: false };
-      }
-
-      await Promise.all(ops);
-
-      if (schedulePreview) changes.push(schedulePreview);
-
-      return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
     },
 
     setTaskVerify: async (args: {

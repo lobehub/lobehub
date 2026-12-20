@@ -9,6 +9,7 @@ import {
   isChoiceSubmitBlocked,
   isCoveredByRemember,
   resolveRememberAction,
+  submitsOnRowClick,
 } from './approvalGate';
 
 describe('isChoiceSubmitBlocked', () => {
@@ -223,5 +224,23 @@ describe('canSwitchToAutoRun', () => {
     expect(
       canSwitchToAutoRun({ allowListRememberable: true, approvalMode: 'auto-run', isShare: false }),
     ).toBe(false);
+  });
+});
+
+describe('submitsOnRowClick', () => {
+  // T-2809: clicking the highlighted approve row only selected it, so the run
+  // kept waiting on a card the user believed they had approved.
+  it('submits both approve choices on a row click', () => {
+    expect(submitsOnRowClick('approve')).toBe(true);
+    expect(submitsOnRowClick('approve-remember')).toBe(true);
+  });
+
+  it('only selects the reject row, leaving the reason to be typed', () => {
+    expect(submitsOnRowClick('reject')).toBe(false);
+  });
+
+  it('does not submit an approval that is held', () => {
+    expect(submitsOnRowClick('approve', true)).toBe(false);
+    expect(submitsOnRowClick('approve-remember', true)).toBe(false);
   });
 });

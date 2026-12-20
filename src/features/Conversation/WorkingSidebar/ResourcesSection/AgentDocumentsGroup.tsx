@@ -4,7 +4,17 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import { ActionIcon, Center, confirmModal, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Center,
+  confirmModal,
+  Empty,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -27,17 +37,17 @@ import {
   DocumentExplorerTree,
 } from '@/features/AgentDocumentsExplorer';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { createAgentSkillModal } from '@/features/AgentSkillModal';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { startDocumentDrag } from '@/features/ChatInput/InputEditor/ReferDocument/documentDragData';
 import {
   filterSkillItems,
   type SkillListItem,
-  SkillScopeSwitch,
+  SkillRowActions,
   SkillSection,
   SkillsList,
   SkillsSearchBar,
   useProjectSkills,
-  useSkillScope,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { showContextMenu } from '@/libs/contextMenu';
@@ -58,7 +68,7 @@ import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills'
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
-import { useCanManageAgentOwnedSkills, useCanManageUserSkills } from './useCanManageUserSkills';
+import { useCanManageUserSkills } from './useCanManageUserSkills';
 import UserLevelSkills, { useUserSkills } from './UserLevelSkills';
 import { useSelectSkill } from './useSelectSkill';
 
@@ -354,7 +364,6 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const agentId = useAgentStore((s) => s.activeAgentId);
     const canManageUserSkills = useCanManageUserSkills(agentId || '');
-    const canManageAgentOwnedSkills = useCanManageAgentOwnedSkills(agentId || '');
     const { docId } = useParams<{ docId?: string }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
@@ -368,7 +377,6 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       isDocumentMode ? 'documents' : 'skills',
     );
     const [skillSearchQuery, setSkillSearchQuery] = useState('');
-    const [skillScope, setSkillScope] = useSkillScope('sidebar');
     const activeDocumentIdentifier = docId ? standardizeIdentifier(docId) : undefined;
     const filterOptions = isDocumentMode ? DOCUMENT_MODE_FILTER_OPTIONS : FILTER_OPTIONS;
     const resolvedFilter = controlledFilter ?? filter;
@@ -461,7 +469,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
-      canManage: !isDocumentMode && canManageAgentOwnedSkills,
+      canManage: canManageSkills,
     });
 
     const openAgentDocument = useCallback(
@@ -510,11 +518,24 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [openAgentDocument, skillBundleViews],
     );
 
-    const handleAgentSkillContextMenu = useCallback(
-      (item: SkillListItem, event: MouseEvent) => {
-        const view = skillBundleViews.find(({ bundle }) => bundle.documentId === item.id);
+    const findSkillBundleView = useCallback(
+      (item: SkillListItem) => skillBundleViews.find(({ bundle }) => bundle.documentId === item.id),
+      [skillBundleViews],
+    );
+
+    const previewAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
         if (!agentId || !view) return;
-        event.preventDefault();
+        createAgentSkillModal({ agentDocumentId: view.bundle.id, agentId, title: item.name });
+      },
+      [agentId, findSkillBundleView],
+    );
+
+    const confirmDeleteAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
+        if (!agentId || !view) return;
         const { bundle, pathToDocumentId } = view;
         const deleteSkill = async () => {
           try {
@@ -539,27 +560,34 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
           }
         };
 
+        confirmModal({
+          cancelText: t('cancel', { ns: 'common' }),
+          content: t('workingPanel.skills.delete.content'),
+          okButtonProps: { danger: true },
+          okText: t('delete', { ns: 'common' }),
+          onOk: deleteSkill,
+          title: t('workingPanel.skills.delete.title', { name: item.name }),
+        });
+      },
+      [agentId, findSkillBundleView, t],
+    );
+
+    const handleAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (!agentId || !findSkillBundleView(item)) return;
+        event.preventDefault();
         showContextMenu([
           {
             danger: true,
             icon: <Trash2Icon size={ICON_SIZE.sm} />,
             key: 'delete',
             label: t('delete', { ns: 'common' }),
-            onClick: () => {
-              confirmModal({
-                cancelText: t('cancel', { ns: 'common' }),
-                content: t('workingPanel.skills.delete.content'),
-                okButtonProps: { danger: true },
-                okText: t('delete', { ns: 'common' }),
-                onOk: deleteSkill,
-                title: t('workingPanel.skills.delete.title', { name: item.name }),
-              });
-            },
+            onClick: () => confirmDeleteAgentSkill(item),
             sfSymbol: 'trash',
           },
         ]);
       },
-      [agentId, skillBundleViews, t],
+      [agentId, confirmDeleteAgentSkill, findSkillBundleView, t],
     );
 
     const getAgentSkillIdentifier = useCallback(
@@ -630,9 +658,38 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [handleAgentSkillDragStart, handleOwnedSkillDragStart, isOwned],
     );
 
+    // Document skills get the same hover actions as registry ones: preview in a
+    // modal, and delete when the viewer may manage this agent's skills.
     const renderMergedAgentSkillExtra = useCallback(
-      (item: SkillListItem) => (isOwned(item) ? renderOwnedSkillExtra(item) : null),
-      [isOwned, renderOwnedSkillExtra],
+      (item: SkillListItem) => {
+        if (isOwned(item)) return renderOwnedSkillExtra(item);
+        return (
+          <SkillRowActions
+            menuItems={
+              canManageUserSkills
+                ? [
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash2Icon} />,
+                      key: 'delete',
+                      label: t('delete', { ns: 'common' }),
+                      onClick: () => confirmDeleteAgentSkill(item),
+                    },
+                  ]
+                : undefined
+            }
+            onPreview={() => previewAgentSkill(item)}
+          />
+        );
+      },
+      [
+        canManageUserSkills,
+        confirmDeleteAgentSkill,
+        isOwned,
+        previewAgentSkill,
+        renderOwnedSkillExtra,
+        t,
+      ],
     );
 
     if (!agentId) return null;
@@ -707,9 +764,8 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       // This is an invocation picker for agent/project/device/user skills, not a
       // full capability inventory. Builtin bundles intentionally keep their existing
       // slash/profile entry points instead of being copied into this sidebar.
-      // "This agent" holds the agent's registry and document skills as one list;
-      // "Others" the project, device and user sections. "All" shows both, agent
-      // first. Each section hides itself when it has nothing to show, and a
+      // The agent's registry and document skills come first as one list, then the
+      // project, device and user sections. Each section hides itself when it has nothing to show, and a
       // single remaining source renders flat (no redundant header).
       // A failed own-skill fetch keeps the agent section up, carrying its retry.
       const hasAgent = agentSkillItems.length > 0 || !!ownedSkillsError;
@@ -741,93 +797,67 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         return loadingOrEmpty(isOtherLoading || isAgentLoading, t('workingPanel.skills.empty'));
       }
 
-      const showAgent = skillScope !== 'other';
-      const showOthers = skillScope !== 'agent';
       // `flat` keys off the unfiltered sources so typing doesn't make headers jump.
-      const flat = skillScope === 'all' ? activeCount === 1 : true;
-      const othersFlat = skillScope === 'all' ? activeCount === 1 : otherCount === 1;
+      const flat = activeCount === 1;
 
-      const renderScopeBody = () => {
-        if (skillScope === 'agent' && !hasAgent)
-          return loadingOrEmpty(isAgentLoading, t('skillScope.agentEmpty'));
-        if (skillScope === 'other' && otherCount === 0) {
-          if (showProjectSkills && projectSkillsError)
-            return <AsyncError align={'start'} error={projectSkillsError} variant={'inline'} />;
-          return loadingOrEmpty(isOtherLoading, t('skillScope.otherEmpty'));
-        }
-
-        const hasMatchedAgent =
-          showAgent && (matchedAgentSkillItems.length > 0 || !!ownedSkillsError);
-        const hasMatchedProject =
-          showOthers &&
-          hasProject &&
-          filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
-        const hasMatchedDevice =
-          showOthers &&
-          hasDevice &&
-          filterSkillItems(deviceSkillItems, skillSearchQuery).length > 0;
-        const hasMatchedUser =
-          showOthers && filterSkillItems(userSkillItems, skillSearchQuery).length > 0;
-        const hasMatch = hasMatchedAgent || hasMatchedProject || hasMatchedDevice || hasMatchedUser;
-        const showUser = showOthers && hasUser;
-
-        return (
-          <>
-            <SkillsSearchBar onSearch={setSkillSearchQuery} />
-            {!hasMatch && !(showUser && canManageSkills) && (
-              <Center flex={1} paddingBlock={24}>
-                <Empty description={t('workingPanel.skills.noSearchResults')} icon={SkillsIcon} />
-              </Center>
-            )}
-            {hasMatchedAgent &&
-              (flat ? (
-                renderAgentSkillsList()
-              ) : (
-                <SkillSection
-                  compact
-                  sectionHeader={{
-                    count: matchedAgentSkillItems.length,
-                    title: t('workingPanel.skills.section.agent'),
-                  }}
-                >
-                  {renderAgentSkillsList()}
-                </SkillSection>
-              ))}
-            {hasMatchedProject && (
-              <ProjectLevelSkills
-                deviceId={deviceId}
-                hideHeader={othersFlat}
-                searchQuery={skillSearchQuery}
-                workingDirectory={workingDirectory!}
-              />
-            )}
-            {hasMatchedDevice && (
-              <DeviceLevelSkills
-                deviceId={deviceId}
-                hideHeader={othersFlat}
-                searchQuery={skillSearchQuery}
-                workingDirectory={workingDirectory!}
-              />
-            )}
-            {showUser && (
-              <UserLevelSkills
-                hideHeader={othersFlat}
-                searchQuery={skillSearchQuery}
-                onManage={
-                  canManageSkills
-                    ? () => navigate(buildAgentProfileTabPath(agentId, 'skills'))
-                    : undefined
-                }
-              />
-            )}
-          </>
-        );
-      };
+      const hasMatchedAgent = matchedAgentSkillItems.length > 0 || !!ownedSkillsError;
+      const hasMatchedProject =
+        hasProject && filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
+      const hasMatchedDevice =
+        hasDevice && filterSkillItems(deviceSkillItems, skillSearchQuery).length > 0;
+      const hasMatchedUser = filterSkillItems(userSkillItems, skillSearchQuery).length > 0;
+      const hasMatch = hasMatchedAgent || hasMatchedProject || hasMatchedDevice || hasMatchedUser;
+      const showUser = hasUser;
 
       return (
         <Flexbox gap={12}>
-          <SkillScopeSwitch block value={skillScope} onChange={setSkillScope} />
-          {renderScopeBody()}
+          <SkillsSearchBar onSearch={setSkillSearchQuery} />
+          {!hasMatch && !(showUser && canManageSkills) && (
+            <Center flex={1} paddingBlock={24}>
+              <Empty description={t('workingPanel.skills.noSearchResults')} icon={SkillsIcon} />
+            </Center>
+          )}
+          {hasMatchedAgent &&
+            (flat ? (
+              renderAgentSkillsList()
+            ) : (
+              <SkillSection
+                compact
+                sectionHeader={{
+                  count: matchedAgentSkillItems.length,
+                  title: t('workingPanel.skills.section.agent'),
+                }}
+              >
+                {renderAgentSkillsList()}
+              </SkillSection>
+            ))}
+          {hasMatchedProject && (
+            <ProjectLevelSkills
+              deviceId={deviceId}
+              hideHeader={flat}
+              searchQuery={skillSearchQuery}
+              workingDirectory={workingDirectory!}
+            />
+          )}
+          {hasMatchedDevice && (
+            <DeviceLevelSkills
+              deviceId={deviceId}
+              hideHeader={flat}
+              searchQuery={skillSearchQuery}
+              workingDirectory={workingDirectory!}
+            />
+          )}
+          {showUser && (
+            <UserLevelSkills
+              hideHeader={flat}
+              searchQuery={skillSearchQuery}
+              onManage={
+                canManageSkills
+                  ? () => navigate(buildAgentProfileTabPath(agentId, 'skills'))
+                  : undefined
+              }
+            />
+          )}
         </Flexbox>
       );
     };

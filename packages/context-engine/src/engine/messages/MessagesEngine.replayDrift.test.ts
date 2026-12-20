@@ -9,7 +9,6 @@ import type { MessagesEngineParams } from './types';
 const user = (id: string): UIChatMessage => ({ id, content: id, role: 'user' }) as UIChatMessage;
 const base = (overrides: Partial<MessagesEngineParams> = {}): MessagesEngineParams => ({
   contextReplay: { invocationId: 'a1' },
-  enableSystemDate: false,
   messages: [user('u1')],
   model: 'gpt-4',
   provider: 'openai',

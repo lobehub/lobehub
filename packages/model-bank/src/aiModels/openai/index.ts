@@ -1,6 +1,7 @@
 import type { AIChatModelCard } from '../../types/aiModel';
 import { openaiDecisionModels } from './decision';
 import { openaiGpt62ChatModels } from './gpt62';
+import { openaiGpt63ChatModels } from './gpt63';
 import { openaiLegacyChatModels } from './legacyChat';
 import {
   openaiASRModels,
@@ -16,6 +17,7 @@ export * from './decision';
 export * from './nonChat';
 
 export const openaiChatModels: AIChatModelCard[] = [
+  ...openaiGpt63ChatModels,
   ...openaiGpt62ChatModels,
   {
     abilities: {
@@ -147,7 +149,10 @@ export const openaiChatModels: AIChatModelCard[] = [
     releasedAt: '2026-10-26',
     settings: {
       extendParams: ['textVerbosity'],
-      reasoningEffort: { default: 'medium', levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
+      reasoningEffort: {
+        default: 'medium',
+        levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+      },
       searchImpl: 'params',
     },
     type: 'chat',

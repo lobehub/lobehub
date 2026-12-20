@@ -12,6 +12,10 @@ type ChannelCapabilityGroup = 'conversation' | 'elsewhere' | 'threads';
 
 /** What a guide is written against: the runtime, and how it names another capability. */
 interface GuideContext {
+  /** Whether the run can draw cards (`lobe-a2ui`), which a native post may carry. */
+  cards: boolean;
+  /** Whether this guide lists the capability, for a sentence that only holds when it is callable. */
+  has: (id: ChannelCapabilityId) => boolean;
   /** Picks the runtime's own wording for a detail that differs. */
   pick: (text: Partial<Record<ChannelRuntime, string>>) => string;
   /** How this runtime calls another capability, for "find them with …". */
@@ -30,6 +34,11 @@ interface ChannelCapability {
   native?: string[];
   /** How the native guide names it, when not by its APIs (`readMessages with threadId`). */
   nativeLabel?: string;
+  /**
+   * The `lobe-channel` APIs a capability without its own (`native`) needs, so a guide restricted
+   * to some APIs leaves it out when they are missing. Absent means it needs none.
+   */
+  nativeRequires?: string[];
   /** The intent, as the CLI guide names it. */
   title: string;
 }
@@ -38,18 +47,22 @@ export type ChannelCapabilityId =
   | 'readHistory'
   | 'readMessage'
   | 'react'
+  | 'pin'
   | 'listChannels'
   | 'mention'
   | 'sendMessage'
   | 'requestConnector'
   | 'requestCredential'
   | 'askUser'
+  | 'requestDecisions'
+  | 'reportProgress'
   | 'card'
   | 'fileUpload'
   | 'listThreads'
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
   | 'steerThread'
@@ -85,6 +98,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['addReaction', 'removeReaction'],
     title: 'React',
   },
+  pin: {
+    group: 'conversation',
+    guide: () =>
+      'Pin or unpin a message on this Channel’s main timeline (up to 5 pinned messages per Channel). Use only when a member asks you to pin/unpin, or when updating a living status/summary pin you maintain — pass `replaceMessageId` to atomically swap an older pin instead of stacking duplicates. If the 5-pin limit is reached, inspect the returned current pins and pass `replaceMessageId` only when replacing an outdated pin is appropriate.',
+    native: ['pinMessage', 'unpinMessage'],
+    title: 'Pin messages',
+  },
   listChannels: {
     cli: '`lh channel list` (`--agent <agentId>` or `--query <text>`)',
     cliCommands: ['channel list'],
@@ -96,8 +116,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   },
   mention: {
     group: 'conversation',
-    guide: ({ ref }) =>
-      `Writing \`@\` and a member's name as this Channel shows it, in the plain text of your final answer, mentions that member: a person is notified, and an Agent is woken to answer in this Channel (in this Thread, when you answer in one), where everyone can follow. When the person asks you to pass something to an Agent that is a member of this Channel, or to have it do some work, this is the way: end your answer with its @mention and a self-contained request, not ${ref('sendMessage')} and not a task (in a project, its coordination rules say which Channel a hand-off goes to). Write \`@Name\` only for someone you mean to call; inside code or a link it is only text. After a few Agent-to-Agent hops with no person speaking, mentions are recorded but wake no one. In a conversation between you and another Agent they never wake it. When you asked that Agent and its answer woke you there, your answer is posted to the person where you asked, so to ask it again, call ${ref('sendMessage')}. When it asked you, just answer: your answer reaches it.`,
+    guide: ({ has, ref }) =>
+      `Writing \`@\` and a member's name as this Channel shows it, in the plain text of your final answer, mentions that member: a person is notified, and an Agent is woken to answer in this Channel (in this Thread, when you answer in one), where everyone can follow. When the person asks you to pass something to an Agent that is a member of this Channel, or to have it do some work, this is the way: end your answer with its @mention and a self-contained request, ${has('sendMessage') ? `not ${ref('sendMessage')} and not a task` : 'not a task'} (in a project, its coordination rules say which Channel a hand-off goes to). Write \`@Name\` only for someone you mean to call; inside code or a link it is only text. After a few Agent-to-Agent hops with no person speaking, mentions are recorded but wake no one. In a conversation between you and another Agent they never wake it.${has('sendMessage') ? ` When you asked that Agent and its answer woke you there, your answer is posted to the person where you asked, so to ask it again, call ${ref('sendMessage')}.` : ''} When it asked you, just answer: your answer reaches it.`,
     nativeLabel: '@mentions in your answer',
     title: '@mentions in your answer',
   },
@@ -133,6 +153,24 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['askUser'],
     title: 'Ask your requester to choose',
   },
+  requestDecisions: {
+    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
+    cliCommands: ['channel decide'],
+    group: 'conversation',
+    guide: () =>
+      'When a round of work leaves several things for your requester to settle (approve a merge, close a PR, run a workflow), send them as one card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, suggestion = your advice, refs = the evidence, draft = the text an approval sends); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+    native: ['requestDecisions'],
+    title: 'Put calls and work to your requester',
+  },
+  reportProgress: {
+    cli: '`lh channel post --progress -c "<one or two lines>"` (add `--needs-action` when the person must act)',
+    group: 'conversation',
+    guide: ({ pick }) =>
+      `Your final answer is posted only when you finish, so on long work keep the person able to follow it with occasional updates where you are answering: they appear right away, wake no one and answer nothing. Pace them by time, not by step: at most one every three to five minutes of work, one or two lines each, and none at all on work that finishes within about five minutes, where the final answer is enough. Each update says something worth knowing: what you found or decided, a result so far (done of total on many items), a failure, a risk, or a change of plan. Never narrate what step you are on or are about to take ("正在…", "找到了，正在…", "now checking…"): if nothing worth knowing has happened since the last update, post none. The moment you need the person (a login, an approval, a 2FA prompt, a browser page to click), post it as needing action (${pick({ cli: '`--needs-action`', native: 'progress "action"; other updates are progress "update"' })}) whatever the pace, which notifies them: what to do, the link, and when it expires, read from the tool's output, never guessed; do not wait in silence. Once they have acted, confirm in one line that you got it and are going on. When something they granted (an auth window, a token, a "skip 2FA for 5 minutes") will lapse before the work is done, say so before it does and ask them to renew, instead of failing halfway. Say at once when you are blocked. Do not repeat updates in your final answer, which still carries the full result.`,
+    nativeLabel: 'postMessage with progress',
+    nativeRequires: ['postMessage'],
+    title: 'Report progress on long work',
+  },
   card: {
     cli: '`lh card guide` once for the component index (`--components Chart,Table` prints the full schemas), write the renderUI operations to card.json, then `lh card render --file card.json`',
     group: 'conversation',
@@ -147,8 +185,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Show a file',
   },
   listThreads: {
-    cli: '`lh channel threads` (`--active` for those where your reply is queued or running)',
-    cliCommands: ['channel threads'],
+    cli: '`lh channel thread list` (`--active` for those where your reply is queued or running)',
+    cliCommands: ['channel thread list'],
     group: 'threads',
     guide: () =>
       'See every Thread, what it is about, and whether your reply there is queued, running or finished, with a running reply’s latest steps. Use it first whenever the person asks about progress or refers to work by position or topic, then map their words to Threads.',
@@ -160,6 +198,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     group: 'threads',
     guide: () => 'Read another Thread as it is now, to report what it did or found.',
     nativeLabel: 'readMessages with threadId',
+    nativeRequires: ['readMessages', 'listThreads'],
     title: 'Read another Thread',
   },
   readExchange: {
@@ -168,16 +207,27 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     guide: () =>
       'Read your conversation with another Agent (the `exchange` on your own report of its answer) as it is now, when a follow-up needs what it said or shared there.',
     nativeLabel: 'readMessages with channelId',
+    // The conversation with another Agent only exists after asking it with sendMessage.
+    nativeRequires: ['readMessages', 'sendMessage'],
     title: 'Read a conversation with another Agent',
   },
   createThread: {
-    cli: '`lh channel create-thread --title "<title>" -c "<self-contained request>"`',
-    cliCommands: ['channel create-thread'],
+    cli: '`lh channel thread create --title "<title>" -c "<self-contained request>"`',
+    cliCommands: ['channel thread create'],
     group: 'threads',
     guide: () =>
       'Open a Thread for one piece of work and start it, e.g. to split work so parts run in parallel, or because the person asks for one or it needs several rounds of discussion. Give a short title and a self-contained request. When you open one for the request you are answering, you answer there in a new run, so here say in one sentence that it continues in that Thread and stop.',
     native: ['createThread'],
     title: 'Open a Thread',
+  },
+  renameThread: {
+    cli: '`lh channel thread rename [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
+    cliCommands: ['channel thread rename'],
+    group: 'threads',
+    guide: () =>
+      'Rename a Thread when the person asks for a clearer title, or when a Thread opened from a long message needs a short topic title. Omit threadId to rename the Thread you are answering in.',
+    native: ['renameThread'],
+    title: 'Rename a Thread',
   },
   stopThread: {
     group: 'threads',
@@ -186,11 +236,11 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Stop a Thread',
   },
   archiveThread: {
-    cli: '`lh channel archive-thread <threadId> --channel <channelId>` (`lh channel unarchive-thread <threadId> --channel <channelId>` brings it back)',
-    cliCommands: ['channel archive-thread', 'channel unarchive-thread'],
+    cli: '`lh channel thread archive <threadId> --channel <channelId>` (`lh channel thread unarchive <threadId> --channel <channelId>` brings it back)',
+    cliCommands: ['channel thread archive', 'channel thread unarchive'],
     group: 'threads',
     guide: () =>
-      'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a Channel owner or admin. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
+      'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a member of the Channel, and an external member only a Thread they opened. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
     native: ['archiveThread'],
     title: 'Archive a Thread',
   },
@@ -209,11 +259,11 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Watch Threads',
   },
   postMessage: {
-    cli: '`lh channel post -c "<self-contained message>"`: `--channel <channelId>` for another Channel, `--thread <threadId>` for a Thread (of this Channel, or of that one), `--user <userId>` for a person; none of them for this Channel’s main timeline',
+    cli: '`lh channel post -c "<self-contained message>"`: `--channel <channelId>` for another Channel, `--thread <threadId>` for a Thread (of this Channel, or of that one), `--user <userId>` for a person (`--user owner` for your owner); none of them for this Channel’s main timeline',
     cliCommands: ['channel post'],
     group: 'elsewhere',
-    guide: ({ pick, ref }) =>
-      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one.${pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' })} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there.`,
+    guide: ({ cards, pick, ref }) =>
+      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). To reach your owner (the person who made you), pass \`owner\` as the userId: no lookup is needed, and it works even when you answer someone through your owner's share. A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one. A scheduled or routine run that finds nothing new or nothing anyone needs to act on posts nothing: silence is the right report then.${cards ? pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' }) : ''} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
     native: ['postMessage'],
     title: 'Post elsewhere as yourself',
   },
@@ -224,19 +274,44 @@ export const CHANNEL_CAPABILITIES: Record<ChannelCapabilityId, ChannelCapability
 
 const ids = Object.keys(capabilities) as ChannelCapabilityId[];
 
-const availableIn = (capability: ChannelCapability, runtime: ChannelRuntime) =>
-  runtime === 'cli'
-    ? !!capability.cli || !capability.native
-    : !!capability.native || !!capability.nativeLabel;
+/** Options of {@link buildChannelToolGuide}. */
+export interface ChannelToolGuideOptions {
+  /**
+   * Native only: the `lobe-channel` APIs the run can call, when a policy (an Agent Share visitor
+   * run) narrows the tool. Capabilities needing any other API are left out, and so are the
+   * sentences of the rest that send the model to one of them. Absent means every API.
+   */
+  allowedNativeApis?: readonly string[];
+  /**
+   * Whether the run can draw cards with `lobe-a2ui`; when it cannot, the guide does not explain how
+   * a post carries them. Default true.
+   */
+  canDrawCards?: boolean;
+}
+
+const availableIn = (
+  capability: ChannelCapability,
+  runtime: ChannelRuntime,
+  allowedNativeApis?: ReadonlySet<string>,
+) => {
+  if (runtime === 'cli') return !!capability.cli || !capability.native;
+  if (!capability.native && !capability.nativeLabel) return false;
+  if (!allowedNativeApis) return true;
+  return (capability.native ?? capability.nativeRequires ?? []).every((api) =>
+    allowedNativeApis.has(api),
+  );
+};
 
 const nativeName = (capability: ChannelCapability) =>
   capability.nativeLabel ?? capability.native!.join(' / ');
 
-const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, string>> = {
+type GroupHeading = string | ((context: GuideContext) => string);
+
+const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, GroupHeading>> = {
   conversation: {
     cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command.',
-    native:
-      "You can read the public history of your current LobeHub Channel conversation on demand, and ask Agents in your requester's other Channels.",
+    native: ({ has }) =>
+      `You can read the public history of your current LobeHub Channel conversation on demand${has('sendMessage') ? ", and ask Agents in your requester's other Channels" : ''}.`,
   },
   elsewhere: {
     cli: '**Posting elsewhere as yourself.**',
@@ -263,8 +338,16 @@ const GROUP_FOOTERS: Partial<
  * The tool guide for one runtime, grouped like the builtin tool's system role: a bullet per
  * capability that runtime has, naming its tool (native) or its intent and command (CLI).
  */
-export const buildChannelToolGuide = (runtime: ChannelRuntime): string => {
+export const buildChannelToolGuide = (
+  runtime: ChannelRuntime,
+  { allowedNativeApis, canDrawCards = true }: ChannelToolGuideOptions = {},
+): string => {
+  const allowed =
+    runtime === 'native' && allowedNativeApis ? new Set(allowedNativeApis) : undefined;
+  const listed = (capability: ChannelCapability) => availableIn(capability, runtime, allowed);
   const context: GuideContext = {
+    cards: canDrawCards,
+    has: (id) => listed(capabilities[id]),
     pick: (text) => text[runtime] ?? '',
     ref: (id) => {
       const capability: ChannelCapability = capabilities[id];
@@ -286,10 +369,11 @@ export const buildChannelToolGuide = (runtime: ChannelRuntime): string => {
     .flatMap((group) => {
       const items = ids
         .map((id) => capabilities[id] as ChannelCapability)
-        .filter((capability) => capability.group === group && availableIn(capability, runtime));
+        .filter((capability) => capability.group === group && listed(capability));
       if (!items.length) return [];
+      const heading = GROUP_HEADINGS[group][runtime];
       return [
-        GROUP_HEADINGS[group][runtime],
+        typeof heading === 'function' ? heading(context) : heading,
         ...items.map(bullet),
         GROUP_FOOTERS[group]?.[runtime] ?? [],
       ];

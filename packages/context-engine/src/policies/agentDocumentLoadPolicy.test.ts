@@ -112,6 +112,11 @@ describe('matchesLoadRules', () => {
       ).toBe(false);
       expect(matchesLoadRules(doc({ regexp: 'x', rule: 'by-regexp' }), {})).toBe(false);
     });
+
+    it('does not load for patterns with nested repetition', () => {
+      const r: AgentDocumentLoadRules = { regexp: '^(a+)+$', rule: 'by-regexp' };
+      expect(matchesLoadRules(doc(r), { currentUserMessage: `${'a'.repeat(40)}b` })).toBe(false);
+    });
   });
 
   describe('by-time-range', () => {

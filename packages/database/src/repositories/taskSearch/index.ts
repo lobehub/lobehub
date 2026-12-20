@@ -94,6 +94,7 @@ export class TaskSearchRepo {
     const rows = await this.db
       .select({
         agentId: tasks.assigneeAgentId,
+        automationMode: tasks.automationMode,
         createdAt: tasks.createdAt,
         description: tasks.description,
         id: tasks.id,

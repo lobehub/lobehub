@@ -8,6 +8,7 @@ import {
   headEntryFollowUpMode,
 } from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import { redisService } from '@/server/services/redis';
+import { createHeartbeatWatch } from '@/server/utils/agentLoopObservation';
 
 import { hookDispatcher } from '../hooks';
 import {
@@ -60,7 +61,14 @@ export function startStepLockHeartbeat(
   ownerId: string,
 ): () => void {
   let heartbeatTick = 0;
+  const watch = createHeartbeatWatch({
+    intervalMs: STEP_LOCK_HEARTBEAT_MS,
+    lockTtlMs: STEP_LOCK_TTL_SECONDS * 1000,
+    operationId,
+    stepIndex,
+  });
   const timer = setInterval(() => {
+    watch.beat();
     heartbeatTick += 1;
     const refreshDurableLease = heartbeatTick % DURABLE_LEASE_HEARTBEAT_EVERY_TICKS === 0;
 
@@ -71,6 +79,7 @@ export function startStepLockHeartbeat(
         : Promise.resolve(true),
     ])
       .then(([refreshed, leaseRefreshed]) => {
+        watch.refreshed(refreshed);
         if (!refreshed) {
           log(
             '[%s][%d] Step lock heartbeat did not refresh; ownership may have changed',
@@ -230,6 +239,14 @@ export async function acceptsArtboardWorks(
     log('[%s] Failed to read the artboard Works declaration: %O', operationId, error);
     return false;
   }
+}
+
+export async function acceptsImageToolErrorCard(
+  deps: OperationControlDeps,
+  operationId: string,
+): Promise<boolean> {
+  const metadata = await deps.coordinator.getOperationMetadata(operationId).catch(() => null);
+  return metadata?.acceptsImageToolErrorCard === true;
 }
 
 /**

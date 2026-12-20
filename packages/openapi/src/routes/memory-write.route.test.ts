@@ -50,6 +50,7 @@ vi.mock('@/server/services/memory/userMemory/extract', async (importOriginal) =>
 const { getTestDB } = await import('@/database/core/getTestDB');
 const { eq } = await import('drizzle-orm');
 const {
+  agents,
   apiKeys,
   asyncTasks,
   messages,
@@ -57,7 +58,6 @@ const {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   userPersonaDocumentHistories,
@@ -175,13 +175,6 @@ const CATEGORIES = [
     patch: { narrative: 'Hijacked' },
     table: userMemoriesActivities,
   },
-  {
-    body: { situation: 'Flaky CI on Fridays', summary: 'Pin the runner image', title: 'CI lesson' },
-    category: 'experiences',
-    field: 'situation',
-    patch: { situation: 'Hijacked' },
-    table: userMemoriesExperiences,
-  },
 ] as const;
 
 type Category = (typeof CATEGORIES)[number];
@@ -213,7 +206,6 @@ beforeEach(async () => {
   for (const table of [
     userMemoriesActivities,
     userMemoriesContexts,
-    userMemoriesExperiences,
     userMemoriesIdentities,
     userMemoriesPreferences,
     userMemories,
@@ -300,11 +292,6 @@ describe('POST /memories/{category}', () => {
       'activities',
       { narrative: 'Met the design team about onboarding', summary: 'Design sync', title: 'Sync' },
       'narrative',
-    ],
-    [
-      'experiences',
-      { situation: 'Flaky CI on Fridays', summary: 'Pin the runner image', title: 'CI lesson' },
-      'situation',
     ],
   ])('writes a %s entry and reads it back', async (category, body, field) => {
     const res = await call(`/memories/${category}`, { body, key: KEYS.write });
@@ -560,6 +547,39 @@ describe('POST /memories/search', () => {
     });
 
     expect(res.status).toBe(404);
+  });
+
+  it('refuses a workspace topic of an agent the caller cannot view, never echoing its messages', async () => {
+    await serverDB.insert(agents).values({
+      id: 'agt_r5private',
+      userId: STRANGER,
+      visibility: 'private',
+      workspaceId: WORKSPACE,
+    });
+    await serverDB.insert(topics).values({
+      agentId: 'agt_r5private',
+      id: 'tpc_r5private',
+      title: 'x',
+      userId: STRANGER,
+      workspaceId: WORKSPACE,
+    });
+    await serverDB.insert(messages).values({
+      content: 'secret coffee plans',
+      id: 'msg_r5private',
+      role: 'user',
+      topicId: 'tpc_r5private',
+      userId: STRANGER,
+      workspaceId: WORKSPACE,
+    });
+
+    const res = await call('/memories/search', {
+      body: { topicId: 'tpc_r5private' },
+      key: KEYS.workspace,
+      workspaceId: WORKSPACE,
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('secret coffee plans');
   });
 
   it('requires exactly one of queries and topicId, and user:read', async () => {

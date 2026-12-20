@@ -115,6 +115,12 @@ export interface AssistantContentBlock {
    * that carries no own content/tools.
    */
   council?: UIChatMessage[];
+  /**
+   * `createdAt` of the assistant row this block came from. The group node keeps
+   * its first row's time; consumers that flatten the group read each step's
+   * own time from here.
+   */
+  createdAt?: number;
   error?: ChatMessageError | null;
   fileList?: ChatFileItem[];
   id: string;

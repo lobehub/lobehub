@@ -96,6 +96,7 @@ const PUBLIC_METHODS = [
   'queryAgents',
   'queryBoundToDevice',
   'rank',
+  'removePluginFromLibraryAgents',
   'resolveIdBySlug',
   'restore',
   'setPluginMode',
@@ -241,6 +242,18 @@ describe('AgentModel - characterization', () => {
       expect(await model.getAgentVisibility('own-public')).toBe('public');
       expect(await model.getAgentVisibility('own-private')).toBe('private');
       expect(await model.getAgentVisibility('foreign')).toBeNull();
+    });
+
+    it('getAgentToolPolicy returns the owned row and nothing for a foreign agent', async () => {
+      const model = new AgentModel(serverDB, userId);
+
+      expect(await model.getAgentToolPolicy('own-public')).toMatchObject({
+        agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+        userId,
+        visibility: 'public',
+        workspaceId: null,
+      });
+      expect(await model.getAgentToolPolicy('foreign')).toBeUndefined();
     });
 
     it('getAgentAgencyConfig resolves by id or slug within scope', async () => {

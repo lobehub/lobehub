@@ -4,8 +4,15 @@
 import 'fake-indexeddb/auto';
 
 import * as dotenv from 'dotenv';
+import { afterEach, vi } from 'vitest';
 
 dotenv.config();
+
+// The files of a worker share one process (`isolate: false`). A test that fails before it restores
+// the clock would leave every later file running on its fake date.
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 // Server-DB mode runs the files of each worker in one shared database, one
 // after another, in an order that depends on the worker count. A project now
@@ -20,10 +27,14 @@ if (process.env.TEST_SERVER_DB === '1') {
   const { afterAll } = await import('vitest');
 
   afterAll(async () => {
-    const { getTestDB } = await import('../src/core/getTestDB');
+    const { getOpenedTestServerDB } = await import('../src/core/getTestDB');
+    // A file that never touched the database left nothing behind. Opening it here would create
+    // and migrate the worker's database inside this hook's timeout when the file runs first.
+    const db = getOpenedTestServerDB();
+    if (!db) return;
+
     const { agentOperations, environmentInstances, environments, projectEnvironments } =
       await import('../src/schemas');
-    const db = await getTestDB();
 
     await db.delete(projectEnvironments);
     await db.delete(environmentInstances);

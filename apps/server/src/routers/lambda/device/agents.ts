@@ -6,9 +6,11 @@ import {
 } from '@lobechat/heterogeneous-agents';
 import { z } from 'zod';
 
+import { resolveDeviceClaudeCodeQuota } from '@/business/server/deviceClaudeCodeQuota';
 import { router } from '@/libs/trpc/lambda';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
+import { assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 // Derive the zod enums from the canonical config so new external agents are
@@ -25,6 +27,13 @@ const externalAgentTypeEnum = z.enum(EXTERNAL_AGENT_TYPES);
 // 30 seconds to probe them before validating binaries and reading profiles.
 const AGENT_PROBE_TIMEOUT_MS = 60_000;
 
+/**
+ * Every route here makes the device spawn agent CLIs (probes, model catalogs,
+ * quota samplers), some with a caller-supplied command and env, so a shared
+ * device is gated like a terminal rather than by visibility alone.
+ */
+const AGENT_PROBE_ACTION = 'run agent probes';
+
 export const agentsRouter = router({
   /**
    * Probe whether a built-in external agent (openclaw / hermes) is available
@@ -40,6 +49,9 @@ export const agentsRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
+      // The personal scope probes the caller's own device, outside the workspace.
+      if (input.scope !== 'personal')
+        await assertDeviceOperable(ctx, input.deviceId, AGENT_PROBE_ACTION);
       const result = await deviceGateway.executeToolCall(
         {
           deviceId: input.deviceId,
@@ -86,6 +98,7 @@ export const agentsRouter = router({
       /** External agents registered on the device; absent from older device clients. */
       externalAgents: ExternalAgentListing[];
     }> => {
+      await assertDeviceOperable(ctx, input.deviceId, AGENT_PROBE_ACTION);
       const result = await deviceGateway.executeToolCall(
         { deviceId: input.deviceId, userId: ctx.userId, workspaceId: ctx.workspaceId },
         {
@@ -120,14 +133,16 @@ export const agentsRouter = router({
         force: z.boolean().optional(),
       }),
     )
-    .query(
-      async ({ ctx, input }) =>
+    .query(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, AGENT_PROBE_ACTION);
+      return (
         (await deviceGateway.antigravityQuota({
           ...input,
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
-        })) ?? null,
-    ),
+        })) ?? null
+      );
+    }),
   /**
    * Claude Code subscription quota sampled by the device with its own local
    * credentials, so web clients can show live quota for a bound-device run.
@@ -142,6 +157,16 @@ export const agentsRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
+      // A deployment whose device runs on a server-held credential answers itself.
+      const managed = await resolveDeviceClaudeCodeQuota({
+        deviceId: input.deviceId,
+        force: input.force,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      if (managed) return managed;
+
+      await assertDeviceOperable(ctx, input.deviceId, AGENT_PROBE_ACTION);
       const result = await deviceGateway.claudeCodeQuota({
         deviceId: input.deviceId,
         env: input.env,
@@ -178,8 +203,9 @@ export const agentsRouter = router({
         ]),
       }),
     )
-    .query(async ({ ctx, input }) =>
-      deviceGateway.listHeterogeneousAgentModels({
+    .query(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, AGENT_PROBE_ACTION);
+      return deviceGateway.listHeterogeneousAgentModels({
         args: input.args,
         command: input.command,
         cwd: input.cwd,
@@ -188,8 +214,8 @@ export const agentsRouter = router({
         type: input.type,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      }),
-    ),
+      });
+    }),
   /**
    * Fetch an external agent's profile (title, description, avatar) from the
    * device it is installed or registered on. Used to pre-fill the creation modal.
@@ -205,6 +231,7 @@ export const agentsRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, AGENT_PROBE_ACTION);
       const result = await deviceGateway.executeToolCall(
         { deviceId: input.deviceId, userId: ctx.userId, workspaceId: ctx.workspaceId },
         {

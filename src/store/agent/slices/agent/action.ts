@@ -4,6 +4,7 @@ import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
   applyWorkingDirByDevicePatch,
   isChatGroupSessionId,
+  isSharedExecutionTarget,
   type LobeAgentAgencyConfig,
 } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
@@ -80,6 +81,12 @@ interface AgentConfigUpdateOptions {
   replaceWorkingDirDeviceIds?: string[];
   /** Propagate the persistence failure so a scoped editor can render failed + Retry. */
   rethrow?: boolean;
+  /**
+   * The patch is a public Workspace Agent's shared execution-target pick: save
+   * it through the narrow `updateAgentExecutionTarget` route, which members may
+   * call without edit access. Only `executionTarget` / `boundDeviceId` are sent.
+   */
+  sharedExecutionTarget?: boolean;
   /** Keep generic error messaging for ordinary config controls. @default true */
   showErrorMessage?: boolean;
 }
@@ -898,12 +905,21 @@ export class AgentSliceActionImpl {
 
     try {
       // 2. API call returns updated agent data
-      const result = await agentService.updateAgentConfig(
-        id,
-        mergedData,
-        signal,
-        replaceWorkingDirDeviceIds,
-      );
+      const sharedTarget = options?.sharedExecutionTarget
+        ? data.agencyConfig?.executionTarget
+        : undefined;
+      const result = isSharedExecutionTarget(sharedTarget)
+        ? await agentService.updateAgentExecutionTarget(
+            id,
+            {
+              executionTarget: sharedTarget,
+              ...(sharedTarget === 'device'
+                ? { boundDeviceId: data.agencyConfig?.boundDeviceId }
+                : {}),
+            },
+            signal,
+          )
+        : await agentService.updateAgentConfig(id, mergedData, signal, replaceWorkingDirDeviceIds);
 
       // 3. Apply returned data, then invalidate the SWR key for later subscribers.
       if (result?.success && result.agent) {
@@ -928,13 +944,10 @@ export class AgentSliceActionImpl {
         if (options?.showErrorMessage !== false) {
           toast.error(t('saveAgentConfigFail', { ns: 'common' }));
         }
-        // Roll back only agencyConfig patches: those are discrete picks the
-        // server actively validates (e.g. a workspace agent binding a
-        // non-workspace device is rejected), so keeping the optimistic value
-        // just shows a selection that never persisted. Other config fields keep
-        // the optimistic value on purpose — refetching would clobber in-flight
-        // form edits on a transient failure (see #16337).
-        if (data.agencyConfig) await this.#get().internal_refreshAgentConfig(id, undefined, scope);
+        // Roll back discrete device and credential selections. Refetching for
+        // ordinary form edits could clobber in-flight changes (see #16337).
+        if (data.agencyConfig || data.chatConfig?.disabledCredentialKeys)
+          await this.#get().internal_refreshAgentConfig(id, undefined, scope);
       }
       if (options?.rethrow) throw error;
     }

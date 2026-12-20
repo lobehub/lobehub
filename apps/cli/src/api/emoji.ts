@@ -57,8 +57,13 @@ export interface EmojiApi {
   'emoji.favorites': Query<void, CustomEmoji[]>;
   'emoji.packs': Query<void, EmojiPack[]>;
   'emoji.remove': Mutation<{ emojiId: string }, { success: boolean }>;
+  'emoji.renamePack': Mutation<{ packId: string; title: string }, { data: EmojiPack }>;
   'emoji.resolve': Query<{ ids: string[] }, CustomEmoji[]>;
   'emoji.save': Mutation<{ emojiId: string }, { data: SavedEmoji }>;
+  'emoji.update': Mutation<
+    { boundEmojis?: string[]; emojiId: string; keywords?: string[]; name?: string },
+    { data: CustomEmoji }
+  >;
 }
 
 export const getEmojiApi = async (): Promise<EmojiApi> => {

@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
-import Loading from '@/components/Loading/BrandTextLoading';
+import { MemoryRulesBodySkeleton } from '@/components/Skeleton/MemoryRules';
 import NavHeader from '@/features/NavHeader';
 import { SelfLearningLabOff, useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -424,7 +424,7 @@ const MemoryRules = () => {
               errorVariant={'page'}
               isEmpty={isEmpty}
               isLoading={isLoading}
-              loading={<Loading debugId={'MemoryRules'} />}
+              loading={<MemoryRulesBodySkeleton />}
               empty={
                 <RulesOnboarding
                   backlogRounds={data?.backlogRounds}

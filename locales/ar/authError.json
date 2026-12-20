@@ -4,6 +4,7 @@
   "actions.retry": "تسجيل الدخول مرة أخرى",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "هذا الحساب مرتبط بالفعل بمستخدم آخر",
   "codes.ACCOUNT_NOT_FOUND": "لم يتم العثور على الحساب",
+  "codes.BANNED_USER": "تم حظر هذا الحساب. تواصل مع الدعم إذا كنت تعتقد أن هذا خطأ",
   "codes.BLOCKED_DOMAIN": "لا يتم دعم التسجيل من نطاق البريد الإلكتروني هذا. يرجى استخدام مزود بريد إلكتروني شائع، مثل Gmail أو Outlook.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "لا يتم دعم التسجيل من نطاق البريد الإلكتروني هذا. يرجى استخدام مزود بريد إلكتروني شائع، مثل Gmail أو Outlook.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "حساب بيانات الاعتماد غير موجود",

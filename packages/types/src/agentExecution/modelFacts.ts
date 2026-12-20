@@ -12,6 +12,8 @@ export interface ModelCardFacts {
   displayName?: string | null;
   extendParams?: string[] | null;
   id: string;
+  /** Chat image resolutions the card lists (`parameters.resolution.enum`); absent means 1K / 2K / 4K. */
+  imageResolutions?: string[] | null;
   knowledgeCutoff?: string | null;
   /** Largest output the card declares; the server runtime caps a step's default `max_tokens` from it. */
   maxOutput?: number | null;

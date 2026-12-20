@@ -28,6 +28,21 @@ const TERMINAL_GOAL_STATUSES = new Set<GoalStatus>(['achieved', 'failed', 'cance
 /** Node states the coordinator will never pick up again. */
 const TERMINAL_NODE_STATUSES = new Set<GoalNodeStatus>(['resolved', 'rejected', 'retired']);
 
+/** First wait after a sweep advance that found nothing to do. */
+export const GOAL_SWEEP_BACKOFF_BASE_MS = 15 * 60 * 1000;
+/** Longest the sweep leaves an idle goal alone; it still gets looked at a few times a day. */
+export const GOAL_SWEEP_BACKOFF_MAX_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * A numeric field of `config.sweepBackoff`, or 0. Read only when the stored
+ * value is a JSON number: `config` is JSON a client could once write freely,
+ * and the sweep scans every goal, so a cast that can throw on one malformed row
+ * would fail the whole sweep. A JSON number always converts to `numeric`.
+ */
+const sweepBackoffNumber = (key: 'misses' | 'until') =>
+  sql`(CASE WHEN jsonb_typeof(${goals.config}->'sweepBackoff'->${key}) = 'number'
+    THEN (${goals.config}->'sweepBackoff'->>${key})::numeric ELSE 0 END)`;
+
 /**
  * Owns the `goals` table: one row per goal — an independent target entity with
  * its own definition (title / requirement), budget and lifecycle state.
@@ -69,9 +84,12 @@ export class GoalModel {
   };
 
   create = async (params: Omit<NewGoal, 'userId' | 'workspaceId'>): Promise<GoalItem> => {
+    // The sweep backoff is coordinator-owned; a client must never seed it.
+    const { sweepBackoff: _sweepBackoff, ...config } = params.config ?? {};
+    const values = params.config ? { ...params, config } : params;
     const [row] = await this.db
       .insert(goals)
-      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, params))
+      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, values))
       .returning();
     return row;
   };
@@ -351,7 +369,7 @@ export class GoalModel {
     // Policy editors may carry a pre-claim or pre-release snapshot. Runtime
     // ownership always comes from the current row, never that snapshot, and
     // policy edits cannot replace the concurrently written incident ledger.
-    const merged = sql`(COALESCE(${JSON.stringify(value.config ?? {})}::jsonb, '{}'::jsonb) - 'planningCheckpoint' - 'planningProtocol' - 'supervisorState' - 'managerState' - 'understanding' - 'quotaRetryWakeAt' - 'rolloutState')
+    const merged = sql`(COALESCE(${JSON.stringify(value.config ?? {})}::jsonb, '{}'::jsonb) - 'planningCheckpoint' - 'planningProtocol' - 'supervisorState' - 'managerState' - 'understanding' - 'quotaRetryWakeAt' - 'rolloutState' - 'sweepBackoff')
       || jsonb_strip_nulls(jsonb_build_object(
         'planningCheckpoint', ${goals.config}->'planningCheckpoint',
         'planningProtocol', ${goals.config}->'planningProtocol',
@@ -600,6 +618,43 @@ export class GoalModel {
   };
 
   /**
+   * Back the stalled-goal sweep off a goal its last sweep advance found nothing
+   * to do for. Each consecutive idle sweep doubles the wait, from
+   * {@link GOAL_SWEEP_BACKOFF_BASE_MS} up to {@link GOAL_SWEEP_BACKOFF_MAX_MS},
+   * so a goal stuck where no tick can move it is still looked at a few times a
+   * day instead of 288 times.
+   *
+   * Patches `config.sweepBackoff` alone, in one statement, so concurrent writers
+   * of other config keys are untouched. `updatedAt` is kept: the backoff is
+   * bookkeeping, not a change to the goal.
+   */
+  recordIdleSweep = async (id: string, now: Date = new Date()): Promise<void> => {
+    const misses = sql`(LEAST(${sweepBackoffNumber('misses')}, 1000)::integer + 1)`;
+    const waitMs = sql`LEAST(${GOAL_SWEEP_BACKOFF_BASE_MS}::bigint * power(2, LEAST(${misses} - 1, 20))::bigint, ${GOAL_SWEEP_BACKOFF_MAX_MS}::bigint)`;
+    await this.db
+      .update(goals)
+      .set({
+        config: sql`jsonb_set(COALESCE(${goals.config}, '{}'::jsonb), '{sweepBackoff}', jsonb_build_object(
+          'misses', ${misses},
+          'until', ${now.getTime()}::bigint + ${waitMs}
+        ))`,
+        updatedAt: sql`${goals.updatedAt}`,
+      })
+      .where(and(eq(goals.id, id), this.ownership()));
+  };
+
+  /** Drop the sweep backoff: something happened to the goal, so the sweep may look again. */
+  clearSweepBackoff = async (id: string): Promise<void> => {
+    await this.db
+      .update(goals)
+      .set({
+        config: sql`${goals.config} - 'sweepBackoff'`,
+        updatedAt: sql`${goals.updatedAt}`,
+      })
+      .where(and(eq(goals.id, id), this.ownership(), sql`${goals.config} ? 'sweepBackoff'`));
+  };
+
+  /**
    * Open goals that nothing is currently moving — the sweep's work list.
    *
    * A goal qualifies when it is still open and has no task node that is both
@@ -607,16 +662,18 @@ export class GoalModel {
    * completion event that should have re-entered the coordinator was lost, or a
    * running Task outlived its operation lease and needs reclaiming. Goals with a
    * decision gate open are excluded — only a human moves those, and ticking them
-   * would just report `waiting_human` on every sweep.
+   * would just report `waiting_human` on every sweep. So are goals still in a
+   * sweep backoff: re-ticking a goal that changed nothing since the last sweep
+   * every five minutes cost an advance (and a whole trajectory rewrite) each time.
    *
    * Global by design (no ownership filter): the sweep runs as infrastructure and
    * carries each goal's own `userId` / `workspaceId` into its advance.
    */
   static async listStalled(
     db: LobeChatDatabase,
-    options: { limit?: number; staleBefore: Date },
+    options: { limit?: number; now?: Date; staleBefore: Date },
   ): Promise<GoalItem[]> {
-    const { limit = 200, staleBefore } = options;
+    const { limit = 200, now = new Date(), staleBefore } = options;
 
     return db
       .select()
@@ -633,6 +690,9 @@ export class GoalModel {
             OR COALESCE(${goals.config} #>> '{managerState,wait,until}', '') = ''
             OR COALESCE(${goals.config} #>> '{managerState,wait,wake,at}', '') <> ''
             OR (${goals.config} #>> '{managerState,wait,until}')::timestamptz <= NOW())`,
+          // A goal the sweep keeps finding with nothing to do waits out its
+          // backoff (see `recordIdleSweep`); any real event clears it.
+          sql`${sweepBackoffNumber('until')} <= ${now.getTime()}::numeric`,
           sql`NOT EXISTS (
             SELECT 1 FROM ${goalNodes}
             WHERE ${goalNodes.goalId} = ${goals.id}

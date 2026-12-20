@@ -1,6 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
-  AccountPoolUnavailableErrorData,
   ChatErrorDispatchContext,
   DeviceUnavailableErrorData,
   ErrorType,
@@ -70,7 +69,7 @@ export const finalizeHeteroDispatchError = async (
     dispatch?: ChatErrorDispatchContext;
     /** The device this dispatch was routed to, when it was a device dispatch. */
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
+    errorData?: DeviceUnavailableErrorData;
     /**
      * Client error type. Defaults to the generic `ServerAgentRuntimeError`; pass a
      * dedicated `ChatErrorType` (e.g. `DeviceGatewayNotConfigured`) so the web
@@ -118,6 +117,7 @@ export const finalizeHeteroDispatchError = async (
   //     hooks, so asking afterwards can no longer tell "delivered" from "never
   //     had one".
   const terminalReported = hookDispatcher.canDeliver(operationId, 'onComplete');
+  // Allowlisted causes only: the dispatch stage.
   await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
     includeShareVisitor: deps.includeShareVisitor,
   }).completeOperation(

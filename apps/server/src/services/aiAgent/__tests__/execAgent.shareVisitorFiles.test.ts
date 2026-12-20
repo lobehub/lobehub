@@ -237,6 +237,7 @@ describe('AiAgentService.execAgent - share-visitor attachment scope', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: visitorId,

@@ -59,9 +59,6 @@ vi.mock('@/database/models/userMemory', () => ({
   UserMemoryContextStoryModel: vi.fn(function () {
     return { getStory: mockGetStory, listStories: mockListStories };
   }),
-  UserMemoryExperienceModel: vi.fn(function () {
-    return {};
-  }),
   UserMemoryIdentityModel: vi.fn(function () {
     return {};
   }),

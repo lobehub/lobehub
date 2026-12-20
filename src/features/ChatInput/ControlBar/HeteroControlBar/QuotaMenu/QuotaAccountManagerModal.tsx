@@ -39,10 +39,7 @@ import { useTranslation } from 'react-i18next';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
-import { useAccountPoolRouted } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { cacheScope } from '@/libs/replica';
-import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 import {
   agentQuotaSelectors,
   type QuotaAccount,
@@ -52,8 +49,6 @@ import {
 } from '@/store/agentQuota';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors';
-
-import AccountPoolBinding from './AccountPoolBinding';
 
 const styles = stylex.create({
   footer: {
@@ -109,16 +104,22 @@ const EMPTY_BINDINGS: Binding[] = [];
 
 const AUTO = 'auto';
 
-const clampPercent = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
+const clampPercent = (n: number) => {
+  const clamped = Math.min(100, Math.max(0, n));
+  const rounded = Math.round(clamped);
+  if (clamped > 0 && rounded === 0) return 1;
+  if (clamped < 100 && rounded === 100) return 99;
+  return rounded;
+};
 
 /**
- * Weekly headroom for the account row. A reading whose window already rolled
- * over describes spend that has since refilled, so it counts as free rather
+ * Weekly utilization for the account row. A reading whose window already rolled
+ * over describes spend that has since refilled, so it counts as 0% used rather
  * than as the last utilization it happened to record.
  */
-const weeklyLeftOf = (readings: QuotaReading[], now = Date.now()): number | undefined => {
+const weeklyUsedOf = (readings: QuotaReading[], now = Date.now()): number | undefined => {
   const weekly = readings.find((r) => isWeeklyAllLimit(r));
-  return weekly ? clampPercent(100 - currentUtilization(weekly, now)) : undefined;
+  return weekly ? clampPercent(currentUtilization(weekly, now)) : undefined;
 };
 
 const accountName = (a: Account) => a.label || a.email || a.externalAccountId;
@@ -173,11 +174,6 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   const scope = cacheScope.use();
   const { error: accountsError } = useFetchQuotaAccounts();
   useFetchQuotaBindings(agentId);
-  // A pool-bound agent's runs pick their own account and device.
-  // An env that picks its own login keeps the normal controls: the pool is skipped then.
-  const poolBound = useAccountPoolRouted(
-    useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
-  );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
   // and only when this agent runs here: in-process, or through the gateway on
   // this desktop's own device row, which spawns on the same logins.
@@ -256,7 +252,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
       Object.fromEntries(
         accounts.map((a) => {
           const readings = readingsMap[a.id];
-          return [a.id, readings ? weeklyLeftOf(readings) : undefined] as const;
+          return [a.id, readings ? weeklyUsedOf(readings) : undefined] as const;
         }),
       ) as Record<string, number | undefined>,
     [accounts, readingsMap],
@@ -330,7 +326,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     // Runtime routing only balances across logins this device holds.
     const pool = accounts.filter((a) => inRotation(a.id) && signedInHere(a));
     if (pool.length === 0) return null;
-    return [...pool].sort((a, b) => (weeklyById[b.id] ?? 100) - (weeklyById[a.id] ?? 100))[0].id;
+    return [...pool].sort((a, b) => (weeklyById[a.id] ?? 0) - (weeklyById[b.id] ?? 0))[0].id;
   }, [selected, accounts, inRotation, signedInHere, weeklyById]);
   const routeAccount = accounts.find((a) => a.id === routeId);
 
@@ -448,16 +444,8 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.stopPropagation();
   }, []);
 
-  if (poolBound)
-    return (
-      <Flexbox gap={2}>
-        <AccountPoolBinding agentId={agentId} />
-      </Flexbox>
-    );
-
   return (
     <Flexbox gap={2}>
-      <AccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}
@@ -571,9 +559,9 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
                         )}
                         {runnable && rotate && weekly != null && (
                           <Text style={{ fontSize: 12 }} type={'secondary'}>
-                            {weekly === 0
+                            {weekly >= 100
                               ? t('heteroAgent.claudeQuota.manage.exhausted')
-                              : t('heteroAgent.claudeQuota.manage.weeklyLeft', {
+                              : t('heteroAgent.claudeQuota.manage.weeklyUsed', {
                                   percent: weekly,
                                 })}
                           </Text>

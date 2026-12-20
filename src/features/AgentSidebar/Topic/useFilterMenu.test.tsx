@@ -15,9 +15,14 @@ const preferenceMock = vi.hoisted(() => ({
 }));
 const updateAgentModeMock = vi.hoisted(() => vi.fn());
 const updateSourcesMock = vi.hoisted(() => vi.fn());
+const sourcesMock = vi.hoisted(() => ({ channelsEnabled: true, sources: ['chat', 'bot'] }));
 
 vi.mock('./hooks/useAgentTopicSources', () => ({
-  useAgentTopicSources: () => ({ sources: ['chat', 'bot'], updateSources: updateSourcesMock }),
+  useAgentTopicSources: () => ({ sources: sourcesMock.sources, updateSources: updateSourcesMock }),
+}));
+
+vi.mock('@/hooks/useChannelsEnabled', () => ({
+  useChannelsEnabled: () => sourcesMock.channelsEnabled,
 }));
 const workspaceMock = vi.hoisted(() => ({
   hasActiveWorkspace: false,
@@ -148,6 +153,51 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'bot', 'webhook']);
     option('source-chat').onClick();
     expect(updateSourcesMock).toHaveBeenCalledWith(['bot']);
+  });
+
+  describe('Channel source', () => {
+    const sourceOptions = () => {
+      const { result } = renderHook(() => useTopicFilterDropdownMenu());
+      return filterGroup(result.current()).children.find(
+        (child: any) => child.key === 'filter-source',
+      );
+    };
+    const option = (key: string) =>
+      sourceOptions().children.find((child: any) => child.key === key);
+
+    beforeEach(() => {
+      sourcesMock.channelsEnabled = true;
+      sourcesMock.sources = ['chat', 'bot'];
+    });
+
+    it('is offered right after chat while channels are on', () => {
+      expect(
+        sourceOptions()
+          .children.map((child: any) => child.key)
+          .slice(0, 3),
+      ).toEqual(['source-chat', 'source-channel', 'source-bot']);
+      option('source-channel').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+    });
+
+    it('never counts as the last topic-list source', () => {
+      sourcesMock.sources = ['chat', 'channel'];
+
+      expect(option('source-chat').disabled).toBe(true);
+      expect(option('source-channel').disabled).toBe(false);
+      option('source-channel').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat']);
+    });
+
+    it('is hidden while channels are off, keeping a stored pick', () => {
+      sourcesMock.channelsEnabled = false;
+      sourcesMock.sources = ['chat', 'channel'];
+
+      expect(option('source-channel')).toBeUndefined();
+      expect(sourceOptions().label).toBe('filter.bySource');
+      option('source-bot').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+    });
   });
 });
 

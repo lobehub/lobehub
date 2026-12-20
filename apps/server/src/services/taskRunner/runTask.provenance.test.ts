@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
+import { AiAgentService } from '@/server/services/aiAgent';
 
 import { TaskRunnerService } from './index';
 import { readTaskRun } from './runProvenance';
@@ -81,6 +82,24 @@ describe('TaskRunnerService.runTask run provenance', () => {
     });
     mocks.execAgent.mockResolvedValue({ operationId: 'op-1', success: true, topicId: 'tpc-1' });
     mocks.mergeMetadata.mockResolvedValue(true);
+  });
+
+  it('starts the run without a gateway token and never returns one', async () => {
+    mocks.execAgent.mockResolvedValue({
+      operationId: 'op-1',
+      success: true,
+      token: 'gateway-jwt',
+      topicId: 'tpc-1',
+    });
+
+    const result = await new TaskRunnerService(db, 'user-1', 'ws-1').runTask({ taskId: 'T-1' });
+
+    expect(AiAgentService).toHaveBeenCalledWith(db, 'user-1', {
+      withholdGatewayToken: true,
+      workspaceId: 'ws-1',
+    });
+    expect(result).not.toHaveProperty('token');
+    expect(result).toMatchObject({ operationId: 'op-1', taskId: 'task-1', topicId: 'tpc-1' });
   });
 
   it.each([['schedule'], ['manual']] as const)(

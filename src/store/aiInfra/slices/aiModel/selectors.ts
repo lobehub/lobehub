@@ -1,5 +1,10 @@
 import type { AiProviderModelListItem } from 'model-bank';
-import { AiModelSourceEnum, resolveReasoningEffortSettings } from 'model-bank/aiModel';
+import {
+  AiModelSourceEnum,
+  getChatCardImageResolutions,
+  resolveChatImageResolutions,
+  resolveReasoningEffortSettings,
+} from 'model-bank/aiModel';
 
 import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
 import { ModelSearchImplement } from '@/types/search';
@@ -122,6 +127,18 @@ const modelExtendParams = (id: string, provider: string) => (s: AIProviderStoreS
   const model = getEnabledModelById(id, provider)(s);
 
   return model?.settings?.extendParams;
+};
+
+/**
+ * The levels the chat `imageResolution` control offers: the model's own card
+ * `parameters.resolution`, the same list the runtime filters the sent value by.
+ */
+const modelChatImageResolutions = (id: string, provider: string) => (s: AIProviderStoreState) => {
+  const card =
+    getEnabledModelById(id, provider)(s) ??
+    s.builtinAiModelList.find((item) => item.id === id && item.providerId === provider);
+
+  return resolveChatImageResolutions(card && getChatCardImageResolutions(card));
 };
 
 /**
@@ -269,6 +286,7 @@ export const aiModelSelectors = {
   isModelSupportVideo,
   isModelSupportVision,
   modelBuiltinSearchImpl,
+  modelChatImageResolutions,
   modelContextWindowTokens,
   modelDisabledParams,
   modelExtendParams,

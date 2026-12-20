@@ -25,7 +25,7 @@ describe('CLI maintenance availability', () => {
     vi.useFakeTimers();
     let activeTasks = 1;
     vi.mocked(deviceService.getCliUpdateState).mockImplementation(
-      async () =>
+      (async () =>
         ({
           status: 'ok',
           state: {
@@ -35,7 +35,7 @@ describe('CLI maintenance availability', () => {
             latestVersion: '2.1.1',
             supported: true,
           },
-        }) satisfies DeviceCliUpdateStateResult,
+        }) satisfies DeviceCliUpdateStateResult) as unknown as typeof deviceService.getCliUpdateState,
     );
     const cache = new Map();
     const wrapper = ({ children }: PropsWithChildren) =>

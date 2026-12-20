@@ -33,9 +33,10 @@ describe('renderSpaHtml', () => {
   it('captures an install prompt before the app loads and clears it on install', async () => {
     const template =
       '<html><head><!--SEO_META--><script type="module" src="/app.js"></script></head></html>';
+    const seoMeta = "<title>Price $& $' $`</title>";
     const response = renderSpaHtml(template, {
       enablePwaInstall: true,
-      seoMeta: '',
+      seoMeta,
       serverConfig: {},
     });
     const html = await response.text();
@@ -43,6 +44,7 @@ describe('renderSpaHtml', () => {
     const script = head.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 
     expect(head).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    expect(head).toContain(seoMeta);
     expect(script).toBeDefined();
 
     const window = new EventTarget();
@@ -66,6 +68,22 @@ describe('renderSpaHtml', () => {
     });
 
     expect(await res.text()).not.toContain('</script>');
+  });
+
+  it('inserts values that contain replacement patterns verbatim', async () => {
+    const template = [
+      '<head><!--SEO_META-->',
+      '<script>window.__SERVER_CONFIG__ = undefined; /* SERVER_CONFIG */</script></head>',
+    ].join('\n');
+    const res = renderSpaHtml(template, {
+      seoMeta: "<title>Price $& $' $`</title>",
+      serverConfig: { note: "$& $' $`" },
+    });
+    const html = await res.text();
+
+    expect(html).toContain("<title>Price $& $' $`</title>");
+    const config = /window\.__SERVER_CONFIG__ = (\{.*?\});/.exec(html)?.[1];
+    expect(JSON.parse(config!)).toEqual({ note: "$& $' $`" });
   });
 });
 
