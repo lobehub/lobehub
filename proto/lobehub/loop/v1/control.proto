@@ -143,6 +143,9 @@ message SnapshotRequest {
   uint64 epoch = 6;
   uint64 view_seq = 7;
   string workspace_id = 8;
+  // Optional host-derived route to the live owner. This hint never grants
+  // visibility and cannot change the operation's epoch or scope.
+  string worker_id = 9;
 }
 
 message SnapshotResponse {
