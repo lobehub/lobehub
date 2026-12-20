@@ -3,7 +3,7 @@ import { zstdDecompressSync } from 'node:zlib';
 
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -382,6 +382,148 @@ describe('immutable trace publication', () => {
       if (process.env.LOOP_TEST_TRACE_PROFILE === '1') await profileSteps();
     },
   );
+  it('reads a reset at step 500 without scanning the discarded prefix or expanding its parameter owners', async () => {
+    const last = 500;
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, traceSeq: last } } })
+      .where(eq(agentOperations.id, operationId));
+    for (let first = 1; first <= last; first += 50) {
+      const steps = Array.from({ length: 50 }, (_, i) => {
+        const seq = first + i;
+        const contextEngine =
+          seq === 500
+            ? { inputRefs: { temperature: 'temp' }, outputRef: 'list-499' }
+            : {
+                inputRefs: { temperature: 'temp' },
+                outputRef: 'list-' + seq,
+                pool: {
+                  ...(seq === 1 && { temp: 0 }),
+                  ['list-' + seq]: {
+                    ...(seq > 1 && seq !== 498 && { base: 'list-' + (seq - 1) }),
+                    refs: seq === 498 ? ['m-201', 'm-498', 'm-201'] : ['m-' + seq],
+                  },
+                  ['m-' + seq]: { role: 'user', content: 'message-' + seq },
+                },
+              };
+        return makeStep(seq, { contextEngine });
+      });
+      await appendTrace(
+        db,
+        deployment,
+        bucket,
+        create(TraceBatchSchema, { ...identity, batchId: 'reset-' + first, schema, steps }),
+      );
+    }
+    const query = () => traceStep(db, { operationId, stepIndex: 499 }, bucket);
+    const pending = await query();
+    expect(pending.step.contextEngine?.output).toEqual(
+      [201, 498, 201, 499].map((seq) => ({ content: 'message-' + seq, role: 'user' })),
+    );
+    expect(pending.step.contextEngine?.input).toEqual({ temperature: 0 });
+    const before = performance.now();
+    expect((await sealTrace(db, deployment, { ...seal, expectedSeq: 500n })).state).toBe('ready');
+    const sealMs = performance.now() - before;
+    const count = vi.spyOn(db, 'select');
+    let reads = 0;
+    const times: number[] = [];
+    try {
+      const reps = process.env.LOOP_TEST_TRACE_PROFILE === '1' ? 21 : 1;
+      for (let round = 0; round < reps; round++) {
+        count.mockClear();
+        objects.getFileByteArray.mockClear();
+        const start = performance.now();
+        const res = await query();
+        if (round) times.push(performance.now() - start);
+        reads = count.mock.calls.length;
+        expect(res.step).toEqual(pending.step);
+        expect(objects.getFileByteArray).toHaveBeenCalledTimes(3);
+      }
+    } finally {
+      count.mockRestore();
+    }
+    if (times.length) {
+      times.sort((a, b) => a - b);
+      console.info(
+        'trace-read-reset',
+        JSON.stringify({ reads, objects: 3, sealMs, p50: times[9], p95: times[18] }),
+      );
+    }
+    // A detached message value does not reintroduce the old list whose
+    // output happened to define it. A stale pinned revision uses the same prefix.
+    expect(reads).toBeLessThanOrEqual(6);
+    const pinned = await traceStep(
+      db,
+      { operationId, stepIndex: 499, version: pending.version },
+      bucket,
+    );
+    expect(pinned.step).toEqual(pending.step);
+    const pair = await traceStep(db, { operationId, stepIndex: 499, compareTo: 204 }, bucket);
+    expect(pair.step).toEqual(pending.step);
+    expect(pair.comparison?.contextEngine?.output).toHaveLength(205);
+    // A broken unrelated directory slot would fail a prefix scan.
+    await db
+      .update(agentLoopTraceSteps)
+      .set({ poolIndex: { version: -1 } })
+      .where(
+        and(eq(agentLoopTraceSteps.operationId, operationId), eq(agentLoopTraceSteps.seq, 300)),
+      );
+    expect((await query()).step).toEqual(pending.step);
+  });
+  it('follows sparse branches across blank headers and rejects a corrupt list backlink', async () => {
+    const count = 273;
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, traceSeq: count } } })
+      .where(eq(agentOperations.id, operationId));
+    for (let first = 1; first <= count; first += 40) {
+      const steps = Array.from({ length: Math.min(40, count - first + 1) }, (_, offset) => {
+        const seq = first + offset;
+        if (seq !== 273 && seq % 2) return makeStep(seq);
+        return makeStep(seq, {
+          contextEngine:
+            seq === 273
+              ? { outputRef: 'list-130' }
+              : {
+                  outputRef: 'list-' + seq,
+                  inputRefs: { temperature: 'p' },
+                  pool: {
+                    ...(seq === 2 && { p: 0 }),
+                    ['m-' + seq]: seq,
+                    ['list-' + seq]: {
+                      ...(seq > 2 && { base: 'list-' + (seq - 2) }),
+                      refs: ['m-' + seq],
+                    },
+                  },
+                },
+        });
+      });
+      await appendTrace(
+        db,
+        deployment,
+        bucket,
+        create(TraceBatchSchema, { ...identity, batchId: 'sparse-' + first, schema, steps }),
+      );
+    }
+    const read = () => traceStep(db, { operationId, stepIndex: 272, compareTo: 271 }, bucket);
+    const previous = await read();
+    expect((await sealTrace(db, deployment, { ...seal, expectedSeq: 273n })).state).toBe('ready');
+    const indexed = await read();
+    expect(indexed.step).toEqual(previous.step);
+    expect(indexed.comparison).toEqual(previous.comparison);
+    expect(indexed.step.contextEngine?.output).toHaveLength(65);
+    expect(indexed.comparison?.contextEngine?.output).toHaveLength(136);
+    expect(indexed.comparison?.contextEngine?.input).toEqual({ temperature: 0 });
+    await db
+      .update(agentLoopTraceSteps)
+      .set({
+        poolIndex: { version: 1, entries: [], inputs: [], links: { 273: [273, 273, [], []] } },
+      })
+      .where(
+        and(eq(agentLoopTraceSteps.operationId, operationId), eq(agentLoopTraceSteps.seq, 257)),
+      );
+    await expect(read()).rejects.toThrow(/context references/);
+  });
   it('refuses a revoked trace policy or a different tenant prefix before fetching storage', async () => {
     await appendTrace(db, deployment, bucket, batch(1));
     objects.getFileByteArray.mockClear();

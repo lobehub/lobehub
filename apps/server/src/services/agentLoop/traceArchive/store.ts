@@ -194,7 +194,7 @@ async function publish(
 
     if (!missingReason && expectedSeq === coveredSeq) {
       try {
-        await readPool(connection, operationId, coveredSeq);
+        await readPool(connection, operationId, coveredSeq, true);
       } catch (error) {
         if (!(error instanceof PoolIntegrityError)) throw error;
         missingReason = 'incomplete context references';

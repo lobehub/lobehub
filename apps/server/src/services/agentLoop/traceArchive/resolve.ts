@@ -5,12 +5,19 @@ import { agentLoopTraceSteps as steps } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { readSegment, selectStep, type Step, type TraceObjects } from './codec';
+import { indexedPool, needsDirectory, PoolDirectory } from './directory';
 import { digest, expandStep, PoolIntegrityError, TracePool } from './pool';
 
 // Read only immutable reference metadata. Tool steps without a model call
 // carry no pool, so they never need to be downloaded to reconstruct a call.
-export async function readPool(db: LobeChatDatabase, operationId: string, end: number) {
+export async function readPool(
+  db: LobeChatDatabase,
+  operationId: string,
+  end: number,
+  seal = false,
+) {
   const pool = new TracePool();
+  const directory = seal && needsDirectory(end) ? new PoolDirectory() : undefined;
   let after = 0;
   while (after < end) {
     const page = await db
@@ -26,10 +33,14 @@ export async function readPool(db: LobeChatDatabase, operationId: string, end: n
       )
       .orderBy(asc(steps.seq))
       .limit(128);
-    for (const row of page) pool.add(row.seq, row.index);
+    for (const row of page) {
+      const link = pool.add(row.seq, row.index);
+      directory?.add(row.seq, link);
+    }
     if (page.length < 128) break;
     after = page.at(-1)!.seq;
   }
+  await directory?.publish(db, operationId);
   return pool;
 }
 
@@ -84,7 +95,12 @@ export async function frozenSteps(
   await load([...new Set(selected)], (seq, step) => requested.set(seq, step), true);
   const raw = selected.map((seq) => requested.get(seq)!);
   if (!raw.some(({ contextEngine: ce }) => ce?.inputRefs || ce?.outputRef)) return raw;
-  const pool = await readPool(db, operationId, Math.max(...selected));
+  const roots = selected.filter(
+    (_, i) => raw[i].contextEngine?.inputRefs || raw[i].contextEngine?.outputRef,
+  );
+  const pool =
+    (await indexedPool(db, operationId, roots)) ??
+    (await readPool(db, operationId, Math.max(...roots)));
   const plans = raw.map(({ contextEngine }) => pool.plan(contextEngine ?? {}));
   const wanted = new Map<number, Set<string>>();
   const uses = new Map<string, number>();

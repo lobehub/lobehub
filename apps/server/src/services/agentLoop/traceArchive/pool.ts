@@ -59,15 +59,20 @@ export function indexContext(ce?: Context) {
   };
 }
 
+// One tuple per step. The range [start, seq] joins consecutive list
+// nodes whose message values are local. Earlier message and parameter
+// owners are direct pointers, not their own unrelated list histories.
+export type PoolLink = [start: number, parent: number, values: number[], inputs: number[]];
+
 type Owner = { digest: string; seq: number };
 export type FrozenPlan = { inputs?: Record<string, string>; messages?: string[] };
 
 /** Apply the immutable prefix in step order, irrespective of batch arrival order. */
 export class TracePool {
   private owners = new Map<string, Owner>();
-  private lists = new Map<string, { base?: string; refs: string[] }>();
+  private lists = new Map<string, { base?: string; refs: string[]; seq: number; link: PoolLink }>();
 
-  add(seq: number, data: unknown) {
+  add(seq: number, data: unknown, mode: 'all' | 'list' | 'values' = 'all'): PoolLink {
     const parsed = manifest.safeParse(data);
     if (!parsed.success) return broken();
     const { entries, inputs, output, list: node } = parsed.data;
@@ -76,14 +81,31 @@ export class TracePool {
       if (previous && previous.digest !== hash) return broken();
       if (!previous) this.owners.set(key, { digest: hash, seq });
     }
-    for (const key of inputs) this.owner(key);
+    const sources = (keys: string[]) =>
+      [...new Set(keys.map((key) => this.owner(key).seq))].filter((id) => id !== seq);
+    const link: PoolLink = [seq, 0, [], mode === 'all' ? sources(inputs) : []];
+    if (mode === 'values') return link;
     if (node) {
-      if (!output || (node.base && !this.lists.has(node.base))) return broken();
+      if (!output) return broken();
       this.owner(output);
-      for (const key of node.refs) this.owner(key);
-      this.lists.set(output, node);
+      link[2] = sources(node.refs);
+      if (node.base) {
+        const parent = this.lists.get(node.base);
+        if (!parent) return broken();
+        if (!link[2].length && !parent.link[2].length && parent.seq === seq - 1) {
+          link[0] = parent.link[0];
+          link[1] = parent.link[1];
+        } else {
+          link[1] = parent.seq;
+        }
+      }
+      this.lists.set(output, { ...node, seq, link });
+    } else if (output) {
+      const source = this.lists.get(output);
+      if (!source) return broken();
+      link[1] = source.seq;
     }
-    if (output && !this.lists.has(output)) return broken();
+    return link;
   }
 
   owner(key: string): Owner {
