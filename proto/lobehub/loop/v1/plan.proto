@@ -63,6 +63,13 @@ message ToolDefinition {
   // An empty owner keeps personal routing. Neither field grants execution.
   string device_owner_id = 14;
   string device_grant_revision = 15;
+  // Host-owned policy from the activated manifest, never provider input.
+  // A zero invocation cap is unset. Ordering is local to one response.
+  uint32 max_calls_per_operation = 16;
+  bool ordered = 17;
+  // Calls sharing this argument's value across APIs in a namespace
+  // must preserve emission order. An empty field disables this constraint.
+  string serialize_by = 18;
 }
 
 message ToolCall {

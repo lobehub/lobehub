@@ -204,6 +204,8 @@ async function start(apiName: string, args: object) {
     const frames = [];
     for await (const frame of invokeTool(db, deployment, request, new AbortController().signal))
       frames.push(frame);
+    expect(frames[0].receiptPersisted).toBe(false);
+    expect(frames.at(-1)).toMatchObject({ complete: true, receiptPersisted: true });
     return JSON.parse(frames.at(-1)!.receipt!.resultJson);
   };
   const sync = (versions = plan.versions) =>

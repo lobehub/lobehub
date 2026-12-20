@@ -33,7 +33,9 @@ message Action {
   Proposal proposal = 1;
   uint64 version = 2;
   // pending, approved, rejected, claimed, completed, cancelled, expired,
-  // failed or unknown. Only a successful claim allows execution.
+  // failed, unknown or limited. Limited means the host rejected this
+  // proposal at registration against the per-operation call cap. Only
+  // a successful claim allows execution.
   string status = 3;
   Receipt receipt = 4;
   string executor = 5;
@@ -123,4 +125,8 @@ message InvokeToolResponse {
   bool accepted = 5;
   bool complete = 6;
   string error_class = 7;
+  // The adapter committed this exact receipt in the authoritative action
+  // store before replying. The worker still verifies it at Sync. If false
+  // or absent the worker must submit RecordReceipt as before.
+  bool receipt_persisted = 8;
 }

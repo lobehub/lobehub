@@ -230,6 +230,7 @@ export async function* invokeTool(
       dispatchId,
       seq: 2n,
       receipt: input.activationReceipt,
+      receiptPersisted: !!input.activationReceipt,
     });
     return;
   }
@@ -297,11 +298,15 @@ export async function* invokeTool(
       seq: ++seq,
       progress: update,
     });
+  // All non-empty adapter receipts have passed the durable host write,
+  // including code execution. Suspended and delegated calls stay pending.
+  const persisted = await finished;
   yield create(InvokeToolResponseSchema, {
     accepted: true,
     complete: true,
     dispatchId,
-    receipt: await finished,
+    receipt: persisted,
+    receiptPersisted: !!persisted,
     seq: ++seq,
   });
 }
