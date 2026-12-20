@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { ToolNameResolver } from '@lobechat/context-engine';
+import { hasHistoricalSkillCalls } from '@lobechat/mecha';
 import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
 import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
@@ -44,6 +45,7 @@ import {
   version,
 } from './sources';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
+import { toolInstructions } from './toolInstructions';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
@@ -88,7 +90,7 @@ export type PlanInput = Pick<
   | 'autoSkillIds'
   | 'operationTaskId'
   | 'throwIfExecutionAborted'
-> & { inheritedSkillIds?: string[] };
+> & { inheritedSkillIds?: string[]; historicalSkillCalls?: boolean };
 export const leaseMs = 15 * 60_000;
 export const protocol = 'lobehub.loop.v1';
 export const baseFeatures = ['turn.v1', 'sync.v1', 'park.v1', 'view.v1', 'switch.v1', 'context.v1'];
@@ -230,6 +232,7 @@ export async function projectSources(
   gateway?: GatewayRoute,
   canUseSharedDevice = false,
   canBindDirectory = false,
+  grants: Pick<HostSources, 'canUseChildren' | 'canUseCode' | 'canUseDeviceMcp'> = {},
 ) {
   const deps = {
     ...inputDeps,
@@ -324,6 +327,9 @@ export async function projectSources(
       params.shareGate,
     );
   }
+  // The resolved skill pool narrows the two affected manifests before
+  // projecting either callable functions or their prompt instructions.
+  const materials = await buildMaterials(deps, params, input, turn, settings, result);
   const projected = projectTools(
     result,
     deployment,
@@ -357,7 +363,6 @@ export async function projectSources(
           tool.scopes[1] === 'builtin',
       )
     : includeCodeMode(projected, agentConfig.chatConfig?.enableCodeMode === true);
-  const materials = await buildMaterials(deps, params, input, turn, settings, result);
   const deviceDirectory = await bindDeviceDirectory(
     deps,
     input,
@@ -367,15 +372,16 @@ export async function projectSources(
     result.executionPlan?.target === 'local',
     deviceDiscovery.directories,
   );
-  return {
-    tools: tools.filter(
-      (tool) =>
-        !isDeviceFileWrite(tool) ||
-        (!!deviceDirectory?.path && deviceDiscovery.fileVersions.has(tool.target)),
-    ),
-    materials,
-    deviceDirectory,
-  };
+  const eligible = tools.filter(
+    (tool) =>
+      (tool.executor !== 'child' || grants.canUseChildren) &&
+      (tool.executor !== 'code' || grants.canUseCode) &&
+      (tool.scopes[2] !== 'mcp.device.v1' || grants.canUseDeviceMcp) &&
+      (!isDeviceFileWrite(tool) ||
+        (!!deviceDirectory?.path && deviceDiscovery.fileVersions.has(tool.target))),
+  );
+  materials.push(...toolInstructions(result, eligible));
+  return { tools: eligible, materials, deviceDirectory };
 }
 
 export async function reserveBranch(
@@ -460,6 +466,7 @@ export async function buildPlan(
     disableTools: !!params.disableTools,
     exclusivePluginIds: params.exclusivePluginIds,
     fileIds: params.fileIds,
+    historicalSkillCalls: hasHistoricalSkillCalls(turn.priorMessages ?? []),
     inheritedSkillIds: collectSelectedSkillIds(turn.priorMessages ?? []),
     isFixedDeviceTarget: turn.isFixedDeviceTarget,
     localDeviceId: params.localDeviceId,
@@ -471,11 +478,7 @@ export async function buildPlan(
     taskId: input.operationTaskId,
     version: 1,
   });
-  const {
-    tools: projected,
-    materials,
-    deviceDirectory,
-  } = external
+  const { tools, materials, deviceDirectory } = external
     ? { tools: [external.tool], materials: [], deviceDirectory: undefined }
     : await projectSources(
         deps,
@@ -486,14 +489,9 @@ export async function buildPlan(
         gateway,
         sources.canUseSharedDevice,
         sources.canBindDirectory,
+        sources,
       );
   sources.deviceDirectory = deviceDirectory;
-  const tools = projected.filter(
-    (tool) =>
-      (tool.executor !== 'child' || sources.canUseChildren) &&
-      (tool.executor !== 'code' || sources.canUseCode) &&
-      (tool.scopes[2] !== 'mcp.device.v1' || sources.canUseDeviceMcp),
-  );
   if (!external) bindToolGrants(tools, stored.clock);
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =

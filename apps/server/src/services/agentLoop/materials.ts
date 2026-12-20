@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { CLAW_POLICY, DocumentLoadPosition, PolicyLoad } from '@lobechat/agent-templates';
+import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import { filterDocumentsByRules, formatDocument } from '@lobechat/context-engine/agent-document';
 import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
@@ -10,6 +11,7 @@ import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { type Material, MaterialSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { AgentDocumentsService } from '../agentDocuments';
+import { deferUnusedSkillsTool } from '../aiAgent/pipeline/deferUnusedSkillsTool';
 import {
   buildOperationSkillSet,
   collectSelectedSkillIds,
@@ -252,6 +254,26 @@ export async function buildMaterials(
         workspaceInit: { workspace: { instructions: [], skills: [] } },
       },
     );
+    // The same resolved pool must drive both the skill catalogue and
+    // callable APIs. Defer only on positive evidence of an empty pool.
+    if (discovery && !input.historicalSkillCalls) {
+      deferUnusedSkillsTool({
+        agentChatConfig: agent.chatConfig,
+        allMessages: turn.priorMessages ?? [],
+        exclusivePluginIds: params.exclusivePluginIds,
+        isGoalTurn: isGoalPrompt(params.prompt),
+        isShareRun: Boolean(params.shareGate),
+        operationSkillSet: pool,
+        toolSet: {
+          activatableToolIds: [],
+          enabledToolIds: discovery.toolsResult.enabledToolIds,
+          executorMap: discovery.toolExecutorMap,
+          manifestMap: discovery.toolManifestMap,
+          sourceMap: discovery.toolSourceMap,
+          tools: discovery.tools,
+        },
+      });
+    }
     const current = new Set(params.selectedSkillIds);
     const activated = new Set([...(pool?.enabledPluginIds ?? []), ...selectedSkillIds]);
     const available: string[] = [];

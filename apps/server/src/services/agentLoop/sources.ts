@@ -41,6 +41,7 @@ export const hostSources = z.object({
     'share-visitor',
     'share-visitor-granted',
   ]),
+  historicalSkillCalls: z.boolean().optional(),
   inheritedSkillIds: ids,
   requireDevice: z.boolean().optional(),
   deviceId: z.string().optional(),

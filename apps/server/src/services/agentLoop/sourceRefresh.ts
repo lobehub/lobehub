@@ -125,6 +125,7 @@ async function reproject(
       runFacts,
       autoSkillIds,
       disabledPluginIds,
+      historicalSkillCalls: sources.historicalSkillCalls,
       inheritedSkillIds: sources.inheritedSkillIds,
       operationTaskId: sources.taskId,
       throwIfExecutionAborted: async () => {},
@@ -145,6 +146,7 @@ async function reproject(
     plan.gateway,
     sources.canUseSharedDevice,
     sources.canBindDirectory,
+    sources,
   );
 }
 
@@ -180,18 +182,13 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
   if (previous.delegatedCall) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
-  const {
-    materials,
-    tools: projected,
-    deviceDirectory,
-  } = await reproject(turn, deployment, previous, sources);
-  sources.deviceDirectory = deviceDirectory;
-  const tools = projected.filter(
-    (tool) =>
-      (tool.executor !== 'child' || sources.canUseChildren) &&
-      (tool.executor !== 'code' || sources.canUseCode) &&
-      (tool.scopes[2] !== 'mcp.device.v1' || sources.canUseDeviceMcp),
+  const { materials, tools, deviceDirectory } = await reproject(
+    turn,
+    deployment,
+    previous,
+    sources,
   );
+  sources.deviceDirectory = deviceDirectory;
   bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = previous.materials.find((item) => item.id === 'parent-context');

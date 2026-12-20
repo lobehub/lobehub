@@ -28,6 +28,13 @@ export interface SkillsToolDeferralRequest {
   messages: UIChatMessage[];
 }
 
+/** The runtime keeps this fact across source refreshes without reloading
+ * the conversation. History before the rename calls the same APIs. */
+export const hasHistoricalSkillCalls = (messages: UIChatMessage[]): boolean =>
+  [SkillsIdentifier, LegacySkillsIdentifier].some((identifier) =>
+    hasHistoricalToolInvocation(messages, identifier, SKILL_BOUND_API_NAMES),
+  ) || !!extractActivatedSkillsFromMessages(messages)?.length;
+
 /**
  * Whether a run may start without the skill APIs of `builtin-skills`.
  *
@@ -44,11 +51,7 @@ export const canDeferSkillsTool = ({
 }: SkillsToolDeferralRequest): boolean =>
   hasSkills === false &&
   resolveToolMode(chatConfig) === 'agent' &&
-  // History written before the rename calls the same APIs as `lobe-skills`.
-  ![SkillsIdentifier, LegacySkillsIdentifier].some((identifier) =>
-    hasHistoricalToolInvocation(messages, identifier, SKILL_BOUND_API_NAMES),
-  ) &&
-  !extractActivatedSkillsFromMessages(messages)?.length;
+  !hasHistoricalSkillCalls(messages);
 
 export interface SkillsToolDeferral {
   /** `lobe-activator` without its `activateSkill` guidance; absent when its role is not the default one. */
