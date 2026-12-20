@@ -14,6 +14,7 @@ vi.mock('@/services/aiAgent', () => ({
     execAgentTask: vi.fn(),
     interruptTask: vi.fn(),
     issueGatewayUserToken: vi.fn(),
+    listQueuedFollowUps: vi.fn().mockResolvedValue([]),
     refreshGatewayToken: vi.fn(),
   },
 }));
@@ -701,6 +702,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         startOperation: vi.fn(() => ({ operationId: 'gw-op-reconnect' })),
         topicDataMap: {},
       });
+      vi.mocked(aiAgentService.listQueuedFollowUps).mockClear();
       vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValue({
         engine,
         token: 'fresh-token',
@@ -713,6 +715,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         topicId: 'topic-1',
       });
 
+      expect(aiAgentService.listQueuedFollowUps).toHaveBeenCalledTimes(engine === 'go-v1' ? 0 : 1);
       expect(connectToGateway).toHaveBeenCalledWith(
         expect.objectContaining({ executor: false, gatewayUrl, operationId: 'server-op-1' }),
       );

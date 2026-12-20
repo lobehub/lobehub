@@ -1582,8 +1582,8 @@ export class GatewayActionImpl {
     });
 
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
-    void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
-
+    if (params.engine !== 'go-v1')
+      void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
     this.#get().onOperationCancel(gatewayOpId, async () => {
       await interruptGatewayTaskOrThrow({ operationId }, params, { agentShareId, topicId });
       if (agentShareId) return;

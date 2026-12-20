@@ -1,10 +1,18 @@
+import type { ChatTopic } from '@lobechat/types';
 import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { topicSelectors } from '@/store/chat/selectors';
 
 import { useRestoreServerQueue } from './useRestoreServerQueue';
 
-const { restoreServerQueuedMessages } = vi.hoisted(() => ({
+const { config, restoreServerQueuedMessages } = vi.hoisted(() => ({
+  config: { goAgentGatewayUrl: undefined as string | undefined },
   restoreServerQueuedMessages: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@/store/serverConfig', () => ({
+  useServerConfigStore: (read: (state: unknown) => unknown) =>
+    read({ serverConfig: config, serverConfigInit: true }),
 }));
 vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/serverSteerQueue', () => ({
   restoreServerQueuedMessages,
@@ -12,6 +20,34 @@ vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/serverSteerQueu
 
 describe('useRestoreServerQueue', () => {
   beforeEach(() => restoreServerQueuedMessages.mockClear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('waits for the binding and reads only the queue of a previously accepted legacy run', () => {
+    const context = { agentId: 'agt-1', topicId: 'tpc-1' };
+    config.goAgentGatewayUrl = 'http://localhost:19431';
+    let topic: ChatTopic | undefined;
+    vi.spyOn(topicSelectors, 'getTopicById').mockImplementation(() => () => topic);
+    const { rerender, unmount } = renderHook(() => useRestoreServerQueue(context, true));
+    try {
+      topic = { id: 'tpc-1', metadata: { harness: 'go-v1' } } as ChatTopic;
+      rerender();
+      topic = { ...topic, metadata: { runningOperation: { engine: 'go-v1' } } } as ChatTopic;
+      rerender();
+      expect(restoreServerQueuedMessages).not.toHaveBeenCalled();
+      topic = {
+        ...topic,
+        metadata: { harness: 'go-v1', runningOperation: { operationId: 'old' } },
+      } as ChatTopic;
+      rerender();
+      expect(restoreServerQueuedMessages).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Function),
+        context,
+      );
+    } finally {
+      unmount();
+      config.goAgentGatewayUrl = undefined;
+    }
+  });
 
   // ROOT CAUSE:
   //
