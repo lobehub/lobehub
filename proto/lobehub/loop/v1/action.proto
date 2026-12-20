@@ -24,6 +24,9 @@ message Proposal {
   int64 deadline_ms = 9;
   uint32 run_no = 10;
   string attempt_id = 11;
+  // Verified against the frozen definition and the live workspace grant.
+  // The original actor and the device owner remain distinct.
+  string device_owner_id = 12;
 }
 
 message Action {

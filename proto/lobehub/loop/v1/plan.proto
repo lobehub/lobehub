@@ -59,6 +59,10 @@ message ToolDefinition {
   string namespace = 11;
   string api_name = 12;
   repeated string scopes = 13;
+  // Host-resolved routing subject for a shared workspace device only.
+  // An empty owner keeps personal routing. Neither field grants execution.
+  string device_owner_id = 14;
+  string device_grant_revision = 15;
 }
 
 message ToolCall {
