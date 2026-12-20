@@ -14974,6 +14974,8 @@ components:
               type: boolean
             enableIntegrations:
               type: boolean
+            enableNightlyReview:
+              type: boolean
             enableOAuthApps:
               type: boolean
             enableProjects:
@@ -78202,6 +78204,8 @@ paths:
                         enableMessageTextSelectionActions:
                           type: boolean
                         enableIntegrations:
+                          type: boolean
+                        enableNightlyReview:
                           type: boolean
                         enableOAuthApps:
                           type: boolean
