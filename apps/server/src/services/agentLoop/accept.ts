@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { type ExecAgentResult, RequestTrigger } from '@lobechat/types';
+import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
@@ -97,6 +97,18 @@ export async function acceptLoopTurn(
       ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
       : params.commandId;
   const deployment = requireLoopDeployment(input.deployment);
+  // A reservation belongs to a host, never to the optimistic IDs in a
+  // client request. An accepted operation keeps that exact ID throughout.
+  const reserved = params.reservedOperationId;
+  if (
+    reserved &&
+    (!/^op_go_[\da-f]{32}$/.test(reserved) ||
+      loopSource ||
+      params.commandId !== 'channel:' + reserved ||
+      !appContext?.topicId ||
+      params.trigger !== (agentShare ? RequestTrigger.AgentShare : 'channel'))
+  )
+    unsupported();
   const cli = !agentShare && !loopSource && params.trigger === RequestTrigger.Cli;
   const batch =
     params.batchStart === true &&
@@ -106,7 +118,7 @@ export async function acceptLoopTurn(
   if (
     !commandId ||
     (!loopSource && !params.clientCapabilities?.includes('go-v1')) ||
-    (!params.interactiveStart && !agentShare && !loopSource && !cli && !batch) ||
+    (!params.interactiveStart && !agentShare && !loopSource && !cli && !batch && !reserved) ||
     (loopSource && (!loopSource.sourceId || agentShare)) ||
     (loopSource?.kind === 'child'
       ? params.parentOperationId !== loopSource.parentTurn ||
@@ -133,6 +145,7 @@ export async function acceptLoopTurn(
       (!Number.isSafeInteger(params.historyRev) || params.historyRev < 0)) ||
     (!loopSource &&
       !cli &&
+      !reserved &&
       params.trigger !== (agentShare ? RequestTrigger.AgentShare : RequestTrigger.Chat)) ||
     (appContext?.taskId && !input.operationTaskId) ||
     (params.files?.length && loopSource?.kind !== 'bot') ||
@@ -141,7 +154,7 @@ export async function acceptLoopTurn(
   )
     unsupported();
 
-  const operationId = hostTurnId(deps, commandId);
+  const operationId = reserved ?? hostTurnId(deps, commandId);
   const commandDigest = sha256(
     JSON.stringify([
       resolvedAgentId,
@@ -198,6 +211,9 @@ export async function acceptLoopTurn(
         const [existing] = await tx
           .select({
             metadata: agentOperations.metadata,
+            workspaceId: agentOperations.workspaceId,
+            status: agentOperations.status,
+            trigger: agentOperations.trigger,
             userId: agentOperations.userId,
             createdAt: agentOperations.createdAt,
             topicId: agentOperations.topicId,
@@ -205,8 +221,22 @@ export async function acceptLoopTurn(
             appContext: agentOperations.appContext,
           })
           .from(agentOperations)
-          .where(eq(agentOperations.id, operationId));
-        if (existing) {
+          .where(eq(agentOperations.id, operationId))
+          .for('update');
+        if (
+          reserved &&
+          (!existing ||
+            !readChannelRun(existing.metadata) ||
+            existing.userId !== userId ||
+            existing.agentId !== resolvedAgentId ||
+            existing.topicId !== appContext?.topicId ||
+            (existing.workspaceId ?? undefined) !== workspaceId)
+        )
+          conflict();
+        const consumeReservation = !!reserved && existing && !existing.metadata?.loop;
+        if (consumeReservation && (existing.status !== 'idle' || existing.trigger !== 'channel'))
+          conflict();
+        if (existing && !consumeReservation) {
           const state = loopState(existing, deployment.LOOP_DEPLOYMENT_ID);
           if (
             !state ||
@@ -361,6 +391,7 @@ export async function acceptLoopTurn(
             createdThreadId: params.createdThreadId,
             parentMessageId: params.parentMessageId,
             requestedDeviceId: params.deviceId,
+            reservedOperationId: reserved,
             requireDevice: params.requireDevice,
             selectedSkillIds: params.selectedSkillIds,
             selectedToolIds: params.selectedToolIds,
@@ -455,28 +486,42 @@ export async function acceptLoopTurn(
           pending: true,
           phase: 'queued',
         };
-        const [operation] = await tx
-          .insert(agentOperations)
-          .values({
-            agentId: resolvedAgentId,
-            appContext: { scope: appContext?.scope, sourceMessageId: userMessageId },
-            threadId: appContext?.threadId,
-            chatGroupId: appContext?.groupId,
-            workspaceId,
-            id: operationId,
-            metadata: { loop: state },
-            parentOperationId: child?.child.parentTurn,
-            model: turn.model,
-            provider: turn.provider,
-            // In flight, but not owned by the legacy running-operation reaper.
-            startedAt,
-            status: 'idle',
-            topicId: turn.topicId,
-            taskId: input.operationTaskId,
-            trigger: params.trigger,
-            userId,
-          })
-          .returning({ createdAt: agentOperations.createdAt });
+        const values = {
+          agentId: resolvedAgentId,
+          appContext: { scope: appContext?.scope, sourceMessageId: userMessageId },
+          threadId: appContext?.threadId,
+          chatGroupId: appContext?.groupId,
+          workspaceId,
+          id: operationId,
+          metadata: { ...existing?.metadata, loop: state },
+          parentOperationId: child?.child.parentTurn,
+          model: turn.model,
+          provider: turn.provider,
+          // In flight, but not owned by the legacy running-operation reaper.
+          startedAt,
+          status: 'idle' as const,
+          topicId: turn.topicId,
+          taskId: input.operationTaskId,
+          trigger: params.trigger,
+          userId,
+        };
+        // The SELECT FOR UPDATE above serializes a simultaneous retirement
+        // with this promotion, all message writes and the durable wake.
+        const projection = { createdAt: agentOperations.createdAt };
+        const [operation] = await (consumeReservation
+          ? tx
+              .update(agentOperations)
+              .set(values)
+              .where(
+                and(
+                  eq(agentOperations.id, operationId),
+                  eq(agentOperations.status, 'idle'),
+                  sql`${agentOperations.metadata}->'loop' IS NULL`,
+                ),
+              )
+              .returning(projection)
+          : tx.insert(agentOperations).values(values).returning(projection));
+        if (!operation) conflict();
         await storePlan(db, operationId, branch.id, plan, hostContext, sources);
         if (external) await bindExternal(db, operationId, turn.assistantMessageId, external);
         const [admitted] = await db

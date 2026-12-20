@@ -86,6 +86,11 @@ export async function buildMaterials(
   if (role.trim()) add('system', 'system', role, 'agent:' + resolvedAgentId, true);
   if (request?.trim()) add('request', 'instruction', request, 'run', true);
 
+  // An exclusive host request (e.g. posting a reply on behalf of an
+  // external participant) may carry Agent instructions, never any of its
+  // sponsor's files, persona, skills or connector catalogue. Reprojection
+  // observes the same boundary even if the Agent has since been edited.
+  if (params.exclusivePluginIds) return materials;
   const docs = await agentDocumentsService.getAgentContextDocuments(resolvedAgentId);
   const catalog: string[] = [];
   for (const doc of docs) {

@@ -114,7 +114,11 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
     const [committed] = await tx
       .select({ id: agentOperations.id })
       .from(agentOperations)
-      .where(eq(agentOperations.id, turnId));
+      // A host may have reserved an idle operation before admission. Only
+      // the committed loop metadata proves that the hold was bound.
+      .where(
+        and(eq(agentOperations.id, turnId), sql`${agentOperations.metadata}->'loop' IS NOT NULL`),
+      );
     if (committed) {
       await tx.update(grants).set({ phase: 'bound', updatedAt: new Date() }).where(matches(ticket));
       return;
