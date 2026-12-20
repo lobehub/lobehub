@@ -70,6 +70,8 @@ export interface ComposerRunContext {
   /** Server-derived request provenance; never client-passable. */
   clientIp?: string;
   db: LobeChatDatabase;
+  /** Internal server provenance, never taken from the composer request. */
+  legacySteerDelivery?: true;
   oauthClientId?: string;
   /**
    * Whether the start may take the topic over from a run that still owns it,
@@ -204,6 +206,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     prompt: input.prompt,
     provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
+    ...(ctx.legacySteerDelivery && { legacySteerDelivery: true }),
     sentAt: input.sentAt,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a

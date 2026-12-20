@@ -256,6 +256,9 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * and a refusal here destroys the message before it is ever persisted.
    */
   interactiveStart?: boolean;
+  /** Only the server's Redis drain can mark an already accepted legacy entry.
+   * An ordinary non-superseding CLI send also sets queuedSuccessor. */
+  legacySteerDelivery?: true;
   /**
    * The client's relay executor. Server callers may also set the channel it
    * relays on (`channelOperationId`), which a client never can.

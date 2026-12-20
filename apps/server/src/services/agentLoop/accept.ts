@@ -92,11 +92,33 @@ export async function acceptLoopTurn(
   };
   // A visitor must never reserve (or replay) a command owned by the creator
   // or a different visitor, even when both supply the same optimistic id.
-  const commandId = loopSource
-    ? hostCommandId(loopSource, resolvedAgentId)
-    : agentShare && params.commandId
-      ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
-      : params.commandId;
+  // A queued legacy message was already accepted by the server before
+  // this topic was upgraded. Only the internal, non-superseding drain may
+  // supply this continuation. The original message ID survives every retry.
+  const queued =
+    params.legacySteerDelivery === true &&
+    params.queuedSuccessor === true &&
+    !params.interactiveStart &&
+    !agentShare &&
+    !loopSource &&
+    !params.reservedOperationId &&
+    !params.batchStart &&
+    !!appContext?.topicId &&
+    !!params.clientIds?.userMessageId;
+  const commandId = queued
+    ? 'legacy-queue:' +
+      sha256(
+        JSON.stringify([
+          appContext?.topicId,
+          appContext?.threadId ?? null,
+          params.clientIds?.userMessageId,
+        ]),
+      )
+    : loopSource
+      ? hostCommandId(loopSource, resolvedAgentId)
+      : agentShare && params.commandId
+        ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
+        : params.commandId;
   const deployment = requireLoopDeployment(input.deployment);
   // A reservation belongs to a host, never to the optimistic IDs in a
   // client request. An accepted operation keeps that exact ID throughout.
@@ -118,8 +140,15 @@ export async function acceptLoopTurn(
     params.trigger === RequestTrigger.Chat;
   if (
     !commandId ||
-    (!loopSource && !params.clientCapabilities?.includes('go-v1')) ||
-    (!params.interactiveStart && !agentShare && !loopSource && !cli && !batch && !reserved) ||
+    (params.legacySteerDelivery && !queued) ||
+    (!queued && !loopSource && !params.clientCapabilities?.includes('go-v1')) ||
+    (!params.interactiveStart &&
+      !queued &&
+      !agentShare &&
+      !loopSource &&
+      !cli &&
+      !batch &&
+      !reserved) ||
     (loopSource && (!loopSource.sourceId || agentShare)) ||
     (loopSource?.kind === 'child'
       ? params.parentOperationId !== loopSource.parentTurn ||
@@ -465,6 +494,7 @@ export async function acceptLoopTurn(
         plan.gateway = profile.gateway;
         const startedAt = new Date();
         const state: LoopState = {
+          ...(queued && { legacyQueue: sha256(commandId) }),
           gatewayRouteVersion: Number(profile.gateway.agentRouteVersion),
           slotMode,
           slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),

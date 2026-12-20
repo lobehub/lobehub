@@ -52,6 +52,7 @@ export type OutboxEvent = {
     | 'child-complete'
     | 'child-cancel'
     | 'cancel-children'
+    | 'legacy-queue'
     | 'settle'
     | 'hook'
     | 'followUp'
@@ -92,9 +93,11 @@ export async function enqueue(
   const eventId =
     kind === 'stop'
       ? [turnId, 'stop', state.claimId].join(':')
-      : kind === 'final'
-        ? finalEventId(turnId)
-        : [turnId, kind, state.generation, seq].join(':');
+      : kind === 'legacy-queue'
+        ? [turnId, kind, state.legacyQueue].join(':')
+        : kind === 'final'
+          ? finalEventId(turnId)
+          : [turnId, kind, state.generation, seq].join(':');
   await db
     .insert(agentLoopOutbox)
     .values({
@@ -169,6 +172,7 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
     event.kind === 'child-cancel' ||
     event.kind === 'cancel-children' ||
     event.kind === 'watch' ||
+    event.kind === 'legacy-queue' ||
     event.kind === 'settle' ||
     event.kind === 'followUp'
   )

@@ -16,6 +16,7 @@ import { drainAdmissions } from './admission';
 import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverCompletion } from './hostHooks';
+import { drainLegacyQueue } from './legacyQueue';
 import { loopState } from './state';
 import { startSuccessor } from './successor';
 import { cancelToolSessions, drainToolSessions } from './toolSessions/resume';
@@ -130,6 +131,13 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
       } else if (event.kind === 'settle') {
         await store.settle(event.turnId);
         await scheduleArchiveCheck(db, deployment.LOOP_DEPLOYMENT_ID, event.turnId);
+      } else if (event.kind === 'legacy-queue') {
+        await drainLegacyQueue(db, deployment, event.turnId, (scope, workspaceId) =>
+          new AiAgentService(db, scope.userId, {
+            workspaceId,
+            withholdGatewayToken: true,
+          }).startQueuedFollowUp({ operationId: event.turnId, scope }),
+        );
       } else if (event.kind === 'followUp') {
         if (!(await startSuccessor(db, deployment, event.turnId, event.acceptedSeq))) continue;
       } else if (event.kind === 'watch') {

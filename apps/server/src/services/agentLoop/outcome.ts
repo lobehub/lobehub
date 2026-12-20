@@ -234,6 +234,8 @@ export async function writeOutcome(
       .set({ ackAt: now })
       .where(and(eq(agentLoopOutbox.turnId, row.id), eq(agentLoopOutbox.kind, 'stop')));
   await enqueue(db, row.id, finished, 'settle');
+  if (finished.legacyQueue && !finished.accessRevoked)
+    await enqueue(db, row.id, finished, 'legacy-queue');
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');
   if (state.branchId && (failed || stopped)) await enqueue(db, row.id, finished, 'cancel-children');
   if (state.hasHooks || hasServerHook('onComplete')) await enqueue(db, row.id, finished, 'hook');

@@ -387,6 +387,7 @@ const isUserMessageWritten = async (
 export const startQueuedFollowUp = async (
   ctx: ComposerRunContext,
   params: { operationId: string; scope: SteerQueueScope },
+  inherit?: (operationId: string, messageId: string) => Promise<boolean>,
 ): Promise<{ operationId: string } | undefined> => {
   const { scope } = params;
 
@@ -430,6 +431,7 @@ export const startQueuedFollowUp = async (
     const others = (await findOwnLiveRuns(ctx, scope)).filter((id) => id !== params.operationId);
     if (others.length > 0) {
       await returnFollowUps(scope, drained, entries, `left to live run ${others[0]}`);
+      if (others[0].startsWith('op_go_')) await inherit?.(others[0], userMessageId);
       return;
     }
 
@@ -442,6 +444,7 @@ export const startQueuedFollowUp = async (
     }
   } catch (error) {
     await returnFollowUps(scope, drained, entries, error);
+    if (params.operationId.startsWith('op_go_')) throw error;
     return;
   }
 
@@ -449,7 +452,13 @@ export const startQueuedFollowUp = async (
     const result = await startComposerRun(
       // Not superseding: should a send still win the surface before this start
       // claims it, the start fails and the follow-ups go back to the queue.
-      { ...ctx, clientIp: audit?.clientIp, supersedeLiveRun: false, userAgent: audit?.userAgent },
+      {
+        ...ctx,
+        clientIp: audit?.clientIp,
+        supersedeLiveRun: false,
+        legacySteerDelivery: true,
+        userAgent: audit?.userAgent,
+      },
       {
         ...request,
         agentSender,
@@ -480,6 +489,15 @@ export const startQueuedFollowUp = async (
       return;
     }
     await returnFollowUps(scope, drained, entries, error);
+    // A competing Go admission may win between the liveness read and
+    // startup. Only follow the same actor's already-authorized surface.
+    if (inherit) {
+      const next = (await findOwnLiveRuns(ctx, scope)).find(
+        (id) => id.startsWith('op_go_') && id !== params.operationId,
+      );
+      if (next && (await inherit(next, userMessageId))) return;
+    }
+    if (params.operationId.startsWith('op_go_')) throw error;
     return;
   }
 };

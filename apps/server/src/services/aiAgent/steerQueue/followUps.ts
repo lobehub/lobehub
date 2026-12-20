@@ -88,6 +88,9 @@ export const queueFollowUp = async (
   // user types behind the newest one (the list is newest first); an older
   // run that ends later leaves entries bound to a live run alone.
   const [behindOperationId] = liveRuns;
+  // A Go Turn consumes its durable inbox only. In particular, an older
+  // client's successful Redis append here would never have a consumer.
+  if (behindOperationId.startsWith('op_go_')) return { queued: false, reason: 'idle' };
   if (params.behindOperationId && params.behindOperationId !== behindOperationId) {
     return { queued: false, reason: 'idle' };
   }

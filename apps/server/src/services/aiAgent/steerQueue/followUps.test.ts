@@ -34,6 +34,19 @@ beforeEach(() => {
 });
 
 describe('queueFollowUp behindOperationId', () => {
+  it('never attaches a new Redis entry to a Go turn but preserves an acknowledged old retry', async () => {
+    mocks.findOwnLiveRuns.mockResolvedValue(['op_go_' + 'a'.repeat(32)]);
+    await expect(queueFollowUp(ctx, { request, scope })).resolves.toEqual({
+      queued: false,
+      reason: 'idle',
+    });
+    mocks.entryState.mockResolvedValueOnce('taken');
+    await expect(queueFollowUp(ctx, { request, scope, id: 'old' })).resolves.toMatchObject({
+      queued: true,
+      state: 'taken',
+    });
+    expect(mocks.append).not.toHaveBeenCalled();
+  });
   it('queues behind the newest live run when no run is named', async () => {
     const result = await queueFollowUp(ctx, { request, scope });
     expect(result).toMatchObject({ length: 1, queued: true, state: 'queued' });

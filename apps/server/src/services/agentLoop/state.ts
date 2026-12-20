@@ -38,6 +38,7 @@ const stateSchema = z.object({
   generation: z.number().int().positive().default(1),
   hasHooks: z.boolean().optional(),
   startPending: z.boolean().optional(),
+  legacyQueue: z.string().length(64).optional(),
   historyCount: z.number().optional(),
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),

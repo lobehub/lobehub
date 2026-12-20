@@ -490,6 +490,27 @@ describe('startQueuedFollowUp', () => {
     );
   });
 
+  it('hands restored entries to a competing Go turn without replaying the old run', async () => {
+    const next = 'op_go_' + 'b'.repeat(32);
+    drain.mockResolvedValue([followUp('a', 1, {})]);
+    findOwnLiveRuns.mockResolvedValue(['op-1', next]);
+    const inherit = vi.fn(async () => true);
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }), inherit);
+    expect(inherit).toHaveBeenCalledWith(next, expect.any(String));
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['a']);
+    expect(startComposerRun).not.toHaveBeenCalled();
+  });
+  it('retries a transferred batch when the successor start is temporarily unavailable', async () => {
+    const turn = 'op_go_' + 'c'.repeat(32);
+    findOwnLiveRuns.mockResolvedValue([turn]);
+    drain.mockResolvedValue([followUp('a', 1, {})]);
+    startComposerRun.mockRejectedValueOnce(new Error('offline'));
+    await expect(
+      startQueuedFollowUp(ctx, { ...finished({ topicId: 'tpc-1' }), operationId: turn }),
+    ).rejects.toThrow('offline');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['a']);
+  });
+
   it('reads a drain back once with the same id when its response was lost', async () => {
     drain
       .mockRejectedValueOnce(new Error('command timed out'))

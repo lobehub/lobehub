@@ -330,6 +330,7 @@ export const agentLoopOutbox = pgTable(
         | 'child-complete'
         | 'child-cancel'
         | 'cancel-children'
+        | 'legacy-queue'
         | 'settle'
         | 'hook'
         | 'followUp'

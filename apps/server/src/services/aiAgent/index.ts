@@ -41,6 +41,7 @@ import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
+import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -70,6 +71,7 @@ import { MarketService } from '@/server/services/market';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
+import { inheritLegacyQueue } from '../agentLoop/legacyQueue';
 import {
   type BackgroundSubAgentResult,
   deliverBackgroundSubAgentResults,
@@ -848,6 +850,15 @@ export class AiAgentService {
     startQueuedFollowUp(
       { aiAgentService: this, db: this.db, userId: this.userId, workspaceId: this.workspaceId },
       params,
+      (operationId, messageId) =>
+        inheritLegacyQueue(
+          this.db,
+          requireLoopDeployment(),
+          operationId,
+          { userId: this.userId, workspaceId: this.workspaceId },
+          params.scope,
+          messageId,
+        ),
     );
 
   /**
