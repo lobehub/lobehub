@@ -1,10 +1,18 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+
+import { jwtVerify } from 'jose';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { operateRouter } from './operate';
 
 const mocks = vi.hoisted(() => ({
   closeTerminal: vi.fn(),
+  personal: vi.fn(),
+  workspace: vi.fn(),
+  active: vi.fn(),
+  grant: vi.fn(),
   createTerminalSession: vi.fn(),
   readTerminal: vi.fn(),
   resizeTerminal: vi.fn(),
@@ -29,9 +37,20 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
   serverDatabase: async (opts: any) => opts.next({ ctx: { ...opts.ctx, serverDB: {} } }),
 }));
 vi.mock('@/database/models/device', () => ({
-  DeviceModel: class {},
+  DeviceModel: class {
+    findPersonalByDeviceId = mocks.personal;
+    findWorkspaceDeviceById = mocks.workspace;
+  },
   ManagedDeviceRegistrationConflictError: class extends Error {},
   WorkspaceDevicePrivateConflictError: class extends Error {},
+}));
+vi.mock('@/database/models/deviceExecGrant', () => ({
+  DeviceExecGrantModel: class {
+    findActive = mocks.active;
+  },
+}));
+vi.mock('@/server/services/agentLoop/workspaceDevice', () => ({
+  workspaceDeviceGrant: mocks.grant,
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
@@ -88,5 +107,188 @@ describe('terminal relay errors', () => {
     mocks.readTerminal.mockResolvedValue(result);
 
     await expect(read()).resolves.toEqual(result);
+  });
+});
+
+describe('Go terminal relay', () => {
+  const secret = randomBytes(32).toString('hex');
+  const deviceId = 'device-1';
+  const session = { deviceId, engine: 'go-v1', id: 'pty_123', client: 'cli' } as const;
+  const open = { cols: 80, rows: 24, engine: 'go-v1', deviceId } as const;
+  const message = { chunk: '', exited: false, nextCursor: 9 };
+  const created = { client: 'cli', cwd: '/virtual', id: session.id, pid: 42, shell: '/bin/sh' };
+  const replies = new Map<string, unknown>([
+    ['createTerminalSession', created],
+    ['readTerminal', message],
+    ['closeTerminal', { closed: true }],
+  ]);
+  const records: { path?: string; token?: string; body: string }[] = [];
+  let origin = '';
+  let status = 200;
+  let override: unknown;
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) raw += chunk;
+    records.push({ body: raw, path: req.url, token: req.headers.authorization });
+    if (status === 307) res.setHeader('location', origin + '/other');
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify(override ?? { success: true, data: replies.get(JSON.parse(raw).method) }),
+    );
+  });
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const info = server.address();
+    if (!info || typeof info === 'string') throw new Error('Expected a local test server.');
+    origin = 'http://127.0.0.1:' + info.port;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  beforeEach(() => {
+    status = 200;
+    override = undefined;
+    records.length = 0;
+    vi.clearAllMocks();
+    for (const [key, value] of Object.entries({
+      APP_URL: 'http://localhost:5000',
+      LOOP_DEVICE_GATEWAY_URL: origin,
+      LOOP_GATEWAY_URL: origin,
+      LOOP_WORKER_URL: origin,
+      LOOP_DEPLOYMENT_ID: 'test',
+      LOOP_ENABLED_AGENTS: '',
+      LOOP_ENABLED_USERS: '',
+      LOOP_GATEWAY_JWT_SECRET: secret,
+      LOOP_SERVICE_TOKEN: randomBytes(32).toString('hex'),
+      LOOP_DEVICE_RECEIPT_TOKEN: randomBytes(32).toString('hex'),
+      LOOP_DEVICE_GRANT_TOKEN: randomBytes(32).toString('hex'),
+    }))
+      vi.stubEnv(key, value);
+    mocks.personal.mockResolvedValue({ deviceId, userId: 'user-1', workspaceId: null });
+    mocks.workspace.mockResolvedValue({
+      deviceId,
+      userId: 'owner',
+      workspaceId: 'team',
+      visibility: 'public',
+    });
+    mocks.active.mockResolvedValue({ id: 'grant' });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  async function proof(index: number) {
+    const { token, path, body } = records[index];
+    expect(path).toBe('/loop/v1/terminal-rpc');
+    expect(token).toMatch(/^Bearer /);
+    const { payload } = await jwtVerify(token!.slice(7), new TextEncoder().encode(secret), {
+      issuer: 'urn:lobehub:loop',
+      audience: 'urn:lobehub:loop:terminal-rpc',
+      algorithms: ['HS256'],
+    });
+    expect(payload.exp! - payload.iat!).toBe(30);
+    expect(payload).toMatchObject({
+      sub: 'user-1',
+      deviceId,
+      bodyDigest: createHash('sha256').update(body).digest('hex'),
+      jti: expect.any(String),
+    });
+    return payload;
+  }
+  it('signs only the selected RPC bytes and never puts selectors inside device parameters', async () => {
+    const api = caller();
+    await expect(api.createTerminalSession({ ...open, cwd: '/virtual' })).resolves.toEqual(created);
+    await expect(api.readTerminal({ ...session, cursor: 0 })).resolves.toEqual(message);
+    await expect(api.writeTerminal({ ...session, data: 'DQo=' })).resolves.toBeUndefined();
+    await expect(api.resizeTerminal({ ...session, cols: 90, rows: 30 })).resolves.toBeUndefined();
+    await expect(api.closeTerminal(session)).resolves.toEqual({ closed: true });
+    expect(records.map((r) => JSON.parse(r.body))).toEqual([
+      { method: 'createTerminalSession', params: { cols: 80, rows: 24, cwd: '/virtual' } },
+      { method: 'readTerminal', client: 'cli', params: { id: session.id, cursor: 0 } },
+      { method: 'writeTerminal', client: 'cli', params: { id: session.id, data: 'DQo=' } },
+      { method: 'resizeTerminal', client: 'cli', params: { id: session.id, cols: 90, rows: 30 } },
+      { method: 'closeTerminal', client: 'cli', params: { id: session.id } },
+    ]);
+    const tokens = await Promise.all(records.map((_, i) => proof(i)));
+    expect(new Set(tokens.map((t) => t.jti)).size).toBe(5);
+    for (const t of tokens) {
+      expect(t).not.toHaveProperty('deviceOwnerId');
+      expect(t).not.toHaveProperty('deviceGrantRevision');
+      expect(t).not.toHaveProperty('workspaceId');
+    }
+    expect(mocks.personal).toHaveBeenCalledTimes(5);
+    expect(mocks.createTerminalSession).not.toHaveBeenCalled();
+  });
+  it('binds shared actions to the current owner and grant, checking every read after revocation', async () => {
+    const member = (workspaceRole = 'member') =>
+      operateRouter.createCaller({ userId: 'user-1', workspaceId: 'team', workspaceRole } as never);
+    const read = (role?: string) => member(role).readTerminal({ ...session, cursor: 0 });
+    const grant = { deviceOwnerId: 'owner', deviceGrantRevision: 'a'.repeat(64) };
+    mocks.grant.mockResolvedValue(grant);
+    await expect(read()).resolves.toEqual(message);
+    expect(await proof(0)).toMatchObject({ ...grant, workspaceId: 'team' });
+    mocks.grant.mockResolvedValue({ ...grant, deviceOwnerId: 'other' });
+    await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    mocks.grant.mockResolvedValue(undefined);
+    await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    mocks.active.mockResolvedValue(undefined);
+    await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(read('viewer')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(records).toHaveLength(1);
+    expect(mocks.readTerminal).not.toHaveBeenCalled();
+  });
+  it('requires enrollment, canonical input and a configured device endpoint before sending', async () => {
+    await expect(caller().writeTerminal({ ...session, data: 'not base64' })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+    await expect(caller().createTerminalSession({ ...open, cwd: '\0' })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+    await expect(
+      caller().createTerminalSession({ ...open, cwd: '界'.repeat(1400) }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(caller().closeTerminal({ ...session, id: 'legacy' })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+    mocks.personal.mockResolvedValueOnce(undefined);
+    await expect(caller().closeTerminal(session)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    vi.stubEnv('LOOP_DEVICE_GATEWAY_URL', undefined);
+    await expect(caller().closeTerminal(session)).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(records).toHaveLength(0);
+    expect(mocks.closeTerminal).not.toHaveBeenCalled();
+  });
+  it.each([
+    [401, 'FORBIDDEN'],
+    [403, 'FORBIDDEN'],
+    [409, 'CONFLICT'],
+    [404, 'PRECONDITION_FAILED'],
+    [405, 'PRECONDITION_FAILED'],
+    [503, 'PRECONDITION_FAILED'],
+    [307, 'INTERNAL_SERVER_ERROR'],
+    [500, 'INTERNAL_SERVER_ERROR'],
+  ] as const)(
+    'does not replay, redirect or downgrade an unsuccessful write (%s)',
+    async (s, code) => {
+      status = s;
+      await expect(caller().writeTerminal({ ...session, data: 'DQo=' })).rejects.toMatchObject({
+        code,
+      });
+      expect(records).toHaveLength(1);
+      expect(mocks.writeTerminal).not.toHaveBeenCalled();
+    },
+  );
+  it('rejects untyped responses without displaying arbitrary gateway text', async () => {
+    override = { success: true, data: { ...message, chunk: 'bad output' } };
+    await expect(caller().readTerminal({ ...session, cursor: 0 })).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+    });
+    override = { success: false, error: 'private output' };
+    await expect(caller().readTerminal({ ...session, cursor: 0 })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: expect.not.stringContaining('private output'),
+    });
   });
 });

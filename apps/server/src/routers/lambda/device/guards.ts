@@ -91,6 +91,7 @@ export const assertDeviceOperable = async (
           : `Only the enrolling member or a workspace owner can ${action} on this private device.`,
     });
   }
+  return row;
 };
 
 /**
@@ -111,10 +112,16 @@ export const assertDeviceExecAllowed = async (
     workspaceRole?: WorkspaceRole;
   },
   deviceId: string,
+  // Only reuse a row checked in this invocation. No grant or registration
+  // survives an independently authorized terminal poll.
+  checked?: Awaited<ReturnType<typeof assertDeviceOperable>>,
 ): Promise<{ grantId?: string }> => {
   if (!ctx.workspaceId) return {};
 
-  const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
+  const row =
+    checked?.deviceId === deviceId && checked.workspaceId === ctx.workspaceId
+      ? checked
+      : await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
   if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
 
