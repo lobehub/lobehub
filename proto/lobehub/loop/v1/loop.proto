@@ -108,6 +108,9 @@ message AcquireResponse {
   // user_id remains the execution identity and is never derived from this field.
   optional string viewer_user_id = 19;
   string view_scope = 20;
+  // Immutable source of an approval-created successor. Send with history_rev
+  // only as an owner hint. A viewer must still re-read the authorized state.
+  optional string origin_action_id = 21;
 }
 
 message StreamModelRequest {
