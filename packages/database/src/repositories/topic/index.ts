@@ -1,31 +1,17 @@
-import type { ChatTopicMetadata } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
 import type { CreateTopicParams, ModelTimingContext } from '../../models/topic';
-import { agentOperations, messageGroups, messages, topics } from '../../schemas';
+import { agentOperations, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { copyMessagesInDatabase } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
+import { pruneCopiedGroups, readCopySource, selectPrefix } from './copyScope';
 import { batchCreateTopics, createTopic } from './create';
 import { duplicateTopic } from './duplicate';
 import { batchMoveToAgent } from './move';
 import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
 
-/**
- * Run configuration a branched topic keeps from its source. Everything else in
- * the metadata describes the source's own runs (native session ids, running
- * operation, summaries) and must not leak into the branch.
- */
-const BRANCH_TOPIC_METADATA_KEYS = [
-  'conversationMode',
-  'boundDeviceId',
-  'heteroEffort',
-  'reasoningConfig',
-  'repos',
-  'workingDirectory',
-  'workingDirectoryConfig',
-] as const satisfies readonly (keyof ChatTopicMetadata)[];
 /**
  * Owns atomic writes spanning a topic and related conversation rows or run records.
  *
@@ -150,37 +136,17 @@ export class TopicRepository {
     edit: { content: string; editorData?: Record<string, unknown> | null; title?: string },
   ) => {
     return this.db.transaction(async (tx) => {
-      const source = await tx.query.topics.findFirst({
-        where: and(eq(topics.id, topicId), this.ownership()),
-      });
-      if (!source) return;
+      const origin = await readCopySource(tx, this.scope, topicId);
+      if (!origin) return;
+      const { topic: source, metadata } = origin;
 
       const rows = await tx
         .select({ id: messages.id, parentId: messages.parentId, role: messages.role })
         .from(messages)
         .where(and(eq(messages.topicId, topicId), this.messageOwnership()));
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      if (byId.get(messageId)?.role !== 'user') return;
+      if (!rows.some((row) => row.id === messageId && row.role === 'user')) return;
+      const keep = selectPrefix(rows, messageId);
 
-      const keep = new Set<string>();
-      let id: string | null | undefined = messageId;
-      while (id && !keep.has(id)) {
-        // Only IDs resolved inside the authorized source topic may reach the
-        // copy map: a raw parent ID can refer to a different topic or owner.
-        const ancestor = byId.get(id);
-        if (!ancestor) break;
-        keep.add(ancestor.id);
-        id = ancestor.parentId;
-      }
-      for (const row of rows) {
-        if (row.role === 'tool' && row.parentId && keep.has(row.parentId)) keep.add(row.id);
-      }
-
-      const metadata = Object.fromEntries(
-        BRANCH_TOPIC_METADATA_KEYS.filter((key) => source.metadata?.[key] !== undefined).map(
-          (key) => [key, source.metadata?.[key]],
-        ),
-      ) as ChatTopicMetadata;
       // Marks the copy so only this topic's fresh local run replays its history.
       metadata.editedFrom = { messageId, topicId };
       const [branch] = await tx
@@ -221,27 +187,7 @@ export class TopicRepository {
         threadIdPairs: [],
         topicIdPairs: [[topicId, branch.id]],
       });
-      // Keep referenced groups and their ancestor closure. Deleting an empty
-      // parent would cascade into its retained descendants and their messages.
-      // UNION deduplicates groups so a malformed cycle cannot recurse forever.
-      await tx.execute(sql`
-        with recursive retained_groups(id, parent_group_id) as (
-          select ${messageGroups.id}, ${messageGroups.parentGroupId}
-          from ${messageGroups}
-          where ${messageGroups.topicId} = ${branch.id}
-            and exists (
-              select 1 from ${messages} where ${messages.messageGroupId} = ${messageGroups.id}
-            )
-          union
-          select ${messageGroups.id}, ${messageGroups.parentGroupId}
-          from ${messageGroups}
-          join retained_groups on ${messageGroups.id} = retained_groups.parent_group_id
-          where ${messageGroups.topicId} = ${branch.id}
-        )
-        delete from ${messageGroups}
-        where ${messageGroups.topicId} = ${branch.id}
-          and ${messageGroups.id} not in (select id from retained_groups)
-      `);
+      await pruneCopiedGroups(tx, branch.id);
 
       const branchMessageId = messageIdPairs.find(([sourceId]) => sourceId === messageId)![1];
       await tx

@@ -83,6 +83,7 @@ describe('read-only Loop context', () => {
     const messages = [
       assistant,
       { ...assistant, metadata: { operationId: 'target' } },
+      { ...assistant, metadata: { copied: true, operationId: 'from-source' } },
       { ...assistant, role: 'user' },
       { ...assistant, topicId: 'other' },
       { ...assistant, threadId: 'other' },

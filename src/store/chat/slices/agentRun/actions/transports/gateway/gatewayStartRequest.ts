@@ -26,6 +26,8 @@ export const branchPrecondition = (
   const parent = messages?.findLast((message) => message.id === parentId);
   if (
     parent?.role !== 'assistant' ||
+    // Older transcript copies still carry their source branch's revision.
+    parent.metadata?.copied ||
     parent.topicId !== context.topicId ||
     (parent.threadId ?? null) !== (context.threadId ?? null)
   )

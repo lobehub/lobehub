@@ -40,6 +40,8 @@ describe('branch history precondition', () => {
     ]) {
       expect(branchPrecondition([parent], target, 'm1')).toEqual({});
     }
+    const copy = { ...parent, metadata: { ...parent.metadata, copied: true } };
+    expect(branchPrecondition([copy], context, copy.id)).toEqual({});
     expect(branchPrecondition([parent], context, 'other')).toEqual({});
     expect(branchPrecondition([parent], context)).toEqual({});
     expect(branchPrecondition([{ ...parent, role: 'user' }], context, 'm1')).toEqual({});

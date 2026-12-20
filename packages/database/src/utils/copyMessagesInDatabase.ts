@@ -1,4 +1,3 @@
-import type { MessageMetadata } from '@lobechat/types';
 import { getTableColumns, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
@@ -18,26 +17,6 @@ import {
 import type { LobeChatDatabase } from '../type';
 
 export type IdPair = [sourceId: string, newId: string];
-
-/**
- * JS counterpart of the `metadata` rewrite this module applies in SQL, for
- * duplication paths that build their rows in memory (`TopicModel.duplicate`).
- * Keep in sync with `metadataExpr` below.
- *
- * The row keeps its token/cost figures: they are facts about the generation
- * the transcript records, and the chat UI, subagent chips and the context
- * engine's token accounting all read them. Only the `copied` marker is added,
- * and usage REPORTS filter on it — see `notCopiedTranscript` in
- * `./copiedTranscript`. Marking, not erasing, is what keeps a copy honest without
- * degrading it.
- */
-export const markCopiedMessageMetadata = (metadata: unknown): MessageMetadata => {
-  const next: Record<string, unknown> =
-    metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-      ? { ...(metadata as Record<string, unknown>) }
-      : {};
-  return { ...next, copied: true } as MessageMetadata;
-};
 
 /** Message child table carrying the denormalized ownership snapshot columns. */
 export type ScopedMessageChildTable = PgTable & {
@@ -85,6 +64,8 @@ export interface CopyMessagesInDatabaseParams {
   targetUserId: string;
   targetWorkspaceId: null | string;
   threadIdPairs: IdPair[];
+  /** New sidebar activity time for a direct copy in the same session. */
+  topicCopy?: { copiedAt: Date; sessionId: string | null };
   topicIdPairs: IdPair[];
 }
 
@@ -96,7 +77,7 @@ const seedIdMapTable = async (
   const table = sql.raw(tableName);
   await executor.execute(sql`drop table if exists ${table}`);
   await executor.execute(
-    sql`create temp table ${table} (source_id text primary key, new_id text not null) on commit drop`,
+    sql`create temp table ${table} (source_id text primary key, new_id text not null, position bigint not null) on commit drop`,
   );
 
   if (pairs.length === 0) return;
@@ -104,8 +85,8 @@ const seedIdMapTable = async (
   // A single JSONB parameter carries the whole map — portable across drivers
   // (some do not encode JS arrays as PostgreSQL array literals).
   await executor.execute(
-    sql`insert into ${table} (source_id, new_id)
-        select pair ->> 0, pair ->> 1 from jsonb_array_elements(${JSON.stringify(pairs)}::jsonb) as pair`,
+    sql`insert into ${table} (source_id, new_id, position)
+        select pair ->> 0, pair ->> 1, ord from jsonb_array_elements(${JSON.stringify(pairs)}::jsonb) with ordinality as ids(pair,ord)`,
   );
 };
 
@@ -116,6 +97,13 @@ const seedIdMapTable = async (
  */
 const remappedToolId = (newMessageIdExpr: SQL, sourceToolIdExpr: SQL) =>
   sql`'toolu_' || substr(md5(${newMessageIdExpr} || ${sourceToolIdExpr}), 1, 24)`;
+
+/** A transcript can show the outcome of an approval, but it cannot
+ * resolve an action from the source conversation. */
+const copiedIntervention = (value: SQL) => sql`case when jsonb_typeof(${value})='object' then
+  ((${value}) - 'operationId' - 'resolutionRequestId' - 'resolving' - 'batchId')
+  || case when (${value})->>'status'='pending' then '{"status":"aborted"}'::jsonb else '{}'::jsonb end
+  else ${value} end`;
 
 const buildCopyColumns = (table: PgTable, overrides: Record<string, SQL | undefined>) => {
   const names: SQL[] = [];
@@ -153,6 +141,7 @@ export const copyMessagesInDatabase = async ({
   targetWorkspaceId,
   threadIdPairs,
   topicIdPairs,
+  topicCopy,
 }: CopyMessagesInDatabaseParams) => {
   if (messageIdPairs.length === 0) return;
 
@@ -205,6 +194,9 @@ export const copyMessagesInDatabase = async ({
         case
           when jsonb_typeof(_tool.elem) = 'object' and jsonb_typeof(_tool.elem -> 'id') = 'string'
             then jsonb_set(_tool.elem, '{id}', to_jsonb(${remappedToolId(newMessageId, sql`(_tool.elem ->> 'id')`)}))
+              || case when _tool.elem ? 'intervention'
+                then jsonb_build_object('intervention', ${copiedIntervention(sql`_tool.elem -> 'intervention'`)})
+                else '{}'::jsonb end
               || case when _tool.elem ? 'result_msg_id'
                 then jsonb_build_object('result_msg_id', (
                   select _result.new_id from _copy_msg_id_map _result
@@ -225,20 +217,30 @@ export const copyMessagesInDatabase = async ({
   // token/cost chips and push the context engine onto heuristic estimation.
   const metadataExpr = sql`case
     when jsonb_typeof(${messages.metadata}) = 'object'
-      then jsonb_set(${messages.metadata}, '{copied}', 'true'::jsonb)
+      then jsonb_set(${messages.metadata} - 'operationId' - 'loopHistoryRev' - 'loopRoute', '{copied}', 'true'::jsonb)
     else '{"copied": true}'::jsonb
   end`;
 
+  // Preserve parent-first order for timestamp ties and imported messages.
+  // Use the map's ordinality, never the physical insertion order.
+  const activity = topicCopy
+    ? sql`${topicCopy.copiedAt.toISOString()}::timestamptz
+      - (${messageIdPairs.length}::bigint - _copy_msg_id_map.position) * interval '1 millisecond'`
+    : undefined;
   const messageColumns = buildCopyColumns(messages, {
     agentId: agentIdExpr,
     clientId: sql`null`,
+    createdAt: activity,
+    updatedAt: activity,
     groupId: sql`${groupId}`,
     id: newMessageId,
     messageGroupId: sql.raw('_gmap.new_id'),
     metadata: metadataExpr,
+    traceId: sql`null`,
+    observationId: sql`null`,
     parentId: sql.raw('_pmap.new_id'),
     quotaId: sql.raw('_qmap.new_id'),
-    sessionId: sql`null`,
+    sessionId: topicCopy ? sql`${topicCopy.sessionId}` : sql`null`,
     targetId: targetIdExpr,
     threadId: sql.raw('_thmap.new_id'),
     tools: toolsExpr,
@@ -295,6 +297,7 @@ export const copyMessagesInDatabase = async ({
     apiName: sql`left(${messagePlugins.apiName}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
     id: newMessageId,
     identifier: sql`left(${messagePlugins.identifier}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
+    intervention: copiedIntervention(sql`${messagePlugins.intervention}`),
     toolCallId: sql`case
       when ${messagePlugins.toolCallId} is null then null
       else ${remappedToolId(

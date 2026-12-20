@@ -18,8 +18,8 @@ import { defineAction } from '../defineAction';
  * operation chain, preferring the gateway's server operation id over the local
  * client-generated one. Absent when neither source knows the message.
  */
-const getStampedOperationId = (metadata?: { operationId?: unknown } | null) =>
-  typeof metadata?.operationId === 'string' ? metadata.operationId : undefined;
+const getStampedOperationId = (metadata?: { copied?: boolean; operationId?: unknown } | null) =>
+  !metadata?.copied && typeof metadata?.operationId === 'string' ? metadata.operationId : undefined;
 
 export const copyOperationIdAction = defineAction({
   key: 'copyOperationId',

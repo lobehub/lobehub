@@ -94,6 +94,10 @@ describe('copyOperationIdAction', () => {
     expect(build()).toBeNull();
   });
 
+  it('does not surface the source operation of a copied transcript', () => {
+    expect(build({ metadata: { copied: true, operationId: 'source' } })).toBeNull();
+  });
+
   it('copies the provenance stamp persisted on the message', async () => {
     const action = build({ metadata: { operationId: 'op-durable' } });
 

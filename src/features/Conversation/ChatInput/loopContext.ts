@@ -16,7 +16,7 @@ export interface LoopBudgetDetails {
 export const branchOperation = (
   messages: readonly {
     role: string;
-    metadata?: { operationId?: string } | null;
+    metadata?: { copied?: boolean; operationId?: string } | null;
     topicId?: string | null;
     threadId?: string | null;
   }[],
@@ -28,6 +28,7 @@ export const branchOperation = (
     (message) =>
       message.role === 'assistant' &&
       !!message.metadata?.operationId &&
+      !message.metadata.copied &&
       message.topicId === topicId &&
       (message.threadId ?? null) === (threadId ?? null),
   )?.metadata?.operationId;
