@@ -129,9 +129,7 @@ describe('LiveSurfaceModel', () => {
     expect(await workspaceModel.findById(surface.id)).toEqual(surface);
     expect(await model.findById(surface.id)).toBeNull();
     expect(await model.list()).toEqual([]);
-    expect(
-      await new LiveSurfaceModel(serverDB, userId, 'other-ws').findById(surface.id),
-    ).toBeNull();
+    expect(await new LiveSurfaceModel(serverDB, userId, 'other-ws').findById(surface.id)).toBeNull();
 
     await new LiveSurfaceModel(serverDB, otherUserId, workspaceId).delete(surface.id);
     expect(await workspaceModel.findById(surface.id)).toEqual(surface);
