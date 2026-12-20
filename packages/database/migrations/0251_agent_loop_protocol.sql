@@ -21,6 +21,24 @@ CREATE TABLE IF NOT EXISTS "agent_loop_actions" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_admissions" (
+	"turn_id" text PRIMARY KEY NOT NULL,
+	"deployment_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"digest" text NOT NULL,
+	"holder_id" text NOT NULL,
+	"policy_version" integer DEFAULT 1 NOT NULL,
+	"slot_mode" text NOT NULL,
+	"hold_requested" boolean NOT NULL,
+	"phase" text NOT NULL,
+	"retry_at" timestamp with time zone NOT NULL,
+	"retries" integer DEFAULT 0 NOT NULL,
+	"last_error" text,
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_attempts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"turn_id" text NOT NULL,
@@ -33,6 +51,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_attempts" (
 	"digest" text NOT NULL,
 	"status" text NOT NULL,
 	"evidence_version" integer DEFAULT 1 NOT NULL,
+	"timing" jsonb,
 	"usage" jsonb,
 	"upstream_id" text,
 	"completed_at" timestamp with time zone,
@@ -49,6 +68,32 @@ CREATE TABLE IF NOT EXISTS "agent_loop_branches" (
 	"active_turn_id" text,
 	"generation" integer DEFAULT 0 NOT NULL,
 	"history_rev" integer DEFAULT 0 NOT NULL,
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_external_events" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"turn_id" text NOT NULL,
+	"source_seq" integer NOT NULL,
+	"event_key" text NOT NULL,
+	"digest" text NOT NULL,
+	"event_type" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_external_sessions" (
+	"turn_id" text PRIMARY KEY NOT NULL,
+	"session_id" uuid NOT NULL,
+	"device_id" text NOT NULL,
+	"dispatch_id" text,
+	"producer_id" uuid,
+	"committed_seq" integer DEFAULT 0 NOT NULL,
+	"last_step_index" integer DEFAULT 0 NOT NULL,
+	"assistant_id" text NOT NULL,
+	"tail_id" text NOT NULL,
+	"finish_reason" text,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -72,6 +117,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_inbox" (
 	"kind" text NOT NULL,
 	"digest" text NOT NULL,
 	"command" text NOT NULL,
+	"agent_sender" jsonb,
 	"successor_turn_id" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -90,11 +136,24 @@ CREATE TABLE IF NOT EXISTS "agent_loop_outbox" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_plan_changes" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"turn_id" text NOT NULL,
+	"revision" text NOT NULL,
+	"previous_revision" text,
+	"anchor" integer NOT NULL,
+	"policy_version" text NOT NULL,
+	"changes" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_plans" (
 	"turn_id" text PRIMARY KEY NOT NULL,
 	"branch_id" uuid NOT NULL,
 	"cause_id" text NOT NULL,
 	"plan" text NOT NULL,
+	"host_context" text,
+	"host_sources" jsonb,
 	"digest" text NOT NULL,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -160,6 +219,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_trace_steps" (
 	"digest" text NOT NULL,
 	"object_key" text NOT NULL,
 	"object_offset" integer NOT NULL,
+	"pool_index" jsonb,
 	"size_bytes" integer NOT NULL,
 	"started_at" timestamp with time zone NOT NULL,
 	"completed_at" timestamp with time zone NOT NULL,
@@ -175,44 +235,73 @@ CREATE TABLE IF NOT EXISTS "agent_loop_trace_versions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "agent_loop_actions" DROP CONSTRAINT IF EXISTS "agent_loop_actions_origin_turn_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_actions" ADD CONSTRAINT "agent_loop_actions_origin_turn_agent_operations_id_fk" FOREIGN KEY ("origin_turn") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_actions" DROP CONSTRAINT IF EXISTS "agent_loop_actions_owner_turn_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_actions" ADD CONSTRAINT "agent_loop_actions_owner_turn_agent_operations_id_fk" FOREIGN KEY ("owner_turn") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_attempts" DROP CONSTRAINT IF EXISTS "agent_loop_attempts_turn_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_attempts" ADD CONSTRAINT "agent_loop_attempts_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_branches" DROP CONSTRAINT IF EXISTS "agent_loop_branches_topic_id_topics_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_branches" ADD CONSTRAINT "agent_loop_branches_topic_id_topics_id_fk" FOREIGN KEY ("topic_id") REFERENCES "public"."topics"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_history" DROP CONSTRAINT IF EXISTS "agent_loop_history_turn_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_history" ADD CONSTRAINT "agent_loop_history_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_history" DROP CONSTRAINT IF EXISTS "agent_loop_history_message_id_messages_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_history" ADD CONSTRAINT "agent_loop_history_message_id_messages_id_fk" FOREIGN KEY ("message_id") REFERENCES "public"."messages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_inbox" DROP CONSTRAINT IF EXISTS "agent_loop_inbox_turn_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_inbox" ADD CONSTRAINT "agent_loop_inbox_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_outbox" DROP CONSTRAINT IF EXISTS "agent_loop_outbox_turn_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_outbox" ADD CONSTRAINT "agent_loop_outbox_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_plans" DROP CONSTRAINT IF EXISTS "agent_loop_plans_turn_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_plans" ADD CONSTRAINT "agent_loop_plans_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_plans" DROP CONSTRAINT IF EXISTS "agent_loop_plans_branch_id_agent_loop_branches_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_plans" ADD CONSTRAINT "agent_loop_plans_branch_id_agent_loop_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."agent_loop_branches"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_receipts" DROP CONSTRAINT IF EXISTS "agent_loop_receipts_action_id_agent_loop_actions_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_receipts" ADD CONSTRAINT "agent_loop_receipts_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_waits" DROP CONSTRAINT IF EXISTS "agent_loop_waits_turn_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_waits" ADD CONSTRAINT "agent_loop_waits_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_trace_archives" DROP CONSTRAINT IF EXISTS "agent_loop_trace_archives_operation_id_agent_operations_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_trace_archives" ADD CONSTRAINT "agent_loop_trace_archives_operation_id_agent_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_trace_steps" DROP CONSTRAINT IF EXISTS "agent_loop_trace_steps_operation_id_agent_loop_trace_archives_operation_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_trace_steps" ADD CONSTRAINT "agent_loop_trace_steps_operation_id_agent_loop_trace_archives_operation_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_loop_trace_archives"("operation_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "agent_loop_trace_versions" DROP CONSTRAINT IF EXISTS "agent_loop_trace_versions_operation_id_agent_loop_trace_archives_operation_id_fk";--> statement-breakpoint
-ALTER TABLE "agent_loop_trace_versions" ADD CONSTRAINT "agent_loop_trace_versions_operation_id_agent_loop_trace_archives_operation_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_loop_trace_archives"("operation_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_actions" ADD CONSTRAINT "agent_loop_actions_origin_turn_agent_operations_id_fk" FOREIGN KEY ("origin_turn") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_actions" ADD CONSTRAINT "agent_loop_actions_owner_turn_agent_operations_id_fk" FOREIGN KEY ("owner_turn") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_attempts" ADD CONSTRAINT "agent_loop_attempts_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_branches" ADD CONSTRAINT "agent_loop_branches_topic_id_topics_id_fk" FOREIGN KEY ("topic_id") REFERENCES "public"."topics"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_external_events" ADD CONSTRAINT "agent_loop_external_events_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_external_sessions" ADD CONSTRAINT "agent_loop_external_sessions_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_history" ADD CONSTRAINT "agent_loop_history_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_history" ADD CONSTRAINT "agent_loop_history_message_id_messages_id_fk" FOREIGN KEY ("message_id") REFERENCES "public"."messages"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_inbox" ADD CONSTRAINT "agent_loop_inbox_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_outbox" ADD CONSTRAINT "agent_loop_outbox_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_plan_changes" ADD CONSTRAINT "agent_loop_plan_changes_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_plans" ADD CONSTRAINT "agent_loop_plans_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_plans" ADD CONSTRAINT "agent_loop_plans_branch_id_agent_loop_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."agent_loop_branches"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_receipts" ADD CONSTRAINT "agent_loop_receipts_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_waits" ADD CONSTRAINT "agent_loop_waits_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_trace_archives" ADD CONSTRAINT "agent_loop_trace_archives_operation_id_agent_operations_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_trace_steps" ADD CONSTRAINT "agent_loop_trace_steps_operation_id_agent_loop_trace_archives_operation_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_loop_trace_archives"("operation_id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_trace_versions" ADD CONSTRAINT "agent_loop_trace_versions_operation_id_agent_loop_trace_archives_operation_id_fk" FOREIGN KEY ("operation_id") REFERENCES "public"."agent_loop_trace_archives"("operation_id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_action_dispatch" ON "agent_loop_actions" USING btree ("dispatch_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_action_origin" ON "agent_loop_actions" USING btree ("origin_turn","registration_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_action_owner" ON "agent_loop_actions" USING btree ("owner_turn","status");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_action_expiry" ON "agent_loop_actions" USING btree ("deadline") WHERE "agent_loop_actions"."status" in ('pending','approved','claimed');--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_admission_holder" ON "agent_loop_admissions" USING btree ("holder_id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_admission_cleanup" ON "agent_loop_admissions" USING btree ("deployment_id","retry_at") WHERE "agent_loop_admissions"."phase" in ('preparing','needs_review');--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_attempt_key" ON "agent_loop_attempts" USING btree ("turn_id","attempt_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_attempt_request" ON "agent_loop_attempts" USING btree ("turn_id","request_key");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_attempt_pending" ON "agent_loop_attempts" USING btree ("status","created_at") WHERE "agent_loop_attempts"."status" in ('dispatched','unknown');--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_branch_key" ON "agent_loop_branches" USING btree ("topic_id","scope_key","branch");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_external_seq" ON "agent_loop_external_events" USING btree ("turn_id","source_seq");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_external_event" ON "agent_loop_external_events" USING btree ("turn_id","event_key");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_external_session" ON "agent_loop_external_sessions" USING btree ("session_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_history_logical" ON "agent_loop_history" USING btree ("turn_id","logical_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_history_message" ON "agent_loop_history" USING btree ("message_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_inbox_command" ON "agent_loop_inbox" USING btree ("scope_key","command_id");--> statement-breakpoint
@@ -220,6 +309,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_inbox_seq" ON "agent_loop_inbox" U
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_outbox_event" ON "agent_loop_outbox" USING btree ("deployment_id","event_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_outbox_turn" ON "agent_loop_outbox" USING btree ("turn_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_outbox_due" ON "agent_loop_outbox" USING btree ("deployment_id","next_at") WHERE "agent_loop_outbox"."ack_at" is null;--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_plan_change_revision" ON "agent_loop_plan_changes" USING btree ("turn_id","revision");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_plan_cause" ON "agent_loop_plans" USING btree ("branch_id","cause_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_receipt_dispatch" ON "agent_loop_receipts" USING btree ("dispatch_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_receipt_action_key" ON "agent_loop_receipts" USING btree ("action_id","receipt_id");--> statement-breakpoint
@@ -227,6 +317,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_wait_decision" ON "agent_loop_wait
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_wait_active" ON "agent_loop_waits" USING btree ("turn_id") WHERE "agent_loop_waits"."active";--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_wait_due" ON "agent_loop_waits" USING btree ("deployment_id","deadline") WHERE "agent_loop_waits"."active";--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_expiry_idx" ON "agent_loop_trace_archives" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_updated_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","updated_at","operation_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_retry_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","retry_at");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_steps_op_seq_idx" ON "agent_loop_trace_steps" USING btree ("operation_id","seq");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_versions_op_rev_idx" ON "agent_loop_trace_versions" USING btree ("operation_id","revision");

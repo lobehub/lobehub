@@ -1,4 +1,4 @@
-import type { AgentSenderMetadata, ModelUsage } from '@lobechat/types';
+import type { AgentSenderMetadata, LoopAttemptTiming, ModelUsage } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -263,6 +263,7 @@ export const agentLoopAttempts = pgTable(
     digest: text('digest').notNull(),
     status: text('status').$type<'dispatched' | 'completed' | 'failed' | 'unknown'>().notNull(),
     evidenceVersion: integer('evidence_version').notNull().default(1),
+    timing: jsonb('timing').$type<LoopAttemptTiming>(),
     usage: jsonb('usage').$type<ModelUsage>(),
     upstreamId: text('upstream_id'),
     completedAt: timestamptz('completed_at'),

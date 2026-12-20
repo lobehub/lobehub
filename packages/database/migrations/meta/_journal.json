@@ -1761,50 +1761,8 @@
     {
       "idx": 251,
       "version": "7",
-      "when": 1797716301958,
+      "when": 1797725115269,
       "tag": "0251_agent_loop_protocol",
-      "breakpoints": true
-    },
-    {
-      "idx": 252,
-      "version": "7",
-      "when": 1797717626758,
-      "tag": "0252_agent_loop_trace_updated",
-      "breakpoints": true
-    },
-    {
-      "idx": 253,
-      "version": "7",
-      "when": 1797718505448,
-      "tag": "0253_agent_loop_host_context",
-      "breakpoints": true
-    },
-    {
-      "idx": 254,
-      "version": "7",
-      "when": 1797719565312,
-      "tag": "0254_agent_loop_admissions",
-      "breakpoints": true
-    },
-    {
-      "idx": 255,
-      "version": "7",
-      "when": 1797720659584,
-      "tag": "0255_agent_loop_plan_sources",
-      "breakpoints": true
-    },
-    {
-      "idx": 256,
-      "version": "7",
-      "when": 1797722661904,
-      "tag": "0256_agent_loop_references",
-      "breakpoints": true
-    },
-    {
-      "idx": 257,
-      "version": "7",
-      "when": 1797724503307,
-      "tag": "0257_agent_loop_external",
       "breakpoints": true
     }
   ],

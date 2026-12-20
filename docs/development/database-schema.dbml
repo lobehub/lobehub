@@ -943,6 +943,7 @@ table agent_loop_attempts {
   digest text [not null]
   status text [not null]
   evidence_version integer [not null, default: 1]
+  timing jsonb
   usage jsonb
   upstream_id text
   completed_at "timestamp with time zone"
