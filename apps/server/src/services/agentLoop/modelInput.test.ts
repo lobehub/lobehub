@@ -358,6 +358,17 @@ describe('provider boundary evidence', () => {
     expect(classifyFailure(sent, { status: 413 }).errorClass).toBe('request_too_large');
     expect(classifyFailure(sent, new Error('network error')).disposition).toBe('unknown');
   });
+  it('does not substitute runtime entry for a send timestamp', () => {
+    const missing = evidenceFor(
+      { ...start, startedAt: 700, called: true },
+      { disposition: 'unknown', errorClass: 'provider_error' },
+    );
+    expect(missing.dispatchedAtMs).toBe(0n);
+    expect(JSON.parse(missing.mappingJson)).toMatchObject({
+      runtimeCalledAtMs: 700,
+      native: false,
+    });
+  });
   it('keeps provider diagnostics private even in a full trace', () => {
     const secret = 'example-secret-never-emit';
     const evidence = evidenceFor({

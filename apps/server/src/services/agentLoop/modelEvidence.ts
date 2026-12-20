@@ -158,6 +158,7 @@ function buildEvidence(
   error?: { disposition: string; errorClass: string },
 ) {
   const { providerRequest, providerResponse } = boundary.diagnostics;
+  const sentAt = providerRequest?.sentAt;
   const payload = boundary.payload;
   const native = providerRequest?.payload;
   // An SDK object is not necessarily the transmitted body. Serializing it
@@ -173,7 +174,10 @@ function buildEvidence(
     digest: boundary.digest,
     disposition: error?.disposition ?? 'sent',
     errorClass: error?.errorClass,
-    dispatchedAtMs: BigInt(Math.trunc(providerRequest?.sentAt ?? boundary.startedAt ?? 0)),
+    // The runtime can spend time constructing a request or reject it locally.
+    // Only the native transport can report that it actually left the host.
+    dispatchedAtMs:
+      sentAt !== undefined && Number.isSafeInteger(sentAt) && sentAt > 0 ? BigInt(sentAt) : 0n,
     encodedBytes: BigInt(encodedBytes ?? 0),
     upstreamId: providerResponse?.requestId ?? '',
     protocol: providerRequest?.apiMode ?? boundary.protocol ?? '',
@@ -186,6 +190,7 @@ function buildEvidence(
       roles: rendered?.roles,
       retainedRoles: rendered?.retainedMessages || undefined,
       encodedBytesKnown: encodedBytes !== undefined,
+      runtimeCalledAtMs: boundary.startedAt,
       native: !!providerRequest,
       status: providerResponse?.status,
     }),
