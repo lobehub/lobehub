@@ -65,6 +65,42 @@ describe('GatewayClient handshake', () => {
     expect(ws.url).toContain('userId=test-user');
   });
 
+  it.each([true, false])(
+    'only receives cancellations on authenticated Loop connections: %s',
+    async (loop) => {
+      if (loop)
+        client = new GatewayClient({
+          autoReconnect: false,
+          deviceId: 'device',
+          gatewayUrl: 'https://gateway.test.com',
+          token: '',
+          issueLoopTicket: async () => ({
+            gatewayUrl: 'https://gateway.test.com',
+            expiresAtMs: Date.now() + 60_000,
+            token: 'test-ticket',
+          }),
+        });
+      const cancel = vi.fn();
+      const request = vi.fn();
+      client.on('tool_call_cancel', cancel);
+      client.on('tool_call_request', request);
+      await client.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      const receive = (frame: object) => (client as any).ws.emit('message', JSON.stringify(frame));
+      const both = (requestId: unknown) => {
+        for (const type of ['tool_call_request', 'tool_call_cancel']) receive({ type, requestId });
+      };
+      if (loop) both('before-auth');
+      receive({ type: 'auth_success' });
+      if (loop) for (const id of ['', 0, null, 'x'.repeat(513)]) both(id);
+      both('opaque-id');
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(cancel).toHaveBeenCalledTimes(loop ? 1 : 0);
+      if (loop)
+        expect(cancel).toHaveBeenCalledWith({ type: 'tool_call_cancel', requestId: 'opaque-id' });
+    },
+  );
+
   it('should include connectionId and channel in the URL when provided', () => {
     const c = new GatewayClient({
       autoReconnect: false,

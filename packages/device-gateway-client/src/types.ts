@@ -318,6 +318,13 @@ export interface ToolCallRequestMessage {
   type: 'tool_call_request';
 }
 
+/** Best-effort cancellation on the connection that received this request.
+ * The gateway's request ID can differ from the host's dispatch ID. */
+export interface ToolCallCancelMessage {
+  requestId: string;
+  type: 'tool_call_cancel';
+}
+
 export interface MessageApiRequestMessage {
   api: {
     apiName: string;
@@ -753,6 +760,7 @@ export type ServerMessage =
   | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
   | ToolCallCompletionAckMessage
+  | ToolCallCancelMessage
   | ToolCallRequestMessage
   | TunnelServerFrame;
 
@@ -781,5 +789,6 @@ export interface GatewayClientEvents {
   status_changed: (status: ConnectionStatus) => void;
   stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
+  tool_call_cancel: (request: ToolCallCancelMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

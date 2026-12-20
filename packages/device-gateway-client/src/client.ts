@@ -68,6 +68,9 @@ export interface GatewayClientLogger {
 const completionAckKey = (operationId: string, toolCallId: string) =>
   `${operationId}:${toolCallId}`;
 
+const validLoopRequestId = (id: unknown): id is string =>
+  typeof id === 'string' && id.length > 0 && id.length <= 512;
+
 const noopLogger: GatewayClientLogger = {
   debug: () => {},
   error: () => {},
@@ -654,7 +657,19 @@ export class GatewayClient extends EventEmitter {
         }
 
         case 'tool_call_request': {
+          if (
+            this.issueLoopTicket &&
+            (this.status !== 'connected' || !validLoopRequestId(message.requestId))
+          )
+            return;
           this.emit('tool_call_request', message as ToolCallRequestMessage);
+          break;
+        }
+
+        case 'tool_call_cancel': {
+          const id = message.requestId;
+          if (this.issueLoopTicket && this.status === 'connected' && validLoopRequestId(id))
+            this.emit('tool_call_cancel', { requestId: id, type: 'tool_call_cancel' });
           break;
         }
 

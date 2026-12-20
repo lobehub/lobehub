@@ -110,7 +110,13 @@ export function bindGatewayClientHandlers(
     recordRequest,
   } = ctx;
 
-  if (ctx.delegated && !externalOnly) client.setCapabilities({ loopMcpV1: true });
+  // Each connection owns its own opaque request IDs. A cancellation is
+  // advisory and never grants authority to start or replay a dispatch.
+  const activeMcp = new Map<string, AbortController>();
+  if (ctx.delegated && !externalOnly) {
+    client.setCapabilities({ loopMcpV1: true });
+    client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
+  }
 
   // Handle system info requests
   client.on('system_info_request', async (request: SystemInfoRequestMessage) => {
@@ -132,6 +138,9 @@ export function bindGatewayClientHandlers(
       try {
         const deviceId = client.currentDeviceId;
         if (!ctx.delegated || externalOnly || !deviceId) throw new Error('Unsupported device.');
+        if (!requestId || activeMcp.has(requestId)) return;
+        const stop = new AbortController();
+        activeMcp.set(requestId, stop);
         const connection = watchConnectionLoss(client);
         try {
           await maintenance.run(() =>
@@ -141,9 +150,11 @@ export function bindGatewayClientHandlers(
               workspaceId: connectionWorkspaceId,
               getAuth: getToolAuth,
               signal: connection.signal,
+              cancel: stop.signal,
             }),
           );
         } finally {
+          activeMcp.delete(requestId);
           connection.dispose();
         }
       } catch {

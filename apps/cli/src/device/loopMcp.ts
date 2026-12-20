@@ -75,6 +75,7 @@ const invocation = z
   .strict();
 
 type Options = {
+  cancel?: AbortSignal;
   client: Pick<GatewayClient, 'sendToolCallResponse' | 'reportToolCallCompletion'>;
   getAuth: () => Awaited<ReturnType<typeof resolveToken>> | undefined;
   deviceId: string;
@@ -105,7 +106,12 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
   const proof = ticket.parse(JSON.parse(toolCall.arguments));
   const timeout = Math.max(1, Math.min(request.timeout ?? 120000, 120000));
   const deadline = Date.now() + timeout;
-  const abort = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+  const abort = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(timeout),
+    ...(options.cancel ? [options.cancel] : []),
+  ]);
+  abort.throwIfAborted();
   const response = await fetch(server + '/api/loop/v1/device/mcp', {
     cache: 'no-store',
     method: 'POST',
@@ -131,9 +137,9 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
     userId: auth.userId,
     workspaceId,
   });
-  const currentAuth = () => {
+  const samePrincipal = () => {
     const live = getAuth();
-    return !abort.aborted &&
+    return !signal.aborted &&
       live?.token &&
       live.tokenType !== 'serviceToken' &&
       live.userId === auth.userId &&
@@ -141,10 +147,12 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
       ? live
       : undefined;
   };
+  const currentAuth = () => (abort.aborted ? undefined : samePrincipal());
   abort.throwIfAborted();
   if (!currentAuth()) throw new Error('Device MCP principal changed during redemption');
   let waiting = false;
   const timer = setTimeout(() => {
+    if (!currentAuth()) return;
     waiting = true;
     client.sendToolCallResponse({
       requestId,
@@ -163,6 +171,14 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
       },
       currentAuth,
     );
+    // No cancellation acknowledgement can prove that a write was undone.
+    // Preserve a genuine late result on the original socket, never a local
+    // abort exception or a response sent after re-authentication.
+    if (
+      !samePrincipal() ||
+      (options.cancel?.aborted && !output.success && !output.toolReportedError)
+    )
+      return;
     const result =
       output.success && Buffer.byteLength(output.content) <= 256 * 1024
         ? { success: true, content: output.content }
