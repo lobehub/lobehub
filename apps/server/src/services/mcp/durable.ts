@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { getMcpToolVisibility, isMcpToolVisibleTo } from '@lobechat/const/mcpApp';
-import { modelMcpResult } from '@lobechat/utils/mcpModelResult';
+import { isDeclaredMcpReadOnly, modelMcpResult } from '@lobechat/utils/mcpModelResult';
 import { isRecord } from '@lobechat/utils/object';
 import { stableJsonDigest } from '@lobechat/utils/stableJsonDigest';
 import Ajv from 'ajv';
@@ -35,10 +35,12 @@ export async function prepareModelCall(
   args: unknown,
   expectedSchema?: Record<string, unknown>,
   interaction?: McpInteraction,
+  requireReadOnly = false,
 ) {
   const matches = tools.filter((tool) => tool.name === name);
   if (matches.length !== 1 || !isRecord(args)) return;
   const [current] = matches;
+  if (requireReadOnly && !isDeclaredMcpReadOnly(current.annotations)) return;
   if (expectedSchema && !isDeepStrictEqual(current.inputSchema, expectedSchema)) return;
   if (!isMcpToolVisibleTo(getMcpToolVisibility(current._meta, true), 'model')) return;
   try {

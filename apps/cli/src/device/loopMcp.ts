@@ -18,6 +18,7 @@ const invocation = z
   .object({
     apiName: id,
     expectedSchema: z.record(z.string(), z.unknown()),
+    requireReadOnly: z.literal(true).optional(),
     arguments: z.string().max(256 * 1024),
     params: z.discriminatedUnion('type', [
       z

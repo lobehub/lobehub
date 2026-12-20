@@ -65,7 +65,10 @@ export async function executeConnector(
   });
   return bridge.exec({
     expectedSource,
-    dispatch,
+    dispatch:
+      expectedSource === 'mcp' && !tool.approvalRequired && tool.readOnly
+        ? { ...dispatch, requireReadOnly: true }
+        : dispatch,
     identifier: tool.namespace,
     api: tool.apiName,
     arguments: JSON.parse(args),

@@ -36,6 +36,7 @@ export interface DeviceMcpCall {
   cancelOn?: AbortSignal;
   expectedSchema?: Record<string, unknown>;
   params: GatewayMcpParams;
+  requireReadOnly?: boolean;
   roots?: () => Promise<Array<{ uri: string }>>;
   singleDispatch?: boolean;
   timeout?: number;
@@ -193,6 +194,7 @@ export async function executeDeviceMcpCall(
         singleDispatch: {
           signal: call.cancelOn,
           expectedSchema: call.expectedSchema,
+          ...(call.requireReadOnly && { requireReadOnly: true }),
           uploadMedia: uploadResultMedia(getToolAuth, call.workspaceId),
           ...(call.roots && { roots: call.roots }),
         },

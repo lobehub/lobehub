@@ -1,3 +1,15 @@
+import { isRecord } from './object';
+
+/** Advisory only. The installed connector's permission and CRUD policy
+ * must separately authorize automatic use of this exact API. */
+export function isDeclaredMcpReadOnly(annotations: unknown) {
+  return (
+    isRecord(annotations) &&
+    annotations.readOnlyHint === true &&
+    (annotations.destructiveHint === undefined || annotations.destructiveHint === false)
+  );
+}
+
 /** MCP Apps metadata belongs to the authorized view, including on embedded
  * resources. Never pass it to model history or a device receipt. */
 type ToolResult<Content> = {

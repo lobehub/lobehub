@@ -339,6 +339,33 @@ describe('a connector bound to a device', () => {
 });
 
 describe('syncConnectorToolsById', () => {
+  it('stores only a positive read hint without losing a mandatory decision or copying vendor annotations', async () => {
+    const list = [
+      { name: 'read', annotations: { readOnlyHint: true, title: 'private' } },
+      { name: 'get', annotations: { readOnlyHint: true, destructiveHint: true } },
+      { name: 'fetch', annotations: { readOnlyHint: true, destructiveHint: false } },
+    ];
+    vi.mocked(mcpService.listRawTools).mockResolvedValue(
+      list.map((tool) => ({ ...tool, inputSchema: { type: 'object' as const }, description: '' })),
+    );
+    const upsertMany = vi.fn();
+    await syncConnectorToolsById(
+      'c1',
+      {
+        connectorModel: { findById: async () => httpConnector(null), updateStatus: vi.fn() } as any,
+        connectorToolModel: { upsertMany } as any,
+        serverDB: undefined,
+      },
+      { humanInterventions: new Map([['read', 'always']]) },
+    );
+    expect(upsertMany.mock.calls[0][1].map((tool: { metadata: unknown }) => tool.metadata)).toEqual(
+      [
+        { annotations: { readOnlyHint: true }, mandatoryApproval: true },
+        null,
+        { annotations: { readOnlyHint: true } },
+      ],
+    );
+  });
   it('rejects a connector with no MCP server to list as a typed error, leaving its status', async () => {
     vi.mocked(mcpService.listRawTools).mockClear();
     const updateStatus = vi.fn();

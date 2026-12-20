@@ -10,6 +10,7 @@ export type DeviceMcpInvocation = {
   apiName: string;
   arguments: string;
   expectedSchema: Record<string, unknown>;
+  requireReadOnly?: boolean;
 };
 export interface McpDispatch {
   device?: {
@@ -22,6 +23,7 @@ export interface McpDispatch {
   expectedSchema?: Record<string, unknown>;
   interaction?: McpInteraction;
   onProgress?: (progress: Progress) => void;
+  requireReadOnly?: boolean;
   signal: AbortSignal;
 }
 

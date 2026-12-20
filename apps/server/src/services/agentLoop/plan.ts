@@ -141,7 +141,14 @@ export function projectTools(
     const { identifier, apiName } = binding;
     const manifest = discovery.toolManifestMap[identifier];
     const api = manifest?.api?.find((item: { name: string }) => item.name === apiName);
-    const source = discovery.toolSourceMap[identifier];
+    const installation = manifest?.type === 'mcp' ? manifest.connector?.id : undefined;
+    const mapped = discovery.toolSourceMap[identifier];
+    if (installation && mapped && mapped !== 'mcp') return [];
+    const source = mapped ?? (manifest?.type === 'mcp' ? 'mcp' : undefined);
+    const policy = installation
+      ? discovery.connectorToolPolicies?.get(installation)?.get(apiName)
+      : undefined;
+    if (installation && !policy) return [];
     const endpoint = source === 'mcp' ? manifest?.mcpParams : undefined;
     const onDevice = !!endpoint && isDeviceOnlyMcpEndpoint(endpoint);
     const bound = onDevice ? endpoint.boundDevice : undefined;
@@ -173,12 +180,14 @@ export function projectTools(
               ? 'plugin'
               : 'adapter';
     // No inferred write permission: a missing/dynamic policy requires review.
-    const readOnly = api?.annotations?.readOnlyHint === true || api?.readOnly === true;
+    const readOnly = policy
+      ? policy.readOnly
+      : api?.annotations?.readOnlyHint === true || api?.readOnly === true;
     const approvalRequired =
       api?.humanIntervention === 'always' ||
       api?.humanIntervention === 'required' ||
       typeof api?.humanIntervention === 'object' ||
-      (!readOnly && api?.humanIntervention !== 'never');
+      (policy ? !policy.automaticRead : !readOnly && api?.humanIntervention !== 'never');
     const target = device ? selected! : identifier;
     const schemaJson = canonical(fn.parameters ?? { type: 'object', properties: {} });
     claimed.add(fn.name);
@@ -194,9 +203,16 @@ export function projectTools(
       scopes: [source ?? 'builtin', binding.type, ...(onDevice ? ['mcp.device.v1'] : [])],
       target,
       timeoutMs: child || executor === 'mcp' || executor === 'plugin' ? 1_800_000n : 120000n,
-      waitInTurn: child || device || executor === 'browser',
+      // Pending MCP approvals are non-blocking on both transports. Once
+      // claimed, the worker still waits for a real receipt or durable park.
+      waitInTurn: child || (device && !onDevice) || executor === 'browser',
     };
-    return [create(ToolDefinitionSchema, { ...definition, version: version(definition) })];
+    return [
+      create(ToolDefinitionSchema, {
+        ...definition,
+        version: version(installation ? [installation, definition] : definition),
+      }),
+    ];
   });
 }
 

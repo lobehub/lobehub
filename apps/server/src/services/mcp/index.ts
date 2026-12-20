@@ -501,6 +501,7 @@ export class MCPService {
           args,
           options.dispatch.expectedSchema,
           interaction,
+          options.dispatch.requireReadOnly,
         );
         if (!call) {
           return { content: 'MCP tool unavailable or arguments no longer valid.', success: false };

@@ -11,6 +11,7 @@ interface InputSchema {
 export interface McpTool {
   /** Server metadata, e.g. MCP Apps `ui.resourceUri` / `ui.visibility` */
   _meta?: Record<string, unknown>;
+  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean };
   description: string;
   inputSchema: InputSchema;
   name: string;

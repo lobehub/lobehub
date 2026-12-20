@@ -10,6 +10,8 @@ const info = { name: 'fixture', version: '1' };
 async function localEndpoint(
   mode: 'sse' | 'streamable',
   fault?:
+    | 'read'
+    | 'destructive'
     | 'redirect'
     | 'disconnect'
     | 'visibility'
@@ -75,6 +77,10 @@ async function localEndpoint(
         tools: [
           {
             ...tool,
+            ...(fault === 'read' && { annotations: { readOnlyHint: true } }),
+            ...(fault === 'destructive' && {
+              annotations: { readOnlyHint: true, destructiveHint: true },
+            }),
             ...(fault === 'visibility' && { _meta: { ui: { visibility: ['app'] } } }),
             ...(fault === 'changed' && { inputSchema: { type: 'object' } }),
           },
@@ -145,7 +151,7 @@ async function localEndpoint(
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
-    invoke: () =>
+    invoke: (requireReadOnly = false) =>
       runtime.runTool(
         {
           type: 'http',
@@ -160,6 +166,7 @@ async function localEndpoint(
         {
           singleDispatch: {
             expectedSchema: tool.inputSchema,
+            requireReadOnly,
             signal: AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
           },
           timeoutMs: 2000,
@@ -168,6 +175,22 @@ async function localEndpoint(
   };
 }
 describe.each(['sse', 'streamable'] as const)('durable device HTTP %s', (transport) => {
+  it.each([undefined, 'destructive', 'read'] as const)(
+    'verifies a fresh read-only declaration before auto dispatch (%s)',
+    async (fault) => {
+      const endpoint = await localEndpoint(transport, fault);
+      try {
+        if (fault === 'read')
+          await expect(endpoint.invoke(true)).resolves.toMatchObject({ success: true });
+        else await expect(endpoint.invoke(true)).rejects.toThrow('unavailable');
+        expect(endpoint.seen.filter((method) => method === 'tools/call')).toHaveLength(
+          fault === 'read' ? 1 : 0,
+        );
+      } finally {
+        await endpoint.close();
+      }
+    },
+  );
   it('runs one authorized write in an isolated session', async () => {
     const endpoint = await localEndpoint(transport);
     try {

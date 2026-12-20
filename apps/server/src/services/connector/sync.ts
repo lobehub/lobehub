@@ -18,6 +18,7 @@ import {
   connectorMcpEndpoint,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
+import { isDeclaredMcpReadOnly } from '@lobechat/utils/mcpModelResult';
 
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import type { ConnectorLinkModel, DecryptedConnectorLink } from '@/database/models/connectorLink';
@@ -391,7 +392,7 @@ export const listConnectorToolSyncInputs = async (
     );
     // Kept even for view-only tools: a view's call must find the tool synced,
     // while the manifest build leaves it out of the model's tool list.
-    const metadata = withMandatoryApprovalMark(
+    const baseMetadata = withMandatoryApprovalMark(
       buildMcpToolMetadata(
         resolveMcpUiToolMeta(t._meta, false).visibility,
         mcpApps
@@ -404,6 +405,11 @@ export const listConnectorToolSyncInputs = async (
       ),
       humanIntervention,
     );
+    // Keep only the positive, non-destructive hint. Never persist an
+    // untrusted annotations object, including titles or vendor metadata.
+    const metadata = isDeclaredMcpReadOnly(t.annotations)
+      ? { ...baseMetadata, annotations: { readOnlyHint: true } }
+      : baseMetadata;
     return {
       crudType: inferCrudType(t.name),
       defaultPermission: resolveConnectorToolPermission(humanIntervention),

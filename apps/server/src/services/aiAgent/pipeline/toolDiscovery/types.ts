@@ -29,6 +29,7 @@ import type { MarketService } from '@/server/services/market';
 
 import type { resolveServerSearchDecision } from '../../searchDecision';
 import type { InternalExecAgentParams } from '../../types';
+import type { connectorPolicies } from './connectorPolicy';
 import type { DevicePool } from './reads';
 
 export interface ToolDiscoveryDeps {
@@ -99,6 +100,7 @@ export interface ToolDiscoveryResult {
    * context: it travels on the operation and the context engine injects it.
    */
   connectorOwnershipNote?: string;
+  connectorToolPolicies?: ReturnType<typeof connectorPolicies>;
   /**
    * Credentials listed once for the whole operation; see
    * {@link FrozenCredentialFacts}. Absent when the run cannot inject

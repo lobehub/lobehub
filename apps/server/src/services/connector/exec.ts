@@ -15,6 +15,7 @@ import {
   type McpDeviceBinding,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
+import { isDeclaredMcpReadOnly } from '@lobechat/utils/mcpModelResult';
 import { isRecord } from '@lobechat/utils/object';
 
 import type { AgentModel } from '@/database/models/agent';
@@ -487,6 +488,11 @@ export const callConnectorToolById = async (
   ctx.dispatch?.signal.throwIfAborted();
   if (ctx.dispatch) {
     if (
+      (ctx.dispatch.requireReadOnly &&
+        (tool.permission !== 'auto' ||
+          hasMandatoryApproval(tool.metadata) ||
+          tool.crudType !== 'read' ||
+          !isDeclaredMcpReadOnly(tool.metadata?.annotations))) ||
       !isRecord(tool.inputSchema) ||
       tools.filter((item) => item.toolName === params.toolName).length !== 1
     )
@@ -559,6 +565,7 @@ export const callConnectorToolById = async (
       apiName: params.toolName,
       arguments: account.argsStr,
       expectedSchema: ctx.dispatch!.expectedSchema!,
+      ...(ctx.dispatch!.requireReadOnly && { requireReadOnly: true }),
       params: toGatewayMcpParams(mcp),
     });
     return { success: true, content: '' };

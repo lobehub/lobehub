@@ -41,6 +41,23 @@ beforeEach(() => {
 });
 
 describe('owned MCP dispatch', () => {
+  it('checks automatic authorization against a fresh read-only declaration before calling', async () => {
+    const request = input();
+    const invoke = () =>
+      service.callTool({ ...request, dispatch: { ...request.dispatch, requireReadOnly: true } });
+    for (const annotations of [
+      undefined,
+      { readOnlyHint: false },
+      { readOnlyHint: true, destructiveHint: true },
+    ]) {
+      client.catalog.mockResolvedValueOnce([{ ...tool, annotations }]);
+      await expect(invoke()).resolves.toMatchObject({ success: false });
+    }
+    expect(client.call).not.toHaveBeenCalled();
+    client.catalog.mockResolvedValueOnce([{ ...tool, annotations: { readOnlyHint: true } }]);
+    await expect(invoke()).resolves.toMatchObject({ success: true });
+    expect(client.call).toHaveBeenCalledTimes(1);
+  });
   it('uses one scoped session for a grant, preserves structured data and drops private app metadata', async () => {
     const request = input();
     const result = await service.callTool(request);

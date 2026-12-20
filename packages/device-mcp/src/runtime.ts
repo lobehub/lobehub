@@ -7,7 +7,11 @@ import {
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import type { McpElicitationContinuation, McpElicitationHost } from '@lobechat/mcp-elicitation';
-import { modelMcpResult, withMcpStructuredContent } from '@lobechat/utils/mcpModelResult';
+import {
+  isDeclaredMcpReadOnly,
+  modelMcpResult,
+  withMcpStructuredContent,
+} from '@lobechat/utils/mcpModelResult';
 
 import type { MCPClient } from './client';
 import {
@@ -613,6 +617,8 @@ export class DeviceMcpRuntime {
           if (
             matches.length !== 1 ||
             !options.singleDispatch.expectedSchema ||
+            (options.singleDispatch.requireReadOnly &&
+              !isDeclaredMcpReadOnly(matches[0].annotations)) ||
             !isDeepStrictEqual(matches[0].inputSchema, options.singleDispatch.expectedSchema) ||
             (await client.isToolHiddenFromModel(toolName))
           )

@@ -69,6 +69,7 @@ import {
   getShareGrantedExtensionIds,
 } from '../../shareGate';
 import type { ExecRunContext } from '../../types';
+import { connectorPolicies } from './connectorPolicy';
 import {
   buildOwnershipNote,
   patchConnectorPermissions,
@@ -200,6 +201,7 @@ export const discoverTools = async (
   let lobehubSkillManifests: LobeToolManifest[] = [];
   let composioManifests: LobeToolManifest[] = [];
   let connectorManifests: ReturnType<typeof buildConnectorManifests> = [];
+  let connectorToolPolicies: ReturnType<typeof connectorPolicies> | undefined;
 
   // `selectedToolIds` are the user's @-mention picks for this turn plus any
   // selections persisted on earlier user turns in the topic; merged in
@@ -437,6 +439,9 @@ export const discoverTools = async (
       ),
       ...boundConnectorManifests,
     ];
+
+    if (deps.deviceDiscovery)
+      connectorToolPolicies = connectorPolicies([...connectorTools, ...discoverableConnectorTools]);
 
     scheduleConnectorRefresh(deps, {
       connectorGateKeeper,
@@ -961,6 +966,7 @@ export const discoverTools = async (
     composioManifests,
     configuredPluginIds,
     connectorManifests,
+    ...(connectorToolPolicies && { connectorToolPolicies }),
     connectorOwnershipNote,
     executionPlan,
     hasAgentDocuments,
