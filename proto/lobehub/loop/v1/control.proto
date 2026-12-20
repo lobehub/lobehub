@@ -88,6 +88,7 @@ message CapabilitiesResponse {
   repeated string supported = 2;
   repeated string missing = 3;
   uint64 version = 4;
+  GatewayRoute gateway = 5;
 }
 
 message SnapshotRequest {

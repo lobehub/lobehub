@@ -86,6 +86,17 @@ message Material {
   string route_ref = 11;
 }
 
+// A host pins the selected authorities for a turn. A bridge is always
+// reached through a Go gateway. Versions identify independent cutovers.
+message GatewayRoute {
+  string engine = 1;
+  string mode = 2;
+  string agent_authority = 3;
+  string device_authority = 4;
+  uint64 agent_route_version = 5;
+  uint64 device_route_version = 6;
+}
+
 message Plan {
   Versions versions = 1;
   Route route = 2;
@@ -103,6 +114,7 @@ message Plan {
   // Only the host can supply the one authorized action for an external
   // executor. It is never selected by a model or a client-supplied tool.
   ToolCall delegated_call = 14;
+  GatewayRoute gateway = 15;
 }
 
 // An opaque content address of an ordered, sanitized adapter projection.
