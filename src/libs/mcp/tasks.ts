@@ -3,12 +3,16 @@ import { randomUUID } from 'node:crypto';
 import {
   type Client,
   isInputRequiredResult,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
   specTypeSchemas,
   type Transport,
   withInputRequired,
 } from '@modelcontextprotocol/client';
 import {
   createSessionPortFromClient,
+  DispatchError,
   type RawClientDispatch,
 } from '@modelcontextprotocol/ext-tasks/client';
 import type { JsonValue } from '@modelcontextprotocol/ext-tasks/core';
@@ -92,6 +96,43 @@ async function elicitation(value: unknown) {
   return choice.value;
 }
 
+function isTransientRead(input: unknown) {
+  const error = input instanceof DispatchError ? input.cause : input;
+  if (SdkHttpError.isInstance(error)) return error.status === 429 || error.status >= 500;
+  if (SdkError.isInstance(error))
+    return (
+      error.code === SdkErrorCode.RequestTimeout || error.code === SdkErrorCode.ConnectionClosed
+    );
+  if (
+    error instanceof TypeError &&
+    error.cause &&
+    typeof error.cause === 'object' &&
+    'code' in error.cause
+  ) {
+    return ['ECONNRESET', 'EAI_AGAIN', 'ETIMEDOUT', 'UND_ERR_SOCKET'].includes(
+      String(error.cause.code),
+    );
+  }
+  return false;
+}
+
+function taskTime(
+  task: { createdAt: string; lastUpdatedAt: string; ttlMs: number | null },
+  remote?: RemoteTask,
+) {
+  const updatedAt = Date.parse(task.lastUpdatedAt);
+  const createdAt = Date.parse(task.createdAt);
+  const expiresAt = deadline(task, remote);
+  if (
+    !Number.isFinite(updatedAt) ||
+    updatedAt < createdAt ||
+    (remote?.createdAt !== undefined && createdAt !== remote.createdAt) ||
+    (remote?.updatedAt !== undefined && updatedAt < remote.updatedAt)
+  )
+    throw new Error('MCP task identity or time changed');
+  if (expiresAt <= Date.now()) throw new Error('MCP task expired');
+  return { createdAt, updatedAt, expiresAt };
+}
 function deadline(task: { createdAt: string; ttlMs: number | null }, remote?: RemoteTask) {
   const created = Date.parse(task.createdAt);
   if (!Number.isFinite(created) || (task.ttlMs !== null && task.ttlMs < 0))
@@ -146,8 +187,27 @@ export async function callWithTasks(
           }),
         );
       }
-      const task = GetTaskResultV2Schema.parse(await request('tasks/get', { taskId }));
+      if (remote.status === 'input_required' && !resume.continuation)
+        throw new Error('Missing MCP task input');
+      let raw;
+      try {
+        raw = await request('tasks/get', { taskId });
+      } catch (error) {
+        const failedReads = (remote.failedReads ?? 0) + 1;
+        if (!isTransientRead(error) || failedReads > 5 || signal.aborted) throw error;
+        // Only a read may retry. An accepted update has already consumed
+        // its answers and must never be included in the next checkpoint.
+        const intervalMs = Math.max(remote.intervalMs, Math.min(30_000, 500 * 2 ** failedReads));
+        if (Date.now() + intervalMs >= remote.expiresAt) throw error;
+        await interaction.suspend({
+          binding,
+          remote: { ...remote, status: 'working', failedReads, intervalMs },
+        });
+        throw new McpSuspended();
+      }
+      const task = GetTaskResultV2Schema.parse(raw);
       if (task.taskId !== taskId) throw new Error('MCP task ownership changed');
+      const times = taskTime(task, remote);
       if (task.status === 'completed')
         return CallToolResultV2Schema.parse(task.result) as ToolCallResult;
       if (task.status === 'failed' || task.status === 'cancelled')
@@ -170,7 +230,7 @@ export async function callWithTasks(
         checkpoint,
         remote: {
           taskId,
-          expiresAt: deadline(task, remote),
+          ...times,
           intervalMs: task.pollIntervalMs ?? 1000,
           status: task.status,
           round: checkpoint?.round ?? remote.round,
@@ -196,7 +256,7 @@ export async function callWithTasks(
           binding,
           remote: {
             taskId: task.taskId,
-            expiresAt: deadline(task),
+            ...taskTime(task),
             intervalMs: task.pollIntervalMs ?? 500,
             status: 'working',
             round: resume?.checkpoint?.round,

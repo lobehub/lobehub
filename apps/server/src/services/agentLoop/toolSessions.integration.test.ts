@@ -338,12 +338,95 @@ describe('Durable private MCP continuation', () => {
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
     expect((await submit()).duplicate).toBe(true);
   });
+  it('binds every form and URL answer, never forwarding private URL content', async () => {
+    const url = 'https://fixture.invalid/authorize?key=private-url';
+    server = await startDurableServer(({ params }) =>
+      params.inputResponses
+        ? { content: [{ type: 'text', text: 'ok' }] }
+        : {
+            resultType: 'input_required',
+            requestState: 'private-state',
+            inputRequests: {
+              prompt: challenge(),
+              confirm: {
+                method: 'elicitation/create',
+                params: { mode: 'url', url, message: 'Confirm' },
+              },
+            },
+          },
+    );
+    const { turnId } = await start();
+    const input = await getInput(db, deployment, { userId }, actionId);
+    expect(input.requests.confirm).toMatchObject({ mode: 'url', url });
+    const list = await pendingActions(db, deployment, { userId }, { topicId });
+    expect(JSON.stringify(list)).not.toContain('private-url');
+    await expect(answerInput(db, deployment, { userId }, actionId, response)).rejects.toThrow();
+    await expect(
+      answerInput(db, deployment, { userId }, actionId, {
+        ...response,
+        responses: {
+          ...response.responses,
+          confirm: { action: 'accept', content: { secret: 'private' } },
+        },
+      }),
+    ).rejects.toThrow();
+    const body = {
+      ...response,
+      responses: { ...response.responses, confirm: { action: 'accept' as const } },
+    };
+    await answerInput(db, deployment, { userId }, actionId, body);
+    await due(turnId);
+    const actual = server.requests.filter((r) => r.method === 'tools/call');
+    expect(actual).toHaveLength(2);
+    expect(actual[1].params.inputResponses).toEqual(body.responses);
+    expect(JSON.stringify(actual[1])).not.toContain('private-url');
+    expect((await session()).phase).toBe('closed');
+  });
+  it('stops at ten rounds, refusing an eleventh challenge without a new dispatch', async () => {
+    let count = 0;
+    server = await startDurableServer(() => ({
+      resultType: 'input_required',
+      requestState: 'state-' + ++count,
+      inputRequests: { prompt: challenge() },
+    }));
+    const { turnId } = await start();
+    for (let round = 1; round <= 10; round++) {
+      const current = await session();
+      expect(current).toMatchObject({ phase: 'input', round });
+      await answerInput(db, deployment, { userId }, actionId, {
+        ...response,
+        version: current.version,
+        round,
+        commandId: 'answer-' + round,
+      });
+      await due(turnId);
+    }
+    expect(count).toBe(11);
+    expect((await session()).phase).toBe('closed');
+    await expect(getInput(db, deployment, { userId }, actionId)).rejects.toThrow();
+    expect(
+      server.requests.filter((r) => r.method === 'tools/call' && !r.params.inputResponses),
+    ).toHaveLength(1);
+  }, 30_000);
+  it('refuses duplicate request keys bound to a consumed state', async () => {
+    server = await startDurableServer(() => ({
+      resultType: 'input_required',
+      requestState: 'same-state',
+      inputRequests: { prompt: challenge() },
+    }));
+    const { turnId } = await start();
+    await answerInput(db, deployment, { userId }, actionId, response);
+    await due(turnId);
+    expect((await session()).phase).toBe('closed');
+    expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
+  });
   it('restores the remote task on a new connection and revokes it after uninstall', async () => {
+    const created = new Date().toISOString();
     server = await startDurableServer(
       ({ method }) =>
         method === 'tools/call'
-          ? { resultType: 'task', ...task('working') }
-          : { ...task('input_required'), inputRequests: { prompt: challenge() } },
+          ? { resultType: 'task', ...task('working', created) }
+          : { ...task('input_required', created), inputRequests: { prompt: challenge() } },
       true,
     );
     const { turnId } = await start();

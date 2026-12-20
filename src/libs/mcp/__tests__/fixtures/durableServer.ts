@@ -17,14 +17,14 @@ export function challenge(key: string = 'question') {
     },
   };
 }
-export function task(status: string) {
+export function task(status: string, createdAt: string) {
   const timestamp = new Date().toISOString();
   return {
     taskId: 'private-task-id',
     status,
     ttlMs: 120_000,
     pollIntervalMs: 200,
-    createdAt: timestamp,
+    createdAt,
     lastUpdatedAt: timestamp,
   };
 }
@@ -72,6 +72,11 @@ export async function startDurableServer(
         ],
       };
     else body = reply(incoming);
+    if (typeof body.httpError === 'number') {
+      res.writeHead(body.httpError);
+      res.end('synthetic transient status');
+      return;
+    }
     const result = {
       resultType: 'complete',
       _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo },

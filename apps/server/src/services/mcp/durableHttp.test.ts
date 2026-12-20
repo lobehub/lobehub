@@ -77,19 +77,20 @@ describe('MCP continuations over a fresh local HTTP transport', () => {
     });
   });
   it('recovers an opaque task after restart and never replays tools/call', async () => {
+    const created = new Date().toISOString();
     let updated = false;
     fixture = await startDurableServer(({ method }) => {
-      if (method === 'tools/call') return { resultType: 'task', ...task('working') };
+      if (method === 'tools/call') return { resultType: 'task', ...task('working', created) };
       if (method === 'tasks/update') {
         updated = true;
         return {};
       }
       return updated
         ? {
-            ...task('completed'),
+            ...task('completed', created),
             result: { resultType: 'complete', content: [{ type: 'text', text: 'task completed' }] },
           }
-        : { ...task('input_required'), inputRequests: { question: challenge() } };
+        : { ...task('input_required', created), inputRequests: { question: challenge() } };
     }, true);
     await expect(run()).rejects.toBeInstanceOf(McpSuspended);
     expect(saved?.remote?.taskId).toBe('private-task-id');
@@ -119,4 +120,61 @@ describe('MCP continuations over a fresh local HTTP transport', () => {
       ).toHaveProperty(['io.modelcontextprotocol/tasks']);
     }
   });
+  it('persists backoff after a transient read and never submits a consumed answer twice', async () => {
+    const created = new Date().toISOString();
+    let reads = 0;
+    fixture = await startDurableServer(({ method }) => {
+      if (method === 'tools/call') return { resultType: 'task', ...task('working', created) };
+      if (method === 'tasks/update') return {};
+      if (++reads === 1)
+        return { ...task('input_required', created), inputRequests: { key: challenge() } };
+      if (reads < 4) return { httpError: 503 };
+      return {
+        ...task('completed', created),
+        result: { resultType: 'complete', content: [{ type: 'text', text: 'done' }] },
+      };
+    }, true);
+    await expect(run()).rejects.toBeInstanceOf(McpSuspended);
+    await expect(run(saved)).rejects.toBeInstanceOf(McpSuspended);
+    const continuation = {
+      ...saved!.checkpoint!,
+      inputResponses: { key: { action: 'accept' as const, content: { answer: 'ok' } } },
+    };
+    await expect(run({ ...saved!, continuation })).rejects.toBeInstanceOf(McpSuspended);
+    expect(saved).toMatchObject({
+      remote: { failedReads: 1, status: 'working', intervalMs: 1000 },
+    });
+    expect(saved?.checkpoint).toBeUndefined();
+    await expect(run(saved)).rejects.toBeInstanceOf(McpSuspended);
+    expect(saved).toMatchObject({ remote: { failedReads: 2, intervalMs: 2000 } });
+    await expect(run(saved)).resolves.toMatchObject({ success: true, content: 'done' });
+    for (const method of ['tools/call', 'tasks/update'])
+      expect(fixture.requests.filter((r) => r.method === method)).toHaveLength(1);
+  });
+  it.each(['expired', 'regressed', 'reissued', 'cancel'] as const)(
+    'fences a %s task without resending the call',
+    async (mode) => {
+      const created = new Date(Date.now() - 1000).toISOString();
+      fixture = await startDurableServer(({ method }) => {
+        if (method === 'tools/call') return { resultType: 'task', ...task('working', created) };
+        if (method === 'tasks/cancel') return {};
+        return {
+          ...task('completed', created),
+          ...(mode === 'expired' && { ttlMs: 10 }),
+          ...(mode === 'regressed' && { lastUpdatedAt: created }),
+          ...(mode === 'reissued' && { createdAt: new Date().toISOString() }),
+          result: { resultType: 'complete', content: [{ type: 'text', text: 'late' }] },
+        };
+      }, true);
+      await expect(run()).rejects.toBeInstanceOf(McpSuspended);
+      if (mode === 'cancel') {
+        await expect(run({ ...saved!, cancel: true })).resolves.toMatchObject({ success: false });
+        expect(fixture.requests.some((r) => r.method === 'tasks/get')).toBe(false);
+        expect(fixture.requests.filter((r) => r.method === 'tasks/cancel')).toHaveLength(1);
+      } else {
+        await expect(run(saved)).rejects.toThrow(/expired|identity or time/);
+      }
+      expect(fixture.requests.filter((r) => r.method === 'tools/call')).toHaveLength(1);
+    },
+  );
 });

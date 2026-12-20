@@ -7,6 +7,9 @@ import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/cl
 /** Private extension state. Never include it in a tool result or logger. */
 export type RemoteTask = {
   taskId: string;
+  createdAt?: number;
+  updatedAt?: number;
+  failedReads?: number;
   expiresAt: number;
   intervalMs: number;
   status: 'working' | 'input_required';
