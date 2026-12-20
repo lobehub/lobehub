@@ -41,8 +41,8 @@ const fakeFetch = (answers: Record<string, Buffer | number | 'hang'>) =>
   }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
 
 describe('downloadScrcpyServer', () => {
-  it('tries our mirror before GitHub', () => {
-    expect(new URL(SCRCPY_SERVER_URLS[0]).host).toBe('releases.lobehub.com');
+  it('tries our CDN before GitHub', () => {
+    expect(new URL(SCRCPY_SERVER_URLS[0]).host).toBe('chat-cloud.lobeobjects.space');
     expect(new URL(SCRCPY_SERVER_URLS.at(-1)!).host).toBe('github.com');
   });
 

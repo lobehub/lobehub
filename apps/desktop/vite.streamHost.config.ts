@@ -19,7 +19,7 @@ const OUT_DIR = path.resolve(__dirname, 'dist/streamHost');
 /**
  * Ships the scrcpy server jar next to the host bundle, so it reaches users with the installer and
  * with core updates alike and a phone never waits on a download. It is fetched at build time (our
- * mirror first, then GitHub) into a cache reused across builds. A release build fails without it; a
+ * CDN first, then GitHub) into a cache reused across builds. A release build fails without it; a
  * development build only warns, and the host then downloads it on first use.
  */
 const scrcpyServer = (isDev: boolean): Plugin => ({

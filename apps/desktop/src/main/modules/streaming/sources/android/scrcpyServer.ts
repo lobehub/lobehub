@@ -10,12 +10,14 @@ export const SCRCPY_SERVER_SHA256 =
 /** Its file name, next to the stream host bundle and in the download cache. */
 export const SCRCPY_SERVER_FILE = `scrcpy-server-v${SCRCPY_SERVER_VERSION}`;
 /**
- * Where the jar is fetched from, in order: our own mirror on the desktop release bucket first,
- * because GitHub can stall from some networks; the upstream release as the fallback. Both serve the
- * same bytes, checked against SCRCPY_SERVER_SHA256 whichever answers.
+ * Where the jar is fetched from, in order: our CDN first, because GitHub can stall from some
+ * networks; the upstream release as the fallback. On the CDN it sits under Develop Center's
+ * ops-assets archive prefix, which only takes `.zip` names: the jar is a zip archive, stored there
+ * unchanged under that name. Both serve the same bytes, checked against SCRCPY_SERVER_SHA256
+ * whichever answers.
  */
 export const SCRCPY_SERVER_URLS = [
-  `https://releases.lobehub.com/tools/scrcpy/v${SCRCPY_SERVER_VERSION}/${SCRCPY_SERVER_FILE}`,
+  `https://chat-cloud.lobeobjects.space/dc/ops-assets/archives/scrcpy/${SCRCPY_SERVER_FILE}.zip`,
   `https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_SERVER_VERSION}/${SCRCPY_SERVER_FILE}`,
 ];
 /** Per source: one that takes longer fails over to the next instead of hanging. */
@@ -90,7 +92,7 @@ export const downloadScrcpyServer = async (
  * The jar to push to a phone, as a plain file adb can read. It ships next to the stream host bundle
  * (installer and core updates alike), so a phone needs no network; it is copied into `cacheDir`
  * first because the bundle may sit inside an asar archive, which only Electron can read. Only a
- * development build that could not stage the jar downloads it, mirror first, with a timeout per
+ * development build that could not stage the jar downloads it, CDN first, with a timeout per
  * source. Every
  * candidate is checked against the pinned digest, so a tampered or truncated file never reaches a
  * device.
