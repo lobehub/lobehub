@@ -37,6 +37,23 @@ export const loopContextSchema = z.object({
   adjustment: z.number().int().optional(),
   attemptId: id.optional(),
   budget: seq.optional(),
+  // A projection made before observing this attempt. A later provider
+  // measurement is carried separately, never used as its own prediction.
+  calibration: z
+    .object({
+      absoluteErrorAtZero: z.number().nonnegative().optional(),
+      confidence: z.enum(['low', 'calibrated']),
+      estimator: id,
+      factor: z.number().positive().optional(),
+      p95RelativeError: z.number().nonnegative().optional(),
+      prediction: seq,
+      rawInput: seq,
+      samples: seq,
+      signedMedian: z.number().optional(),
+      source: z.literal('estimated'),
+      zeroSamples: seq.optional(),
+    })
+    .optional(),
   compression: z.string().optional(),
   compressionThreshold: seq.optional(),
   disposition: z.string().optional(),
@@ -68,6 +85,24 @@ export const loopContextSchema = z.object({
     .optional(),
   unknown: z.array(z.string()).optional(),
   usage: z.record(z.string(), z.unknown()).optional(),
+  // Same-route, contiguous execution only. The denominator for hits is the
+  // full input of requests reporting cache reads, excluding missing data.
+  usageSummary: z
+    .object({
+      costMicros: seq.optional(),
+      costReports: seq,
+      estimatedInputTokens: seq.optional(),
+      hitRate: z.number().min(0).max(1).optional(),
+      inputReports: seq,
+      inputTokens: seq.optional(),
+      readInputTokens: seq.optional(),
+      readReports: seq,
+      readTokens: seq.optional(),
+      requests: seq,
+      writeReports: seq,
+      writeTokens: seq.optional(),
+    })
+    .optional(),
   window: seq,
 });
 export type LoopContext = z.infer<typeof loopContextSchema>;

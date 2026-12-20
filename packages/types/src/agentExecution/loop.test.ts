@@ -1,9 +1,56 @@
 import { describe, expect, it } from 'vitest';
 
 import { chatTopicMetadataUpdateSchema } from '../topic/topic';
-import { loopActionClaimInputSchema, loopCommandInputSchema, loopViewEventSchema } from './loop';
+import {
+  loopActionClaimInputSchema,
+  loopCommandInputSchema,
+  loopContextSchema,
+  loopViewEventSchema,
+} from './loop';
 
 describe('loop v1 input validation', () => {
+  it('preserves measured zeros and missing totals separately from calibrated estimates', () => {
+    const context = {
+      estimated: false,
+      input: 300,
+      provider: 'p',
+      model: 'm',
+      reserved: 100,
+      remaining: 600,
+      window: 1000,
+      sections: [],
+      calibration: {
+        source: 'estimated',
+        estimator: 'utf8',
+        rawInput: 200,
+        prediction: 290,
+        samples: 4,
+        confidence: 'calibrated',
+        factor: 1.45,
+        signedMedian: -0.04,
+        p95RelativeError: 0.3,
+      },
+      usageSummary: {
+        requests: 2,
+        inputReports: 2,
+        inputTokens: 700,
+        readReports: 1,
+        readTokens: 0,
+        readInputTokens: 300,
+        hitRate: 0,
+        writeReports: 0,
+        costReports: 1,
+        costMicros: 0,
+      },
+    };
+    expect(loopContextSchema.parse(context)).toEqual(context);
+    expect(
+      loopContextSchema.safeParse({
+        ...context,
+        usageSummary: { ...context.usageSummary, hitRate: 1.01 },
+      }).success,
+    ).toBe(false);
+  });
   it('only allows setting a topic harness in the forward direction', () => {
     expect(chatTopicMetadataUpdateSchema.parse({ harness: 'go-v1' })).toEqual({ harness: 'go-v1' });
     expect(chatTopicMetadataUpdateSchema.safeParse({ harness: 'legacy' }).success).toBe(false);
