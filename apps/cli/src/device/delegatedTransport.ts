@@ -5,6 +5,7 @@ import {
   type LoopDeviceCredential,
   normalizeDeviceGatewayUrl,
 } from '@lobechat/device-gateway-client';
+import { getEventScope } from '@lobechat/heterogeneous-agents';
 import {
   applyTextSnapshot,
   isSequencedSnapshot,
@@ -39,7 +40,7 @@ export type DelegatedTransportOptions = {
 };
 type Channel = 'text' | 'reasoning';
 type EventItem = { sourceSeq: number; eventKey: string; event: z.infer<typeof streamEvent> };
-type Buffered = { item: EventItem; replace?: { channel: Channel; text: string } };
+type Buffered = { item: EventItem; size: number; replace?: { channel: Channel; text: string } };
 const maxBatch = 496 * 1024;
 
 /** Only the host can authorize this operation. Keep the currently unconfirmed
@@ -48,6 +49,8 @@ export class DelegatedTransport {
   constructor(private readonly opts: DelegatedTransportOptions) {}
   private readonly producerId = randomUUID();
   private current = { text: '', reasoning: '' };
+  private currentId?: string;
+  private lastSnapshot = { text: 0, reasoning: 0 };
   private buffer: Buffered[] = [];
   private bytes = 0;
   private queued = 0;
@@ -127,21 +130,33 @@ export class DelegatedTransport {
     if (event.operationId !== this.opts.operationId) throw new Error('External operation mismatch');
     const data = event.data ?? {};
     event.data = data;
-    if (event.type === 'error') this.sawError = true;
-    if (
-      event.type === 'agent_runtime_end' &&
-      ['interrupted', 'stopped', 'cancelled'].includes(String(data.finishReason))
-    )
-      this.interrupted = true;
     let replace: Buffered['replace'];
-    if (!data.parentToolCallId) {
-      if (event.type === 'stream_start' && data.newStep) this.current = { text: '', reasoning: '' };
+    // Only the main reducer requests snapshot repair. Child events must not
+    // contaminate the main reply or set the outcome of the entire process.
+    if (!data.parentToolCallId && getEventScope(event).kind === 'main') {
+      if (event.type === 'error') this.sawError = true;
+      if (
+        event.type === 'agent_runtime_end' &&
+        ['interrupted', 'stopped', 'cancelled'].includes(String(data.finishReason))
+      )
+        this.interrupted = true;
+      if (event.type === 'stream_start') {
+        const id = typeof data.messageId === 'string' ? data.messageId : undefined;
+        if (data.newStep && (id === undefined || id !== this.currentId)) {
+          this.current = { text: '', reasoning: '' };
+          this.lastSnapshot = { text: 0, reasoning: 0 };
+          this.currentId = id;
+        } else this.currentId ??= id;
+      }
       const channel = data.chunkType;
       if (event.type === 'stream_chunk' && (channel === 'text' || channel === 'reasoning')) {
         const text = data[channel === 'text' ? 'content' : 'reasoning'];
         if (typeof text === 'string') {
           const previous = this.current[channel];
-          if (isSequencedSnapshot(data)) {
+          const snapshot = isSequencedSnapshot(data);
+          if (!snapshot) this.current[channel] += text;
+          else if (Number(data.snapshotSeq) > this.lastSnapshot[channel]) {
+            this.lastSnapshot[channel] = Number(data.snapshotSeq);
             if (data.snapshotMode === 'splice' && Number(data.snapshotOffset) > previous.length)
               throw new Error('Provider snapshot gap');
             const full = applyTextSnapshot(previous, {
@@ -151,7 +166,7 @@ export class DelegatedTransport {
             });
             this.current[channel] = full;
             if (data.snapshotMode === 'splice') replace = { channel, text: full };
-          } else this.current[channel] += text;
+          }
         }
       }
     }
@@ -159,14 +174,23 @@ export class DelegatedTransport {
     const size = Buffer.byteLength(JSON.stringify(item)) + 1;
     if (size > maxBatch) throw new Error('External event exceeds byte limit');
     if (this.bytes + size > maxBatch || this.buffer.length >= 64) await this.flush();
-    this.buffer.push({ item, replace });
+    this.buffer.push({ item, replace, size });
     this.bytes += size;
   }
 
   async flush() {
     let stagnant = 0;
     while (this.buffer.length) {
-      const pending = this.buffer.map((entry) => entry.item);
+      // A replace can be much larger than the original splice. Repack every
+      // retry using the current UTF-8 sizes, preserving source order and keys.
+      const pending: EventItem[] = [];
+      let bytes = 0;
+      for (const { item, size } of this.buffer) {
+        if (bytes + size > maxBatch) break;
+        pending.push(item);
+        bytes += size;
+      }
+      if (!pending.length) throw new Error('External event exceeds byte limit');
       const result = await this.post({ mode: 'batch', events: pending });
       if (result.stopRequested) {
         this.interrupted = true;
@@ -178,14 +202,17 @@ export class DelegatedTransport {
       if (stagnant > 3) throw new Error('External transcript stalled');
       this.sourceSeq = result.sourceSeq;
       this.buffer = this.buffer.filter(({ item }) => item.sourceSeq > this.sourceSeq);
-      for (const channel of result.resyncSnapshots ?? []) {
-        for (const { item, replace } of this.buffer) {
-          if (replace?.channel !== channel) continue;
-          const data = item.event.data!;
-          data.snapshotMode = 'replace';
-          delete data.snapshotOffset;
-          data[channel === 'text' ? 'content' : 'reasoning'] = replace.text;
-        }
+      for (const channel of new Set(result.resyncSnapshots)) {
+        // One full prefix repairs the channel. Later edits are relative to
+        // that prefix. A later gap will independently request another repair.
+        const boundary = this.buffer.find((entry) => entry.replace?.channel === channel);
+        if (!boundary?.replace) continue;
+        const data = boundary.item.event.data!;
+        data.snapshotMode = 'replace';
+        delete data.snapshotOffset;
+        data[channel === 'text' ? 'content' : 'reasoning'] = boundary.replace.text;
+        boundary.replace = undefined;
+        boundary.size = Buffer.byteLength(JSON.stringify(boundary.item)) + 1;
       }
     }
     this.bytes = 0;

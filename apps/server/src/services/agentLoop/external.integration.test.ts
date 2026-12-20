@@ -524,6 +524,86 @@ describe('device-owned external sampling', () => {
         .where(eq(agentLoopReceipts.actionId, actionId)),
     ).toHaveLength(1);
   });
+  it('checks the UTF-8 budget independently of count and resumes an overlapping retry at the durable prefix', async () => {
+    const { submit, event, commit, turnId } = await begin();
+    await submit({ mode: 'claim' });
+    // Only two events but the first 32K characters are 96 KiB on the wire.
+    const start = '文'.repeat(32 * 1024);
+    const end = 'Y'.repeat(40 * 1024);
+    const first = event(1, 'stream_chunk', {
+      chunkType: 'text',
+      content: start,
+      snapshotMode: 'replace',
+      snapshotSeq: 1,
+    });
+    const gap = event(2, 'stream_chunk', {
+      chunkType: 'text',
+      content: end,
+      snapshotMode: 'splice',
+      snapshotOffset: start.length + 1,
+      snapshotSeq: 2,
+    });
+    const call = event(3, 'stream_chunk', {
+      chunkType: 'tools_calling',
+      toolsCalling: [
+        { identifier: 'file', apiName: 'read', arguments: '{}', type: 'default', id: 'read1' },
+      ],
+    });
+    const empty = event(4, 'tool_result', { toolCallId: 'read1', content: '' });
+    expect(await submit({ mode: 'batch', events: [first, gap] })).toMatchObject({
+      sourceSeq: 1,
+      resyncSnapshots: ['text'],
+    });
+    expect(await submit({ mode: 'batch', events: [call, empty] })).toMatchObject({
+      sourceSeq: 1,
+      retryFrom: 2,
+    });
+    const content = start + '!' + end;
+    const repair = {
+      ...gap,
+      event: {
+        ...gap.event,
+        data: { chunkType: 'text', content, snapshotMode: 'replace', snapshotSeq: 2 },
+      },
+    };
+    // The repaired event alone exceeds the transaction target, but fits in one envelope.
+    await submit({ mode: 'batch', events: [repair, call] });
+    expect(await submit({ mode: 'probe' })).toMatchObject({ sourceSeq: 3 });
+    for (const events of [
+      [call, empty],
+      [repair, call, empty],
+    ]) {
+      expect(await submit({ mode: 'batch', events })).toMatchObject({ sourceSeq: 4 });
+    }
+    const seal = { mode: 'finish', finishReason: 'stop', sourceSeq: 4 };
+    await submit(seal);
+    await commit();
+    expect(await submit(seal)).toMatchObject({ finishReason: 'stop', sourceSeq: 4 });
+    const rows = await db
+      .select({ role: messages.role, content: messages.content, metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.topicId, topicId));
+    expect(rows).toHaveLength(3);
+    expect(sha256(rows.find((row) => row.role === 'assistant')?.content ?? '')).toEqual(
+      sha256(content),
+    );
+    expect(rows.find((row) => row.role === 'tool')).toMatchObject({
+      content: '',
+      metadata: { operationId: turnId },
+    });
+    expect(
+      await db
+        .select({ id: agentLoopExternalEvents.id })
+        .from(agentLoopExternalEvents)
+        .where(eq(agentLoopExternalEvents.turnId, turnId)),
+    ).toHaveLength(4);
+    expect(
+      await db
+        .select({ id: agentLoopReceipts.receiptId })
+        .from(agentLoopReceipts)
+        .where(eq(agentLoopReceipts.actionId, actionId)),
+    ).toHaveLength(1);
+  });
   it('commits a bounded prefix, restores tool pointers on a fresh replica and preserves empty results', async () => {
     const { submit, event, commit, turnId } = await begin();
     await submit({ mode: 'claim' });
