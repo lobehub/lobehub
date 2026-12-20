@@ -972,6 +972,7 @@ table agent_loop_branches {
   scope_key text [not null]
   branch text [not null]
   active_turn_id text
+  manual_compact_through text
   generation integer [not null, default: 0]
   history_rev integer [not null, default: 0]
   accessed_at "timestamp with time zone" [not null, default: `now()`]

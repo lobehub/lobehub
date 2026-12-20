@@ -1761,22 +1761,8 @@
     {
       "idx": 251,
       "version": "7",
-      "when": 1797739489918,
+      "when": 1797746340695,
       "tag": "0251_agent_loop_protocol",
-      "breakpoints": true
-    },
-    {
-      "idx": 252,
-      "version": "7",
-      "when": 1797743060589,
-      "tag": "0252_operation_source_retirement",
-      "breakpoints": true
-    },
-    {
-      "idx": 253,
-      "version": "7",
-      "when": 1797743428333,
-      "tag": "0253_external_usage_outbox",
       "breakpoints": true
     }
   ],

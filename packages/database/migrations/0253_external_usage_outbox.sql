@@ -1,1 +1,0 @@
-ALTER TABLE "agent_loop_outbox" ADD COLUMN IF NOT EXISTS "external_usage" jsonb;

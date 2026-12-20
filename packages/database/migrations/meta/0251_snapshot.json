@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "0a64b5d7-a01b-4cae-8c0d-c5be5e221ed8",
+  "id": "7e3f8e03-4c61-4e05-8932-2a5f19274f7c",
   "policies": {},
   "prevId": "3c066a19-3957-4338-a251-d746503cab68",
   "roles": {},
@@ -8429,6 +8429,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "manual_compact_through": {
+          "name": "manual_compact_through",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "generation": {
           "name": "generation",
           "type": "integer",
@@ -9030,6 +9036,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "external_usage": {
+          "name": "external_usage",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "attempts": {
           "name": "attempts",
@@ -10826,6 +10838,12 @@
         "parent_operation_id": {
           "name": "parent_operation_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_deleted_at": {
+          "name": "source_deleted_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

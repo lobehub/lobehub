@@ -22,7 +22,6 @@ CREATE TABLE IF NOT EXISTS "agent_loop_actions" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "agent_loop_actions" ADD COLUMN IF NOT EXISTS "resource_version" text;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_admissions" (
 	"turn_id" text PRIMARY KEY NOT NULL,
 	"deployment_id" text NOT NULL,
@@ -69,13 +68,13 @@ CREATE TABLE IF NOT EXISTS "agent_loop_attempts" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "agent_loop_attempts" ADD COLUMN IF NOT EXISTS "disposition" text;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_branches" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"topic_id" text NOT NULL,
 	"scope_key" text NOT NULL,
 	"branch" text NOT NULL,
 	"active_turn_id" text,
+	"manual_compact_through" text,
 	"generation" integer DEFAULT 0 NOT NULL,
 	"history_rev" integer DEFAULT 0 NOT NULL,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -140,6 +139,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_outbox" (
 	"kind" text NOT NULL,
 	"generation" integer NOT NULL,
 	"accepted_seq" integer NOT NULL,
+	"external_usage" jsonb,
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"next_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"ack_at" timestamp with time zone,
@@ -181,6 +181,19 @@ CREATE TABLE IF NOT EXISTS "agent_loop_receipts" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_result_objects" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"receipt_id" uuid,
+	"deployment_id" text NOT NULL,
+	"scope" text NOT NULL,
+	"digest" text NOT NULL,
+	"size" integer NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"next_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"ready_at" timestamp with time zone,
+	"retire_at" timestamp with time zone
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_waits" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"turn_id" text NOT NULL,
@@ -199,8 +212,6 @@ CREATE TABLE IF NOT EXISTS "agent_loop_waits" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
--- A development database may already contain an earlier draft of this wait table.
-ALTER TABLE "agent_loop_waits" ADD COLUMN IF NOT EXISTS "parked_view" jsonb;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_code_calls" (
 	"id" text PRIMARY KEY NOT NULL,
 	"parent_action_id" text NOT NULL,
@@ -219,18 +230,6 @@ CREATE TABLE IF NOT EXISTS "agent_loop_code_calls" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "agent_loop_result_objects" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"receipt_id" uuid,
-	"deployment_id" text NOT NULL,
-	"scope" text NOT NULL,
-	"digest" text NOT NULL,
-	"size" integer NOT NULL,
-	"attempts" integer DEFAULT 0 NOT NULL,
-	"next_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"ready_at" timestamp with time zone,
-	"retire_at" timestamp with time zone
-);--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_tool_sessions" (
 	"action_id" text PRIMARY KEY NOT NULL,
 	"deployment_id" text NOT NULL,
@@ -295,6 +294,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_trace_versions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "agent_operations" ADD COLUMN IF NOT EXISTS "source_deleted_at" timestamp with time zone;--> statement-breakpoint
 DO $$ BEGIN
   ALTER TABLE "agent_loop_actions" ADD CONSTRAINT "agent_loop_actions_origin_turn_agent_operations_id_fk" FOREIGN KEY ("origin_turn") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
@@ -341,13 +341,13 @@ DO $$ BEGIN
   ALTER TABLE "agent_loop_receipts" ADD CONSTRAINT "agent_loop_receipts_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
+  ALTER TABLE "agent_loop_result_objects" ADD CONSTRAINT "agent_loop_result_objects_receipt_id_agent_loop_receipts_id_fk" FOREIGN KEY ("receipt_id") REFERENCES "public"."agent_loop_receipts"("id") ON DELETE set null ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
   ALTER TABLE "agent_loop_waits" ADD CONSTRAINT "agent_loop_waits_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
   ALTER TABLE "agent_loop_code_calls" ADD CONSTRAINT "agent_loop_code_calls_parent_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("parent_action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
-DO $$ BEGIN
-  ALTER TABLE "agent_loop_result_objects" ADD CONSTRAINT "agent_loop_result_objects_receipt_id_agent_loop_receipts_id_fk" FOREIGN KEY ("receipt_id") REFERENCES "public"."agent_loop_receipts"("id") ON DELETE set null ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
   ALTER TABLE "agent_loop_tool_sessions" ADD CONSTRAINT "agent_loop_tool_sessions_action_id_agent_loop_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."agent_loop_actions"("id") ON DELETE cascade ON UPDATE no action;
@@ -385,15 +385,43 @@ CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_plan_change_revision" ON "agent_lo
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_plan_cause" ON "agent_loop_plans" USING btree ("branch_id","cause_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_receipt_dispatch" ON "agent_loop_receipts" USING btree ("dispatch_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_receipt_action_key" ON "agent_loop_receipts" USING btree ("action_id","receipt_id");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_result_receipt" ON "agent_loop_result_objects" USING btree ("receipt_id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_result_due" ON "agent_loop_result_objects" USING btree ("deployment_id","next_at","id") WHERE "agent_loop_result_objects"."ready_at" is null OR "agent_loop_result_objects"."receipt_id" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_wait_decision" ON "agent_loop_waits" USING btree ("turn_id","park_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_wait_active" ON "agent_loop_waits" USING btree ("turn_id") WHERE "agent_loop_waits"."active";--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_wait_due" ON "agent_loop_waits" USING btree ("deployment_id","deadline") WHERE "agent_loop_waits"."active";--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_code_position" ON "agent_loop_code_calls" USING btree ("parent_action_id","position");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_tool_due" ON "agent_loop_tool_sessions" USING btree ("deployment_id","next_due") WHERE "agent_loop_tool_sessions"."next_due" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_result_receipt" ON "agent_loop_result_objects" USING btree ("receipt_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "agent_loop_result_due" ON "agent_loop_result_objects" USING btree ("deployment_id","next_at","id") WHERE "agent_loop_result_objects"."ready_at" is null OR "agent_loop_result_objects"."receipt_id" is null;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_expiry_idx" ON "agent_loop_trace_archives" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_updated_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","updated_at","operation_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_trace_archives_retry_idx" ON "agent_loop_trace_archives" USING btree ("deployment_id","retry_at");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_steps_op_seq_idx" ON "agent_loop_trace_steps" USING btree ("operation_id","seq");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_versions_op_rev_idx" ON "agent_loop_trace_versions" USING btree ("operation_id","revision");
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_trace_versions_op_rev_idx" ON "agent_loop_trace_versions" USING btree ("operation_id","revision");--> statement-breakpoint
+-- FK actions clear source IDs so the audit and usage row can outlive a conversation.
+-- Distinguish a purge from a legitimate unlink while the source is still present.
+-- Restrict the trigger to the three FK columns. Ordinary runtime updates never invoke it.
+CREATE OR REPLACE FUNCTION "retire_deleted_operation_source"() RETURNS trigger AS $$
+BEGIN
+  IF (OLD.topic_id IS NOT NULL AND NEW.topic_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM topics WHERE id = OLD.topic_id))
+     OR (OLD.thread_id IS NOT NULL AND NEW.thread_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM threads WHERE id = OLD.thread_id))
+     OR (OLD.agent_id IS NOT NULL AND NEW.agent_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM agents WHERE id = OLD.agent_id)) THEN
+    NEW.source_deleted_at := now();
+    -- Keep the archive index until its normal cleanup has acknowledged object deletion.
+    UPDATE agent_loop_trace_archives SET expires_at = NEW.source_deleted_at
+      WHERE operation_id = OLD.id AND expires_at > NEW.source_deleted_at;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;--> statement-breakpoint
+DROP TRIGGER IF EXISTS "retire_deleted_operation_source" ON "agent_operations";--> statement-breakpoint
+CREATE TRIGGER "retire_deleted_operation_source"
+  BEFORE UPDATE OF topic_id, thread_id, agent_id ON "agent_operations"
+  FOR EACH ROW
+  WHEN (OLD.source_deleted_at IS NULL AND (
+    (OLD.topic_id IS NOT NULL AND NEW.topic_id IS NULL) OR
+    (OLD.thread_id IS NOT NULL AND NEW.thread_id IS NULL) OR
+    (OLD.agent_id IS NOT NULL AND NEW.agent_id IS NULL)))
+  EXECUTE FUNCTION "retire_deleted_operation_source"();

@@ -90,6 +90,8 @@ export const agentLoopBranches = pgTable(
     scopeKey: text('scope_key').notNull(),
     branch: text('branch').notNull(),
     activeTurnId: text('active_turn_id'),
+    /** Recompute excerpts from authorized messages through this ID. Never cache message text here. */
+    manualCompactThrough: text('manual_compact_through'),
     generation: integer('generation').notNull().default(0),
     historyRev: integer('history_rev').notNull().default(0),
     ...timestamps,
