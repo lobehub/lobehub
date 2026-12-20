@@ -1,6 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import { isBuiltinToolIdentifier } from '@lobechat/builtin-tools';
-import { type LobeToolManifest, renderToolInstructions } from '@lobechat/context-engine';
+import {
+  isModelPromptFeatureEnabled,
+  type LobeToolManifest,
+  renderToolInstructions,
+} from '@lobechat/context-engine';
+import { inlineVisualsPrompt } from '@lobechat/prompts';
 
 import {
   type Material,
@@ -17,6 +22,12 @@ type OfferedTool = Pick<ToolDefinition, 'namespace' | 'apiName'>;
 export function toolMaterial(id: string, kind: string, text: string): Material {
   const value = { id, kind, text, origin: 'builtin-tools', required: true };
   return create(MaterialSchema, { ...value, version: version(value) });
+}
+
+/** Called only once the scoped builtin surface contains A2UI. */
+export function inlineVisualsMaterial(model: string) {
+  if (isModelPromptFeatureEnabled('inlineVisuals', model))
+    return toolMaterial('inline-visuals', 'instruction', inlineVisualsPrompt);
 }
 
 /**

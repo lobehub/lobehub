@@ -19,6 +19,7 @@ import {
 import type { RunSettings } from '../aiAgent/pipeline/runSettings';
 import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
 import type { InternalExecAgentParams } from '../aiAgent/types';
+import { agentProfile, linkInstructions } from './environment';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
 import { version } from './sources';
 
@@ -182,6 +183,11 @@ export async function buildMaterials(
   // sponsor's files, persona, skills or connector catalogue. Reprojection
   // observes the same boundary even if the Agent has since been edited.
   if (params.exclusivePluginIds) return materials;
+  if (!params.shareGate) {
+    if (!params.appContext?.groupId)
+      add('agent-profile', 'agent-profile', agentProfile(agent), 'agent:' + resolvedAgentId);
+    add('workspace-context', 'instruction', await linkInstructions(deps), 'application');
+  }
   insertDocuments(false);
   if (catalog.length) add('documents', 'catalog', catalog.join('\n'), 'agent:' + resolvedAgentId);
   if (!params.shareGate) {

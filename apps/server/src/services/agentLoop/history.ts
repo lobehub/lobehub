@@ -16,6 +16,7 @@ import { type Plan, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan
 import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { composerContent } from './composerContent';
+import { messageTimestamp } from './environment';
 import { countHistoryOmissions, type HistoryOmissions } from './historyOmissions';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 import { threadedSpine } from './threadScope';
@@ -195,6 +196,12 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     for (const file of attached) {
       const material = attachmentMaterial(file, file.messageId === head);
       if (material) byMessage.get(file.messageId)?.parts.push(material);
+    }
+    for (const { id, role, metadata } of rows) {
+      const message = byMessage.get(id);
+      if (!message || role !== 'user') continue;
+      const timestamp = messageTimestamp(id, metadata);
+      if (timestamp) message.parts.push(timestamp);
     }
   }
   return restoreToolResults(db, history.reverse(), marked, {

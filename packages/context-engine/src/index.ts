@@ -15,6 +15,7 @@ export type { ContextEngineConfig } from './pipeline';
 export { ContextEngine } from './pipeline';
 
 // Context Providers
+export { isModelPromptFeatureEnabled } from './policies/modelPromptPolicy';
 export * from './providers';
 
 // Token accounting (compression triggers + UI breakdown)
