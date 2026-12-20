@@ -12,6 +12,30 @@ option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
 service ViewService {
   rpc GetSnapshot(SnapshotRequest) returns (SnapshotResponse);
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Intersect host-authorized candidates with this deployment's live route.
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+}
+
+// Never a global inventory. An empty candidate list must not enumerate peers.
+message ListDevicesRequest {
+  string user_id = 1;
+  string workspace_id = 2;
+  repeated string device_ids = 3;
+}
+
+message DevicePresence {
+  string device_id = 1;
+  // Public capability flags only. No keys, grants, paths or MCP arguments.
+  string capabilities_json = 2;
+  string platform = 3;
+  uint64 session_epoch = 4;
+  string authority = 5;
+  uint64 route_version = 6;
+}
+
+message ListDevicesResponse {
+  // Advisory only. Dispatch must still validate the live session and route.
+  repeated DevicePresence items = 1;
 }
 
 message Command {

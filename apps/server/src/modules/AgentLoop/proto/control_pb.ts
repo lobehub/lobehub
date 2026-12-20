@@ -16,9 +16,104 @@ import { file_lobehub_loop_v1_plan } from './plan_pb';
 export const file_lobehub_loop_v1_control: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1sb2JlaHViL2xvb3AvdjEvY29udHJvbC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIs4BCgdDb21tYW5kEgsKA3NlcRgBIAEoBBISCgpjb21tYW5kX2lkGAIgASgJEgwKBGtpbmQYAyABKAkSDAoEdGV4dBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRINCgVtb2RlbBgGIAEoCRInCgZhY3Rpb24YByABKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhIKCm1lc3NhZ2VfaWQYCCABKAkSFgoOYWNjZXB0ZWRfYXRfbXMYCSABKAMSEAoIYWN0b3JfaWQYCiABKAkimAEKC1N5bmNSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSDQoFZXBvY2gYAiABKAQSFAoMbGFzdF9hcHBsaWVkGAMgASgEEisKCHZlcnNpb25zGAQgASgLMhkubG9iZWh1Yi5sb29wLnYxLlZlcnNpb25zEhMKC2hpc3RvcnlfcmV2GAUgASgEEhEKCXdvcmtlcl9pZBgGIAEoCSLMAQoMU3luY1Jlc3BvbnNlEhQKDGFjY2VwdGVkX3NlcRgBIAEoBBIqCghjb21tYW5kcxgCIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kEiMKBHBsYW4YAyABKAsyFS5sb2JlaHViLmxvb3AudjEuUGxhbhITCgtoaXN0b3J5X3JldhgEIAEoBBIXCg9pbnZhbGlkYXRlX2Zyb20YBSABKAkSFgoObGVhc2VfdW50aWxfbXMYBiABKAMSDwoHcmV2b2tlZBgHIAEoCCLpAQoIUmVjb3ZlcnkSEAoIbmV4dF9ydW4YASABKA0SFAoMbGFzdF9hcHBsaWVkGAIgASgEEhEKCXRyYWNlX3NlcRgDIAEoBBIoCgdhY3Rpb25zGAQgAygLMhcubG9iZWh1Yi5sb29wLnYxLkFjdGlvbhISCgpjaGVja3BvaW50GAUgASgMEg4KBmRpZ2VzdBgGIAEoDBIWCg5jaGVja3BvaW50X3JlZhgHIAEoCRIQCghjYXVzZV9pZBgIIAEoCRIqCghjb21tYW5kcxgJIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kIskBCgtQYXJrUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEg8KB3BhcmtfaWQYAiABKAkSDQoFZXBvY2gYAyABKAQSEAoIc2Vlbl9zZXEYBCABKAQSEwoLaGlzdG9yeV9yZXYYBSABKAQSKwoIcmVjb3ZlcnkYBiABKAsyGS5sb2JlaHViLmxvb3AudjEuUmVjb3ZlcnkSEAoId2FpdF9mb3IYByADKAkSEwoLZGVhZGxpbmVfbXMYCCABKAMSDgoGcmVhc29uGAkgASgJIjQKDFBhcmtSZXNwb25zZRIOCgZwYXJrZWQYASABKAgSFAoMYWNjZXB0ZWRfc2VxGAIgASgEIjkKE0NhcGFiaWxpdGllc1JlcXVlc3QSEAoIcHJvdG9jb2wYASABKAkSEAoIcmVxdWlyZWQYAiADKAkijQEKFENhcGFiaWxpdGllc1Jlc3BvbnNlEhAKCHByb3RvY29sGAEgASgJEhEKCXN1cHBvcnRlZBgCIAMoCRIPCgdtaXNzaW5nGAMgAygJEg8KB3ZlcnNpb24YBCABKAQSLgoHZ2F0ZXdheRgFIAEoCzIdLmxvYmVodWIubG9vcC52MS5HYXRld2F5Um91dGUipwEKD1NuYXBzaG90UmVxdWVzdBIUCgxvcGVyYXRpb25faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRINCgVzY29wZRgDIAEoCRITCgtoaXN0b3J5X3JldhgEIAEoBBISCgpnZW5lcmF0aW9uGAUgASgEEg0KBWVwb2NoGAYgASgEEhAKCHZpZXdfc2VxGAcgASgEEhQKDHdvcmtzcGFjZV9pZBgIIAEoCSKcAgoQU25hcHNob3RSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAkSDQoFc2NvcGUYAiABKAkSEwoLaGlzdG9yeV9yZXYYAyABKAQSEgoKZ2VuZXJhdGlvbhgEIAEoBBINCgVlcG9jaBgFIAEoBBIQCgh2aWV3X3NlcRgGIAEoBBITCgtpbnZhbGlkYXRlZBgHIAEoCBIOCgZzdGF0dXMYCCABKAkSEgoKbWVzc2FnZV9pZBgJIAEoCRIMCgR0ZXh0GAogASgJEigKB2FjdGlvbnMYCyADKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhQKDGNvbnRleHRfanNvbhgMIAEoCRISCgphdHRlbXB0X2lkGA0gASgJMr4BCgtWaWV3U2VydmljZRJSCgtHZXRTbmFwc2hvdBIgLmxvYmVodWIubG9vcC52MS5TbmFwc2hvdFJlcXVlc3QaIS5sb2JlaHViLmxvb3AudjEuU25hcHNob3RSZXNwb25zZRJbCgxDYXBhYmlsaXRpZXMSJC5sb2JlaHViLmxvb3AudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLmxvYmVodWIubG9vcC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
+    'Ch1sb2JlaHViL2xvb3AvdjEvY29udHJvbC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIk8KEkxpc3REZXZpY2VzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRISCgpkZXZpY2VfaWRzGAMgAygJIpEBCg5EZXZpY2VQcmVzZW5jZRIRCglkZXZpY2VfaWQYASABKAkSGQoRY2FwYWJpbGl0aWVzX2pzb24YAiABKAkSEAoIcGxhdGZvcm0YAyABKAkSFQoNc2Vzc2lvbl9lcG9jaBgEIAEoBBIRCglhdXRob3JpdHkYBSABKAkSFQoNcm91dGVfdmVyc2lvbhgGIAEoBCJFChNMaXN0RGV2aWNlc1Jlc3BvbnNlEi4KBWl0ZW1zGAEgAygLMh8ubG9iZWh1Yi5sb29wLnYxLkRldmljZVByZXNlbmNlIs4BCgdDb21tYW5kEgsKA3NlcRgBIAEoBBISCgpjb21tYW5kX2lkGAIgASgJEgwKBGtpbmQYAyABKAkSDAoEdGV4dBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRINCgVtb2RlbBgGIAEoCRInCgZhY3Rpb24YByABKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhIKCm1lc3NhZ2VfaWQYCCABKAkSFgoOYWNjZXB0ZWRfYXRfbXMYCSABKAMSEAoIYWN0b3JfaWQYCiABKAkimAEKC1N5bmNSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSDQoFZXBvY2gYAiABKAQSFAoMbGFzdF9hcHBsaWVkGAMgASgEEisKCHZlcnNpb25zGAQgASgLMhkubG9iZWh1Yi5sb29wLnYxLlZlcnNpb25zEhMKC2hpc3RvcnlfcmV2GAUgASgEEhEKCXdvcmtlcl9pZBgGIAEoCSLMAQoMU3luY1Jlc3BvbnNlEhQKDGFjY2VwdGVkX3NlcRgBIAEoBBIqCghjb21tYW5kcxgCIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kEiMKBHBsYW4YAyABKAsyFS5sb2JlaHViLmxvb3AudjEuUGxhbhITCgtoaXN0b3J5X3JldhgEIAEoBBIXCg9pbnZhbGlkYXRlX2Zyb20YBSABKAkSFgoObGVhc2VfdW50aWxfbXMYBiABKAMSDwoHcmV2b2tlZBgHIAEoCCLpAQoIUmVjb3ZlcnkSEAoIbmV4dF9ydW4YASABKA0SFAoMbGFzdF9hcHBsaWVkGAIgASgEEhEKCXRyYWNlX3NlcRgDIAEoBBIoCgdhY3Rpb25zGAQgAygLMhcubG9iZWh1Yi5sb29wLnYxLkFjdGlvbhISCgpjaGVja3BvaW50GAUgASgMEg4KBmRpZ2VzdBgGIAEoDBIWCg5jaGVja3BvaW50X3JlZhgHIAEoCRIQCghjYXVzZV9pZBgIIAEoCRIqCghjb21tYW5kcxgJIAMoCzIYLmxvYmVodWIubG9vcC52MS5Db21tYW5kIskBCgtQYXJrUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEg8KB3BhcmtfaWQYAiABKAkSDQoFZXBvY2gYAyABKAQSEAoIc2Vlbl9zZXEYBCABKAQSEwoLaGlzdG9yeV9yZXYYBSABKAQSKwoIcmVjb3ZlcnkYBiABKAsyGS5sb2JlaHViLmxvb3AudjEuUmVjb3ZlcnkSEAoId2FpdF9mb3IYByADKAkSEwoLZGVhZGxpbmVfbXMYCCABKAMSDgoGcmVhc29uGAkgASgJIjQKDFBhcmtSZXNwb25zZRIOCgZwYXJrZWQYASABKAgSFAoMYWNjZXB0ZWRfc2VxGAIgASgEIjkKE0NhcGFiaWxpdGllc1JlcXVlc3QSEAoIcHJvdG9jb2wYASABKAkSEAoIcmVxdWlyZWQYAiADKAkijQEKFENhcGFiaWxpdGllc1Jlc3BvbnNlEhAKCHByb3RvY29sGAEgASgJEhEKCXN1cHBvcnRlZBgCIAMoCRIPCgdtaXNzaW5nGAMgAygJEg8KB3ZlcnNpb24YBCABKAQSLgoHZ2F0ZXdheRgFIAEoCzIdLmxvYmVodWIubG9vcC52MS5HYXRld2F5Um91dGUipwEKD1NuYXBzaG90UmVxdWVzdBIUCgxvcGVyYXRpb25faWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRINCgVzY29wZRgDIAEoCRITCgtoaXN0b3J5X3JldhgEIAEoBBISCgpnZW5lcmF0aW9uGAUgASgEEg0KBWVwb2NoGAYgASgEEhAKCHZpZXdfc2VxGAcgASgEEhQKDHdvcmtzcGFjZV9pZBgIIAEoCSKcAgoQU25hcHNob3RSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAkSDQoFc2NvcGUYAiABKAkSEwoLaGlzdG9yeV9yZXYYAyABKAQSEgoKZ2VuZXJhdGlvbhgEIAEoBBINCgVlcG9jaBgFIAEoBBIQCgh2aWV3X3NlcRgGIAEoBBITCgtpbnZhbGlkYXRlZBgHIAEoCBIOCgZzdGF0dXMYCCABKAkSEgoKbWVzc2FnZV9pZBgJIAEoCRIMCgR0ZXh0GAogASgJEigKB2FjdGlvbnMYCyADKAsyFy5sb2JlaHViLmxvb3AudjEuQWN0aW9uEhQKDGNvbnRleHRfanNvbhgMIAEoCRISCgphdHRlbXB0X2lkGA0gASgJMpgCCgtWaWV3U2VydmljZRJSCgtHZXRTbmFwc2hvdBIgLmxvYmVodWIubG9vcC52MS5TbmFwc2hvdFJlcXVlc3QaIS5sb2JlaHViLmxvb3AudjEuU25hcHNob3RSZXNwb25zZRJbCgxDYXBhYmlsaXRpZXMSJC5sb2JlaHViLmxvb3AudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLmxvYmVodWIubG9vcC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZRJYCgtMaXN0RGV2aWNlcxIjLmxvYmVodWIubG9vcC52MS5MaXN0RGV2aWNlc1JlcXVlc3QaJC5sb2JlaHViLmxvb3AudjEuTGlzdERldmljZXNSZXNwb25zZUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
     [file_lobehub_loop_v1_action, file_lobehub_loop_v1_plan],
   );
+
+/**
+ * Never a global inventory. An empty candidate list must not enumerate peers.
+ *
+ * @generated from message lobehub.loop.v1.ListDevicesRequest
+ */
+export type ListDevicesRequest = Message<'lobehub.loop.v1.ListDevicesRequest'> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: repeated string device_ids = 3;
+   */
+  deviceIds: string[];
+};
+
+/**
+ * Describes the message lobehub.loop.v1.ListDevicesRequest.
+ * Use `create(ListDevicesRequestSchema)` to create a new message.
+ */
+export const ListDevicesRequestSchema: GenMessage<ListDevicesRequest> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_control, 0);
+
+/**
+ * @generated from message lobehub.loop.v1.DevicePresence
+ */
+export type DevicePresence = Message<'lobehub.loop.v1.DevicePresence'> & {
+  /**
+   * @generated from field: string device_id = 1;
+   */
+  deviceId: string;
+
+  /**
+   * Public capability flags only. No keys, grants, paths or MCP arguments.
+   *
+   * @generated from field: string capabilities_json = 2;
+   */
+  capabilitiesJson: string;
+
+  /**
+   * @generated from field: string platform = 3;
+   */
+  platform: string;
+
+  /**
+   * @generated from field: uint64 session_epoch = 4;
+   */
+  sessionEpoch: bigint;
+
+  /**
+   * @generated from field: string authority = 5;
+   */
+  authority: string;
+
+  /**
+   * @generated from field: uint64 route_version = 6;
+   */
+  routeVersion: bigint;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.DevicePresence.
+ * Use `create(DevicePresenceSchema)` to create a new message.
+ */
+export const DevicePresenceSchema: GenMessage<DevicePresence> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_control, 1);
+
+/**
+ * @generated from message lobehub.loop.v1.ListDevicesResponse
+ */
+export type ListDevicesResponse = Message<'lobehub.loop.v1.ListDevicesResponse'> & {
+  /**
+   * Advisory only. Dispatch must still validate the live session and route.
+   *
+   * @generated from field: repeated lobehub.loop.v1.DevicePresence items = 1;
+   */
+  items: DevicePresence[];
+};
+
+/**
+ * Describes the message lobehub.loop.v1.ListDevicesResponse.
+ * Use `create(ListDevicesResponseSchema)` to create a new message.
+ */
+export const ListDevicesResponseSchema: GenMessage<ListDevicesResponse> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_control, 2);
 
 /**
  * @generated from message lobehub.loop.v1.Command
@@ -83,7 +178,7 @@ export type Command = Message<'lobehub.loop.v1.Command'> & {
  */
 export const CommandSchema: GenMessage<Command> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 0);
+  messageDesc(file_lobehub_loop_v1_control, 3);
 
 /**
  * @generated from message lobehub.loop.v1.SyncRequest
@@ -126,7 +221,7 @@ export type SyncRequest = Message<'lobehub.loop.v1.SyncRequest'> & {
  */
 export const SyncRequestSchema: GenMessage<SyncRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 1);
+  messageDesc(file_lobehub_loop_v1_control, 4);
 
 /**
  * @generated from message lobehub.loop.v1.SyncResponse
@@ -176,7 +271,7 @@ export type SyncResponse = Message<'lobehub.loop.v1.SyncResponse'> & {
  */
 export const SyncResponseSchema: GenMessage<SyncResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 2);
+  messageDesc(file_lobehub_loop_v1_control, 5);
 
 /**
  * @generated from message lobehub.loop.v1.Recovery
@@ -236,7 +331,7 @@ export type Recovery = Message<'lobehub.loop.v1.Recovery'> & {
  */
 export const RecoverySchema: GenMessage<Recovery> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 3);
+  messageDesc(file_lobehub_loop_v1_control, 6);
 
 /**
  * @generated from message lobehub.loop.v1.ParkRequest
@@ -294,7 +389,7 @@ export type ParkRequest = Message<'lobehub.loop.v1.ParkRequest'> & {
  */
 export const ParkRequestSchema: GenMessage<ParkRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 4);
+  messageDesc(file_lobehub_loop_v1_control, 7);
 
 /**
  * @generated from message lobehub.loop.v1.ParkResponse
@@ -317,7 +412,7 @@ export type ParkResponse = Message<'lobehub.loop.v1.ParkResponse'> & {
  */
 export const ParkResponseSchema: GenMessage<ParkResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 5);
+  messageDesc(file_lobehub_loop_v1_control, 8);
 
 /**
  * @generated from message lobehub.loop.v1.CapabilitiesRequest
@@ -340,7 +435,7 @@ export type CapabilitiesRequest = Message<'lobehub.loop.v1.CapabilitiesRequest'>
  */
 export const CapabilitiesRequestSchema: GenMessage<CapabilitiesRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 6);
+  messageDesc(file_lobehub_loop_v1_control, 9);
 
 /**
  * @generated from message lobehub.loop.v1.CapabilitiesResponse
@@ -378,7 +473,7 @@ export type CapabilitiesResponse = Message<'lobehub.loop.v1.CapabilitiesResponse
  */
 export const CapabilitiesResponseSchema: GenMessage<CapabilitiesResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 7);
+  messageDesc(file_lobehub_loop_v1_control, 10);
 
 /**
  * @generated from message lobehub.loop.v1.SnapshotRequest
@@ -431,7 +526,7 @@ export type SnapshotRequest = Message<'lobehub.loop.v1.SnapshotRequest'> & {
  */
 export const SnapshotRequestSchema: GenMessage<SnapshotRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 8);
+  messageDesc(file_lobehub_loop_v1_control, 11);
 
 /**
  * @generated from message lobehub.loop.v1.SnapshotResponse
@@ -511,7 +606,7 @@ export type SnapshotResponse = Message<'lobehub.loop.v1.SnapshotResponse'> & {
  */
 export const SnapshotResponseSchema: GenMessage<SnapshotResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_control, 9);
+  messageDesc(file_lobehub_loop_v1_control, 12);
 
 /**
  * Only the authenticated host may request a projection. Possession of an
@@ -535,5 +630,15 @@ export const ViewService: GenService<{
     methodKind: 'unary';
     input: typeof CapabilitiesRequestSchema;
     output: typeof CapabilitiesResponseSchema;
+  };
+  /**
+   * Intersect host-authorized candidates with this deployment's live route.
+   *
+   * @generated from rpc lobehub.loop.v1.ViewService.ListDevices
+   */
+  listDevices: {
+    methodKind: 'unary';
+    input: typeof ListDevicesRequestSchema;
+    output: typeof ListDevicesResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_control, 0);
