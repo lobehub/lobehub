@@ -90,8 +90,8 @@ export const loopForTopic = (
   }
 };
 
-// A settled decision can be made by another window. An action updated in place
-// still belongs to the same operation and does not imply a handoff.
+// A decision can come from another window. MCP and code actions can finish
+// after a round of input, while claimed. An in-place update is not a handoff.
 export const resolvedApprovals = (
   before: PendingLoopAction[] | undefined,
   after: PendingLoopAction[],
@@ -102,7 +102,7 @@ export const resolvedApprovals = (
   for (const { action, operationId } of before ?? []) {
     if (
       operationId !== active &&
-      requiresAction(action) &&
+      (requiresAction(action) || mayRequestInput(action)) &&
       action.deadlineMs > Date.now() &&
       !remaining.has(action.actionId)
     )

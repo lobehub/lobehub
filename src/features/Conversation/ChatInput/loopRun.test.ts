@@ -111,6 +111,28 @@ describe('live composer commands', () => {
     expect([...resolvedApprovals(before, [pending], 'active')]).toEqual(['approved']);
     expect([...resolvedApprovals(undefined, [pending], 'active')]).toEqual([]);
   });
+  it.each(['mcp', 'code'])(
+    'follows a parked %s task only after its final input round',
+    (executor) => {
+      const entry = (inputRequired: boolean) =>
+        ({
+          operationId: 'parked',
+          action: {
+            actionId: 'job',
+            deadlineMs: Date.now() + 10_000,
+            executor,
+            inputRequired,
+            status: 'claimed',
+          },
+        }) as Parameters<typeof resolvedApprovals>[1][number];
+      const working = [entry(false)];
+      const asking = [entry(true)];
+      expect([...resolvedApprovals(asking, working)]).toEqual([]);
+      expect([...resolvedApprovals(working, asking)]).toEqual([]);
+      expect([...resolvedApprovals(working, [], 'parked')]).toEqual([]);
+      expect([...resolvedApprovals(working, [])]).toEqual(['parked']);
+    },
+  );
   it('never sends a command or shows a live budget from another branch', () => {
     const loop = { topicId: 'topic', threadId: 'branch' };
     const state = { gatewayConnections: { one: { getLoop: () => loop } } } as unknown as Parameters<
