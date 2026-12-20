@@ -30,6 +30,8 @@ export interface RunEventJournal {
 export interface RunEventStreamOptions {
   /** Resume after this journal id; `0` (default) replays from the start. */
   after?: string;
+  /** Validate current ownership after every nonempty journal read, including blocked reads. */
+  assertVisible: () => Promise<void>;
   /** How long one blocking journal read waits for new events. */
   followBlockMs?: number;
   /** Emit a heartbeat after this long without events. */
@@ -227,6 +229,7 @@ export const closingEventsOf = (
  */
 export async function* runEventStream({
   after = '0',
+  assertVisible,
   followBlockMs = 5000,
   heartbeatMs = 15_000,
   journal,
@@ -268,6 +271,18 @@ export async function* runEventStream({
     return { available: page.available, events: page.events, more: page.hasMore };
   };
 
+  const maySend = async () => {
+    if (signal?.aborted) return false;
+    try {
+      await assertVisible();
+      return !signal?.aborted;
+    } catch {
+      // A reconnect goes through the ordinary pre-stream check. Never send
+      // the reason for revocation (or partial results) over an open stream.
+      return false;
+    }
+  };
+
   while (!signal?.aborted && Date.now() < deadline) {
     const startedAt = Date.now();
     const batch = await read();
@@ -275,7 +290,15 @@ export async function* runEventStream({
     if (batch.events.length > 0) {
       lastEvent = Date.now();
       lastHeartbeat = lastEvent;
-      for (const event of batch.events) {
+      // A blocked XREAD can return more than one page. Bound each permission
+      // check to one page and recheck on resuming a stalled consumer.
+      let checkedAt = 0;
+      for (const [index, event] of batch.events.entries()) {
+        if (signal?.aborted) return;
+        if (index % PAGE_SIZE === 0 || Date.now() - checkedAt >= 1000) {
+          if (!(await maySend())) return;
+          checkedAt = Date.now();
+        }
         lastStepIndex = event.stepIndex ?? lastStepIndex;
         if (event.id) cursor = event.id;
         if (event.type === 'agent_runtime_end') {
@@ -307,7 +330,8 @@ export async function* runEventStream({
         // Read once more: events published just before the run settled.
         const tail = await journal.getStreamHistoryPage(runId, cursor, PAGE_SIZE);
         if (!(tail.available && tail.events.length > 0)) {
-          yield* closing;
+          // The final journal check may have raced a removal after readRun.
+          if (await maySend()) yield* closing;
           return;
         }
         replaying = true;

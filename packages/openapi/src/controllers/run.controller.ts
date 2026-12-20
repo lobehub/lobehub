@@ -73,6 +73,7 @@ export class RunController extends BaseController {
         stream.onAbort(() => controller.abort());
         const events = runEventStream({
           after: lastEventId || after || '0',
+          assertVisible: () => service.assertRunVisible(id),
           journal: createStreamEventManager(),
           readRun: () => service.snapshot(id),
           runId: id,

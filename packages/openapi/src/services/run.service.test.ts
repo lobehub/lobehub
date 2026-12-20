@@ -189,6 +189,23 @@ const canvasFragment = {
 };
 
 describe('RunRestService.requireRun workspace isolation', () => {
+  it('checks the caller and source on each live batch without fetching a full run', async () => {
+    const db = fakeDb([baseRow]);
+    const select = vi.spyOn(db, 'select');
+    const service = new RunRestService(db, 'user-2', 'ws-1');
+    await service.assertRunVisible('op-1');
+    expect(mocks.assertOperationVisibleToCaller).toHaveBeenCalledWith({
+      db,
+      userId: 'user-2',
+      workspaceId: 'ws-1',
+      operationId: 'op-1',
+    });
+    expect(select).not.toHaveBeenCalled();
+    const refusal = new Error('retired');
+    mocks.assertOperationVisibleToCaller.mockRejectedValueOnce(refusal);
+    await expect(service.assertRunVisible('op-1')).rejects.toBe(refusal);
+  });
+
   it('returns a personal run in personal scope', async () => {
     const service = new RunRestService(fakeDb([baseRow]), 'user-1');
     await expect(service.requireRun('op-1')).resolves.toMatchObject({ id: 'op-1' });
