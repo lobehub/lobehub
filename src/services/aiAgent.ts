@@ -478,7 +478,7 @@ class AiAgentService {
     engine?: AgentHarness,
     operationId?: string,
     workspaceId?: string | null,
-  ): Promise<{ token: string }> {
+  ): Promise<{ engine?: AgentHarness; gatewayUrl?: string; token: string }> {
     if (engine === 'go-v1')
       return await (
         workspaceId === undefined ? lambdaClient : createWorkspaceLambdaClient(workspaceId)

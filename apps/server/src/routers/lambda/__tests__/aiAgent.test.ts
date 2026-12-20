@@ -683,6 +683,34 @@ describe('AI Agent Router Integration Tests', () => {
   });
 
   describe('issueGatewayUserToken', () => {
+    it('returns the selected Go gateway with the user ticket and never falls back to legacy', async () => {
+      const config = {
+        LOOP_DEPLOYMENT_ID: 'local',
+        LOOP_ENABLED_AGENTS: testAgentId,
+        LOOP_ENABLED_USERS: userId,
+        LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+        LOOP_GATEWAY_URL: 'https://loop.example.test/',
+        LOOP_SERVICE_TOKEN: 'w'.repeat(32),
+        LOOP_WORKER_URL: 'https://worker.example.test/',
+      };
+      try {
+        for (const [key, value] of Object.entries(config)) vi.stubEnv(key, value);
+        const caller = aiAgentRouter.createCaller(createTestContext());
+        await expect(caller.issueGatewayUserToken({ engine: 'go-v1' })).resolves.toEqual({
+          engine: 'go-v1',
+          gatewayUrl: 'https://loop.example.test',
+          token: expect.any(String),
+        });
+        vi.stubEnv('LOOP_GATEWAY_URL', '');
+        await expect(caller.issueGatewayUserToken({ engine: 'go-v1' })).rejects.toMatchObject({
+          code: 'PRECONDITION_FAILED',
+        });
+        expect(mockSignUserJWT).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     // Protocol v2: one Gateway WebSocket per user. The token is bound to the
     // caller's identity only — no topic / running-operation precondition like
     // `refreshGatewayToken`, because the hub authorizes each `subscribe`

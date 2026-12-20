@@ -67,24 +67,20 @@ export const gatewayRelayRouter = router({
         .optional(),
     )
     .query(async ({ ctx, input }) => {
-      if (input?.engine === 'go-v1' && input.operationId) {
-        const deployment = requireLoopDeployment();
+      if (input?.engine !== 'go-v1') return { token: await signUserJWT(ctx.userId) };
+
+      const deployment = requireLoopDeployment();
+      let projection: { operationId: string; scope: 'workspace' } | undefined;
+      if (input.operationId) {
         const turn = await readTurn(ctx.serverDB, deployment, input.operationId);
         const scope = await authorizeProjection(turn, ctx);
-        return {
-          token: await issueLoopGatewayTicket(
-            ctx.userId,
-            deployment,
-            scope === 'workspace' ? { operationId: turn.row.id, scope } : undefined,
-          ),
-        };
+        if (scope === 'workspace') projection = { operationId: turn.row.id, scope };
       }
-      const token =
-        input?.engine === 'go-v1'
-          ? await issueLoopGatewayTicket(ctx.userId)
-          : await signUserJWT(ctx.userId);
-
-      return { token };
+      return {
+        engine: 'go-v1' as const,
+        gatewayUrl: deployment.LOOP_GATEWAY_URL,
+        token: await issueLoopGatewayTicket(ctx.userId, deployment, projection),
+      };
     }),
   /**
    * Refresh Gateway JWT token for an existing operation.

@@ -70,11 +70,18 @@ const buildGetToken =
     }
     // Lazy: aiAgent pulls in the model catalog and the relay.
     const { aiAgentService } = await import('@/services/aiAgent');
-    const { token } =
-      engine === 'go-v1'
-        ? await aiAgentService.issueGatewayUserToken(engine, observedOperationId, workspaceId)
-        : await aiAgentService.issueGatewayUserToken();
-    return token;
+    if (engine !== 'go-v1') return (await aiAgentService.issueGatewayUserToken()).token;
+    const ticket = await aiAgentService.issueGatewayUserToken(
+      engine,
+      observedOperationId,
+      workspaceId,
+    );
+    // A rolled-back host may ignore the engine selector and mint a legacy user JWT.
+    // Never send that credential, or a reissued ticket, to a stale gateway address.
+    if (ticket.engine !== 'go-v1' || !ticket.gatewayUrl || ticket.gatewayUrl !== gatewayUrl) {
+      throw new Error('Gateway changed');
+    }
+    return ticket.token;
   };
 
 /**

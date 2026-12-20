@@ -15,6 +15,7 @@ vi.mock('@/services/shareChat', () => ({
 
 /** Never opens: enough for `connect()` to get past `getToken`. */
 class InertWebSocket {
+  static dial = vi.fn();
   static CONNECTING = 0;
   static OPEN = 1;
   static CLOSING = 2;
@@ -24,7 +25,9 @@ class InertWebSocket {
   onmessage = null;
   onclose = null;
   onerror = null;
-  constructor(public url: string) {}
+  constructor(public url: string) {
+    InertWebSocket.dial(url);
+  }
   send() {}
   close() {
     this.readyState = InertWebSocket.CLOSED;
@@ -70,6 +73,10 @@ describe('muxRegistry', () => {
 
   it('isolates Go credentials from legacy even behind the same reverse proxy', async () => {
     const identity = { engine: 'go-v1' as const, gatewayUrl: GATEWAY_URL };
+    vi.mocked(aiAgentService.issueGatewayUserToken).mockResolvedValueOnce({
+      ...identity,
+      token: 'go-owner-jwt',
+    });
     const go = getGatewayMux(identity);
     expect(go).not.toBe(getGatewayMux({ gatewayUrl: GATEWAY_URL }));
     expect(getGatewayMux(identity)).toBe(go);
@@ -83,16 +90,44 @@ describe('muxRegistry', () => {
       undefined,
     );
     expect(shareChatService.issueGatewayUserToken).not.toHaveBeenCalled();
+    expect(InertWebSocket.dial).toHaveBeenCalledWith(expect.stringContaining('token=go-owner-jwt'));
   });
+
+  it.each([undefined, 'op1'])(
+    'blocks a downgraded or rerouted ticket before dialing (%s)',
+    async (observedOperationId) => {
+      const issue = vi.mocked(aiAgentService.issueGatewayUserToken);
+      issue.mockResolvedValueOnce({ token: 'legacy-owner-jwt' });
+      issue.mockResolvedValueOnce({
+        engine: 'go-v1',
+        gatewayUrl: 'https://other-gateway.test.com',
+        token: 'go-owner-jwt',
+      });
+      for (const gatewayUrl of [GATEWAY_URL, 'https://stale.test.com']) {
+        const mux = getGatewayMux({ engine: 'go-v1', gatewayUrl, observedOperationId });
+        void mux.connect().catch(() => {});
+        await flushMicrotasks();
+        mux.disconnect();
+      }
+      expect(issue).toHaveBeenCalledTimes(2);
+      expect(InertWebSocket.dial).not.toHaveBeenCalled();
+    },
+  );
 
   it('isolates operation-scoped workspace observations from each other and the owner', async () => {
     const identity = { engine: 'go-v1' as const, gatewayUrl: GATEWAY_URL, workspaceId: 'w' };
+    vi.mocked(aiAgentService.issueGatewayUserToken).mockResolvedValueOnce({
+      engine: 'go-v1',
+      gatewayUrl: GATEWAY_URL,
+      token: 'observer-jwt',
+    });
     const watched = getGatewayMux({ ...identity, observedOperationId: 'op1' });
     expect(watched).not.toBe(getGatewayMux(identity));
     expect(watched).not.toBe(getGatewayMux({ ...identity, observedOperationId: 'op2' }));
     void watched.connect().catch(() => {});
     await flushMicrotasks();
     expect(aiAgentService.issueGatewayUserToken).toHaveBeenCalledWith('go-v1', 'op1', 'w');
+    expect(InertWebSocket.dial).toHaveBeenCalledWith(expect.stringContaining('token=observer-jwt'));
   });
 
   it('isolates visitor tickets by share and operation on the Go gateway', async () => {
