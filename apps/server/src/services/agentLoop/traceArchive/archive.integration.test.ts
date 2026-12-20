@@ -345,6 +345,62 @@ describe('immutable trace publication', () => {
     });
     expect(objects.uploadBuffer).not.toHaveBeenCalled();
   });
+  it('does not resurrect a purged archive after a late append or reconciliation', async () => {
+    const upload = objects.uploadBuffer.getMockImplementation()!;
+    objects.uploadBuffer.mockImplementationOnce(async (key, bytes) => {
+      await upload(key, bytes);
+      await db
+        .update(agentOperations)
+        .set({ sourceDeletedAt: new Date() })
+        .where(eq(agentOperations.id, operationId));
+    });
+    objects.deleteFile.mockRejectedValueOnce(new Error('cleanup retry'));
+    await expect(appendTrace(db, deployment, bucket, batch(1))).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(memory.size).toBe(1);
+    await drain();
+    expect(memory.size).toBe(0);
+    await check();
+    await expect(sealTrace(db, deployment, seal)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    await expect(appendTrace(db, deployment, bucket, batch(1))).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(objects.uploadBuffer).toHaveBeenCalledOnce();
+    expect(
+      await db
+        .select()
+        .from(agentLoopTraceArchives)
+        .where(eq(agentLoopTraceArchives.operationId, operationId)),
+    ).toEqual([]);
+  });
+
+  it('cleans an export landing after the owner was revoked and the prefix swept', async () => {
+    await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+    await sealTrace(db, deployment, seal);
+    const upload = objects.uploadStream.getMockImplementation()!;
+    objects.uploadStream.mockImplementationOnce(async (key, stream) => {
+      await upload(key, stream);
+      const bytes = memory.get(key)!;
+      memory.delete(key);
+      await db
+        .update(agentOperations)
+        .set({ metadata: { loop: { ...loop, accessRevoked: true } } })
+        .where(eq(agentOperations.id, operationId));
+      await check();
+      await drain();
+      expect(memory.size).toBe(0);
+      memory.set(key, bytes);
+    });
+    await expect(exportTrace(db, await readOperation(), bucket)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(memory.size).toBe(0);
+    expect((await readOperation()).traceS3Key).toBeNull();
+  });
+
   it('reclaims partial exports and unindexed uploads only inside an expired owned prefix', async () => {
     await appendTrace(db, deployment, bucket, batch(1));
     const key = await exportTrace(db, await readOperation(), bucket);

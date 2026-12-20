@@ -93,6 +93,57 @@ describe('aiAgentRouter operation read guard', () => {
   const callerFor = (userId: string) =>
     aiAgentRouter.createCaller({ jwtPayload: { userId }, userId } as any);
 
+  const attachTopic = async () => {
+    const [topic] = await serverDB.insert(topics).values({ userId: ownerId }).returning();
+    await serverDB
+      .update(agentOperations)
+      .set({ topicId: topic.id })
+      .where(eq(agentOperations.id, operationId));
+    return topic.id;
+  };
+
+  it('rejects a status read when a topic is trashed during a runtime fetch', async () => {
+    const topicId = await attachTopic();
+    mockGetOperationStatus.mockImplementationOnce(async () => {
+      await serverDB
+        .update(topics)
+        .set({ isDeleted: true, deletedAt: new Date() })
+        .where(eq(topics.id, topicId));
+      return { metadata: { agentConfig: {} } };
+    });
+    await expect(callerFor(ownerId).getOperationStatus({ operationId })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(callerFor(ownerId).getPendingInterventions({ operationId })).rejects.toMatchObject(
+      { code: 'NOT_FOUND' },
+    );
+    mockGetPendingInterventions.mockResolvedValueOnce({
+      pendingInterventions: [{ operationId }],
+      totalCount: 1,
+    });
+    await expect(
+      callerFor(ownerId).getPendingInterventions({ userId: ownerId }),
+    ).resolves.toMatchObject({ pendingInterventions: [], totalCount: 0 });
+  });
+
+  it('refuses stream events if the topic is purged before Redis replies', async () => {
+    const topicId = await attachTopic();
+    mockRuntimeMetadata.mockResolvedValue({ userId: ownerId });
+    mockHistoryPage.mockImplementationOnce(async () => {
+      await serverDB.delete(topics).where(eq(topics.id, topicId));
+      return { available: true, events: [] };
+    });
+    const caller = callerFor(ownerId);
+    await expect(caller.getOperationStreamHistory({ operationId })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(caller.getOperationStreamHistory({ operationId })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(mockRuntimeMetadata).not.toHaveBeenCalled();
+    expect(mockHistoryPage).toHaveBeenCalledOnce();
+  });
+
   describe('getOperationStatus', () => {
     it('lets the owner read their own operation', async () => {
       const result = await callerFor(ownerId).getOperationStatus({ operationId });

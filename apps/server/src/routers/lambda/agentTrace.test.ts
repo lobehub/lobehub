@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   assertCanViewTopicTargets: vi.fn(),
   createPreSignedUrlForPreview: vi.fn(),
   findOwnOperationById: vi.fn(),
+  stillReadable: vi.fn(),
   archiveSummaries: vi.fn(),
   exportTrace: vi.fn(),
   publication: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('@/database/models/agentOperation', () => ({
     return {
       findOwnOperationById: mocks.findOwnOperationById,
       listByTopic: mocks.listByTopic,
+      stillReadable: mocks.stillReadable,
     };
   }),
 }));
@@ -69,6 +71,7 @@ describe('agentTraceRouter', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.archiveSummaries.mockResolvedValue(new Map());
+    mocks.stillReadable.mockReset().mockResolvedValue(true);
     mocks.assertCanViewTopicTargets.mockReset().mockResolvedValue([]);
     mocks.assertCanViewConversationTargets.mockReset().mockResolvedValue([]);
     ctx = await createContextInner({ userId: 'user-1', workspaceId: 'workspace-1' });
@@ -95,7 +98,7 @@ describe('agentTraceRouter', () => {
           attempts: [],
         },
       });
-      expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledOnce();
+      expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledTimes(2);
       expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();
     });
     it('rejects missing ownership and revoked access before querying attempt timing', async () => {
@@ -129,6 +132,17 @@ describe('agentTraceRouter', () => {
       mocks.createPreSignedUrlForPreview.mockResolvedValue('signed');
     });
 
+    it('does not disclose a signed URL after concurrent deletion or grant revocation', async () => {
+      mocks.stillReadable.mockResolvedValueOnce(false);
+      await expect(router.getSnapshotUrl({ operationId: id })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledOnce();
+      mocks.assertCanViewTopicTargets.mockResolvedValueOnce([]).mockRejectedValueOnce(forbidden());
+      await expect(router.getSnapshotUrl({ operationId: id })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
     it('resolves the listed id only for a freshly authorized signed download', async () => {
       const legacy = await list();
       expect(legacy).toMatch(/^op_go_[a-f0-9]{32}_agt_a_tpc_b_v3_[a-f0-9]+$/);
@@ -194,7 +208,7 @@ describe('agentTraceRouter', () => {
         },
         success: true,
       });
-      expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledWith(TRACE_KEY);
+      expect(mocks.createPreSignedUrlForPreview).toHaveBeenCalledWith(TRACE_KEY, 60);
     });
 
     it('refuses an operation the caller cannot see, without reaching storage', async () => {

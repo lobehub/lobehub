@@ -1,11 +1,12 @@
 import { TRPCError } from '@trpc/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { notShareVisitorTopicRef } from '@/database/utils/shareVisitor';
+import { readableOperationSource } from '@/database/utils/operationSource';
 import { createAgentStateManager } from '@/server/modules/AgentRuntime/factory';
 
+import { assertCanViewTopicTargets } from './conversationResourceGuard';
 import { assertCanUseWorkspaceAgent } from './workspaceAgentGuard';
 
 interface OperationReadParams {
@@ -52,8 +53,8 @@ export const assertOperationVisibleToCaller = async (params: OperationReadParams
  */
 export const assertOperationStreamReadable = async (params: OperationReadParams) => {
   const visible = await isPersistedOperationVisible(params);
-  if (visible) return;
-  if (visible === undefined && (await isUnpersistedRuntimeOwner(params))) return;
+  if (visible) return 'persisted' as const;
+  if (visible === undefined && (await isUnpersistedRuntimeOwner(params))) return 'runtime' as const;
   throw operationNotFound();
 };
 
@@ -67,44 +68,68 @@ const isPersistedOperationVisible = async ({
   userId,
   workspaceId,
 }: OperationReadParams): Promise<boolean | undefined> => {
-  // Share-visitor runs are ALSO excluded (`notShareVisitorTopicRef`): they
-  // execute under the creator's userId, so the owner shortcut below would
-  // otherwise hand the creator the visitor's run metadata, history and
-  // stream events — the same exclusion `findOwnOperationById` applies to
-  // the trace reads.
+  // Project visibility separately. A hidden row must never be mistaken
+  // for a failed insert and sent down the less authoritative runtime path.
   const [row] = await db
     .select({
       agentId: agentOperations.agentId,
+      topicId: agentOperations.topicId,
       userId: agentOperations.userId,
       workspaceId: agentOperations.workspaceId,
+      visible: readableOperationSource(),
     })
-    .from(agentOperations)
-    .where(
-      and(eq(agentOperations.id, operationId), notShareVisitorTopicRef(agentOperations.topicId)),
-    )
-    .limit(1);
-
-  if (!row) return undefined;
-  if (row.userId === userId) return true;
-
-  if (!row.workspaceId || !workspaceId || row.workspaceId !== workspaceId || !row.agentId) {
-    return false;
-  }
-
-  await assertCanUseWorkspaceAgent({ agentId: row.agentId, db, userId, workspaceId });
-  return true;
-};
-
-const isUnpersistedRuntimeOwner = async ({ db, operationId, userId }: OperationReadParams) => {
-  const [persisted] = await db
-    .select({ id: agentOperations.id })
     .from(agentOperations)
     .where(eq(agentOperations.id, operationId))
     .limit(1);
-  if (persisted) return false;
 
+  if (!row) return undefined;
+  if (!row.visible || (workspaceId ?? null) !== row.workspaceId) return false;
+  if (row.userId !== userId) {
+    if (!workspaceId || !row.agentId) return false;
+    await assertCanUseWorkspaceAgent({ agentId: row.agentId, db, userId, workspaceId });
+  }
+  if (row.topicId && workspaceId)
+    await assertCanViewTopicTargets({ db, userId, workspaceId }, [row.topicId]);
+  return true;
+};
+
+const isUnpersistedRuntimeOwner = async ({
+  operationId,
+  userId,
+  workspaceId,
+}: OperationReadParams) => {
   const metadata = await createAgentStateManager().getOperationMetadata(operationId);
-  return metadata?.userId === userId && !metadata.streamOwnerUserId;
+  return (
+    metadata?.userId === userId &&
+    !metadata.streamOwnerUserId &&
+    (metadata.workspaceId ?? null) === (workspaceId ?? null)
+  );
+};
+
+/** A stale Redis listing cannot confer access to a deleted or visitor-owned conversation. */
+export const readableInterventionIds = async (
+  { db, userId, workspaceId }: Omit<OperationReadParams, 'operationId'>,
+  ids: string[],
+) => {
+  if (!ids.length) return new Set<string>();
+  const rows = await db
+    .select({ id: agentOperations.id, topicId: agentOperations.topicId })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.userId, userId),
+        workspaceId
+          ? eq(agentOperations.workspaceId, workspaceId)
+          : isNull(agentOperations.workspaceId),
+        inArray(agentOperations.id, ids),
+        readableOperationSource(),
+      ),
+    );
+  if (workspaceId) {
+    const topics = [...new Set(rows.flatMap((row) => (row.topicId ? [row.topicId] : [])))];
+    if (topics.length) await assertCanViewTopicTargets({ db, userId, workspaceId }, topics);
+  }
+  return new Set(rows.map((row) => row.id));
 };
 
 /**

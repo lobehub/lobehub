@@ -62,10 +62,22 @@ const scopeOperation = (allowLegacyId = false) =>
       canonical ?? input.operationId,
     );
     if (!operation || (canonical && !operation.metadata?.loop)) throw notFound();
-    if (operation.topicId) await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
-    else if (operation.agentId)
-      await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId: operation.agentId }]);
-    return next({ ctx: { operation, legacyId: canonical ? input.operationId : undefined } });
+    const authorize = async () => {
+      if (operation.topicId) await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
+      else if (operation.agentId)
+        await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId: operation.agentId }]);
+    };
+    await authorize();
+    const result = await next({
+      ctx: { operation, legacyId: canonical ? input.operationId : undefined },
+    });
+    // Blob reads, streaming exports and signing can outlive a deletion or grant.
+    // Never hold a database lock across those calls or re-read the entire op.
+    if (result.ok) {
+      if (ctx.workspaceId) await authorize();
+      if (!(await ctx.agentOperationModel.stillReadable([operation]))) throw notFound();
+    }
+    return result;
   });
 const scopedOperation = scopeOperation();
 
@@ -116,6 +128,13 @@ export const agentTraceRouter = router({
         !row.topicId && row.agentId ? [{ agentId: row.agentId }] : [],
       );
       if (agents.length) await assertCanViewConversationTargets(scope, agents);
+      if (
+        ctx.workspaceId &&
+        !(await ctx.agentOperationModel.stillReadable(
+          rows.map(({ agentId, operationId, topicId }) => ({ agentId, id: operationId, topicId })),
+        ))
+      )
+        throw notFound();
       return { success: true as const, data: rows };
     }),
   /**
@@ -157,7 +176,9 @@ export const agentTraceRouter = router({
         });
       }
 
-      const url = await new FileS3().createPreSignedUrlForPreview(key);
+      // A direct link can outlive a permission change. Allow a short retry
+      // window for existing clients. Streaming downloads can run past expiry.
+      const url = await new FileS3().createPreSignedUrlForPreview(key, 60);
 
       return {
         data: {
@@ -264,6 +285,13 @@ export const agentTraceRouter = router({
           operations.filter((op) => op.id.startsWith('op_go_')).map((op) => op.id),
         );
 
+        if (
+          archived.size &&
+          !(await ctx.agentOperationModel.stillReadable(
+            operations.map(({ agentId, id }) => ({ agentId, id, topicId: input.topicId })),
+          ))
+        )
+          throw notFound();
         return {
           // The key itself is an internal storage detail; callers only need to
           // know whether there is a snapshot to fetch.
@@ -282,6 +310,7 @@ export const agentTraceRouter = router({
           success: true as const,
         };
       } catch (error) {
+        if (error instanceof TRPCError) throw error;
         console.error('[agentTrace:listOperations]', error);
         throw new TRPCError({
           cause: error,

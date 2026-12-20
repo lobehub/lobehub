@@ -2,6 +2,7 @@ import { and, eq, inArray, type SQL } from 'drizzle-orm';
 
 import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
+import { readableOperationSource } from '../utils/operationSource';
 
 export const findScopedOperation = async (
   db: LobeChatDatabase,
@@ -36,3 +37,46 @@ export const findLiveTopicOperations = (
         ]),
       ),
     );
+
+export type OperationSource = {
+  id: string;
+  agentId: string | null;
+  topicId: string | null;
+  threadId?: string | null;
+};
+
+export async function stillReadable(
+  db: LobeChatDatabase,
+  ownership: SQL | undefined,
+  sources: OperationSource[],
+) {
+  if (!sources.length) return true;
+  const current = await db
+    .select({
+      id: agentOperations.id,
+      agentId: agentOperations.agentId,
+      topicId: agentOperations.topicId,
+      threadId: agentOperations.threadId,
+    })
+    .from(agentOperations)
+    .where(
+      and(
+        inArray(
+          agentOperations.id,
+          sources.map((source) => source.id),
+        ),
+        ownership,
+        readableOperationSource(),
+      ),
+    );
+  const byId = new Map(current.map((row) => [row.id, row]));
+  return sources.every((source) => {
+    const row = byId.get(source.id);
+    return (
+      row &&
+      row.agentId === source.agentId &&
+      row.topicId === source.topicId &&
+      (source.threadId === undefined || row.threadId === source.threadId)
+    );
+  });
+}

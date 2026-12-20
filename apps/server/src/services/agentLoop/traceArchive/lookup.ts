@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { agentLoopHistory, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { notShareVisitorTopicRef } from '@/database/utils/shareVisitor';
+import { readableOperationSource } from '@/database/utils/operationSource';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 
 /** A dispatch or queue message identifier is never a conversation message ID. */
@@ -34,7 +34,7 @@ export function byMessage(
           { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
           agentOperations,
         ),
-        notShareVisitorTopicRef(agentOperations.topicId),
+        readableOperationSource(),
         topicId ? eq(agentOperations.topicId, topicId) : undefined,
         or(
           sql`${agentOperations.appContext}->>'sourceMessageId' = ${messageId}`,

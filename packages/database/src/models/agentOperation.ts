@@ -17,9 +17,14 @@ import type {
 } from '../schemas/agentOperations';
 import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
-import { notShareVisitorTopicRef } from '../utils/shareVisitor';
+import { readableOperationSource } from '../utils/operationSource';
 import { buildWorkspaceWhere } from '../utils/workspace';
-import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
+import {
+  findLiveTopicOperations,
+  findScopedOperation,
+  type OperationSource,
+  stillReadable,
+} from './agentOperationQueries';
 
 /**
  * Verify rollup states. Aliases the single `VerifyRunStatus` source of truth in
@@ -918,18 +923,16 @@ export class AgentOperationModel {
    * Mirrors `TopicModel.findById` / `TopicModel.findOwnTopicById`.
    */
   async findOwnOperationById(operationId: string) {
-    const [row] = await this.db
-      .select()
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          notShareVisitorTopicRef(agentOperations.topicId),
-        ),
-      )
-      .limit(1);
-    return row ?? null;
+    return findScopedOperation(
+      this.db,
+      and(this.ownership(), readableOperationSource()),
+      operationId,
+    );
+  }
+
+  /** Recheck just the authorized identity after fetching remote trace objects. */
+  async stillReadable(sources: OperationSource[]) {
+    return stillReadable(this.db, this.ownership(), sources);
   }
 
   /** Match a server-minted turn identity when a diagnostic dispatch receipt was lost. */
@@ -940,6 +943,7 @@ export class AgentOperationModel {
       .where(
         and(
           this.ownership(),
+          readableOperationSource(),
           eq(agentOperations.topicId, topicId),
           sql`${agentOperations.appContext}->>'sourceMessageId' = ${sourceMessageId}`,
         ),
@@ -978,13 +982,7 @@ export class AgentOperationModel {
         trigger: agentOperations.trigger,
       })
       .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.topicId, topicId),
-          this.ownership(),
-          notShareVisitorTopicRef(agentOperations.topicId),
-        ),
-      )
+      .where(and(eq(agentOperations.topicId, topicId), this.ownership(), readableOperationSource()))
       .orderBy(sql`${agentOperations.createdAt} desc`)
       .limit(limit);
   }

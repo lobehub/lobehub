@@ -11,6 +11,7 @@ import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory'
 import {
   assertOperationStreamReadable,
   assertOperationVisibleToCaller,
+  readableInterventionIds,
 } from '@/server/routers/lambda/_helpers/operationReadGuard';
 
 import { aiAgentBaseProcedure, aiAgentProcedure } from './procedures';
@@ -99,18 +100,22 @@ export const operationStatusRouter = router({
   getOperationStreamHistory: aiAgentBaseProcedure
     .input(GetOperationStreamHistorySchema)
     .query(async ({ input, ctx }) => {
-      await assertOperationStreamReadable({
+      const scope = {
         db: ctx.serverDB,
         operationId: input.operationId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      });
-
-      return createStreamEventManager().getStreamHistoryPage(
+      };
+      const initial = await assertOperationStreamReadable(scope);
+      const page = await createStreamEventManager().getStreamHistoryPage(
         input.operationId,
         input.cursor,
         input.limit,
       );
+      // Do not fall back to stale runtime metadata if the row disappeared mid-read.
+      if (initial === 'persisted') await assertOperationVisibleToCaller(scope);
+      else await assertOperationStreamReadable(scope);
+      return page;
     }),
 
   getOperationStatus: aiAgentProcedure
@@ -124,12 +129,13 @@ export const operationStatusRouter = router({
 
       log('Getting operation status for %s', operationId);
 
-      await assertOperationVisibleToCaller({
+      const scope = {
         db: ctx.serverDB,
         operationId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
-      });
+      };
+      await assertOperationVisibleToCaller(scope);
 
       // Get operation status using AgentRuntimeService
       const operationStatus = await ctx.agentRuntimeService.getOperationStatus({
@@ -138,6 +144,7 @@ export const operationStatusRouter = router({
         operationId,
       });
 
+      await assertOperationVisibleToCaller(scope);
       return operationStatus;
     }),
   getPendingInterventions: aiAgentProcedure
@@ -151,13 +158,9 @@ export const operationStatusRouter = router({
       // resolve to a run the caller may see, and the user-wide listing may only
       // ever enumerate the CALLER's own runs — `input.userId` is not a way to
       // read another user's pending interventions.
+      const scope = { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId };
       if (operationId) {
-        await assertOperationVisibleToCaller({
-          db: ctx.serverDB,
-          operationId,
-          userId: ctx.userId,
-          workspaceId: ctx.workspaceId,
-        });
+        await assertOperationVisibleToCaller({ ...scope, operationId });
       } else if (userId && userId !== ctx.userId) {
         throw new TRPCError({
           code: 'FORBIDDEN',
@@ -171,7 +174,18 @@ export const operationStatusRouter = router({
         userId: operationId ? undefined : ctx.userId,
       });
 
-      return result;
+      if (operationId) {
+        await assertOperationVisibleToCaller({ ...scope, operationId });
+        return result;
+      }
+      const ids = await readableInterventionIds(
+        scope,
+        result.pendingInterventions.map((item) => item.operationId),
+      );
+      const pendingInterventions = result.pendingInterventions.filter((item) =>
+        ids.has(item.operationId),
+      );
+      return { ...result, pendingInterventions, totalCount: pendingInterventions.length };
     }),
   /**
    * Get SubAgent task execution status

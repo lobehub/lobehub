@@ -24,6 +24,7 @@ export async function scheduleArchiveCheck(
     const [op] = await tx
       .select({
         completedAt: agentOperations.completedAt,
+        sourceDeletedAt: agentOperations.sourceDeletedAt,
         createdAt: agentOperations.createdAt,
         metadata: agentOperations.metadata,
         traceS3Key: agentOperations.traceS3Key,
@@ -33,6 +34,13 @@ export async function scheduleArchiveCheck(
       .for('share');
     if (!op?.completedAt) return;
     const state = loopState(op, deploymentId);
+    if (op.sourceDeletedAt || state?.accessRevoked) {
+      await tx
+        .update(archives)
+        .set({ expiresAt: new Date() })
+        .where(and(eq(archives.operationId, operationId), eq(archives.deploymentId, deploymentId)));
+      return;
+    }
     if (state?.tracePolicy !== 'full' || state.phase !== 'committed') return;
     const now = new Date();
     const expiresAt = new Date(op.createdAt.getTime() + retentionDays() * 86_400_000);

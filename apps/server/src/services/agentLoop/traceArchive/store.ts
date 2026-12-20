@@ -20,6 +20,7 @@ import { hostEncode, hostPhase, hostVolume } from '@/server/utils/loopHostObserv
 import { loopState } from '../state';
 import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
 import { repairedReason } from './health';
+import { canRetainTrace, discardRetiredUpload } from './retirement';
 import { missingSteps, publishRevision, retentionDays } from './revision';
 
 type Request = TraceBatch | TraceSeal;
@@ -64,7 +65,7 @@ async function owner(
       workspaceId: agentOperations.workspaceId,
     })
     .from(agentOperations)
-    .where(eq(agentOperations.id, request.operationId));
+    .where(and(eq(agentOperations.id, request.operationId), canRetainTrace()));
   const [row] = lock ? await lookup.for('share') : await lookup;
   if (!row) denied();
   const state = loopState(row, deployment.LOOP_DEPLOYMENT_ID);
@@ -240,8 +241,13 @@ export async function appendTrace(
   hostVolume('trace.raw', segment.bytes.byteLength);
   hostVolume('trace.steps', segment.entries.length);
   // No PG transaction remains open while the object service is slow.
-  await storeSegment(objects, segment);
-  return hostPhase('trace.index', () => publish(db, deployment, request, segment));
+  try {
+    await storeSegment(objects, segment);
+    return await hostPhase('trace.index', () => publish(db, deployment, request, segment));
+  } catch (error) {
+    await discardRetiredUpload(db, request.operationId, objects, segment.objectKey);
+    throw error;
+  }
 }
 
 export function sealTrace(db: LobeChatDatabase, deployment: LoopDeployment, request: TraceSeal) {

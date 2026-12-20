@@ -13,6 +13,7 @@ import { FileS3 } from '@/server/modules/S3';
 import { archiveRoot, selectStep, type TraceObjects } from './codec';
 import { readPublishedSegment, unavailableSteps } from './health';
 import { frozenSteps, segmentColumns } from './resolve';
+import { canRetainTrace } from './retirement';
 
 export type TraceQuery = {
   operationId: string;
@@ -46,6 +47,7 @@ export async function publicationRecord(
     .where(
       and(
         eq(archives.operationId, input.operationId),
+        canRetainTrace(),
         sql`${agentOperations.metadata}->'loop'->>'tracePolicy' = 'full'`,
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${archives.deploymentId}`,
         gt(archives.expiresAt, new Date()),

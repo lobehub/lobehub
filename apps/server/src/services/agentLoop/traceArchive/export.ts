@@ -14,6 +14,7 @@ import { legacyCalls } from './pool';
 import { type publication, publicationRecord, streamSteps } from './read';
 import { scheduleArchiveCheck } from './reconcile';
 import { readPool } from './resolve';
+import { discardRetiredUpload } from './retirement';
 
 // Serialize a compatibility file one step at a time. The object stream never
 // passes through tRPC and a long run cannot pin every decompressed segment.
@@ -67,50 +68,60 @@ export async function exportTrace(
   if (version.state === 'recording') await readPool(db, op.id, version.covered);
   const key = `${root}snapshot-${version.version}.json.zst`;
   if (op.traceS3Key === key) return key;
-  const source = Readable.from(legacyBytes(db, objects, op, version));
-  const compressed = createZstdCompress();
-  source.once('error', (error) => compressed.destroy(error));
   try {
-    await objects.uploadStream(key, source.pipe(compressed), 'application/zstd', { private: true });
-  } finally {
-    source.destroy();
-    compressed.destroy();
+    const source = Readable.from(legacyBytes(db, objects, op, version));
+    const compressed = createZstdCompress();
+    source.once('error', (error) => compressed.destroy(error));
+    try {
+      await objects.uploadStream(key, source.pipe(compressed), 'application/zstd', {
+        private: true,
+      });
+    } finally {
+      source.destroy();
+      compressed.destroy();
+    }
+    // A previously authorized upload may finish after the retention sweep.
+    // The key is derived from the confirmed owner and immutable revision.
+    if (expiresAt.getTime() <= Date.now()) {
+      await objects.deleteFile(key);
+      throw new TRPCError({ code: 'NOT_FOUND' });
+    }
+    // Use the same operation -> archive lock order as ingestion. A requested
+    // partial export never supersedes a final snapshot.
+    await db.transaction(async (tx) => {
+      await tx
+        .select({ id: agentOperations.id })
+        .from(agentOperations)
+        .where(eq(agentOperations.id, op.id))
+        .for('update');
+      await publicationRecord(
+        tx as unknown as LobeChatDatabase,
+        { operationId: op.id, version: version.version },
+        root,
+      );
+      if (version.state !== 'ready' || !op.completedAt) return;
+      const [published] = await tx
+        .update(archives)
+        .set({ exportKey: key, retryAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(archives.operationId, op.id),
+            eq(archives.revision, version.version),
+            gt(archives.expiresAt, new Date()),
+          ),
+        )
+        .returning({ id: archives.operationId });
+      if (!published) throw new TRPCError({ code: 'NOT_FOUND' });
+      await tx
+        .update(agentOperations)
+        .set({ traceS3Key: key })
+        .where(eq(agentOperations.id, op.id));
+    });
+    return key;
+  } catch (error) {
+    await discardRetiredUpload(db, op.id, objects, key);
+    throw error;
   }
-  // A previously authorized upload may finish after the retention sweep.
-  // The key is derived from the confirmed owner and immutable revision.
-  if (expiresAt.getTime() <= Date.now()) {
-    await objects.deleteFile(key);
-    throw new TRPCError({ code: 'NOT_FOUND' });
-  }
-  // Use the same operation -> archive lock order as ingestion. A requested
-  // partial export never supersedes a final snapshot.
-  await db.transaction(async (tx) => {
-    await tx
-      .select({ id: agentOperations.id })
-      .from(agentOperations)
-      .where(eq(agentOperations.id, op.id))
-      .for('update');
-    await publicationRecord(
-      tx as unknown as LobeChatDatabase,
-      { operationId: op.id, version: version.version },
-      root,
-    );
-    if (version.state !== 'ready' || !op.completedAt) return;
-    const [published] = await tx
-      .update(archives)
-      .set({ exportKey: key, retryAt: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(archives.operationId, op.id),
-          eq(archives.revision, version.version),
-          gt(archives.expiresAt, new Date()),
-        ),
-      )
-      .returning({ id: archives.operationId });
-    if (!published) throw new TRPCError({ code: 'NOT_FOUND' });
-    await tx.update(agentOperations).set({ traceS3Key: key }).where(eq(agentOperations.id, op.id));
-  });
-  return key;
 }
 
 async function expire(db: LobeChatDatabase, objects: TraceObjects, archive: AgentTraceArchive) {
