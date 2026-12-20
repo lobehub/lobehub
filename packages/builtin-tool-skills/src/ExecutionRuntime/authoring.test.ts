@@ -137,6 +137,30 @@ describe('SkillAuthoringRuntime', () => {
       expect(result.error.type).toBe('AGENT_NOT_FOUND');
       expect(service.createSkill).not.toHaveBeenCalled();
     });
+
+    it('asks for the skill name as a Markdown link to its page', async () => {
+      const service = createService({
+        createSkill: vi.fn(async () => ({
+          description: 'Weekly report',
+          files: [],
+          id: 'skill-1',
+          name: 'weekly-report',
+          url: 'https://app.lobehub.com/acme/skill/skill-1',
+          version: 1,
+        })),
+      });
+      const runtime = new SkillAuthoringRuntime(service);
+
+      const result = await runtime.createSkill(
+        { body: 'b', description: 'd', name: 'weekly-report', note: 'n' },
+        context,
+      );
+
+      expect(result.content).toContain(
+        '[weekly-report](https://app.lobehub.com/acme/skill/skill-1)',
+      );
+      expect(result.content).not.toContain('include this link');
+    });
   });
 
   describe('registry errors', () => {
@@ -294,6 +318,29 @@ describe('SkillAuthoringRuntime', () => {
         'Updated skill "weekly-report" to version 3; it now has SKILL.md only.',
       );
       expect(result.state).toEqual({ files: [], id: 'skill-1', name: 'weekly-report', version: 3 });
+    });
+
+    it('links the updated skill by name', async () => {
+      const service = createService({
+        updateSkill: vi.fn(async () => ({
+          description: 'Weekly report',
+          files: [],
+          id: 'skill-1',
+          name: 'weekly-report',
+          url: 'https://app.lobehub.com/acme/skill/skill-1',
+          version: 3,
+        })),
+      });
+      const runtime = new SkillAuthoringRuntime(service);
+
+      const result = await runtime.updateSkill(
+        { baseVersion: 2, name: 'weekly-report', note: 'n' },
+        context,
+      );
+
+      expect(result.content).toContain(
+        '[weekly-report](https://app.lobehub.com/acme/skill/skill-1)',
+      );
     });
 
     it('needs a note on create too', async () => {
