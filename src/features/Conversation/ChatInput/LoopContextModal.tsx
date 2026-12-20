@@ -24,6 +24,7 @@ import {
   type LoopBudgetDetails,
   readLoopContext,
 } from './loopContext';
+import { LoopRouteDetails } from './LoopRouteDetails';
 import { loopForTopic } from './loopRun';
 
 const noSubscription = () => () => {};
@@ -231,6 +232,9 @@ const BudgetCard = ({
         <Text type={'danger'}>{t('loop.context.rejected')}</Text>
       )}
       {!preview && value.speed && <Speed speed={value.speed} />}
+      {!preview && (
+        <LoopRouteDetails calibration={value.calibration} usageSummary={value.usageSummary} />
+      )}
       {!!value.unknown?.length && (
         <Text type={'secondary'}>
           {t('loop.context.missing', {

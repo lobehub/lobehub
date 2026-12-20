@@ -1309,6 +1309,24 @@ export default {
   'loop.action.retry': 'Retry',
   'loop.action.loadError': 'Could not load approval requests.',
   'loop.action.pending': 'Waiting for approval',
+  'loop.context.route.calibrated': 'Adjusted by ×{{factor}} using {{samples}} earlier samples',
+  'loop.context.route.cost': 'Reported cost {{amount}}',
+  'loop.context.route.estimated':
+    'Estimated input for {{requests}} requests without reports ≈ {{amount}} tokens',
+  'loop.context.route.hit':
+    'Cache hit rate {{rate}} across {{amount}} input tokens with cache reports',
+  'loop.context.route.input': 'Reported input {{amount}} tokens',
+  'loop.context.route.median': 'Median signed error {{percent}}',
+  'loop.context.route.p95': 'P95 absolute relative error {{percent}}',
+  'loop.context.route.prediction':
+    '{{estimator}} estimated {{raw}} input tokens before adjustment, {{prediction}} after',
+  'loop.context.route.reports': '{{reports}} of {{requests}} requests reported',
+  'loop.context.route.requests': '{{requests}} requests on this model route during this run',
+  'loop.context.route.title': 'Model usage and estimate accuracy',
+  'loop.context.route.uncertain':
+    'Low confidence from {{samples}} earlier samples. No adjustment applied.',
+  'loop.context.route.zero':
+    'Mean absolute error for {{samples}} zero-input cases was {{amount}} tokens',
   'loop.context.branch': 'Current thread',
   'loop.context.main': 'Main conversation',
   'loop.context.raw': 'Source estimates ≈ {{amount}} tokens',
