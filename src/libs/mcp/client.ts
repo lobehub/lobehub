@@ -48,6 +48,7 @@ import { legacySse } from './legacySse';
 import { getToolUiResourceUri, isToolVisibleToApp, MCP_APPS_CLIENT_CAPABILITIES } from './mcpApp';
 import { inspectMcp, type McpInspection } from './protocol';
 import { createMCPSSRFBlockedError, isMCPSSRFBlockedError, mcpSsrfSafeFetch } from './ssrf';
+import { captureStdioDiagnostics } from './stdioDiagnostics';
 import { callWithTasks, mcpTasksExtension } from './tasks';
 import { getMcpToolTimeoutMs } from './timeout';
 import {
@@ -231,6 +232,7 @@ export class MCPClient {
             ...getDefaultEnvironment(),
             ...params.env,
           },
+          stderr: 'pipe',
         });
         break;
       }
@@ -253,6 +255,10 @@ export class MCPClient {
     options: { onProgress?: (progress: Progress) => void; signal?: AbortSignal } = {},
   ) {
     log('Initializing MCP connection...');
+    const diagnostics =
+      this.params.type === 'stdio' && this.transport instanceof StdioClientTransport
+        ? captureStdioDiagnostics(this.transport, this.params.env)
+        : undefined;
 
     try {
       await this.mcp.connect(this.transport, {
@@ -292,25 +298,23 @@ export class MCPClient {
         throw e;
       }
 
-      // A second diagnostic spawn could execute an external command twice.
+      const metadata = {
+        errorLog: diagnostics?.read(),
+        originalError: (e as Error).message,
+        params: { type: this.params.type },
+        step: 'mcp_connect',
+      };
       if (SdkError.isInstance(e) && e.code === SdkErrorCode.ConnectionClosed) {
         throw createMCPError(
           'CONNECTION_FAILED',
           'Failed to connect to MCP server, please check your configuration',
-          {
-            originalError: (e as Error).message,
-            params: { type: this.params.type },
-            step: 'mcp_connect',
-          },
+          metadata,
         );
       }
 
-      // Wrap other unknown errors
-      throw createMCPError('UNKNOWN_ERROR', (e as Error).message, {
-        originalError: (e as Error).message,
-        params: { type: this.params.type },
-        step: 'mcp_connect',
-      });
+      throw createMCPError('UNKNOWN_ERROR', (e as Error).message, metadata);
+    } finally {
+      diagnostics?.release();
     }
   }
 

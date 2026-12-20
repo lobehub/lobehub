@@ -1,7 +1,10 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
 
+import type { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MCPClient } from '../index';
@@ -42,9 +45,12 @@ describe('MCPClient', () => {
     }, TIMEOUT);
 
     it(
-      'should create and initialize an instance with stdio transport',
+      'initializes stdio and drains later stderr without retaining the startup listener',
       () => {
         expect(mcpClient).toBeInstanceOf(MCPClient);
+        const { stderr } = mcpClient['transport'] as StdioClientTransport;
+        expect(stderr?.listenerCount('data')).toBe(0);
+        expect(stderr).toMatchObject({ readableFlowing: true });
       },
       TIMEOUT,
     );
@@ -129,9 +135,8 @@ describe('MCPClient', () => {
   });
 
   // Regression for https://github.com/lobehub/lobehub/issues/17307:
-  // neither the main stdio transport nor the failure-path pre-check may spread
-  // the full server process.env into the spawned subprocess, otherwise
-  // server-side secrets leak to the MCP process.
+  // Only the SDK's default environment and explicit MCP settings may reach
+  // the subprocess, including when startup fails.
   describe('Stdio env isolation (#17307)', () => {
     const TIMEOUT = 120_000;
 
@@ -168,7 +173,7 @@ describe('MCPClient', () => {
     });
 
     it(
-      'does not leak server process.env secrets to the pre-check subprocess',
+      'retains startup diagnostics from the original child without leaking server secrets',
       async () => {
         const SECRET_KEY = 'LOBE_TEST_SECRET_LEAK';
         const SECRET_VALUE = 'super-secret-should-not-leak-1234';
@@ -177,10 +182,7 @@ describe('MCPClient', () => {
 
         process.env[SECRET_KEY] = SECRET_VALUE;
         try {
-          // Print ONLY the two probed keys to stderr (never the whole env), then
-          // exit non-zero so the main transport connect fails and the pre-check
-          // path we are guarding runs. Keeping the dump narrow avoids writing
-          // unrelated CI/server secrets into errorLog if this test ever fails.
+          // Print only the two probed keys. Do not dump the test runner's environment.
           const childScript = `console.error('${SECRET_KEY}=' + (process.env.${SECRET_KEY} ?? '') + '\\n${ALLOWED_KEY}=' + (process.env.${ALLOWED_KEY} ?? '')); process.exit(1);`;
           const mcpClient = new MCPClient({
             id: 'env-leak-test',
@@ -206,6 +208,43 @@ describe('MCPClient', () => {
           expect(errorLog).toContain(ALLOWED_VALUE);
         } finally {
           delete process.env[SECRET_KEY];
+        }
+      },
+      TIMEOUT,
+    );
+    it(
+      'runs a failing command once and bounds its diagnostic tail without logging it',
+      async () => {
+        const dir = await mkdtemp(path.join(tmpdir(), 'mcp-startup-'));
+        const marker = path.join(dir, 'starts');
+        const capture = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const client = new MCPClient({
+            args: [
+              '-e',
+              `require('node:fs').appendFileSync(process.argv[1], 'start\\n');
+             process.stderr.write('x'.repeat(256 * 1024) + '\\n');
+             process.stderr.write(process.env.TEST_API_KEY + '\\nlast diagnostic\\n');
+             process.exitCode = 1;`,
+              marker,
+            ],
+            command: process.execPath,
+            env: { TEST_API_KEY: 'private-fixture-value' },
+            name: 'failed startup',
+            type: 'stdio',
+          });
+          const error = await client.initialize().catch((cause) => cause);
+          const diagnostic = error?.data?.metadata?.errorLog;
+          expect(await readFile(marker, 'utf8')).toBe('start\n');
+          expect(diagnostic).toContain('last diagnostic');
+          expect(diagnostic).not.toContain('private-fixture-value');
+          expect(Buffer.byteLength(diagnostic)).toBeLessThanOrEqual(8192);
+          expect(inspect([debugLog.mock.calls, capture.mock.calls])).not.toContain(
+            'last diagnostic',
+          );
+        } finally {
+          capture.mockRestore();
+          await rm(dir, { force: true, recursive: true });
         }
       },
       TIMEOUT,

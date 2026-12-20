@@ -16,6 +16,7 @@ import { channelRunMetadata, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobec
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { signManagedDeviceToken, signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { IoRedisRedisProvider } from '@/server/modules/Redis/redis';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
@@ -551,6 +552,121 @@ describe('managed credential command exchange', () => {
       .set({ parentOperationId: 'op-parent', trigger: 'channel' })
       .where(eq(agentOperations.id, input.operationId));
     expect((await authorize(headless)).success).toBe(false);
+  });
+
+  describe('private Channel run credentials', () => {
+    const run = {
+      deviceId,
+      operationId: input.operationId,
+      runWorkspaceId: workspaceId,
+      userId,
+      workspaceId,
+    };
+    const op = eq(agentOperations.id, input.operationId);
+    const topic = eq(topics.id, input.topicId);
+    const grants = {
+      ...channelRunMetadata({ requesterAuthored: true }),
+      attachedCredentials: ['GITHUB_TOKEN'],
+      managedCredentialApprovals: [approved],
+    };
+
+    beforeEach(async () => {
+      mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
+      await db.update(topics).set({ trigger: 'channel' }).where(topic);
+      await db.update(agentOperations).set({ trigger: 'channel', metadata: grants }).where(op);
+    });
+
+    it('allows only the selected managed device without exposing the run to creator-facing readers', async () => {
+      const operations = new AgentOperationModel(db, userId, workspaceId);
+      expect(await operations.findOwnOperationById(input.operationId)).toBeNull();
+      const command = await issueManagedCredentialCommand(input);
+      const ticket = await issueRunCredentialTicket(db, run);
+      expect(ticket).toBeDefined();
+      const foreign = await deviceToken(workspaceId, workspaceId, 'other-device');
+      expect((await post(foreign, { ticket: command })).status).toBe(403);
+      expect((await post(foreign, { ticket }, 'run-credentials')).status).toBe(403);
+      expect(mock.env).not.toHaveBeenCalled();
+      const current = await deviceToken();
+      expect((await post(current, { ticket: command })).status).toBe(200);
+      expect((await post(current, { ticket }, 'run-credentials')).status).toBe(200);
+      expect(mock.env).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      'steer',
+      'child',
+      'relay',
+      'different owner',
+      'different space',
+      'visitor',
+      'share',
+      'revoked',
+      'trashed',
+      'purged',
+    ])('rejects %s at redemption and does not issue a new ticket', async (reason) => {
+      const command = await issueManagedCredentialCommand(input);
+      const ticket = await issueRunCredentialTicket(db, run);
+      expect(ticket).toBeDefined();
+      switch (reason) {
+        case 'steer': {
+          await db
+            .update(agentOperations)
+            .set({ metadata: { ...grants, ...channelRunMetadata({ requesterAuthored: false }) } })
+            .where(op);
+          break;
+        }
+        case 'child': {
+          await db.update(agentOperations).set({ parentOperationId: 'op-parent' }).where(op);
+          break;
+        }
+        case 'relay': {
+          await db.update(agentOperations).set({ trigger: 'webhook' }).where(op);
+          break;
+        }
+        case 'different owner': {
+          await db.update(topics).set({ userId: enroller }).where(topic);
+          break;
+        }
+        case 'different space': {
+          await db.update(topics).set({ workspaceId: null }).where(topic);
+          break;
+        }
+        case 'visitor': {
+          await db.update(topics).set({ senderId: enroller }).where(topic);
+          break;
+        }
+        case 'share': {
+          await db
+            .update(agentOperations)
+            .set({ metadata: { ...grants, loop: { agentShare: { visitorUserId: enroller } } } })
+            .where(op);
+          break;
+        }
+        case 'revoked': {
+          await db
+            .update(agentOperations)
+            .set({ metadata: { ...grants, loop: { accessRevoked: true } } })
+            .where(op);
+          break;
+        }
+        case 'trashed': {
+          await db.update(topics).set({ isDeleted: true }).where(topic);
+          break;
+        }
+        case 'purged': {
+          await db.delete(topics).where(topic);
+          break;
+        }
+      }
+      const current = await deviceToken();
+      expect((await post(current, { ticket: command })).status).toBe(403);
+      expect((await post(current, { ticket }, 'run-credentials')).status).toBe(403);
+      await expect(issueManagedCredentialCommand(input)).rejects.toThrow(
+        'Managed credential command unavailable',
+      );
+      expect(await issueRunCredentialTicket(db, run)).toBeUndefined();
+      expect(mock.env).not.toHaveBeenCalled();
+    });
   });
 
   it('redeems only once across concurrent requests with the bound device and pool', async () => {

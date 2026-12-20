@@ -89,7 +89,7 @@ describe('MCP SDK v2 error handling', () => {
     },
   );
 
-  it('classifies closed stdio connections after a successful command precheck', async () => {
+  it('classifies a closed stdio connection even when the process produced no diagnostics', async () => {
     vi.spyOn(McpProtocolClient.prototype, 'connect').mockRejectedValue(
       new SdkError(SdkErrorCode.ConnectionClosed, 'Connection closed'),
     );

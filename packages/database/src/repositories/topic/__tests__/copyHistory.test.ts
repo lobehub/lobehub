@@ -158,6 +158,29 @@ describe('copying mixed-generation topic history', () => {
       ).toBeDefined();
     },
   );
+  it('stops at the selected result even when tools run in parallel or form a chain', async () => {
+    await seed(true, false);
+    await db.insert(messages).values({
+      ...access,
+      topicId,
+      id: 'serial',
+      parentId: 't1',
+      role: 'tool',
+      content: 'later result',
+    });
+
+    const fork = await repo.duplicate(topicId, undefined, { upToMessageId: 't1' });
+    expect(fork.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+    const [question, call, result] = fork.messages;
+    expect(call.parentId).toBe(question.id);
+    expect(result).toMatchObject({ content: 'first', parentId: call.id });
+    const plugin = await db.query.messagePlugins.findFirst({
+      where: eq(messagePlugins.id, result.id),
+    });
+    expect(plugin?.toolCallId).toMatch(/^toolu_/);
+    expect(call.tools).toMatchObject([{ id: plugin?.toolCallId }, {}]);
+  });
+
   it.each([true, false])(
     'also applies the agent default (%s) to copies of unbound topics',
     async (enabled) => {

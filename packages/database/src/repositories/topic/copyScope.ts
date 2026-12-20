@@ -75,24 +75,31 @@ export async function pruneCopiedGroups(tx: Pick<LobeChatDatabase, 'execute'>, t
       `);
 }
 
-/** Retain all results of an included call, even when parallel siblings
- * are not on the selected message's parent chain. */
+/** Complete earlier exchanges with parallel results outside the parent chain.
+ * A fork at a call or one of its results ends there, even if the source now
+ * has more results. A chained result must never extend that boundary. */
 export function selectPrefix(
   rows: readonly { id: string; parentId: string | null; role: string }[],
   messageId: string,
 ) {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const keep = new Set<string>();
+  const earlierAssistants = new Set<string>();
+  let pastBoundary = false;
   let id: string | null | undefined = messageId;
   while (id && !keep.has(id)) {
     // A raw parent can refer to a different topic or owner.
     const ancestor = byId.get(id);
     if (!ancestor) break;
     keep.add(ancestor.id);
+    // Walking backwards, the trailing tool rows belong to the boundary call.
+    if (pastBoundary && ancestor.role === 'assistant') earlierAssistants.add(ancestor.id);
+    if (ancestor.role !== 'tool') pastBoundary = true;
     id = ancestor.parentId;
   }
   for (const row of rows) {
-    if (row.role === 'tool' && row.parentId && keep.has(row.parentId)) keep.add(row.id);
+    if (row.role === 'tool' && row.parentId && earlierAssistants.has(row.parentId))
+      keep.add(row.id);
   }
   return keep;
 }

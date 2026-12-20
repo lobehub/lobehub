@@ -151,7 +151,14 @@ beforeEach(async () => {
       reasoning: { content: 'think' },
       role: 'assistant',
       tools: [
-        { apiName: 'query', arguments: '{}', id: 'call_b', identifier: 'search', type: 'default' },
+        {
+          apiName: 'query',
+          arguments: '{}',
+          id: 'call_b',
+          identifier: 'search',
+          result_msg_id: 'msg_b3',
+          type: 'default',
+        },
       ],
       topicId: TOPIC,
       userId: USER,
@@ -211,6 +218,20 @@ describe('POST /:id/clone, /:id/fork, /:id/branch', () => {
     expect(res.status).toBe(201);
     const topic = TopicSchema.parse(await data(res));
     expect(topic).toMatchObject({ messageCount: 2, title: 'Pelican notes' });
+    const copied = await topicMessages(topic.id);
+    expect(copied).toMatchObject([
+      { content: 'tell me about pelicans', parentId: null, role: 'user' },
+      {
+        content: 'Searching',
+        parentId: copied[0].id,
+        role: 'assistant',
+        tools: [{ apiName: 'query', id: expect.stringMatching(/^toolu_/), result_msg_id: null }],
+      },
+    ]);
+    expect(copied[0].id).not.toBe('msg_b1');
+    expect((await topicMessages(TOPIC))[1].tools).toMatchObject([
+      { id: 'call_b', result_msg_id: 'msg_b3' },
+    ]);
   });
 
   it('branch ends at the user message with the new content', async () => {
