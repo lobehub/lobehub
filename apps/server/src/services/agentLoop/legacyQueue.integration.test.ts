@@ -1,6 +1,6 @@
 import { RequestTrigger } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
@@ -18,6 +18,18 @@ import { type QueuedFollowUp, startQueuedFollowUp } from '../aiAgent/steerQueue'
 import { drainLegacyQueue, inheritLegacyQueue } from './legacyQueue';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
+
+// The Redis client snapshots its config on import. Only use the disposable
+// instance selected for this test, never a developer's configured database.
+vi.hoisted(() => {
+  vi.stubEnv('REDIS_URL', process.env.STEER_QUEUE_REAL_REDIS_URL);
+  vi.stubEnv('REDIS_PREFIX', `loop-legacy-queue-${crypto.randomUUID()}`);
+  for (const name of ['REDIS_DATABASE', 'REDIS_PASSWORD', 'REDIS_TLS', 'REDIS_USERNAME'])
+    vi.stubEnv(name, undefined);
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 vi.mock('./capabilities', async (original) => ({
   ...(await original<object>()),
