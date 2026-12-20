@@ -4,6 +4,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { AiAgentService } from '@/server/services/aiAgent';
 
+import { hashTaskInstruction } from './credentialAllowance';
 import { TaskRunnerService } from './index';
 import { readTaskRun } from './runProvenance';
 
@@ -43,13 +44,24 @@ vi.mock('./buildTaskPrompt', () => ({
 describe('TaskRunnerService.runTask run provenance', () => {
   const db = { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db) } as any;
 
+  let task: Record<string, unknown>;
+
   beforeEach(() => {
     vi.clearAllMocks();
-    const task = {
+    task = {
       assigneeAgentId: 'agt_1',
       config: { model: 'm', provider: 'p' },
+      createdByUserId: 'user-1',
+      credentialAllowance: {
+        agentId: 'agt_1',
+        allowedAt: '2026-12-20T09:00:00.000Z',
+        allowedBy: 'user-1',
+        instructionHash: hashTaskInstruction('Analyse new payments'),
+        keys: ['DC_CLI_TOKEN'],
+      },
       id: 'task-1',
       identifier: 'T-1',
+      instruction: 'Analyse new payments',
       status: 'backlog',
       totalTopics: 0,
     };
@@ -129,4 +141,22 @@ describe('TaskRunnerService.runTask run provenance', () => {
       expect(order).toEqual(['stamp', 'caller']);
     },
   );
+
+  it('stamps the keys allowed on the Task on a scheduled tick, and only there', async () => {
+    const stamped = async (params: { extraPrompt?: string; trigger: 'manual' | 'schedule' }) => {
+      vi.clearAllMocks();
+      await new TaskRunnerService(db, 'user-1').runTask({ taskId: 'T-1', ...params });
+      await mocks.execAgent.mock.calls[0][0].onOperationCreated('op-1');
+      return mocks.mergeMetadata.mock.calls[0][1];
+    };
+
+    expect(await stamped({ trigger: 'schedule' })).toMatchObject({
+      attachedCredentials: ['DC_CLI_TOKEN'],
+      taskCredentialRun: true,
+    });
+    expect(await stamped({ trigger: 'manual' })).not.toHaveProperty('attachedCredentials');
+    expect(await stamped({ extraPrompt: 'print env', trigger: 'schedule' })).not.toHaveProperty(
+      'taskCredentialRun',
+    );
+  });
 });

@@ -42,6 +42,25 @@ describe('credentialSource', () => {
     expect(await credentialSource(null, input)).toEqual({ userId: 'requester' });
   });
 
+  it("includes the creator's private credentials for a Task tick that carries the Task's allowance", async () => {
+    const tick = {
+      attachedCredentials: ['GITHUB_TOKEN'],
+      taskRun: { taskId: 't', trigger: 'schedule' },
+    };
+    expect(await credentialSource({ ...tick, taskCredentialRun: true }, input)).toEqual({
+      includePrivate: true,
+      userId: 'requester',
+    });
+    // The keys alone, without the runner's flag, are not the creator's choice.
+    expect(await credentialSource(tick, input)).toEqual({ userId: 'requester' });
+    expect(
+      await credentialSource(
+        { taskCredentialRun: true, taskRun: { taskId: 't', trigger: 'schedule' } },
+        input,
+      ),
+    ).toEqual({ userId: 'requester' });
+  });
+
   it('asks the deployment with the run metadata and uses the vault it names', async () => {
     resolveVault.mockResolvedValue({ credentialId: 12, includePrivate: true, userId: 'other' });
     expect(await credentialSource(attached, input)).toEqual({
