@@ -1,0 +1,210 @@
+// @vitest-environment node
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import { promisify } from 'node:util';
+
+import { ModelRuntime } from '@lobechat/model-runtime';
+import { expect, it, vi } from 'vitest';
+
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { StreamModelRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
+import {
+  initModelRuntimeFromDB,
+  resolveProviderResponseApiMode,
+} from '@/server/modules/ModelRuntime';
+
+import { releasePrefix } from './modelInput';
+import { toolAnchorFeature } from './modelToolChanges';
+import { reply, type Scenario } from './nativeModelFixture';
+import { createLoopHandlers } from './rpc';
+import { TurnStore } from './turnStore';
+
+vi.mock('@/server/modules/ModelRuntime', () => ({
+  initModelRuntimeFromDB: vi.fn(),
+  resolveProviderResponseApiMode: vi.fn(),
+}));
+vi.mock('./attempts', () => ({ finalizeAttempt: vi.fn() }));
+vi.mock('./hostHooks', () => ({ notifyStep: vi.fn(async () => {}) }));
+
+async function listen(server: Server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing loopback server');
+  return 'http://127.0.0.1:' + address.port;
+}
+
+const checkout = process.env.LOOP_INTEROP_GO_DIR;
+
+// Explicit opt-in. Run from OSS with LOOP_INTEROP_GO_DIR pointing at a trusted
+// Go checkout. The Go test uses an in-memory host for leases and action grants.
+// The model adapter, Connect stream, native SDK HTTP and SSE decoders are real.
+it.runIf(!!checkout)(
+  'checks native proposals and directory updates through the Go worker',
+  async () => {
+    let request!: StreamModelRequest;
+    const requests: { mode: string; count: number; run: number; delta: boolean }[] = [];
+    const directories: string[] = [];
+    const policies: string[] = [];
+    const upstream = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = Buffer.concat(chunks).toString();
+      const scenario = request.plan!.route!.routeRef;
+      const mode = scenario.replace(/^reject_/, '');
+      const changes = ['tool_addition', 'tool_search', 'additional_tools'].includes(mode);
+      const material = mode === 'catalog' || mode === 'policy';
+      if (mode === 'catalog') directories.push(body);
+      if (mode === 'policy') policies.push(body);
+      const delta = body.includes(
+        '"type":"' + (mode === 'tool_search' ? 'tool_search_output' : mode) + '"',
+      );
+      if (changes)
+        requests.push({ mode, count: JSON.parse(body).tools?.length, run: request.runNo, delta });
+      if (changes && scenario.startsWith('reject_') && delta) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: {
+              message: 'Unsupported parameter: ' + mode,
+              code: 'unsupported_parameter',
+              type: 'invalid_request_error',
+            },
+          }),
+        );
+      } else
+        reply(
+          res,
+          request.provider,
+          request.runNo > 1 ? 'text' : changes || material ? 'function' : (scenario as Scenario),
+        );
+    });
+    const handlers = createLoopHandlers({} as LobeChatDatabase, {} as LoopDeployment);
+    const endpoint = createServer(async (req, res) => {
+      const handler = handlers.get(req.url!);
+      if (!handler || req.url !== '/lobehub.loop.v1.AdapterService/StreamModel') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const response = await handler(
+        new Request('http://127.0.0.1' + req.url, {
+          method: 'POST',
+          headers: req.headers as Record<string, string>,
+          body: Buffer.concat(chunks),
+        }),
+      );
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      for await (const segment of response.body!) res.write(segment);
+      res.end();
+    });
+    try {
+      const baseURL = await listen(upstream);
+      const serviceURL = await listen(endpoint);
+      vi.spyOn(TurnStore.prototype, 'dispatch').mockImplementation(async (input) => {
+        request = input;
+        if (input.runNo === 1) releasePrefix(input);
+        const mode = input.plan!.route!.routeRef;
+        vi.stubEnv(
+          'OPENAI_RESPONSES_TOOL_ANCHORING',
+          mode.includes('tool_search') ? 'tool_search' : 'additional_tools',
+        );
+        vi.stubEnv('ANTHROPIC_ENABLE_INLINE_TOOLS', '1');
+        const plan = input.plan!;
+        const features = [...new Set([...plan.features, toolAnchorFeature])];
+        return {
+          agentId: 'agent',
+          userId: 'user',
+          topicId: 'topic',
+          operationId: input.turnId,
+          plan: { ...plan, features },
+        } as Awaited<ReturnType<TurnStore['dispatch']>>;
+      });
+      vi.mocked(initModelRuntimeFromDB).mockImplementation(async () =>
+        ModelRuntime.initializeWithProvider(request.provider, {
+          apiKey: 'local-only',
+          baseURL,
+          maxRetries: 0,
+          ...(request.provider === 'anthropic' && {
+            defaultHeaders: { 'anthropic-beta': 'inline-tools-2026-09-15' },
+          }),
+        }),
+      );
+      vi.mocked(resolveProviderResponseApiMode).mockImplementation(async () =>
+        request.provider === 'openai' ? 'responses' : undefined,
+      );
+      const { stdout } = await promisify(execFile)(
+        'go',
+        [
+          'test',
+          '-race',
+          '-run',
+          '^TestNativeConnectRuntime$',
+          '-count=1',
+          '-v',
+          './internal/worker',
+        ],
+        {
+          cwd: checkout,
+          env: {
+            HOME: process.env.HOME,
+            NEXT_PUBLIC_DEVELOPER_DEBUG: '0',
+            NEXT_PUBLIC_I18N_DEBUG: '0',
+            NEXT_PUBLIC_I18N_DEBUG_BROWSER: '0',
+            NEXT_PUBLIC_I18N_DEBUG_SERVER: '0',
+            PATH: process.env.PATH,
+            TMPDIR: process.env.TMPDIR,
+            LOOP_INTEROP_ADAPTER_URL: serviceURL,
+          },
+          timeout: 110_000,
+        },
+      ).catch((error: { stdout?: string; stderr?: string }) => {
+        throw new Error(
+          (error.stdout || error.stderr || 'Go test failed').slice(-5000) +
+            ' ' +
+            JSON.stringify(requests),
+        );
+      });
+      expect(stdout).toContain('--- PASS: TestNativeConnectRuntime (');
+      expect(directories).toHaveLength(4);
+      expect(policies).toHaveLength(4);
+      for (const offset of [0, 2]) {
+        expect(directories[offset]).toContain('guide-a.md');
+        expect(directories[offset]).not.toContain('guide-b.md');
+        const refreshed = directories[offset + 1];
+        expect(refreshed.match(/guide-a\.md/g)).toHaveLength(1);
+        expect(refreshed.match(/guide-b\.md/g)).toHaveLength(1);
+        const result = refreshed.search(/tool_result|function_call_output/);
+        expect(result).toBeGreaterThan(0);
+        expect(refreshed.indexOf('guide-b.md')).toBeGreaterThan(result);
+        expect(policies[offset]).toContain('identity-v4');
+        expect(policies[offset]).toContain('old-rule');
+        expect(policies[offset + 1]).toContain('identity-v5');
+        expect(policies[offset + 1]).not.toMatch(/old-rule|identity-v4|guide-a\.md/);
+      }
+      for (const mode of ['additional_tools', 'tool_search', 'tool_addition']) {
+        const run = requests.filter((r) => r.mode === mode).map((r) => [r.run, r.count, r.delta]);
+        expect(run).toEqual([
+          [1, 1, false],
+          [2, 1, true],
+          [1, 1, false],
+          [2, 1, true],
+          [2, 2, false],
+        ]);
+      }
+    } finally {
+      if (request) releasePrefix(request);
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+      for (const server of [endpoint, upstream]) {
+        server.closeAllConnections();
+        server.close();
+      }
+    }
+  },
+  120_000,
+);

@@ -249,7 +249,10 @@ async function callModel(
       (!completion.finishReason ||
         ['tool_use', 'STOP', 'completed'].includes(completion.finishReason))
         ? 'tool_calls'
-        : completion.finishReason || 'stop',
+        : !calls?.length &&
+            ['end_turn', 'STOP', 'completed'].includes(completion.finishReason ?? '')
+          ? 'stop'
+          : completion.finishReason || 'stop',
     toolCalls: calls?.map((call, index) =>
       create(ToolCallSchema, {
         name: call.function.name,

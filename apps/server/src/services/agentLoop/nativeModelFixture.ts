@@ -1,0 +1,101 @@
+import type { ServerResponse } from 'node:http';
+
+export type Scenario =
+  'text' | 'function' | 'untraced' | 'hosted' | 'mixed' | 'eof' | 'partialHosted';
+export function reply(res: ServerResponse, provider: string, scenario: Scenario) {
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const frame = (type: string, data: object) =>
+    res.write('event: ' + type + '\ndata: ' + JSON.stringify({ ...data, type }) + '\n\n');
+  const local = ['function', 'untraced', 'mixed', 'eof'].includes(scenario);
+  const remote = ['hosted', 'mixed', 'partialHosted'].includes(scenario);
+  const eof = ['eof', 'partialHosted'].includes(scenario);
+  if (provider === 'anthropic') {
+    frame('message_start', {
+      message: {
+        id: 'private_message',
+        model: 'claude-sonnet-4',
+        role: 'assistant',
+        type: 'message',
+        content: [],
+        usage: { input_tokens: 7, output_tokens: 0 },
+      },
+    });
+    const block = (index: number, type: string) => {
+      frame('content_block_start', {
+        index,
+        content_block: { id: 'use_' + index, name: 'lookup', type, input: {} },
+      });
+      frame('content_block_delta', {
+        index,
+        delta: { type: 'input_json_delta', partial_json: '{"n":1}' },
+      });
+      frame('content_block_stop', { index });
+    };
+    if (scenario === 'text') {
+      frame('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      frame('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'done' } });
+      frame('content_block_stop', { index: 0 });
+    }
+    if (remote) block(0, 'server_tool_use');
+    if (local) block(remote ? 1 : 0, 'tool_use');
+    if (!eof) {
+      frame('message_delta', {
+        delta: { stop_reason: scenario === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null },
+        usage: { output_tokens: 3 },
+      });
+      frame('message_stop', {});
+    }
+  } else {
+    const response = { id: 'private_response_handle', object: 'response', model: 'gpt-5' };
+    frame('response.created', { response: { ...response, status: 'in_progress' } });
+    const output: object[] = [];
+    const item = (data: object) => {
+      frame('response.output_item.added', { output_index: output.length, item: data });
+      frame('response.output_item.done', { output_index: output.length, item: data });
+      output.push(data);
+    };
+    if (scenario === 'text') {
+      const start = {
+        id: 'msg_test',
+        type: 'message',
+        role: 'assistant',
+        status: 'in_progress',
+        content: [],
+      };
+      frame('response.output_item.added', { output_index: 0, item: start });
+      frame('response.output_text.delta', {
+        output_index: 0,
+        content_index: 0,
+        item_id: start.id,
+        delta: 'done',
+      });
+      const end = {
+        ...start,
+        status: 'completed',
+        content: [{ type: 'output_text', text: 'done', annotations: [] }],
+      };
+      frame('response.output_item.done', { output_index: 0, item: end });
+      output.push(end);
+    }
+    if (remote) item({ id: 'web_tool', type: 'web_search_call', status: 'completed' });
+    if (local)
+      item({
+        id: 'fc_lookup',
+        type: 'function_call',
+        call_id: 'use_0',
+        name: 'lookup',
+        arguments: '{"n":1}',
+        status: 'completed',
+      });
+    if (!eof)
+      frame('response.completed', {
+        response: {
+          ...response,
+          output,
+          status: 'completed',
+          usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
+        },
+      });
+  }
+  res.end();
+}

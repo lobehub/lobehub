@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf';
-import { PolicyLoad } from '@lobechat/agent-templates';
+import { CLAW_POLICY, DocumentLoadPosition, PolicyLoad } from '@lobechat/agent-templates';
 import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
+import { filterDocumentsByRules, formatDocument } from '@lobechat/context-engine/agent-document';
 import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
@@ -49,6 +50,75 @@ function unavailable(source: string): never {
   });
 }
 
+type DocumentRow = Awaited<ReturnType<AgentDocumentsService['getAgentContextDocuments']>>[number];
+
+/** Template membership and source, never a filename or a user-selected
+ * position alone, grant system placement. External documents stay data. */
+function projectDocuments(docs: DocumentRow[], prompt?: string) {
+  const catalog: string[] = [];
+  const selected: {
+    before: boolean;
+    doc: DocumentRow;
+    id: string;
+    kind: string;
+    priority: number;
+    text: string;
+  }[] = [];
+  const context = { currentUserMessage: prompt, currentTime: new Date() };
+  for (const doc of docs) {
+    if (
+      doc.isFolder ||
+      doc.policyLoad === PolicyLoad.DISABLED ||
+      doc.policyLoadPosition === DocumentLoadPosition.MANUAL
+    )
+      continue;
+    const id = 'document:' + doc.documentId;
+    const source = {
+      id: doc.documentId,
+      filename: doc.filename,
+      loadRules: doc.loadRules,
+      policyLoadFormat: doc.policyLoadFormat,
+      content: doc.content,
+    };
+    if (!filterDocumentsByRules([source], context).length) continue;
+    if (
+      doc.policyLoad !== PolicyLoad.ALWAYS ||
+      doc.policyLoadPosition === DocumentLoadPosition.ON_DEMAND
+    ) {
+      catalog.push(JSON.stringify({ id, filename: doc.filename, description: doc.description }));
+      continue;
+    }
+    if (!doc.content?.trim()) {
+      if (doc.contentCharCount) unavailable('document');
+      continue;
+    }
+    const template =
+      doc.sourceType === AGENT_DOCUMENT_SOURCE_TYPE && doc.templateId === CLAW_POLICY.id
+        ? CLAW_POLICY.templates.find((entry) => entry.filename === doc.filename)
+        : undefined;
+    const kind = template
+      ? doc.filename === 'IDENTITY.md'
+        ? 'identity'
+        : 'instruction'
+      : 'document';
+    const position =
+      doc.policyLoadPosition === DocumentLoadPosition.BEFORE_SYSTEM ||
+      doc.policyLoadPosition === DocumentLoadPosition.SYSTEM_APPEND
+        ? doc.policyLoadPosition
+        : template?.loadPosition;
+    selected.push({
+      before: !!template && position === DocumentLoadPosition.BEFORE_SYSTEM,
+      doc,
+      id,
+      kind,
+      priority: doc.loadRules?.priority ?? template?.loadRules?.priority ?? 999,
+      text: formatDocument(source, context),
+    });
+  }
+  selected.sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { catalog: catalog.sort(), selected };
+}
+
 /** Only an explicit role, trusted run instruction or an agent-owned instruction
  * template may be placed in the system message. Imported text, snippets, skill
  * content and display names keep their source and remain untrusted data. */
@@ -83,6 +153,25 @@ export async function buildMaterials(
   const request = params.instructions;
   if (request && (role === request || role.endsWith('\n\n' + request)))
     role = role.slice(0, -request.length).trimEnd();
+  const { catalog, selected } = projectDocuments(
+    params.exclusivePluginIds
+      ? []
+      : await agentDocumentsService.getAgentContextDocuments(resolvedAgentId),
+    params.prompt,
+  );
+  const insertDocuments = (beforeSystem: boolean) => {
+    for (const { before, id, doc, kind, text, priority } of selected) {
+      if (before !== beforeSystem) continue;
+      add(id, kind, text, id, true, [
+        doc.updatedAt,
+        doc.templateId,
+        doc.sourceType,
+        before,
+        priority,
+      ]);
+    }
+  };
+  insertDocuments(true);
   if (role.trim()) add('system', 'system', role, 'agent:' + resolvedAgentId, true);
   if (request?.trim()) add('request', 'instruction', request, 'run', true);
 
@@ -91,25 +180,7 @@ export async function buildMaterials(
   // sponsor's files, persona, skills or connector catalogue. Reprojection
   // observes the same boundary even if the Agent has since been edited.
   if (params.exclusivePluginIds) return materials;
-  const docs = await agentDocumentsService.getAgentContextDocuments(resolvedAgentId);
-  const catalog: string[] = [];
-  for (const doc of docs) {
-    if (doc.isFolder || doc.policyLoad === PolicyLoad.DISABLED) continue;
-    const id = 'document:' + doc.documentId;
-    if (doc.policyLoad !== PolicyLoad.ALWAYS) {
-      catalog.push(JSON.stringify({ id, filename: doc.filename, description: doc.description }));
-      continue;
-    }
-    if (!doc.content?.trim() && !doc.contentCharCount) continue;
-    const trusted = doc.sourceType === AGENT_DOCUMENT_SOURCE_TYPE && doc.templateId === 'claw';
-    const kind =
-      trusted && doc.filename === 'IDENTITY.md'
-        ? 'identity'
-        : trusted && ['AGENTS.md', 'SOUL.md', 'TOOLS.md'].includes(doc.filename)
-          ? 'instruction'
-          : 'document';
-    add(id, kind, doc.content ?? '', id, true, doc.updatedAt);
-  }
+  insertDocuments(false);
   if (catalog.length) add('documents', 'catalog', catalog.join('\n'), 'agent:' + resolvedAgentId);
   if (!params.shareGate) {
     for (const kb of agent.knowledgeBases ?? []) {
