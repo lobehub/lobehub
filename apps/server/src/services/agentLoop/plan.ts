@@ -32,6 +32,7 @@ import { loopDeviceDiscovery } from './deviceDiscovery';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts } from './modelRoute';
+import { toolAnchorFeature, toolAnchorMode } from './modelToolChanges';
 import {
   bindToolGrants,
   canonical,
@@ -456,6 +457,12 @@ export async function buildPlan(
     ...(external ? ['hetero.v1'] : []),
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
+    ...(!external &&
+    tools.length &&
+    supported?.includes(toolAnchorFeature) &&
+    toolAnchorMode(turn.provider)
+      ? [toolAnchorFeature]
+      : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tools.some((tool) => !!tool.deviceOwnerId) ? [workspaceDeviceFeature] : []),
     ...(tools.some((tool) => tool.scopes[2] === 'mcp.device.v1') ? ['mcp.device.v1'] : []),

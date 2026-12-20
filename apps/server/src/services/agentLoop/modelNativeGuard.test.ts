@@ -23,6 +23,36 @@ describe('native request policy', () => {
       'responses',
       { input: [{ type: 'additional_tools', tools: [{ type: 'web_search_preview' }] }] },
     ],
+    [
+      'responses',
+      {
+        input: [
+          {
+            type: 'additional_tools',
+            role: 'developer',
+            tools: [{ type: 'function', name: 'lookup' }],
+          },
+        ],
+      },
+    ],
+    ['responses', { input: [{ type: 'tool_search_call', execution: 'server' }] }],
+    ['responses', { input: [{ type: 'tool_search_output', execution: 'client', tools: [] }] }],
+    [
+      'messages',
+      {
+        messages: [
+          {
+            role: 'system',
+            content: [
+              {
+                type: 'tool_addition',
+                tool: { type: 'tool_definition', definition: { name: 'lookup' } },
+              },
+            ],
+          },
+        ],
+      },
+    ],
     ['messages', { tools: [{ name: 'wait', type: 'wait_20261101' }] }],
     ['messages', { tools: [{ name: 'lookup', type: 'web_search_20250305' }] }],
     ['messages', { mcp_servers: [{ name: 'external' }] }],
@@ -39,7 +69,7 @@ describe('native request policy', () => {
     const gate = new NativePolicy(payload);
     const body = {
       store: false,
-      input: [{ type: 'additional_tools', tools: [{ type: 'function', name: 'lookup' }] }],
+      tools: [{ type: 'function', name: 'lookup' }],
     };
     gate.validate('responses', body);
     expect(gate.failure).toBeUndefined();

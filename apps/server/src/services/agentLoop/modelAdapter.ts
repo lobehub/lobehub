@@ -31,9 +31,11 @@ import {
   evidencePrefix,
   expandPrefix,
   payloadFor,
+  priorTools,
   rememberPrefix,
 } from './modelInput';
 import { NativePolicy } from './modelNative';
+import { ToolChanges } from './modelToolChanges';
 import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
 
@@ -100,7 +102,8 @@ async function callModel(
     ]),
   );
   boundary.payload = payload;
-  const native = new NativePolicy(payload);
+  const changes = await ToolChanges.prepare(input, owner, payload, priorTools(input));
+  const native = new NativePolicy(payload, changes);
   boundary.native = native;
   boundary.protocol = apiMode ?? 'chatCompletion';
   let calls: OnFinishData['toolsCalling'];
@@ -116,6 +119,7 @@ async function callModel(
     { ...payload, apiMode },
     {
       diagnostics: boundary.diagnostics,
+      ...changes?.options,
       beforeProviderRequest: native.validate,
       callback: {
         onProviderAction: native.providerAction,
@@ -322,7 +326,13 @@ export async function* streamModel(
       );
       finished = true;
       if (!frame.errorMessage)
-        rememberPrefix(input, owner, frame.evidence?.projectionCursor, boundary.comparison?.sample);
+        rememberPrefix(
+          input,
+          owner,
+          frame.evidence?.projectionCursor,
+          boundary.comparison?.sample,
+          boundary.native?.baseline(frame.toolCalls ?? []),
+        );
     }
     await writer.write(
       create(StreamModelResponseSchema, { ...frame, attemptId: input.attemptId, seq: ++seq }),

@@ -133,6 +133,13 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
     !response?.eventCount &&
     status !== undefined &&
     [400, 401, 403, 404, 413, 422, 429].includes(status);
+  if (rejected && boundary.called && (status === 400 || status === 422)) {
+    const nested = isRecord(detail.error) ? detail.error : {};
+    const fields = [code, detailText, value.param, detail.param, nested.param, nested.message]
+      .filter((value) => typeof value === 'string')
+      .join(' ');
+    if (boundary.native?.rejectChanges(fields)) errorClass = 'unsupported_tool_delta';
+  }
   return {
     errorClass,
     disposition: !boundary.called ? 'not_sent' : rejected ? 'rejected' : 'unknown',

@@ -15,6 +15,7 @@ import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { PrefixComparison, type PrefixSample } from './modelPrefix';
 import { selectedOptions } from './modelSampling';
+import type { ToolBaseline } from './modelToolChanges';
 import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
 
@@ -27,6 +28,7 @@ type CacheEntry = {
   sample?: PrefixSample;
   projection?: { projectionDigest?: string; route: string; system: string };
   size: number;
+  tools?: ToolBaseline;
 };
 const cache = new Map<string, CacheEntry>();
 // Bind a hit to the exact immutable input before any asynchronous database
@@ -70,6 +72,11 @@ function armExpiry() {
 
 export function releasePrefix(request: Pick<StreamModelRequest, 'turnId' | 'epoch'>) {
   evict(cacheKey(request));
+}
+
+export function priorTools(request: StreamModelRequest) {
+  const prior = cache.get(cacheKey(request));
+  return prior?.tools && prior.expires > Date.now() ? prior : undefined;
 }
 
 export function comparePrefix(input: StreamModelRequest, owner: Owner) {
@@ -145,6 +152,7 @@ export function rememberPrefix(
   owner?: Owner,
   cursor?: ProjectionCursor,
   sample?: PrefixSample,
+  tools?: ToolBaseline,
 ) {
   if (!request.planDigest) return;
   const prior = expandedFrom.get(request);
@@ -177,6 +185,11 @@ export function rememberPrefix(
   const key = cacheKey(request);
   evict(key);
   if (size > cap) return;
+  if (tools) {
+    const placementBytes = Buffer.byteLength(JSON.stringify(tools));
+    if (size + placementBytes <= cap) size += placementBytes;
+    else tools = undefined;
+  }
   if (sample && size + sample.bytes + 512 <= cap) size += sample.bytes + 512;
   else sample = undefined;
   const now = Date.now();
@@ -190,6 +203,7 @@ export function rememberPrefix(
     expires: now + 120000,
     messages: request.messages,
     sample,
+    tools,
     projection,
     size,
   });

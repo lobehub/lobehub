@@ -6,6 +6,10 @@ import type {
 } from '@lobechat/model-runtime';
 import { isRecord } from '@lobechat/utils/object';
 
+import type { ToolCall } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import type { AnchorMode, ToolChanges } from './modelToolChanges';
+
 type Validation = NonNullable<ChatMethodOptions['beforeProviderRequest']>;
 type Mode = Parameters<Validation>[0];
 type Issue =
@@ -25,7 +29,7 @@ function localTools(mode: Mode, tools: unknown, allowed: Set<string>) {
         return (
           (tool.type === undefined || tool.type === 'custom') &&
           typeof tool.name === 'string' &&
-          allowed.has(tool.name)
+          allowed.delete(tool.name)
         );
       }
       const def = mode === 'responses' ? tool : tool.function;
@@ -33,7 +37,7 @@ function localTools(mode: Mode, tools: unknown, allowed: Set<string>) {
         tool.type === 'function' &&
         isRecord(def) &&
         typeof def.name === 'string' &&
-        allowed.has(def.name)
+        allowed.delete(def.name)
       );
     })
   );
@@ -46,8 +50,11 @@ export class NativePolicy {
   #mode?: Mode;
   #issue?: Issue;
   #allowed: Set<string>;
-  constructor(payload: ChatStreamPayload) {
+  #changes?: ToolChanges;
+  #actual?: AnchorMode;
+  constructor(payload: ChatStreamPayload, changes?: ToolChanges) {
     this.#allowed = new Set(payload.tools?.map(({ function: fn }) => fn.name));
+    this.#changes = changes;
   }
 
   validate: Validation = (mode, body) => {
@@ -61,23 +68,102 @@ export class NativePolicy {
       (mode === 'responses' && body.store !== false)
     )
       this.#reject('provider_state_disabled');
+    const remaining = new Set(this.#allowed);
     if (
       body.mcp_servers != null ||
       body.web_search_options != null ||
       body.container != null ||
-      !localTools(mode, body.tools, this.#allowed)
+      !localTools(mode, body.tools, remaining)
     )
       this.#reject('native_tools_disabled');
     if (mode === 'responses' && Array.isArray(body.input)) {
+      let pending: string | undefined;
       for (const item of body.input) {
         if (!isRecord(item)) continue;
         if (item.type === 'item_reference') this.#reject('provider_state_disabled');
-        if (item.type === 'additional_tools' && !localTools(mode, item.tools, this.#allowed))
-          this.#reject('native_tools_disabled');
+        if (pending && item.type !== 'tool_search_output') this.#reject('native_tools_disabled');
+        if (item.type === 'additional_tools') {
+          if (item.role !== 'developer') this.#reject('native_tools_disabled');
+          this.#check('additional_tools', mode, item.tools, remaining);
+        }
+        if (item.type === 'tool_search_call') {
+          if (
+            this.#changes?.expected !== 'tool_search' ||
+            item.execution !== 'client' ||
+            typeof item.call_id !== 'string' ||
+            !item.call_id ||
+            item.status !== 'completed'
+          )
+            this.#reject('native_tools_disabled');
+          pending = item.call_id;
+        }
+        if (item.type === 'tool_search_output') {
+          if (
+            !pending ||
+            item.call_id !== pending ||
+            item.execution !== 'client' ||
+            item.status !== 'completed'
+          )
+            this.#reject('native_tools_disabled');
+          this.#check('tool_search', mode, item.tools, remaining);
+          pending = undefined;
+        }
+      }
+      if (pending) this.#reject('native_tools_disabled');
+    }
+    if (mode === 'messages' && Array.isArray(body.messages)) {
+      for (const item of body.messages) {
+        if (!isRecord(item) || !Array.isArray(item.content)) continue;
+        for (const block of item.content) {
+          if (!isRecord(block) || block.type !== 'tool_addition') continue;
+          if (
+            item.role !== 'system' ||
+            !isRecord(block.tool) ||
+            block.tool.type !== 'tool_definition'
+          )
+            this.#reject('native_tools_disabled');
+          this.#check('tool_addition', mode, [block.tool.definition], remaining);
+        }
       }
     }
+    // Never let a fallback silently discard a selected definition.
+    if (remaining.size && this.#changes) this.#reject('native_tools_disabled');
     this.#mode = mode;
   };
+  #check(kind: AnchorMode, mode: Mode, tools: unknown, remaining: Set<string>) {
+    if (
+      this.#changes?.expected !== kind ||
+      !Array.isArray(tools) ||
+      !tools.length ||
+      !localTools(mode, tools, remaining)
+    )
+      this.#reject('native_tools_disabled');
+    this.#actual = kind;
+  }
+
+  baseline(calls: ToolCall[]) {
+    return this.#changes?.accepted(calls, this.#actual);
+  }
+
+  rejectChanges(text: string) {
+    if (
+      !this.#mode ||
+      !this.#actual ||
+      !this.#changes ||
+      !/\b(?:unsupported|not (?:allowed|supported)|unknown|unexpected|unrecognized|invalid|does not support|not permitted)\b/i.test(
+        text,
+      )
+    )
+      return false;
+    const named = {
+      additional_tools: /\badditional_tools\b/i,
+      tool_addition: /\b(?:tool_addition|inline-tools|tool_definition)\b/i,
+      tool_search: /\btool_search(?:_output|_call)?\b/i,
+    };
+    if (!named[this.#actual].test(text)) return false;
+    this.#changes.disable();
+    return true;
+  }
   #reject(issue: Issue): never {
     this.#issue ??= issue;
     throw new Error('Unnegotiated provider operation');
@@ -119,6 +205,7 @@ export class NativePolicy {
   get report() {
     return {
       checked: this.#mode,
+      ...(this.#changes && { tools: this.#changes.report(this.#actual) }),
       issue: this.#issue,
       ...(this.#mode === 'responses' && { responseHandle: false, store: false }),
     };
