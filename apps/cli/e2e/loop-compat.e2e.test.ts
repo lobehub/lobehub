@@ -44,8 +44,30 @@ describe.skipIf(!phase)('Go-only upgrade with a fixed host and CLI', () => {
     const deviceId = required('LOOP_TEST_DEVICE_ID');
     const { userId } = await cli('whoami');
     expect(typeof userId).toBe('string');
-    const topics = async () =>
-      (await cli('topic', 'list', '--agent-id', agentId, '--limit', '100')) as Topic[];
+    // Check the full inventory. Once a fixture has 100 topics, a legitimate
+    // insertion displaces the last row from page one.
+    const topics = async () => {
+      const rows = new Map<string, Topic>();
+      const size = 100;
+      for (let page = 1; ; page++) {
+        const batch = (await cli(
+          'topic',
+          'list',
+          '--agent-id',
+          agentId,
+          '--limit',
+          String(size),
+          '--page',
+          String(page),
+        )) as Topic[];
+        for (const row of batch) {
+          if (rows.has(row.id))
+            throw new Error('Topic list changed or pagination repeated a topic.');
+          rows.set(row.id, row);
+        }
+        if (batch.length < size) return [...rows.values()];
+      }
+    };
     const previous = await topics();
     const marker = 'LOOPDELEGATE' + Date.now();
     const silence = () => {};
