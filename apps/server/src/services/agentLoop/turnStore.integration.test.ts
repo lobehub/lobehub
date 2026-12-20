@@ -63,7 +63,7 @@ const dispatch = create(StreamModelRequestSchema, {
   systemRole: 'role',
   turnId: 'turn',
 });
-function commit(interrupted = false) {
+function commit(interrupted = false, seal?: { traceSealStatus: string; traceSeq: bigint }) {
   const result = create(
     ModelResultSchema,
     interrupted
@@ -85,6 +85,7 @@ function commit(interrupted = false) {
           },
         },
   );
+  if (seal) Object.assign(result, seal);
   return create(CommitRequestSchema, {
     commitId: 'commit',
     delta: { case: 'result', value: result },
@@ -221,6 +222,39 @@ describe('durable single-model turn', () => {
       expect.objectContaining({ reason: expect.objectContaining({ code: Code.AlreadyExists }) }),
     );
   });
+
+  it.each([
+    ['full', 'done', 2, 1, 'done'],
+    ['full', 'error', 2, 1, undefined],
+    ['full', 'arbitrary', 2, 1, undefined],
+    ['full', '', 2, 1, undefined],
+    ['full', 'done', 1, 2, undefined],
+    ['full', 'done', 0, 0, undefined],
+    ['off', 'done', 2, 1, undefined],
+  ] as const)(
+    'binds only a valid seal to Commit (%s, %s, %i after %i)',
+    async (tracePolicy, traceSealStatus, end, prior, expected) => {
+      const { metadata } = await operation();
+      const state = loopState({ metadata }, 'loop-test')!;
+      await db
+        .update(agentOperations)
+        .set({
+          metadata: { loop: { ...state, tracePolicy, traceSeq: prior } },
+        })
+        .where(eq(agentOperations.id, 'turn'));
+      await store.acquire(acquire);
+      await store.dispatch(dispatch);
+      const req = commit(false, { traceSealStatus, traceSeq: BigInt(end) });
+      const receipt = await store.commit(req);
+      expect(await store.commit(req)).toEqual(receipt);
+      const row = await operation();
+      expect(row.status).toBe('done');
+      expect(loopState(row, 'loop-test')?.traceSealStatus).toBe(expected);
+      await expect(
+        store.commit(commit(false, { traceSealStatus: 'invalid', traceSeq: BigInt(end) })),
+      ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    },
+  );
 
   it('persists exactly one answer, usage and receipt, even after a lost Commit response', async () => {
     await store.acquire(acquire);

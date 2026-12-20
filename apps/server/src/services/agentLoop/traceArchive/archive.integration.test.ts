@@ -186,6 +186,68 @@ describe('immutable trace publication', () => {
       .where(eq(agentLoopTraceArchives.operationId, operationId));
     await drain();
   };
+  const acceptCapture = () =>
+    db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, traceSealStatus: 'done' } } })
+      .where(eq(agentOperations.id, operationId));
+
+  it.each([true, false])(
+    'recovers a lost producer seal through settlement, steps first=%s',
+    async (first) => {
+      await acceptCapture();
+      const put = () => appendTrace(db, deployment, bucket, batch(1, 2, 3));
+      if (first) await put();
+      await check();
+      if (!first) {
+        expect(await publication(db, { operationId })).toMatchObject({
+          state: 'pending',
+          covered: 0,
+        });
+        await put();
+      }
+      const published = await publication(db, { operationId });
+      expect(published).toMatchObject({ state: 'ready', covered: 3 });
+      await Promise.all([check(), put(), sealTrace(db, deployment, seal)]);
+      expect(await publication(db, { operationId })).toEqual(published);
+      await drain();
+      expect((await readOperation()).traceS3Key).toMatch(/snapshot-\d+\.json\.zst$/);
+      expect(objects.uploadStream).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps the committed seal pending across a gap and repairs only on the missing step', async () => {
+    await acceptCapture();
+    await appendTrace(db, deployment, bucket, batch(1, 3));
+    await check();
+    expect(await publication(db, { operationId })).toMatchObject({ state: 'pending', covered: 1 });
+    await elapse();
+    expect(await publication(db, { operationId })).toMatchObject({
+      state: 'incomplete',
+      covered: 1,
+    });
+    expect(objects.uploadStream).not.toHaveBeenCalled();
+    await appendTrace(db, deployment, bucket, batch(2));
+    expect(await publication(db, { operationId })).toMatchObject({ state: 'ready', covered: 3 });
+  });
+
+  it('does not upgrade a producer loss even when every sequence number was delivered', async () => {
+    await acceptCapture();
+    await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+    await sealTrace(db, deployment, {
+      ...seal,
+      incomplete: true,
+      reason: 'provider input missing',
+    });
+    await check();
+    await elapse();
+    expect(await publication(db, { operationId })).toMatchObject({
+      state: 'incomplete',
+      covered: 3,
+    });
+    expect(objects.uploadStream).not.toHaveBeenCalled();
+  });
+
   it('finds a fully lost producer through settlement and allows a complete late seal until expiry', async () => {
     await check('other');
     await expect(publication(db, { operationId })).rejects.toMatchObject({ code: 'NOT_FOUND' });

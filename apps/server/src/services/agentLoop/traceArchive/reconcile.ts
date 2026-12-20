@@ -8,16 +8,8 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 
 import { loopState } from '../state';
+import { checkAfter, missingSteps, publishRevision, retentionDays } from './revision';
 
-export const retentionDays = () => {
-  const days = Number(process.env.LOOP_TRACE_RETENTION_DAYS);
-  return Number.isSafeInteger(days) && days > 0 && days <= 3650 ? days : 30;
-};
-
-// Delayed ingestion is distinct from a lost batch. A late seal or the
-// remaining steps can still produce a new version until retention ends.
-export const checkAfter = (completedAt: Date) => new Date(completedAt.getTime() + 120_000);
-export const missingSteps = 'accepted trace steps missing after grace period';
 const missingSeal = 'trace seal missing after grace period';
 
 // The existing settlement event is durable even when no producer ever
@@ -50,23 +42,25 @@ export async function scheduleArchiveCheck(
       eq(archives.operationId, operationId),
       eq(archives.deploymentId, deploymentId),
     );
+    const seal = state.traceSeq > 0 ? state.traceSealStatus : undefined;
+    const initial = seal ? 'pending' : 'recording';
     const [created] = await tx
       .insert(archives)
       .values({
+        cause: seal,
         deploymentId,
         epoch: state.epoch,
+        expectedSeq: seal ? state.traceSeq : null,
         expiresAt,
         operationId,
         retryAt: due,
         revision: 1,
-        state: 'recording',
+        state: initial,
       })
       .onConflictDoNothing()
       .returning({ revision: archives.revision });
     if (created) {
-      await tx
-        .insert(versions)
-        .values({ operationId, coveredSeq: 0, revision: 1, state: 'recording' });
+      await tx.insert(versions).values({ operationId, coveredSeq: 0, revision: 1, state: initial });
       if (due > now) return;
     }
     const [archive] = await tx.select().from(archives).where(scope).for('update');
@@ -77,6 +71,28 @@ export async function scheduleArchiveCheck(
       archive.state === 'incomplete'
     )
       return;
+    // Commit can win or lose the race with Append and Seal. Never replace
+    // an explicit producer loss, a mismatched range or a newer owner's seal.
+    if (
+      seal &&
+      !archive.cause &&
+      archive.expectedSeq === null &&
+      archive.epoch <= state.epoch &&
+      archive.receivedSeq <= state.traceSeq
+    ) {
+      await publishRevision(
+        tx as unknown as LobeChatDatabase,
+        {
+          ...archive,
+          cause: seal,
+          epoch: state.epoch,
+          expectedSeq: state.traceSeq,
+          missingReason: due <= now && archive.coveredSeq !== state.traceSeq ? missingSteps : null,
+        },
+        op.completedAt,
+      );
+      return;
+    }
     const matches = archive.expectedSeq === state.traceSeq;
     if (matches && archive.state === 'ready') {
       // A seal can arrive before Commit. It must still trigger the final

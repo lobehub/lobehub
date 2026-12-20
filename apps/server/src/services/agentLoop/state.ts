@@ -77,6 +77,7 @@ const stateSchema = z.object({
   tailMessageId: z.string().optional(),
   systemRole: z.string().optional(),
   tracePolicy: z.enum(['full', 'off']).default('off'),
+  traceSealStatus: z.enum(['done', 'interrupted', 'error']).optional(),
   traceSeq: z.number().nonnegative().default(0),
   workerId: z.string().optional(),
   workerStartedAtMs: z.number().int().positive().optional(),

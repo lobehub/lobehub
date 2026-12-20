@@ -68,6 +68,28 @@ export async function closeIfRevoked(turn: LockedTurn) {
   return true;
 }
 
+// This is a producer assertion covered by the Commit digest, never inferred
+// from an operation's success or the largest step currently in the archive.
+// Unknown, absent and inconsistent assertions leave the independent Seal
+// path intact. A diagnostic fault must not invalidate a business result.
+function captureSeal(state: LoopState, result: ModelResult): LoopState['traceSealStatus'] {
+  if (
+    !result.traceSealStatus ||
+    state.tracePolicy !== 'full' ||
+    state.leaseTransfer?.acknowledged === 'missing' ||
+    state.accessRevoked ||
+    result.traceSeq === 0n ||
+    result.traceSeq < BigInt(state.traceSeq)
+  )
+    return;
+  const expected = ['interrupted', 'stopped'].includes(result.finishReason)
+    ? 'interrupted'
+    : result.errorMessage
+      ? 'error'
+      : 'done';
+  return result.traceSealStatus === expected ? expected : undefined;
+}
+
 export async function writeOutcome(
   turn: LockedTurn,
   result: ModelResult,
@@ -117,6 +139,7 @@ export async function writeOutcome(
     phase: 'committed',
     sealedSeq: state.acceptedSeq,
     systemRole: undefined,
+    traceSealStatus: captureSeal(state, result),
     traceSeq: Math.max(state.traceSeq, Number(result.traceSeq)),
   };
   const plan = state.branchId && row.topicId ? await readPlan(turn) : undefined;

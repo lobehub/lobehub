@@ -183,6 +183,9 @@ message ModelResult {
   uint64 trace_seq = 9;
   string context_json = 10;
   string cause_id = 11;
+  // Optional producer seal, bound to this commit's epoch, trace_seq and digest.
+  // Empty for older or incomplete captures. Publication still requires every step.
+  string trace_seal_status = 12;
 }
 
 message CommitRequest {

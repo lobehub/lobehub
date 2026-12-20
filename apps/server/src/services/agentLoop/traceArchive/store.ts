@@ -6,7 +6,6 @@ import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import {
   agentLoopTraceArchives as archives,
   agentLoopTraceSteps as steps,
-  agentLoopTraceVersions as versions,
   agentOperations,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -21,14 +20,12 @@ import { hostEncode, hostPhase, hostVolume } from '@/server/utils/loopHostObserv
 import { loopState } from '../state';
 import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
 import { repairedReason } from './health';
-import { PoolIntegrityError } from './pool';
-import { checkAfter, missingSteps, retentionDays } from './reconcile';
-import { readPool } from './resolve';
+import { missingSteps, publishRevision, retentionDays } from './revision';
 
 type Request = TraceBatch | TraceSeal;
 type Segment = ReturnType<typeof encodeBatch>;
 
-export { retentionDays } from './reconcile';
+export { retentionDays } from './revision';
 
 function denied(): never {
   throw new ConnectError('Trace recording unavailable', Code.PermissionDenied);
@@ -213,46 +210,19 @@ async function publish(
       missingReason = reason;
     }
 
-    if (!missingReason && expectedSeq === coveredSeq) {
-      try {
-        await readPool(connection, operationId, coveredSeq, true);
-      } catch (error) {
-        if (!(error instanceof PoolIntegrityError)) throw error;
-        missingReason = 'incomplete context references';
-      }
-    }
-    const status = missingReason
-      ? 'incomplete'
-      : expectedSeq === null
-        ? 'recording'
-        : expectedSeq !== coveredSeq
-          ? 'pending'
-          : 'ready';
-    const revision = archive.revision + 1;
-    const [next] = await tx
-      .update(archives)
-      .set({
+    const next = await publishRevision(
+      connection,
+      {
+        ...archive,
         cause,
         coveredSeq,
         epoch: Math.max(epoch, archive.epoch),
         expectedSeq,
         missingReason,
         receivedSeq,
-        revision,
-        retryAt:
-          state.phase !== 'committed' || !row.completedAt || status === 'incomplete'
-            ? null
-            : status === 'ready'
-              ? coveredSeq > 0
-                ? new Date()
-                : null
-              : checkAfter(row.completedAt),
-        state: status,
-        updatedAt: new Date(),
-      })
-      .where(eq(archives.operationId, operationId))
-      .returning();
-    await tx.insert(versions).values({ coveredSeq, operationId, revision, state: status });
+      },
+      state.phase === 'committed' ? row.completedAt : null,
+    );
     return ack(next);
   });
 }
