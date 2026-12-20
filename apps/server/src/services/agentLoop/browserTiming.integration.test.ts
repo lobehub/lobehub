@@ -52,11 +52,13 @@ describe('browser timing annotations', () => {
     expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(true);
   });
 
-  it.each([{ phase: 'claimed' }, { agentShare: { shareId: 'share' } }])(
-    'skips in-flight and visitor operations (%j)',
-    async (state) => {
-      await add(state);
-      expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(false);
-    },
-  );
+  it.each([
+    { phase: 'claimed' },
+    { agentShare: { shareId: 'share' } },
+    { agentShare: null },
+    { accessRevoked: true },
+  ])('skips in-flight, revoked and visitor operations (%j)', async (state) => {
+    await add(state);
+    expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(false);
+  });
 });

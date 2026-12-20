@@ -120,7 +120,9 @@ export async function readPlanBundle(turn: LockedTurn) {
     .select({
       ...body.fields,
       sources: agentLoopPlans.hostSources,
-      directoryRevision: sql<string | null>`case when ${directory} is not null then ${stamp} end`,
+      directoryRevision: sql<
+        string | null
+      >`case when jsonb_exists(${agentLoopPlans.hostSources}, 'deviceDirectory') then ${stamp} end`,
       clock: sourceClock(row.userId, row.agentId, row.workspaceId, state.agentShare?.shareId),
     })
     .from(agentLoopPlans)
