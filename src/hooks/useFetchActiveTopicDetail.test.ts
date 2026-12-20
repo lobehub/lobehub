@@ -314,6 +314,31 @@ describe('background runs in the active topic', () => {
     },
   );
 
+  it('rechecks a visible Go topic and clears its cached details and transcript on access loss', async () => {
+    const row = { ...topic, metadata: { harness: 'go-v1' as const } };
+    useChatStore.setState({ topicDataMap: {}, topicDetailMap: { [topic.id]: row } });
+    vi.mocked(scmService.hasWakeTarget).mockResolvedValue(false);
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(row);
+    const evict = vi
+      .spyOn(useChatStore.getState(), 'evictConversationMessages')
+      .mockResolvedValue();
+    const { unmount } = renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(null);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(topicSelectors.getTopicById(topic.id)(useChatStore.getState())).toBeUndefined();
+    expect(useChatStore.getState().activeTopicId).toBeFalsy();
+    expect(evict).toHaveBeenCalledTimes(1);
+    expect(evict.mock.calls[0][0]?.(context)).toBe(true);
+    expect(evict.mock.calls[0][0]?.({ ...context, topicId: 'other' })).toBe(false);
+    unmount();
+  });
+
   it('does not create a local run for a completed topic on cold entry', async () => {
     vi.useFakeTimers();
     useChatStore.setState({ topicDataMap: {}, topicDetailMap: { [topic.id]: topic } });

@@ -12,6 +12,7 @@ import {
   type ReplicaSyncResult,
   singleEntity,
 } from '@/libs/replica';
+import { invalidateMessageListClientState } from '@/services/message/cache';
 import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
 import type { StoreSetter } from '@/store/types';
@@ -63,16 +64,35 @@ export const createTopicDetailSlice = ({
     },
     entity: singleEntity<ChatTopic>((topic) => topic.id),
     fetcher: async (topicId) => {
+      const scope = topicDetailResource.scope.get();
       const snapshot = {
         operationIds: operationIds(topicId),
         topic: topicSelectors.getTopicById(topicId)(get()),
       };
       const topic = await topicService.getTopicDetail(topicId);
       if (topic) snapshots.set(topic, snapshot);
+      else if (
+        scope === topicDetailResource.scope.get() &&
+        !get().creatingTopicIds.includes(topicId) &&
+        topicSelectors.getTopicById(topicId)(get())?.metadata?.harness === 'go-v1' &&
+        snapshot.operationIds === operationIds(topicId)
+      ) {
+        // The authoritative by-id read returns null for deletion and loss of
+        // permission. Invalidate pending reads before dropping cached rows.
+        const state = get();
+        invalidateMessageListClientState((ctx) => ctx.topicId === topicId);
+        state.internal_dispatchTopic({ type: 'deleteTopic', id: topicId }, 'topicAccessRevoked');
+        void state.evictConversationMessages((ctx) => ctx.topicId === topicId);
+        if (state.activeTopicId === topicId) {
+          state.closeMessageDetail();
+          state.closeToolUI();
+          void state.switchTopic(null, { onlyIfActiveTopicIn: [topicId] });
+        }
+      }
       return topic;
     },
     get,
-    // Keep cached details when a topic is missing, as before.
+    // A missing row must not replace a newer local record or repopulate an evicted one.
     merge: (topic, confirmed) => (!topic || isEqual(topic, confirmed) ? undefined : topic),
     prepareHead: (topic, _current, topicId) => {
       const snapshot = topic && snapshots.get(topic);
