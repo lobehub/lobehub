@@ -218,6 +218,46 @@ describe('GatewayMuxClient', () => {
       expect(onConnected).toHaveBeenCalledOnce();
     });
 
+    it('stops redialing when the last operation settles before ready', async () => {
+      const { getToken, mux } = createMux();
+      const sub = mux.subscribe('op-1');
+      const ws = await settle();
+      ws.simulateClose();
+      sub.unsubscribe();
+      await vi.advanceTimersByTimeAsync(32_000);
+      expect(getToken).toHaveBeenCalledOnce();
+      expect(mux.status).toBe('disconnected');
+      expect(mockWsInstances).toHaveLength(1);
+    });
+
+    it('cancels a token request when the final document and operation leave before ready', async () => {
+      const token = Promise.withResolvers<string>();
+      const { mux } = createMux({ getToken: () => token.promise });
+      const sub = mux.subscribe('op-1');
+      const room = mux.openDocument('doc-1', { onReady: vi.fn(), onMessage: vi.fn() });
+      sub.unsubscribe();
+      await settle();
+      expect(mux.status).toBe('connecting');
+      room.close();
+      await settle();
+      token.resolve('late-token');
+      await settle();
+      expect(mockWsInstances).toHaveLength(0);
+      expect(mux.status).toBe('disconnected');
+    });
+
+    it('preserves an explicit connect waiter across an early unsubscribe', async () => {
+      const { mux } = createMux();
+      const sub = mux.subscribe('op-1');
+      const pending = mux.connect();
+      sub.unsubscribe();
+      const ws = await settle();
+      ws.simulateMessage(READY);
+      await expect(pending).resolves.toBeUndefined();
+      expect(ws.messages).toEqual([]);
+      expect(mux.status).toBe('connected');
+    });
+
     it('connect() resolves on ready and is idempotent', async () => {
       const { mux } = createMux();
       const first = mux.connect();

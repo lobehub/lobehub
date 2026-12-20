@@ -435,14 +435,21 @@ export class GatewayMuxClient {
     if (this.declaredUnavailable)
       return Promise.reject(new Error('GatewayMuxClient is unavailable'));
     if (this._status === 'connected') return Promise.resolve();
-    this.intentionalDisconnect = false;
-    this.installBrowserListeners();
     const promise = new Promise<void>((resolve, reject) => {
       this.connectWaiters.push({ reject, resolve });
     });
+    this.ensureConnection();
+    return promise;
+  }
+
+  /** A channel already owns a lease via its subscription. Only explicit callers
+   * of connect() need a waiter that can outlive the last channel. */
+  private ensureConnection(): void {
+    if (this.declaredUnavailable) return;
+    this.intentionalDisconnect = false;
+    this.installBrowserListeners();
     // A pending backoff timer already owns the next attempt; don't bypass it.
     if (!this.ws && !this.connectInFlight && !this.reconnectTimer) void this.doConnect();
-    return promise;
   }
 
   /**
@@ -478,9 +485,7 @@ export class GatewayMuxClient {
       this.sendSubscribe(subscription);
     } else {
       subscription.notifyStatus(this.reconnectTimer ? 'reconnecting' : 'connecting');
-      this.connect().catch(() => {
-        // Surfaced through `auth_failed` / `error` listeners; nothing to do here.
-      });
+      this.ensureConnection();
     }
     return subscription;
   }
@@ -498,7 +503,7 @@ export class GatewayMuxClient {
         if (this.documentChannels.get(documentId) === handler) handler.onReady();
       });
     } else {
-      this.connect().catch(() => {});
+      this.ensureConnection();
     }
 
     return {
@@ -925,8 +930,7 @@ export class GatewayMuxClient {
   private reconnectNow = (): void => {
     if (this.intentionalDisconnect || !this.autoReconnect) return;
     if (this.ws || this.connectInFlight) return;
-    if (!this.keepAlive && this.subscriptions.size === 0 && this.connectWaiters.length === 0)
-      return;
+    if (this.isIdle()) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     this.clearReconnectTimer();
     void this.doConnect();
