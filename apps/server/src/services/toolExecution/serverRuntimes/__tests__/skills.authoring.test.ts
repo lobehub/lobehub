@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     buildDeviceLhEnv: vi.fn(),
+    signDeviceRunToken: vi.fn(async () => undefined),
     checkHash: vi.fn(),
     createSandboxService: vi.fn(function () {
       return sandboxService;
@@ -132,6 +133,7 @@ vi.mock('@/server/services/toolExecution/preprocessLhCommand', () => ({
   buildDeviceLhEnv: mocks.buildDeviceLhEnv,
   isLhCommand: mocks.isLhCommand,
   preprocessLhCommand: mocks.preprocessLhCommand,
+  signDeviceRunToken: mocks.signDeviceRunToken,
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({

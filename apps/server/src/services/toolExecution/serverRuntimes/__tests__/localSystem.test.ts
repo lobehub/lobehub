@@ -5,6 +5,9 @@ import {
 } from '@lobechat/builtin-tool-local-system';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as AppEnvModule from '@/envs/app';
+import type * as InternalJwtModule from '@/libs/trpc/utils/internalJwt';
+
 import { type ToolExecutionContext } from '../../types';
 
 const mockExecuteToolCall = vi.fn();
@@ -13,8 +16,21 @@ vi.mock('@/server/services/deviceGateway/authorizedToolCall', () => ({
     mockExecuteToolCall(...args),
 }));
 
+const mockSignHeteroOperationJWT = vi.fn();
+vi.mock('@/libs/trpc/utils/internalJwt', async (importOriginal) => ({
+  ...(await importOriginal<typeof InternalJwtModule>()),
+  signHeteroOperationJWT: (...args: unknown[]) => mockSignHeteroOperationJWT(...args),
+}));
+vi.mock('@/envs/app', async (importOriginal) => {
+  const actual = await importOriginal<typeof AppEnvModule>();
+  return { ...actual, appEnv: { ...actual.appEnv, APP_URL: 'https://app.lobehub.com' } };
+});
+
 // Import after mock setup
 const { localSystemRuntime } = await import('../localSystem');
+
+/** What a command's env carries once the run has its own sign-in. */
+const RUN_SIGN_IN = { LOBEHUB_JWT: 'run-token', LOBEHUB_SERVER: 'https://app.lobehub.com' };
 
 const deviceExecutionContext = () => ({
   activeDeviceId: 'device-1',
@@ -27,6 +43,7 @@ const deviceExecutionContext = () => ({
 describe('localSystemRuntime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSignHeteroOperationJWT.mockResolvedValue('run-token');
   });
 
   it('should have the correct identifier', () => {
@@ -558,6 +575,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'adeck start --artifact doc/x' });
 
       expect(parseArgs().env).toEqual({
+        ...RUN_SIGN_IN,
         LOBEHUB_AGENT_ID: 'agt-1',
         LOBEHUB_DEVICE_ID: 'device-1',
         LOBEHUB_MODEL: 'claude-sonnet-5-5',
@@ -581,11 +599,54 @@ describe('localSystemRuntime', () => {
       });
     });
 
-    it('never sends the caller JWT to the device', async () => {
+    it('sends no sign-in without a run to bind it to', async () => {
       const proxy = buildProxy({ workspaceId: 'ws-42' });
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh agent list' });
 
+      expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();
       expect(parseArgs().env).not.toHaveProperty('LOBEHUB_JWT');
+    });
+
+    // Regression: the run ids marked the command as inside an agent run, where
+    // `lh` uses only the run's own sign-in, but none was sent — so a built-in
+    // agent on a device (a managed cloud device has no user login at all)
+    // could not run `lh gen` or any other signed-in command.
+    it("gives the command the run's own sign-in, bound to the run, device and workspace", async () => {
+      const proxy = buildProxy({ operationId: 'op-1', workspaceId: 'ws-42' });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
+
+      expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
+        capabilities: ['caller:act'],
+        deviceId: 'device-1',
+        expiresIn: '1h',
+        operationId: 'op-1',
+        userId: 'user-1',
+        workspaceId: 'ws-42',
+      });
+      expect(parseArgs().env).toMatchObject(RUN_SIGN_IN);
+    });
+
+    it("never signs a share visitor's command in as the creator", async () => {
+      const proxy = buildProxy({
+        agentShareVisitor: { visitorUserId: 'visitor-1' } as any,
+        operationId: 'op-1',
+      });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
+
+      expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();
+      expect(parseArgs().env).not.toHaveProperty('LOBEHUB_JWT');
+    });
+
+    it('still runs the command when signing fails', async () => {
+      mockSignHeteroOperationJWT.mockRejectedValueOnce(new Error('no signing key'));
+      const proxy = buildProxy({ operationId: 'op-1' });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'ls' });
+
+      expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
+      expect(parseArgs().env).toEqual({
+        LOBEHUB_DEVICE_ID: 'device-1',
+        LOBEHUB_OPERATION_ID: 'op-1',
+      });
     });
 
     it('keeps the scope on a personal-scope device, which is addressed personally but still edits workspace content', async () => {
@@ -632,6 +693,7 @@ describe('localSystemRuntime', () => {
       });
 
       expect(parseArgs().env).toEqual({
+        ...RUN_SIGN_IN,
         LOBEHUB_DEVICE_ID: 'device-1',
         LOBEHUB_OPERATION_ID: 'op-1',
       });
@@ -642,6 +704,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'npm run sync' });
 
       expect(parseArgs().env).toEqual({
+        ...RUN_SIGN_IN,
         LOBEHUB_DEVICE_ID: 'device-1',
         LOBEHUB_OPERATION_ID: 'op-1',
         LOBEHUB_WORKSPACE_ID: 'ws-42',

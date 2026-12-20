@@ -2,7 +2,7 @@ import { OFFICIAL_URL } from '@lobechat/const';
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
-import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import { signHeteroOperationJWT, signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { isDev } from '@/utils/env';
 
 import { buildCliShimCommand, shellSingleQuote } from './cliShim';
@@ -62,8 +62,7 @@ export const isDirectLhInvocation = (command: string): boolean =>
  * Env overrides for a run executing ON THE USER'S DEVICE rather than in the
  * sandbox.
  *
- * A device shell has its own `lh` and its own stored credentials, so nothing
- * needs rewriting there — but without `LOBEHUB_WORKSPACE_ID` the CLI resolves
+ * A device shell has its own `lh`, so the command is not rewritten — but without `LOBEHUB_WORKSPACE_ID` the CLI resolves
  * to personal scope, and a workspace agent asked to edit itself silently reads
  * and writes the wrong tenancy instead of failing.
  *
@@ -78,18 +77,21 @@ export const isDirectLhInvocation = (command: string): boolean =>
  * merges this into the spawned process environment, so every descendant
  * inherits it — which is the only way to reach an `lh` the command invokes
  * indirectly: `bash -lc 'lh whoami'`, a shell script, a Makefile target, an npm
- * script. Command-position detection sees none of those, and unlike the sandbox
- * path there is nothing here worth gating: this mints no credential, it exports
- * non-secret ids that only the LobeHub CLI reads, so setting them on a command
- * that never calls `lh` costs nothing.
+ * script. Command-position detection sees none of those, so unlike the sandbox
+ * path nothing here is gated on spotting `lh`: the ids are non-secret, and the
+ * run token below is worth no more than the run already is — it stops working
+ * when the run ends and acts only in the run's workspace.
  *
- * `LOBEHUB_JWT` is deliberately NOT sent: on a personal device the stored
- * credentials already are the caller's, so it buys nothing, while a workspace
- * device belongs to another member and shipping the caller's token onto their
- * machine would be a real credential leak. Auth stays with the device; only the
- * scope and the run id travel. A device owner who is not a member of that
- * workspace now gets an explicit error rather than a silent personal-scope
- * write.
+ * The caller's own user token is never sent: a workspace device belongs to
+ * another member, and shipping a full user token onto their machine would be a
+ * real credential leak. The device's stored login is no substitute either: the
+ * run ids above mark the process as inside an agent run, and inside a run the
+ * CLI uses only the run's own sign-in (a managed cloud device has no user login
+ * at all). So the run gets its own sign-in instead — `runToken`, from
+ * {@link signDeviceRunToken}: an operation token that acts as the caller only in
+ * the run's workspace and only while the run lasts, the same token external
+ * agents dispatched to a device already carry. `LOBEHUB_SERVER` travels with it
+ * because the token is only valid against the server that signed it.
  *
  * The run's identity travels too — `LOBEHUB_TOPIC_ID`, `LOBEHUB_AGENT_ID`,
  * `LOBEHUB_DEVICE_ID`, `LOBEHUB_MODEL`, `LOBEHUB_PROVIDER` — so a tool the
@@ -103,6 +105,7 @@ export const buildDeviceLhEnv = ({
   model,
   operationId,
   provider,
+  runToken,
   topicId,
   workspaceId,
 }: {
@@ -111,10 +114,13 @@ export const buildDeviceLhEnv = ({
   model?: string;
   operationId?: string;
   provider?: string;
+  /** The run's own sign-in, from {@link signDeviceRunToken}. */
+  runToken?: string;
   topicId?: string;
   workspaceId?: string;
 }): Record<string, string> | undefined => {
   const env: Record<string, string> = {
+    ...(runToken && { LOBEHUB_JWT: runToken, LOBEHUB_SERVER: resolveLhServerUrl() }),
     ...(workspaceId && { LOBEHUB_WORKSPACE_ID: workspaceId }),
     ...(operationId && { LOBEHUB_OPERATION_ID: operationId }),
     ...(topicId && { LOBEHUB_TOPIC_ID: topicId }),
@@ -125,6 +131,61 @@ export const buildDeviceLhEnv = ({
   };
 
   return Object.keys(env).length > 0 ? env : undefined;
+};
+
+/** The server a token minted here is valid against. */
+const resolveLhServerUrl = () => (isDev ? OFFICIAL_URL : appEnv.APP_URL);
+
+/**
+ * Longest a device command's run token lives. Every use also re-checks that the
+ * operation is still running, so the token stops working when the run ends;
+ * this only bounds a run that never ends.
+ */
+const DEVICE_RUN_TOKEN_TTL = '1h';
+
+/**
+ * Sign the run's own sign-in for a command a built-in agent runs on a device.
+ *
+ * `caller:act` is the capability device runs of external agents already hold:
+ * `lh` acts as the user who started the run, limited to the run's workspace and
+ * to the scopes a restricted key would have, and every request re-checks that
+ * the operation is still running and the user still a member. Bound to the
+ * device the command runs on.
+ *
+ * Returns `undefined` — no sign-in, the command still runs — for a share
+ * visitor's run (a token acting as the creator inside a shell the visitor
+ * drives) and when there is no operation to bind it to. A signing failure is
+ * logged, not thrown: the command runs as before, and only `lh` reports the
+ * missing sign-in.
+ */
+export const signDeviceRunToken = async ({
+  deviceId,
+  operationId,
+  shareVisitor,
+  userId,
+  workspaceId,
+}: {
+  deviceId?: string;
+  operationId?: string;
+  shareVisitor?: boolean;
+  userId?: string;
+  workspaceId?: string;
+}): Promise<string | undefined> => {
+  if (shareVisitor || !operationId || !userId) return undefined;
+
+  try {
+    return await signHeteroOperationJWT({
+      capabilities: ['caller:act'],
+      deviceId,
+      expiresIn: DEVICE_RUN_TOKEN_TTL,
+      operationId,
+      userId,
+      workspaceId,
+    });
+  } catch (error) {
+    log('Failed to sign the device run token for operation %s: %O', operationId, error);
+    return undefined;
+  }
 };
 
 /** Shell variable holding the per-command directory the `lh` wrapper is written to. */
@@ -234,7 +295,7 @@ export const preprocessLhCommand = async (
   try {
     const jwt = await signUserJWT(userId);
 
-    const serverUrl = isDev ? OFFICIAL_URL : appEnv.APP_URL;
+    const serverUrl = resolveLhServerUrl();
 
     const envAssignments = [
       `LOBEHUB_JWT=${shellSingleQuote(jwt)}`,
