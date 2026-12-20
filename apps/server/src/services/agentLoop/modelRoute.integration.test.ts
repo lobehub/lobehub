@@ -144,9 +144,19 @@ describe('provider channel isolation', () => {
     await db.update(aiProviders).set({ fetchOnClient: true }).where(eq(aiProviders.userId, userId));
     const { request, turnId } = await fixture();
     relay.enabled = true;
-    await expect(
-      streamModel(db, store, request, new AbortController().signal).next(),
-    ).rejects.toMatchObject({ rawMessage: 'CLIENT_RELAY_UNAVAILABLE' });
+    const frames = await Array.fromAsync(
+      streamModel(db, store, request, new AbortController().signal),
+    );
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({
+      complete: true,
+      finishReason: 'error',
+      evidence: {
+        digest: request.planDigest,
+        disposition: 'not_sent',
+        errorClass: 'client_relay_unavailable',
+      },
+    });
     const rows = await db
       .select({ id: agentLoopAttempts.id })
       .from(agentLoopAttempts)
@@ -178,6 +188,9 @@ describe('provider channel isolation', () => {
       (error) => error instanceof ClientRelayUnavailable,
     );
     expect(blocked).toBe(true);
+    await expect(
+      streamModel(db, store, request, new AbortController().signal).next(),
+    ).rejects.toMatchObject({ rawMessage: 'CLIENT_RELAY_UNAVAILABLE' });
     await withLockedTurn(db, deployment, turnId, async (turn) => {
       expect(turn.state.phase).toBe('claimed');
     });

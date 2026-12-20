@@ -22,6 +22,7 @@ import {
 } from '@/server/modules/ModelRuntime';
 import { hostPhase, observeAttemptTiming } from '@/server/utils/loopHostObservation';
 
+import { ClientRelayUnavailable } from './admissionError';
 import { finalizeAttempt } from './attempts';
 import { finishTiming, noteOutput } from './attemptTiming';
 import { notifyStep } from './hostHooks';
@@ -294,14 +295,24 @@ export async function* streamModel(
     owner = await hostPhase('adapter.reserve', () => store.dispatch(input));
     timing.admittedAtMs = Date.now();
   } catch (error) {
-    if (!(error instanceof PlanChanged)) throw error;
+    // The route can become client-only after admission. A planned worker
+    // can distinguish this definitive refusal from a lost provider reply.
+    // An older worker without evidence still needs the RPC failure.
+    const relay = input.plan !== undefined && error instanceof ClientRelayUnavailable;
+    if (!relay && !(error instanceof PlanChanged)) throw error;
     yield create(StreamModelResponseSchema, {
       attemptId: input.attemptId,
       complete: true,
       seq: 1n,
       finishReason: 'error',
-      errorMessage: 'The authorized input plan changed.',
-      evidence: { digest: input.planDigest, errorClass: 'plan_changed', disposition: 'not_sent' },
+      errorMessage: relay
+        ? 'A server-side model is required.'
+        : 'The authorized input plan changed.',
+      evidence: {
+        digest: input.planDigest,
+        errorClass: relay ? 'client_relay_unavailable' : 'plan_changed',
+        disposition: 'not_sent',
+      },
     });
     return;
   }
