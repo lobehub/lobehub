@@ -121,6 +121,27 @@ describe('SelfEvolutionRouteService', () => {
     expect(recordSignalDecision).not.toHaveBeenCalled();
   });
 
+  it('records an acted-on decision as enforced, with the old judge in shadow', async () => {
+    decide.mockResolvedValue(answer('system_role', { memory: 0.2, system_role: 0.8 }));
+    const service = new SelfEvolutionRouteService({} as never, 'user_1');
+
+    await service.record(await service.decide('你只回答 @ 你的消息'), {
+      ...candidate,
+      enforced: true,
+      legacyTarget: 'prompt',
+      origin: 'feedback',
+    });
+
+    const [, params] = recordSignalDecision.mock.calls[0];
+    expect(params.decision).toMatchObject({ finalReason: 'enforce', outcome: 'wake' });
+    expect(params.decision.verdicts.map((verdict: { mode: string }) => verdict.mode)).toEqual([
+      'enforce',
+      'shadow',
+    ]);
+    // The feedback lane calls the system role `prompt`: that is agreement, not a miss.
+    expect(params.decision.metadata.extra.agrees).toBe(true);
+  });
+
   it('does nothing when switched off', async () => {
     process.env.AGENT_SIGNAL_ROUTE_SHADOW = '0';
 

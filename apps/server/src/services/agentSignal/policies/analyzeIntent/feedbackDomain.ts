@@ -73,38 +73,50 @@ const createDomainResolver = (
       runtimeDeps,
       runtimeDeps.workspaceId,
     );
-    // Shadow routing of the same feedback, run alongside the judge and recorded next to its
-    // answer; it never changes where the feedback goes.
-    const shadow = new SelfEvolutionRouteService(
+    // The unified router decides this lane: it runs alongside the old domain judge, and the
+    // judge's answer is kept as the fallback when the router is unsure or unavailable and as the
+    // comparison recorded next to every decision.
+    const router = new SelfEvolutionRouteService(
       runtimeDeps.db,
       runtimeDeps.userId,
       runtimeDeps.workspaceId,
     );
     const { agentId } = signal;
-    const shadowDecision = agentId
-      ? shadow.decide(signal.feedback.message, { agentId, topicId: signal.topicId })
+    const pendingDecision = agentId
+      ? router.decide(signal.feedback.message, { agentId, topicId: signal.topicId })
       : undefined;
 
-    const { targets } = await agent.judgeDomains({
+    const { targets: judged } = await agent.judgeDomains({
       evidence: signal.feedback.evidence,
       message: signal.feedback.message,
       reason: signal.feedback.reason,
       result: signal.feedback.result,
       serializedContext: signal.feedback.serializedContext,
     });
+    if (!agentId || !pendingDecision) return judged;
 
-    if (agentId && shadowDecision) {
-      await shadow.record(await shadowDecision, {
-        agentId,
-        externalId: `feedback:${signal.feedback.messageId}`,
-        legacyConfidence: Math.max(0, ...targets.map((target) => target.confidence)),
-        legacyTarget: targets.map((target) => target.target).join('+'),
-        origin: 'feedback',
-        text: signal.feedback.message,
-        topicId: signal.topicId,
-      });
-    }
+    const decision = await pendingDecision;
+    const routed = SelfEvolutionRouteService.feedbackEnforced
+      ? SelfEvolutionRouteService.toFeedbackTargets(decision)
+      : undefined;
+    await router.record(decision, {
+      agentId,
+      enforced: Boolean(routed),
+      externalId: `feedback:${signal.feedback.messageId}`,
+      legacyConfidence: Math.max(0, ...judged.map((target) => target.confidence)),
+      legacyTarget: judged.map((target) => target.target).join('+'),
+      origin: 'feedback',
+      text: signal.feedback.message,
+      topicId: signal.topicId,
+    });
+    if (!routed) return judged;
 
+    const targets = routed.map((item) => ({
+      confidence: item.confidence,
+      evidence: signal.feedback.evidence,
+      reason: `self-evolution-route: ${item.target} p=${item.confidence.toFixed(2)}`,
+      target: item.domain,
+    }));
     return targets;
   };
 };

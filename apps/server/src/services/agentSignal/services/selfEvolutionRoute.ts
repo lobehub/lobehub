@@ -29,6 +29,29 @@ export const SELF_EVOLUTION_ROUTE_PIPELINE_VERSION = `self-evolution-route@${SEL
  */
 export const SELF_EVOLUTION_ROUTE_MIN_PROBABILITY = 0.7;
 
+/**
+ * A runner-up this likely is also acted on: one feedback message can teach a memory and a skill
+ * at once, and a single choice only names one of them.
+ */
+export const SELF_EVOLUTION_ROUTE_SECOND_PROBABILITY = 0.3;
+
+/**
+ * Where each routed asset lands in the same-turn feedback lane. Only memory and skill have a
+ * writer there today; `prompt` is the lane's own name for the system role (a no-op lane for now),
+ * and expertise / knowledge have no same-turn writer yet, so they stop here.
+ */
+export const SELF_EVOLUTION_FEEDBACK_DOMAIN: Record<
+  SelfEvolutionRouteTarget,
+  'memory' | 'none' | 'prompt' | 'skill'
+> = {
+  expertise: 'none',
+  knowledge: 'none',
+  memory: 'memory',
+  none: 'none',
+  skill: 'skill',
+  system_role: 'prompt',
+};
+
 /** Candidate text is cut here: a routing decision needs the statement, not the whole topic. */
 const MAX_CANDIDATE_CHARS = 600;
 
@@ -44,6 +67,11 @@ export interface SelfEvolutionRouteDecision {
 
 export interface SelfEvolutionRouteRecordInput {
   agentId: string;
+  /**
+   * The router's choice took effect and the existing pipeline only ran alongside it. Unset: shadow,
+   * the existing pipeline decided.
+   */
+  enforced?: boolean;
   /** Stable per candidate, so a replayed ingestion records the same decision once. */
   externalId: string;
   /** How sure the existing pipeline was, when it says. */
@@ -59,12 +87,12 @@ const isTarget = (value: string): value is SelfEvolutionRouteTarget =>
   (SELF_EVOLUTION_ROUTE_TARGETS as readonly string[]).includes(value);
 
 /**
- * The single router of the unified self-evolution pipeline, in shadow mode.
+ * The single router of the unified self-evolution pipeline.
  *
  * Asks the decision model which asset one learning candidate belongs to and records the answer next
- * to where the existing pipeline actually sent it, in `signal_decisions`. Nothing is written to any
- * asset: the existing pipelines keep deciding until the recorded decisions are reviewed by hand
- * (`signal_decision_labels`, `misrouted` / `correct`) and the misroute rate is known.
+ * to what the existing pipeline judged, in `signal_decisions`, so either side can be reviewed by
+ * hand (`signal_decision_labels`, `misrouted` / `correct`). Same-turn feedback acts on the router's
+ * choice ({@link SelfEvolutionRouteService.feedbackEnforced}); expertise ingestion only records.
  *
  * Never throws: a failed decision or record is logged and the caller's pipeline carries on.
  */
@@ -75,10 +103,63 @@ export class SelfEvolutionRouteService {
     private readonly workspaceId?: string,
   ) {}
 
-  /** Off with `AGENT_SIGNAL_ROUTE_SHADOW=0`; on by default, since it only records. */
+  /** Off with `AGENT_SIGNAL_ROUTE_SHADOW=0`: no router call at all, every lane on its old judge. */
   static get enabled() {
     return process.env.AGENT_SIGNAL_ROUTE_SHADOW !== '0';
   }
+
+  /**
+   * Whether same-turn feedback goes where the router says. Back to the old domain judge with
+   * `AGENT_SIGNAL_FEEDBACK_ROUTE=legacy`, which keeps the router recording in shadow.
+   */
+  static get feedbackEnforced() {
+    return (
+      SelfEvolutionRouteService.enabled && process.env.AGENT_SIGNAL_FEEDBACK_ROUTE !== 'legacy'
+    );
+  }
+
+  /**
+   * The feedback-lane targets a decision acts on, or `undefined` when it is too unsure to act and
+   * the old judge should decide. The top choice, plus a runner-up the model also gave real weight
+   * to when it lands in a different lane.
+   */
+  static toFeedbackTargets = (
+    decision: SelfEvolutionRouteDecision | undefined,
+  ):
+    | {
+        confidence: number;
+        domain: 'memory' | 'none' | 'prompt' | 'skill';
+        target: SelfEvolutionRouteTarget;
+      }[]
+    | undefined => {
+    if (!decision || decision.probability < SELF_EVOLUTION_ROUTE_MIN_PROBABILITY) return;
+    const top = {
+      confidence: decision.probability,
+      domain: SELF_EVOLUTION_FEEDBACK_DOMAIN[decision.target],
+      target: decision.target,
+    };
+    const runnerUp = (
+      Object.entries(decision.probabilities) as [SelfEvolutionRouteTarget, number][]
+    )
+      .filter(([target]) => target !== decision.target && isTarget(target))
+      .sort((a, b) => b[1] - a[1])[0];
+    if (
+      runnerUp &&
+      runnerUp[1] >= SELF_EVOLUTION_ROUTE_SECOND_PROBABILITY &&
+      SELF_EVOLUTION_FEEDBACK_DOMAIN[runnerUp[0]] !== 'none' &&
+      SELF_EVOLUTION_FEEDBACK_DOMAIN[runnerUp[0]] !== top.domain
+    ) {
+      return [
+        top,
+        {
+          confidence: runnerUp[1],
+          domain: SELF_EVOLUTION_FEEDBACK_DOMAIN[runnerUp[0]],
+          target: runnerUp[0],
+        },
+      ];
+    }
+    return [top];
+  };
 
   /** Asks the decision model; `undefined` when it fails or refuses. */
   decide = async (
@@ -134,11 +215,17 @@ export class SelfEvolutionRouteService {
   ) => {
     if (!decision) return;
     const confident = decision.probability >= SELF_EVOLUTION_ROUTE_MIN_PROBABILITY;
+    const enforced = Boolean(input.enforced);
+    // The feedback lane names the system role `prompt`; compare in its vocabulary.
+    const comparable =
+      input.origin === 'feedback'
+        ? SELF_EVOLUTION_FEEDBACK_DOMAIN[decision.target]
+        : decision.target;
     const verdicts: SignalDecisionVerdict[] = [
       {
         confidence: decision.probability,
         latencyMs: decision.latencyMs,
-        mode: 'shadow',
+        mode: enforced ? 'enforce' : 'shadow',
         policyId: 'self-evolution-route',
         reason: decision.target,
         verdict: confident ? 'allow' : 'abstain',
@@ -147,7 +234,7 @@ export class SelfEvolutionRouteService {
       {
         confidence: input.legacyConfidence ?? 1,
         latencyMs: 0,
-        mode: 'enforce',
+        mode: enforced ? 'shadow' : 'enforce',
         policyId: `legacy-${input.origin}`,
         reason: input.legacyTarget,
         verdict: 'allow',
@@ -159,19 +246,19 @@ export class SelfEvolutionRouteService {
       await recordSignalDecision(this.db, {
         agentId: input.agentId,
         decision: {
-          finalReason: confident ? 'shadow' : 'shadow-unsure',
+          finalReason: enforced ? 'enforce' : confident ? 'shadow' : 'shadow-unsure',
           metadata: {
             configRevision: SELF_EVOLUTION_ROUTE_PROMPT_VERSION,
             extra: {
-              agrees: input.legacyTarget.split('+').includes(decision.target),
+              agrees: input.legacyTarget.split('+').includes(comparable),
               legacyTarget: input.legacyTarget,
               model: decision.model,
               origin: input.origin,
               probabilities: decision.probabilities,
             },
           },
-          // Shadow: the router acted on nothing.
-          outcome: 'skip',
+          // `wake`: the router's choice was acted on; `skip`: it only recorded.
+          outcome: enforced ? 'wake' : 'skip',
           pipelineVersion: SELF_EVOLUTION_ROUTE_PIPELINE_VERSION,
           toTag: decision.target,
           topicId: input.topicId,
