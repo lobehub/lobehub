@@ -25,6 +25,19 @@ import { formatReplayUsage, printTrajectorySummary, TrajectoryStrip } from './tr
 
 type ReplaySource = Pick<ExecutionSnapshot, 'model' | 'operationId' | 'provider' | 'steps'>;
 
+function recordedRoute(step: ExecutionSnapshot['steps'][number]) {
+  // The model may have changed during the run. A selected call's own
+  // route evidence wins over operation-level defaults.
+  const { loop, context, contextEngine } = step;
+  const field = (key: 'model' | 'provider') => {
+    for (const record of [loop, context?.payload, contextEngine?.input]) {
+      const value = (record as Record<string, unknown> | undefined)?.[key];
+      if (typeof value === 'string' && value) return value;
+    }
+  };
+  return { model: field('model'), provider: field('provider') };
+}
+
 async function replaySource(
   target: string | undefined,
   stepIndex: number | undefined,
@@ -32,27 +45,25 @@ async function replaySource(
   if (target && stepIndex !== undefined) {
     const steps = await loadTraceSelection(target, { stepIndex });
     if (steps) {
-      // The model may have changed during the run. A selected call's own
-      // route evidence wins over operation-level defaults.
-      const { loop, context, contextEngine } = steps[0];
-      const field = (key: 'model' | 'provider') => {
-        for (const record of [loop, context?.payload, contextEngine?.input]) {
-          const value = (record as Record<string, unknown> | undefined)?.[key];
-          if (typeof value === 'string' && value) return value;
-        }
-      };
       return {
         snapshot: {
           operationId: target,
           steps,
-          model: field('model'),
-          provider: field('provider'),
+          ...recordedRoute(steps[0]),
         },
       };
     }
   }
   const full = await resolveSnapshotOrExit(target);
-  return { full, snapshot: full };
+  const selected =
+    stepIndex === undefined
+      ? full.steps.findLast((step) => step.stepType === 'call_llm')
+      : full.steps.find((step) => step.stepIndex === stepIndex);
+  return {
+    full,
+    snapshot:
+      selected?.loop?.schema === 'loop.trace.v1' ? { ...full, ...recordedRoute(selected) } : full,
+  };
 }
 
 const DEFAULT_JUDGE_MODEL = 'openai/gpt-4o-mini';

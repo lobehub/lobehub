@@ -102,6 +102,44 @@ describe('selected Go trace steps', () => {
     expect(output[0]).toContain('readFile');
   });
 
+  it.each([['--step', '0'], []])(
+    'uses the frozen route after a model change in a local export (%s)',
+    async (...selection) => {
+      const selected = {
+        ...step(0),
+        loop: { ...step(0).loop, schema: 'loop.trace.v1', inputSource: 'adapter' },
+      };
+      mocks.full.mockResolvedValueOnce({
+        operationId,
+        model: 'changed',
+        provider: 'wrong',
+        steps: [selected],
+      });
+      mocks.chat.mockResolvedValueOnce(Response.json({ choices: [] }));
+      await run('replay', 'file.json', ...selection, '--json');
+      expect(mocks.chat.mock.calls[0][0]).toBe('http://localhost:3010/webapi/chat/openai');
+      expect(JSON.parse(mocks.chat.mock.calls[0][1].body).model).toBe('recorded-model');
+    },
+  );
+
+  it('does not send any model calls for an incomplete multi-step request', async () => {
+    const gap = {
+      stepIndex: 1,
+      stepType: 'call_llm',
+      loop: { schema: 'loop.trace.v1', inputSource: 'missing' },
+    };
+    mocks.full.mockResolvedValueOnce({
+      operationId,
+      model: 'recorded-model',
+      provider: 'openai',
+      steps: [step(0), gap],
+    });
+    await expect(
+      run('replay', 'file.json', '--all-steps', '--model', 'openai/model', '--json'),
+    ).rejects.toThrow('frozen model request');
+    expect(mocks.chat).not.toHaveBeenCalled();
+  });
+
   it('uses a single authorized read for step zero, including implicit tool lookup', async () => {
     await run('inspect', operationId, '--payload-tools', '--json');
     expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 0, compareTo: undefined });

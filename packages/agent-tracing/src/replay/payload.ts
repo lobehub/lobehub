@@ -1,5 +1,6 @@
 import { resolvePayloads } from '../analysis/contextLint';
-import type { ExecutionSnapshot } from '../types';
+import type { ExecutionSnapshot, StepSnapshot } from '../types';
+import { missingModelEvidence } from '../utils/contextEngine';
 import { MODEL_GENERATION_KEYS, modelPayloadAt } from '../utils/modelPayload';
 
 type CallSteps = Pick<ExecutionSnapshot, 'steps'>;
@@ -21,6 +22,12 @@ export interface ModelTarget {
   provider: string;
 }
 
+export function requireFrozenRequest(step: StepSnapshot) {
+  const missing = missingModelEvidence(step);
+  if (missing)
+    throw new Error(`Step ${step.stepIndex} is missing its ${missing}. Cannot replay this step.`);
+}
+
 /**
  * Pick the `call_llm` step to replay. Defaults to the LAST one: a bad answer is
  * almost always the final assistant turn, and earlier steps are usually tool
@@ -32,6 +39,11 @@ export const selectFrozenCall = (
   snapshot: CallSteps,
   stepIndex?: number,
 ): FrozenCall | undefined => {
+  const requested =
+    stepIndex === undefined
+      ? snapshot.steps.findLast((step) => step.stepType === 'call_llm')
+      : snapshot.steps.find((step) => step.stepIndex === stepIndex);
+  if (requested) requireFrozenRequest(requested);
   const { payloads } = resolvePayloads(snapshot);
   if (payloads.length === 0) return undefined;
 

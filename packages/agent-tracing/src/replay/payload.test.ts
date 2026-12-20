@@ -11,6 +11,7 @@ import {
   resolveStepTools,
   selectFrozenCall,
 } from './payload';
+import { listFrozenCalls } from './trajectory';
 
 const snapshot = (steps: Partial<ExecutionSnapshot['steps'][number]>[]): ExecutionSnapshot =>
   ({
@@ -36,6 +37,34 @@ const snapshot = (steps: Partial<ExecutionSnapshot['steps'][number]>[]): Executi
   }) as ExecutionSnapshot;
 
 describe('selectFrozenCall', () => {
+  it.each([
+    { inputSource: 'missing', contextEngine: undefined, reason: 'frozen model request' },
+    {
+      inputSource: 'adapter',
+      contextEngine: { input: { model: 'a' } },
+      reason: 'final model messages',
+    },
+    { inputSource: 'adapter', contextEngine: { output: [] }, reason: 'model parameters and tools' },
+  ])(
+    'blocks an incomplete snapshot before it can inherit the previous $reason',
+    ({ inputSource, contextEngine, reason }) => {
+      const good = { role: 'user', content: 'first' };
+      const snap = snapshot([
+        {
+          loop: { schema: 'loop.trace.v1', inputSource: 'adapter' },
+          contextEngine: { input: { model: 'a', tools: [{ type: 'function' }] }, output: [good] },
+        },
+        { loop: { schema: 'loop.trace.v1', inputSource }, contextEngine, messages: [good] },
+      ]);
+      expect(listReplayableSteps(snap)).toEqual([0]);
+      expect(selectFrozenCall(snap, 0)?.messages).toEqual([good]);
+      expect(resolveStepTools(snap, 1)).toBeUndefined();
+      expect(() => selectFrozenCall(snap, 1)).toThrow(reason);
+      expect(() => selectFrozenCall(snap)).toThrow(reason);
+      expect(() => listFrozenCalls(snap)).toThrow(reason);
+    },
+  );
+
   it('reconstructs the exact tools, messages and generation controls of a pooled Go request', () => {
     const tools = [{ function: { name: 'search' }, type: 'function' }];
     const first = { role: 'user', content: 'hello' };

@@ -1,5 +1,5 @@
 import type { StepSnapshot } from '../types';
-import { resolveContextEngineSteps } from './contextEngine';
+import { missingModelEvidence, resolveContextEngineSteps } from './contextEngine';
 
 /** Only generation controls may be copied into a replay. Routing, headers,
  * credentials and debugging fields are never forwarded to another model. */
@@ -51,6 +51,10 @@ export function modelPayloadAt(steps: readonly StepSnapshot[], stepIndex: number
   const payloads = new Map<number, ModelPayload>();
   let tools: unknown[] | undefined;
   for (const step of [...steps].sort((a, b) => a.stepIndex - b.stepIndex)) {
+    if (missingModelEvidence(step)) {
+      tools = undefined;
+      continue;
+    }
     const input = record(engines.get(step)?.input);
     const runtime = record(step.context?.payload);
     const complete =

@@ -1,7 +1,7 @@
 import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
-import { resolveContextEngineSteps } from '../utils/contextEngine';
+import { missingModelEvidence, resolveContextEngineSteps } from '../utils/contextEngine';
 import { modelPayloadAt } from '../utils/modelPayload';
 import { analyzeToolResult } from './toolFeedback';
 
@@ -134,6 +134,10 @@ export function resolvePayloads(snapshot: Pick<ExecutionSnapshot, 'steps'>): {
   let current: PayloadMessage[] | undefined;
   const payloads: Array<{ messages: PayloadMessage[]; stepIndex: number }> = [];
   for (const step of snapshot.steps) {
+    if (missingModelEvidence(step)) {
+      current = undefined;
+      continue;
+    }
     const out = resolvedCe.get(step)?.output;
     if (Array.isArray(out)) current = out as PayloadMessage[];
     if (step.stepType === 'call_llm' && current)
@@ -145,6 +149,10 @@ export function resolvePayloads(snapshot: Pick<ExecutionSnapshot, 'steps'>): {
   let legacy: PayloadMessage[] | undefined;
   const legacyPayloads: Array<{ messages: PayloadMessage[]; stepIndex: number }> = [];
   for (const step of snapshot.steps) {
+    if (missingModelEvidence(step)) {
+      legacy = undefined;
+      continue;
+    }
     const msgs = (step as StepSnapshot).messages;
     if (Array.isArray(msgs) && msgs.length > 0) legacy = msgs as PayloadMessage[];
     if (step.stepType === 'call_llm' && legacy)
