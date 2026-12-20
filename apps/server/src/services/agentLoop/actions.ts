@@ -34,6 +34,7 @@ import { verifyDelegation } from './external/plan';
 import { validateExternalReceipt } from './external/terminal';
 import { FileVersionBatch, requireResourceVersion } from './fileVersion';
 import { appendCommand, replay, scheduleCommand } from './inbox';
+import { writeReceipt } from './resultObjects/queue';
 import {
   assertEpoch,
   decode,
@@ -526,7 +527,7 @@ export async function record(
     : state.phase === 'committed'
       ? await queueSuccessor(turn, command, digest)
       : await appendCommand(turn, command, digest);
-  await db.insert(agentLoopReceipts).values({
+  await writeReceipt(db, row, state.deploymentId, receipt, {
     acceptedSeq: queued.result.acceptedSeq,
     actionId: stored.id,
     digest,

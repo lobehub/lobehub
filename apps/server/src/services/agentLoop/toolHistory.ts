@@ -17,6 +17,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { restoreResults } from './resultObjects/read';
 import { decode, fenced, type LockedTurn, type Scope, sha256 } from './state';
 import { hasApp } from './toolSessions/app';
 
@@ -147,6 +148,7 @@ export async function restoreToolResults(
       status: agentLoopActions.status,
       proposal: agentLoopActions.proposal,
       receipt: agentLoopReceipts.receipt,
+      receiptId: agentLoopReceipts.id,
       pluginState: messagePlugins.state,
       pluginError: messagePlugins.error,
     })
@@ -178,12 +180,12 @@ export async function restoreToolResults(
     .orderBy(agentLoopHistory.runNo, agentLoopHistory.logicalId);
   const anchors = new Map(history.map((message) => [message.id, message]));
   const before = new Map<string, ModelMessage[]>();
-  for (const event of events) {
+  const selected = events.flatMap((event) => {
     const anchor = anchors.get(event.anchor);
     const id = event.id + '/' + event.version;
     const immediate = anchor?.role === 'tool';
     const reuse = immediate && event.logicalId.startsWith(event.id + '/reuse-');
-    if (!anchor || (!reuse && event.logicalId !== (immediate ? id : 'event:' + id))) continue;
+    if (!anchor || (!reuse && event.logicalId !== (immediate ? id : 'event:' + id))) return [];
     const proposal = decode(ProposalSchema, event.proposal);
     const call = proposal.call;
     if (!call || proposal.actionId !== event.id || proposal.dispatchId !== event.dispatch)
@@ -195,12 +197,18 @@ export async function restoreToolResults(
       receipt &&
       (receipt.actionId !== event.id ||
         receipt.dispatchId !== event.dispatch ||
-        receipt.status !== event.status ||
-        Buffer.from(receipt.resultDigest).toString('hex') !== sha256(receipt.resultJson))
+        receipt.status !== event.status)
     )
       throw new ConnectError('INVALID_TOOL_RECEIPT', Code.FailedPrecondition);
+    if (immediate && (!receipt || (!reuse && call.id !== anchor.toolCallId))) return [];
+    return [{ anchor, event, id, immediate, call, value: receipt, receiptId: event.receiptId }];
+  });
+  await restoreResults(db, scope, selected);
+  for (const { anchor, event, id, immediate, call, value: receipt } of selected) {
+    if (receipt && Buffer.from(receipt.resultDigest).toString('hex') !== sha256(receipt.resultJson))
+      throw new ConnectError('INVALID_TOOL_RECEIPT', Code.FailedPrecondition);
     if (immediate) {
-      if (!receipt || (!reuse && call.id !== anchor.toolCallId)) continue;
+      if (!receipt) continue;
       const display = toolDisplay(receipt.resultJson);
       // Edits win, including an intentionally cleared result. Never fill an
       // old acknowledgement with a receipt which arrived at a later version.

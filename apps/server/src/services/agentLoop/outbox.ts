@@ -17,6 +17,7 @@ import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from '.
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverCompletion } from './hostHooks';
 import { drainLegacyQueue } from './legacyQueue';
+import { startResultStorage } from './resultObjects/maintenance';
 import { loopState } from './state';
 import { startSuccessor } from './successor';
 import { cancelToolSessions, drainToolSessions } from './toolSessions/resume';
@@ -191,6 +192,7 @@ export async function startLoopOutbox(env: Record<string, string | undefined>) {
   const db = await getServerDB();
   if (started) return;
   started = true;
+  startResultStorage(db, deployment.LOOP_DEPLOYMENT_ID);
   let adopted = false;
   const run = async () => {
     try {

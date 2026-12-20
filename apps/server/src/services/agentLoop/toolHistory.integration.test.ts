@@ -1,11 +1,13 @@
 import { create } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentLoopActions,
+  agentLoopInbox,
   agentLoopReceipts,
+  agentLoopResultObjects as objects,
   agentOperations,
   messagePlugins,
   messages,
@@ -15,11 +17,17 @@ import {
   workspaces,
 } from '@/database/schemas';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { FileS3 } from '@/server/modules/S3';
 
 import { loadSpine, persistHistory } from './history';
-import { encode, loopState, sha256 } from './state';
+import { objectKey, restoreObject, type Store } from './resultObjects/codec';
+import { drainResultObjects } from './resultObjects/maintenance';
+import { resultThreshold, writeReceipt } from './resultObjects/queue';
+import * as resultRead from './resultObjects/read';
+import { decode, encode, loopState, scopeKey, sha256 } from './state';
 
 const db = await getTestDB();
 const userId = 'spine-tool-owner';
@@ -43,7 +51,7 @@ const result = { content: 'display', success: true, state: { summary: 'structure
 const ack = { actionId, executed: false, status: 'pending_approval' };
 const loop = {
   assistantMessageId,
-  deploymentId: 'test',
+  deploymentId: 'test-cold',
   branchId: 'branch',
   commandDigest: 'digest',
   pending: false,
@@ -76,7 +84,7 @@ async function complete(value = result, delayed = false) {
       metadata: { loop },
     })
     .returning();
-  const state = loopState(row, 'test')!;
+  const state = loopState(row, 'test-cold')!;
   const resultJson = JSON.stringify(value);
   const proposal = create(ProposalSchema, {
     actionId,
@@ -108,7 +116,7 @@ async function complete(value = result, delayed = false) {
     status: 'completed',
     resultDigest: Buffer.from(sha256(resultJson), 'hex'),
   });
-  await db.insert(agentLoopReceipts).values({
+  await writeReceipt(db, scope, loop.deploymentId, receipt, {
     actionId,
     dispatchId,
     receiptId: 'receipt',
@@ -260,5 +268,277 @@ describe('durable tool inputs', () => {
       .set({ receipt: encode(ReceiptSchema, receipt) })
       .where(eq(agentLoopReceipts.actionId, actionId));
     await expect(read()).rejects.toThrow('INVALID_TOOL_RECEIPT');
+  });
+});
+
+describe('sealed result storage', () => {
+  const large = { ...result, content: '机密 tool output '.repeat(8192) };
+  const jobs = () => db.select().from(objects).where(eq(objects.deploymentId, 'test-cold'));
+  const job = async () => (await jobs())[0];
+  const retry = () =>
+    db
+      .update(objects)
+      .set({ nextAt: new Date(0) })
+      .where(eq(objects.deploymentId, 'test-cold'));
+  const raw = async () =>
+    decode(
+      ReceiptSchema,
+      (await db.select().from(agentLoopReceipts).where(eq(agentLoopReceipts.actionId, actionId)))[0]
+        .receipt,
+    );
+  const files = new Map<string, Buffer>();
+  const disk = {
+    uploadBuffer: vi.fn<Store['uploadBuffer']>(async (key, body, _type, _cache, options) => {
+      expect(options).toMatchObject({ private: true, ifNoneMatch: '*' });
+      if (files.has(key)) throw Object.assign(new Error('exists'), { name: 'PreconditionFailed' });
+      files.set(key, body);
+      return { $metadata: {} };
+    }),
+    deleteFile: vi.fn<Store['deleteFile']>(async (key) => {
+      files.delete(key);
+      return { $metadata: {} };
+    }),
+    getFileByteArray: vi.fn<Store['getFileByteArray']>(async (key) => {
+      const body = files.get(key);
+      if (!body) throw new Error('missing');
+      return body;
+    }),
+  };
+  const drain = () => drainResultObjects(db, 'test-cold', disk);
+  beforeEach(() => {
+    vi.stubEnv('KEY_VAULTS_SECRET', Buffer.alloc(32, 42).toString('base64'));
+    vi.stubEnv('LOOP_RESULT_OBJECT_MIN_BYTES', '65536');
+    files.clear();
+    vi.clearAllMocks();
+    const restore = resultRead.restoreResults;
+    vi.spyOn(resultRead, 'restoreResults').mockImplementation((database, owner, entries) =>
+      restore(database, owner, entries, disk),
+    );
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await db.delete(objects).where(eq(objects.deploymentId, 'test-cold'));
+  });
+  it('compacts only after the receipt command is sealed and leaves duplicate keys intact', async () => {
+    const receipt = await complete(large);
+    const commandId = 'receipt:' + dispatchId;
+    const command = create(CommandSchema, {
+      commandId,
+      kind: 'receipt',
+      action: { receipt },
+      seq: 2n,
+    });
+    const original = encode(CommandSchema, command);
+    await db.insert(agentLoopInbox).values({
+      kind: 'receipt',
+      turnId,
+      scopeKey: scopeKey(scope),
+      seq: 2,
+      commandId,
+      command: original,
+      digest: 'same-key',
+    });
+    await drain();
+    expect(files.size).toBe(0);
+    await db
+      .update(agentOperations)
+      .set({ metadata: { loop: { ...loop, acceptedSeq: 2, sealedSeq: 2 } } })
+      .where(eq(agentOperations.id, turnId));
+    await retry();
+    await drain();
+    expect(files.size).toBe(1);
+    const [entry] = await db.select().from(agentLoopInbox).where(eq(agentLoopInbox.turnId, turnId));
+    expect(entry).toMatchObject({ seq: 2, commandId, digest: 'same-key' });
+    expect(entry.command.length).toBeLessThan(512);
+    const restored = decode(CommandSchema, entry.command).action?.receipt;
+    expect(restored).toMatchObject({ dispatchId, status: 'completed', actionId, resultJson: '' });
+    expect(restored?.resultDigest).toEqual(receipt.resultDigest);
+    expect((await tool()).content === receipt.resultJson).toBe(true);
+  });
+
+  it('a lost lease cannot replace a newer verified binding', async () => {
+    const receipt = await complete(large);
+    let renewed = false;
+    disk.getFileByteArray.mockImplementationOnce(async (key) => {
+      await retry();
+      await drain();
+      renewed = true;
+      return files.get(key)!;
+    });
+    await drain();
+    expect(renewed).toBe(true);
+    expect(await job()).toMatchObject({ attempts: 2, readyAt: expect.any(Date) });
+    expect(files.size).toBe(1);
+    expect((await tool()).content === receipt.resultJson).toBe(true);
+  });
+
+  it.runIf(process.env.TEST_SERVER_DB === '1' && process.env.LOOP_TEST_LOCAL_S3 === '1').each([
+    { kind: 'repeated', content: large.content },
+    {
+      kind: 'varied',
+      content: Array.from({ length: 4864 }, (_, i) => sha256('local-' + i).slice(0, 32)).join(''),
+    },
+  ])(
+    'keeps PG authoritative after a verified PUT rolls back and reuses a $kind object on retry',
+    async ({ kind, content }) => {
+      for (const endpoint of [
+        process.env.DATABASE_TEST_URL,
+        process.env.S3_ENDPOINT,
+        process.env.S3_INTERNAL_ENDPOINT,
+      ]) {
+        if (!endpoint || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname))
+          throw new Error('Only local test stores may be used');
+      }
+      vi.restoreAllMocks();
+      const storage = new FileS3();
+      const original = await complete({ ...large, content });
+      const start = await job();
+      const key = objectKey(start);
+      try {
+        await expect(
+          db.transaction(async (tx) => {
+            await drainResultObjects(tx, loop.deploymentId, storage);
+            const [bound] = await tx.select().from(objects).where(eq(objects.id, start.id));
+            expect(bound.readyAt).not.toBeNull();
+            throw new Error('rollback-after-verify');
+          }),
+        ).rejects.toThrow('rollback-after-verify');
+        expect((await job()).readyAt).toBeNull();
+        const bytes = await storage.getFileByteArray(key);
+        if (kind === 'repeated') expect(bytes.byteLength).toBeLessThan(2048);
+        else expect(bytes.byteLength).toBeGreaterThan(65_536);
+        expect((await tool()).content === original.resultJson).toBe(true);
+        await drainResultObjects(db, loop.deploymentId, storage);
+        expect((await job()).readyAt).not.toBeNull();
+        expect(sha256(await storage.getFileByteArray(key))).toBe(sha256(bytes));
+        expect((await raw()).resultJson).toBe('');
+        expect((await tool()).content === original.resultJson).toBe(true);
+        console.info(
+          'cold-result-bytes',
+          JSON.stringify({
+            kind,
+            body: start.size,
+            object: bytes.byteLength,
+            inline: encode(ReceiptSchema, original).length,
+            compact: encode(ReceiptSchema, await raw()).length,
+          }),
+        );
+        await db.delete(agentOperations).where(eq(agentOperations.id, turnId));
+        await drainResultObjects(db, loop.deploymentId, storage);
+        expect((await job()).retireAt).toBeInstanceOf(Date);
+        await db
+          .update(objects)
+          .set({ retireAt: new Date(0), nextAt: new Date(0) })
+          .where(eq(objects.id, start.id));
+        await drainResultObjects(db, loop.deploymentId, storage);
+        expect(await jobs()).toHaveLength(0);
+        await expect(storage.getFileByteArray(key)).rejects.toThrow();
+      } finally {
+        await storage.deleteFile(key);
+      }
+    },
+  );
+
+  it('does no storage work by default or below the configured threshold', async () => {
+    expect(resultThreshold()).toBe(65536);
+    for (const invalid of ['-1', '1.5', 'not-a-number', '999999999', undefined]) {
+      vi.stubEnv('LOOP_RESULT_OBJECT_MIN_BYTES', invalid);
+      expect(resultThreshold()).toBeUndefined();
+    }
+    vi.stubEnv('LOOP_RESULT_OBJECT_MIN_BYTES', '65536');
+    await complete();
+    await drain();
+    expect(await jobs()).toHaveLength(0);
+    expect((await tool()).content).toBe(JSON.stringify(result));
+    expect(disk.uploadBuffer).not.toHaveBeenCalled();
+    expect(disk.getFileByteArray).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'rehydrates the authorized result and never sends the display projection, delayed=%s',
+    async (delayed) => {
+      const receipt = await complete(large, delayed);
+      expect((await raw()).resultJson).toBe(receipt.resultJson);
+      expect((await job()).readyAt).toBeNull();
+      await drainResultObjects(db, 'another-deployment', disk);
+      expect(files.size).toBe(0);
+      await Promise.all([drain(), drain()]);
+      expect(disk.uploadBuffer).toHaveBeenCalledTimes(1);
+      const resultJob = await job();
+      expect(resultJob.readyAt).not.toBeNull();
+      expect((await raw()).resultJson).toBe('');
+      const [key] = files.keys();
+      expect(key).not.toContain(userId);
+      expect(files.get(key)!.includes('tool output')).toBe(false);
+      expect(files.get(key)!.length).toBeLessThan(2048);
+      const restored = await read();
+      const txt = restored.find((entry) => entry.role === 'tool')!.content;
+      if (delayed) {
+        expect(JSON.parse(txt)).toEqual(ack);
+        const events = restored.filter(
+          (entry) => entry.name === call.name && entry.role === 'user',
+        );
+        expect(events).toHaveLength(1);
+        expect(JSON.parse(events[0].content).result).toEqual(large);
+      } else expect(txt === receipt.resultJson).toBe(true);
+      expect(disk.getFileByteArray).toHaveBeenCalledTimes(2);
+      await db
+        .update(agentOperations)
+        .set({ metadata: { loop: { ...loop, accessRevoked: true } } })
+        .where(eq(agentOperations.id, turnId));
+      await read();
+      expect(disk.getFileByteArray).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('requires a verified copy and retries the read after a failed bind or GET', async () => {
+    const receipt = await complete(large);
+    disk.getFileByteArray.mockRejectedValueOnce(new Error('outage'));
+    await drain();
+    expect(files.size).toBe(1);
+    expect((await job()).readyAt).toBeNull();
+    expect((await tool()).content === receipt.resultJson).toBe(true);
+    await retry();
+    await drain();
+    expect((await job()).readyAt).not.toBeNull();
+    expect(files.size).toBe(1);
+    disk.getFileByteArray.mockRejectedValueOnce(new Error('outage'));
+    await expect(read()).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
+    expect((await tool()).content === receipt.resultJson).toBe(true);
+    disk.getFileByteArray.mockResolvedValueOnce(Buffer.from('corrupt'));
+    await expect(read()).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
+    await expect(
+      restoreObject(disk, await job(), receipt, { ...scope, userId: collaborator }),
+    ).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
+    expect(disk.uploadBuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('cannot rebind a deleted receipt, even when deletion races the verification GET', async () => {
+    await complete(large);
+    disk.getFileByteArray.mockImplementationOnce(async (key) => {
+      const body = files.get(key)!;
+      await db.delete(agentOperations).where(eq(agentOperations.id, turnId));
+      return body;
+    });
+    await drain();
+    expect(await job()).toMatchObject({ receiptId: null, readyAt: null });
+    await retry();
+    await drain();
+    const removed = await job();
+    expect(removed.retireAt!.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
+    await retry();
+    await drain();
+    expect(files.size).toBe(1);
+    await db
+      .update(objects)
+      .set({ retireAt: new Date(0) })
+      .where(eq(objects.id, removed.id));
+    disk.deleteFile.mockRejectedValueOnce(new Error('temporary'));
+    await drain();
+    expect(files.size).toBe(1);
+    await retry();
+    await drain();
+    expect(files.size).toBe(0);
+    expect(await jobs()).toHaveLength(0);
   });
 });
