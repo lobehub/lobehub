@@ -174,7 +174,9 @@ export class PublisherController {
 
   constructor(
     private readonly options: {
-      /** Where downloaded helpers are kept: the scrcpy server pushed to a phone. */
+      /** Where the host bundle ships its helpers: the scrcpy server pushed to a phone. */
+      bundledDir?: string;
+      /** Where a development build without that helper downloads it. */
       cacheDir: string;
       /** Xcode's location; only a Simulator source needs it. */
       developerDir: () => string;
@@ -211,7 +213,9 @@ export class PublisherController {
       authorize: (source) => this.authorize(source),
       boot: bootSimulator,
       display: () => ({ available: true }),
-      listAndroid: async () => listAndroidDevices(await this.requireAdb()),
+      // A viewer that cannot show phones never makes this Mac run adb.
+      listAndroid: async () =>
+        this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
       listSimulators,
       open: (source, simulator) => this.open(source, simulator),
       sendControl: (message) => this.session.sendControl(message),
@@ -481,7 +485,7 @@ export class PublisherController {
   ): Promise<OpenedSource> {
     const adb = await this.requireAdb();
     const [serverPath, phones] = await Promise.all([
-      ensureScrcpyServer(this.options.cacheDir),
+      ensureScrcpyServer({ bundledDir: this.options.bundledDir, cacheDir: this.options.cacheDir }),
       listAndroidDevices(adb),
     ]);
     const { input, stream } = await openAndroidStream(

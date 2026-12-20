@@ -88,6 +88,8 @@ const startPublisher = (
   requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
 ) => {
   const controller = new PublisherController({
+    // The scrcpy server is staged next to this bundle at build time.
+    bundledDir: __dirname,
     cacheDir:
       process.env[STREAM_TOOLS_DIR_ENV] ?? path.join(os.tmpdir(), 'lobehub-streaming-tools'),
     developerDir,

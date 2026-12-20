@@ -163,6 +163,7 @@ export class ViewerBridge {
   private sendHello() {
     if (!this.hello || !this.session.controlOpen) return;
     this.session.sendControl({
+      android: true,
       decoders: this.hello.decoders,
       protocol: STREAM_PROTOCOL_VERSION,
       type: 'hello',

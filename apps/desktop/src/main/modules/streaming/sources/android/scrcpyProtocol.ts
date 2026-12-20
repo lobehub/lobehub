@@ -2,8 +2,9 @@
 // SCRCPY_SERVER_VERSION: the server refuses a client that announces another version. Pure functions
 // only, so the byte layouts are unit-tested without a phone.
 
-/** The server jar this client speaks to; bump together with its digest in `scrcpyServer.ts`. */
-export const SCRCPY_SERVER_VERSION = '5.1';
+import { SCRCPY_SERVER_VERSION } from './scrcpyServer';
+
+export { SCRCPY_SERVER_VERSION };
 
 const CODEC_IDS = { 0x68_32_36_34: 'h264', 0x68_32_36_35: 'h265' } as const;
 export type ScrcpyVideoCodec = (typeof CODEC_IDS)[keyof typeof CODEC_IDS];

@@ -47,6 +47,11 @@ export type StreamWindowEntry = z.infer<typeof windowEntry>;
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
   z.object({
+    /**
+     * The viewer can show phones: only then does the publisher ask adb for them, so a Mac with adb
+     * installed runs nothing new for a viewer that predates Android sources.
+     */
+    android: z.boolean().optional(),
     decoders: z.object({ h264: z.boolean(), hevc: z.boolean() }),
     protocol: z.number().int(),
     type: z.literal('hello'),
