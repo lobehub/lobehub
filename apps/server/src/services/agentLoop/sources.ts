@@ -13,6 +13,7 @@ export const hostSources = z.object({
   additionalPluginIds: ids,
   canUseChildren: z.boolean().optional(),
   canUseCode: z.boolean().optional(),
+  canUseDeviceMcp: z.boolean().optional(),
   canUseDevice: z.boolean(),
   deviceAccessReason: z.enum([
     'first-party',

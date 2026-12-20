@@ -335,6 +335,8 @@ export class HeteroToolBridge {
 
     // Apps connected without an MCP endpoint run where native runs send them.
     if (connector.execution !== 'mcp') {
+      if (input.dispatch?.device)
+        throw new HeteroToolBridgeError('Device connector changed.', 'FORBIDDEN');
       return this.runThroughExecutor(
         connector.manifest!,
         input.api,

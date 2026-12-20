@@ -9,6 +9,7 @@ import {
   agentLoopToolSessions as sessions,
   agentOperations,
   agents,
+  devices,
   userConnectors,
   userConnectorTools,
   users,
@@ -28,6 +29,7 @@ import { resumeCode } from './code/run';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
+import { deviceMcpProof, redeemDeviceMcp } from './toolSessions/device';
 import { resumeSession } from './toolSessions/resume';
 import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, withLockedTurn } from './transaction';
@@ -73,6 +75,8 @@ const userId = 'loop-mcp-user',
   topicId = 'tpc_loop_mcp';
 const deployment = {
   LOOP_DEPLOYMENT_ID: 'test',
+  LOOP_DEVICE_GATEWAY_URL: 'http://localhost:10003',
+  LOOP_DEVICE_RECEIPT_TOKEN: 'r'.repeat(32),
   LOOP_ENABLED_AGENTS: [agentId],
   LOOP_ENABLED_USERS: [userId],
   LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
@@ -117,7 +121,11 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function start(source?: string, immediate = false) {
+async function start(source?: string, immediate = false, deviceId?: string) {
+  if (deviceId)
+    await db
+      .insert(devices)
+      .values({ deviceId, userId, identitySource: 'machine-id', platform: 'linux' });
   const [connector] = await db
     .insert(userConnectors)
     .values({
@@ -128,6 +136,7 @@ async function start(source?: string, immediate = false) {
       sourceType: 'custom',
       mcpConnectionType: 'http',
       mcpServerUrl: server.url,
+      ...(deviceId && { metadata: { boundDeviceId: deviceId, connectVia: 'device' } }),
       status: 'connected',
     })
     .returning({ id: userConnectors.id });
@@ -158,14 +167,16 @@ async function start(source?: string, immediate = false) {
         name: 'mcp',
         namespace: target,
         apiName: 'ask',
-        executor: 'mcp',
+        executor: deviceId ? 'device' : 'mcp',
         version: 1n,
-        target,
+        scopes: deviceId ? ['mcp', 'plugin', 'mcp.device.v1'] : [],
+        target: deviceId ?? target,
         waitInTurn: true,
         timeoutMs: 60000n,
         schemaJson: '{"type":"object"}',
       }),
     );
+    if (deviceId) plan.features.push('device.v1', 'mcp.device.v1');
     if (source) {
       plan.features.push('code.v1');
       plan.tools.push(
@@ -249,10 +260,10 @@ async function start(source?: string, immediate = false) {
       frames.push(frame);
     return frames;
   };
-  const frames = await invoke();
+  const frames = deviceId ? [] : await invoke();
   const final = frames.at(-1)?.receipt;
   if (!immediate) expect(final).toBeUndefined();
-  return { turnId, invoke, final };
+  return { turnId, invoke, final, grant: grant.grant };
 }
 
 async function session() {
@@ -424,4 +435,33 @@ describe('Code Mode private action ledger', () => {
       expect(await receipt()).toBeTruthy();
     },
   );
+});
+
+describe('Device MCP single-dispatch authorization', () => {
+  it('only the registered caller with the derived claim proof can redeem once', async () => {
+    server = await startDurableServer(() => ({}));
+    const deviceId = 'bound-loop-device';
+    const { turnId, grant } = await start(undefined, false, deviceId);
+    const request = {
+      deviceId,
+      turnId,
+      dispatchId,
+      actionId,
+      toolCallId: 'source-call',
+      proof: deviceMcpProof(grant),
+    };
+    const redeem = (override = {}) =>
+      redeemDeviceMcp(db, deployment, { userId }, { ...request, ...override });
+    await expect(redeem({ proof: '0'.repeat(64) })).rejects.toThrow();
+    await expect(redeem({ deviceId: 'another' })).rejects.toThrow();
+    await expect(redeem({ toolCallId: 'another' })).rejects.toThrow();
+    await expect(redeemDeviceMcp(db, deployment, { userId: 'other' }, request)).rejects.toThrow();
+    const pair = await Promise.allSettled([redeem(), redeem()]);
+    expect(pair.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(pair.find((r) => r.status === 'fulfilled')).toMatchObject({
+      value: { apiName: 'ask', arguments: '{}', params: { type: 'http', url: server.url } },
+    });
+    expect(server.requests).toHaveLength(0);
+    expect((await session()).checkpoint).toBeNull();
+  });
 });

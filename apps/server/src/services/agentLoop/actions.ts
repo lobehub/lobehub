@@ -218,7 +218,11 @@ export async function claim(
       ? await device.findWorkspaceDeviceById(proposal.target)
       : await device.findByDeviceId(proposal.target);
     if (!visible || !config.LOOP_DEVICE_RECEIPT_TOKEN || !config.LOOP_DEVICE_GATEWAY_URL) revoked();
-    if (state.external && visible.userId !== row.userId) revoked();
+    if (
+      (state.external || definition.scopes[2] === 'mcp.device.v1') &&
+      visible.userId !== row.userId
+    )
+      revoked();
   }
   const claimDigest = sha256(toBinary(ClaimRequestSchema, request));
   const response = (action: StoredAction, duplicate: boolean) =>

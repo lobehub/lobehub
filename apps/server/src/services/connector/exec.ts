@@ -11,6 +11,7 @@ import {
 import {
   connectorDeviceBinding,
   connectorMcpEndpoint,
+  isDeviceOnlyMcpEndpoint,
   type McpDeviceBinding,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
@@ -517,6 +518,38 @@ export const callConnectorToolById = async (
     }
   } catch {
     // Background tool-list refresh is best-effort — never fail the tool call.
+  }
+
+  // A Go device owns the original durable claim. Never dispatch a second
+  // request to a legacy gateway, nor export another account's credentials.
+  const recipient = ctx.dispatch?.device;
+  if (recipient) {
+    const checkTarget = (row: DecryptedConnector) => {
+      const pinned = connectorDeviceBinding(row);
+      if (
+        !isDeviceOnlyMcpEndpoint(connectorMcpEndpoint(row)) ||
+        row.userId !== ctx.userId ||
+        (row.workspaceId ?? null) !== (recipient.workspaceId ?? null) ||
+        (pinned && pinned.deviceId !== recipient.deviceId)
+      )
+        throw new ConnectorToolCallError('FORBIDDEN', 'MCP device binding changed');
+    };
+    checkTarget(connector);
+    const account = await resolveCallAccount(
+      connector,
+      { ...params, schemas: tools.map((t) => t.inputSchema) },
+      ctx,
+    );
+    if (account.failure) return account.failure;
+    checkTarget(account.fresh);
+    const mcp = buildConnectorMcpParams(account.fresh);
+    ctx.dispatch!.signal.throwIfAborted();
+    recipient.resolve({
+      apiName: params.toolName,
+      arguments: account.argsStr,
+      params: toGatewayMcpParams(mcp),
+    });
+    return { success: true, content: '' };
   }
 
   // Stdio runs on the user's own device, never in the server process. HTTP set

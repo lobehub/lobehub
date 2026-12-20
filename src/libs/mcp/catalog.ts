@@ -1,10 +1,17 @@
+import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import type { Progress } from '@modelcontextprotocol/client';
 
 import type { McpInteraction } from './continuation';
 
 /** A caller that persists its own dispatch must see the result of exactly one
  * invocation, including an indeterminate connection loss. */
+export type DeviceMcpInvocation = { params: GatewayMcpParams; apiName: string; arguments: string };
 export interface McpDispatch {
+  device?: {
+    deviceId: string;
+    workspaceId?: string;
+    resolve: (invocation: DeviceMcpInvocation) => void;
+  };
   interaction?: McpInteraction;
   onProgress?: (progress: Progress) => void;
   signal: AbortSignal;

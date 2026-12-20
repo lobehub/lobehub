@@ -30,7 +30,14 @@ export async function executeConnector(
   args: string,
   dispatch: McpDispatch,
 ) {
-  if (tool.executor !== 'mcp' && tool.executor !== 'plugin') revoked();
+  if (dispatch.device) {
+    if (
+      tool.executor !== 'device' ||
+      tool.scopes[2] !== 'mcp.device.v1' ||
+      tool.target !== dispatch.device.deviceId
+    )
+      revoked();
+  } else if (tool.executor !== 'mcp' && tool.executor !== 'plugin') revoked();
   dispatch.signal.throwIfAborted();
   const settings = await new UserModel(db, run.userId).getUserSettings();
   const market = settings?.market;

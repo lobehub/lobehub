@@ -34,6 +34,7 @@ export interface DeviceMcpCall {
    */
   cancelOn?: AbortSignal;
   params: GatewayMcpParams;
+  singleDispatch?: boolean;
   timeout?: number;
 }
 
@@ -172,7 +173,13 @@ export async function executeDeviceMcpCall(
     // view's call keeps its media inline and reaches only app-visible tools.
     const { fromApp, fromEntrypoint, mcpApps } = call.params.mcpCall ?? {};
     const params = await toClientParams(call.params);
-    const options = { fromApp, fromEntrypoint, mcpApps, timeoutMs: call.timeout };
+    const options = {
+      fromApp,
+      fromEntrypoint,
+      mcpApps,
+      timeoutMs: call.timeout,
+      ...(call.singleDispatch && { singleDispatch: { signal: call.cancelOn } }),
+    };
     const elicitation = call.params.elicitation;
     const auth = getToolAuth();
     const result =

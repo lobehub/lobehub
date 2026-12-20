@@ -59,6 +59,8 @@ export interface McpCallOptions extends McpSessionOptions {
     signal: AbortSignal;
     continuation?: McpElicitationContinuation;
   };
+  /** A durable device grant belongs to one dispatch only. */
+  singleDispatch?: { signal?: AbortSignal };
   /** This call's deadline, e.g. the one a tunneled call carries. */
   timeoutMs?: number;
 }
@@ -467,6 +469,7 @@ export class DeviceMcpRuntime {
       mcpApps = false,
       timeoutMs,
       interaction,
+      singleDispatch,
     }: McpCallOptions,
   ): Promise<McpToolOutput> {
     if (
@@ -516,9 +519,13 @@ export class DeviceMcpRuntime {
       ? (await client.getToolUiMeta(toolName))?.preferredModelDisplayMode
       : undefined;
     const raw = (
-      timeoutMs === undefined && !interaction
+      timeoutMs === undefined && !interaction && !singleDispatch
         ? await client.callTool(toolName, args)
-        : await client.callTool(toolName, args, { timeoutMs, ...interaction })
+        : await client.callTool(toolName, args, {
+            timeoutMs,
+            ...(singleDispatch && { signal: singleDispatch.signal }),
+            ...interaction,
+          })
     ) as ToolCallResult;
     // A view gets the tool's own MCP result: its media stays base64
     // `data`, not the uploaded keys the chat stores and renders
@@ -573,6 +580,23 @@ export class DeviceMcpRuntime {
     const { mcpApps = false } = options;
     try {
       const args = options.fromEntrypoint ? {} : safeParseToRecord(rawArgs);
+
+      if (options.singleDispatch) {
+        options.singleDispatch.signal?.throwIfAborted();
+        const client = await this.createClient(params, { mcpApps: true });
+        try {
+          const listed = await client.listTools();
+          if (
+            listed.filter((item) => item.name === toolName).length !== 1 ||
+            (await client.isToolHiddenFromModel(toolName))
+          )
+            throw new Error('MCP tool unavailable for this device.');
+          options.singleDispatch.signal?.throwIfAborted();
+          return await this.callOnClient(client, params, toolName, args, options);
+        } finally {
+          await client.disconnect().catch(() => {});
+        }
+      }
 
       // The failing client is tagged onto the error so eviction carries an
       // identity guard.

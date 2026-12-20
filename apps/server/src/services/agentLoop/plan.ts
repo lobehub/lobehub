@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { ToolNameResolver } from '@lobechat/context-engine';
+import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
 import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 
@@ -113,6 +114,8 @@ export function projectTools(
   discovery: ToolDiscoveryResult,
   deployment: LoopDeployment,
   deviceId?: string,
+  canUseDevice = true,
+  workspaceId?: string,
 ) {
   const resolver = new ToolNameResolver();
   const functions = (discovery.tools ?? []).flatMap((tool) =>
@@ -134,10 +137,20 @@ export function projectTools(
     const manifest = discovery.toolManifestMap[identifier];
     const api = manifest?.api?.find((item: { name: string }) => item.name === apiName);
     const source = discovery.toolSourceMap[identifier];
-    const device = identifier === 'lobe-local-system' || identifier === 'lobe-remote-device';
+    const endpoint = source === 'mcp' ? manifest?.mcpParams : undefined;
+    const onDevice = !!endpoint && isDeviceOnlyMcpEndpoint(endpoint);
+    const bound = onDevice ? endpoint.boundDevice : undefined;
+    const selected = bound?.deviceId ?? deviceId;
+    if (
+      onDevice &&
+      (!canUseDevice || (bound && (bound.workspaceId ?? null) !== (workspaceId ?? null)))
+    )
+      return [];
+    const device =
+      onDevice || identifier === 'lobe-local-system' || identifier === 'lobe-remote-device';
     if (
       device &&
-      (!deviceId || !deployment.LOOP_DEVICE_GATEWAY_URL || !deployment.LOOP_DEVICE_RECEIPT_TOKEN)
+      (!selected || !deployment.LOOP_DEVICE_GATEWAY_URL || !deployment.LOOP_DEVICE_RECEIPT_TOKEN)
     )
       return [];
     const child =
@@ -161,7 +174,7 @@ export function projectTools(
       api?.humanIntervention === 'required' ||
       typeof api?.humanIntervention === 'object' ||
       (!readOnly && api?.humanIntervention !== 'never');
-    const target = device ? deviceId! : identifier;
+    const target = device ? selected! : identifier;
     const schemaJson = canonical(fn.parameters ?? { type: 'object', properties: {} });
     claimed.add(fn.name);
     const definition = {
@@ -173,7 +186,7 @@ export function projectTools(
       namespace: identifier,
       readOnly,
       schemaJson,
-      scopes: [source ?? 'builtin', binding.type],
+      scopes: [source ?? 'builtin', binding.type, ...(onDevice ? ['mcp.device.v1'] : [])],
       target,
       timeoutMs: child || executor === 'mcp' || executor === 'plugin' ? 1_800_000n : 120000n,
       waitInTurn: child || device || executor === 'browser',
@@ -268,6 +281,8 @@ export async function projectSources(
     result,
     deployment,
     turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? result.activeDeviceId,
+    turn.canUseDevice,
+    deps.workspaceId,
   );
   // A visitor cannot exercise a creator's browser, credentials or private
   // execution environment. Only granted, automatic, read-only builtins run.
@@ -354,6 +369,7 @@ export async function buildPlan(
   const sources = hostSources.parse({
     additionalPluginIds: params.additionalPluginIds,
     canUseChildren: supported?.includes('child.v1') ?? false,
+    canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
     canUseCode: supported?.includes('code.v1') ?? false,
     canUseDevice: turn.canUseDevice,
     deviceAccessReason: turn.deviceAccessReason,
@@ -379,7 +395,8 @@ export async function buildPlan(
   const tools = projected.filter(
     (tool) =>
       (tool.executor !== 'child' || sources.canUseChildren) &&
-      (tool.executor !== 'code' || sources.canUseCode),
+      (tool.executor !== 'code' || sources.canUseCode) &&
+      (tool.scopes[2] !== 'mcp.device.v1' || sources.canUseDeviceMcp),
   );
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
@@ -400,6 +417,7 @@ export async function buildPlan(
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
+    ...(tools.some((tool) => tool.scopes[2] === 'mcp.device.v1') ? ['mcp.device.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'child') ? ['child.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'code') ? ['code.v1'] : []),
     ...(tracePolicy === 'full' ? ['trace.v1'] : []),

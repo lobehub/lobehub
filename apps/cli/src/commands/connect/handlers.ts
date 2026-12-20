@@ -20,6 +20,7 @@ import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { runDelegatedAgent } from '../../device/delegatedRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
+import { runDeviceMcp } from '../../device/loopMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { redeemRunCredentials } from '../../device/runCredentials';
 import { collectSystemInfo } from '../../device/systemInfo';
@@ -104,6 +105,8 @@ export function bindGatewayClientHandlers(
     recordRequest,
   } = ctx;
 
+  if (ctx.delegated && !externalOnly) client.setCapabilities({ loopMcpV1: true });
+
   // Handle system info requests
   client.on('system_info_request', async (request: SystemInfoRequestMessage) => {
     info(`Received system_info_request: requestId=${request.requestId}`);
@@ -119,6 +122,32 @@ export function bindGatewayClientHandlers(
     recordRequest();
     const endActivity = activity?.begin();
     const { operationId, requestId, timeout, toolCall } = request;
+    if (toolCall.identifier === 'lobe-device-mcp') {
+      // Do not log a one-shot redemption proof, arguments or MCP output.
+      try {
+        const deviceId = client.currentDeviceId;
+        if (!ctx.delegated || externalOnly || !deviceId) throw new Error('Unsupported device.');
+        const connection = watchConnectionLoss(client);
+        try {
+          await maintenance.run(() =>
+            runDeviceMcp(request, {
+              deviceId,
+              client,
+              workspaceId: connectionWorkspaceId,
+              getAuth: getToolAuth,
+              signal: connection.signal,
+            }),
+          );
+        } finally {
+          connection.dispose();
+        }
+      } catch {
+        error('A bound MCP dispatch was not acknowledged.');
+      } finally {
+        endActivity?.();
+      }
+      return;
+    }
     if (toolCall.identifier === 'lobe-heterogeneous-agent' && toolCall.apiName === 'runAgent') {
       // Keep session ids, prompts and credentials out of the normal tool logger.
       try {

@@ -34,6 +34,7 @@ import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
 import { contextQuery, previewContext } from './previewContext';
 import { revoked } from './state';
+import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
 import { authorizeProjection, pendingActions, snapshot } from './views';
@@ -87,6 +88,18 @@ export const loopApi = router({
         input.timing,
       );
       return recorded ? input.timing : null;
+    }),
+  deviceMcp: deviceProcedure
+    .use(withScopedPermission('message:create'))
+    .input(deviceMcpInput)
+    .mutation(async ({ ctx, input }) => {
+      const device = ctx.workspaceId
+        ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+        : await ctx.deviceModel.findByDeviceId(input.deviceId);
+      if (!device || device.userId !== ctx.userId) revoked();
+      await assertDeviceOperable(ctx, input.deviceId, 'dispatch an MCP tool');
+      await assertDeviceExecAllowed(ctx, input.deviceId);
+      return redeemDeviceMcp(ctx.serverDB, requireLoopDeployment(), ctx, input);
     }),
   external: deviceProcedure
     .use(withScopedPermission('message:create'))

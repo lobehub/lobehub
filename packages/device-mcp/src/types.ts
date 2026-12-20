@@ -100,6 +100,7 @@ export interface HttpMCPClientParams {
   auth?: AuthConfig;
   headers?: Record<string, string>;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'http';
   url: string;
 }
@@ -109,6 +110,7 @@ export interface StdioMCPClientParams {
   command: string;
   env?: Record<string, string>;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 

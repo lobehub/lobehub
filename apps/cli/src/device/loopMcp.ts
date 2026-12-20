@@ -1,0 +1,134 @@
+import {
+  type GatewayClient,
+  normalizeDeviceGatewayUrl,
+  type ToolCallRequestMessage,
+} from '@lobechat/device-gateway-client';
+import { z } from 'zod';
+
+import type { resolveToken } from '../auth/resolveToken';
+import { executeDeviceMcpCall } from './mcp';
+
+const id = z.string().min(1).max(512);
+const ticket = z
+  .object({ actionId: id, dispatchId: id, proof: z.string().regex(/^[a-f0-9]{64}$/) })
+  .strict();
+const fields = z.record(z.string(), z.string());
+const invocation = z
+  .object({
+    apiName: id,
+    arguments: z.string().max(256 * 1024),
+    params: z.discriminatedUnion('type', [
+      z
+        .object({
+          type: z.literal('stdio'),
+          name: id,
+          command: z.string().min(1),
+          args: z.array(z.string()),
+          env: fields.optional(),
+        })
+        .strict(),
+      z
+        .object({
+          type: z.literal('http'),
+          name: id,
+          url: z.string().url(),
+          headers: fields.optional(),
+          auth: z
+            .object({
+              type: z.enum(['none', 'bearer', 'oauth2']),
+              accessToken: z.string().optional(),
+              token: z.string().optional(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+
+type Options = {
+  client: Pick<GatewayClient, 'sendToolCallResponse' | 'reportToolCallCompletion'>;
+  getAuth: () => Awaited<ReturnType<typeof resolveToken>> | undefined;
+  deviceId: string;
+  signal: AbortSignal;
+  workspaceId?: string;
+};
+
+/** Transmit a single-use proof, never an endpoint supplied by a device frame.
+ * The authoritative server checks the original operation, installation and
+ * arguments. A lost redemption must not execute the tool a second time. */
+export async function runDeviceMcp(request: ToolCallRequestMessage, options: Options) {
+  const { requestId, operationId, completion, toolCall } = request;
+  const { client, deviceId, workspaceId, signal, getAuth } = options;
+  const auth = getAuth();
+  const server = auth && normalizeDeviceGatewayUrl(auth.serverUrl);
+  if (
+    !server ||
+    !auth?.token ||
+    auth.tokenType === 'serviceToken' ||
+    !operationId ||
+    !completion?.toolCallId ||
+    toolCall.params ||
+    toolCall.identifier !== 'lobe-device-mcp' ||
+    toolCall.apiName !== 'execute' ||
+    toolCall.type !== 'tool'
+  )
+    throw new Error('Invalid device MCP request');
+  const proof = ticket.parse(JSON.parse(toolCall.arguments));
+  const timeout = Math.max(1, Math.min(request.timeout ?? 120000, 120000));
+  const deadline = Date.now() + timeout;
+  const abort = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+  const response = await fetch(server + '/api/loop/v1/device/mcp', {
+    cache: 'no-store',
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.any([abort, AbortSignal.timeout(10000)]),
+    headers: {
+      'Content-Type': 'application/json',
+      [auth.tokenType === 'apiKey' ? 'X-API-Key' : 'Oidc-Auth']: auth.token,
+      ...(workspaceId && { 'X-Workspace-Id': workspaceId }),
+    },
+    body: JSON.stringify({
+      ...proof,
+      turnId: operationId,
+      toolCallId: completion.toolCallId,
+      deviceId,
+    }),
+  });
+  if (!response.ok) throw new Error('Device MCP redemption rejected');
+  const input = invocation.parse(await response.json());
+  abort.throwIfAborted();
+  let waiting = false;
+  const timer = setTimeout(() => {
+    waiting = true;
+    client.sendToolCallResponse({
+      requestId,
+      result: { success: true, content: '', state: { completionWatch: true } },
+    });
+  }, 3000);
+  try {
+    const output = await executeDeviceMcpCall(
+      {
+        ...input,
+        singleDispatch: true,
+        cancelOn: abort,
+        timeout: Math.max(1, deadline - Date.now()),
+      },
+      getAuth,
+    );
+    const result =
+      output.success && Buffer.byteLength(output.content) <= 256 * 1024
+        ? { success: true, content: output.content }
+        : { success: false, content: 'Device MCP call unavailable.' };
+    if (waiting)
+      await client.reportToolCallCompletion({
+        operationId,
+        toolCallId: completion.toolCallId,
+        result,
+      });
+    else client.sendToolCallResponse({ requestId, result });
+  } finally {
+    clearTimeout(timer);
+  }
+}

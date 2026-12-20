@@ -424,7 +424,12 @@ export class MCPClient {
           },
         }),
         // Do not add a probe subprocess/timeout to stdio installations or calls.
-        versionNegotiation: { mode: params.type === 'http' ? 'auto' : 'legacy' },
+        versionNegotiation: {
+          mode:
+            params.protocolVersion === '2026-07-28'
+              ? { pin: params.protocolVersion }
+              : (params.protocolVersion ?? (params.type === 'http' ? 'auto' : 'legacy')),
+        },
         inputRequired: { autoFulfill: false },
       },
     );
