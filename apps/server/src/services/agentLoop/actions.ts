@@ -410,7 +410,16 @@ export async function record(turn: LockedTurn, stored: StoredAction, receipt: Re
       }),
     };
   }
-  if (stored.status !== 'claimed' || !stored.dispatchedAt) fenced();
+  // A stop or timeout cannot retract a request already sent to a device.
+  // A matching, authenticated final receipt is still useful evidence, but
+  // it must never reopen an interrupted turn or wake its successor.
+  const evidenceOnly = !!state.stopRequested || stored.status === 'unknown';
+  if (
+    !stored.dispatchedAt ||
+    (stored.status !== 'claimed' && stored.status !== 'unknown') ||
+    (evidenceOnly && (!stored.claimId || !stored.claimDigest || stored.claimedEpoch == null))
+  )
+    fenced();
   const encoded = encode(ReceiptSchema, receipt);
   const [updated] = await db
     .update(agentLoopActions)
@@ -426,8 +435,9 @@ export async function record(turn: LockedTurn, stored: StoredAction, receipt: Re
     commandId: 'receipt:' + dispatchId,
     kind: 'receipt',
   });
-  const queued =
-    state.phase === 'committed'
+  const queued = evidenceOnly
+    ? { eventId: undefined, result: { acceptedSeq: state.acceptedSeq } }
+    : state.phase === 'committed'
       ? await queueSuccessor(turn, command, digest)
       : await appendCommand(turn, command, digest);
   await db.insert(agentLoopReceipts).values({
