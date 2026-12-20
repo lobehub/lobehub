@@ -220,6 +220,7 @@ export interface GatewayMcpStdioParams {
   /** How the call runs; see {@link GatewayMcpCallOptions}. */
   mcpCall?: GatewayMcpCallOptions;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 
@@ -236,6 +237,8 @@ export interface GatewayMcpHttpParams {
   /** How the call runs; see {@link GatewayMcpCallOptions}. */
   mcpCall?: GatewayMcpCallOptions;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
+  transport?: 'sse' | 'streamable';
   type: 'http';
   url: string;
 }

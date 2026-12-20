@@ -544,6 +544,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
  */
 export type ListMcpToolsConnection =
   | {
+      protocolVersion?: 'legacy' | '2026-07-28';
+      transport?: 'sse' | 'streamable';
       auth?: { accessToken?: string; token?: string; type: 'none' | 'bearer' | 'oauth2' };
       headers?: Record<string, string>;
       name: string;
@@ -551,6 +553,7 @@ export type ListMcpToolsConnection =
       url: string;
     }
   | {
+      protocolVersion?: 'legacy' | '2026-07-28';
       args: string[];
       command: string;
       env?: Record<string, string>;

@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import type { resolveToken } from '../auth/resolveToken';
 import { executeDeviceMcpCall } from './mcp';
+import { trustedMcpRoots } from './mcpRoots';
 
 const id = z.string().min(1).max(512);
 const ticket = z
@@ -21,6 +22,7 @@ const invocation = z
       z
         .object({
           type: z.literal('stdio'),
+          protocolVersion: z.enum(['legacy', '2026-07-28']).optional(),
           name: id,
           command: z.string().min(1),
           args: z.array(z.string()),
@@ -30,6 +32,8 @@ const invocation = z
       z
         .object({
           type: z.literal('http'),
+          protocolVersion: z.enum(['legacy', '2026-07-28']).optional(),
+          transport: z.enum(['sse', 'streamable']).optional(),
           name: id,
           url: z.string().url(),
           headers: fields.optional(),
@@ -98,6 +102,12 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
   });
   if (!response.ok) throw new Error('Device MCP redemption rejected');
   const input = invocation.parse(await response.json());
+  const roots = await trustedMcpRoots(input.params, {
+    deviceId,
+    serverUrl: server,
+    userId: auth.userId,
+    workspaceId,
+  });
   abort.throwIfAborted();
   let waiting = false;
   const timer = setTimeout(() => {
@@ -111,6 +121,7 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
     const output = await executeDeviceMcpCall(
       {
         ...input,
+        ...(roots && { roots }),
         singleDispatch: true,
         cancelOn: abort,
         timeout: Math.max(1, deadline - Date.now()),

@@ -101,6 +101,7 @@ export interface HttpMCPClientParams {
   headers?: Record<string, string>;
   name: string;
   protocolVersion?: 'legacy' | '2026-07-28';
+  transport?: 'sse' | 'streamable';
   type: 'http';
   url: string;
 }
@@ -115,3 +116,7 @@ export interface StdioMCPClientParams {
 }
 
 export type MCPClientParams = HttpMCPClientParams | StdioMCPClientParams;
+export interface DeviceMcpGrant {
+  roots?: () => Promise<Array<{ uri: string }>>;
+  signal?: AbortSignal;
+}

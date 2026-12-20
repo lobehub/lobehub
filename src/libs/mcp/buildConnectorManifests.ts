@@ -5,6 +5,8 @@ import { connectorConnectVia, connectorDeviceBinding } from '@lobechat/utils/mcp
 import type { DecryptedConnector } from '@/database/models/connector';
 import type { UserConnectorToolItem } from '@/database/schemas';
 
+import { connectorMcpSettings } from './sessionSettings';
+
 /**
  * Convert connector DB rows into ToolManifest entries suitable for
  * injection into the server AgentToolsEngine as additionalManifests.
@@ -84,6 +86,7 @@ function buildMcpParams(connector: DecryptedConnector) {
   const boundDevice = connectorDeviceBinding(connector);
   if (connector.mcpConnectionType === 'stdio') {
     return {
+      ...connectorMcpSettings(connector.metadata, 'stdio'),
       args: connector.mcpStdioConfig?.args ?? [],
       ...(boundDevice && { boundDevice }),
       command: connector.mcpStdioConfig?.command ?? '',
@@ -118,6 +121,7 @@ function buildMcpParams(connector: DecryptedConnector) {
     // Only set when chosen, so `auto` keeps the params (and the MCP session
     // cached by them) it always had. Must match `buildConnectorMcpParams`.
     ...(connectorConnectVia(connector.metadata) === 'device' && { connectVia: 'device' as const }),
+    ...connectorMcpSettings(connector.metadata, 'http'),
     headers: mergedHeaders,
     name: connector.identifier,
     type: 'http' as const,

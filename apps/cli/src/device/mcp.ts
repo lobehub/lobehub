@@ -34,6 +34,7 @@ export interface DeviceMcpCall {
    */
   cancelOn?: AbortSignal;
   params: GatewayMcpParams;
+  roots?: () => Promise<Array<{ uri: string }>>;
   singleDispatch?: boolean;
   timeout?: number;
 }
@@ -91,6 +92,8 @@ const toClientParams = async (
 ): Promise<MCPClientParams> => {
   if (params.type === 'http') {
     return {
+      ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
+      ...(params.transport && { transport: params.transport }),
       auth: params.auth,
       headers: params.headers,
       name: params.name,
@@ -102,6 +105,7 @@ const toClientParams = async (
   const env = params.env ?? {};
   const spawnPath = env.PATH === undefined ? await resolveUserSpawnPath() : undefined;
   return {
+    ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
     args: params.args ?? [],
     command: params.command,
     env: spawnPath ? { ...env, PATH: spawnPath } : params.env,
@@ -178,7 +182,9 @@ export async function executeDeviceMcpCall(
       fromEntrypoint,
       mcpApps,
       timeoutMs: call.timeout,
-      ...(call.singleDispatch && { singleDispatch: { signal: call.cancelOn } }),
+      ...(call.singleDispatch && {
+        singleDispatch: { signal: call.cancelOn, ...(call.roots && { roots: call.roots }) },
+      }),
     };
     const elicitation = call.params.elicitation;
     const auth = getToolAuth();

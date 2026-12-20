@@ -56,6 +56,9 @@ export interface ConnectorMetadata {
   connectVia?: 'device';
   customHeaders?: Record<string, string>;
   description?: string;
+  /** Explicit protocol selection. Unset uses legacy for stdio and discovery for HTTP. */
+  mcpProtocolVersion?: '2026-07-28' | 'legacy';
+  mcpTransport?: 'sse' | 'streamable';
   /**
    * "Mount" reference lock: a base (user-owned) connector referenced by an
    * agent via the "挂载/Linked" flow. The row stays user-owned (`agent_id`

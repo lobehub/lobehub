@@ -90,6 +90,7 @@ export const toGatewayMcpParams = (
 ): GatewayMcpParams =>
   params.type === 'stdio'
     ? {
+        ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
         args: params.args ?? [],
         command: params.command,
         env: params.env,
@@ -104,6 +105,8 @@ export const toGatewayMcpParams = (
               type: params.auth.type,
             }
           : undefined,
+        ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
+        ...(params.transport && { transport: params.transport }),
         headers: params.headers,
         name: params.name,
         type: 'http',

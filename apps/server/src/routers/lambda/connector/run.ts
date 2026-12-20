@@ -39,6 +39,8 @@ const ROUTING_METADATA_KEYS = [
   MARKETPLACE_INSTALL_COMPLETED_KEY,
   'boundDeviceId',
   'connectVia',
+  'mcpProtocolVersion',
+  'mcpTransport',
 ];
 
 const pickRoutingMetadata = (metadata: Record<string, unknown> | null | undefined) =>

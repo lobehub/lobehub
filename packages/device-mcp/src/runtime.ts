@@ -19,7 +19,7 @@ import {
   isStaleSessionError,
   serializeMcpClientParams,
 } from './sessionGuards';
-import type { MCPClientParams, ToolCallContent, ToolCallResult } from './types';
+import type { DeviceMcpGrant, MCPClientParams, ToolCallContent, ToolCallResult } from './types';
 
 const loadMcpClient = () => import('./client');
 
@@ -60,7 +60,7 @@ export interface McpCallOptions extends McpSessionOptions {
     continuation?: McpElicitationContinuation;
   };
   /** A durable device grant belongs to one dispatch only. */
-  singleDispatch?: { signal?: AbortSignal };
+  singleDispatch?: DeviceMcpGrant;
   /** This call's deadline, e.g. the one a tunneled call carries. */
   timeoutMs?: number;
 }
@@ -152,16 +152,24 @@ export class DeviceMcpRuntime {
   async createClient(
     params: MCPClientParams,
     { mcpApps = false, elicitationEnabled = false }: McpSessionOptions = {},
+    singleDispatch?: DeviceMcpGrant,
   ) {
     const { MCPClient } = await loadMcpClient();
     const client = new MCPClient(params, {
       clientName: this.options.clientName,
       mcpApps,
       ...(elicitationEnabled && { elicitationEnabled }),
+      ...(singleDispatch && { singleDispatch }),
       toolTimeoutMs: this.options.toolTimeoutMs,
     });
-    await client.initialize();
-    return client;
+    try {
+      singleDispatch?.signal?.throwIfAborted();
+      await client.initialize();
+      return client;
+    } catch (error) {
+      if (singleDispatch) await client.disconnect().catch(() => {});
+      throw error;
+    }
   }
 
   /**
@@ -583,7 +591,7 @@ export class DeviceMcpRuntime {
 
       if (options.singleDispatch) {
         options.singleDispatch.signal?.throwIfAborted();
-        const client = await this.createClient(params, { mcpApps: true });
+        const client = await this.createClient(params, { mcpApps: true }, options.singleDispatch);
         try {
           const listed = await client.listTools();
           if (

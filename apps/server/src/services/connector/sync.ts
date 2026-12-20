@@ -25,6 +25,7 @@ import type { ConnectorToolModel, SyncToolInput } from '@/database/models/connec
 import type { ConnectorCredentials } from '@/database/schemas';
 import { ConnectorMcpConnectionType, ConnectorStatus } from '@/database/schemas';
 import type { AuthConfig, McpTool } from '@/libs/mcp';
+import { connectorMcpSettings } from '@/libs/mcp/sessionSettings';
 import { createMCPError } from '@/libs/mcp/types';
 import { inferCrudType } from '@/libs/mcp/utils';
 import { resolveConnectorToolPermission } from '@/server/routers/lambda/_helpers/connectorToolPermission';
@@ -90,6 +91,7 @@ export const buildConnectorMcpParams = (
   if (connector.mcpConnectionType === ConnectorMcpConnectionType.stdio) {
     if (!connector.mcpStdioConfig) throw new Error('Missing stdio config');
     return {
+      ...connectorMcpSettings(connector.metadata, 'stdio'),
       args: connector.mcpStdioConfig.args ?? [],
       ...(boundDevice && { boundDevice }),
       command: connector.mcpStdioConfig.command,
@@ -122,6 +124,7 @@ export const buildConnectorMcpParams = (
     ...(boundDevice && { boundDevice }),
     // Only set when chosen, as `buildConnectorManifests` does
     ...(connectorConnectVia(connector.metadata) === 'device' && { connectVia: 'device' as const }),
+    ...connectorMcpSettings(connector.metadata, 'http'),
     headers: mergedHeaders,
     name: connector.identifier,
     type: 'http',

@@ -44,6 +44,30 @@ afterEach(async () => {
   await fixture?.close();
 });
 describe('MCP continuations over a fresh local HTTP transport', () => {
+  it.each([
+    { method: 'roots/list', params: {} },
+    {
+      method: 'sampling/createMessage',
+      params: {
+        messages: [{ role: 'user', content: { type: 'text', text: 'private-recursion' } }],
+        maxTokens: 4096,
+      },
+    },
+  ])(
+    'rejects mixed ungranted $method requests before opening any challenge or retrying',
+    async (request) => {
+      fixture = await startDurableServer(() => ({
+        resultType: 'input_required',
+        requestState: 'private-state',
+        inputRequests: { question: challenge(), unavailable: request },
+      }));
+      const response = await run().catch((error) => ({ error: error.message }));
+      expect(saved).toBeUndefined();
+      expect(fixture.requests.filter((entry) => entry.method === 'tools/call')).toHaveLength(1);
+      expect(JSON.stringify(response)).not.toMatch(/private-state|private-recursion/);
+      expect(response).not.toMatchObject({ success: true });
+    },
+  );
   it('negotiates once per client, rejects another principal before connecting, resumes the form privately', async () => {
     fixture = await startDurableServer(({ params }) =>
       params.inputResponses

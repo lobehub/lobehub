@@ -90,6 +90,37 @@ describe('buildHttpAuthFromCredentials', () => {
 });
 
 describe('buildConnectorMcpParams', () => {
+  it.each([
+    ['http', 'legacy', 'sse'],
+    ['http', '2026-07-28', 'streamable'],
+    ['stdio', '2026-07-28', undefined],
+  ] as const)(
+    'keeps an explicit %s %s endpoint pinned during discovery and execution',
+    (type, protocolVersion, transport) => {
+      const connector = {
+        ...httpConnector(null, { mcpProtocolVersion: protocolVersion, mcpTransport: transport }),
+        mcpConnectionType: type,
+        ...(type === 'stdio' && { mcpStdioConfig: { command: 'local', args: [] } }),
+      };
+      const [manifest] = buildConnectorManifests(
+        [connector],
+        [{ toolName: 'do_thing', userConnectorId: 'c1' } as any],
+      );
+      expect(buildConnectorMcpParams(connector)).toMatchObject({
+        type,
+        protocolVersion,
+        ...(transport && { transport }),
+      });
+      expect(buildConnectorMcpParams(connector)).toEqual((manifest as any).mcpParams);
+    },
+  );
+  it.each([
+    { mcpProtocolVersion: 'future' },
+    { mcpTransport: 'other' },
+    { mcpProtocolVersion: '2026-07-28', mcpTransport: 'sse' },
+  ])('rejects an unsupported transport instead of probing a different one', (options) => {
+    expect(() => buildConnectorMcpParams(httpConnector(null, options))).toThrow('Incompatible');
+  });
   it('matches the params agent runs use for an OAuth connector too', () => {
     const connector = httpConnector({
       accessToken: 'access',
