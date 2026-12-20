@@ -140,7 +140,8 @@ describe('ViewerClient source selection', () => {
       type: 'selected',
       width: 3840,
     });
-    expect(keyframes()).toBe(before + 1);
+    // The request crosses the port back to the host, a message task after `fromHost` returns.
+    await vi.waitFor(() => expect(keyframes()).toBe(before + 1));
     await fromHost({
       codec: 'hevc',
       height: 1080,
@@ -148,6 +149,8 @@ describe('ViewerClient source selection', () => {
       type: 'selected',
       width: 1920,
     });
+    // Give a second request the same time to arrive before saying none came.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(keyframes()).toBe(before + 1);
   });
 
