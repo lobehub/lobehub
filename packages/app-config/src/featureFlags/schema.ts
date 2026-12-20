@@ -157,6 +157,11 @@ export const FeatureFlagsSchema = z.object({
    */
   subscription_account: FeatureFlagValue.optional(),
   /**
+   * The same rollout scoped to workspaces, read by the server: `true` opens it in every workspace,
+   * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  subscription_account_workspaces: FeatureFlagValue.optional(),
+  /**
    * Optional business rollout scoped to workspaces, read by the server. `true`: every workspace;
    * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
    */
@@ -290,6 +295,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until an admin publishes a user allowlist or flips it to true.
   subscription_account: false,
+  subscription_account_workspaces: false,
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
