@@ -5,6 +5,7 @@ import {
   loopActionDecisionSchema,
   loopBrowserTimingSchema,
   loopCommandInputSchema,
+  loopCompactionInputSchema,
   loopReceiptInputSchema,
   loopReceiptResultSchema,
   loopToolAnswerSchema,
@@ -32,7 +33,7 @@ import { contextSummary } from './contextSummary';
 import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
-import { contextQuery, previewContext } from './previewContext';
+import { compactContext, contextQuery, previewContext } from './previewContext';
 import { refreshPlan } from './sourceRefresh';
 import { revoked } from './state';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
@@ -61,6 +62,12 @@ export const loopApi = router({
   pendingActions: aiAgentBaseProcedure
     .input(pendingQuery)
     .query(({ ctx, input }) => pendingActions(ctx.serverDB, requireLoopDeployment(), ctx, input)),
+  compactContext: aiAgentBaseProcedure
+    .use(withScopedPermission('message:update'))
+    .input(loopCompactionInputSchema.strict())
+    .mutation(({ ctx, input }) =>
+      compactContext(ctx.serverDB, requireLoopDeployment(), ctx, input),
+    ),
   previewContext: aiAgentBaseProcedure
     .input(contextQuery)
     .query(({ ctx, input }) => previewContext(ctx.serverDB, requireLoopDeployment(), ctx, input)),

@@ -32,12 +32,15 @@ import { toolAppIds } from './toolSessions/app';
 type SpineSource = {
   db: LockedTurn['db'];
   historyOmissions?: HistoryOmissions;
+  /** Captured by manual compression only. Never part of the persisted Plan. */
+  selectionVersions?: Map<string, string>;
   /** Empty standalone previews can expose only the explicit source, even if a tool. */
   sourceOnly?: boolean;
   row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
     Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
   state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
 };
+export const selectionVersion = sql<string>`${messages}.xmin::text || '/' || coalesce(${messagePlugins}.xmin::text, '')`;
 const scope = ({ row }: SpineSource) =>
   row.workspaceId
     ? eq(messages.workspaceId, row.workspaceId)
@@ -101,6 +104,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   ) SELECT id,parent_id FROM chain`;
   const rows = await db
     .select({
+      ...(turn.selectionVersions && { selectionVersion }),
       ...(turn.historyOmissions && {
         ownRow: sql<boolean>`${messages.userId} = ${row.userId}`,
         privateReasoning: sql<boolean>`${messages.reasoning}->'content' IS NOT NULL`,
@@ -119,6 +123,8 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     .innerJoin(sql`(${chain}) AS spine`, sql`spine.id=${messages.id}`)
     .leftJoin(messagePlugins, eq(messages.id, messagePlugins.id))
     .where(where);
+  if (turn.selectionVersions)
+    for (const row of rows) turn.selectionVersions.set(row.id, row.selectionVersion!);
   const byId = new Map(rows.map((item) => [item.id, item]));
   let current = byId.get(head);
   if (!current || (!extended && current.role !== 'user')) fenced();

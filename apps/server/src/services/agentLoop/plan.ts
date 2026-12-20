@@ -497,6 +497,7 @@ export async function buildPlan(
   supported?: readonly string[],
   external?: Awaited<ReturnType<typeof prepareExternal>>,
   gateway?: GatewayRoute,
+  manualCompactThrough?: string,
 ) {
   const [stored] = await deps.db
     .select({
@@ -578,6 +579,7 @@ export async function buildPlan(
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,
+    ...(manualCompactThrough ? ['manual_compaction.v1'] : []),
     ...(external ? ['hetero.v1'] : []),
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
@@ -607,6 +609,7 @@ export async function buildPlan(
     },
     causeId,
     delegatedCall: external?.call,
+    manualCompactThrough,
     features,
     generation: BigInt(generation),
     groupId: params.appContext?.groupId ?? undefined,

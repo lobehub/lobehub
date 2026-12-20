@@ -213,6 +213,10 @@ app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) =
 app.get('/context', async (c) =>
   c.json(await (await caller(c)).previewContext(contextQuery.parse(c.req.query()))),
 );
+app.post('/context/compact', bodyLimit({ maxSize: 4096 }), async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(await (await caller(c)).compactContext(await c.req.json()));
+});
 app.get('/context/:operationId', async (c) =>
   c.json(await (await caller(c)).contextSummary(c.req.param('operationId'))),
 );

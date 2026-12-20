@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { CompressionRepository } from '@/database/repositories/compression';
 import {
   agentLoopBranches,
   agentOperations,
@@ -15,9 +16,13 @@ import {
 } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { PreviewRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { ContextEstimateSchema, RouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import {
+  ContextEstimateSchema,
+  ManualCompactionSchema,
+  RouteSchema,
+} from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { contextQuery, previewContext } from './previewContext';
+import { compactContext, contextQuery, previewContext } from './previewContext';
 
 const preview = vi.hoisted(() => vi.fn());
 vi.mock('./delivery', () => ({ contextService: () => ({ preview }) }));
@@ -175,5 +180,161 @@ describe('pre-send preview', () => {
     await expect(previewContext(db, deployment, caller, input)).rejects.toMatchObject({
       code: Code.Aborted,
     });
+  });
+});
+
+describe('manual compaction', () => {
+  const args = { ...input, topicId };
+  const apply = (beforeMessageId?: string) =>
+    compactContext(db, deployment, caller, { ...args, beforeMessageId });
+  const receipt = {
+    beforeTokens: 800,
+    afterTokens: 12,
+    firstMessageId: 'old',
+    lastMessageId: 'reply',
+    messageCount: 2,
+  };
+  const readBranch = () =>
+    db.select().from(agentLoopBranches).where(eq(agentLoopBranches.topicId, topicId));
+  function measured(request: PreviewRequest) {
+    return create(ContextEstimateSchema, {
+      ...reply(request),
+      compression: 'extractive',
+      manualCompaction: create(ManualCompactionSchema, {
+        ...receipt,
+        beforeTokens: 800n,
+        afterTokens: 12n,
+      }),
+    });
+  }
+  beforeEach(async () => {
+    await db
+      .insert(topics)
+      .values({ ...caller, id: topicId, agentId: input.agentId, metadata: { harness: 'go-v1' } });
+    await db.insert(messages).values(
+      ['old', 'reply', 'latest', 'tail'].map((id, i, ids) => ({
+        ...caller,
+        topicId,
+        id,
+        role: i % 2 ? 'assistant' : 'user',
+        parentId: ids[i - 1],
+        content: 'sensitive-' + id,
+        createdAt: new Date(1700000000000 + i * 1000),
+      })),
+    );
+    preview.mockImplementation(measured);
+  });
+  it('saves a branch boundary without modifying, masking or copying the original conversation', async () => {
+    const history = () =>
+      db.select().from(messages).where(eq(messages.topicId, topicId)).orderBy(messages.id);
+    const original = await history();
+    expect(await apply('latest')).toEqual({ applied: true, manualCompaction: receipt });
+    expect(await readBranch()).toMatchObject([
+      {
+        manualCompactThrough: 'reply',
+        activeTurnId: null,
+        generation: 0,
+        historyRev: 0,
+        branch: 'main',
+      },
+    ]);
+    expect(JSON.stringify(await readBranch())).not.toContain('sensitive');
+    expect(await history()).toEqual(original);
+    expect(
+      await db.select().from(agentOperations).where(eq(agentOperations.userId, caller.userId)),
+    ).toHaveLength(0);
+    await db.update(messages).set({ content: 'replacement' }).where(eq(messages.id, 'old'));
+    expect(await previewContext(db, deployment, caller, args)).toMatchObject({
+      rawInput: 800,
+      input: 12,
+      manualCompaction: receipt,
+    });
+    const last = preview.mock.calls.at(-1)![0] as PreviewRequest;
+    expect(last.plan?.manualCompactThrough).toBe('reply');
+    expect(last.messages[0]?.content).toBe('replacement');
+    expect((await apply()).applied).toBe(true);
+    expect(await readBranch()).toHaveLength(1);
+  });
+  it('discards an in-flight preview when a historical row changes, even if the head did not change', async () => {
+    preview.mockImplementationOnce(async (request: PreviewRequest) => {
+      await db
+        .update(messages)
+        .set({ content: 'edited in another window' })
+        .where(eq(messages.id, 'old'));
+      return measured(request);
+    });
+    await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
+    expect(await readBranch()).toHaveLength(0);
+  });
+  it('rejects a concurrent active turn and stale or unrelated retry IDs', async () => {
+    await expect(apply('not-in-history')).rejects.toMatchObject({ code: Code.Aborted });
+    await expect(apply('reply')).rejects.toMatchObject({ code: Code.Aborted });
+    expect(await apply('old')).toEqual({ applied: false, reason: 'nothing_to_compact' });
+    expect(preview).not.toHaveBeenCalled();
+    preview.mockImplementationOnce(async (request: PreviewRequest) => {
+      await db.insert(agentLoopBranches).values({
+        topicId,
+        scopeKey: 'user:' + caller.userId,
+        branch: 'main',
+        activeTurnId: 'running',
+      });
+      return measured(request);
+    });
+    await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
+    await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(await readBranch()).toMatchObject([
+      { manualCompactThrough: null, activeTurnId: 'running' },
+    ]);
+  });
+  it('distinguishes a missing feature, an unsafe receipt and an acknowledged no-op', async () => {
+    preview.mockImplementationOnce(reply);
+    await expect(apply()).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    preview.mockImplementationOnce((request: PreviewRequest) => {
+      const out = measured(request);
+      out.manualCompaction!.lastMessageId = 'tail';
+      return out;
+    });
+    await expect(apply()).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    preview.mockImplementationOnce((request: PreviewRequest) =>
+      create(ContextEstimateSchema, {
+        ...reply(request),
+        manualCompaction: create(ManualCompactionSchema),
+      }),
+    );
+    expect(await apply()).toEqual({ applied: false, reason: 'nothing_to_compact' });
+    expect(await readBranch()).toHaveLength(0);
+  });
+  it('blocks a stale legacy browser while preserving legacy compression on old topics', async () => {
+    const legacy = () =>
+      new CompressionRepository(db, caller.userId).createCompressionGroup({
+        topicId,
+        requireLegacyTopic: true,
+        content: '...',
+        messageIds: ['old', 'reply'],
+        metadata: {
+          compressedAt: new Date().toISOString(),
+          compressionStrategy: 'summarize',
+          originalMessageCount: 2,
+          originalTokenCount: 800,
+        },
+      });
+    await expect(legacy()).rejects.toMatchObject({ reason: 'unavailable' });
+    await db.insert(topics).values({ ...caller, id: 'legacy', agentId: input.agentId });
+    await db.update(messages).set({ topicId: 'legacy' }).where(eq(messages.topicId, topicId));
+    await expect(
+      new CompressionRepository(db, caller.userId).createCompressionGroup({
+        topicId: 'legacy',
+        requireLegacyTopic: true,
+        content: '...',
+        messageIds: ['old', 'reply'],
+        metadata: {
+          compressedAt: new Date().toISOString(),
+          compressionStrategy: 'summarize',
+          originalMessageCount: 2,
+          originalTokenCount: 800,
+        },
+      }),
+    ).resolves.toEqual(expect.any(String));
   });
 });

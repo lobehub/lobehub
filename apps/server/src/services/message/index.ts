@@ -761,7 +761,7 @@ export class MessageService {
   async createCompressionGroup(
     topicId: string,
     messageIds: string[],
-    options?: QueryOptions & { sourceGroupIds?: string[] },
+    options?: QueryOptions & { sourceGroupIds?: string[]; requireLegacyTopic?: boolean },
   ): Promise<{
     existingSummary?: string;
     messageGroupId: string;
@@ -810,6 +810,7 @@ export class MessageService {
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
+      ...(options?.requireLegacyTopic && { requireLegacyTopic: true }),
       content: '...', // Placeholder content
       messageIds: selectedIds,
       metadata: {

@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { LoopCompactionInput, LoopCompactionResult } from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -15,6 +16,7 @@ import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgen
 import { publicEstimate } from './contextSummary';
 import { contextService } from './delivery';
 import { loadSpine } from './history';
+import { checkSelection, compactThrough, saveSelection, staleSelection } from './manualCompaction';
 import { resolveRoute, version } from './plan';
 import { revoked, type Scope, scopeKey, sha256 } from './state';
 import { readThread } from './threadScope';
@@ -88,6 +90,7 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
       historyRev: agentLoopBranches.historyRev,
       generation: agentLoopBranches.generation,
       active: agentLoopBranches.activeTurnId,
+      manual: agentLoopBranches.manualCompactThrough,
     })
     .from(agentLoopBranches)
     .where(
@@ -108,7 +111,8 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
     agent,
     revision: branch?.historyRev ?? 0,
     generation: Math.max(1, branch?.generation ?? 1),
-    active: branch?.active,
+    active: branch?.active ?? undefined,
+    manual: branch?.manual ?? undefined,
     topicUpdated: topic.updatedAt,
     head: head ?? inherited?.source ?? undefined,
     historyThreadId: inherited ? inherited.parent : threadId,
@@ -118,14 +122,17 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
 
 /** Do not discover tools or sign/fetch attachments. Dynamic sources whose
  * definitions require execution are explicitly missing from this estimate. */
-export async function previewContext(
+async function projectContext(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   caller: Scope,
   input: Query,
+  manual?: LoopCompactionInput,
 ) {
   const anchor = await source(db, caller, input);
   const { agent, revision, generation, head, active } = anchor;
+  if (manual && active) staleSelection();
+  const selectionVersions = manual ? new Map<string, string>() : undefined;
   const route = await resolveRoute(
     db,
     caller,
@@ -156,6 +163,7 @@ export async function previewContext(
           {
             db,
             sourceOnly: anchor.sourceOnly,
+            selectionVersions,
             row: {
               topicId: input.topicId,
               threadId: anchor.historyThreadId,
@@ -172,8 +180,11 @@ export async function previewContext(
           head,
         )
       : [];
+  const through = manual ? compactThrough(messages, manual.beforeMessageId) : anchor.manual;
+  if (manual && !through) return;
+  if (through) plan.manualCompactThrough = through;
   const operationId =
-    'preview-' + sha256(JSON.stringify([scopeKey(caller), input, head, revision]));
+    'preview-' + sha256(JSON.stringify([scopeKey(caller), input, head, revision, through]));
   const historyRev = BigInt(revision);
   const unknown: string[] = [];
   if (active) unknown.push('uncommitted_tail');
@@ -194,17 +205,48 @@ export async function previewContext(
     estimate.model !== route.model
   )
     throw new ConnectError('Mismatched context projection', Code.FailedPrecondition);
-  const current = await source(db, caller, input);
-  if (
-    current.head !== head ||
-    current.historyThreadId !== anchor.historyThreadId ||
-    current.sourceOnly !== anchor.sourceOnly ||
-    current.active !== active ||
-    current.generation !== generation ||
-    current.revision !== revision ||
-    current.topicUpdated?.getTime() !== anchor.topicUpdated?.getTime() ||
-    current.agent.updatedAt.getTime() !== agent.updatedAt.getTime()
-  )
-    throw new ConnectError('Context changed, refresh the preview', Code.Aborted);
-  return publicEstimate(estimate, route);
+  if (through) checkSelection(messages, through, estimate);
+  const projection = publicEstimate(estimate, route);
+  const recheck = async (reader: LobeChatDatabase) => {
+    const current = await source(reader, caller, input);
+    if (
+      current.head !== head ||
+      current.historyThreadId !== anchor.historyThreadId ||
+      current.sourceOnly !== anchor.sourceOnly ||
+      current.active !== active ||
+      current.manual !== anchor.manual ||
+      current.generation !== generation ||
+      current.revision !== revision ||
+      current.topicUpdated?.getTime() !== anchor.topicUpdated?.getTime() ||
+      current.agent.updatedAt.getTime() !== agent.updatedAt.getTime()
+    )
+      staleSelection();
+  };
+  if (manual && through && selectionVersions && projection.manualCompaction) {
+    await saveSelection(db, caller, manual, through, selectionVersions, recheck);
+  } else await recheck(db);
+  return projection;
+}
+
+export async function previewContext(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  caller: Scope,
+  input: Query,
+) {
+  const estimate = await projectContext(db, deployment, caller, input);
+  if (!estimate) staleSelection();
+  return estimate;
+}
+
+export async function compactContext(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  caller: Scope,
+  input: LoopCompactionInput,
+): Promise<LoopCompactionResult> {
+  const projection = await projectContext(db, deployment, caller, input, input);
+  return projection?.manualCompaction
+    ? { applied: true, manualCompaction: projection.manualCompaction }
+    : { applied: false, reason: 'nothing_to_compact' };
 }

@@ -21,11 +21,22 @@ function count(value: bigint) {
 export function publicEstimate(estimate: ContextEstimate, route?: Route) {
   const input = count(estimate.input),
     budget = count(estimate.budget);
+  const receipt = estimate.manualCompaction;
+  const manualCompaction = receipt?.messageCount
+    ? {
+        firstMessageId: receipt.firstMessageId,
+        lastMessageId: receipt.lastMessageId,
+        messageCount: receipt.messageCount,
+        beforeTokens: count(receipt.beforeTokens),
+        afterTokens: count(receipt.afterTokens),
+      }
+    : undefined;
   return loopContextSchema.parse({
     model: estimate.model,
     provider: estimate.provider,
     input,
-    rawInput: input,
+    rawInput: manualCompaction?.beforeTokens ?? input,
+    manualCompaction,
     budget,
     window: count(estimate.window),
     reserved: count(estimate.reserved),

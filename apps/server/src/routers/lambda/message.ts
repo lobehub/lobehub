@@ -371,13 +371,20 @@ export const messageRouter = router({
       await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
       await assertCreatorMessageTargets(guardCtx(ctx), messageIds);
 
-      return ctx.messageService.createCompressionGroup(topicId, messageIds, {
-        agentId,
-        groupId,
-        sourceGroupIds,
-        threadId,
-        topicId,
-      });
+      try {
+        return await ctx.messageService.createCompressionGroup(topicId, messageIds, {
+          agentId,
+          groupId,
+          requireLegacyTopic: true,
+          sourceGroupIds,
+          threadId,
+          topicId,
+        });
+      } catch (error) {
+        if (error instanceof CompressionGroupScopeError)
+          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: error.message });
+        throw error;
+      }
     }),
 
   createMessage: messageProcedure

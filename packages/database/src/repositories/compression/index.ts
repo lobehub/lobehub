@@ -2,7 +2,7 @@ import type { CompressionGroupMetadata } from '@lobechat/types';
 import { MessageGroupType } from '@lobechat/types';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
-import { messageGroups, messages } from '../../schemas';
+import { messageGroups, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -29,6 +29,8 @@ export interface CreateCompressionGroupParams {
   editorData?: any;
   messageIds: string[];
   metadata: CompressionGroupMetadata;
+  /** A stale browser cannot create a legacy group after a topic upgrade. */
+  requireLegacyTopic?: boolean;
   sourceGroupIds?: string[];
   threadId?: string | null;
   topicId: string;
@@ -153,6 +155,25 @@ export class CompressionRepository {
       notTrashed(messages.isDeleted),
     );
     return this.db.transaction(async (tx) => {
+      if (params.requireLegacyTopic) {
+        const [topic] = await tx
+          .select({ metadata: topics.metadata })
+          .from(topics)
+          .where(
+            and(
+              eq(topics.id, topicId),
+              notTrashed(topics.isDeleted),
+              buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
+            ),
+          )
+          .for('share');
+        if (!topic || topic.metadata?.harness === 'go-v1') {
+          throw new CompressionGroupScopeError(
+            'unavailable',
+            'Legacy compression is unavailable for this topic',
+          );
+        }
+      }
       // A merge without new messages still takes over the source groups' members.
       let newestMemberCreatedAt = await this.assertGroupScope(
         tx,

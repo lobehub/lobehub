@@ -528,6 +528,7 @@ export async function acceptLoopTurn(
           child?.child.virtual ? supported?.filter((feature) => feature !== 'child.v1') : supported,
           external,
           profile?.gateway,
+          child || external || agentShare ? undefined : (branch.manualCompactThrough ?? undefined),
         );
         if (child) await constrainChildPlan(plan, child);
         if (!profile) conflict();
