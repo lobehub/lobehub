@@ -69,6 +69,10 @@ message ClaimResponse {
   string grant = 3;
   int64 expires_at_ms = 4;
   bool already_dispatched = 5;
+  // Claimed device calls only. The host binds the authorized execution
+  // directory at dispatch without mutating the approved proposal or digest.
+  // Requires device-directory.v1. Absence preserves the original arguments.
+  optional string device_arguments_json = 6;
 }
 
 message Receipt {
