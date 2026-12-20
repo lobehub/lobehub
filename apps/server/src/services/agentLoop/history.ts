@@ -54,12 +54,17 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     notTrashed(messages.isDeleted),
     state.child ? eq(messages.threadId, row.threadId!) : undefined,
   );
-  const chain = sql`WITH RECURSIVE chain(id,parent_id,depth,path) AS (
-    SELECT id,parent_id,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
+  // A history limit may land halfway through parallel results. Extend only
+  // along the authorized parent chain, through the remaining tool rows and
+  // their assistant. A matching call ID on a sibling is never a parent.
+  const chain = sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path) AS (
+    SELECT id,parent_id,role,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
     UNION ALL
-    SELECT messages.id,messages.parent_id,chain.depth+1,chain.path||messages.id
+    SELECT messages.id,messages.parent_id,messages.role,chain.depth+1,chain.path||messages.id
       FROM ${messages} JOIN chain ON messages.id=chain.parent_id
-      WHERE ${where} AND chain.depth<${limit} AND NOT messages.id=ANY(chain.path)
+      WHERE ${where} AND NOT messages.id=ANY(chain.path)
+        AND (chain.depth<${limit} OR
+          (${extended} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
   ) SELECT id FROM chain`;
   const rows = await db
     .select({
@@ -68,7 +73,6 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       metadata: messages.metadata,
       parentId: messages.parentId,
       provider: messages.provider,
-      reasoning: messages.reasoning,
       role: messages.role,
       toolCallId: messagePlugins.toolCallId,
       tools: messages.tools,
@@ -82,8 +86,8 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   const history: ModelMessage[] = [];
   const marked: string[] = [];
   const render = composerContent(row.userId);
-  while (current && history.length < limit) {
-    const { id, role, parentId, reasoning, metadata, provider } = current;
+  while (current) {
+    const { id, role, parentId, metadata, provider } = current;
     if (!['user', 'assistant', 'tool', 'system'].includes(role)) fenced();
     if (
       role === 'assistant' &&
@@ -100,8 +104,10 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       typeof metadata.loopRoute === 'string'
         ? metadata.loopRoute
         : '';
-    const scoped =
-      !!plan?.route && plan.route.routeRef === routeRef && provider === plan.route.provider;
+    // Persisted rows belong to a previous generation or to a read-only
+    // preview. Matching a provider name and route alone cannot prove that
+    // the original signed prefix, policy and parent chain still match.
+    // Only the worker's in-flight run records can supply private state.
     history.push(
       create(ModelMessageSchema, {
         role,
@@ -116,15 +122,12 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
           parentId: parentId ?? '',
           provider: provider ?? '',
           routeRef,
-          reasoning: reasoning?.content,
-          signature: scoped ? reasoning?.signature : undefined,
           toolCallId: current.toolCallId ?? '',
           toolCalls: tools.map((tool, index) =>
             create(ToolCallSchema, {
               id: tool.id,
               index,
               argumentsJson: tool.arguments,
-              signature: scoped ? tool.thoughtSignature : undefined,
               name:
                 plan?.tools.find(
                   (t) => t.namespace === tool.identifier && t.apiName === tool.apiName,
@@ -135,9 +138,9 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       }),
     );
     byId.delete(id);
-    if (!parentId || history.length >= limit) break;
+    if (!parentId || (history.length >= limit && (!extended || role !== 'tool'))) break;
     current = byId.get(parentId);
-    if (!current) fenced();
+    if (!current && history.length < limit) fenced();
   }
   if (extended && history.length) {
     const attached = await readAttachments(
