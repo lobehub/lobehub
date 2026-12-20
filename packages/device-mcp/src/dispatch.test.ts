@@ -9,7 +9,16 @@ const tool = { name: 'write', inputSchema: { type: 'object', properties: {} } };
 const info = { name: 'fixture', version: '1' };
 async function localEndpoint(
   mode: 'sse' | 'streamable',
-  fault?: 'redirect' | 'disconnect' | 'visibility' | 'changed' | 'stall',
+  fault?:
+    | 'redirect'
+    | 'disconnect'
+    | 'visibility'
+    | 'changed'
+    | 'stall'
+    | 'structured'
+    | 'tooBig'
+    | 'error'
+    | 'inline',
 ) {
   const seen: string[] = [];
   const headers: string[] = [];
@@ -79,7 +88,27 @@ async function localEndpoint(
         stream?.destroy();
         return;
       }
-      result = { content: [{ type: 'text', text: 'accepted' }] };
+      result =
+        fault === 'structured'
+          ? {
+              content: [],
+              structuredContent: { rows: [{ answer: 42, _meta: { secret: 'private' } }] },
+            }
+          : fault === 'inline'
+            ? {
+                content: [{ type: 'text', text: '{"value":1}', _meta: { token: 'private' } }],
+                structuredContent: { value: 1 },
+              }
+            : fault === 'error'
+              ? { content: [{ type: 'text', text: 'failed' }], isError: true }
+              : {
+                  content: [
+                    {
+                      type: 'text',
+                      text: fault === 'tooBig' ? 'x'.repeat(1024 * 1024) : 'accepted',
+                    },
+                  ],
+                };
     }
     const packet = JSON.stringify({
       jsonrpc: '2.0',
@@ -149,6 +178,31 @@ describe.each(['sse', 'streamable'] as const)('durable device HTTP %s', (transpo
       await endpoint.close();
     }
   });
+  it.each(['structured', 'inline', 'error', 'tooBig'] as const)(
+    'returns a bounded model receipt for %s exactly once',
+    async (fault) => {
+      const endpoint = await localEndpoint(transport, fault);
+      try {
+        if (fault === 'tooBig') {
+          await expect(endpoint.invoke()).rejects.toThrow('budget');
+        } else {
+          const response = await endpoint.invoke();
+          expect(response.success).toBe(fault !== 'error');
+          expect(response.content).toBe(
+            fault === 'structured'
+              ? '{"rows":[{"answer":42}]}'
+              : fault === 'inline'
+                ? '{"value":1}'
+                : 'failed',
+          );
+          expect(JSON.stringify(response)).not.toContain('private');
+        }
+        expect(endpoint.seen.filter((method) => method === 'tools/call')).toHaveLength(1);
+      } finally {
+        await endpoint.close();
+      }
+    },
+  );
   it.each(['redirect', 'visibility', 'changed', 'disconnect'] as const)(
     'stops on %s without sending a duplicate',
     async (fault) => {

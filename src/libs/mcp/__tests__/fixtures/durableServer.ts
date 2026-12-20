@@ -32,6 +32,7 @@ export async function startDurableServer(
   reply: Result,
   withTasks = false,
   capabilities: Record<string, unknown> = {},
+  output?: () => Record<string, unknown> | undefined,
 ) {
   const requests: Wire[] = [];
   const serverInfo = { name: 'local-durable-mcp', version: '1.0.0' };
@@ -63,7 +64,12 @@ export async function startDurableServer(
         ttlMs: 0,
         cacheScope: 'private',
         tools: [
-          { name: 'ask', description: 'Read an approved value', inputSchema: { type: 'object' } },
+          {
+            name: 'ask',
+            description: 'Read an approved value',
+            inputSchema: { type: 'object' },
+            outputSchema: output?.(),
+          },
           {
             name: 'write',
             description: 'Write an approved value',

@@ -19,6 +19,8 @@ export type McpPause = {
   binding: string;
   checkpoint?: McpElicitationCheckpoint;
   legacySession?: boolean;
+  /** Private digest of the remote output contract at first dispatch. */
+  outputDigest?: string;
   remote?: RemoteTask;
 };
 export type McpContinuation = McpPause & {

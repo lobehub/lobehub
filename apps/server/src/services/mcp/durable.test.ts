@@ -89,6 +89,31 @@ describe('owned MCP dispatch', () => {
     ).toMatchObject({ success: true });
     expect(client.call).toHaveBeenCalledTimes(1);
   });
+  it('accepts explicit 2020-12 schemas and refuses an invalid output contract before dispatch', async () => {
+    const current = {
+      ...tool,
+      outputSchema: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        required: ['answer'],
+        properties: { answer: { type: 'integer' } },
+      },
+    };
+    client.catalog.mockResolvedValueOnce([current]);
+    expect(await service.callTool(input())).toMatchObject({
+      success: true,
+      content: '{"answer":42}',
+    });
+    for (const outputSchema of [
+      { $ref: 'https://fixture.invalid/no-network' },
+      { $async: true, type: 'object' },
+      { type: 'private-invalid' },
+    ]) {
+      client.catalog.mockResolvedValueOnce([{ ...tool, outputSchema }]);
+      expect(await service.callTool(input())).toMatchObject({ success: false });
+    }
+    expect(client.call).toHaveBeenCalledTimes(1);
+  });
   it('rejects stale schemas, app-only tools, name collisions and missing tools', async () => {
     for (const list of [
       [],

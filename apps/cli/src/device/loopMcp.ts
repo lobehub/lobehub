@@ -109,7 +109,18 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
     userId: auth.userId,
     workspaceId,
   });
+  const currentAuth = () => {
+    const live = getAuth();
+    return !abort.aborted &&
+      live?.token &&
+      live.tokenType !== 'serviceToken' &&
+      live.userId === auth.userId &&
+      normalizeDeviceGatewayUrl(live.serverUrl) === server
+      ? live
+      : undefined;
+  };
   abort.throwIfAborted();
+  if (!currentAuth()) throw new Error('Device MCP principal changed during redemption');
   let waiting = false;
   const timer = setTimeout(() => {
     waiting = true;
@@ -124,15 +135,23 @@ export async function runDeviceMcp(request: ToolCallRequestMessage, options: Opt
         ...input,
         ...(roots && { roots }),
         singleDispatch: true,
+        workspaceId,
         cancelOn: abort,
         timeout: Math.max(1, deadline - Date.now()),
       },
-      getAuth,
+      currentAuth,
     );
     const result =
       output.success && Buffer.byteLength(output.content) <= 256 * 1024
         ? { success: true, content: output.content }
-        : { success: false, content: 'Device MCP call unavailable.' };
+        : {
+            success: false,
+            content: output.success
+              ? 'Device MCP result exceeded the authorized budget. Do not repeat the tool.'
+              : output.toolReportedError
+                ? 'Device MCP tool reported an error.'
+                : 'Device MCP completion was not confirmed. Do not repeat the tool automatically.',
+          };
     if (waiting)
       await client.reportToolCallCompletion({
         operationId,

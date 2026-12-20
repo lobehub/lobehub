@@ -14,6 +14,7 @@ export interface McpTool {
   description: string;
   inputSchema: InputSchema;
   name: string;
+  outputSchema?: Record<string, unknown>;
 }
 
 export interface McpResource {

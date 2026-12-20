@@ -24,6 +24,7 @@ import {
   type ToolManifestSettings,
 } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
+import { withMcpStructuredContent } from '@lobechat/utils/mcpModelResult';
 import { getMcpServerDescription } from '@lobechat/utils/mcpServerDescription';
 import { type DeploymentOption } from '@lobehub/market-sdk';
 import { ProtocolError, SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
@@ -59,7 +60,7 @@ import {
   toMcpResultState,
 } from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
-import { acceptsModelCall, publicToolResult } from './durable';
+import { prepareModelCall } from './durable';
 import { McpSessionPool } from './sessionPool';
 
 const log = debug('lobe-mcp:service');
@@ -494,22 +495,27 @@ export class MCPService {
       if (options.dispatch) {
         options.dispatch.signal.throwIfAborted();
         const catalog = await client.listTools({ refreshCatalog: true });
-        if (!acceptsModelCall(catalog, toolName, args, options.dispatch.expectedSchema)) {
+        const call = await prepareModelCall(
+          catalog,
+          toolName,
+          args,
+          options.dispatch.expectedSchema,
+          interaction,
+        );
+        if (!call) {
           return { content: 'MCP tool unavailable or arguments no longer valid.', success: false };
         }
         options.dispatch.signal.throwIfAborted();
         const raw = await client.callTool(
           toolName,
           args,
-          binding ? { ...options.dispatch, binding } : options.dispatch,
+          binding
+            ? { ...options.dispatch, binding, interaction: call.interaction }
+            : options.dispatch,
         );
-        const result = publicToolResult(raw);
+        const result = call.project(raw);
         const processed = await MCPService.processToolCallResult(result, processContentBlocksFn);
-        if (result.structuredContent !== undefined) {
-          const structured = JSON.stringify(result.structuredContent);
-          if (processed.content !== structured)
-            processed.content = [processed.content, structured].filter(Boolean).join('\n');
-        }
+        processed.content = withMcpStructuredContent(processed.content, result.structuredContent);
         return processed;
       }
 

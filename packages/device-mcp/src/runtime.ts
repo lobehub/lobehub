@@ -7,6 +7,7 @@ import {
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import type { McpElicitationContinuation, McpElicitationHost } from '@lobechat/mcp-elicitation';
+import { modelMcpResult, withMcpStructuredContent } from '@lobechat/utils/mcpModelResult';
 
 import type { MCPClient } from './client';
 import {
@@ -62,7 +63,10 @@ export interface McpCallOptions extends McpSessionOptions {
     continuation?: McpElicitationContinuation;
   };
   /** A durable device grant belongs to one dispatch only. */
-  singleDispatch?: DeviceMcpGrant;
+  singleDispatch?: DeviceMcpGrant & {
+    /** Use the issuing principal for this result even during concurrent calls. */
+    uploadMedia?: McpMediaUploader;
+  };
   /** This call's deadline, e.g. the one a tunneled call carries. */
   timeoutMs?: number;
 }
@@ -528,7 +532,7 @@ export class DeviceMcpRuntime {
     const preferredModelDisplayMode = uiResourceUri
       ? (await client.getToolUiMeta(toolName))?.preferredModelDisplayMode
       : undefined;
-    const raw = (
+    const response = (
       timeoutMs === undefined && !interaction && !singleDispatch
         ? await client.callTool(toolName, args)
         : await client.callTool(toolName, args, {
@@ -537,16 +541,25 @@ export class DeviceMcpRuntime {
             ...interaction,
           })
     ) as ToolCallResult;
+    // Bound and sanitize a model-only receipt before side-effectful uploads.
+    const raw = singleDispatch ? modelMcpResult(response) : response;
+    if (!raw) throw new Error('Device MCP result exceeded the authorized budget.');
     // A view gets the tool's own MCP result: its media stays base64
     // `data`, not the uploaded keys the chat stores and renders
     const uploads = !(raw.isError || fromApp || fromEntrypoint);
     const processed: ToolCallContent[] = uploads
-      ? await uploadMediaBlocks(raw.content, this.options.uploadMedia)
+      ? await uploadMediaBlocks(
+          raw.content,
+          singleDispatch?.uploadMedia ?? this.options.uploadMedia,
+        )
       : raw.content;
-    const content =
+    const rendered =
       fromApp || fromEntrypoint
         ? processed.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
         : await contentBlocksToMarkdown(processed, this.options.getMediaUrl);
+    const content = singleDispatch
+      ? withMcpStructuredContent(rendered, raw.structuredContent)
+      : rendered;
     const images = uploads ? await uploadedImagesOf(processed, this.options.getMediaUrl) : [];
     const state = {
       ...raw,

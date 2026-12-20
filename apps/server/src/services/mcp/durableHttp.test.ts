@@ -144,6 +144,56 @@ describe('MCP continuations over a fresh local HTTP transport', () => {
       ).toHaveProperty(['io.modelcontextprotocol/tasks']);
     }
   });
+  it.each(['valid', 'malformed', 'missing', 'changed', 'removed', 'tool error'] as const)(
+    'checks a %s structured result after a task resumes on a new client',
+    async (scenario) => {
+      const created = new Date().toISOString();
+      let schema: Record<string, unknown> | undefined = {
+        type: 'object',
+        properties: { value: { type: 'integer' } },
+        required: ['value'],
+      };
+      fixture = await startDurableServer(
+        ({ method }) => {
+          if (method === 'tools/call') return { resultType: 'task', ...task('working', created) };
+          return {
+            ...task('completed', created),
+            result: {
+              resultType: 'complete',
+              content: scenario === 'tool error' ? [{ type: 'text', text: 'denied' }] : [],
+              ...(scenario === 'tool error'
+                ? { isError: true }
+                : scenario === 'missing'
+                  ? {}
+                  : {
+                      structuredContent: {
+                        value: scenario === 'malformed' ? 'private-invalid' : 42,
+                        _meta: { secret: 'private-metadata' },
+                      },
+                    }),
+            },
+          };
+        },
+        true,
+        {},
+        () => schema,
+      );
+      await expect(run()).rejects.toBeInstanceOf(McpSuspended);
+      if (scenario === 'changed') schema = { type: 'object' };
+      if (scenario === 'removed') schema = undefined;
+      const response = await run(saved);
+      if (scenario === 'valid')
+        expect(response).toMatchObject({ success: true, content: '{"value":42}' });
+      else if (scenario === 'tool error')
+        expect(response).toMatchObject({ success: false, content: 'denied' });
+      else expect(response.success).toBe(false);
+      expect(JSON.stringify(response)).not.toContain('private-');
+      expect(fixture.requests.filter((r) => r.method === 'tools/call')).toHaveLength(1);
+      expect(fixture.requests.filter((r) => r.method === 'tasks/get')).toHaveLength(
+        ['changed', 'removed'].includes(scenario) ? 0 : 1,
+      );
+    },
+  );
   it('persists backoff after a transient read and never submits a consumed answer twice', async () => {
     const created = new Date().toISOString();
     let reads = 0;
