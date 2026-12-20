@@ -67,7 +67,9 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
       const messages = await owner.message.listAll.query({ topicId: id });
       expect(messages.map((row) => row.role).sort()).toEqual(['assistant', 'user']);
       expect(messages.find((row) => row.role === 'user')?.content).toBe(prompt);
-      expect(messages.find((row) => row.role === 'assistant')?.content).toBeTruthy();
+      const answer = messages.find((row) => row.role === 'assistant');
+      expect(answer?.content).toBeTruthy();
+      expect(answer?.error).toBeFalsy();
     };
     try {
       await lab(true);
@@ -130,6 +132,26 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
       await verifyTurn(first.topicId!, first.operationId, request.prompt);
       expect(await send()).toMatchObject(admission);
       expect(await owner.message.listAll.query({ topicId: first.topicId! })).toHaveLength(2);
+
+      // A setting that affects only the next topic cannot invalidate a turn
+      // between admission and model dispatch. Change both settings immediately.
+      const prompt = marker + '-settings';
+      const turn = await owner.aiAgent.execAgent.mutate({
+        ...request,
+        commandId: randomUUID(),
+        prompt,
+      });
+      expect(turn.engine).toBe('go-v1');
+      await lab(true);
+      await setHarness('legacy');
+      await lab(false);
+      await verifyTurn(turn.topicId!, turn.operationId, prompt);
+      expect(await harness(turn.topicId!)).toBe('go-v1');
+      expect(await harness(c)).toBe('go-v1');
+      expect(await harness(a)).toBe('go-v1');
+      expect(await harness(b)).toBe('legacy');
+      const next = await owner.topic.createTopic.mutate({ agentId, title: marker + '-restored' });
+      expect(await harness(next)).toBe('legacy');
     } finally {
       try {
         await setHarness(originalHarness!);
