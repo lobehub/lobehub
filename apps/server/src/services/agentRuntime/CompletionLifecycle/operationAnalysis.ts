@@ -1,6 +1,7 @@
 import debug from 'debug';
 
 import { analyzeOperation, isOperationAnalysisEnabled } from '@/business/server/operationAnalysis';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { OperationAnalysisModel } from '@/database/models/operationAnalysis';
 import type { LobeChatDatabase } from '@/database/type';
 import { after } from '@/server/utils/scheduleAfterResponse';
@@ -27,6 +28,16 @@ export const scheduleOperationClassification = (target: OperationClassificationT
 
   after(async () => {
     try {
+      // The completion state is not proof of a root run: external (heterogeneous) completions
+      // rebuild it from input and keep only `orchestrationRole`, dropping `isSubAgent` and
+      // `parentOperationId`. The operation row keeps the lineage, so a child never passes here.
+      const operation = await new AgentOperationModel(
+        target.db,
+        target.userId,
+        target.workspaceId,
+      ).findById(target.operationId);
+      if (!operation || operation.parentOperationId) return;
+
       const result = await analyzeOperation({
         db: target.db,
         operationId: target.operationId,

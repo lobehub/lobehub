@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompletionLifecycle } from '../CompletionLifecycle';
 import { hookDispatcher } from '../hooks';
 
-const { after, analyzeOperation, enabled, saveClassification } = vi.hoisted(() => ({
+const { after, analyzeOperation, enabled, findOperation, saveClassification } = vi.hoisted(() => ({
   after: vi.fn(),
   analyzeOperation: vi.fn(),
   enabled: { value: true },
+  findOperation: vi.fn(),
   saveClassification: vi.fn(),
 }));
 
@@ -15,6 +16,12 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({ after }));
 vi.mock('@/business/server/operationAnalysis', () => ({
   analyzeOperation,
   isOperationAnalysisEnabled: () => enabled.value,
+}));
+vi.mock('@/database/models/agentOperation', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  AgentOperationModel: vi.fn(function () {
+    return { findById: findOperation };
+  }),
 }));
 vi.mock('@/database/models/operationAnalysis', () => ({
   OperationAnalysisModel: vi.fn(function () {
@@ -61,6 +68,7 @@ describe('CompletionLifecycle — operation classification', () => {
     after.mockReset();
     analyzeOperation.mockReset().mockResolvedValue(classification);
     saveClassification.mockReset().mockResolvedValue(undefined);
+    findOperation.mockReset().mockResolvedValue({ id: 'op-1', parentOperationId: null });
     enabled.value = true;
     vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
     vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
@@ -81,6 +89,18 @@ describe('CompletionLifecycle — operation classification', () => {
       result: classification,
       topicId: 'topic-1',
     });
+  });
+
+  it('skips a child run whose completion state lost its lineage', async () => {
+    // A heterogeneous callSubAgent completion: origin carries no isSubAgent / parentOperationId,
+    // only the operation row remembers the parent.
+    findOperation.mockResolvedValue({ id: 'op-1', parentOperationId: 'op-parent' });
+
+    await run({ agentId: 'agent-1', topicId: 'topic-1' }, 'done');
+    await flushAfter();
+
+    expect(analyzeOperation).not.toHaveBeenCalled();
+    expect(saveClassification).not.toHaveBeenCalled();
   });
 
   it('stores nothing when the slot has nothing to record', async () => {
