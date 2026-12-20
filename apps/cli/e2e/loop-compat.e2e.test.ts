@@ -6,6 +6,7 @@ import { GatewayClient, requestLoopTicket } from '@lobechat/device-gateway-clien
 import { describe, expect, it, vi } from 'vitest';
 
 import { runDelegatedAgent } from '../src/device/delegatedRun';
+import { checkLoopback, required } from './fixtures/loop-env';
 
 /**
  * Opt-in local upgrade/rollback gate. Build the CLI, select the dedicated
@@ -27,21 +28,6 @@ const cli = async (...args: string[]) => {
   });
   return JSON.parse(stdout);
 };
-function required(key: string) {
-  const value = process.env[key]?.trim();
-  if (!value) throw new Error('Missing ' + key);
-  return value;
-}
-function checkLoopback(raw: string) {
-  const url = new URL(raw);
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
-    url.username ||
-    url.password
-  )
-    throw new Error('The compatibility fixture requires a local server and gateway.');
-}
 type Topic = { id: string; metadata?: { harness?: string; lastSettledOperationId?: string } };
 const messages = async (id: string) =>
   (await cli('message', 'list', '--topic-id', id)) as { content: string; role: string }[];
