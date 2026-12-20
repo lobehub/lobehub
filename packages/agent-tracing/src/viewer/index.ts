@@ -94,25 +94,33 @@ function formatCost(cost: number): string {
   return `$${cost.toFixed(4)}`;
 }
 
-interface CacheStats {
-  cached: number;
-  miss: number;
-  rate: number; // 0-1
-  total: number;
-}
+const count = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-function getStepCacheStats(step: StepSnapshot): CacheStats | null {
-  const ev = step.events?.find((e) => e.type === 'llm_result') as any;
-  const usage = ev?.result?.usage;
-  if (!usage) return null;
-
-  const cached = usage.inputCachedTokens ?? 0;
-  const total = usage.inputTextTokens ?? usage.totalInputTokens ?? step.inputTokens ?? 0;
-  if (total === 0) return null;
-
-  const miss = usage.inputCacheMissTokens ?? total - cached;
-  const rate = cached / total;
-  return { cached, miss, rate, total };
+function getStepCacheStats(step: StepSnapshot) {
+  if (
+    step.stepType !== 'call_llm' ||
+    ['not_sent', 'rejected'].includes(String(step.loop?.disposition))
+  )
+    return;
+  // Older Go archives have sparse wire counters only. Do not use a legacy
+  // zero placeholder, or text input alone, as the full input denominator.
+  const wire = step.loop?.usage as Record<string, unknown> | undefined;
+  const event = step.events?.findLast((e) => e.type === 'llm_result');
+  const result = event?.result as { usage?: Record<string, unknown> } | undefined;
+  const usage = result?.usage;
+  if (wire?.source === 'estimated' || usage?.source === 'estimated') return {};
+  if (step.loop?.disposition === 'unknown' && !wire && !usage) return;
+  const cached = usage?.inputCachedTokens ?? wire?.cache_read;
+  const total =
+    usage?.totalInputTokens ??
+    wire?.input_tokens ??
+    (step.loop || !step.inputTokens ? undefined : step.inputTokens);
+  const write = usage?.inputWriteCacheTokens ?? wire?.cache_write;
+  return {
+    read: count(cached) && count(total) && cached <= total ? { cached, total } : undefined,
+    write: count(write) && (!count(total) || write <= total) ? write : undefined,
+  };
 }
 
 function formatCacheRate(rate: number): string {
@@ -253,11 +261,22 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
   // Aggregate cache stats
   let totalCached = 0;
   let totalInput = 0;
+  let requests = 0,
+    readReports = 0,
+    writeReports = 0,
+    totalWrite = 0;
   for (const step of snapshot.steps) {
     const cache = getStepCacheStats(step);
-    if (cache) {
-      totalCached += cache.cached;
-      totalInput += cache.total;
+    if (!cache) continue;
+    requests++;
+    if (cache.read) {
+      readReports++;
+      totalCached += cache.read.cached;
+      totalInput += cache.read.total;
+    }
+    if (cache.write !== undefined) {
+      writeReports++;
+      totalWrite += cache.write;
     }
   }
   const totalCacheParts: string[] = [];
@@ -267,6 +286,9 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
     const totalMiss = totalInput - totalCached;
     if (totalMiss > 0) totalCacheParts.push(dim(`miss:${formatTokens(totalMiss)}`));
   }
+  if (requests) totalCacheParts.push(dim(`cache reports ${readReports}/${requests}`));
+  if (writeReports)
+    totalCacheParts.push(dim(`write:${formatTokens(totalWrite)} (${writeReports}/${requests})`));
   const totalCacheLabel = totalCacheParts.length > 0 ? `  ${totalCacheParts.join(' ')}` : '';
 
   // Footer
@@ -287,16 +309,18 @@ export function renderSnapshot(snapshot: ExecutionSnapshot): string {
 
 function renderLlmStep(lines: string[], step: StepSnapshot, prefix: string): void {
   const tokenInfo: string[] = [];
-  if (step.inputTokens) tokenInfo.push(`in:${formatTokens(step.inputTokens)}`);
-  if (step.outputTokens) tokenInfo.push(`out:${formatTokens(step.outputTokens)}`);
+  if (count(step.inputTokens)) tokenInfo.push(`in:${formatTokens(step.inputTokens)}`);
+  if (count(step.outputTokens)) tokenInfo.push(`out:${formatTokens(step.outputTokens)}`);
 
   const cache = getStepCacheStats(step);
   const cacheParts: string[] = [];
-  if (cache) {
-    cacheParts.push(`cache:${formatCacheRate(cache.rate)}`);
-    if (cache.cached > 0) cacheParts.push(dim(`hit:${formatTokens(cache.cached)}`));
-    if (cache.miss > 0) cacheParts.push(dim(`miss:${formatTokens(cache.miss)}`));
+  if (cache?.read && cache.read.total > 0) {
+    const { cached, total } = cache.read;
+    cacheParts.push(`cache:${formatCacheRate(cached / total)}`);
+    if (cached > 0) cacheParts.push(dim(`hit:${formatTokens(cached)}`));
+    if (total > cached) cacheParts.push(dim(`miss:${formatTokens(total - cached)}`));
   }
+  if (cache?.write !== undefined) cacheParts.push(dim(`write:${formatTokens(cache.write)}`));
   const cacheLabel = cacheParts.length > 0 ? `  ${cacheParts.join(' ')}` : '';
 
   if (tokenInfo.length > 0) {
