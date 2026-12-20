@@ -1,0 +1,416 @@
+import { create, toBinary } from '@bufbuild/protobuf';
+import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
+import { type LobeToolManifest, ToolsEngine } from '@lobechat/context-engine';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getTestDB } from '@/database/core/getTestDB';
+import { MessageModel } from '@/database/models/message';
+import {
+  agentLoopAdmissions,
+  agentLoopPlanChanges,
+  agentLoopReceipts,
+  agentOperations,
+  agents,
+  messages,
+  users,
+} from '@/database/schemas';
+import {
+  ClaimRequestSchema,
+  InvokeToolRequestSchema,
+  RegisterRequestSchema,
+} from '@/server/modules/AgentLoop/proto/action_pb';
+import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import {
+  CommitRequestSchema,
+  ModelResultSchema,
+  StreamModelRequestSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
+import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import { claim, decide, register } from './actions';
+import { storePlan } from './plan';
+import { sha256 } from './state';
+import { invokeTool } from './toolAdapter';
+import { readCurrentPlanBundle, readPlanBundle, withLockedTurn } from './transaction';
+import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import { TurnStore } from './turnStore';
+
+vi.mock('./capabilities', async (original) => ({
+  ...(await original<object>()),
+  negotiate: vi.fn(async () =>
+    workerProfile([
+      'turn.v1',
+      'sync.v1',
+      'park.v1',
+      'view.v1',
+      'context.v1',
+      'trace.v1',
+      'actions.v1',
+      'tools.v1',
+      'switch.v1',
+      'code.v1',
+    ]),
+  ),
+}));
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
+
+// Replace external discovery with two manifests and a policy. Use the actual
+// ToolsEngine, SQL transactions, grant checks, approval and turn sync.
+let available: string[] = [];
+function discover() {
+  const schemas: LobeToolManifest[] = [
+    LobeActivatorManifest,
+    ...available.map((identifier) => ({
+      api: [
+        {
+          name: 'ask',
+          description: 'private tool schema ' + identifier,
+          parameters: { type: 'object' as const, properties: {} },
+        },
+      ],
+      type: 'mcp' as const,
+      identifier,
+      meta: { title: identifier },
+      systemRole: 'reference for ' + identifier,
+    })),
+  ];
+  const toolsEngine = new ToolsEngine({
+    manifestSchemas: schemas,
+    enableChecker: ({ pluginId, context, model }) =>
+      pluginId === 'lobe-activator' ||
+      (model !== 'text-model' && pluginId !== 'denied' && !!context?.isExplicitActivation),
+  });
+  const toolsResult = toolsEngine.generateToolsDetailed({
+    model: 'model',
+    provider: 'provider',
+    toolIds: ['lobe-activator'],
+  });
+  return {
+    toolsEngine,
+    toolsResult,
+    tools: toolsResult.tools,
+    agentPlugins: ['lobe-activator'],
+    toolExecutorMap: {},
+    toolManifestMap: Object.fromEntries(schemas.map((item) => [item.identifier, item])),
+    toolSourceMap: Object.fromEntries(schemas.map((item) => [item.identifier, item.type])),
+  };
+}
+vi.mock('../aiAgent/pipeline/toolDiscovery', () => ({ discoverTools: async () => discover() }));
+
+const db = await getTestDB();
+const agentId = 'agt_loop_activation';
+const userId = 'loop-activation-user';
+const deployment = {
+  LOOP_DEPLOYMENT_ID: 'test',
+  LOOP_ENABLED_AGENTS: [agentId],
+  LOOP_ENABLED_USERS: [userId],
+  LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+  LOOP_GATEWAY_URL: 'http://localhost:10001',
+  LOOP_SERVICE_TOKEN: 's'.repeat(32),
+  LOOP_WORKER_URL: 'http://localhost:10002',
+};
+const store = new TurnStore(db, deployment);
+const send = createAdmissionFixture(
+  db,
+  deployment,
+  userId,
+  agentId,
+  'tpc_loop_activate',
+  'msg_loop_active_a',
+  'msg_loop_active_b',
+);
+const fixture = createTurnFixture({ db, deployment, send, store, userId });
+beforeEach(async () => {
+  available = ['catalog', 'denied', 'second'];
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: agentId, userId, plugins: available });
+});
+afterEach(async () => {
+  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+  await db.delete(users).where(eq(users.id, userId));
+});
+
+async function start(apiName: string, args: object) {
+  const { turnId, acquired, dispatch } = await fixture(false, { disableTools: false });
+  await dispatch();
+  const plan = acquired.plan!;
+  const tool = plan.tools.find((t) => t.namespace === 'lobe-activator' && t.apiName === apiName)!;
+  expect(tool).toMatchObject({
+    executor: 'adapter',
+    approvalRequired: apiName === 'activateTools',
+  });
+  const argsDigest = Buffer.from(sha256(JSON.stringify(args)), 'hex');
+  const actionId = 'directory-action';
+  const dispatchId = 'directory-dispatch';
+  const call = { id: 'call', name: tool.name, argumentsJson: JSON.stringify(args) };
+  await withLockedTurn(db, deployment, turnId, (turn) =>
+    register(
+      turn,
+      create(RegisterRequestSchema, {
+        turnId,
+        epoch: 1n,
+        registrationId: 'directory-registration',
+        versions: plan.versions,
+        proposals: [
+          {
+            actionId,
+            dispatchId,
+            definitionVersion: tool.version,
+            originTurn: turnId,
+            ownerTurn: turnId,
+            runNo: 1,
+            target: tool.target,
+            deadlineMs: BigInt(Date.now() + 120000),
+            argsDigest,
+            call,
+          },
+        ],
+      }),
+    ),
+  );
+  if (tool.approvalRequired)
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      decide(turn, actionId, { version: 1, commandId: 'approval', decision: 'approve' }, userId),
+    );
+  const grant = await withLockedTurn(db, deployment, turnId, (turn) =>
+    claim(
+      turn,
+      deployment,
+      create(ClaimRequestSchema, {
+        turnId,
+        epoch: 1n,
+        actionId,
+        version: tool.approvalRequired ? 2n : 1n,
+        claimId: 'directory-claim',
+        executor: tool.executor,
+        target: tool.target,
+        argsDigest,
+      }),
+    ),
+  );
+  const request = create(InvokeToolRequestSchema, {
+    turnId,
+    epoch: 1n,
+    actionId,
+    dispatchId,
+    definitionVersion: tool.version,
+    target: tool.target,
+    call,
+    grant: grant.grant,
+  });
+  const invoke = async () => {
+    const frames = [];
+    for await (const frame of invokeTool(db, deployment, request, new AbortController().signal))
+      frames.push(frame);
+    return JSON.parse(frames.at(-1)!.receipt!.resultJson);
+  };
+  const sync = (versions = plan.versions) =>
+    store.sync(
+      create(SyncRequestSchema, {
+        turnId,
+        epoch: 1n,
+        lastApplied: 1n,
+        historyRev: acquired.historyRev,
+        workerId: 'worker',
+        versions,
+      }),
+    );
+  const bundle = () =>
+    withLockedTurn(db, deployment, turnId, (turn) => readCurrentPlanBundle(turn));
+  const finish = async () => {
+    const receipt = await invoke();
+    const step = await sync();
+    const second = create(StreamModelRequestSchema, {
+      turnId,
+      epoch: 1n,
+      attemptId: 'model-2',
+      requestKey: 'request-2',
+      model: acquired.model,
+      provider: acquired.provider,
+      runNo: 2,
+      plan: step.plan,
+      planDigest: 'digest2',
+    });
+    await dispatch(second);
+    const version = step.commands.find((c) => c.kind === 'receipt')?.action?.version;
+    expect(version).toBeDefined();
+    const result = create(ModelResultSchema, {
+      attemptId: 'model-2',
+      outputText: 'enabled',
+      finishReason: 'stop',
+      causeId: plan.causeId,
+      runs: [
+        {
+          runNo: 1,
+          attemptId: 'model-1',
+          model: acquired.model,
+          provider: acquired.provider,
+          response: { id: 'first', role: 'assistant', toolCalls: [call] },
+        },
+        {
+          runNo: 2,
+          attemptId: 'model-2',
+          model: acquired.model,
+          provider: acquired.provider,
+          inputs: [
+            {
+              id: actionId + '/' + version,
+              role: 'tool',
+              toolCallId: call.id,
+              content: JSON.stringify(receipt),
+            },
+          ],
+          response: { id: 'second', role: 'assistant', content: 'enabled' },
+        },
+      ],
+    });
+    await store.commit(
+      create(CommitRequestSchema, {
+        turnId,
+        epoch: 1n,
+        historyRev: acquired.historyRev,
+        seenSeq: step.acceptedSeq,
+        commitId: 'activation-commit',
+        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+        delta: { case: 'result', value: result },
+      }),
+    );
+  };
+  return { turnId, plan, invoke, sync, bundle, finish };
+}
+
+const directory = (plan: Plan) =>
+  plan.materials.find((m) => m.id === 'available_tools')?.text ?? '';
+describe('scoped activation', () => {
+  it('commits activation and receipt together and removes a grant after a refresh', async () => {
+    const { invoke, plan, turnId, sync, bundle } = await start('activateTools', {
+      identifiers: ['catalog____ask____mcp', 'catalog', 'denied'],
+      reason: 'read',
+    });
+    expect(plan.tools.map((t) => t.namespace)).toEqual(['lobe-activator']);
+    expect(JSON.parse(directory(plan)).available_tools).toEqual(['catalog', 'second']);
+    expect(directory(plan)).not.toContain('private tool schema');
+    expect(plan.materials.some((item) => item.text.includes('reference for catalog'))).toBe(false);
+    const result = await invoke();
+    expect(result.state).toMatchObject({
+      activatedTools: [{ identifier: 'catalog', apiCount: 1 }],
+      notFound: ['denied'],
+    });
+    await expect(invoke()).rejects.toThrow();
+    const after = await sync();
+    expect(after.plan?.tools.map((t) => t.namespace)).toEqual(['lobe-activator', 'catalog']);
+    expect(after.plan?.materials.some((item) => item.text.includes('reference for catalog'))).toBe(
+      true,
+    );
+    expect(directory(after.plan!)).not.toContain('catalog');
+    expect((await sync(after.plan?.versions)).plan).toBeUndefined();
+    expect((await bundle()).sources?.activatedToolIds).toEqual(['catalog']);
+    const receipts = await db
+      .select({ seq: agentLoopReceipts.acceptedSeq })
+      .from(agentLoopReceipts)
+      .where(eq(agentLoopReceipts.actionId, 'directory-action'));
+    const changes = await db
+      .select({ anchor: agentLoopPlanChanges.anchor })
+      .from(agentLoopPlanChanges)
+      .where(eq(agentLoopPlanChanges.turnId, turnId));
+    expect(receipts).toHaveLength(1);
+    expect(changes.map((row) => row.anchor).sort()).toEqual([1, receipts[0].seq]);
+    available = ['second'];
+    await db.update(agents).set({ plugins: available }).where(eq(agents.id, agentId));
+    const revoked = await sync(after.plan?.versions);
+    expect(revoked.plan?.tools.map((t) => t.namespace)).toEqual(['lobe-activator']);
+    expect((await bundle()).sources?.activatedToolIds).toBeUndefined();
+  });
+  it.each(['selected', 'explicit', 'sibling'] as const)(
+    'exports an activation and continues only its own branch (%s)',
+    async (mode) => {
+      const { finish } = await start('activateTools', {
+        identifiers: ['catalog'],
+        reason: 'inspect files',
+      });
+      await finish();
+      const topicId = 'tpc_loop_activate';
+      const history = await new MessageModel(db, userId).query({ topicId });
+      const row = history.find((message) => message.role === 'tool');
+      expect(row?.plugin).toMatchObject({ identifier: 'lobe-activator', apiName: 'activateTools' });
+      expect(row?.pluginState).toMatchObject({
+        status: 'completed',
+        activatedTools: [{ identifier: 'catalog' }],
+      });
+      expect(JSON.stringify(row?.pluginState)).not.toContain('private tool schema');
+      const head = history.find((message) => message.content === 'enabled')!.id;
+      const sibling = 'msg_directory_sibling';
+      if (mode === 'sibling')
+        await db.insert(messages).values({
+          id: sibling,
+          topicId,
+          agentId,
+          userId,
+          role: 'assistant',
+          content: 'other branch',
+          parentId: 'msg_loop_active_a',
+        });
+      const next = await fixture(false, {
+        commandId: 'follow-directory',
+        prompt: 'continue',
+        disableTools: false,
+        appContext: { topicId },
+        clientIds: {
+          assistantMessageId: 'msg_loop_continue_a',
+          userMessageId: 'msg_loop_continue_u',
+          userMessageParentId: mode === 'sibling' ? sibling : head,
+        },
+        parentMessageId: mode === 'explicit' ? head : undefined,
+      });
+      const resumed = next.acquired.plan!;
+      const same = mode !== 'sibling';
+      expect(resumed.tools.some((t) => t.namespace === 'catalog')).toBe(same);
+      expect(
+        next.acquired.messages.some(
+          (message) => message.role === 'tool' && message.toolCallId === 'call',
+        ),
+      ).toBe(same);
+    },
+  );
+  it('does not activate a hidden or unsupported tool and skips empty revisions', async () => {
+    const { invoke, sync, bundle } = await start('activateTools', {
+      identifiers: ['denied'],
+      reason: 'check',
+    });
+    expect((await invoke()).state.notFound).toEqual(['denied']);
+    expect((await sync()).plan).toBeUndefined();
+    expect((await bundle()).sources?.activatedToolIds).toBeUndefined();
+  });
+  it('pages the allowed directory and keeps search read-only', async () => {
+    available = [
+      ...Array.from({ length: 40 }, (_, n) => 'entry' + String(n).padStart(2, '0')),
+      'denied',
+    ];
+    const { invoke, sync, plan } = await start('searchTools', { query: 'entry', offset: 32 });
+    expect(JSON.parse(directory(plan)).available_tools).toHaveLength(32);
+    const result = JSON.parse((await invoke()).content);
+    expect(result.items).toHaveLength(8);
+    expect(result.items[7]).toMatchObject({ identifier: 'entry39' });
+    expect((await sync()).plan).toBeUndefined();
+  });
+  it('re-checks a historical tool on a model change before the next call', async () => {
+    const { turnId, invoke, sync, bundle } = await start('activateTools', {
+      identifiers: ['catalog'],
+      reason: 'show',
+    });
+    await invoke();
+    const prior = (await bundle()).plan;
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const { plan } = await readPlanBundle(turn);
+      plan.route!.model = 'text-model';
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+    });
+    await expect(bundle()).rejects.toThrow();
+    const next = await sync(prior.versions);
+    expect(next.plan!.tools.map((t) => t.namespace)).toEqual(['lobe-activator']);
+    expect(directory(next.plan!)).toBe('');
+    expect((await bundle()).sources?.projectedModel).toEqual(['provider', 'text-model']);
+  });
+});

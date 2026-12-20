@@ -11,6 +11,7 @@ import { sha256 } from './state';
 
 const ids = z.array(z.string()).optional();
 export const hostSources = z.object({
+  activatedToolIds: ids,
   additionalPluginIds: ids,
   canUseChildren: z.boolean().optional(),
   canUseCode: z.boolean().optional(),
@@ -51,6 +52,7 @@ export const hostSources = z.object({
   fileIds: ids,
   isFixedDeviceTarget: z.boolean(),
   localDeviceId: z.string().optional(),
+  projectedModel: z.tuple([z.string(), z.string()]).optional(),
   revision: z.string(),
   selectedSkillIds: ids,
   selectedToolIds: ids,
@@ -103,6 +105,7 @@ export function sourceClock(
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connector_tools where ${connectors}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_installed_plugins where user_id=${userId})
   )::text, 'instructions', jsonb_build_array(
+    (select slug from workspaces where id=${workspaceId ?? null}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(d.xmin::text::bigint)) from agent_documents a
       join documents d on d.id=a.document_id where a.agent_id=${agentId})

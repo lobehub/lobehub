@@ -20,16 +20,23 @@ import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
 import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
-import { makeReceipt, receive, verifyGrant } from './actions';
+import { makeReceipt, receive, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { cancelNamedChild } from './childRuns';
 import { runCode } from './code/run';
 import { enqueueChild } from './delivery';
+import { refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
+import { type Activation, isCatalogTool } from './toolActivation';
 import { ToolProgress } from './toolProgress';
 import { executeConnector } from './toolSessions/connector';
 import { interactionFor } from './toolSessions/interaction';
-import { assertStillAuthorized, readCurrentPlan, readTurn, withLockedTurn } from './transaction';
+import {
+  assertStillAuthorized,
+  readCurrentPlanBundle,
+  readTurn,
+  withLockedTurn,
+} from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
   return withLockedTurn(db, config, request.turnId, async (turn) => {
@@ -49,7 +56,8 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       !row.topicId
     )
       fenced();
-    const plan = await readCurrentPlan(turn);
+    const bundle = await readCurrentPlanBundle(turn);
+    const { plan } = bundle;
     const tool = plan.tools.find((item) => item.name === proposal.call?.name);
     if (
       !tool ||
@@ -94,14 +102,39 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
         skillGrants: share.shareConfig.skillGrants,
       };
     }
+    const dispatchedAt = new Date();
     await tx
       .update(agentLoopActions)
-      .set({ dispatchedAt: new Date() })
+      .set({ dispatchedAt })
       .where(eq(agentLoopActions.id, stored.id));
+    // Activating changes the same durable Plan the next Sync reads.
+    // Commit the revision and receipt together so a lost response cannot
+    // apply it twice or leave an activation without an audit trail.
+    let activationReceipt;
+    if (isCatalogTool(tool)) {
+      const activation: Activation = {
+        apiName: tool.apiName,
+        argumentsJson: proposal.call.argumentsJson,
+      };
+      await refreshPlan(turn, config, activation, bundle);
+      if (!activation.result) revoked();
+      const result = activation.result;
+      activationReceipt = makeReceipt(
+        stored.id,
+        stored.dispatchId,
+        'tool:' + stored.dispatchId,
+        result.success ? 'completed' : 'failed',
+        JSON.stringify(result),
+        dispatchedAt.getTime(),
+        Date.now(),
+      );
+      await record(turn, { ...stored, dispatchedAt }, activationReceipt);
+    }
     const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
     if (startChild) await enqueueChild(turn, stored.id);
     return {
       startChild,
+      activationReceipt,
       actionId: stored.id,
       call: proposal.call,
       deadline: stored.expiresAt.getTime(),
@@ -189,9 +222,15 @@ export async function* invokeTool(
   signal.throwIfAborted();
   const input = await begin(db, config, request);
   const { actionId, dispatchId } = request;
-  if (input.startChild) {
+  if (input.startChild || input.activationReceipt) {
     yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
-    yield create(InvokeToolResponseSchema, { accepted: true, complete: true, dispatchId, seq: 2n });
+    yield create(InvokeToolResponseSchema, {
+      accepted: true,
+      complete: true,
+      dispatchId,
+      seq: 2n,
+      receipt: input.activationReceipt,
+    });
     return;
   }
   const started = Date.now();

@@ -45,7 +45,14 @@ import {
   version,
 } from './sources';
 import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
-import { toolInstructions } from './toolInstructions';
+import {
+  type Activation,
+  historicalToolIds,
+  selectActivatedTools,
+  selectedHistory,
+  withDiscoverableTools,
+} from './toolActivation';
+import { inlineVisualsMaterial, toolInstructions } from './toolInstructions';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
@@ -72,6 +79,7 @@ export type PlanTurn = Pick<
   | 'effectiveRequestedDeviceId'
   | 'isFixedDeviceTarget'
   | 'model'
+  | 'priorHeadId'
   | 'priorMessages'
   | 'provider'
   | 'topicBoundDeviceId'
@@ -232,7 +240,11 @@ export async function projectSources(
   gateway?: GatewayRoute,
   canUseSharedDevice = false,
   canBindDirectory = false,
-  grants: Pick<HostSources, 'canUseChildren' | 'canUseCode' | 'canUseDeviceMcp'> = {},
+  grants: Pick<
+    HostSources,
+    'activatedToolIds' | 'canUseChildren' | 'canUseCode' | 'canUseDeviceMcp'
+  > = {},
+  activation?: Activation,
 ) {
   const deps = {
     ...inputDeps,
@@ -251,6 +263,7 @@ export async function projectSources(
         code: 'PRECONDITION_FAILED',
         message: 'Device tools are disabled for this run.',
       });
+    grants.activatedToolIds = undefined;
     const materials = await buildMaterials(deps, params, input, turn, settings);
     return { tools: [], materials, deviceDirectory: undefined };
   }
@@ -330,8 +343,13 @@ export async function projectSources(
   // The resolved skill pool narrows the two affected manifests before
   // projecting either callable functions or their prompt instructions.
   const materials = await buildMaterials(deps, params, input, turn, settings, result);
-  const projected = projectTools(
+  const pool = withDiscoverableTools(
     result,
+    turn,
+    !!params.shareGate || !!params.exclusivePluginIds,
+  );
+  const projected = projectTools(
+    pool.discovery,
     deployment,
     result.activeDeviceId,
     turn.canUseDevice,
@@ -354,7 +372,7 @@ export async function projectSources(
   });
   // A visitor cannot exercise a creator's browser, credentials or private
   // execution environment. Only granted, automatic, read-only builtins run.
-  const tools = params.shareGate
+  const eligible = params.shareGate
     ? projected.filter(
         (tool) =>
           tool.executor === 'adapter' &&
@@ -362,7 +380,33 @@ export async function projectSources(
           !tool.approvalRequired &&
           tool.scopes[1] === 'builtin',
       )
-    : includeCodeMode(projected, agentConfig.chatConfig?.enableCodeMode === true);
+    : projected.filter(
+        (tool) =>
+          (tool.executor !== 'child' || grants.canUseChildren) &&
+          (tool.scopes[2] !== 'mcp.device.v1' || grants.canUseDeviceMcp) &&
+          (!isDeviceFileWrite(tool) || deviceDiscovery.fileVersions.has(tool.target)),
+      );
+  if (
+    !params.shareGate &&
+    !params.exclusivePluginIds &&
+    !params.botContext &&
+    !params.discordContext &&
+    params.trigger !== 'bot' &&
+    eligible.some(
+      (tool) =>
+        tool.namespace === 'lobe-a2ui' &&
+        tool.scopes[0] === 'builtin' &&
+        tool.scopes[1] === 'builtin',
+    )
+  ) {
+    const visuals = inlineVisualsMaterial(turn.model);
+    if (visuals) materials.push(visuals);
+  }
+  const selected = await selectActivatedTools(eligible, pool, grants, materials, activation);
+  const tools = includeCodeMode(
+    selected,
+    !params.shareGate && !!grants.canUseCode && agentConfig.chatConfig?.enableCodeMode === true,
+  );
   const deviceDirectory = await bindDeviceDirectory(
     deps,
     input,
@@ -372,16 +416,9 @@ export async function projectSources(
     result.executionPlan?.target === 'local',
     deviceDiscovery.directories,
   );
-  const eligible = tools.filter(
-    (tool) =>
-      (tool.executor !== 'child' || grants.canUseChildren) &&
-      (tool.executor !== 'code' || grants.canUseCode) &&
-      (tool.scopes[2] !== 'mcp.device.v1' || grants.canUseDeviceMcp) &&
-      (!isDeviceFileWrite(tool) ||
-        (!!deviceDirectory?.path && deviceDiscovery.fileVersions.has(tool.target))),
-  );
-  materials.push(...toolInstructions(result, eligible));
-  return { tools: eligible, materials, deviceDirectory };
+  const enabled = tools.filter((tool) => !isDeviceFileWrite(tool) || !!deviceDirectory?.path);
+  materials.push(...toolInstructions(result, enabled));
+  return { tools: enabled, materials, deviceDirectory };
 }
 
 export async function reserveBranch(
@@ -452,7 +489,16 @@ export async function buildPlan(
     .from(agents)
     .where(eq(agents.id, input.resolvedAgentId));
   if (!stored) revoked();
+  turn = selectedHistory(turn);
   const sources = hostSources.parse({
+    activatedToolIds:
+      external ||
+      params.shareGate ||
+      params.exclusivePluginIds ||
+      params.disableTools ||
+      input.agentConfig.chatConfig?.toolMode === 'chat'
+        ? undefined
+        : await historicalToolIds(deps, turn, params.appContext?.threadId),
     additionalPluginIds: params.additionalPluginIds,
     canUseChildren: supported?.includes('child.v1') ?? false,
     canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
@@ -471,6 +517,7 @@ export async function buildPlan(
     isFixedDeviceTarget: turn.isFixedDeviceTarget,
     localDeviceId: params.localDeviceId,
     requireDevice: params.requireDevice,
+    projectedModel: external ? undefined : [turn.provider, turn.model],
     revision: '',
     selectedSkillIds: params.selectedSkillIds,
     selectedToolIds: params.selectedToolIds,

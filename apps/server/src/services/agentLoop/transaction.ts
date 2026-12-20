@@ -134,6 +134,9 @@ export async function readPlanBundle(turn: LockedTurn) {
     changed:
       !!sources &&
       (sources.snapshot !== snapshot ||
+        (!!sources.projectedModel &&
+          (sources.projectedModel[0] !== plan.route?.provider ||
+            sources.projectedModel[1] !== plan.route?.model)) ||
         (!!sources.deviceDirectory &&
           (!stored.directoryRevision ||
             sha256(stored.directoryRevision) !== sources.deviceDirectory.revision))),

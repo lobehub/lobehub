@@ -233,6 +233,8 @@ export interface TurnSetupResult {
   pinnedHeterogeneousTopicModel?: HeterogeneousTopicPin;
   /** Which layer supplied each pin, for the dispatched configuration receipt. */
   pinnedHeterogeneousTopicSources?: HeterogeneousRuntimePinSources;
+  /** Exact persisted parent of this send, after the branch selection was resolved. */
+  priorHeadId?: string | null;
   /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
   /** The conversation before this turn, when anchoring the turn already read it. */
   priorMessages?: ConversationMessage[];
@@ -1089,6 +1091,7 @@ export const setupTurn = async (
     requestedDeviceId: resolvedRequestedDeviceId,
     requestTriggerMetadata: persistedTurnMetadata,
     priorMessages,
+    ...(deps.afterCommit && userMessageRecord && { priorHeadId: userMessageRecord.parentId }),
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,

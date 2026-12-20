@@ -25,6 +25,7 @@ import { directoryFeature } from './deviceDirectory';
 import { type PlanDeps, projectSources, storePlan } from './plan';
 import { bindToolGrants, type HostSources, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
+import type { Activation } from './toolActivation';
 import { readPlanBundle } from './transaction';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
@@ -36,6 +37,7 @@ async function reproject(
   deployment: LoopDeployment,
   plan: Plan,
   sources: HostSources,
+  activation?: Activation,
 ) {
   const { db, row, state } = turn;
   const { agentId, topicId, userId } = row;
@@ -147,6 +149,7 @@ async function reproject(
     sources.canUseSharedDevice,
     sources.canBindDirectory,
     sources,
+    activation,
   );
 }
 
@@ -174,9 +177,21 @@ async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
   if (stale.length) await expireAction(turn, stale, true);
 }
 
-export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) {
-  const { plan: previous, sources, snapshot, changed, clock } = await readPlanBundle(turn);
-  if (!changed || !sources) return previous;
+export async function refreshPlan(
+  turn: LockedTurn,
+  deployment: LoopDeployment,
+  activation?: Activation,
+  bundle?: Awaited<ReturnType<typeof readPlanBundle>>,
+) {
+  const {
+    plan: previous,
+    sources,
+    snapshot,
+    changed,
+    clock,
+  } = bundle ?? (await readPlanBundle(turn));
+  if (activation && changed) revoked();
+  if ((!changed && !activation) || !sources) return previous;
   // A running delegate owns a frozen lease. Never reinterpret it as an LLM
   // plan or replace its arguments after the device has begun work.
   if (previous.delegatedCall) return previous;
@@ -187,7 +202,9 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
     deployment,
     previous,
     sources,
+    activation,
   );
+  if (activation && !activation.changed) return previous;
   sources.deviceDirectory = deviceDirectory;
   bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
@@ -224,8 +241,16 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
     policy: version(snapshot),
     capabilities: version([features, previous.route.capabilities]),
   };
+  sources.projectedModel = [previous.route.provider, previous.route.model];
   sources.snapshot = snapshot;
-  await recordPlanChange(db, row.id, plan, sources, state.acceptedSeq, previous);
+  await recordPlanChange(
+    db,
+    row.id,
+    plan,
+    sources,
+    state.acceptedSeq + (activation ? 1 : 0),
+    previous,
+  );
   await storePlan(db, row.id, state.branchId, plan, undefined, sources);
   if (plan.versions.tools !== previous.versions.tools) await expireChangedGrants(turn, plan);
   return plan;

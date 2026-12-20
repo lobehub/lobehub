@@ -33,6 +33,7 @@ import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
 import { contextQuery, previewContext } from './previewContext';
+import { refreshPlan } from './sourceRefresh';
 import { revoked } from './state';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
@@ -121,7 +122,12 @@ export const loopApi = router({
       const config = requireLoopDeployment();
       const accepted = await withLockedTurn(ctx.serverDB, config, input.turnId, async (turn) => {
         await authorizeProjection(turn, ctx, true);
-        return submitCommand(turn, input.body, ctx.userId);
+        const outcome = await submitCommand(turn, input.body, ctx.userId);
+        // A route switch changes the explicit activation and instruction
+        // surface. Publish the matching projection before a preview can see it.
+        if (input.body.kind === 'switch' && !outcome.result.duplicate)
+          await refreshPlan(turn, config);
+        return outcome;
       });
       scheduleCommand(ctx.serverDB, config, accepted.eventId);
       return accepted.result;
