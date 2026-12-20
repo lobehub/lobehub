@@ -119,7 +119,13 @@ const creatingTabs = new Map<string, Map<string, Promise<void>>>();
 const reserveTab = async (baseSessionId: string): Promise<{ count: number; tabId?: string }> => {
   const listed = await listBrowserTabs(baseSessionId);
   const creating = creatingTabs.get(baseSessionId) ?? new Map<string, Promise<void>>();
-  const count = new Set([...listed.map((tab) => tab.tabId), ...creating.keys()]).size;
+  // Main always counts: it is addressable before its guest exists, and
+  // navigating it later creates that guest outside this check.
+  const count = new Set([
+    BROWSER_MAIN_TAB_ID,
+    ...listed.map((tab) => tab.tabId),
+    ...creating.keys(),
+  ]).size;
   if (count >= MAX_BROWSER_TABS_PER_CONVERSATION) return { count };
 
   const tabId = nanoid();

@@ -63,4 +63,17 @@ describe('browser tab limit', () => {
     pendingLoads[5]();
     await expect(next).resolves.toMatchObject({ tabId: expect.any(String) });
   });
+
+  it('keeps room for the main tab in a fresh conversation that starts in a new tab', async () => {
+    // Nothing is open yet: main's guest is created only when something navigates it.
+    listPages.mockResolvedValue([]);
+
+    const opens = Array.from({ length: 6 }, () => openBrowserTab(BASE, 'https://b.example'));
+    await vi.waitFor(() => expect(pendingLoads).toHaveLength(5));
+    for (const finish of pendingLoads) finish();
+
+    const results = await Promise.all(opens);
+    expect(results.filter((r) => r.tabId)).toHaveLength(5);
+    expect(results.find((r) => !r.tabId)?.count).toBe(6);
+  });
 });
