@@ -15,6 +15,10 @@ export const actionLabel = ({ name, target }: Pick<LoopAction, 'name' | 'target'
 export const requiresAction = (a: LoopAction) =>
   a.status === 'pending' || (a.status === 'claimed' && a.inputRequired === true);
 
+export const isLocalDeviceAction = (action: LoopAction) =>
+  action.executor === 'device' &&
+  action.name.startsWith('lobe-local-system' + PLUGIN_SCHEMA_SEPARATOR);
+
 const mayRequestInput = (a: LoopAction) =>
   a.status === 'claimed' && !a.inputRequired && (a.executor === 'mcp' || a.executor === 'code');
 
@@ -23,9 +27,14 @@ const mayRequestInput = (a: LoopAction) =>
  * visible and before its deadline. Awaiting user input needs no timer. */
 export function useWorkingToolRefresh(actions: LoopAction[], refresh?: () => void) {
   const waiting = new Set(actions.filter(requiresAction).map((item) => item.parentActionId));
+  // The socket never supplies a device path. Read it from the authorized
+  // snapshot and stop refreshing as soon as that action version is confirmed.
+  const needsDirectory = (item: LoopAction) =>
+    item.status === 'pending' && isLocalDeviceAction(item) && item.workingDirectory === undefined;
+  const checking = actions.some(needsDirectory);
   const deadline = actions.reduce(
     (latest, item) =>
-      mayRequestInput(item) && !waiting.has(item.actionId)
+      needsDirectory(item) || (mayRequestInput(item) && !waiting.has(item.actionId))
         ? Math.max(latest, item.deadlineMs)
         : latest,
     0,
@@ -48,13 +57,14 @@ export function useWorkingToolRefresh(actions: LoopAction[], refresh?: () => voi
       if (document.visibilityState !== 'hidden' && Date.now() < deadline) refresh();
       schedule();
     };
-    schedule();
+    if (checking) visibility();
+    else schedule();
     document.addEventListener('visibilitychange', visibility);
     return () => {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [deadline, refresh]);
+  }, [checking, deadline, refresh]);
 }
 
 /** A parked turn has no open socket. Remove expired cards and their container

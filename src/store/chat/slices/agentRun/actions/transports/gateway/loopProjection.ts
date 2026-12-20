@@ -25,6 +25,8 @@ const applied = z.object({
   kind: z.string().min(1),
   seq: z.number().int().nonnegative(),
 });
+// A local path must be confirmed by the current owner's REST projection.
+const streamAction = loopActionSchema.omit({ workingDirectory: true });
 const progress = z.object({
   actionId: z.string().optional(),
   message: z.string().optional(),
@@ -107,7 +109,7 @@ export class LoopProjection {
       return {};
     switch (event.kind) {
       case 'action.updated': {
-        const action = loopActionSchema.safeParse(event.payload);
+        const action = streamAction.safeParse(event.payload);
         if (!action.success) return;
         const next = new Map(this.view.progress);
         next.delete(action.data.actionId);

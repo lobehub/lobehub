@@ -64,6 +64,29 @@ describe('approval presentation', () => {
     unmount();
   });
 
+  it('refreshes a new device action immediately and stops at the confirmed directory', () => {
+    vi.useFakeTimers();
+    const refresh = vi.fn();
+    const item = {
+      ...action(6000),
+      executor: 'device',
+      name: 'lobe-local-system____readFile____builtin',
+    };
+    const { rerender, unmount } = renderHook(
+      (list: LoopAction[]) => useWorkingToolRefresh(list, refresh),
+      {
+        initialProps: [item],
+      },
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    act(() => void vi.advanceTimersByTime(1100));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    rerender([{ ...item, workingDirectory: null }]);
+    act(() => void vi.advanceTimersByTime(3000));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
   it('reschedules long deadlines, preserves progress, and clears on navigation', () => {
     vi.useFakeTimers();
     const far = action(2_147_483_660);

@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import dynamic from '@/libs/next/dynamic';
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
 
-import { actionLabel } from './loopRun';
+import { actionLabel, isLocalDeviceAction } from './loopRun';
 
 export const ActionName = ({ action }: { action: LoopAction }) => (
   <>
@@ -74,8 +74,11 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
   const [busy, setBusy] = useState(false);
   const [attempts] = useState(() => new Map<Decision, string>());
   const locked = useRef(false);
+  const showDirectory = isLocalDeviceAction(action);
+  const checkingDirectory = showDirectory && action.workingDirectory === undefined;
   const decide = async (decision: Decision) => {
     if (locked.current || Date.now() >= action.deadlineMs) return;
+    if (decision === 'approve' && checkingDirectory) return;
     const commandId = attempts.get(decision) ?? nanoid();
     attempts.set(decision, commandId);
     locked.current = true;
@@ -100,6 +103,22 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
         <ActionName action={action} />
         <Text type={'secondary'}>{t('loop.action.pending')}</Text>
       </Flexbox>
+      {showDirectory && (
+        <div role={'status'} style={{ overflowWrap: 'anywhere' }}>
+          {checkingDirectory ? (
+            t('loop.action.directoryLoading')
+          ) : action.workingDirectory === null ? (
+            t('loop.action.directoryDefault')
+          ) : (
+            <>
+              <Text type={'secondary'}>{t('loop.action.directory')}</Text>{' '}
+              <code dir={'ltr'} style={{ whiteSpace: 'pre-wrap' }}>
+                {action.workingDirectory}
+              </code>
+            </>
+          )}
+        </div>
+      )}
       <pre
         style={{
           margin: 0,
@@ -112,7 +131,12 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
         {action.arguments}
       </pre>
       <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-        <Button disabled={busy} size={'small'} type={'primary'} onClick={() => decide('approve')}>
+        <Button
+          disabled={busy || checkingDirectory}
+          size={'small'}
+          type={'primary'}
+          onClick={() => decide('approve')}
+        >
           {t('loop.action.approve')}
         </Button>
         <Button disabled={busy} size={'small'} onClick={() => decide('reject')}>

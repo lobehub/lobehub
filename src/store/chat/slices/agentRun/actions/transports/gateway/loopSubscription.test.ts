@@ -171,7 +171,16 @@ describe('authorized view', () => {
       estimated: true,
       sections: [],
     };
-    expect(state.apply(frame({ entity: 'x', kind: 'action.updated', payload: action }))).toBe(true);
+    expect(
+      state.apply(
+        frame({
+          entity: 'x',
+          kind: 'action.updated',
+          payload: { ...action, workingDirectory: '/unconfirmed' },
+        }),
+      ),
+    ).toBe(true);
+    expect(state.view.pendingActions).toEqual([action]);
     expect(
       state.apply(
         frame({

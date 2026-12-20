@@ -30,6 +30,8 @@ export const loopActionSchema = z.object({
   status,
   target: z.string(),
   version: seq,
+  /** Owner's confirmed device binding. Null uses the device default. */
+  workingDirectory: z.string().min(1).nullable().optional(),
 });
 export type LoopAction = z.infer<typeof loopActionSchema>;
 

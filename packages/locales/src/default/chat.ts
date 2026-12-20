@@ -1309,6 +1309,9 @@ export default {
   'loop.action.retry': 'Retry',
   'loop.action.loadError': 'Could not load approval requests.',
   'loop.action.pending': 'Waiting for approval',
+  'loop.action.directory': 'Working directory',
+  'loop.action.directoryDefault': 'No directory bound. The device will use its default.',
+  'loop.action.directoryLoading': 'Checking the working directory…',
   'loop.context.route.calibrated': 'Adjusted by ×{{factor}} using {{samples}} earlier samples',
   'loop.context.route.cost': 'Reported cost {{amount}}',
   'loop.context.route.estimated':
