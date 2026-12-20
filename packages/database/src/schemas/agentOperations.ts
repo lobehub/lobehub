@@ -62,6 +62,13 @@ export const agentOperations = pgTable(
     /** Self-reference for sub-agent operations spawned via callAgent. */
     parentOperationId: text('parent_operation_id'),
 
+    /**
+     * A source was permanently removed and its FK was cleared by ON DELETE SET NULL.
+     * Unbound legacy operations and operations whose source is in the recycle bin
+     * keep this null. Only the database trigger sets this marker.
+     */
+    sourceDeletedAt: timestamptz('source_deleted_at'),
+
     // ---- Lifecycle ----
     status: text('status').$type<AgentOperationStatus>().notNull(),
     completionReason: text('completion_reason').$type<AgentOperationCompletionReason>(),

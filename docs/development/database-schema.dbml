@@ -1312,6 +1312,7 @@ table agent_operations {
   task_id text
   chat_group_id text
   parent_operation_id text
+  source_deleted_at "timestamp with time zone"
   status text [not null]
   completion_reason text
   verify_status text
