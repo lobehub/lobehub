@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emitAgentSignalSourceEvent } from '../emitter';
 
 const mocks = vi.hoisted(() => ({
-  executeAgentSignalSourceEvent: vi.fn(async () => ({ deduped: false })),
+  executeAgentSignalSourceEvent: vi.fn(
+    async (_input: unknown, _context: unknown, _options?: unknown) => ({ deduped: false }),
+  ),
   isAgentSignalScenarioEnabled: vi.fn(async () => false),
   isNightlyReviewEnabledForUser: vi.fn(async () => true),
 }));
