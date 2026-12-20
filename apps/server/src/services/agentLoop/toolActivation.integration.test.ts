@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageModel } from '@/database/models/message';
 import {
   agentLoopAdmissions,
+  agentLoopOutbox,
   agentLoopPlanChanges,
   agentLoopReceipts,
   agentOperations,
@@ -200,10 +201,9 @@ async function start(apiName: string, args: object) {
     call,
     grant: grant.grant,
   });
-  const invoke = async () => {
+  const invoke = async (signal = new AbortController().signal) => {
     const frames = [];
-    for await (const frame of invokeTool(db, deployment, request, new AbortController().signal))
-      frames.push(frame);
+    for await (const frame of invokeTool(db, deployment, request, signal)) frames.push(frame);
     expect(frames[0].receiptPersisted).toBe(false);
     expect(frames.at(-1)).toMatchObject({ complete: true, receiptPersisted: true });
     return JSON.parse(frames.at(-1)!.receipt!.resultJson);
@@ -285,7 +285,28 @@ async function start(apiName: string, args: object) {
 
 const directory = (plan: Plan) =>
   plan.materials.find((m) => m.id === 'available_tools')?.text ?? '';
+async function pendingKinds(turnId: string) {
+  const events = await db
+    .select({ kind: agentLoopOutbox.kind })
+    .from(agentLoopOutbox)
+    .where(eq(agentLoopOutbox.turnId, turnId));
+  return events.map((e) => e.kind);
+}
+
 describe('scoped activation', () => {
+  it('preserves the wake if the response channel has already closed', async () => {
+    const { invoke, sync, turnId } = await start('activateTools', {
+      identifiers: ['catalog'],
+      reason: 'show',
+    });
+    const controller = new AbortController();
+    const inFlight = invoke(controller.signal);
+    controller.abort();
+    await inFlight;
+    expect(await pendingKinds(turnId)).toContain('receipt');
+    expect((await sync()).commands.filter((c) => c.kind === 'receipt')).toHaveLength(1);
+  });
+
   it('commits activation and receipt together and removes a grant after a refresh', async () => {
     const { invoke, plan, turnId, sync, bundle } = await start('activateTools', {
       identifiers: ['catalog____ask____mcp', 'catalog', 'denied'],
@@ -296,6 +317,8 @@ describe('scoped activation', () => {
     expect(directory(plan)).not.toContain('private tool schema');
     expect(plan.materials.some((item) => item.text.includes('reference for catalog'))).toBe(false);
     const result = await invoke();
+    expect(await pendingKinds(turnId)).not.toContain('receipt');
+    expect(await pendingKinds(turnId)).toContain('watch');
     expect(result.state).toMatchObject({
       activatedTools: [{ identifier: 'catalog', apiCount: 1 }],
       notFound: ['denied'],
@@ -390,10 +413,17 @@ describe('scoped activation', () => {
       ...Array.from({ length: 40 }, (_, n) => 'entry' + String(n).padStart(2, '0')),
       'denied',
     ];
-    const { invoke, sync, plan } = await start('searchTools', { query: 'entry', offset: 32 });
+    const { invoke, sync, plan, turnId } = await start('searchTools', {
+      query: 'entry',
+      offset: 32,
+    });
     expect(JSON.parse(directory(plan)).available_tools).toHaveLength(32);
     const result = JSON.parse((await invoke()).content);
     expect(result.items).toHaveLength(8);
+    expect(await pendingKinds(turnId)).not.toContain('receipt');
+    const reads = await sync();
+    expect(reads.commands.filter((c) => c.kind === 'receipt')).toHaveLength(1);
+    expect((await sync()).commands).toEqual(reads.commands);
     expect(result.items[7]).toMatchObject({ identifier: 'entry39' });
     expect((await sync()).plan).toBeUndefined();
   });

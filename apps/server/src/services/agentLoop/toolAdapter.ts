@@ -38,7 +38,12 @@ import {
   withLockedTurn,
 } from './transaction';
 
-async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
+async function begin(
+  db: LobeChatDatabase,
+  config: LoopDeployment,
+  request: InvokeToolRequest,
+  signal: AbortSignal,
+) {
   return withLockedTurn(db, config, request.turnId, async (turn) => {
     const { db: tx, row, state } = turn;
     assertEpoch(state, request.epoch);
@@ -128,7 +133,10 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
         dispatchedAt.getTime(),
         Date.now(),
       );
-      await record(turn, { ...stored, dispatchedAt }, activationReceipt);
+      await record(turn, { ...stored, dispatchedAt }, activationReceipt, undefined, {
+        epoch: request.epoch,
+        signal,
+      });
     }
     const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
     if (startChild) await enqueueChild(turn, stored.id);
@@ -220,7 +228,7 @@ export async function* invokeTool(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  const input = await begin(db, config, request);
+  const input = await begin(db, config, request, signal);
   const { actionId, dispatchId } = request;
   if (input.startChild || input.activationReceipt) {
     yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
@@ -281,6 +289,7 @@ export async function* invokeTool(
         receipt,
       },
       app,
+      signal,
     );
     return receipt;
   })();

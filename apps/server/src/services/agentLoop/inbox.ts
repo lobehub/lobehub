@@ -48,6 +48,7 @@ export async function appendCommand(
   input: Command,
   digest: string,
   agentSender?: AgentSenderMetadata,
+  inline?: { epoch: bigint; signal: AbortSignal },
 ) {
   const { db, row, state } = turn;
   if (state.phase === 'committed') fenced();
@@ -99,7 +100,22 @@ export async function appendCommand(
       : input.kind === 'expire'
         ? 'expire'
         : 'command';
-  const eventId = await enqueue(db, row.id, next, kind);
+  // The current owner is already waiting on this authenticated adapter
+  // stream. Sync is mandatory before it can use the result. A lost stream
+  // still leaves the command and lease watch durable; Park and Commit check
+  // acceptedSeq under this same lock. A new owner or callback always wakes.
+  const returningToOwner =
+    kind === 'receipt' &&
+    inline &&
+    !inline.signal.aborted &&
+    state.phase === 'dispatched' &&
+    state.workerId &&
+    state.claimId &&
+    !state.stopRequested &&
+    inline.epoch === BigInt(state.epoch) &&
+    (state.leaseUntilMs ?? 0) > Date.now() &&
+    (!state.leaseTransfer || state.leaseTransfer.acknowledged === 'ready');
+  const eventId = returningToOwner ? undefined : await enqueue(db, row.id, next, kind);
   if (input.kind === 'stop') await enqueue(db, row.id, next, 'cancel-children');
   return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
 }

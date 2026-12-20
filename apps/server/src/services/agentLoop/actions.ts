@@ -474,6 +474,7 @@ export async function record(
   stored: StoredAction,
   receipt: Receipt,
   app?: McpAppResult,
+  inline?: { epoch: bigint; signal: AbortSignal },
 ) {
   const { db, row, state } = turn;
   const { resultJson, status, receiptId, dispatchId } = receipt;
@@ -556,7 +557,7 @@ export async function record(
     ? { eventId: undefined, result: { acceptedSeq: state.acceptedSeq } }
     : state.phase === 'committed'
       ? await queueSuccessor(turn, command, digest)
-      : await appendCommand(turn, command, digest);
+      : await appendCommand(turn, command, digest, undefined, inline);
   await writeReceipt(db, row, state.deploymentId, receipt, {
     acceptedSeq: queued.result.acceptedSeq,
     actionId: stored.id,
@@ -580,12 +581,19 @@ export async function receive(
   config: LoopDeployment,
   input: RecordReceiptRequest,
   app?: McpAppResult,
+  adapterStream?: AbortSignal,
 ) {
   const result = await withLockedTurn(db, config, input.turnId, async (turn) => {
     const stored = await lockAction(turn, input.actionId);
     if (!input.receipt || input.epoch !== BigInt(stored.claimedEpoch ?? -1)) fenced();
     verifyGrant(config, stored, input.grant);
-    return record(turn, stored, input.receipt, app);
+    return record(
+      turn,
+      stored,
+      input.receipt,
+      app,
+      adapterStream ? { epoch: input.epoch, signal: adapterStream } : undefined,
+    );
   });
   scheduleCommand(db, config, result.eventId);
   return result.response;
