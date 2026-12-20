@@ -1,9 +1,10 @@
 import { UnsecuredJWT } from 'jose';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { GatewayClient, isJwtExpired, parseJwtExpMs } from './client';
 
-const mockWsInstances: { options?: unknown; url: string }[] = [];
+const mockWsInstances: { options?: unknown; send: Mock<(data: string) => void>; url: string }[] =
+  [];
 
 vi.mock('ws', async () => {
   const { EventEmitter } = await import('node:events');
@@ -23,7 +24,7 @@ vi.mock('ws', async () => {
       setTimeout(() => this.emit('open'), 0);
     }
 
-    send = vi.fn();
+    send = vi.fn<(data: string) => void>();
     close = vi.fn();
     override removeAllListeners = vi.fn(() => this);
   }
@@ -78,7 +79,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
     expect(client.handlesFileVersions).toBe(false);
     await client.connect();
     await vi.advanceTimersByTimeAsync(1);
-    const ws = mockWsInstances[0] as { send: ReturnType<typeof vi.fn> };
+    const ws = mockWsInstances[0];
     expect(JSON.parse(ws.send.mock.calls[0][0]).capabilities).toEqual({});
     await client.disconnect();
   });
@@ -110,7 +111,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
     await client.connect();
     await vi.advanceTimersByTimeAsync(1);
     expect(issueLoopTicket).toHaveBeenCalledWith('device-1', 'ws-1');
-    const ws = mockWsInstances[0] as { send: ReturnType<typeof vi.fn>; url: string };
+    const ws = mockWsInstances[0];
     const url = new URL(ws.url);
     expect(url.origin + url.pathname).toBe('wss://go.test/ng/ws');
     expect(url.searchParams.get('engine')).toBe('go-v1');
