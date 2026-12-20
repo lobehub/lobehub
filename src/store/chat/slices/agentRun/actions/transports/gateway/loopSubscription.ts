@@ -122,19 +122,23 @@ export class LoopSubscription {
     try {
       const snapshot = await this.client.view(this.operationId, this.#abort.signal);
       if (this.#abort.signal.aborted) return;
-      if (
-        snapshot.operationId !== this.operationId ||
-        (this.#projection && stale(snapshot, this.#projection.view))
-      ) {
+      if (snapshot.operationId !== this.operationId) {
         this.#resync = true;
         return;
       }
-      if (this.#projection && this.#projection.view.scope !== snapshot.scope) {
-        this.#pending = [];
-        this.#text = new LoopText();
+      if (this.#projection && stale(snapshot, this.#projection.view)) {
+        if (!this.#projection.confirmDirectories(snapshot)) {
+          this.#resync = true;
+          return;
+        }
+      } else {
+        if (this.#projection && this.#projection.view.scope !== snapshot.scope) {
+          this.#pending = [];
+          this.#text = new LoopText();
+        }
+        this.#projection = new LoopProjection(snapshot);
+        this.#text.seed(this.#projection.view, this.emit);
       }
-      this.#projection = new LoopProjection(snapshot);
-      this.#text.seed(this.#projection.view, this.emit);
       const pending = this.#pending;
       this.#pending = [];
       for (const item of pending) {

@@ -1,5 +1,5 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import type { LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
+import type { LoopAction, LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
@@ -47,7 +47,68 @@ const start = (attemptId = 'a') =>
 const chunk = (content: string, textOffset: number, attemptId = 'a') =>
   event({ attemptId, chunkType: 'text', content, textOffset }, 'stream_chunk');
 
+const proposal: LoopAction = {
+  actionId: 'local',
+  argsDigest: '1'.repeat(64),
+  arguments: '{"path":"note.txt"}',
+  callId: 'call',
+  deadlineMs: 1000,
+  executor: 'device',
+  name: 'lobe-local-system____readFile',
+  status: 'pending',
+  target: 'device1',
+  version: 1,
+};
+const parked: LoopViewSnapshot = {
+  ...base,
+  pendingActions: [{ ...proposal, workingDirectory: '/approved' }],
+  status: 'parked',
+  viewSeq: 0,
+};
+
 describe('authorized view', () => {
+  it('refuses directory details from a different owner view or proposal', () => {
+    const state = new LoopProjection({ ...base, pendingActions: [proposal] });
+    for (const other of [
+      { operationId: 'another' },
+      { turnId: 'other' },
+      { scope: 'workspace' },
+      { generation: 0 },
+      { epoch: 1 },
+      { historyRev: 6 },
+    ]) {
+      expect(state.confirmDirectories({ ...parked, ...other })).toBe(false);
+    }
+    const differences: Partial<LoopAction>[] = [
+      { actionId: 'other' },
+      { callId: 'other' },
+      { argsDigest: 'a'.repeat(64) },
+      { arguments: '{}' },
+      { executor: 'browser' },
+      { name: 'other' },
+      { status: 'approved' },
+      { deadlineMs: 999 },
+      { target: 'device2' },
+      { version: 2 },
+      { workingDirectory: undefined },
+    ];
+    for (const other of differences) {
+      const action = { ...proposal, workingDirectory: '/hidden', ...other };
+      expect(state.confirmDirectories({ ...parked, pendingActions: [action] })).toBe(false);
+    }
+    expect(state.view.pendingActions).toEqual([proposal]);
+    expect(state.confirmDirectories(parked)).toBe(true);
+    const changed = { ...proposal, workingDirectory: '/other' };
+    expect(state.confirmDirectories({ ...parked, pendingActions: [changed] })).toBe(false);
+    expect(state.view.pendingActions[0].workingDirectory).toBe('/approved');
+  });
+  it('distinguishes an explicit device default from an unconfirmed directory', () => {
+    const state = new LoopProjection({ ...base, pendingActions: [proposal] });
+    const action = { ...proposal, workingDirectory: null };
+    expect(state.confirmDirectories({ ...parked, pendingActions: [action] })).toBe(true);
+    expect(state.view.pendingActions[0].workingDirectory).toBeNull();
+    expect(state.confirmDirectories(parked)).toBe(false);
+  });
   it.each(['workspace', 'visitor'])(
     'keeps owner-only details out of %s snapshots and events',
     (scope) => {
@@ -232,6 +293,43 @@ describe('loop subscription', () => {
     const sub = new LoopSubscription('op', 'topic', vi.fn(), client as unknown as LoopClient);
     return { client, sub };
   };
+  it.each([0, 5])(
+    'fills the owner directory at parked cursor %i without regressing the stream',
+    async (viewSeq) => {
+      vi.useFakeTimers();
+      const { client, sub } = create();
+      client.view
+        .mockResolvedValueOnce({ ...base, text: 'newer' })
+        .mockResolvedValueOnce({ ...parked, viewSeq });
+      sub.refresh();
+      await Promise.resolve();
+      sub.accept(event(frame({ kind: 'action.updated', payload: proposal })));
+      expect(sub.getSnapshot()?.pendingActions[0].workingDirectory).toBeUndefined();
+      sub.refresh();
+      await Promise.resolve();
+      expect(sub.getSnapshot()?.pendingActions).toEqual(parked.pendingActions);
+      expect(sub.getSnapshot()?.viewSeq).toBe(5);
+      if (!viewSeq) expect(sub.getSnapshot()?.text).toBe('newer');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(client.view).toHaveBeenCalledTimes(2);
+      sub.dispose();
+    },
+  );
+  it('replays an action change received while reading the parked owner snapshot', async () => {
+    const { client, sub } = create();
+    client.view
+      .mockResolvedValueOnce({ ...base, pendingActions: [proposal] })
+      .mockResolvedValueOnce(parked);
+    sub.refresh();
+    await Promise.resolve();
+    sub.refresh();
+    const next = { ...proposal, version: 2, status: 'approved' };
+    sub.accept(event(frame({ kind: 'action.updated', payload: next })));
+    await Promise.resolve();
+    expect(sub.getSnapshot()?.pendingActions).toEqual([next]);
+    expect(sub.getSnapshot()?.viewSeq).toBe(5);
+    sub.dispose();
+  });
   it('subscribes before reading and replays buffered frames over the authorized snapshot', async () => {
     const { client, sub } = create();
     client.view.mockResolvedValueOnce(base);

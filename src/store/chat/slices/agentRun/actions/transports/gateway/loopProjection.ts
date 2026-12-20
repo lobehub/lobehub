@@ -69,6 +69,54 @@ export class LoopProjection {
           };
   }
 
+  /**
+   * A parked turn can outlive the worker's stream cursor. Its owner read is
+   * still authoritative for a directory that never crossed the socket. Match
+   * the exact proposal without replacing newer text, progress or decisions.
+   */
+  confirmDirectories(snapshot: LoopViewSnapshot): boolean {
+    const view = this.view;
+    if (
+      view.scope !== 'owner' ||
+      snapshot.scope !== 'owner' ||
+      snapshot.operationId !== view.operationId ||
+      snapshot.turnId !== view.turnId ||
+      snapshot.generation !== view.generation ||
+      snapshot.epoch !== view.epoch ||
+      snapshot.historyRev !== view.historyRev
+    )
+      return false;
+
+    const confirmed = new Map(snapshot.pendingActions.map((item) => [item.actionId, item]));
+    let changed = false;
+    const pendingActions = view.pendingActions.map((action) => {
+      if (
+        action.executor !== 'device' ||
+        action.status !== 'pending' ||
+        action.workingDirectory !== undefined
+      )
+        return action;
+      const item = confirmed.get(action.actionId);
+      if (
+        item?.workingDirectory === undefined ||
+        item.executor !== action.executor ||
+        item.status !== action.status ||
+        item.version !== action.version ||
+        item.callId !== action.callId ||
+        item.name !== action.name ||
+        item.target !== action.target ||
+        item.arguments !== action.arguments ||
+        item.argsDigest !== action.argsDigest ||
+        item.deadlineMs !== action.deadlineMs
+      )
+        return action;
+      changed = true;
+      return { ...action, workingDirectory: item.workingDirectory };
+    });
+    if (changed) this.view = { ...view, pendingActions };
+    return changed;
+  }
+
   /** A false result asks the caller to replace the base with a fresh snapshot. */
   apply(event: LoopViewEvent): boolean {
     const view = this.view;
