@@ -73,6 +73,8 @@ export function registerTraceQueries(op: Command) {
         return;
       }
       console.log(`${operationId}   v${data.version}   ${data.state}   ${data.covered} steps`);
+      if (data.unavailableSteps?.length)
+        console.log(`Unavailable trace steps: ${data.unavailableSteps.join(', ')}`);
       printTable(
         data.items.map(
           (step: {

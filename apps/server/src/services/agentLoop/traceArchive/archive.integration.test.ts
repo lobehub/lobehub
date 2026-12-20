@@ -700,6 +700,54 @@ describe('immutable trace publication', () => {
       code: Code.PermissionDenied,
     });
   });
+  it('quarantines proven object loss without treating a temporary read error as corruption', async () => {
+    for (const seq of [1, 2, 3]) await appendTrace(db, deployment, bucket, batch(seq));
+    const sealed = await sealTrace(db, deployment, seal);
+    const version = Number(sealed.version);
+    const index = () => traceIndex(db, { limit: 3, offset: 0, operationId, version });
+    const read = (stepIndex: number) => traceStep(db, { operationId, stepIndex }, bucket);
+    objects.getFileByteArray.mockRejectedValueOnce(new Error('busy'));
+    await expect(read(0)).rejects.toThrow('busy');
+    expect((await index()).state).toBe('ready');
+    objects.getFileByteArray.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { name: 'NoSuchKey' }),
+    );
+    await expect(read(0)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(await index()).toMatchObject({ state: 'incomplete', unavailableSteps: [0] });
+    // A second segment can fail independently. The warning never replaces
+    // unrelated rows, and a pinned version cannot mask a newly observed gap.
+    const tail = [...memory.keys()][2];
+    memory.set(tail, Buffer.from('invalid compressed bytes'));
+    await expect(read(2)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(await publication(db, { operationId })).toMatchObject({
+      state: 'incomplete',
+      unavailableSteps: [0, 2],
+    });
+    expect((await read(1)).step.stepIndex).toBe(1);
+    await expect(exportTrace(db, await readOperation(), bucket, version)).rejects.toThrow();
+    await appendTrace(db, deployment, bucket, batch(1, 2));
+    expect((await index()).unavailableSteps).toEqual([0, 2]);
+    await appendTrace(db, deployment, bucket, batch(1));
+    expect((await index()).unavailableSteps).toEqual([2]);
+    await appendTrace(db, deployment, bucket, batch(3));
+    expect((await index()).state).toBe('ready');
+    expect(await publication(db, { operationId })).toMatchObject({ state: 'ready', covered: 3 });
+    expect((await read(2)).step.stepIndex).toBe(2);
+  });
+  it('marks an acknowledged segment lost when the compatibility exporter catches it first', async () => {
+    await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+    await sealTrace(db, deployment, seal);
+    memory.set([...memory.keys()][0], Buffer.from('bad'));
+    await drain();
+    expect(await publication(db, { operationId })).toMatchObject({
+      state: 'incomplete',
+      unavailableSteps: [0, 1, 2],
+    });
+    expect((await readOperation()).traceS3Key).toBeNull();
+    await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+    await drain();
+    expect((await readOperation()).traceS3Key).toMatch(/snapshot-/);
+  });
   it('requires verified contents and rechecks expiry even on a pinned version', async () => {
     objects.getFileByteArray.mockRejectedValueOnce(new Error('unavailable'));
     await expect(appendTrace(db, deployment, bucket, batch(1))).rejects.toThrow('unavailable');
@@ -731,6 +779,22 @@ describe('immutable trace publication', () => {
       const file = JSON.parse(zstdDecompressSync(await s3.getFileByteArray(key)).toString());
       expect(file.steps.length).toBe(3);
       const link = await s3.createPreSignedUrlForPreview(key);
+      const [segment] = await db
+        .select({ key: agentLoopTraceSteps.objectKey })
+        .from(agentLoopTraceSteps)
+        .where(eq(agentLoopTraceSteps.operationId, operationId))
+        .limit(1);
+      await s3.deleteFile(segment.key);
+      await expect(traceStep(db, { operationId, stepIndex: 1 }, s3)).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+      });
+      expect(await publication(db, { operationId })).toMatchObject({
+        state: 'incomplete',
+        unavailableSteps: [0, 1, 2],
+      });
+      await appendTrace(db, deployment, s3, batch(1, 2, 3));
+      expect((await publication(db, { operationId })).state).toBe('ready');
+      expect((await traceStep(db, { operationId, stepIndex: 1 }, s3)).step.stepIndex).toBe(1);
       expect((await fetch(link)).ok).toBe(true);
       expect((await fetch(link.split('?')[0])).ok).toBe(false);
       await db

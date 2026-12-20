@@ -17,6 +17,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('trace queries', () => {
+  it('surfaces confirmed storage loss even when the operator pinned an older index', async () => {
+    const program = new Command();
+    registerTraceQueries(program);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mock.index.mockResolvedValueOnce({
+      data: { version: 1, state: 'incomplete', covered: 3, items: [], unavailableSteps: [0, 2] },
+    });
+    await program.parseAsync(['index', 'op_test', '--version', '1'], { from: 'user' });
+    expect(log).toHaveBeenCalledWith('Unavailable trace steps: 0, 2');
+  });
   it('passes an opaque message id and pins step pagination to a single publication', async () => {
     const call = async (...args: string[]) => {
       const program = new Command();

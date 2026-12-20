@@ -155,6 +155,8 @@ export function encodeBatch(batch: TraceBatch, tenant: string) {
 export const archiveRoot = (tenant: string, operationId: string) =>
   `agent-traces/v1/${digest(tenant)}/${digest(operationId)}/`;
 
+export class SegmentDigestError extends Error {}
+
 export async function readSegment(objects: TraceObjects, key: string, root?: string) {
   if (root && (!key.startsWith(root) || !/^[a-f0-9]{64}\.zst$/.test(key.slice(root.length))))
     throw new Error('Invalid trace segment');
@@ -167,7 +169,8 @@ export async function readSegment(objects: TraceObjects, key: string, root?: str
   const segment = await hostPhase('trace.decompress', () =>
     decompress(compressed, { maxOutputLength: maxSegment }),
   );
-  if (!key.endsWith(`/${digest(segment)}.zst`)) throw new Error('Archive digest mismatch');
+  if (!key.endsWith(`/${digest(segment)}.zst`))
+    throw new SegmentDigestError('Archive digest mismatch');
   return segment;
 }
 

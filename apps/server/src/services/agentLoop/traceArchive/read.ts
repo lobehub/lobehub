@@ -10,7 +10,8 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
-import { archiveRoot, readSegment, selectStep, type TraceObjects } from './codec';
+import { archiveRoot, selectStep, type TraceObjects } from './codec';
+import { readPublishedSegment, unavailableSteps } from './health';
 import { frozenSteps, segmentColumns } from './resolve';
 
 export type TraceQuery = {
@@ -34,6 +35,7 @@ export async function publicationRecord(
       covered: versions.coveredSeq,
       expiresAt: archives.expiresAt,
       state: versions.state,
+      missingReason: archives.missingReason,
       userId: agentOperations.userId,
       version: versions.revision,
       workspaceId: agentOperations.workspaceId,
@@ -53,10 +55,18 @@ export async function publicationRecord(
       ),
     );
   if (!row) missing();
-  const { userId, workspaceId, expiresAt, ...version } = row;
+  const { userId, workspaceId, expiresAt, missingReason, ...version } = row;
   const root = archiveRoot(JSON.stringify([workspaceId, userId]), input.operationId);
   if (expectedRoot && expectedRoot !== root) missing();
-  return { expiresAt, root, version };
+  const gaps = unavailableSteps(missingReason).filter((index) => index < version.covered);
+  return {
+    expiresAt,
+    root,
+    version: {
+      ...version,
+      ...(gaps.length ? { state: 'incomplete', unavailableSteps: gaps } : {}),
+    },
+  };
 }
 
 export async function publication(db: LobeChatDatabase, input: TraceQuery) {
@@ -142,7 +152,10 @@ export async function* streamSteps(
     for (const entry of page) {
       if (entry.seq !== next++) missing();
       if (!cached || entry.objectKey !== cached.key) {
-        cached = { bytes: await readSegment(storage, entry.objectKey, root), key: entry.objectKey };
+        cached = {
+          bytes: await readPublishedSegment(db, storage, operationId, entry.objectKey, root),
+          key: entry.objectKey,
+        };
       }
       yield selectStep(entry, cached.bytes);
     }

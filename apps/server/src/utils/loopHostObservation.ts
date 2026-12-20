@@ -41,6 +41,7 @@ type HostPhase =
   | 'trace.verify'
   | 'trace.decompress'
   | 'trace.index'
+  | 'trace.integrity'
   | 'trace.seal'
   | 'trace.read_index'
   | 'trace.read_step'

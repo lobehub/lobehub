@@ -4,8 +4,9 @@ import { and, asc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm';
 import { agentLoopTraceSteps as steps } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-import { readSegment, selectStep, type Step, type TraceObjects } from './codec';
+import { selectStep, type Step, type TraceObjects } from './codec';
 import { indexedPool, needsDirectory, PoolDirectory } from './directory';
+import { readPublishedSegment } from './health';
 import { digest, expandStep, PoolIntegrityError, TracePool } from './pool';
 
 // Read only immutable reference metadata. Tool steps without a model call
@@ -85,7 +86,8 @@ export async function frozenSteps(
     for (let offset = 0; offset < keys.length; offset += 3) {
       await Promise.all(
         keys.slice(offset, offset + 3).map(async (key) => {
-          const bytes = cache.get(key) ?? (await readSegment(storage, key, root));
+          const bytes =
+            cache.get(key) ?? (await readPublishedSegment(db, storage, operationId, key, root));
           if (pin) cache.set(key, bytes);
           for (const entry of groups.get(key)!) visit(entry.seq, selectStep(entry, bytes));
         }),

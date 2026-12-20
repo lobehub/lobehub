@@ -20,6 +20,7 @@ import { hostEncode, hostPhase, hostVolume } from '@/server/utils/loopHostObserv
 
 import { loopState } from '../state';
 import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
+import { repairedReason } from './health';
 import { PoolIntegrityError } from './pool';
 import { checkAfter, missingSteps, retentionDays } from './reconcile';
 import { readPool } from './resolve';
@@ -158,8 +159,18 @@ async function publish(
         if (prior.has(entry.seq) && prior.get(entry.seq) !== entry.digest) conflict();
       }
       const added = segment.entries.filter((entry) => !prior.has(entry.seq));
-      if (!added.length) return ack(archive);
-      await tx.insert(steps).values(added);
+      if (!added.length) {
+        const after = await repairedReason(
+          connection,
+          operationId,
+          segment.objectKey,
+          missingReason,
+        );
+        if (after === missingReason) return ack(archive);
+        missingReason = after;
+      } else {
+        await tx.insert(steps).values(added);
+      }
       receivedSeq = Math.max(end, receivedSeq);
       coveredSeq = await covered(connection, operationId, coveredSeq);
       if (cause && missingReason === missingSteps && coveredSeq === expectedSeq)
