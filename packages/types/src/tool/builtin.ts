@@ -241,7 +241,9 @@ export const LobeChatPluginApiSchema = z.object({
 export type DeviceClient = 'cli' | 'desktop';
 
 export interface BuiltinToolManifest {
-  api: LobeChatPluginApi[];
+  /** Declared by the builtin implementation. This never grants access to a tool
+   * or overrides explicit approval, visitor or workspace restrictions. */
+  api: (LobeChatPluginApi & { readOnly?: boolean })[];
 
   /**
    * Device clients that can run this tool when it executes on a device. The
@@ -291,7 +293,7 @@ export interface BuiltinToolManifest {
 }
 
 export const BuiltinToolManifestSchema = z.object({
-  api: z.array(LobeChatPluginApiSchema),
+  api: z.array(LobeChatPluginApiSchema.extend({ readOnly: z.boolean().optional() })),
   deviceClients: z.array(z.enum(['cli', 'desktop'])).optional(),
   executors: z.array(z.enum(['client', 'server'])).optional(),
   humanIntervention: ExtendedHumanInterventionConfigSchema.optional(),

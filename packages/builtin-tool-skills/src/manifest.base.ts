@@ -1,4 +1,4 @@
-import type { LobeChatPluginApi } from '@lobechat/types';
+import type { BuiltinToolManifest, LobeChatPluginApi } from '@lobechat/types';
 
 import { SKILL_CHANGE_TYPES, SkillsApiName } from './types';
 
@@ -171,11 +171,12 @@ const requiredNoteProperty = {
  * skills. Offered wherever a normal agent run sees the skills tool, never in
  * the Agent Share projection (`AGENT_SHARE_SKILL_API_NAMES`).
  */
-export const skillAuthoringApis: LobeChatPluginApi[] = [
+export const skillAuthoringApis: BuiltinToolManifest['api'] = [
   {
     description:
       "List this agent's own skills: name, id, latest version and description. Check it before creating a skill so you update an existing one instead of adding a near-duplicate.",
     name: SkillsApiName.listSkills,
+    readOnly: true,
     parameters: {
       additionalProperties: false,
       properties: {},
@@ -186,6 +187,7 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
     description:
       "Read one of this agent's skills by name or id: the SKILL.md body, the full content of every file and the version history. Read before updateSkill and pass the returned version as baseVersion.",
     name: SkillsApiName.getSkill,
+    readOnly: true,
     parameters: {
       additionalProperties: false,
       properties: targetProperties,
