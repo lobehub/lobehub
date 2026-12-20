@@ -18,6 +18,7 @@ const history = z.object({
   historyRev: z.number().int().nonnegative(),
   pendingCount: z.number().int().nonnegative(),
 });
+const restrictedHistory = history.pick({ historyRev: true });
 const turn = z.object({ status: z.string().min(1) });
 const applied = z.object({
   commandId: z.string().min(1),
@@ -45,7 +46,25 @@ export class LoopProjection {
   view: LoopView;
 
   constructor(snapshot: LoopViewSnapshot) {
-    this.view = snapshot;
+    // A restricted socket may share an operation ID with the owner, never
+    // their provider measurements, command queue or action arguments.
+    this.view =
+      snapshot.scope === 'owner'
+        ? snapshot
+        : {
+            epoch: snapshot.epoch,
+            generation: snapshot.generation,
+            heteroType: snapshot.heteroType,
+            historyRev: snapshot.historyRev,
+            messageId: snapshot.messageId,
+            operationId: snapshot.operationId,
+            pendingActions: [],
+            scope: snapshot.scope,
+            status: snapshot.status,
+            text: snapshot.text,
+            turnId: snapshot.turnId,
+            viewSeq: snapshot.viewSeq,
+          };
   }
 
   /** A false result asks the caller to replace the base with a fresh snapshot. */
@@ -79,6 +98,13 @@ export class LoopProjection {
   }
 
   #patch(event: LoopViewEvent): Partial<LoopView> | undefined {
+    if (
+      this.view.scope !== 'owner' &&
+      event.kind !== 'turn.updated' &&
+      event.kind !== 'history.committed' &&
+      event.kind !== 'result.available'
+    )
+      return {};
     switch (event.kind) {
       case 'action.updated': {
         const action = loopActionSchema.safeParse(event.payload);
@@ -111,7 +137,8 @@ export class LoopProjection {
         };
       }
       case 'history.committed': {
-        const rev = history.safeParse(event.payload);
+        const schema = this.view.scope === 'owner' ? history : restrictedHistory;
+        const rev = schema.safeParse(event.payload);
         return rev.success && rev.data.historyRev >= this.view.historyRev ? rev.data : undefined;
       }
       case 'turn.updated': {

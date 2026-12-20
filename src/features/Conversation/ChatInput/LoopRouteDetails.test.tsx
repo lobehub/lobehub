@@ -3,7 +3,7 @@ import type { LoopContext } from '@lobechat/types';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LoopRouteDetails } from './LoopRouteDetails';
+import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -38,6 +38,60 @@ const calibration: NonNullable<LoopContext['calibration']> = {
   absoluteErrorAtZero: 4,
 };
 afterEach(cleanup);
+
+describe('individual request usage', () => {
+  it('reports a single total without inferring the missing output or charging cache reads twice', () => {
+    const { container } = render(
+      <LoopRequestUsage
+        estimated
+        disposition={'sent'}
+        remaining={20}
+        usage={{ source: 'provider', totalTokens: 91, cacheRead: 12 }}
+      />,
+    );
+    expect(container.textContent).toContain('output loop.context.unknown ≈ 20');
+    expect(container.textContent).toContain('usage.reported');
+    expect(container.textContent).toContain('total 91');
+    expect(container.textContent).toContain('cacheRead 12');
+    expect(container.textContent).not.toContain('cacheWrite');
+    expect(container.textContent).not.toContain('103');
+  });
+  it('distinguishes an estimated report from a measured zero and an unknown window', () => {
+    const { container, rerender } = render(
+      <LoopRequestUsage
+        estimated
+        usage={{ outputTokens: 2, source: 'estimated', totalTokens: 33 }}
+      />,
+    );
+    expect(container.textContent).toContain('output ≈ 2 loop.context.unknown');
+    expect(container.textContent).toContain('usage.estimated');
+    expect(container.textContent).not.toContain('usage.reported');
+    rerender(
+      <LoopRequestUsage
+        disposition={'sent'}
+        estimated={false}
+        remaining={0}
+        usage={{ source: 'provider', costMicros: 0, outputTokens: 0, cacheRead: 0 }}
+      />,
+    );
+    expect(container.textContent).toContain('output 0 0');
+    expect(container.textContent).toContain('usage.cost');
+    expect(container.textContent).toContain('cacheRead 0');
+    expect(container.textContent).not.toContain('missingUsage');
+  });
+  it('treats an empty, malformed or partial envelope without counts as missing', () => {
+    const { container } = render(
+      <LoopRequestUsage
+        estimated
+        disposition={'sent'}
+        usage={{ outputTokens: -1, source: 'provider', totalTokens: '1024' }}
+      />,
+    );
+    expect(container.textContent).toContain('missingUsage');
+    expect(container.textContent).not.toContain('usage.reported');
+    expect(container.textContent).not.toContain('1024');
+  });
+});
 
 describe('route usage', () => {
   it('keeps an unreported request separate and uses the measured cache denominator', () => {

@@ -24,7 +24,7 @@ import {
   type LoopBudgetDetails,
   readLoopContext,
 } from './loopContext';
-import { LoopRouteDetails } from './LoopRouteDetails';
+import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
 import { loopForTopic } from './loopRun';
 
 const noSubscription = () => () => {};
@@ -90,12 +90,6 @@ const Speed = ({ speed }: { speed: NonNullable<LoopContext['speed']> }) => {
     </Flexbox>
   );
 };
-const usageFields = {
-  totalTokens: 'loop.context.total',
-  cacheRead: 'loop.context.cacheRead',
-  cacheWrite: 'loop.context.cacheWrite',
-  reasoningTokens: 'loop.context.reasoningUsage',
-} as const;
 
 const BudgetCard = ({
   value,
@@ -115,12 +109,7 @@ const BudgetCard = ({
   };
   const uncertain = !value.window || value.unknown?.includes('window');
   const capacity = inputCapacity(value, extraDraft);
-  const stats = Object.entries(usageFields).flatMap(([field, key]) => {
-    const amount = value.usage?.[field];
-    return typeof amount === 'number' ? [t(key, { amount: number(amount) })] : [];
-  });
   const unknown = t('loop.context.unknown');
-  const output = value.usage?.outputTokens;
   return (
     <Flexbox
       gap={8}
@@ -161,12 +150,12 @@ const BudgetCard = ({
           })}
         </Text>
       ) : (
-        <Text>
-          {t('loop.context.output', {
-            output: typeof output === 'number' ? number(output) : unknown,
-            remaining: capacity ? number(Math.max(0, value.window - value.input)) : unknown,
-          })}
-        </Text>
+        <LoopRequestUsage
+          disposition={value.disposition}
+          estimated={value.estimated}
+          remaining={capacity ? Math.max(0, value.window - value.input) : undefined}
+          usage={value.usage}
+        />
       )}
       {preview && !uncertain && value.budget !== undefined && (
         <Text type={'secondary'}>
@@ -188,10 +177,6 @@ const BudgetCard = ({
       )}
       {preview && !value.sections.some(({ id }) => id === 'draft') && (
         <Text type={'secondary'}>{t('loop.context.noDraft')}</Text>
-      )}
-      {!preview && stats.length > 0 && <Text type={'secondary'}>{stats.join(' · ')}</Text>}
-      {!preview && value.disposition === 'sent' && !value.usage && (
-        <Text type={'secondary'}>{t('loop.context.missingUsage')}</Text>
       )}
       {!!value.media && (
         <Text type={'secondary'}>
@@ -217,7 +202,7 @@ const BudgetCard = ({
       {!preview && value.rawInput !== undefined && value.rawInput !== value.input && (
         <Text type={'secondary'}>{t('loop.context.raw', { amount: number(value.rawInput) })}</Text>
       )}
-      {!!value.adjustment && (
+      {value.adjustment !== undefined && (
         <Text type={'secondary'}>
           {t('loop.context.adjustment', { value: number(value.adjustment) })}
         </Text>

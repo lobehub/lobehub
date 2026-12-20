@@ -26,6 +26,33 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
     const owner = actor('LOBEHUB_JWT');
     const member = actor('LOOP_TEST_MEMBER_JWT');
     const viewer = actor('LOOP_TEST_VIEWER_JWT');
+    const checkContext = async (
+      operationId: string,
+      caller: string,
+      scope: 'owner' | 'workspace' | 'denied',
+    ) => {
+      const read = (kind: string) =>
+        fetch(new URL('/api/loop/v1/' + kind + '/' + encodeURIComponent(operationId), serverUrl), {
+          headers: { 'Oidc-Auth': required(caller), 'X-Workspace-Id': workspaceId },
+          redirect: 'error',
+          signal: AbortSignal.timeout(10_000),
+        });
+      const [view, context] = await Promise.all([read('views'), read('context')]);
+      expect(context.status).toBe(scope === 'owner' ? 200 : 403);
+      expect(view.status).toBe(scope === 'denied' ? 403 : 200);
+      const data = await view.json();
+      const summary = await context.json();
+      if (scope === 'owner') {
+        expect(data.scope).toBe('owner');
+        expect(data.context?.attemptId).toBeTruthy();
+        expect(summary.last?.attemptId).toEqual(data.context?.attemptId);
+      } else {
+        if (scope === 'workspace') expect(data.scope).toBe('workspace');
+        expect(data).not.toHaveProperty('context');
+        expect(data).not.toHaveProperty('attemptId');
+        expect(summary).not.toHaveProperty('last');
+      }
+    };
     const users = await Promise.all(
       [owner, member, viewer].map(async (client) => {
         expect((await client.auth.getScope.query()).workspaceId).toBe(workspaceId);
@@ -146,6 +173,15 @@ describe.skipIf(!process.env.LOOP_TEST_WORKSPACE_ID)('Shared harness binding', (
       await setHarness('legacy');
       await lab(false);
       await verifyTurn(turn.topicId!, turn.operationId, prompt);
+      // An agent owner is not the owner of a member's model request.
+      await Promise.all([
+        checkContext(turn.operationId, 'LOBEHUB_JWT', 'owner'),
+        checkContext(turn.operationId, 'LOOP_TEST_MEMBER_JWT', 'workspace'),
+        checkContext(turn.operationId, 'LOOP_TEST_VIEWER_JWT', 'denied'),
+        checkContext(first.operationId, 'LOBEHUB_JWT', 'workspace'),
+        checkContext(first.operationId, 'LOOP_TEST_MEMBER_JWT', 'owner'),
+        checkContext(first.operationId, 'LOOP_TEST_VIEWER_JWT', 'denied'),
+      ]);
       expect(await harness(turn.topicId!)).toBe('go-v1');
       expect(await harness(c)).toBe('go-v1');
       expect(await harness(a)).toBe('go-v1');

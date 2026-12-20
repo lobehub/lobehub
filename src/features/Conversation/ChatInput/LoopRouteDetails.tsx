@@ -19,6 +19,58 @@ const amount = (n: number) => n.toLocaleString(undefined, { maximumFractionDigit
 const percent = (fraction: number) =>
   fraction.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 });
 
+const tokenFields = {
+  totalTokens: 'loop.context.total',
+  cacheRead: 'loop.context.cacheRead',
+  cacheWrite: 'loop.context.cacheWrite',
+  reasoningTokens: 'loop.context.reasoningUsage',
+} as const;
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** Provider totals, cache subsets and output are independent observations.
+ * A total alone cannot establish input, output or cache usage. */
+export const LoopRequestUsage = ({
+  disposition,
+  estimated,
+  remaining,
+  usage,
+}: Pick<LoopContext, 'disposition' | 'usage' | 'estimated'> & { remaining?: number }) => {
+  const { t } = useTranslation('chat');
+  const unknown = t('loop.context.unknown');
+  const estimate = usage?.source === 'estimated';
+  const display = (n: unknown, approximate: boolean) =>
+    isCount(n) ? (approximate ? '≈ ' : '') + amount(n) : unknown;
+  const stats = Object.entries(tokenFields).flatMap(([field, key]) => {
+    const value = usage?.[field];
+    return isCount(value) ? [t(key, { amount: amount(value) })] : [];
+  });
+  if (isCount(usage?.costMicros))
+    stats.push(t('loop.context.usage.cost', { amount: usd(usage.costMicros) }));
+  const missing =
+    stats.length === 0 && !isCount(usage?.inputTokens) && !isCount(usage?.outputTokens);
+  return (
+    <>
+      <Text>
+        {t('loop.context.output', {
+          output: display(usage?.outputTokens, estimate),
+          remaining: display(remaining, estimated),
+        })}
+      </Text>
+      {stats.length > 0 && (
+        <Text type={'secondary'}>
+          {estimate && t('loop.context.usage.estimated') + ' · '}
+          {usage?.source === 'provider' && t('loop.context.usage.reported') + ' · '}
+          {stats.join(' · ')}
+        </Text>
+      )}
+      {disposition === 'sent' && missing && (
+        <Text type={'secondary'}>{t('loop.context.missingUsage')}</Text>
+      )}
+    </>
+  );
+};
+
 /** Measurements for the same route are cumulative. Keep provider reports
  * separate from forecasts and per-call context budget calculations. */
 export const LoopRouteDetails = ({

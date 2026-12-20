@@ -1349,6 +1349,9 @@ export default {
   'loop.context.next': 'Next request estimate',
   'loop.context.draft': 'Unsent draft',
   'loop.context.unknown': 'Unknown',
+  'loop.context.usage.cost': 'Cost {{amount}}',
+  'loop.context.usage.estimated': 'Estimated usage',
+  'loop.context.usage.reported': 'Provider report',
   'loop.context.capacity':
     '{{available}} more input tokens available · {{reserved}} reserved for output',
   'loop.context.output': '{{output}} output tokens · {{remaining}} unused before output',

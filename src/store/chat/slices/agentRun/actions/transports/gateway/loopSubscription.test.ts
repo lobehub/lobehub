@@ -48,6 +48,49 @@ const chunk = (content: string, textOffset: number, attemptId = 'a') =>
   event({ attemptId, chunkType: 'text', content, textOffset }, 'stream_chunk');
 
 describe('authorized view', () => {
+  it.each(['workspace', 'visitor'])(
+    'keeps owner-only details out of %s snapshots and events',
+    (scope) => {
+      const context = {
+        estimated: false,
+        input: 721,
+        model: 'personal',
+        provider: 'personal',
+        remaining: 19,
+        reserved: 10,
+        sections: [],
+        usage: { costMicros: 8 },
+        window: 750,
+      };
+      const state = new LoopProjection({
+        ...base,
+        attemptId: 'private',
+        context,
+        pendingFollowUp: true,
+        scope,
+        successorTurnId: 'private',
+      });
+      expect(state.view).not.toHaveProperty('context');
+      expect(state.view).not.toHaveProperty('attemptId');
+      expect(state.view).not.toHaveProperty('pendingFollowUp');
+      expect(state.view).not.toHaveProperty('successorTurnId');
+      expect(state.apply(frame({ kind: 'context.updated', payload: context, scope }))).toBe(true);
+      expect(
+        state.apply(
+          frame({
+            eventId: 'e6',
+            kind: 'history.committed',
+            payload: scope === 'workspace' ? { historyRev: 8 } : { historyRev: 8, pendingCount: 2 },
+            scope,
+            viewSeq: 6,
+          }),
+        ),
+      ).toBe(true);
+      expect(state.view).toMatchObject({ historyRev: 8, viewSeq: 6 });
+      expect(state.view).not.toHaveProperty('context');
+      expect(state.view.pendingCount).toBeUndefined();
+    },
+  );
   it('advances the projection on applied commands without confusing command and view sequence', () => {
     const state = new LoopProjection(base);
     const command = { commandId: 'cmd-a', seq: 37, kind: 'steer' };
@@ -218,6 +261,21 @@ describe('loop subscription', () => {
     expect(client.view.mock.calls[2][1]?.aborted).toBe(true);
     await Promise.resolve();
     expect(sub.getSnapshot()).toBeUndefined();
+  });
+  it('immediately clears owner data when a more restricted scope has an older revision', async () => {
+    const { client, sub } = create();
+    client.view
+      .mockResolvedValueOnce({ ...base, attemptId: 'private', pendingFollowUp: true })
+      .mockResolvedValueOnce({ ...base, epoch: 1, historyRev: 6, scope: 'workspace' });
+    sub.refresh();
+    await Promise.resolve();
+    expect(sub.getSnapshot()?.attemptId).toBe('private');
+    sub.refresh();
+    await Promise.resolve();
+    expect(sub.getSnapshot()).toMatchObject({ historyRev: 6, scope: 'workspace' });
+    expect(sub.getSnapshot()?.attemptId).toBeUndefined();
+    expect(sub.getSnapshot()?.pendingFollowUp).toBeUndefined();
+    sub.dispose();
   });
   it('does not poll an idle or abandoned view', async () => {
     vi.useFakeTimers();

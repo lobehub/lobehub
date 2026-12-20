@@ -13,9 +13,12 @@ const maxPending = 128;
 type Pending = { frame: LoopViewEvent } | { chunk: AgentStreamEvent };
 
 const stale = (a: LoopViewSnapshot, b: LoopViewSnapshot) => {
+  // An authorization change always replaces the previous projection, even
+  // when the read-only view trails the owner's epoch or history revision.
+  if (a.scope !== b.scope) return false;
   if (a.generation !== b.generation) return a.generation < b.generation;
   if (a.epoch !== b.epoch) return a.epoch < b.epoch;
-  return a.historyRev < b.historyRev || (a.scope === b.scope && a.viewSeq < b.viewSeq);
+  return a.historyRev < b.historyRev || a.viewSeq < b.viewSeq;
 };
 
 /**
@@ -29,7 +32,7 @@ export class LoopSubscription {
   #projection?: LoopProjection;
   readonly #listeners = new Set<() => void>();
   readonly #abort = new AbortController();
-  readonly #text = new LoopText();
+  #text = new LoopText();
   #pending: Pending[] = [];
   #fetching = false;
   #retry?: ReturnType<typeof setTimeout>;
@@ -126,8 +129,12 @@ export class LoopSubscription {
         this.#resync = true;
         return;
       }
+      if (this.#projection && this.#projection.view.scope !== snapshot.scope) {
+        this.#pending = [];
+        this.#text = new LoopText();
+      }
       this.#projection = new LoopProjection(snapshot);
-      this.#text.seed(snapshot, this.emit);
+      this.#text.seed(this.#projection.view, this.emit);
       const pending = this.#pending;
       this.#pending = [];
       for (const item of pending) {
@@ -144,6 +151,7 @@ export class LoopSubscription {
     } catch (error) {
       if (error instanceof LoopRequestError && [401, 403, 404, 410].includes(error.status)) {
         this.#projection = undefined;
+        this.#text = new LoopText();
         this.#pending = [];
         this.#notify();
         this.#resync = false;

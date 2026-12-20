@@ -24,7 +24,10 @@ const Budget = memo<{ context: LoopContext }>(({ context }) => {
   return (
     <Button aria-label={label} disabled={!open} size={'small'} type={'text'} onClick={open}>
       {context.estimated ? '≈ ' : ''}
-      {context.input.toLocaleString()} / {context.window.toLocaleString()}
+      {context.input.toLocaleString()} /{' '}
+      {!context.window || context.unknown?.includes('window')
+        ? t('loop.context.unknown')
+        : context.window.toLocaleString()}
     </Button>
   );
 });
@@ -44,7 +47,7 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
     useWorkingToolRefresh(actions, loop?.refresh);
     if (!loop || !view) return null;
     const owner = view.scope === 'owner';
-    const { context } = view;
+    const context = owner ? view.context : undefined;
     if (!context && !actions.length && !view.pendingCount && !view.lastCommand) return null;
 
     const submit = async (request: () => Promise<unknown>) => {
