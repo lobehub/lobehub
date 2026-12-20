@@ -33,6 +33,7 @@ const deploymentSchema = z
     LOOP_ADMIN_TOKEN: secret.optional(),
     LOOP_DEVICE_GATEWAY_URL: endpoint.optional(),
     LOOP_DEVICE_RECEIPT_TOKEN: secret.optional(),
+    LOOP_DEVICE_GRANT_TOKEN: secret.optional(),
     LOOP_DEPLOYMENT_ID: z.string().regex(/^[\w-]{1,80}$/),
     LOOP_ENABLED_AGENTS: allowlist,
     LOOP_ENABLED_USERS: allowlist,
@@ -46,6 +47,7 @@ const deploymentSchema = z
       env.LOOP_GATEWAY_JWT_SECRET,
       env.LOOP_SERVICE_TOKEN,
       env.LOOP_DEVICE_RECEIPT_TOKEN,
+      env.LOOP_DEVICE_GRANT_TOKEN,
       env.LOOP_ADMIN_TOKEN,
     ].filter(Boolean);
     return new Set(secrets).size === secrets.length;

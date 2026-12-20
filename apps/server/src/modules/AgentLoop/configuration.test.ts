@@ -26,6 +26,8 @@ describe('Go deployment policy', () => {
     { LOOP_ENABLED_USERS: '' },
     { LOOP_SERVICE_TOKEN: 'wrong' },
     { LOOP_GATEWAY_JWT_SECRET: env.LOOP_SERVICE_TOKEN },
+    { LOOP_DEVICE_GRANT_TOKEN: env.LOOP_GATEWAY_JWT_SECRET },
+    { LOOP_DEVICE_GRANT_TOKEN: 'd'.repeat(32), LOOP_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32) },
     { LOOP_GATEWAY_URL: 'https://token@localhost' },
     { LOOP_WORKER_URL: 'http://localhost?token=bad' },
     { LOOP_WORKER_URL: 'file:///socket' },

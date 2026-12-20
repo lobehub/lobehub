@@ -38,6 +38,7 @@ import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
 import { authorizeProjection, pendingActions, snapshot } from './views';
+import { workspaceDeviceGrant } from './workspaceDevice';
 
 const id = z.string().min(1).max(512);
 const write = aiAgentBaseProcedure.use(withScopedPermission('message:create'));
@@ -245,9 +246,19 @@ export const loopApi = router({
     if (!device) throw new TRPCError({ code: 'NOT_FOUND' });
     if (input.kind === 'device' && device.userId !== ctx.userId) revoked();
     await assertDeviceOperable(ctx, input.deviceId, 'connect a device');
-    if (input.kind === 'terminal') await assertDeviceExecAllowed(ctx, input.deviceId);
+    let deviceGrantRevision: string | undefined;
+    if (input.kind === 'terminal') {
+      await assertDeviceExecAllowed(ctx, input.deviceId);
+      if (device.userId !== ctx.userId) {
+        if (!config.LOOP_DEVICE_GRANT_TOKEN) revoked();
+        const grant = await workspaceDeviceGrant(ctx.serverDB, ctx, input.deviceId);
+        if (!grant || grant.deviceOwnerId !== device.userId) revoked();
+        deviceGrantRevision = grant.deviceGrantRevision;
+      }
+    }
     const expiresAt = Math.floor(Date.now() / 1000) + 300;
     const token = await new SignJWT({
+      deviceGrantRevision,
       deviceId: input.deviceId,
       workspaceId: ctx.workspaceId,
       ...(input.kind === 'terminal' && { access: input.access, terminalId: input.terminalId }),

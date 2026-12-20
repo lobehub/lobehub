@@ -10,6 +10,7 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { GatewayRouteSchema, ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { loopDeviceDiscovery } from './deviceDiscovery';
+import { resolveTerminalGrant, terminalGrantInput } from './terminalGrant';
 import {
   assertWorkspaceDeviceGrant,
   bindWorkspaceDevice,
@@ -105,6 +106,24 @@ afterEach(async () => {
   await db.delete(users).where(inArray(users.id, [userId, holder, other]));
 });
 describe('public workspace device execution', () => {
+  it('resolves the machine subject only for the original current terminal grant', async () => {
+    await grant();
+    const access = await workspaceDeviceGrant(db, actor, deviceId);
+    const input = { ...actor, deviceId, deviceGrantRevision: access!.deviceGrantRevision };
+    expect(terminalGrantInput.safeParse({ ...input, deviceOwnerId: other }).success).toBe(false);
+    expect(await resolveTerminalGrant(db, input)).toEqual({ deviceOwnerId: holder });
+    await expect(resolveTerminalGrant(db, { ...input, userId: other })).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    await grants.revoke({ deviceId, granteeId: userId, revokedBy: holder });
+    await expect(resolveTerminalGrant(db, input)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    await grant();
+    await expect(resolveTerminalGrant(db, input)).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+  });
   it('requires exact, non-implicit access before disclosing online presence', async () => {
     expect((await select(deviceId).read()).online).toEqual([]);
     await grant();

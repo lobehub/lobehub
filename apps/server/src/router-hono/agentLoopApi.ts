@@ -17,6 +17,10 @@ import { loopApi, pendingQuery, ticket } from '@/server/services/agentLoop/api';
 import { appendCommand, replay, scheduleCommand } from '@/server/services/agentLoop/inbox';
 import { contextQuery } from '@/server/services/agentLoop/previewContext';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
+import {
+  resolveTerminalGrant,
+  terminalGrantInput,
+} from '@/server/services/agentLoop/terminalGrant';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
@@ -148,6 +152,14 @@ app.use('*', async (c, next) => {
   return next();
 });
 app.onError((error, c) => failure(error, c));
+
+app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
+  const config = readLoopDeployment();
+  if (!config?.LOOP_DEVICE_GATEWAY_URL || !authenticated(c, config.LOOP_DEVICE_GRANT_TOKEN))
+    return c.json({ error: 'Forbidden' }, 403);
+  const input = terminalGrantInput.parse(await c.req.json());
+  return c.json(await resolveTerminalGrant(await getServerDB(), input));
+});
 
 app.post('/admin/turns/:turnId/stop', async (c) => {
   const config = readLoopDeployment();
