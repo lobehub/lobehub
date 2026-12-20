@@ -1,7 +1,8 @@
-import { serializedAgentHookSchema } from '@lobechat/types';
+import { RequestTrigger, serializedAgentHookSchema } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { reportWebhookRunToChannel } from '@/business/server/channel/runDelivery';
 import { agentLoopPlans, agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -18,6 +19,7 @@ import { isQueueAgentRuntimeEnabled } from '@/server/services/queue/impls';
 
 import { revoked } from './state';
 import { readTurn } from './transaction';
+import { currentWebhook } from './webhook';
 
 const envelope = z.object({
   hooks: z.array(serializedAgentHookSchema),
@@ -81,6 +83,26 @@ export async function deliverCompletion(
 ) {
   const { state, row } = await readTurn(db, deployment, turnId);
   if (state.phase !== 'committed' || !row.agentId || !row.topicId) revoked();
+  if (state.webhookWake?.channel && row.status === 'done') {
+    const source = await currentWebhook(
+      db,
+      { ...row, agentId: row.agentId },
+      state.webhookWake,
+      'report',
+    );
+    if (source?.config.delivery)
+      await reportWebhookRunToChannel(db, {
+        operationId: row.id,
+        webhookId: source.id,
+        expected: {
+          agentId: row.agentId,
+          userId: row.userId,
+          workspaceId: row.workspaceId,
+          delivery: source.config.delivery,
+          trigger: source.kind === 'mcp_events' ? RequestTrigger.McpEvent : RequestTrigger.Webhook,
+        },
+      });
+  }
   const hooks = state.hasHooks ? await readHostHooks(db, turnId) : undefined;
   const [final] = await db
     .select({

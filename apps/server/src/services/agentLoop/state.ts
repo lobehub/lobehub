@@ -38,6 +38,14 @@ const stateSchema = z.object({
   finishReason: z.string().optional(),
   generation: z.number().int().positive().default(1),
   hasHooks: z.boolean().optional(),
+  webhookWake: z
+    .object({
+      id: z.string().min(1),
+      revision: z.string().length(64),
+      channel: z.boolean(),
+      termination: z.boolean(),
+    })
+    .optional(),
   startPending: z.boolean().optional(),
   legacyQueue: z.string().length(64).optional(),
   historyCount: z.number().optional(),

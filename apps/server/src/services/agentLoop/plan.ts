@@ -28,6 +28,7 @@ import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
+import { agentDirectory, delegationSelection } from './agentDirectory';
 import { includeCodeMode } from './code/definition';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
@@ -242,7 +243,7 @@ export async function projectSources(
   canBindDirectory = false,
   grants: Pick<
     HostSources,
-    'activatedToolIds' | 'canUseChildren' | 'canUseCode' | 'canUseDeviceMcp'
+    'activatedToolIds' | 'canUseChildren' | 'canUseCode' | 'canUseDeviceMcp' | 'delegation'
   > = {},
   activation?: Activation,
 ) {
@@ -264,6 +265,7 @@ export async function projectSources(
         message: 'Device tools are disabled for this run.',
       });
     grants.activatedToolIds = undefined;
+    grants.delegation = undefined;
     const materials = await buildMaterials(deps, params, input, turn, settings);
     return { tools: [], materials, deviceDirectory: undefined };
   }
@@ -315,7 +317,7 @@ export async function projectSources(
       exclusivePluginIds: params.exclusivePluginIds,
       functionTools: params.functionTools,
       globalMemoryEnabled: settings.globalMemoryEnabled,
-      hasMentionedAgents: !!params.mentionedAgents?.length,
+      hasMentionedAgents: !!grants.delegation?.mentions.length,
       isFixedDeviceTarget: turn.isFixedDeviceTarget,
       loadHistoryMessages: async () => turn.priorMessages ?? [],
       localDeviceId: params.localDeviceId,
@@ -418,6 +420,14 @@ export async function projectSources(
   );
   const enabled = tools.filter((tool) => !isDeviceFileWrite(tool) || !!deviceDirectory?.path);
   materials.push(...toolInstructions(result, enabled));
+  const directory = await agentDirectory(
+    deps,
+    resolvedAgentId,
+    agentConfig.visibility !== 'private',
+    grants.delegation,
+    enabled,
+  );
+  if (directory) materials.push(directory);
   return { tools: enabled, materials, deviceDirectory };
 }
 
@@ -466,7 +476,7 @@ export async function reserveBranch(
 }
 
 export async function buildPlan(
-  deps: ExecAgentTurnDeps & ProjectLookup,
+  deps: PlanDeps,
   params: InternalExecAgentParams,
   input: Acceptance,
   turn: TurnSetupResult,
@@ -500,6 +510,8 @@ export async function buildPlan(
         ? undefined
         : await historicalToolIds(deps, turn, params.appContext?.threadId),
     additionalPluginIds: params.additionalPluginIds,
+    delegation:
+      external || !supported?.includes('child.v1') ? undefined : delegationSelection(params),
     canUseChildren: supported?.includes('child.v1') ?? false,
     canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
     canBindDirectory: supported?.includes(directoryFeature) ?? false,

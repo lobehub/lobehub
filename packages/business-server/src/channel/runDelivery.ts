@@ -67,7 +67,17 @@ export const postRunAnswerToChannel = async (
  */
 export const reportWebhookRunToChannel = async (
   _db: LobeChatDatabase,
-  _params: { operationId: string; webhookId: string },
+  _params: {
+    operationId: string;
+    webhookId: string;
+    expected?: {
+      agentId: string;
+      userId: string;
+      workspaceId?: string | null;
+      delivery: InboundWebhookChannelDelivery;
+      trigger: string;
+    };
+  },
 ): Promise<WebhookChannelReportResult> => 'unavailable';
 
 /** The completion hook a webhook-woken run with a delivery carries; none when nothing is posted. */

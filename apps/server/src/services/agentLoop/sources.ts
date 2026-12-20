@@ -13,6 +13,14 @@ const ids = z.array(z.string()).optional();
 export const hostSources = z.object({
   activatedToolIds: ids,
   additionalPluginIds: ids,
+  delegation: z
+    .object({
+      mentions: z.array(z.string()),
+      directory: z
+        .object({ ids: z.array(z.string()), revision: z.string().length(64), shared: z.boolean() })
+        .optional(),
+    })
+    .optional(),
   canUseChildren: z.boolean().optional(),
   canUseCode: z.boolean().optional(),
   canUseDeviceMcp: z.boolean().optional(),

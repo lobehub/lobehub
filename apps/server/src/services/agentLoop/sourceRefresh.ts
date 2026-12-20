@@ -2,27 +2,22 @@ import { clone } from '@bufbuild/protobuf';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { AgentShareModel } from '@/database/models/agentShare';
-import { ConnectorModel } from '@/database/models/connector';
-import { ConnectorToolModel } from '@/database/models/connectorTool';
-import { MessageModel } from '@/database/models/message';
-import { PluginModel } from '@/database/models/plugin';
 import { agentLoopActions, messages } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { AgentService } from '../agent';
-import { AgentDocumentsService } from '../agentDocuments';
 import { resolveRunAgentConfig } from '../aiAgent/pipeline/resolveRunAgentConfig';
 import { createRunFacts } from '../aiAgent/runFacts';
 import { applyShareGateToAgentConfig } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { ComposioService } from '../composio';
 import { MarketService } from '../market';
 import { expireAction } from './actions';
 import { lockChildApprovals } from './childPolicy';
 import { directoryFeature } from './deviceDirectory';
 import { type PlanDeps, projectSources, storePlan } from './plan';
+import { planServices } from './planServices';
 import { bindToolGrants, type HostSources, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
 import type { Activation } from './toolActivation';
@@ -73,11 +68,7 @@ async function reproject(
   if (resolvedAgentId !== agentId) revoked();
   if (shareGate) applyShareGateToAgentConfig(agentConfig);
   const deps: PlanDeps = {
-    ...scope,
-    agentDocumentsService: new AgentDocumentsService(db, userId, workspaceId),
-    composioService: new ComposioService(scope),
-    connectorModel: new ConnectorModel(db, userId, workspaceId),
-    connectorToolModel: new ConnectorToolModel(db, userId, workspaceId, { agentRun: true }),
+    ...planServices(scope, !!shareGate),
     getMarketService: async () => {
       const market = (await runFacts.userSettings())?.market;
       const accessToken =
@@ -89,10 +80,6 @@ async function reproject(
           : undefined;
       return new MarketService({ accessToken, userInfo: { userId } });
     },
-    messageModel: new MessageModel(db, userId, workspaceId, undefined, {
-      includeShareVisitor: !!shareGate,
-    }),
-    pluginModel: new PluginModel(db, userId, workspaceId),
   };
   const userMessageId = row.appContext?.sourceMessageId;
   const [source] = userMessageId

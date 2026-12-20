@@ -1,0 +1,170 @@
+import { RequestTrigger } from '@lobechat/types';
+import { and, eq } from 'drizzle-orm';
+
+import { ConnectorModel } from '@/database/models/connector';
+import { InboundWebhookModel, type InboundWebhookView } from '@/database/models/inboundWebhook';
+import { inboundWebhooks, userConnectors } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
+
+import type { InternalExecAgentParams } from '../aiAgent/types';
+import type { WebhookSignalClaim } from '../inboundWebhook/wakeClaim';
+import { canonical } from './sources';
+import { type LoopState, revoked, type Scope, sha256 } from './state';
+
+/**
+ * Whether the webhook's owner may still run its agent, checked at every wake rather than once at
+ * creation: a member removed from the workspace, or one whose access to the agent was taken away,
+ * keeps the rows they created, and a call must not run the agent as them. Personal agents have no
+ * one else to answer to.
+ */
+export const webhookOwnerMayRun = async (db: LobeChatDatabase, row: InboundWebhookView) => {
+  if (!row.workspaceId) return true;
+  const meta = await getResourceMeta(db, 'agent', row.agentId);
+  if (!meta) return false;
+  return canPerformResourceAction({
+    action: 'use',
+    db,
+    meta,
+    resourceId: row.agentId,
+    resourceType: 'agent',
+    userId: row.userId,
+    workspaceId: row.workspaceId,
+  });
+};
+
+type Binding = NonNullable<LoopState['webhookWake']>;
+const issuer = Symbol('inbound webhook wake');
+type ScopeWithAgent = Scope & { agentId: string; topicId?: string | null };
+
+export interface WebhookSource {
+  readonly accept: (
+    db: LobeChatDatabase,
+    operationId: string,
+    scope: ScopeWithAgent,
+  ) => Promise<void>;
+  readonly grant: Binding;
+  readonly [issuer]: true;
+  readonly kind: 'webhook';
+  readonly routed: boolean;
+  readonly sourceId: string;
+  readonly trigger: RequestTrigger;
+}
+
+/** Only the claim holder issues this object. Neither signal bodies nor the
+ * renewable lease token belong in a command, Plan, trace or operation. */
+export function webhookSource(
+  claim: WebhookSignalClaim,
+  routed: boolean,
+  settle: (db: LobeChatDatabase, operationId: string, topicId: string) => Promise<void>,
+): WebhookSource {
+  const { row } = claim;
+  const grant: Binding = {
+    id: row.id,
+    revision: revision(row),
+    channel: !!row.config.delivery,
+    termination:
+      row.kind === 'mcp_events' &&
+      claim.batch.some((item) => item.metadata.extra?.control === 'terminated'),
+  };
+  return {
+    [issuer]: true,
+    kind: 'webhook',
+    routed,
+    grant,
+    trigger: row.kind === 'mcp_events' ? RequestTrigger.McpEvent : RequestTrigger.Webhook,
+    sourceId: sha256(JSON.stringify([row.kind, row.id, claim.batch.map((item) => item.id).sort()])),
+    async accept(db, operationId, scope) {
+      if (!scope.topicId || !(await currentWebhook(db, scope, grant, 'admit'))) revoked();
+      await settle(db, operationId, scope.topicId);
+    },
+  };
+}
+
+export function requireWakeSource(source: WebhookSource, params: InternalExecAgentParams) {
+  if (
+    !source[issuer] ||
+    source.routed ||
+    source.trigger !== params.trigger ||
+    params.externalOrigin?.resourceId !== source.grant.id ||
+    (params.trigger === RequestTrigger.McpEvent
+      ? params.externalOrigin.provider !== 'mcp-events' || !params.appContext?.topicId
+      : params.trigger !== RequestTrigger.Webhook ||
+        params.externalOrigin.provider !== 'webhook') ||
+    (source.grant.channel
+      ? params.hooks?.length !== 1 ||
+        params.hooks[0].id !== 'inbound-webhook-report:' + source.grant.id ||
+        params.hooks[0].type !== 'onComplete'
+      : !!params.hooks?.length)
+  )
+    revoked();
+}
+
+function revision(row: InboundWebhookView) {
+  // Cursor advancement, wake counters and lease renewal are unrelated
+  // writes. The target, installation and authorized task are not.
+  return sha256(
+    canonical([
+      row.id,
+      row.userId,
+      row.workspaceId,
+      row.kind,
+      row.agentId,
+      row.topicId,
+      row.connectorId,
+      row.config,
+      row.instructions,
+      row.verification,
+    ]),
+  );
+}
+
+export async function currentWebhook(
+  db: LobeChatDatabase,
+  scope: ScopeWithAgent,
+  grant: Binding,
+  phase: 'admit' | 'execute' | 'report' = 'execute',
+) {
+  if (phase === 'admit')
+    await db
+      .select({ id: inboundWebhooks.id })
+      .from(inboundWebhooks)
+      .where(and(eq(inboundWebhooks.id, grant.id), eq(inboundWebhooks.userId, scope.userId)))
+      .for('share');
+  const item = await new InboundWebhookModel(
+    db,
+    scope.userId,
+    scope.workspaceId ?? undefined,
+  ).findById(grant.id);
+  if (
+    !item ||
+    item.agentId !== scope.agentId ||
+    item.userId !== scope.userId ||
+    (item.workspaceId ?? null) !== (scope.workspaceId ?? null) ||
+    revision(item) !== grant.revision ||
+    !(
+      item.status === 'active' ||
+      item.status === 'error' ||
+      (grant.termination && item.status === 'terminated')
+    )
+  )
+    return;
+  // Execution already checks the user, group and Agent in assertStillAuthorized.
+  if (phase !== 'execute' && !(await webhookOwnerMayRun(db, item))) return;
+  if (item.kind === 'mcp_events') {
+    if (!item.connectorId || !item.topicId || item.topicId !== scope.topicId) return;
+    if (phase === 'admit')
+      await db
+        .select({ id: userConnectors.id })
+        .from(userConnectors)
+        .where(eq(userConnectors.id, item.connectorId))
+        .for('share');
+    const connector = await new ConnectorModel(
+      db,
+      scope.userId,
+      scope.workspaceId ?? undefined,
+    ).findPublicById(item.connectorId);
+    if (!connector?.isEnabled || connector.status === 'disconnected') return;
+  }
+  return item;
+}

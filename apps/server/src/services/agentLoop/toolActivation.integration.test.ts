@@ -4,7 +4,6 @@ import { type LobeToolManifest, ToolsEngine } from '@lobechat/context-engine';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getTestDB } from '@/database/core/getTestDB';
 import { MessageModel } from '@/database/models/message';
 import {
   agentLoopAdmissions,
@@ -30,6 +29,7 @@ import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { claim, decide, register } from './actions';
 import { storePlan } from './plan';
+import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { readCurrentPlanBundle, readPlanBundle, withLockedTurn } from './transaction';
@@ -98,7 +98,7 @@ function discover() {
 }
 vi.mock('../aiAgent/pipeline/toolDiscovery', () => ({ discoverTools: async () => discover() }));
 
-const db = await getTestDB();
+const db = await singleConnectionTestDB();
 const agentId = 'agt_loop_activation';
 const userId = 'loop-activation-user';
 const deployment = {

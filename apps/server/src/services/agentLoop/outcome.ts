@@ -261,7 +261,8 @@ export async function writeOutcome(
     await enqueue(db, row.id, finished, 'legacy-queue');
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');
   if (state.branchId && (failed || stopped)) await enqueue(db, row.id, finished, 'cancel-children');
-  if (state.hasHooks || hasServerHook('onComplete')) await enqueue(db, row.id, finished, 'hook');
+  if (state.hasHooks || state.webhookWake?.channel || hasServerHook('onComplete'))
+    await enqueue(db, row.id, finished, 'hook');
   forgetPlan(turn);
   turn.state = finished;
   return finished;

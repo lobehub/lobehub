@@ -17,6 +17,7 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
+import { directoryChanged } from './agentDirectory';
 import { childThreadScope } from './childThread';
 import { directoryStamp } from './deviceDirectory';
 import { planProjection } from './planProjection';
@@ -31,6 +32,7 @@ import {
   sha256,
 } from './state';
 import { visibleThread } from './threadScope';
+import { currentWebhook } from './webhook';
 
 export async function readTurn(
   db: LobeChatDatabase,
@@ -134,6 +136,12 @@ export async function readPlanBundle(turn: LockedTurn) {
     changed:
       !!sources &&
       (sources.snapshot !== snapshot ||
+        (!!sources.delegation?.directory &&
+          (await directoryChanged(
+            { db, userId: row.userId, workspaceId: row.workspaceId },
+            row.agentId,
+            sources.delegation,
+          ))) ||
         (!!sources.projectedModel &&
           (sources.projectedModel[0] !== plan.route?.provider ||
             sources.projectedModel[1] !== plan.route?.model)) ||
@@ -211,6 +219,11 @@ export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
       ),
     );
   if (!binding) revoked();
+  if (
+    state.webhookWake &&
+    !(await currentWebhook(db, { ...row, agentId: row.agentId }, state.webhookWake))
+  )
+    revoked();
   if (state.agentShare) {
     if (state.agentShare.agentId !== row.agentId) revoked();
     const [share] = await db

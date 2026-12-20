@@ -29,6 +29,7 @@ import type {
 } from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ChildSource } from '../agentLoop/childTypes';
+import type { WebhookSource } from '../agentLoop/webhook';
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
 import type { AgentShareGate } from './shareGate';
@@ -265,7 +266,10 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   llmExecutor?: AgentRunLlmExecutor;
   /** Set by the authenticated host entry point only. Never read from an HTTP body. */
-  loopSource?: { kind: 'scheduled' | 'task' | 'bot' | 'callback'; sourceId: string } | ChildSource;
+  loopSource?:
+    | { kind: 'scheduled' | 'task' | 'bot' | 'callback'; sourceId: string }
+    | ChildSource
+    | WebhookSource;
   /**
    * Explicit server-only opt-in for an unattended topic run to surface in Inbox.
    * Set running atomically with its operation marker before dispatch; existing

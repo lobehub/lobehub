@@ -3,7 +3,6 @@ import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { agentLoopInbox, agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -24,6 +23,7 @@ import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import { assertAgentRelayHop } from '../aiAgent/sourceAttribution';
+import { TopicStartReservationError } from '../aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
 import { verifyFiles } from './attachments';
@@ -37,10 +37,12 @@ import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { hostCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
+import { planServices } from './planServices';
 import { resolveRelay } from './sender';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
 import { allowedParent, readThread } from './threadScope';
 import { withLockedTurn, writeState } from './transaction';
+import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
 export type Acceptance = Pick<
@@ -84,8 +86,18 @@ export async function acceptLoopTurn(
   input: Acceptance,
 ): Promise<ExecAgentResult> {
   const { userId, workspaceId } = deps;
-  const { agentConfig, resolvedAgentId, runFacts, runFee, runSlot } = input;
+  const { agentConfig, resolvedAgentId, runFee, runSlot } = input;
   const { shareGate, loopSource } = params;
+  const webhook = loopSource?.kind === 'webhook' ? loopSource : undefined;
+  if (webhook) {
+    requireWakeSource(webhook, params);
+    // Cloud posts via the durable host outbox, never a second in-memory hook.
+    params = { ...params, hooks: undefined };
+  } else if (
+    params.trigger === RequestTrigger.Webhook ||
+    params.trigger === RequestTrigger.McpEvent
+  )
+    unsupported();
   let { appContext } = params;
   const agentShare = shareGate && {
     agentId: shareGate.agentId,
@@ -316,6 +328,9 @@ export async function acceptLoopTurn(
         const hostContext = await sealHostHooks(operationId, params.hooks);
 
         const db = tx as unknown as LobeChatDatabase;
+        // A plan is built while the topic is locked. Lazy user preference
+        // reads must use the held connection, even on a one-connection pool.
+        const runFacts = input.runFacts.withDatabase?.(db) ?? input.runFacts;
         const child =
           loopSource?.kind === 'child'
             ? await bindChild(
@@ -370,7 +385,10 @@ export async function acceptLoopTurn(
             )
             .for('update');
           if (bound?.metadata?.harness !== 'go-v1') unsupported();
-          if (!child && bound.metadata.runningOperation) conflict();
+          if (!child && bound.metadata.runningOperation) {
+            if (webhook) throw new TopicStartReservationError('Webhook topic is already running.');
+            conflict();
+          }
         }
         if (appContext?.threadId && !appContext.topicId) unsupported();
         const selectedThread =
@@ -412,13 +430,14 @@ export async function acceptLoopTurn(
           profile?.gateway,
           !agentShare && !!supported?.includes(workspaceDeviceFeature),
         );
+        const readers = planServices({ db, userId, workspaceId }, !!agentShare);
         const turn = await setupTurn(
           {
             isProjectDeviceOnline: projectDevice.check,
             afterCommit: (work) => afterCommit.push(work),
             operationId,
             db,
-            messageModel: new MessageModel(db, userId, workspaceId, undefined, options),
+            messageModel: readers.messageModel,
             workspaceId,
             runFacts,
             topicModel,
@@ -432,6 +451,7 @@ export async function acceptLoopTurn(
             botSender: params.botSender,
             cronJobId: params.cronJobId,
             externalOrigin: params.externalOrigin,
+            webhookThread: params.webhookThread,
             extensions: params.extensions,
             files: params.files,
             openedByTopicId: params.openedByTopicId,
@@ -494,9 +514,13 @@ export async function acceptLoopTurn(
           params.historyRev,
         );
         const { plan, sources } = await buildPlan(
-          { ...deps, db, projectDevice },
+          {
+            ...readers,
+            getMarketService: (facts, options) => deps.getMarketService(facts, options),
+            projectDevice,
+          },
           child ? { ...params, appContext } : params,
-          input,
+          { ...input, runFacts },
           turn,
           deployment,
           branch.generation,
@@ -517,6 +541,7 @@ export async function acceptLoopTurn(
           slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
           agentShare,
           hasHooks: hostContext ? true : undefined,
+          webhookWake: webhook?.grant,
           startPending: params.onOperationCreated || hostContext ? true : undefined,
           trigger: turn.requestTriggerMetadata.trigger,
           branchId: branch.id,
@@ -601,6 +626,13 @@ export async function acceptLoopTurn(
           .onConflictDoNothing()
           .returning({ id: agentLoopInbox.id });
         if (!admitted) conflict();
+        if (webhook)
+          await webhook.accept(db, operationId, {
+            userId,
+            workspaceId,
+            agentId: resolvedAgentId,
+            topicId: turn.topicId,
+          });
         // Local lifecycle consumers (e.g. task linkage) must finish before a
         // worker can acquire this turn, even if it finishes in one RPC.
         if (state.startPending)
