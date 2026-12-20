@@ -9,6 +9,7 @@ import {
   messages,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { liveOperationSource } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { Receipt } from '@/server/modules/AgentLoop/proto/action_pb';
 import { FileS3 } from '@/server/modules/S3';
@@ -25,6 +26,7 @@ type Item = { event: { reference: string }; receiptId: string | null; value?: Re
 
 export function historyAccess(scope: HistoryOwner) {
   return and(
+    liveOperationSource(),
     eq(agentOperations.userId, scope.userId),
     eq(agentOperations.topicId, scope.topicId),
     scope.workspaceId

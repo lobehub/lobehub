@@ -10,8 +10,10 @@ import {
   agentLoopReceipts,
   agentLoopResultObjects as objects,
   agentOperations,
+  agents,
   messagePlugins,
   messages,
+  threads,
   topics,
   users,
   workspaceMembers,
@@ -625,6 +627,42 @@ describe('sealed result storage', () => {
     ).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
     expect(disk.uploadBuffer).toHaveBeenCalledTimes(2);
   });
+
+  it.each(['topic', 'thread', 'agent'] as const)(
+    'discards a cold read if the %s is trashed mid-download and only reads again after restore',
+    async (source) => {
+      await complete(large);
+      const agentId = 'agt_get';
+      const threadId = 'thr_get';
+      await db.insert(agents).values({ id: agentId, userId });
+      await db
+        .insert(threads)
+        .values({ id: threadId, userId, topicId, type: 'continuation', sourceMessageId });
+      await db
+        .update(agentOperations)
+        .set({ agentId, threadId })
+        .where(eq(agentOperations.id, turnId));
+      const change = (isDeleted: boolean) => {
+        if (source === 'topic')
+          return db.update(topics).set({ isDeleted }).where(eq(topics.id, topicId));
+        if (source === 'thread')
+          return db.update(threads).set({ isDeleted }).where(eq(threads.id, threadId));
+        return db.update(agents).set({ isDeleted }).where(eq(agents.id, agentId));
+      };
+      await drain();
+      disk.getFileByteArray.mockImplementationOnce(async (key) => {
+        const bytes = files.get(key)!;
+        await change(true);
+        return bytes;
+      });
+      await expect(read()).rejects.toThrow('TOOL_RESULT_UNAVAILABLE');
+      await read();
+      expect(disk.getFileByteArray).toHaveBeenCalledTimes(2);
+      await change(false);
+      expect((await tool()).content === JSON.stringify(large)).toBe(true);
+      expect(disk.getFileByteArray).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it.each(['revoke', 'delete'])(
     'discards downloaded bytes if the operation changes during a GET (%s)',
