@@ -15,6 +15,14 @@ const consolidate = vi.fn();
 const listDomainsForAgent = vi.fn();
 const listLessons = vi.fn();
 const listTopicActivity = vi.fn();
+const shadowRoute = vi.fn();
+
+vi.mock('@/server/services/agentSignal/services/selfEvolutionRoute', () => ({
+  SelfEvolutionRouteService: class {
+    static enabled = true;
+    route = shadowRoute;
+  },
+}));
 
 vi.mock('@/database/models/agentSignal/reviewContext', () => ({
   AgentSignalReviewContextModel: class {
@@ -351,6 +359,26 @@ describe('ExpertiseIngestionService.ingestCompletion', () => {
     expect(observations).toEqual([
       expect.objectContaining({ correctionKey: 'u2', outcome: 'violation', sourceMessageId: 'u2' }),
     ]);
+  });
+
+  it('asks the shadow router where each stored observation would have gone, after storing it', async () => {
+    shadowRoute.mockReset();
+    const { persist } = await gatedTopic([
+      topicObservation({ quote: '运费没算进去', reasoning: '成本核算', title: '成本要含运费' }),
+    ]);
+
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(shadowRoute).toHaveBeenCalledWith({
+      agentId: 'agent_1',
+      externalId: 'expertise:topic:topic_1:operation:undefined:domain_1:0',
+      legacyTarget: 'expertise',
+      origin: 'expertise',
+      text: '成本要含运费。成本核算',
+      topicId: 'topic_1',
+    });
+    expect(persist.mock.invocationCallOrder[0]).toBeLessThan(
+      shadowRoute.mock.invocationCallOrder[0],
+    );
   });
 
   it('learns nothing from a complaint about a failed tool turn', async () => {

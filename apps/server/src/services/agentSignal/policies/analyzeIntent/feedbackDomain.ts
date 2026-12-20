@@ -9,6 +9,7 @@ import type {
   DomainClassifierService,
   SkillIntentClassifierService,
 } from '../../services';
+import { SelfEvolutionRouteService } from '../../services/selfEvolutionRoute';
 import { AGENT_SIGNAL_POLICY_SIGNAL_TYPES, type SignalFeedbackSatisfaction } from '../types';
 import {
   type FeedbackDomainJudgeAgentModelConfig,
@@ -18,6 +19,7 @@ import {
 import { classifySkillIntent, SkillIntentClassifierAgentService } from './skillIntent';
 
 interface FeedbackDomainJudgeResolverInput {
+  agentId?: SignalFeedbackSatisfaction['payload']['agentId'];
   chain: SignalFeedbackSatisfaction['chain'];
   feedback: Pick<
     SignalFeedbackSatisfaction['payload'],
@@ -71,16 +73,39 @@ const createDomainResolver = (
       runtimeDeps,
       runtimeDeps.workspaceId,
     );
+    // Shadow routing of the same feedback, run alongside the judge and recorded next to its
+    // answer; it never changes where the feedback goes.
+    const shadow = new SelfEvolutionRouteService(
+      runtimeDeps.db,
+      runtimeDeps.userId,
+      runtimeDeps.workspaceId,
+    );
+    const { agentId } = signal;
+    const shadowDecision = agentId
+      ? shadow.decide(signal.feedback.message, { agentId, topicId: signal.topicId })
+      : undefined;
 
-    return (
-      await agent.judgeDomains({
-        evidence: signal.feedback.evidence,
-        message: signal.feedback.message,
-        reason: signal.feedback.reason,
-        result: signal.feedback.result,
-        serializedContext: signal.feedback.serializedContext,
-      })
-    ).targets;
+    const { targets } = await agent.judgeDomains({
+      evidence: signal.feedback.evidence,
+      message: signal.feedback.message,
+      reason: signal.feedback.reason,
+      result: signal.feedback.result,
+      serializedContext: signal.feedback.serializedContext,
+    });
+
+    if (agentId && shadowDecision) {
+      await shadow.record(await shadowDecision, {
+        agentId,
+        externalId: `feedback:${signal.feedback.messageId}`,
+        legacyConfidence: Math.max(0, ...targets.map((target) => target.confidence)),
+        legacyTarget: targets.map((target) => target.target).join('+'),
+        origin: 'feedback',
+        text: signal.feedback.message,
+        topicId: signal.topicId,
+      });
+    }
+
+    return targets;
   };
 };
 
@@ -163,6 +188,7 @@ export const createFeedbackDomainJudgeSignalHandler = (
         ? {
             async classify(input) {
               const targets = await resolveDomains({
+                agentId: input.payload.agentId,
                 chain: input.chain,
                 feedback: {
                   confidence: input.payload.confidence,

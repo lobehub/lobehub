@@ -38,6 +38,7 @@ import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import type { CompletionCallbackParams } from '@/server/services/agentSignal/policies/completionPolicy';
+import { SelfEvolutionRouteService } from '@/server/services/agentSignal/services/selfEvolutionRoute';
 import type { ClaimNightlyReviewTopics } from '@/server/services/agentSignal/services/selfIteration/review/topicQuota';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
@@ -515,6 +516,9 @@ export class ExpertiseIngestionService {
       // Everything this domain saw rested on a failed turn: leave no run, so the platform's
       // failure is neither a lesson nor a data point on the curve.
       if (result.observations.length > 0 && gate.observations.length === 0) continue;
+      const reflectionKey = input.ingestionKey
+        ? `topic:${input.topicId}:${input.ingestionKey}`
+        : `topic:${input.topicId}:operation:${input.operationId}`;
       await this.persistDomainRun({
         domain,
         observations: gate.observations,
@@ -523,17 +527,44 @@ export class ExpertiseIngestionService {
           actorType: 'agent',
           hadHumanInLoop: topicContext.hadHumanInLoop,
           operationId: input.operationId,
-          reflectionKey: input.ingestionKey
-            ? `topic:${input.topicId}:${input.ingestionKey}`
-            : `topic:${input.topicId}:operation:${input.operationId}`,
+          reflectionKey,
           subjectId: input.topicId,
           subjectType: 'topic',
         },
       });
+      await this.shadowRouteObservations(input, `${reflectionKey}:${domain.id}`, gate.observations);
       ingested += 1;
     }
 
     return { ingested, reason: ingested > 0 ? 'matched' : 'no-match' } as const;
+  };
+
+  /**
+   * Asks the unified self-evolution router where each observation this run just stored as a
+   * lesson would have gone instead, and records the answer; nothing is moved. This is what
+   * measures how many "lessons" are really skills (procedures), memories or reference data.
+   * After the write on purpose: a router outage must not cost a run.
+   */
+  private shadowRouteObservations = async (
+    input: ExpertiseCompletionInput,
+    keyPrefix: string,
+    observations: PersistableObservation[],
+  ) => {
+    if (!SelfEvolutionRouteService.enabled || observations.length === 0) return;
+    const router = new SelfEvolutionRouteService(this.db, this.userId, this.workspaceId);
+    await pMap(
+      observations,
+      (observation, index) =>
+        router.route({
+          agentId: input.agentId,
+          externalId: `expertise:${keyPrefix}:${index}`,
+          legacyTarget: 'expertise',
+          origin: 'expertise',
+          text: [observation.title, observation.reasoning].filter(Boolean).join('。'),
+          topicId: input.topicId,
+        }),
+      { concurrency: 4 },
+    );
   };
 
   /**
