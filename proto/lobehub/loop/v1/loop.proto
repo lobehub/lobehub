@@ -63,6 +63,9 @@ message AcquireRequest {
   string worker_id = 3;
   uint64 generation = 4;
   repeated string capabilities = 5;
+  // Worker wall time at the start of this claim. Do not subtract it from
+  // a browser monotonic timestamp or use it as a lease deadline.
+  optional int64 worker_started_at_ms = 6;
 }
 
 message ModelMessage {
