@@ -1,6 +1,7 @@
 import type {
   AgentSenderMetadata,
   LoopAttemptTiming,
+  LoopExternalUsage,
   LoopViewSnapshot,
   ModelUsage,
 } from '@lobechat/types';
@@ -369,6 +370,7 @@ export const agentLoopOutbox = pgTable(
         | 'child-cancel'
         | 'cancel-children'
         | 'legacy-queue'
+        | 'external-usage'
         | 'settle'
         | 'hook'
         | 'followUp'
@@ -377,6 +379,7 @@ export const agentLoopOutbox = pgTable(
       .notNull(),
     generation: integer('generation').notNull(),
     acceptedSeq: integer('accepted_seq').notNull(),
+    externalUsage: jsonb('external_usage').$type<LoopExternalUsage>(),
     attempts: integer('attempts').notNull().default(0),
     nextAt: timestamptz('next_at').notNull().defaultNow(),
     ackAt: timestamptz('ack_at'),

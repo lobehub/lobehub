@@ -1771,6 +1771,13 @@
       "when": 1797743060589,
       "tag": "0252_operation_source_retirement",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1797743428333,
+      "tag": "0253_external_usage_outbox",
+      "breakpoints": true
     }
   ],
   "version": "6"

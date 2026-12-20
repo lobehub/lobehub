@@ -1,3 +1,19 @@
+/** Durable receipt for a device-owned assistant message. No transcript, actor
+ * or credential fields are accepted from a producer. */
+export interface LoopExternalUsage {
+  messageId: string;
+  model?: string;
+  provider?: string;
+  subagent: boolean;
+  usage: {
+    inputCacheMissTokens?: number;
+    inputCachedTokens?: number;
+    inputWriteCacheTokens?: number;
+    outputReasoningTokens?: number;
+    totalOutputTokens?: number;
+  };
+}
+
 /** Host-owned projection used when an independent worker acquires a turn. */
 export interface AgentTurnHead {
   agentId: string | null;

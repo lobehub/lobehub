@@ -53,6 +53,7 @@ export type OutboxEvent = {
     | 'child-cancel'
     | 'cancel-children'
     | 'legacy-queue'
+    | 'external-usage'
     | 'settle'
     | 'hook'
     | 'followUp'
@@ -173,6 +174,7 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
     event.kind === 'cancel-children' ||
     event.kind === 'watch' ||
     event.kind === 'legacy-queue' ||
+    event.kind === 'external-usage' ||
     event.kind === 'settle' ||
     event.kind === 'followUp'
   )

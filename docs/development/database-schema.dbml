@@ -1059,6 +1059,7 @@ table agent_loop_outbox {
   kind text [not null]
   generation integer [not null]
   accepted_seq integer [not null]
+  external_usage jsonb
   attempts integer [not null, default: 0]
   next_at "timestamp with time zone" [not null, default: `now()`]
   ack_at "timestamp with time zone"
