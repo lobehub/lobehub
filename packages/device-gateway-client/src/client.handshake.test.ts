@@ -38,6 +38,9 @@ describe('GatewayClient handshake', () => {
   let client: GatewayClient;
 
   beforeEach(() => {
+    // This suite asserts direct-connection options. Proxy routing has its
+    // own tests and must not depend on a developer's shell settings.
+    vi.stubEnv('no_proxy', '*');
     vi.useFakeTimers();
     client = new GatewayClient({
       autoReconnect: false,
@@ -53,6 +56,7 @@ describe('GatewayClient handshake', () => {
   afterEach(() => {
     client.disconnect();
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
