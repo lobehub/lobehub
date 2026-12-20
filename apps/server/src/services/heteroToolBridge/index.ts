@@ -167,7 +167,10 @@ export class HeteroToolBridge {
   constructor(
     private readonly db: LobeChatDatabase,
     private readonly run: HeteroToolRun,
-    private readonly options: { marketAccessToken?: string } = {},
+    private readonly options: {
+      marketAccessToken?: string;
+      approvedConnector?: { identifier: string; api: string };
+    } = {},
   ) {}
 
   /**
@@ -311,6 +314,8 @@ export class HeteroToolBridge {
     input.dispatch?.signal.throwIfAborted();
     const args = input.arguments ?? {};
     const builtin = builtinTools.find((tool) => tool.identifier === input.identifier);
+    if (builtin && input.dispatch)
+      throw new HeteroToolBridgeError('A connector cannot execute a built-in tool.', 'FORBIDDEN');
     if (builtin) return this.execBuiltin(builtin.manifest as LobeToolManifest, input.api, args);
 
     const connectors = await this.loadConnectorCatalog();
@@ -348,6 +353,7 @@ export class HeteroToolBridge {
           args: JSON.stringify(args),
           identifier: input.identifier,
           toolName: input.api,
+          unattended: !this.hasConnectorDecision(input.identifier, input.api),
           topicId: this.run.topicId,
         },
         input.dispatch ? { ...ctx, dispatch: input.dispatch } : ctx,
@@ -582,6 +588,13 @@ export class HeteroToolBridge {
     return this.builtinCatalog;
   };
 
+  // Set only by the server after a durable approval and a successful claim.
+  // A manifest, MCP response or heterogeneous caller never supplies this grant.
+  private hasConnectorDecision(identifier: string, api: string) {
+    const decision = this.options.approvedConnector;
+    return decision?.identifier === identifier && decision.api === api;
+  }
+
   private connectorCatalog?: Promise<ConnectorCatalogEntry[]>;
 
   private loadConnectorCatalog = () => {
@@ -624,8 +637,12 @@ export class HeteroToolBridge {
             .filter(
               (tool) =>
                 tool.userConnectorId === row.id &&
-                tool.permission === ConnectorToolPermission.auto &&
-                !hasMandatoryApproval(tool.metadata) &&
+                ((tool.permission === ConnectorToolPermission.auto &&
+                  !hasMandatoryApproval(tool.metadata)) ||
+                  ([ConnectorToolPermission.auto, ConnectorToolPermission.needs_approval].some(
+                    (allowed) => allowed === tool.permission,
+                  ) &&
+                    this.hasConnectorDecision(row.toolIdentifier, tool.toolName))) &&
                 isSyncedMcpToolVisibleTo(tool, 'model', mcpApps),
             )
             .map((tool) => ({
@@ -657,7 +674,8 @@ export class HeteroToolBridge {
         tools: manifest.api
           .filter(
             (api) =>
-              !builtinNeedsApproval(manifest, api.name) &&
+              (!builtinNeedsApproval(manifest, api.name) ||
+                this.hasConnectorDecision(manifest.identifier, api.name)) &&
               permitted(manifest.identifier, api.name) &&
               allowed({ apiName: api.name, identifier: manifest.identifier, manifest }),
           )
@@ -699,8 +717,12 @@ export class HeteroToolBridge {
             .filter((tool) => tool.userConnectorId === row.id)
             .map((tool) => [
               tool.toolName,
-              tool.permission === ConnectorToolPermission.auto &&
-                !hasMandatoryApproval(tool.metadata),
+              (tool.permission === ConnectorToolPermission.auto &&
+                !hasMandatoryApproval(tool.metadata)) ||
+                ([ConnectorToolPermission.auto, ConnectorToolPermission.needs_approval].some(
+                  (allowed) => allowed === tool.permission,
+                ) &&
+                  this.hasConnectorDecision(row.identifier, tool.toolName)),
             ]),
         ),
       ]),

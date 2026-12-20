@@ -1,7 +1,13 @@
 import { loopContextSchema, type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
-import { agentLoopActions, agentLoopInbox, agentOperations, messages } from '@/database/schemas';
+import {
+  agentLoopActions,
+  agentLoopInbox,
+  agentLoopToolSessions as sessions,
+  agentOperations,
+  messages,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -35,6 +41,33 @@ export async function authorizeProjection(turn: LockedTurn, caller: Scope, write
 
 /** Non-blocking approvals can outlive both the original turn and the next
  * foreground send. Resolve the current owner before exposing any arguments. */
+async function ownerActions(turn: LockedTurn) {
+  const actions = (await loadActions(turn, true)).map(projectAction);
+  const claimed = actions
+    .filter((a) => a.status === 'claimed' && ['mcp', 'plugin', 'code'].includes(a.executor))
+    .map((a) => a.actionId);
+  if (!claimed.length) return actions;
+  const requests = await turn.db
+    .select({ actionId: sessions.actionId, kind: sessions.kind, round: sessions.round })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.deploymentId, turn.state.deploymentId),
+        eq(sessions.phase, 'input'),
+        gt(sessions.deadline, new Date()),
+        inArray(sessions.actionId, claimed),
+      ),
+    );
+  for (const request of requests) {
+    const action = actions.find((item) => item.actionId === request.actionId);
+    if (action && request.kind === 'mcp') {
+      action.inputRequired = true;
+      action.inputRound = request.round;
+    }
+  }
+  return actions;
+}
+
 export async function pendingActions(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
@@ -55,7 +88,13 @@ export async function pendingActions(
           : isNull(agentOperations.workspaceId),
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
         sql`${agentOperations.metadata}->'loop'->'agentShare' is null`,
-        eq(agentLoopActions.status, 'pending'),
+        or(
+          eq(agentLoopActions.status, 'pending'),
+          and(
+            eq(agentLoopActions.status, 'claimed'),
+            inArray(agentLoopActions.executor, ['mcp', 'code']),
+          ),
+        ),
         gt(agentLoopActions.deadline, new Date()),
       ),
     );
@@ -64,9 +103,13 @@ export async function pendingActions(
     const turn = await readTurn(db, deployment, operationId);
     if ((await authorizeProjection(turn, caller)) !== 'owner') revoked();
     if (turn.state.external) continue;
-    for (const action of await loadActions(turn, true)) {
-      if (action.status === 'pending' && Number(action.proposal?.deadlineMs) > Date.now())
-        items.push({ operationId, action: projectAction(action) });
+    for (const action of await ownerActions(turn)) {
+      if (
+        (action.status === 'pending' ||
+          (action.status === 'claimed' && ['mcp', 'code'].includes(action.executor))) &&
+        action.deadlineMs > Date.now()
+      )
+        items.push({ operationId, action });
     }
   }
   return { items };
@@ -88,8 +131,7 @@ export async function snapshot(
 ): Promise<LoopViewSnapshot> {
   const scope = await authorizeProjection(turn, caller);
   const { row, state, db } = turn;
-  const pendingActions =
-    scope === 'owner' && !state.external ? (await loadActions(turn, true)).map(projectAction) : [];
+  const pendingActions = scope === 'owner' && !state.external ? await ownerActions(turn) : [];
   const base: LoopViewSnapshot = {
     operationId: row.id,
     turnId: row.id,

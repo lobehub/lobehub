@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  type Client,
+  isInputRequiredResult,
+  specTypeSchemas,
+  type Transport,
+  withInputRequired,
+} from '@modelcontextprotocol/client';
+import {
+  createSessionPortFromClient,
+  type RawClientDispatch,
+} from '@modelcontextprotocol/ext-tasks/client';
+import type { JsonValue } from '@modelcontextprotocol/ext-tasks/core';
+import {
+  CallToolResultV2Schema,
+  CancelTaskResultV2Schema,
+  CreateTaskResultV2Schema,
+  GetTaskResultV2Schema,
+  InputRequiredCallToolResultV2Schema,
+  UpdateTaskResultV2Schema,
+} from '@modelcontextprotocol/ext-tasks/core/v2';
+
+import type { McpDispatch } from './catalog';
+import { type McpInteraction, McpSuspended, type RemoteTask } from './continuation';
+import type { ToolCallResult } from './types';
+
+export const mcpTasksExtension = 'io.modelcontextprotocol/tasks';
+
+// @modelcontextprotocol/client validates ordinary tool calls before returning a
+// result. The tasks extension needs its raw dispatch port to decode a task ID.
+// This host owns one short-lived client, never shared with the session cache.
+function taskDispatch(transport: Transport, dispatch: McpDispatch): RawClientDispatch {
+  return async (request, options) => {
+    const id = randomUUID();
+    const signal = AbortSignal.any([
+      dispatch.signal,
+      AbortSignal.timeout(60_000),
+      ...(options?.signal ? [options.signal] : []),
+    ]);
+    signal.throwIfAborted();
+    const previous = transport.onmessage;
+    let abort: () => void;
+    try {
+      return await new Promise<Awaited<ReturnType<RawClientDispatch>>>((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        transport.onmessage = (message, extra) => {
+          if ('id' in message && message.id === id && !('method' in message)) {
+            if ('error' in message) reject(new Error('Remote MCP task request rejected.'));
+            else resolve({ kind: 'result', result: message.result as JsonValue });
+            return;
+          }
+          if (
+            'method' in message &&
+            message.method === 'notifications/progress' &&
+            message.params?.progressToken === id &&
+            typeof message.params.progress === 'number'
+          ) {
+            dispatch.onProgress?.({
+              progress: message.params.progress,
+              ...(typeof message.params.total === 'number' && { total: message.params.total }),
+            });
+            return;
+          }
+          previous?.(message, extra);
+        };
+        const { method, params } = request as { method: string; params: Record<string, JsonValue> };
+        const meta = params._meta as Record<string, JsonValue>;
+        void transport
+          .send({
+            jsonrpc: '2.0',
+            id,
+            method,
+            params: { ...params, _meta: { ...meta, progressToken: id } },
+          })
+          .catch(reject);
+      });
+    } finally {
+      signal.removeEventListener('abort', abort!);
+      transport.onmessage = previous;
+    }
+  };
+}
+
+async function elicitation(value: unknown) {
+  const choice = await withInputRequired(specTypeSchemas.CallToolResult)['~standard'].validate(
+    value,
+  );
+  if (!('value' in choice) || !isInputRequiredResult(choice.value))
+    throw new Error('Invalid MCP input');
+  return choice.value;
+}
+
+function deadline(task: { createdAt: string; ttlMs: number | null }, remote?: RemoteTask) {
+  const created = Date.parse(task.createdAt);
+  if (!Number.isFinite(created) || (task.ttlMs !== null && task.ttlMs < 0))
+    throw new Error('Invalid MCP retention');
+  return Math.min(
+    remote?.expiresAt ?? Infinity,
+    task.ttlMs === null ? Number.MAX_SAFE_INTEGER : Math.min(Date.now(), created) + task.ttlMs,
+  );
+}
+
+export async function callWithTasks(
+  client: Client,
+  transport: Transport,
+  binding: string,
+  dispatch: McpDispatch & { interaction: McpInteraction },
+  name: string,
+  args: Record<string, JsonValue>,
+): Promise<ToolCallResult> {
+  const { interaction, signal } = dispatch;
+  const { resume } = interaction;
+  const remote = resume?.remote;
+  const protocolVersion = client.getNegotiatedProtocolVersion();
+  if (!protocolVersion || client.getProtocolEra() !== 'modern')
+    throw new Error('Missing negotiated MCP task protocol');
+  const port = createSessionPortFromClient(client, binding, {
+    rawDispatch: taskDispatch(transport, dispatch),
+    v2RequestFraming: {
+      protocolVersion,
+      clientInfo: { name: 'lobehub-mcp-client', version: '1.0.0' },
+      clientCapabilities: { elicitation: { form: {}, url: {} } },
+    },
+  });
+  const request = async (method: string, params: Record<string, unknown>) => {
+    const response = await port.dispatch({ method, params } as JsonValue, { signal });
+    if (response.kind === 'error') throw new Error('MCP task unavailable');
+    return response.result;
+  };
+  try {
+    if (port.taskCapabilities.generation !== 'v2') throw new Error('MCP task negotiation changed');
+    if (remote) {
+      const { taskId } = remote;
+      if (resume.cancel) {
+        CancelTaskResultV2Schema.parse(await request('tasks/cancel', { taskId }));
+        return { content: [], isError: true };
+      }
+      if (remote.expiresAt <= Date.now()) throw new Error('MCP task expired');
+      if (resume.continuation) {
+        UpdateTaskResultV2Schema.parse(
+          await request('tasks/update', {
+            taskId,
+            inputResponses: resume.continuation.inputResponses,
+          }),
+        );
+      }
+      const task = GetTaskResultV2Schema.parse(await request('tasks/get', { taskId }));
+      if (task.taskId !== taskId) throw new Error('MCP task ownership changed');
+      if (task.status === 'completed')
+        return CallToolResultV2Schema.parse(task.result) as ToolCallResult;
+      if (task.status === 'failed' || task.status === 'cancelled')
+        return {
+          content: [{ type: 'text', text: 'Remote MCP task did not complete.' }],
+          isError: true,
+        };
+      const checkpoint =
+        task.status === 'input_required'
+          ? {
+              inputRequired: await elicitation({
+                resultType: 'input_required',
+                inputRequests: task.inputRequests,
+              }),
+              round: (remote.round ?? 0) + 1,
+            }
+          : undefined;
+      await interaction.suspend({
+        binding,
+        checkpoint,
+        remote: {
+          taskId,
+          expiresAt: deadline(task, remote),
+          intervalMs: task.pollIntervalMs ?? 1000,
+          status: task.status,
+          round: checkpoint?.round ?? remote.round,
+        },
+      });
+    } else {
+      if ((resume && !resume.continuation) || resume?.cancel) throw new Error('No resumable task');
+      const result = await request('tools/call', {
+        name,
+        arguments: args,
+        ...(resume?.continuation && {
+          inputResponses: resume.continuation.inputResponses,
+          ...(resume.continuation.inputRequired.requestState !== undefined && {
+            requestState: resume.continuation.inputRequired.requestState,
+          }),
+        }),
+      });
+      const created = CreateTaskResultV2Schema.safeParse(result);
+      if (created.success) {
+        const task = created.data;
+        if (!task.taskId || task.taskId.length > 1024) throw new Error('Invalid MCP task handle');
+        await interaction.suspend({
+          binding,
+          remote: {
+            taskId: task.taskId,
+            expiresAt: deadline(task),
+            intervalMs: task.pollIntervalMs ?? 500,
+            status: 'working',
+            round: resume?.checkpoint?.round,
+          },
+        });
+      } else {
+        const input = InputRequiredCallToolResultV2Schema.safeParse(result);
+        if (!input.success) return CallToolResultV2Schema.parse(result) as ToolCallResult;
+        await interaction.suspend({
+          binding,
+          checkpoint: {
+            inputRequired: await elicitation(input.data),
+            round: (resume?.checkpoint?.round ?? 0) + 1,
+          },
+        });
+      }
+    }
+    throw new McpSuspended();
+  } finally {
+    port[Symbol.dispose]();
+  }
+}

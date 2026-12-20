@@ -154,6 +154,7 @@ export interface HttpMCPClientParams {
   connectVia?: 'device';
   headers?: Record<string, string>;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'http';
   url: string;
 }
@@ -165,6 +166,7 @@ export interface StdioMCPParams {
   command: string;
   env?: Record<string, string>;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 

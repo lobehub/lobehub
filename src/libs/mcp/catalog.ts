@@ -1,8 +1,11 @@
 import type { Progress } from '@modelcontextprotocol/client';
 
+import type { McpInteraction } from './continuation';
+
 /** A caller that persists its own dispatch must see the result of exactly one
  * invocation, including an indeterminate connection loss. */
 export interface McpDispatch {
+  interaction?: McpInteraction;
   onProgress?: (progress: Progress) => void;
   signal: AbortSignal;
 }

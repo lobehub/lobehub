@@ -1,0 +1,39 @@
+import type {
+  McpElicitationCheckpoint,
+  McpElicitationContinuation,
+} from '@lobechat/mcp-elicitation';
+import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
+
+/** Private extension state. Never include it in a tool result or logger. */
+export type RemoteTask = {
+  taskId: string;
+  expiresAt: number;
+  intervalMs: number;
+  status: 'working' | 'input_required';
+  round?: number;
+};
+export type McpPause = {
+  binding: string;
+  checkpoint?: McpElicitationCheckpoint;
+  legacySession?: boolean;
+  remote?: RemoteTask;
+};
+export type McpContinuation = McpPause & {
+  continuation?: McpElicitationContinuation;
+  cancel?: boolean;
+};
+export type McpInteraction = {
+  resume?: McpContinuation;
+  requestLegacy: (
+    binding: string,
+    request: ElicitRequestParams,
+    signal: AbortSignal,
+  ) => Promise<ElicitResult>;
+  suspend: (pause: McpPause) => Promise<void>;
+};
+/** Internal signal that a durable checkpoint took ownership of the call. */
+export class McpSuspended extends Error {
+  constructor() {
+    super('External tool is awaiting the host');
+  }
+}

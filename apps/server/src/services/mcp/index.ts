@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { isDesktop } from '@lobechat/const';
 import {
   getMcpAppEntrypoints,
@@ -434,6 +436,21 @@ export class MCPService {
 
     const args = fromEntrypoint ? {} : safeParseJSON(argsStr);
 
+    const interaction = options.dispatch?.interaction;
+    const binding = interaction
+      ? createHash('sha256')
+          .update(
+            JSON.stringify([
+              options.owner.userId,
+              options.owner.workspaceId,
+              this.serializeParams(clientParams),
+              toolName,
+            ]),
+          )
+          .digest('hex')
+      : undefined;
+    if (interaction?.resume && interaction.resume.binding !== binding)
+      throw new Error('MCP credentials or endpoint changed');
     const run = async (client: MCPClient) => {
       log('Calling MCP tool: %s', toolName);
 
@@ -444,7 +461,11 @@ export class MCPService {
           return { content: 'MCP tool unavailable or arguments no longer valid.', success: false };
         }
         options.dispatch.signal.throwIfAborted();
-        const raw = await client.callTool(toolName, args, options.dispatch);
+        const raw = await client.callTool(
+          toolName,
+          args,
+          binding ? { ...options.dispatch, binding } : options.dispatch,
+        );
         const result = publicToolResult(raw);
         const processed = await MCPService.processToolCallResult(result, processContentBlocksFn);
         if (result.structuredContent !== undefined) {
@@ -566,7 +587,10 @@ export class MCPService {
         });
       }
       options.dispatch.signal.throwIfAborted();
-      const client = new MCPClient(clientParams, { mcpApps });
+      const client = new MCPClient(clientParams, {
+        mcpApps,
+        ...(interaction && { elicitationEnabled: true, tasksEnabled: true }),
+      });
       try {
         await client.initialize({ signal: options.dispatch.signal });
         return await run(client);
@@ -658,7 +682,7 @@ export class MCPService {
       sortedParams[key] = (params as any)[key];
     }
 
-    return JSON.stringify(sortedParams);
+    return createHash('sha256').update(JSON.stringify(sortedParams)).digest('hex');
   }
 
   async getStreamableMcpServerManifest(

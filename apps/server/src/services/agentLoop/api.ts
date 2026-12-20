@@ -7,6 +7,7 @@ import {
   loopCommandInputSchema,
   loopReceiptInputSchema,
   loopReceiptResultSchema,
+  loopToolAnswerSchema,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { SignJWT } from 'jose';
@@ -32,6 +33,7 @@ import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
 import { contextQuery, previewContext } from './previewContext';
 import { revoked } from './state';
+import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
 import { authorizeProjection, pendingActions, snapshot } from './views';
 
@@ -109,6 +111,16 @@ export const loopApi = router({
       scheduleCommand(ctx.serverDB, config, accepted.eventId);
       return accepted.result;
     }),
+  getInput: write
+    .input(z.object({ actionId: id }))
+    .query(({ ctx, input }) =>
+      getInput(ctx.serverDB, requireLoopDeployment(), ctx, input.actionId),
+    ),
+  answerInput: write
+    .input(z.object({ actionId: id, body: loopToolAnswerSchema }))
+    .mutation(({ ctx, input }) =>
+      answerInput(ctx.serverDB, requireLoopDeployment(), ctx, input.actionId, input.body),
+    ),
   decision: write
     .input(z.object({ actionId: id, body: loopActionDecisionSchema }))
     .mutation(async ({ ctx, input }) => {

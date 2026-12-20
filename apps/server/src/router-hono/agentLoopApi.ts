@@ -218,6 +218,18 @@ app.post('/turns/:turnId/commands', async (c) =>
     }),
   ),
 );
+app.get('/actions/:actionId/input', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(await (await caller(c)).getInput({ actionId: c.req.param('actionId') }));
+});
+app.post('/actions/:actionId/input', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(
+    await (
+      await caller(c)
+    ).answerInput({ actionId: c.req.param('actionId'), body: await c.req.json() }),
+  );
+});
 for (const kind of ['claim', 'receipt', 'decision'] as const) {
   app.post('/actions/:actionId/' + kind, async (c) =>
     c.json(

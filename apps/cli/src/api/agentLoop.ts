@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import type { LoopCommandInput, LoopViewSnapshot } from '@lobechat/types';
-import { loopCommandResultSchema, loopViewSnapshotSchema } from '@lobechat/types';
+import type { LoopCommandInput, LoopToolAnswer, LoopViewSnapshot } from '@lobechat/types';
+import {
+  loopCommandResultSchema,
+  loopToolAnswerResultSchema,
+  loopToolInputSchema,
+  loopViewSnapshotSchema,
+} from '@lobechat/types';
 
 import type { TrpcClient } from './client';
 import { resolveAgentStreamAuthInfo } from './http';
@@ -39,9 +44,13 @@ export async function startCliTurn(client: TrpcClient, input: Record<string, unk
 
 async function request(
   path: string,
-  options: { body?: LoopCommandInput; signal?: AbortSignal } = {},
+  options: {
+    body?: LoopCommandInput | LoopToolAnswer;
+    signal?: AbortSignal;
+    workspaceId?: string;
+  } = {},
 ) {
-  const auth = await resolveAgentStreamAuthInfo();
+  const auth = await resolveAgentStreamAuthInfo(options.workspaceId);
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   return fetch(`${auth.serverUrl}/api/loop/v1/${path}`, {
     body: options.body && JSON.stringify(options.body),
@@ -78,4 +87,20 @@ export async function queueLoopFollowUp(
     throw new Error('Unexpected turn in follow-up acknowledgement.');
   }
   return true;
+}
+
+export async function readOrAnswerToolInput(
+  actionId: string,
+  workspaceId?: string,
+  body?: LoopToolAnswer,
+) {
+  if (!actionId || actionId === '.' || actionId === '..' || actionId.length > 512)
+    throw new Error('Invalid action ID.');
+  const response = await request('actions/' + encodeURIComponent(actionId) + '/input', {
+    body,
+    workspaceId,
+  });
+  if (!response.ok) throw new Error('MCP input request failed (HTTP ' + response.status + ').');
+  const payload = await response.json();
+  return body ? loopToolAnswerResultSchema.parse(payload) : loopToolInputSchema.parse(payload);
 }

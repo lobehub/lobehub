@@ -4,9 +4,9 @@ import { eq } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
-import { UserModel } from '@/database/models/user';
 import { agentLoopActions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { McpSuspended } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   type InvokeToolRequest,
@@ -14,7 +14,6 @@ import {
   ProposalSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
-import { HeteroToolBridge } from '@/server/services/heteroToolBridge';
 import { mcpService } from '@/server/services/mcp';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
@@ -26,6 +25,8 @@ import { cancelNamedChild } from './childRuns';
 import { enqueueChild } from './delivery';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
 import { ToolProgress } from './toolProgress';
+import { executeConnector } from './toolSessions/connector';
+import { interactionFor } from './toolSessions/interaction';
 import { assertStillAuthorized, readCurrentPlan, readTurn, withLockedTurn } from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
@@ -99,6 +100,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
     if (startChild) await enqueueChild(turn, stored.id);
     return {
       startChild,
+      actionId: stored.id,
       call: proposal.call,
       deadline: stored.expiresAt.getTime(),
       tool,
@@ -135,23 +137,10 @@ async function execute(
     return { success: true, content: 'The child was asked to stop.' };
   }
   if (tool.executor === 'mcp' || tool.executor === 'plugin') {
-    // Re-resolve scoped connector credentials in the host. Neither the Plan
-    // nor the worker receives a private MCP endpoint, access token or headers.
-    const settings = await new UserModel(db, run.userId).getUserSettings();
-    const market = settings?.market;
-    const marketAccessToken =
-      market &&
-      typeof market === 'object' &&
-      'accessToken' in market &&
-      typeof market.accessToken === 'string'
-        ? market.accessToken
-        : undefined;
-    const bridge = new HeteroToolBridge(db, run, { marketAccessToken });
-    return bridge.exec({
-      dispatch: { signal, onProgress: progress.report },
-      identifier: tool.namespace,
-      api: tool.apiName,
-      arguments: JSON.parse(call.argumentsJson),
+    return executeConnector(db, run, tool, call.argumentsJson, {
+      signal,
+      onProgress: progress.report,
+      interaction: interactionFor(db, config, run.operationId, input.actionId),
     });
   }
   const model = new AgentModel(db, run.userId, run.workspaceId);
@@ -218,7 +207,8 @@ export async function* invokeTool(
         started,
         Date.now(),
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof McpSuspended) return;
       receipt = makeReceipt(
         actionId,
         dispatchId,

@@ -29,6 +29,7 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import debug from 'debug';
 
 import { collectCatalog, maxCatalogPages } from './catalog';
+import { type McpInteraction, McpSuspended } from './continuation';
 import { getEventsCapability } from './events/capability';
 import { createMcpEventError } from './events/errors';
 import { nameHeaderFetch } from './events/nameHeaderFetch';
@@ -47,6 +48,7 @@ import {
 } from './events/schema';
 import { getToolUiResourceUri, isToolVisibleToApp, MCP_APPS_CLIENT_CAPABILITIES } from './mcpApp';
 import { createMCPSSRFBlockedError, isMCPSSRFBlockedError, mcpSsrfSafeFetch } from './ssrf';
+import { callWithTasks, mcpTasksExtension } from './tasks';
 import { getMcpToolTimeoutMs } from './timeout';
 import {
   type MCPClientParams,
@@ -216,6 +218,7 @@ export interface MCPClientOptions {
   mcpApps?: boolean;
   /** Advertise SEP-3415 and enable webhook subscription requests. */
   mcpEvents?: boolean;
+  tasksEnabled?: boolean;
 }
 
 export class MCPClient {
@@ -242,7 +245,12 @@ export class MCPClient {
 
   constructor(
     params: MCPClientParams,
-    { mcpApps = false, mcpEvents = false, elicitationEnabled = false }: MCPClientOptions = {},
+    {
+      mcpApps = false,
+      mcpEvents = false,
+      elicitationEnabled = false,
+      tasksEnabled = false,
+    }: MCPClientOptions = {},
   ) {
     this.mcpApps = mcpApps;
     this.params = params;
@@ -250,11 +258,12 @@ export class MCPClient {
     this.mcp = new McpProtocolClient(
       { name: 'lobehub-mcp-client', version: '1.0.0' },
       {
-        ...(mcpApps || mcpEvents
+        ...(mcpApps || mcpEvents || tasksEnabled
           ? {
               capabilities: {
                 extensions: {
                   ...(mcpApps ? MCP_APPS_CLIENT_CAPABILITIES.extensions : {}),
+                  ...(tasksEnabled ? { [mcpTasksExtension]: {} } : {}),
                   ...(mcpEvents ? { [MCP_EVENTS_EXTENSION_ID]: {} } : {}),
                 },
               },
@@ -262,7 +271,12 @@ export class MCPClient {
           : {}),
         // Stdio stays legacy: auto would spawn a sibling probe process and can
         // wait the entire probe timeout on servers that ignore unknown requests.
-        versionNegotiation: { mode: params.type === 'http' ? 'auto' : 'legacy' },
+        versionNegotiation: {
+          mode:
+            params.protocolVersion === '2026-07-28'
+              ? { pin: params.protocolVersion }
+              : (params.protocolVersion ?? (params.type === 'http' ? 'auto' : 'legacy')),
+        },
         // Elicitation is hosted explicitly; sampling and roots remain disabled.
         inputRequired: { autoFulfill: false },
         listMaxPages: maxCatalogPages,
@@ -768,6 +782,8 @@ export class MCPClient {
     toolName: string,
     args: any,
     options: {
+      binding?: string;
+      interaction?: McpInteraction;
       host?: McpElicitationHost;
       continuation?: McpElicitationContinuation;
       signal?: AbortSignal;
@@ -777,6 +793,38 @@ export class MCPClient {
     } = {},
   ): Promise<ToolCallResult> {
     log('Calling MCP tool: %O', { timeout: MCP_TOOL_TIMEOUT, toolName });
+    const { interaction, binding, signal } = options;
+    if (interaction && binding && signal) {
+      const { resume } = interaction;
+      if (resume && resume.binding !== binding) throw new Error('MCP session binding changed');
+      if (
+        this.mcp.getProtocolEra() === 'modern' &&
+        this.mcp.getServerCapabilities()?.extensions?.[mcpTasksExtension]
+      )
+        return callWithTasks(
+          this.mcp,
+          this.transport,
+          binding,
+          { interaction, signal, onProgress: options.onProgress },
+          toolName,
+          args,
+        );
+      if (resume?.remote || resume?.cancel) throw new Error('MCP task capability unavailable');
+      if (
+        resume?.continuation?.legacyUrl &&
+        Object.values(resume.continuation.inputResponses).some(
+          (answer) => !('action' in answer) || answer.action !== 'accept',
+        )
+      )
+        return { content: [], isError: true };
+      options = {
+        ...options,
+        continuation: resume?.continuation,
+        host: {
+          request: (params, context) => interaction.requestLegacy(binding, params, context.signal),
+        },
+      };
+    }
     try {
       const invoke =
         options.interactive && options.host
@@ -810,6 +858,10 @@ export class MCPClient {
       // with a fresh session is safe (no double side effects).
       if (this.isNoValidSessionError(e)) {
         throw new Error('NoValidSessionId', { cause: e });
+      }
+      if (interaction && binding && e instanceof McpInputRequiredError) {
+        await interaction.suspend({ binding, checkpoint: e.checkpoint });
+        throw new McpSuspended();
       }
       if (
         !options.host &&
