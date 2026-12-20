@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPublicLambdaClient } from '../api/client';
+import { resolveConnectGateway } from '../commands/connect/resolveGateway';
 import { OFFICIAL_GATEWAY_URL } from '../constants/urls';
 import { loadDeviceGatewayUrl, saveDeviceGatewayUrl } from '../settings';
 import {
@@ -223,6 +224,26 @@ describe('resolveCliDeviceGateway', () => {
 });
 
 describe('rememberGatewayOverride', () => {
+  it('keeps credentials and query parameters out of the saved-gateway notice', async () => {
+    const info = vi.fn();
+    const serverUrl =
+      'https://local-user:local-pass@server.example.com/prefix?account=personal#fragment';
+    const override = 'https://gateway.example.com/path';
+    const { endpoint } = await resolveConnectGateway({
+      gatewayEngine: 'legacy',
+      info,
+      override,
+      serverUrl,
+    });
+    expect(endpoint.url).toBe(override);
+    expect(saveDeviceGatewayUrl).toHaveBeenCalledWith(serverUrl, override);
+    expect(info).toHaveBeenCalledTimes(1);
+    const message = info.mock.calls[0]![0];
+    expect(message).toContain(override);
+    expect(message).toContain('https://server.example.com/prefix');
+    expect(message).not.toMatch(/local-user|local-pass|account=|personal|fragment/);
+  });
+
   beforeEach(() => {
     vi.mocked(loadDeviceGatewayUrl).mockReset();
     vi.mocked(saveDeviceGatewayUrl).mockReset();

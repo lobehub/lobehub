@@ -1,4 +1,4 @@
-import { isLoopDeviceGateway } from '@lobechat/device-gateway-client';
+import { deviceGatewayServerKey, isLoopDeviceGateway } from '@lobechat/device-gateway-client';
 
 import {
   describeDeviceGateway,
@@ -47,7 +47,7 @@ export const resolveConnectGateway = async ({
       : describeDeviceGateway(endpoint);
   if (!loop && !managedUrl && rememberGatewayOverride(serverUrl, endpoint))
     info(
-      `Saved ${endpoint.url} as the device gateway for ${serverUrl}; later runs use it ahead of the server's own address.`,
+      `Saved ${redactUrlCredentials(endpoint.url)} as the device gateway for ${deviceGatewayServerKey(serverUrl) ?? 'this server'}. Later runs use it ahead of the server's own address.`,
     );
   return { description, endpoint, loop };
 };

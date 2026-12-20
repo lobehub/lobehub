@@ -182,6 +182,7 @@ let connectCalled = false;
 let lastSentToolResponse: any = null;
 let lastSentSystemInfoResponse: any = null;
 const clientReportMetrics = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const clientSetCapabilities = vi.hoisted(() => vi.fn());
 const metricsSampler = vi.hoisted(() => ({
   flush: vi.fn().mockResolvedValue(undefined),
   options: undefined as any,
@@ -218,6 +219,7 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
       }),
       reconnect: vi.fn().mockResolvedValue(undefined),
       reportMetrics: clientReportMetrics,
+      setCapabilities: clientSetCapabilities,
       sendRpcResponse: vi.fn(),
       sendSystemInfoResponse: vi.fn().mockImplementation((data: any) => {
         lastSentSystemInfoResponse = data;
@@ -247,6 +249,7 @@ describe('connect command', () => {
     mockSpawnedPid = 0;
     mockStatus = null;
     clientOptions = {};
+    clientSetCapabilities.mockClear();
     vi.mocked(resolveToken).mockResolvedValue(OFFICIAL_AUTH);
     vi.mocked(loadDeviceGatewayUrl).mockReturnValue(undefined);
     getGlobalConfig.mockResolvedValue({ serverConfig: {} });
@@ -397,6 +400,8 @@ describe('connect command', () => {
       vi.mocked(saveDeviceGatewayUrl).mockClear();
       await connect('--gateway-engine', 'go-v1');
       expect(clientOptions.issueLoopTicket).toBeTypeOf('function');
+      expect(clientSetCapabilities).toHaveBeenCalledWith({ loopMcpV1: true });
+      expect(clientEventHandlers.tool_call_cancel).toBeTypeOf('function');
       expect(createPublicLambdaClientMock).not.toHaveBeenCalled();
       expect(saveDeviceGatewayUrl).not.toHaveBeenCalled();
       await expect(

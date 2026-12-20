@@ -61,6 +61,7 @@ vi.mock('node:fs/promises', () => ({
   cp: vi.fn(),
   lstat: vi.fn(),
   mkdir: vi.fn(),
+  open: vi.fn(),
   readFile: vi.fn(),
   readdir: vi.fn(),
   realpath: vi.fn(),
@@ -129,6 +130,7 @@ describe('LocalFileCtr', () => {
   let localFileCtr: LocalFileCtr;
   let mockShell: any;
   let mockFsPromises: any;
+  const closeTemp = vi.fn();
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -136,6 +138,14 @@ describe('LocalFileCtr', () => {
     // Import mocks
     mockShell = (await import('electron')).shell;
     mockFsPromises = await import('node:fs/promises');
+    vi.mocked(mockFsPromises.open).mockImplementation(async (file: string, flags: string) => {
+      if (flags !== 'wx') throw new Error('Expected exclusive creation of the temporary file');
+      return {
+        close: closeTemp,
+        writeFile: (data: string, encoding: string) =>
+          mockFsPromises.writeFile(file, data, encoding),
+      };
+    });
 
     localFileCtr = new LocalFileCtr(mockApp);
   });
@@ -167,7 +177,16 @@ describe('LocalFileCtr', () => {
   afterEach(() => {
     // clearAllMocks keeps implementations; drop the disk and the per-test
     // existence probes so they cannot leak into later tests.
-    for (const fn of ['readFile', 'writeFile', 'rename', 'lstat', 'cp', 'mkdir'] as const) {
+    for (const fn of [
+      'readFile',
+      'writeFile',
+      'rename',
+      'lstat',
+      'cp',
+      'mkdir',
+      'open',
+      'rm',
+    ] as const) {
       vi.mocked(mockFsPromises[fn]).mockReset();
     }
   });
@@ -670,6 +689,27 @@ describe('LocalFileCtr', () => {
 
       expect(result).toEqual({ success: true });
       expect(disk.get('/test/file.txt')).toBe('test content');
+      expect(closeTemp).toHaveBeenCalledOnce();
+      expect(closeTemp).toHaveBeenCalledBefore(mockFsPromises.rename);
+    });
+
+    it('does not remove somebody else’s temporary file when exclusive creation fails', async () => {
+      vi.mocked(mockFsPromises.open).mockRejectedValueOnce(
+        Object.assign(new Error('Already exists'), { code: 'EEXIST' }),
+      );
+      const result = await localFileCtr.handleWriteFile({
+        content: 'test content',
+        path: '/test/file.txt',
+      });
+      expect(result.success).toBe(false);
+      expect(mockFsPromises.open).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/test\/\.file\.txt\.[a-f0-9]+\.tmp$/),
+        'wx',
+      );
+      expect(closeTemp).not.toHaveBeenCalled();
+      expect(mockFsPromises.rm).not.toHaveBeenCalled();
+      expect(mockFsPromises.rename).not.toHaveBeenCalled();
+      expect(mockFsPromises.writeFile).not.toHaveBeenCalled();
     });
 
     it('should return error when path is empty', async () => {
@@ -1293,6 +1333,12 @@ describe('LocalFileCtr', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe('Disk full');
+      expect(closeTemp).toHaveBeenCalledOnce();
+      expect(closeTemp).toHaveBeenCalledBefore(mockFsPromises.rm);
+      expect(mockFsPromises.rm).toHaveBeenCalledWith(mockFsPromises.open.mock.calls[0][0], {
+        force: true,
+      });
+      expect(mockFsPromises.rename).not.toHaveBeenCalled();
     });
 
     it('should generate correct diff format', async () => {
