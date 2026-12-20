@@ -78,7 +78,12 @@ describe('device.listDevices last seen', () => {
     expect(mocks.queryDeviceList).not.toHaveBeenCalled();
     expect(result).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ scope: 'personal', online: true }),
+        expect.objectContaining({
+          scope: 'personal',
+          online: true,
+          metadata: { terminal: '1' },
+          channels: [expect.objectContaining({ channel: 'desktop' })],
+        }),
         expect.objectContaining({ scope: 'workspace', online: false }),
       ]),
     );

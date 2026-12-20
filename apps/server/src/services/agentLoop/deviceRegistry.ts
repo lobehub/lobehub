@@ -40,10 +40,13 @@ export async function loopRegistryPresence(
     scopes.set(row.userId, group);
   }
   const [userDevices, workspaceGroups] = await Promise.all([
-    own.length ? registeredPresence(config, gateway, own, viewer, viewer) : [],
+    own.length
+      ? registeredPresence(config, gateway, own, viewer, viewer, undefined, { picker: true })
+      : [],
     pMap(
       scopes,
-      ([owner, rows]) => registeredPresence(config, gateway, rows, viewer, owner, workspaceId),
+      ([owner, rows]) =>
+        registeredPresence(config, gateway, rows, viewer, owner, workspaceId, { picker: true }),
       { concurrency: 4 },
     ),
   ]);

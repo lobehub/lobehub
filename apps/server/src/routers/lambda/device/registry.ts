@@ -9,6 +9,7 @@ import type {
   WorkingDirEntry,
 } from '@lobechat/types';
 import {
+  DEVICE_TERMINAL_METADATA_KEY,
   isManagedCloudDevice,
   sortDevicesByActivity,
   workingDirConfigSchema,
@@ -365,7 +366,13 @@ export const registryRouter = router({
             // Only a managed row takes a phase: the provider never relabels a
             // machine a user connected.
             managedPhase: isManagedCloudDevice(d) ? phases[d.deviceId] : undefined,
-            metadata: d.metadata,
+            // Go desktop presence carries a live, gateway-filtered PTY hint.
+            // Never persist it or use it as execution authorization.
+            metadata:
+              input?.engine === 'go-v1' &&
+              (live?.channel === 'desktop' || live?.channel === 'desktop-dev')
+                ? { ...d.metadata, [DEVICE_TERMINAL_METADATA_KEY]: '1' }
+                : d.metadata,
             online: channels.length > 0,
             ownedByCaller: d.userId === ctx.userId,
             platform: d.platform ?? live?.platform ?? null,

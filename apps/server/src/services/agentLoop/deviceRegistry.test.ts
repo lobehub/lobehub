@@ -73,6 +73,28 @@ describe('device picker presence', () => {
     );
     expect(mocks.listDevices).toHaveBeenCalledTimes(3);
   });
+  it.each(['cli', 'cli-dev', 'desktop', 'desktop-dev'])(
+    'projects the live %s PTY channel only on capable devices',
+    async (channel) => {
+      mocks.listDevices.mockResolvedValueOnce({
+        items: [
+          {
+            ...remote('current'),
+            capabilitiesJson: JSON.stringify({ loopMcpV1: true, loopPtyV1: channel }),
+          },
+          remote('older'),
+        ],
+      });
+      const [personal] = await loopRegistryPresence(
+        'self',
+        undefined,
+        [row('current'), row('older')],
+        [],
+      );
+      expect(personal[0].channels).toMatchObject([{ channel, connectionId: '133' }]);
+      expect(personal[1]).not.toHaveProperty('channels');
+    },
+  );
   it('makes no worker requests for an empty registry or an unsupported shared owner', async () => {
     expect(
       await loopRegistryPresence('self', undefined, [], [row('foreign', 'other', 'team')]),

@@ -15,6 +15,7 @@ import { type WorkspaceDeviceGrant, workspaceDeviceGrant } from './workspaceDevi
 const deviceCapabilities = z
   .object({
     loopMcpV1: z.boolean().optional(),
+    loopPtyV1: z.enum(['cli', 'cli-dev', 'desktop', 'desktop-dev']).optional(),
     streaming: z.object({ desktop: z.boolean(), simulator: z.boolean() }).optional(),
   })
   .strict();
@@ -129,7 +130,7 @@ export function loopDeviceDiscovery(
       userId,
       targetUser,
       workspaceId,
-      grant ? undefined : mcp,
+      grant ? undefined : { mcp },
     );
     if (grant && online.length) shared.set(online[0].deviceId, grant);
     return { online, sleepingCloud: [], soleOwnDeviceId: resolveSoleOwnDeviceId(online) };
@@ -158,7 +159,7 @@ export async function registeredPresence(
   viewer: string,
   targetUser: string,
   workspaceId?: string,
-  mcp?: Set<string>,
+  projection?: { mcp?: Set<string>; picker?: boolean },
 ) {
   if (
     candidates.some(
@@ -192,8 +193,20 @@ export async function registeredPresence(
       seen.add(item.deviceId);
       const caps = deviceCapabilities.safeParse(JSON.parse(item.capabilitiesJson));
       if (!caps.success) throw conflict();
-      if (caps.data.loopMcpV1) mcp?.add(item.deviceId);
+      if (caps.data.loopMcpV1) projection?.mcp?.add(item.deviceId);
+      const channel = projection?.picker && caps.data.loopPtyV1;
       online.push({
+        // The picker uses the same last-seen fallback as other gateways without
+        // a connection timestamp. Never include PTY routing in the model plan.
+        ...(channel && {
+          channels: [
+            {
+              channel,
+              connectionId: item.sessionEpoch.toString(),
+              connectedAt: row.lastSeenAt.toISOString(),
+            },
+          ],
+        }),
         deviceId: row.deviceId,
         friendlyName: row.friendlyName ?? null,
         hostname: row.hostname ?? '',
