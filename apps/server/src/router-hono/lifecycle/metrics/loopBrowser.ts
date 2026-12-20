@@ -19,7 +19,11 @@ export function installLoopBrowserMetrics(registers: Registry[]) {
     registers,
   });
   const observe: Observer = (t) => {
-    const phase = (label: string, ms: number) => histogram.observe({ phase: label }, ms / 1000);
+    // A page reload includes browser boot and resubscription. Keep it out
+    // of the uninterrupted baseline without introducing per-id labels.
+    const phase = (label: string, ms: number) =>
+      histogram.observe({ phase: t.reloadMs === undefined ? label : 'reload.' + label }, ms / 1000);
+    if (t.reloadMs !== undefined) phase('submit.pagehide', t.reloadMs);
     phase('submit.request', t.requestMs);
     phase('request.response', t.responseMs - t.requestMs);
     if (t.readyMs !== undefined) phase('response.ready', t.readyMs - t.responseMs);

@@ -45,6 +45,7 @@ const browserFields: [keyof LoopBrowserTiming, string][] = [
   ['requestMs', 'Request started'],
   ['responseMs', 'Start response received'],
   ['readyMs', 'Gateway ready'],
+  ['reloadMs', 'Page left for reload'],
   ['frameMs', 'First agent event'],
   ['textMs', 'First socket text'],
   ['paintMs', 'First text paint opportunity'],

@@ -8,6 +8,7 @@ import {
   loopFrame,
   loopSocketReady,
   loopTextCommitted,
+  resumeLoopTiming,
 } from './loopBrowserTiming';
 
 const event = (type: AgentStreamEvent['type'], data = {}): AgentStreamEvent => ({
@@ -30,6 +31,7 @@ describe('composer browser clock', () => {
     beginLoopTiming('op', 'bubble', 0, 10, report);
   });
   afterEach(() => {
+    sessionStorage.removeItem('lobehub.loop.browser-clock.v1');
     closeLoopTiming('op');
     vi.runAllTimers();
     vi.unstubAllGlobals();
@@ -93,6 +95,93 @@ describe('composer browser clock', () => {
     const cancel = loopTextCommitted('bubble');
     expect(cancel).toBeTypeOf('function');
     cancel?.();
+  });
+
+  it('continues the original composer clock once across document time origins without storing content', async () => {
+    closeLoopTiming('op');
+    let tick = 140;
+    const clock = {
+      timeOrigin: 1_000,
+      now: () => tick,
+      getEntriesByType: () => [{ type: 'reload' }],
+    };
+    vi.stubGlobal('performance', clock);
+    beginLoopTiming('op', 'private-message', 100, 110, report);
+    loopSocketReady('op');
+    tick = 160;
+    loopFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private-text' }), false);
+    tick = 190;
+    globalThis.dispatchEvent(new Event('pagehide'));
+    const key = 'lobehub.loop.browser-clock.v1';
+    expect(sessionStorage.getItem(key)).toContain('"reloadMs":90');
+    expect(sessionStorage.getItem(key)).not.toContain('private');
+    closeLoopTiming('op');
+    clock.timeOrigin = 1200;
+    tick = 45;
+    resumeLoopTiming('other', report);
+    resumeLoopTiming('op', report);
+    expect(sessionStorage.getItem(key)).toBeNull();
+    loopSocketReady('op');
+    vi.advanceTimersByTime(65_000);
+    tick = 200;
+    loopFrame('op', event('agent_runtime_end'), true);
+    tick = 223;
+    loopApplied('op');
+    await vi.runAllTimersAsync();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith({
+      requestMs: 10,
+      responseMs: 40,
+      readyMs: 40,
+      frameMs: 60,
+      textMs: 60,
+      reloadMs: 90,
+      terminalMs: 300,
+      appliedMs: 323,
+    });
+    resumeLoopTiming('op', report);
+    loopFrame('op', event('agent_runtime_end'), true);
+    loopApplied('op');
+    await vi.runAllTimersAsync();
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['navigate', 'back_forward', 'malformed', 'future', 'expired'])(
+    'discards unrelated or corrupted saved clocks (%s)',
+    async (scenario) => {
+      const key = 'lobehub.loop.browser-clock.v1';
+      closeLoopTiming('op');
+      vi.stubGlobal('performance', {
+        timeOrigin: 1_000_000_000,
+        now: () => 100,
+        getEntriesByType: () => [
+          { type: ['navigate', 'back_forward'].includes(scenario) ? scenario : 'reload' },
+        ],
+      });
+      const entry = {
+        operationId: 'op',
+        value: { requestMs: 1, responseMs: 3, reloadMs: 45 },
+        origin: scenario === 'future' ? 1_000_001_000 : scenario === 'expired' ? 10 : 1_000_000_000,
+      };
+      sessionStorage.setItem(key, scenario === 'malformed' ? '[' : JSON.stringify([entry]));
+      resumeLoopTiming('op', report);
+      loopFrame('op', event('agent_runtime_end'), true);
+      loopApplied('op');
+      await vi.runAllTimersAsync();
+      expect(report).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(key)).toBeNull();
+    },
+  );
+
+  it('does not interrupt the operation when storage is disabled', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('disabled');
+    });
+    globalThis.dispatchEvent(new Event('pagehide'));
+    loopFrame('op', event('agent_runtime_end'), true);
+    loopApplied('op');
+    await vi.runAllTimersAsync();
+    expect(report).toHaveBeenCalledTimes(1);
   });
 
   it('discards an abandoned run and never reports another tab or an unmeasured turn', async () => {

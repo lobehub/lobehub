@@ -1,12 +1,17 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import type { LoopBrowserTiming } from '@lobechat/types';
 
+import { sampleLimit, saveLoopClocks, takeLoopClock } from './loopTimingHandoff';
+
+type Report = (timing: LoopBrowserTiming) => Promise<unknown>;
+
 interface Sample {
   appliedMs?: number;
   elapsed: () => number;
   flush: () => void;
   messageId?: string;
   operationId: string;
+  origin: number;
   terminalMs?: number;
   timer?: ReturnType<typeof setTimeout>;
   value: Omit<LoopBrowserTiming, 'terminalMs' | 'appliedMs'>;
@@ -15,9 +20,22 @@ interface Sample {
 // Only initiating composers own a sample. No conversation data is retained.
 const operations = new Map<string, Sample>();
 const bubbles = new Map<string, Sample>();
+function stashOnExit(event: PageTransitionEvent) {
+  if (event.persisted) return;
+  const entries = [...operations.values()]
+    .filter((s) => s.terminalMs === undefined)
+    .map((s) => ({
+      operationId: s.operationId,
+      origin: s.origin,
+      value: { ...s.value, reloadMs: s.value.reloadMs ?? s.elapsed() },
+    }));
+  saveLoopClocks(entries);
+}
+
 function detach(sample: Sample) {
   clearTimeout(sample.timer);
   operations.delete(sample.operationId);
+  if (!operations.size) globalThis.removeEventListener?.('pagehide', stashOnExit, true);
   if (sample.messageId && bubbles.get(sample.messageId) === sample)
     bubbles.delete(sample.messageId);
 }
@@ -34,15 +52,44 @@ export function beginLoopTiming(
   messageId: string | undefined,
   submittedAt: number,
   requestAt: number,
-  report: (timing: LoopBrowserTiming) => Promise<unknown>,
+  report: Report,
+) {
+  register(
+    operationId,
+    messageId,
+    submittedAt,
+    {
+      requestMs: Math.round(requestAt - submittedAt),
+      responseMs: Math.round(performance.now() - submittedAt),
+    },
+    report,
+  );
+}
+
+export function resumeLoopTiming(operationId: string, report: Report) {
+  if (operations.has(operationId)) return;
+  const saved = takeLoopClock(operationId);
+  if (!saved) return;
+  // Each document has its own performance.now() zero. Translate the submit
+  // instant once, then use the new document's monotonic clock.
+  register(operationId, undefined, saved.origin - performance.timeOrigin, saved.value, report);
+}
+
+function register(
+  operationId: string,
+  messageId: string | undefined,
+  submittedAt: number,
+  value: Sample['value'],
+  report: Report,
 ) {
   if (operations.has(operationId)) return;
-  if (operations.size >= 64) detach(operations.values().next().value!);
-  const elapsed = () => Math.round(performance.now() - submittedAt);
+  if (operations.size >= sampleLimit) detach(operations.values().next().value!);
+  if (!operations.size) globalThis.addEventListener?.('pagehide', stashOnExit, true);
   const sample: Sample = {
     operationId,
-    elapsed,
-    value: { requestMs: Math.round(requestAt - submittedAt), responseMs: elapsed() },
+    origin: performance.timeOrigin + submittedAt,
+    elapsed: () => Math.round(performance.now() - submittedAt),
+    value,
     flush: () => {
       if (operations.get(operationId) !== sample) return;
       const { terminalMs, appliedMs } = sample;
@@ -63,21 +110,21 @@ export function beginLoopTiming(
 
 export function loopSocketReady(operationId: string) {
   const sample = operations.get(operationId);
-  if (!sample || sample.terminalMs !== undefined || sample.value.readyMs !== undefined) return;
+  if (!sample || sample.terminalMs !== undefined) return;
   clearTimeout(sample.timer);
   sample.timer = undefined;
-  sample.value.readyMs = sample.elapsed();
+  sample.value.readyMs ??= sample.elapsed();
 }
 
 export function loopFrame(operationId: string, event: AgentStreamEvent, terminal: boolean) {
   const sample = operations.get(operationId);
   if (!sample || sample.terminalMs !== undefined) return;
   const { value, elapsed } = sample;
-  if (value.frameMs === undefined) {
+  if (sample.timer !== undefined) {
     clearTimeout(sample.timer);
     sample.timer = undefined;
-    value.frameMs = elapsed();
   }
+  value.frameMs ??= elapsed();
   if (event.type === 'stream_start') trackBubble(sample, event.data?.assistantMessage?.id);
   if (
     event.type === 'stream_chunk' &&

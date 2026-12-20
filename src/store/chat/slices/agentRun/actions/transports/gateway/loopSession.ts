@@ -5,7 +5,7 @@ import { delay } from 'es-toolkit';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createLoopClient } from '@/services/agentLoop';
 import type { ChatStore } from '@/store/chat/store';
-import { beginLoopTiming } from '@/utils/loopBrowserTiming';
+import { beginLoopTiming, resumeLoopTiming } from '@/utils/loopBrowserTiming';
 
 import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
 import type { ConnectGatewayParams } from './gatewayConnection';
@@ -94,6 +94,11 @@ export const createLoopSession = (
   const { localOperationId, observer, operationId, topicId } = params;
   const context = localOperationId ? get().operations?.[localOperationId]?.context : undefined;
   const workspaceId = getActiveWorkspaceId();
+  if (!observer && !params.agentShareId && !context?.agentShareId) {
+    resumeLoopTiming(operationId, (timing) =>
+      createLoopClient(workspaceId).timing(operationId, timing),
+    );
+  }
   let handedOff = false;
   const loop = new LoopSubscription(
     operationId,

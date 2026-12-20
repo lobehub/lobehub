@@ -14,6 +14,8 @@ describe('Go browser timing', () => {
       { requestMs: -1 },
       { textMs: Infinity },
       { frameMs: 100 },
+      { reloadMs: 100 },
+      { reloadMs: 1101 },
       { terminalMs: 1121 },
       { responseMs: 0 },
       { paintMs: 3000 },
@@ -28,9 +30,13 @@ describe('Go browser timing', () => {
     try {
       observeLoopBrowserTiming({ ...sample, paintMs: 240, textMs: 195, frameMs: 145 });
       observeLoopBrowserTiming({ ...sample, requestMs: 0, readyMs: 155 });
+      observeLoopBrowserTiming({ ...sample, reloadMs: 250 });
       const metrics = await registry.metrics();
       for (const [stat, phase, value] of [
         ['count', 'submit.request', 2],
+        ['count', 'reload.submit.request', 1],
+        ['sum', 'reload.submit.pagehide', 0.25],
+        ['sum', 'reload.submit.applied', 1.12],
         ['sum', 'response.ready', 0.025],
         ['sum', 'response.first_event', 0.015],
         ['sum', 'submit.first_text', 0.195],
