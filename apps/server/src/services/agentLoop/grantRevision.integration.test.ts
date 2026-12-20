@@ -50,6 +50,7 @@ let catalog = ['a'];
 let versionB = 'original';
 vi.mock('../aiAgent/pipeline/toolDiscovery', () => ({
   discoverTools: async () => ({
+    toolsResult: { enabledToolIds: [...catalog] },
     tools: catalog.map((name) => ({
       type: 'function',
       function: {

@@ -12,8 +12,10 @@ import {
   agents,
   users,
 } from '@/database/schemas';
+import { appEnv } from '@/envs/app';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
+import { routeInstructions } from './environment';
 import { PlanChanged } from './sources';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -37,6 +39,7 @@ vi.mock('./capabilities', async (original) => ({
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
 
 const db = await getTestDB();
+const links = [routeInstructions(appEnv.APP_URL)].filter(Boolean);
 const userId = 'loop-material-refresh-user',
   agentId = 'loop-material-refresh-agent';
 const deployment = {
@@ -124,6 +127,7 @@ it('refreshes trusted rules at their original layer and fences a revoked progres
   );
   expect(last.materials.filter((m) => m.kind === 'instruction').map((m) => m.text)).toEqual([
     'run-only-rule',
+    ...links,
   ]);
   expect(last.materials.filter((m) => m.kind === 'catalog')).toEqual([
     expect.objectContaining({ text: expect.stringContaining(extra.documentId) }),
@@ -169,6 +173,7 @@ it('honors trusted template order and load rules without promoting arbitrary sys
     'agency',
     'role',
     'run-only-rule',
+    ...links,
     'bootstrap',
     'identity',
     'soul',
