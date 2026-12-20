@@ -34,7 +34,7 @@ import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture } from './turnFixture';
+import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -51,18 +51,20 @@ vi.mock('@/business/server/agent-run/runFee', () => ({
 }));
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  negotiate: vi.fn(async () => [
-    'turn.v1',
-    'sync.v1',
-    'park.v1',
-    'view.v1',
-    'switch.v1',
-    'context.v1',
-    'trace.v1',
-    'actions.v1',
-    'tools.v1',
-    'child.v1',
-  ]),
+  negotiate: vi.fn(async () =>
+    workerProfile([
+      'turn.v1',
+      'sync.v1',
+      'park.v1',
+      'view.v1',
+      'switch.v1',
+      'context.v1',
+      'trace.v1',
+      'actions.v1',
+      'tools.v1',
+      'child.v1',
+    ]),
+  ),
 }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));

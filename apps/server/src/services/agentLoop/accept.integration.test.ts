@@ -74,10 +74,16 @@ import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { startSuccessor } from './successor';
 import { withLockedTurn, writeState } from './transaction';
-import { acquireRequest, createAdmissionFixture, createTurnFixture } from './turnFixture';
+import {
+  acquireRequest,
+  createAdmissionFixture,
+  createTurnFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 import { authorizeProjection, pendingActions, snapshot } from './views';
 import { issueVisitorTicket } from './visitor';
+import { captureStartDeliveries } from './wakeFixture';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
@@ -87,16 +93,18 @@ vi.mock('@/business/server/agent-run/runConcurrency', () => ({
 }));
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  negotiate: vi.fn(async () => [
-    'turn.v1',
-    'sync.v1',
-    'park.v1',
-    'view.v1',
-    'switch.v1',
-    'context.v1',
-    'trace.v1',
-    'visitor.v1',
-  ]),
+  negotiate: vi.fn(async () =>
+    workerProfile([
+      'turn.v1',
+      'sync.v1',
+      'park.v1',
+      'view.v1',
+      'switch.v1',
+      'context.v1',
+      'trace.v1',
+      'visitor.v1',
+    ]),
+  ),
 }));
 vi.mock('@/business/server/agent-run/runFee', () => ({
   holdAgentRunFee: vi.fn(),
@@ -172,12 +180,31 @@ describe('admission through the original turn setup', () => {
   it('joins a concurrent retry while worker capabilities are being checked', async () => {
     vi.mocked(negotiate).mockImplementationOnce(async () => {
       await new Promise((resolve) => setTimeout(resolve, 75));
-      return ['turn.v1', 'sync.v1', 'park.v1', 'view.v1', 'switch.v1', 'context.v1', 'trace.v1'];
+      return workerProfile([
+        'turn.v1',
+        'sync.v1',
+        'park.v1',
+        'view.v1',
+        'switch.v1',
+        'context.v1',
+        'trace.v1',
+      ]);
     });
     const [first, duplicate] = await Promise.all([send(), send()]);
     expect(first).toEqual(duplicate);
     expect(negotiate).toHaveBeenCalledTimes(1);
     expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
+  });
+  it('uses the admitted agent route on the durable wake and retains separate device ownership', async () => {
+    const { operationId } = await send();
+    expect(await captureStartDeliveries(db, deployment, operationId)).toEqual([7n]);
+    const { plan } = await store.acquire(acquireRequest(operationId));
+    expect(plan?.gateway).toMatchObject({
+      agentRouteVersion: 7n,
+      deviceRouteVersion: 3n,
+      agentAuthority: 'edge',
+      deviceAuthority: 'go',
+    });
   });
   it('returns the same operation IDs on replay and claims only one fee and run slot', async () => {
     const first = await send();

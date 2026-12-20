@@ -12,7 +12,7 @@ import {
   StreamModelRequestSchema,
   TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { GatewayRouteSchema, ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { acceptLoopTurn } from './accept';
 import { finalizeAttempt } from './attempts';
@@ -21,6 +21,20 @@ import { storePlan } from './plan';
 import { sha256 } from './state';
 import { readPlan, withLockedTurn } from './transaction';
 import type { TurnStore } from './turnStore';
+
+export function workerProfile(supported: string[], version = 7n) {
+  return {
+    supported,
+    gateway: create(GatewayRouteSchema, {
+      engine: 'go-v1',
+      mode: 'hybrid',
+      agentAuthority: 'edge',
+      agentRouteVersion: version,
+      deviceAuthority: 'go',
+      deviceRouteVersion: 3n,
+    }),
+  };
+}
 
 export function createAdmissionFixture(
   db: LobeChatDatabase,

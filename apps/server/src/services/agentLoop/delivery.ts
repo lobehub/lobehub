@@ -1,8 +1,8 @@
 import { createClient } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-node';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { agentLoopOutbox } from '@/database/schemas';
+import { agentLoopOutbox, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
@@ -139,8 +139,10 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
       kind: agentLoopOutbox.kind,
       acceptedSeq: agentLoopOutbox.acceptedSeq,
       generation: agentLoopOutbox.generation,
+      routeVersion: sql<string | null>`${agentOperations.metadata}->'loop'->>'gatewayRouteVersion'`,
     })
     .from(agentLoopOutbox)
+    .innerJoin(agentOperations, eq(agentOperations.id, agentLoopOutbox.turnId))
     .where(
       and(
         eq(agentLoopOutbox.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
@@ -169,7 +171,8 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
         eventId: event.eventId,
         generation: BigInt(event.generation),
         kind: event.kind,
-        routeVersion: 1n,
+        // Turns accepted by stage one predate negotiated routes.
+        routeVersion: BigInt(event.routeVersion ?? '1'),
         finalEventId: event.kind === 'final' ? event.eventId : undefined,
       }),
     );

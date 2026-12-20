@@ -1,13 +1,33 @@
 import { TRPCError } from '@trpc/server';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GatewayRoute } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { viewService } from './delivery';
 import { baseFeatures, protocol } from './plan';
 import { sha256 } from './state';
 
-const ttlMs = 10_000;
-const pool = new Map<string, { expires: number; promise: Promise<readonly string[]> }>();
+type Profile = { gateway: GatewayRoute; supported: readonly string[] };
+const pool = new Map<string, Promise<Profile>>();
+const usableVersion = (n: bigint) => n > 0n && n <= BigInt(Number.MAX_SAFE_INTEGER);
+
+// Standalone and hybrid both require a Go coordinator. Even when both
+// authorities live at the edge the runtime never publishes to a pure DO.
+export function validGateway(route?: GatewayRoute): route is GatewayRoute {
+  if (!route || route.engine !== 'go-v1' || !usableVersion(route.agentRouteVersion)) return false;
+  const { agentAuthority, deviceAuthority, deviceRouteVersion, mode } = route;
+  if (
+    !['go', 'edge'].includes(agentAuthority) ||
+    !['go', 'edge', 'disabled'].includes(deviceAuthority)
+  )
+    return false;
+  if (
+    deviceAuthority === 'disabled' ? deviceRouteVersion !== 0n : !usableVersion(deviceRouteVersion)
+  )
+    return false;
+  const hybrid = agentAuthority === 'edge' || deviceAuthority === 'edge';
+  return mode === (hybrid ? 'hybrid' : 'standalone');
+}
 
 export function requireFeatures(supported: readonly string[], required: readonly string[]) {
   if (required.some((feature) => !supported.includes(feature))) {
@@ -29,19 +49,30 @@ export async function negotiate(deployment: LoopDeployment) {
     ]),
   );
   const cached = pool.get(key);
-  const now = Date.now();
-  if (cached && cached.expires > now) return cached.promise;
+  if (cached) return cached;
   const promise = viewService(deployment)
     .capabilities({ protocol, required: baseFeatures }, { timeoutMs: 2500 })
     .then((reply) => {
-      if (reply.protocol !== protocol || !reply.version || reply.missing.length) {
+      if (
+        reply.protocol !== protocol ||
+        reply.version !== 1n ||
+        reply.missing.length ||
+        !validGateway(reply.gateway)
+      ) {
         throw new TRPCError({
           code: 'PRECONDITION_FAILED',
           message: 'Incompatible agent worker protocol.',
         });
       }
       requireFeatures(reply.supported, baseFeatures);
-      return Object.freeze([...reply.supported]);
+      const supported =
+        reply.gateway.deviceAuthority === 'disabled'
+          ? reply.supported.filter((key) => key !== 'device.v1' && key !== 'hetero.v1')
+          : [...reply.supported];
+      return Object.freeze({
+        gateway: Object.freeze(reply.gateway),
+        supported: Object.freeze(supported),
+      });
     })
     .catch((error: unknown) => {
       if (error instanceof TRPCError) throw error;
@@ -51,11 +82,11 @@ export async function negotiate(deployment: LoopDeployment) {
       });
     });
   if (pool.size >= 16) pool.delete(pool.keys().next().value!);
-  pool.set(key, { expires: now + ttlMs, promise });
+  pool.set(key, promise);
   try {
     return await promise;
-  } catch (error) {
-    if (pool.get(key)?.promise === promise) pool.delete(key);
-    throw error;
+  } finally {
+    // A completed probe must not authorize the next turn after a rollback.
+    if (pool.get(key) === promise) pool.delete(key);
   }
 }

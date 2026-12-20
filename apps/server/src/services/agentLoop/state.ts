@@ -26,6 +26,7 @@ const stateSchema = z.object({
   commitId: z.string().optional(),
   contextJson: z.string().optional(),
   deploymentId: z.string(),
+  gatewayRouteVersion: z.number().int().positive().optional(),
   epoch: z.number().int().nonnegative().default(0),
   external: z
     .object({ binding: z.string(), deviceId: z.string(), agentType: z.string() })

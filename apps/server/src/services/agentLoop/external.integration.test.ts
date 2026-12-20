@@ -30,24 +30,26 @@ import { externalInput } from './external/wire';
 import { submitCommand } from './inbox';
 import { sha256 } from './state';
 import { withLockedTurn } from './transaction';
-import { acquireRequest, createAdmissionFixture } from './turnFixture';
+import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  negotiate: vi.fn(async () => [
-    'turn.v1',
-    'sync.v1',
-    'park.v1',
-    'view.v1',
-    'switch.v1',
-    'context.v1',
-    'trace.v1',
-    'actions.v1',
-    'tools.v1',
-    'device.v1',
-    'hetero.v1',
-  ]),
+  negotiate: vi.fn(async () =>
+    workerProfile([
+      'turn.v1',
+      'sync.v1',
+      'park.v1',
+      'view.v1',
+      'switch.v1',
+      'context.v1',
+      'trace.v1',
+      'actions.v1',
+      'tools.v1',
+      'device.v1',
+      'hetero.v1',
+    ]),
+  ),
 }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));

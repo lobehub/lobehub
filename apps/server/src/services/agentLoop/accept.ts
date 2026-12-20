@@ -188,7 +188,8 @@ export async function acceptLoopTurn(
       userId,
     },
     async (grant) => {
-      const supported = grant.fresh ? await negotiate(deployment) : undefined;
+      const profile = grant.fresh ? await negotiate(deployment) : undefined;
+      const supported = profile?.supported;
       if (supported && agentShare) requireFeatures(supported, ['visitor.v1']);
       return deps.db.transaction(async (tx) => {
         // Serialize only this user's command, including its first insert. A retry
@@ -421,9 +422,12 @@ export async function acceptLoopTurn(
           external,
         );
         if (child) await constrainChildPlan(plan, child);
-        if (supported) requireFeatures(supported, plan.features);
+        if (!profile) conflict();
+        requireFeatures(profile.supported, plan.features);
+        plan.gateway = profile.gateway;
         const startedAt = new Date();
         const state: LoopState = {
+          gatewayRouteVersion: Number(profile.gateway.agentRouteVersion),
           slotMode,
           slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
           agentShare,

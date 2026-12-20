@@ -19,6 +19,7 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
 import { withAdmission } from './admission';
+import { negotiate, requireFeatures } from './capabilities';
 import { enqueue } from './delivery';
 import { storePlan } from './plan';
 import {
@@ -124,8 +125,11 @@ export async function startSuccessor(
       slotMode,
       holdRequested: !source.workspaceId && cause.kind === 'followUp',
     },
-    (grant) =>
-      withLockedTurn(db, deployment, origin, async (turn) => {
+    async (grant) => {
+      // A successor is a distinct operation. Probe before taking the parent
+      // lock, leaving previous turns and delivered actions on their own routes.
+      const profile = grant.fresh ? await negotiate(deployment) : undefined;
+      return withLockedTurn(db, deployment, origin, async (turn) => {
         const { db: tx, row, state } = turn;
         if (!row.topicId || !row.agentId || state.phase !== 'committed' || !state.branchId)
           return true;
@@ -180,6 +184,9 @@ export async function startSuccessor(
         const generation = branch.generation + 1;
         const historyRev = branch.rev + 1;
         const { plan, sources } = await readPlanBundle(turn);
+        if (!profile) fenced();
+        requireFeatures(profile.supported, plan.features);
+        plan.gateway = profile.gateway;
         plan.causeId = causeId;
         plan.generation = BigInt(generation);
         if (plan.budget) plan.budget.deadlineMs = BigInt(Date.now() + 24 * 60 * 60 * 1000);
@@ -256,6 +263,7 @@ export async function startSuccessor(
           })
           .returning({ id: messages.id });
         const next: LoopState = {
+          gatewayRouteVersion: Number(profile.gateway.agentRouteVersion),
           slotMode,
           slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
           trigger: state.trigger,
@@ -368,6 +376,7 @@ export async function startSuccessor(
         await grant.bind(tx);
         await enqueue(tx, turnId, next, 'start');
         return true;
-      }),
+      });
+    },
   );
 }
