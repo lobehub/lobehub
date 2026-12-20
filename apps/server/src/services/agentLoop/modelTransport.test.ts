@@ -33,7 +33,8 @@ describe('durable model dispatch', () => {
             error:
               status === 400
                 ? {
-                    message: 'Request rejected',
+                    message:
+                      'Maximum context length is 8000 tokens. Your messages resulted in 8732 tokens.',
                     code: 'context_length_exceeded',
                     type: 'invalid_request_error',
                   }
@@ -78,7 +79,10 @@ describe('durable model dispatch', () => {
           expect(JSON.parse(evidenceFor(boundary, result).mappingJson).status).toBe(
             status || undefined,
           );
-          if (status === 400) expect(result.errorClass).toBe('context_length_exceeded');
+          if (status === 400) {
+            expect(result.errorClass).toBe('context_length_exceeded');
+            expect(result.overflow).toEqual({ input: 8732, limit: 8000, scope: 'context' });
+          }
           if (status === 429) expect(result.errorClass).toBe('rate_limited');
           expect(classifyFailure({ ...boundary, output: true }, failure).disposition).toBe(
             'unknown',

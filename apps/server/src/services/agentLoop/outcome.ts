@@ -1,4 +1,4 @@
-import { loopContextSchema } from '@lobechat/types';
+import { type LoopContext, loopContextSchema } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
@@ -12,6 +12,7 @@ import {
 import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { parseUsage, summarizeAttempts } from './attempts';
+import { budgetFeedback } from './budgetFeedback';
 import { finishChildThread } from './childThread';
 import { enqueue } from './delivery';
 import { finishExternal } from './external/terminal';
@@ -22,6 +23,24 @@ import { forgetPlan } from './planProjection';
 import { conflict, invalid, type LockedTurn, type LoopState } from './state';
 import { scheduleFollowUps } from './successor';
 import { readPlan } from './transaction';
+
+function failureMessage(state: LoopState, reason: string, context?: LoopContext) {
+  if (state.external) return 'External agent execution failed.';
+  switch (reason) {
+    case 'interrupted': {
+      return 'Model execution was interrupted.';
+    }
+    case 'context_budget': {
+      return budgetFeedback(state.agentShare ? undefined : context?.blocked);
+    }
+    case 'required_material': {
+      return 'A required attachment or instruction is unavailable. Check access or choose a compatible model.';
+    }
+    default: {
+      return 'Model request failed.';
+    }
+  }
+}
 
 export async function writeOutcome(
   turn: LockedTurn,
@@ -37,27 +56,25 @@ export async function writeOutcome(
     ? await finishExternal(turn, result, status === 'done')
     : undefined;
   const usage = external?.usage ?? (evidence ? evidence.usage : parseUsage(result.usage));
-  const error =
-    failed && !stopped
-      ? {
-          message: state.external
-            ? 'External agent execution failed.'
-            : result.finishReason === 'interrupted'
-              ? 'Model execution was interrupted.'
-              : 'Model request failed.',
-          type: 'ServerAgentRuntimeError',
-        }
-      : null;
-  const now = new Date();
+  let context: LoopContext | undefined;
   let contextJson: string | undefined;
   if (result.contextJson) {
     if (result.contextJson.length > 64 * 1024) invalid();
     try {
-      contextJson = JSON.stringify(loopContextSchema.parse(JSON.parse(result.contextJson)));
+      context = loopContextSchema.parse(JSON.parse(result.contextJson));
+      contextJson = JSON.stringify(context);
     } catch {
       invalid();
     }
   }
+  const error =
+    failed && !stopped
+      ? {
+          message: failureMessage(state, result.finishReason, context),
+          type: 'ServerAgentRuntimeError',
+        }
+      : null;
+  const now = new Date();
   if (result.traceSeq > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
   const finished: LoopState = {
     ...state,

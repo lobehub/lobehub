@@ -15,6 +15,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { hostEncode } from '@/server/utils/loopHostObservation';
 
+import { providerOverflow } from './modelOverflow';
 import type { PrefixComparison } from './modelPrefix';
 import { rejectedSampling } from './modelSampling';
 
@@ -131,6 +132,9 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
   return {
     errorClass,
     disposition: !boundary.called ? 'not_sent' : rejected ? 'rejected' : 'unknown',
+    ...(errorClass === 'context_length_exceeded' &&
+      boundary.called &&
+      rejected && { overflow: providerOverflow(detailText) }),
   };
 }
 
@@ -187,17 +191,11 @@ function projection(boundary: AttemptBoundary, payload: ChatStreamPayload) {
   };
 }
 
-export function evidenceFor(
-  boundary: AttemptBoundary,
-  error?: { disposition: string; errorClass: string },
-) {
+export function evidenceFor(boundary: AttemptBoundary, error?: ReturnType<typeof classifyFailure>) {
   return hostEncode('adapter.evidence', () => buildEvidence(boundary, error));
 }
 
-function buildEvidence(
-  boundary: AttemptBoundary,
-  error?: { disposition: string; errorClass: string },
-) {
+function buildEvidence(boundary: AttemptBoundary, error?: ReturnType<typeof classifyFailure>) {
   const { providerRequest, providerResponse } = boundary.diagnostics;
   const sentAt = providerRequest?.sentAt;
   const payload = boundary.payload;
@@ -228,6 +226,7 @@ function buildEvidence(
     projectionCursor: rendered?.projectionCursor,
     requestJson: rendered?.requestJson ?? '',
     mappingJson: JSON.stringify({
+      overflow: error?.overflow,
       prefix: boundary.trace
         ? boundary.comparison?.report(rendered?.projectionCursor?.projectionDigest)
         : undefined,

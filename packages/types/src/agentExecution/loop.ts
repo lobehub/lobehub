@@ -36,6 +36,18 @@ export type LoopAction = z.infer<typeof loopActionSchema>;
 export const loopContextSchema = z.object({
   adjustment: z.number().int().optional(),
   attemptId: id.optional(),
+  // A failed projection can accompany the last confirmed request. Never
+  // treat its counters as usage or a separate model invocation.
+  blocked: z
+    .object({
+      source: z.enum(['provider', 'estimated']),
+      input: seq.optional(),
+      limit: seq.optional(),
+      largest: seq.optional(),
+      largestKind: z.enum(['system', 'tools', 'exchange']).optional(),
+      repairs: seq.max(2),
+    })
+    .optional(),
   budget: seq.optional(),
   // A projection made before observing this attempt. A later provider
   // measurement is carried separately, never used as its own prediction.
