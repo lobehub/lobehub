@@ -147,6 +147,24 @@ describe('muxRegistry', () => {
     expect(aiAgentService.issueGatewayUserToken).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { token: 'legacy-share' },
+    { gatewayUrl: 'https://other.example.com', token: 'stale-share' },
+  ])('does not forward unscoped or redirected visitor credentials ($token)', async (ticket) => {
+    vi.mocked(shareChatService.issueGatewayUserToken).mockResolvedValueOnce(ticket);
+    const mux = getGatewayMux({
+      agentShareId: 'share-1',
+      engine: 'go-v1',
+      gatewayUrl: GATEWAY_URL,
+      observedOperationId: 'op-1',
+    });
+    void mux.connect().catch(() => {});
+    await flushMicrotasks();
+    expect(shareChatService.issueGatewayUserToken).toHaveBeenCalledWith('share-1', 'op-1');
+    expect(aiAgentService.issueGatewayUserToken).not.toHaveBeenCalled();
+    expect(InertWebSocket.dial).not.toHaveBeenCalled();
+  });
+
   it('mints a share-scoped token for a share visitor mux', async () => {
     const share = getGatewayMux({ agentShareId: 'share-1', gatewayUrl: GATEWAY_URL });
     void share.connect().catch(() => {});

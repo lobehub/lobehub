@@ -39,9 +39,9 @@ import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFix
 import { TurnStore } from './turnStore';
 
 const { consumer } = vi.hoisted(() => ({ consumer: vi.fn(async (..._args: unknown[]) => {}) }));
-vi.mock('@/business/server/agent-run/heteroTurnUsage', () => ({
+vi.mock('@/business/server/agent-run/loopDelivery', () => ({
   deliverHeteroTurnUsage: consumer,
-  onHeteroTurnUsage: vi.fn(),
+  reportLoopWebhookToChannel: vi.fn(),
 }));
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),

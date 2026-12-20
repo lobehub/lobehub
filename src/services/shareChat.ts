@@ -7,6 +7,7 @@ import type {
   UserInterventionConfig,
 } from '@lobechat/types';
 
+import { shareChatService as deploymentShareChatService } from '@/business/client/services/shareChat';
 import type { TopicModel } from '@/database/models/topic';
 import type {
   ResolveAgentInterventionBySourceParams,
@@ -149,4 +150,6 @@ export interface ShareChatServiceApi {
   ) => Promise<unknown>;
 }
 
-export { shareChatService } from '@/business/client/services/shareChat';
+// Keep the public interface independent of the deployment's concrete class.
+// Older issuers omit gatewayUrl. The Go mux rejects such a ticket before dialing.
+export const shareChatService: ShareChatServiceApi = deploymentShareChatService;

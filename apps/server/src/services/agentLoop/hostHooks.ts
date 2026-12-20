@@ -2,7 +2,7 @@ import { RequestTrigger, serializedAgentHookSchema } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { reportWebhookRunToChannel } from '@/business/server/channel/runDelivery';
+import { reportLoopWebhookToChannel } from '@/business/server/agent-run/loopDelivery';
 import { agentLoopPlans, agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -91,7 +91,7 @@ export async function deliverCompletion(
       'report',
     );
     if (source?.config.delivery)
-      await reportWebhookRunToChannel(db, {
+      await reportLoopWebhookToChannel(db, {
         operationId: row.id,
         webhookId: source.id,
         expected: {

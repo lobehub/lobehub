@@ -2,7 +2,7 @@ import type { LoopExternalUsage } from '@lobechat/types';
 import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { deliverHeteroTurnUsage } from '@/business/server/agent-run/heteroTurnUsage';
+import { deliverHeteroTurnUsage } from '@/business/server/agent-run/loopDelivery';
 import { agentLoopOutbox as outbox, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
