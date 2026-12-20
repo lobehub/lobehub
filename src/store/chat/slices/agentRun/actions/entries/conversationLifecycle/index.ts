@@ -144,6 +144,7 @@ import { submitFirstSendWorktree } from './submitFirstSendWorktree';
  * Extended params for sendMessage with context
  */
 export interface SendMessageWithContextParams extends SendMessageParams {
+  browserSubmittedAt?: number;
   /**
    * Conversation context (required for cross-store usage)
    * Contains sessionId, topicId, and threadId
@@ -263,6 +264,7 @@ export class ConversationLifecycleActionImpl {
   };
 
   sendMessage = async ({
+    browserSubmittedAt,
     message,
     editorData: inputEditorData,
     files,
@@ -1583,6 +1585,7 @@ export class ConversationLifecycleActionImpl {
         // round-trip. Once the request is out the server persists the turn, so a Stop
         // keeps it in the chat instead of handing the text back to the composer.
         const result = await this.#get().executeGatewayAgent({
+          browserSubmittedAt,
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.
           clientIds: {

@@ -16,6 +16,8 @@ const throwIfAborted = (signal?: AbortSignal) => {
 };
 
 export interface ConversationSendMessageParams extends SendMessageParams {
+  /** Monotonic composer submission time, kept only in this tab. */
+  browserSubmittedAt?: number;
   /**
    * The composer was not cleared for this send: it went on to a newer draft, or
    * to another conversation, while the send waited. The send then neither clears

@@ -1,8 +1,9 @@
-import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import { type AgentStreamEvent, isSessionTerminalEvent } from '@lobechat/agent-gateway-client';
 import type { LoopViewEvent, LoopViewSnapshot } from '@lobechat/types';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { createLoopClient, type LoopClient, LoopRequestError } from '@/services/agentLoop';
+import { closeLoopTiming, loopFrame, loopSocketReady } from '@/utils/loopBrowserTiming';
 
 import { LoopProjection, type LoopView, parseLoopEvent } from './loopProjection';
 import { LoopText } from './loopText';
@@ -51,6 +52,7 @@ export class LoopSubscription {
     };
   };
   dispose = () => {
+    closeLoopTiming(this.operationId);
     this.executeHere = undefined;
     this.browserAction = undefined;
     this.#abort.abort();
@@ -58,6 +60,11 @@ export class LoopSubscription {
     this.#pending = [];
     this.#projection = undefined;
     this.#listeners.clear();
+  };
+
+  connected = () => {
+    loopSocketReady(this.operationId);
+    this.refresh();
   };
 
   refresh = () => {
@@ -78,6 +85,7 @@ export class LoopSubscription {
       if (event.type !== 'loop_view') this.emit(event);
       return;
     }
+    loopFrame(this.operationId, event, isSessionTerminalEvent(event));
     if (event.type === 'loop_view') {
       const frame = parseLoopEvent(event.data);
       if (!frame) {

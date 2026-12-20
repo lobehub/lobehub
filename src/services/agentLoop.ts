@@ -5,6 +5,8 @@ import {
   type LoopActionDecision,
   loopActionDecisionSchema,
   loopActionSchema,
+  type LoopBrowserTiming,
+  loopBrowserTimingSchema,
   type LoopCommandInput,
   loopCommandInputSchema,
   loopCommandResultSchema,
@@ -77,6 +79,13 @@ export const createLoopClient = (workspaceId?: string | null) => {
     return schema.parse(await response.json());
   };
   return {
+    timing: (operationId: string, timing: LoopBrowserTiming) =>
+      request(
+        `views/${encodeURIComponent(operationId)}/timing`,
+        z.object({ ok: z.literal(true) }),
+        loopBrowserTimingSchema.parse(timing),
+        AbortSignal.timeout(5000),
+      ),
     actions: (topicId: string, threadId?: string | null, signal?: AbortSignal) => {
       const query = new URLSearchParams({ topicId });
       if (threadId) query.set('threadId', threadId);

@@ -1,13 +1,32 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import type { ChatTopic, ConversationContext } from '@lobechat/types';
+import type { ChatTopic, ConversationContext, ExecAgentResult } from '@lobechat/types';
 import { delay } from 'es-toolkit';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { createLoopClient } from '@/services/agentLoop';
 import type { ChatStore } from '@/store/chat/store';
+import { beginLoopTiming } from '@/utils/loopBrowserTiming';
 
+import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
 import type { ConnectGatewayParams } from './gatewayConnection';
 import { bindBrowserActions } from './loopBrowserActions';
 import { LoopSubscription } from './loopSubscription';
+
+export function measureLoopStart({
+  browserSubmittedAt,
+  context,
+  precreatedResult,
+}: ExecuteGatewayAgentParams) {
+  if (browserSubmittedAt === undefined || context.agentShareId || precreatedResult) return;
+  const workspaceId = getActiveWorkspaceId();
+  const requestAt = performance.now();
+  return ({ operationId, assistantMessageId, engine }: ExecAgentResult) => {
+    if (engine !== 'go-v1') return;
+    beginLoopTiming(operationId, assistantMessageId, browserSubmittedAt, requestAt, (timing) =>
+      createLoopClient(workspaceId).timing(operationId, timing),
+    );
+  };
+}
 
 /** A follow-up is accepted into the current inbox, then started in a separate
  * operation by the outbox. Discover that handoff without keeping a socket

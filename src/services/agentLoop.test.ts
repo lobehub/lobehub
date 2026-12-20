@@ -18,6 +18,20 @@ describe('loop control client', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('sends only fixed clock offsets, pinned to the submitting workspace', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    const input = { requestMs: 4, responseMs: 17, terminalMs: 60, appliedMs: 62 };
+    await createLoopClient('original').timing('op', input);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/loop/v1/views/op/timing');
+    expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('original');
+    expect(JSON.parse(String(init?.body))).toEqual(input);
+    expect(() =>
+      createLoopClient(null).timing('op', { ...input, prompt: 'text' } as typeof input),
+    ).toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['original', 'original'],
     [null, null],

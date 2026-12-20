@@ -80,7 +80,7 @@ import {
   waitForGatewayConnected,
 } from './gatewayStartRequest';
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
-import { createLoopSession } from './loopSession';
+import { createLoopSession, measureLoopStart } from './loopSession';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -447,7 +447,7 @@ export class GatewayActionImpl {
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
     const loop =
       go && !agentShareId ? createLoopSession(this.#get, params, eventBuffer.push) : undefined;
-    if (loop) client.on('connected', loop.refresh);
+    if (loop) client.on('connected', loop.connected);
 
     // Track connection in store
     this.#set(
@@ -851,6 +851,7 @@ export class GatewayActionImpl {
       executionContext,
       clientIds?.userMessageParentId,
     );
+    const measureResponse = measureLoopStart(params);
     const startRequest = precreatedResult
       ? undefined
       : agentShareId
@@ -909,6 +910,7 @@ export class GatewayActionImpl {
     // the persisted turn is reconciled instead of being taken back.
     if (startRequest) onStartRequestSent?.();
     const serverResult = precreatedResult ?? (await startRequest!);
+    measureResponse?.(serverResult);
     // A member continuation names the supervisor's run as `operationId` (safe
     // for older clients); this run is the member's continuation.
     const result: ExecAgentResult =

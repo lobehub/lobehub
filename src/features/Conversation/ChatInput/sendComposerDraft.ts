@@ -63,6 +63,7 @@ export const sendComposerDraft = async (
   }: Omit<Parameters<SendButtonHandler>[0], 'editor'>,
   { contextKey, gate, sendMessage, storeApi }: ComposerSendDeps,
 ) => {
+  const browserSubmittedAt = performance.now();
   // Get instant values from stores at trigger time
   const fileStore = useFileStore.getState();
   const uploadList = fileChatSelectors.chatUploadFileList(contextKey)(fileStore);
@@ -250,6 +251,7 @@ export const sendComposerDraft = async (
 
     // Fire and forget - send with captured message
     await sendMessage({
+      browserSubmittedAt,
       contextSelections,
       ...(followUpMode && { followUpMode }),
       editorData,
