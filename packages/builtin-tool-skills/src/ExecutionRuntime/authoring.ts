@@ -84,9 +84,15 @@ const escapeAttr = (value: string) =>
 const describeFiles = (files: string[]) =>
   files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
 
-/** Lets the agent hand the user a link that opens the skill, not just its name. */
-const describeLink = (url?: string) =>
-  url ? ` Its page is ${url}; include this link when you tell the user about the skill.` : '';
+/**
+ * Lets the agent hand the user a link that opens the skill. The skill's name is
+ * the link text: a bare URL, or a generic word like "link", renders as a chip
+ * that says nothing about which skill it opens.
+ */
+const describeLink = (name: string, url?: string) =>
+  url
+    ? ` When you tell the user about the skill, write its name as a Markdown link to its page, [${name}](${url}), not the name followed by the URL or a separate "link".`
+    : '';
 
 /**
  * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
@@ -265,7 +271,7 @@ export class SkillAuthoringRuntime {
       };
 
       return {
-        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
+        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };
@@ -305,7 +311,7 @@ export class SkillAuthoringRuntime {
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };
