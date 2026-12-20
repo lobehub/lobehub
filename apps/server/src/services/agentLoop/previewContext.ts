@@ -212,5 +212,5 @@ export async function previewContext(
     current.agent.updatedAt.getTime() !== agent.updatedAt.getTime()
   )
     throw new ConnectError('Context changed, refresh the preview', Code.Aborted);
-  return publicEstimate(estimate);
+  return publicEstimate(estimate, route);
 }

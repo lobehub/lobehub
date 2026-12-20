@@ -1317,6 +1317,10 @@ export default {
   'loop.context.reasoningUsage': 'Reasoning {{amount}}',
   'loop.context.total': 'Total {{amount}}',
   'loop.context.mediaCount': 'Media items {{amount}}',
+  'loop.context.beforeCompression':
+    'Compression threshold {{threshold}} · {{remaining}} more tokens before compression',
+  'loop.context.safety': 'Safety margin {{amount}}',
+  'loop.context.noDraft': 'No draft included',
   'loop.context.inputLimit': 'Input budget {{amount}}',
   'loop.context.missingUsage': 'The provider did not report usage for this request.',
   'loop.context.other': 'Other inputs',

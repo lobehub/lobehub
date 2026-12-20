@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { loopContextSchema, loopContextSummarySchema } from '@lobechat/types';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/plan_pb';
+import type { ContextEstimate, Route } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { loadActions } from './actionState';
 import { contextService, viewService } from './delivery';
@@ -17,7 +17,7 @@ function count(value: bigint) {
   return Number(value);
 }
 
-export function publicEstimate(estimate: ContextEstimate) {
+export function publicEstimate(estimate: ContextEstimate, route?: Route) {
   const input = count(estimate.input),
     budget = count(estimate.budget);
   return loopContextSchema.parse({
@@ -36,6 +36,12 @@ export function publicEstimate(estimate: ContextEstimate) {
     media: count(estimate.media),
     pendingActions: estimate.pendingActions,
     compression: estimate.compression,
+    // The worker compares the effective budget with the configured threshold.
+    // Keep the independent input limit and output reservation out of this difference.
+    compressionThreshold: route
+      ? Math.min(budget, count(route.compressionThreshold ?? estimate.budget))
+      : undefined,
+    safetyMargin: route ? count(route.safetyMargin) : undefined,
     sections: estimate.sections.map(({ id, label, estimated, tokens }) => ({
       id,
       label,
@@ -124,7 +130,7 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     turnId: operationId,
     generation: state.generation,
     historyRev: state.historyRev,
-    preview: publicEstimate(estimate),
+    preview: publicEstimate(estimate, plan.route),
     last: liveLast ?? lastAttempt(state.contextJson),
   });
 }

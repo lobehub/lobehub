@@ -22,6 +22,9 @@ export const loopActionSchema = z.object({
   callId: id,
   deadlineMs: seq,
   executor: z.string(),
+  inputRequired: z.boolean().optional(),
+  inputRound: seq.optional(),
+  parentActionId: id.optional(),
   name: id,
   result: z.unknown().optional(),
   status,
@@ -35,6 +38,7 @@ export const loopContextSchema = z.object({
   attemptId: id.optional(),
   budget: seq.optional(),
   compression: z.string().optional(),
+  compressionThreshold: seq.optional(),
   disposition: z.string().optional(),
   estimated: z.boolean(),
   estimator: z.string().optional(),
@@ -48,6 +52,7 @@ export const loopContextSchema = z.object({
   rawInput: seq.optional(),
   remaining: z.number().int(),
   reserved: seq,
+  safetyMargin: seq.optional(),
   sampledAt: seq.optional(),
   sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
   speed: z
@@ -148,6 +153,49 @@ export const loopActionDecisionSchema = z.object({
   version: seq,
 });
 export type LoopActionDecision = z.infer<typeof loopActionDecisionSchema>;
+/** Only the owner may fetch the private challenge. Transport state, URLs and
+ * form answers never travel in an ordinary action or gateway projection. */
+export const loopToolInputSchema = z.object({
+  version: seq,
+  round: seq,
+  requests: z.record(
+    id,
+    z.union([
+      z.object({ mode: z.literal('url'), message: z.string(), url: z.string() }),
+      z.object({
+        mode: z.literal('form').optional(),
+        message: z.string(),
+        requestedSchema: z.record(z.string(), z.unknown()),
+      }),
+    ]),
+  ),
+});
+export type LoopToolInput = z.infer<typeof loopToolInputSchema>;
+export const loopToolAnswerSchema = z
+  .object({
+    commandId: commandIdentity.commandId,
+    version: seq,
+    round: seq,
+    responses: z.record(
+      id,
+      z
+        .object({
+          action: z.enum(['accept', 'decline', 'cancel']),
+          content: z
+            .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]))
+            .optional(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type LoopToolAnswer = z.infer<typeof loopToolAnswerSchema>;
+export const loopToolAnswerResultSchema = z.object({
+  accepted: z.boolean(),
+  duplicate: z.boolean(),
+  version: seq,
+});
+export type LoopToolAnswerResult = z.infer<typeof loopToolAnswerResultSchema>;
 export const loopActionClaimInputSchema = z.object({
   argsDigest: loopActionSchema.shape.argsDigest,
   claimId: id,

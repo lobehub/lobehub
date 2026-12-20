@@ -58,6 +58,24 @@ export const draftTokens = (text: string) => {
   return Math.ceil(quarters / 4) + 4;
 };
 
+/** Input capacity and the point where existing history must be compressed
+ * answer different questions. Do not infer a threshold from the window. */
+export const inputCapacity = (value: LoopContext, hasPendingMedia = false) => {
+  if (
+    !value.window ||
+    value.unknown?.includes('window') ||
+    value.unknown?.includes('media_tokens') ||
+    hasPendingMedia
+  )
+    return;
+  const threshold = value.compressionThreshold;
+  return {
+    percent: Math.round((value.input / value.window) * 1000) / 10,
+    beforeCompression: threshold === undefined ? undefined : Math.max(0, threshold - value.input),
+    available: Math.max(0, value.remaining),
+  };
+};
+
 export const includeDraft = (preview: LoopContext, text: string) => {
   const amount = draftTokens(text);
   if (!amount) return preview;
@@ -65,6 +83,11 @@ export const includeDraft = (preview: LoopContext, text: string) => {
   return {
     ...preview,
     estimated: true,
+    compression:
+      preview.compressionThreshold !== undefined &&
+      preview.input + amount > preview.compressionThreshold
+        ? 'may_compress'
+        : preview.compression,
     input: preview.input + amount,
     remaining,
     overage: Math.max(0, -remaining),

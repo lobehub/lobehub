@@ -3,7 +3,7 @@ import { Code } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { ContextEstimateSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { ContextEstimateSchema, RouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { contextSummary, publicEstimate } from './contextSummary';
 import type { LockedTurn } from './state';
@@ -28,7 +28,7 @@ vi.mock('./delivery', () => ({
 
 const deployment = {} as LoopDeployment;
 const caller = { userId: 'owner' };
-const plan = { route: { model: 'model', provider: 'provider' } };
+const plan = { route: create(RouteSchema, { model: 'model', provider: 'provider' }) };
 const contextJson = (disposition: string) =>
   JSON.stringify({
     disposition,
@@ -47,7 +47,8 @@ const estimate = create(ContextEstimateSchema, {
   operationId: 'op',
   generation: 1n,
   historyRev: 2n,
-  ...plan.route,
+  model: plan.route.model,
+  provider: plan.route.provider,
   input: 35n,
   window: 40n,
   budget: 30n,
@@ -145,6 +146,20 @@ describe('read-only context preview', () => {
       });
     },
   );
+  it('projects the runtime threshold separately from the safety margin and budget', () => {
+    const route = create(RouteSchema, { safetyMargin: 5n, compressionThreshold: 25n });
+    expect(publicEstimate(estimate, route)).toMatchObject({
+      budget: 30,
+      compressionThreshold: 25,
+      safetyMargin: 5,
+    });
+    expect(
+      publicEstimate(estimate, { ...route, compressionThreshold: 80n }).compressionThreshold,
+    ).toBe(30);
+    expect(publicEstimate(estimate, plan.route).compressionThreshold).toBe(30);
+    expect(publicEstimate(estimate).compressionThreshold).toBeUndefined();
+  });
+
   it('rejects stale routes and cannot round an unsafe counter', async () => {
     deps.preview.mockResolvedValue({ ...estimate, model: 'other' });
     await expect(contextSummary(fixture(), deployment, caller)).rejects.toMatchObject({

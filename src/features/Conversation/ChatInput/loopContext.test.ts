@@ -8,6 +8,7 @@ import {
   confirmedBudget,
   draftTokens,
   includeDraft,
+  inputCapacity,
   isContextCommand,
   readLoopContext,
 } from './loopContext';
@@ -109,6 +110,22 @@ describe('read-only Loop context', () => {
     expect(preview.sections).toEqual([]);
     expect(includeDraft(preview, '/context')).toBe(preview);
   });
+  it('separates room for more input from room before compression and recalculates both for drafts', () => {
+    const base = { ...preview, compressionThreshold: 13, compression: 'none' };
+    expect(inputCapacity(base)).toEqual({ available: 3, beforeCompression: 1, percent: 60 });
+    const next = includeDraft(base, 'hello');
+    expect(inputCapacity(next)).toEqual({ available: 0, beforeCompression: 0, percent: 90 });
+    expect(next.compression).toBe('may_compress');
+    expect(base.compression).toBe('none');
+    expect(inputCapacity(preview)?.beforeCompression).toBeUndefined();
+  });
+  it('avoids percentages and false remaining capacity when media or context size is missing', () => {
+    expect(inputCapacity({ ...preview, unknown: ['window'] })).toBeUndefined();
+    expect(inputCapacity({ ...preview, window: 0 })).toBeUndefined();
+    expect(inputCapacity({ ...preview, unknown: ['media_tokens'] })).toBeUndefined();
+    expect(inputCapacity(preview, true)).toBeUndefined();
+  });
+
   it('uses a branch preview without an operation and keeps the previous usage after a model switch', async () => {
     const alternate = { ...query, model: 'next' };
     const client = {

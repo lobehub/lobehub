@@ -20,6 +20,7 @@ import {
   branchOperation,
   confirmedBudget,
   includeDraft,
+  inputCapacity,
   type LoopBudgetDetails,
   readLoopContext,
 } from './loopContext';
@@ -112,7 +113,7 @@ const BudgetCard = ({
     return key ? t(key) : fallback;
   };
   const uncertain = !value.window || value.unknown?.includes('window');
-  const capacityUncertain = uncertain || value.unknown?.includes('media_tokens') || extraDraft;
+  const capacity = inputCapacity(value, extraDraft);
   const stats = Object.entries(usageFields).flatMap(([field, key]) => {
     const amount = value.usage?.[field];
     return typeof amount === 'number' ? [t(key, { amount: number(amount) })] : [];
@@ -123,7 +124,14 @@ const BudgetCard = ({
     <Flexbox
       gap={8}
       padding={14}
-      style={{ border: `1px solid ${cssVar.colorBorderSecondary}`, borderRadius: 12 }}
+      style={{
+        border: `1px solid ${cssVar.colorBorderSecondary}`,
+        borderRadius: 12,
+        flexShrink: 0,
+        minWidth: 0,
+        maxWidth: '100%',
+        overflowWrap: 'anywhere',
+      }}
     >
       <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
         <Text weight={600}>{t(preview ? 'loop.context.next' : 'loop.context.last')}</Text>
@@ -137,13 +145,17 @@ const BudgetCard = ({
           {number(value.input)} / {uncertain ? unknown : number(value.window)}
         </Text>
         <Text type={'secondary'}>
+          {capacity &&
+            (capacity.percent === 0 && value.input > 0
+              ? '<' + number(0.1) + '% · '
+              : number(capacity.percent) + '% · ')}
           {t(value.estimated ? 'loop.context.estimate' : 'loop.context.measured')}
         </Text>
       </Flexbox>
       {preview ? (
         <Text>
           {t('loop.context.capacity', {
-            available: capacityUncertain ? unknown : number(Math.max(0, value.remaining)),
+            available: capacity ? number(capacity.available) : unknown,
             reserved: number(value.reserved),
           })}
         </Text>
@@ -151,14 +163,30 @@ const BudgetCard = ({
         <Text>
           {t('loop.context.output', {
             output: typeof output === 'number' ? number(output) : unknown,
-            remaining: uncertain ? unknown : number(Math.max(0, value.window - value.input)),
+            remaining: capacity ? number(Math.max(0, value.window - value.input)) : unknown,
           })}
         </Text>
       )}
       {preview && !uncertain && value.budget !== undefined && (
         <Text type={'secondary'}>
           {t('loop.context.inputLimit', { amount: number(value.budget) })}
+          {value.safetyMargin !== undefined &&
+            ' · ' + t('loop.context.safety', { amount: number(value.safetyMargin) })}
         </Text>
+      )}
+      {preview && !uncertain && value.compressionThreshold !== undefined && (
+        <Text type={'secondary'}>
+          {t('loop.context.beforeCompression', {
+            threshold: number(value.compressionThreshold),
+            remaining:
+              capacity?.beforeCompression === undefined
+                ? unknown
+                : number(capacity.beforeCompression),
+          })}
+        </Text>
+      )}
+      {preview && !value.sections.some(({ id }) => id === 'draft') && (
+        <Text type={'secondary'}>{t('loop.context.noDraft')}</Text>
       )}
       {!preview && stats.length > 0 && <Text type={'secondary'}>{stats.join(' · ')}</Text>}
       {!preview && value.disposition === 'sent' && !value.usage && (
@@ -175,7 +203,7 @@ const BudgetCard = ({
       {value.sections
         .filter((section) => section.tokens > 0)
         .map((section) => (
-          <Flexbox horizontal gap={10} justify={'space-between'} key={section.id}>
+          <Flexbox horizontal gap={10} justify={'space-between'} key={section.id} wrap={'wrap'}>
             <Text type={'secondary'}>
               {section.id === 'draft' ? t('loop.context.draft') : label(section.id, section.label)}
             </Text>
@@ -344,8 +372,18 @@ const LoopContextModal = ({
     identity,
   ]);
   return (
-    <Modal open footer={null} title={t('loop.context.title')} width={540} onCancel={onClose}>
-      <Flexbox gap={12} style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+    <Modal
+      open
+      footer={null}
+      styles={{ wrapper: { width: '100vw', height: '100dvh' } }}
+      title={t('loop.context.title')}
+      width={'min(540px, calc(100vw - 32px))'}
+      onCancel={onClose}
+    >
+      <Flexbox
+        gap={12}
+        style={{ maxHeight: 'min(70vh, calc(100dvh - 144px))', overflowY: 'auto', minWidth: 0 }}
+      >
         {!result ? (
           <Spin />
         ) : result === 'error' ? (
