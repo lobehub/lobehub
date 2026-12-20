@@ -307,6 +307,8 @@ export class HeteroToolBridge {
 
   exec = async (input: {
     dispatch?: McpDispatch;
+    /** Only bound by an approved server action, never a caller-supplied manifest. */
+    expectedSource?: Exclude<CatalogExecution, 'builtin'>;
     api: string;
     arguments?: Record<string, unknown>;
     identifier: string;
@@ -326,6 +328,12 @@ export class HeteroToolBridge {
         'NOT_FOUND',
       );
     }
+    if (
+      input.dispatch &&
+      (connector.execution !== input.expectedSource ||
+        connectors.filter((entry) => entry.identifier === input.identifier).length !== 1)
+    )
+      throw new HeteroToolBridgeError('Connector source changed.', 'FORBIDDEN');
     if (!connector.tools.some((tool) => tool.name === input.api)) {
       throw new HeteroToolBridgeError(
         `"${input.identifier}" has no callable API "${input.api}". Use lobehub_search with category "${input.identifier}" to list its APIs.`,

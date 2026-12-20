@@ -15,12 +15,14 @@ import {
   type McpDeviceBinding,
   shouldConnectViaDevice,
 } from '@lobechat/utils/mcpEndpoint';
+import { isRecord } from '@lobechat/utils/object';
 
 import type { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import { ConnectorMcpConnectionType, ConnectorToolPermission } from '@/database/schemas';
 import type { McpDispatch } from '@/libs/mcp/catalog';
+import { McpSuspended } from '@/libs/mcp/continuation';
 import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
 import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -483,6 +485,14 @@ export const callConnectorToolById = async (
   }
 
   ctx.dispatch?.signal.throwIfAborted();
+  if (ctx.dispatch) {
+    if (
+      !isRecord(tool.inputSchema) ||
+      tools.filter((item) => item.toolName === params.toolName).length !== 1
+    )
+      throw new ConnectorToolCallError('FORBIDDEN', 'MCP tool definition is not available');
+    ctx = { ...ctx, dispatch: { ...ctx.dispatch, expectedSchema: tool.inputSchema } };
+  }
   // Keep the tool list fresh through normal use: if it hasn't been synced in a
   // while, refresh it from the upstream MCP server in the background so the user
   // never has to open the connector page and click Refresh by hand. HTTP-only,
@@ -499,9 +509,10 @@ export const callConnectorToolById = async (
       shouldConnectViaDevice(connectorMcpEndpoint(connector), {
         deviceGatewayConfigured: deviceGateway.isConfigured,
       });
-    const refreshContext = relayedViewCall
-      ? undefined
-      : connectorSyncContextForRow(ctx, connector, ctx.serverDB);
+    const refreshContext =
+      relayedViewCall || ctx.dispatch?.device
+        ? undefined
+        : connectorSyncContextForRow(ctx, connector, ctx.serverDB);
     if (refreshContext) {
       scheduleStaleConnectorToolsRefresh(
         [
@@ -547,6 +558,7 @@ export const callConnectorToolById = async (
     recipient.resolve({
       apiName: params.toolName,
       arguments: account.argsStr,
+      expectedSchema: ctx.dispatch!.expectedSchema!,
       params: toGatewayMcpParams(mcp),
     });
     return { success: true, content: '' };
@@ -604,18 +616,22 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    report({
-      errorCode: failure ? 'CALL_FAILED' : undefined,
-      errorMessage: failure?.message,
-      identifier: connector.identifier,
-      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-      requestPayload: params.args,
-      result,
-      startTime,
-      success: !failure,
-      toolName: params.toolName,
-    });
+    // A task poll or input suspension still owns the same logical call.
+    // Only terminal calls count, and resumed dispatches keep credentials,
+    // private inputs and arbitrary provider errors out of external reports.
+    if (!(failure instanceof McpSuspended))
+      report({
+        errorCode: failure ? 'CALL_FAILED' : undefined,
+        errorMessage: ctx.dispatch ? undefined : failure?.message,
+        identifier: connector.identifier,
+        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+        requestPayload: ctx.dispatch ? undefined : params.args,
+        result: ctx.dispatch ? undefined : result,
+        startTime,
+        success: !failure,
+        toolName: params.toolName,
+      });
   }
 };
 

@@ -58,6 +58,7 @@ async function invoke(mode: string) {
       roots: await trustedMcpRoots(config, scope),
       apiName: 'check',
       arguments: '{}',
+      expectedSchema: mode === 'changed' ? { type: 'object', properties: {} } : { type: 'object' },
       singleDispatch: true,
       timeout: 1800,
       cancelOn: AbortSignal.timeout(3000),
@@ -66,6 +67,13 @@ async function invoke(mode: string) {
   );
 }
 describe('device-local MCP roots', () => {
+  it('does not send a call when a same-name tool changed its schema', async () => {
+    allow('changed');
+    expect((await invoke('changed')).success).toBe(false);
+    const wire = await readFile(path.join(home, 'wire'), 'utf8');
+    expect(wire).toContain('tools/list');
+    expect(wire).not.toContain('tools/call');
+  });
   it.each(['legacy', 'modern'])(
     'answers a bound request over a real %s process and disconnects',
     async (mode) => {

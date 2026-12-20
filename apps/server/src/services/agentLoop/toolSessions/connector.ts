@@ -38,6 +38,14 @@ export async function executeConnector(
     )
       revoked();
   } else if (tool.executor !== 'mcp' && tool.executor !== 'plugin') revoked();
+  const expectedSource = tool.executor === 'plugin' ? tool.scopes[0] : 'mcp';
+  if (
+    expectedSource !== 'mcp' &&
+    expectedSource !== 'composio' &&
+    expectedSource !== 'lobehubSkill'
+  )
+    revoked();
+  if ((tool.executor === 'plugin') === (expectedSource === 'mcp')) revoked();
   dispatch.signal.throwIfAborted();
   const settings = await new UserModel(db, run.userId).getUserSettings();
   const market = settings?.market;
@@ -56,6 +64,7 @@ export async function executeConnector(
     }),
   });
   return bridge.exec({
+    expectedSource,
     dispatch,
     identifier: tool.namespace,
     api: tool.apiName,

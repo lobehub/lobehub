@@ -33,6 +33,7 @@ export interface DeviceMcpCall {
    * end with `cancel`.
    */
   cancelOn?: AbortSignal;
+  expectedSchema?: Record<string, unknown>;
   params: GatewayMcpParams;
   roots?: () => Promise<Array<{ uri: string }>>;
   singleDispatch?: boolean;
@@ -183,7 +184,11 @@ export async function executeDeviceMcpCall(
       mcpApps,
       timeoutMs: call.timeout,
       ...(call.singleDispatch && {
-        singleDispatch: { signal: call.cancelOn, ...(call.roots && { roots: call.roots }) },
+        singleDispatch: {
+          signal: call.cancelOn,
+          expectedSchema: call.expectedSchema,
+          ...(call.roots && { roots: call.roots }),
+        },
       }),
     };
     const elicitation = call.params.elicitation;

@@ -17,6 +17,7 @@ const fields = z.record(z.string(), z.string());
 const invocation = z
   .object({
     apiName: id,
+    expectedSchema: z.record(z.string(), z.unknown()),
     arguments: z.string().max(256 * 1024),
     params: z.discriminatedUnion('type', [
       z

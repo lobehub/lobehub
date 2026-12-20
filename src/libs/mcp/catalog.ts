@@ -5,13 +5,21 @@ import type { McpInteraction } from './continuation';
 
 /** A caller that persists its own dispatch must see the result of exactly one
  * invocation, including an indeterminate connection loss. */
-export type DeviceMcpInvocation = { params: GatewayMcpParams; apiName: string; arguments: string };
+export type DeviceMcpInvocation = {
+  params: GatewayMcpParams;
+  apiName: string;
+  arguments: string;
+  expectedSchema: Record<string, unknown>;
+};
 export interface McpDispatch {
   device?: {
     deviceId: string;
     workspaceId?: string;
     resolve: (invocation: DeviceMcpInvocation) => void;
   };
+  /** Last complete, authorized catalog. A fresh server may expose a
+   * different operation under the same name and accept the original args. */
+  expectedSchema?: Record<string, unknown>;
   interaction?: McpInteraction;
   onProgress?: (progress: Progress) => void;
   signal: AbortSignal;

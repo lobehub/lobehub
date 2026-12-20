@@ -117,6 +117,7 @@ export interface StdioMCPClientParams {
 
 export type MCPClientParams = HttpMCPClientParams | StdioMCPClientParams;
 export interface DeviceMcpGrant {
+  expectedSchema?: Record<string, unknown>;
   roots?: () => Promise<Array<{ uri: string }>>;
   signal?: AbortSignal;
 }

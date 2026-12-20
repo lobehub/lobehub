@@ -72,6 +72,23 @@ describe('owned MCP dispatch', () => {
       success: false,
     });
   });
+  it('refuses a changed remote schema even when the arguments still validate', async () => {
+    const request = input();
+    expect(
+      await service.callTool({
+        ...request,
+        dispatch: { ...request.dispatch, expectedSchema: { type: 'object' } },
+      }),
+    ).toMatchObject({ success: false });
+    expect(client.call).not.toHaveBeenCalled();
+    expect(
+      await service.callTool({
+        ...request,
+        dispatch: { ...request.dispatch, expectedSchema: tool.inputSchema },
+      }),
+    ).toMatchObject({ success: true });
+    expect(client.call).toHaveBeenCalledTimes(1);
+  });
   it('rejects stale schemas, app-only tools, name collisions and missing tools', async () => {
     for (const list of [
       [],

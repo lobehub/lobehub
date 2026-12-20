@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { getMcpToolVisibility, isMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import { isRecord } from '@lobechat/utils/object';
 import Ajv from 'ajv';
@@ -7,10 +9,16 @@ import type { ToolCallResult } from '@/libs/mcp/types';
 
 const maxResultBytes = 1024 * 1024;
 
-export function acceptsModelCall(tools: McpTool[], name: string, args: unknown) {
+export function acceptsModelCall(
+  tools: McpTool[],
+  name: string,
+  args: unknown,
+  expectedSchema?: Record<string, unknown>,
+) {
   const matches = tools.filter((tool) => tool.name === name);
   if (matches.length !== 1 || !isRecord(args)) return false;
   const [current] = matches;
+  if (expectedSchema && !isDeepStrictEqual(current.inputSchema, expectedSchema)) return false;
   if (!isMcpToolVisibleTo(getMcpToolVisibility(current._meta, true), 'model')) return false;
   try {
     // Compile only for the current call. Never cache authorization or default

@@ -462,6 +462,7 @@ export class MCPClient {
                 (params.type === 'http' && !legacySse ? 'auto' : 'legacy')),
         },
         inputRequired: { autoFulfill: false },
+        listMaxPages: 64,
       },
     );
     // A server whose tools changed (a view's visibility, its `ui://` resource)
@@ -845,7 +846,11 @@ export class MCPClient {
   }
 
   async listTools() {
-    const { tools } = await this.mcp.listTools();
+    const { tools } = this.singleDispatch
+      ? await this.mcp.listTools(undefined, { signal: this.singleDispatch.signal })
+      : await this.mcp.listTools();
+    if (Buffer.byteLength(JSON.stringify(tools)) > 4 * 1024 * 1024)
+      throw new Error('Device MCP catalog exceeds the byte limit');
     this.toolUiMeta = this.mcpApps
       ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))
       : undefined;

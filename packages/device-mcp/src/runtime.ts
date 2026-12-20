@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   getMcpServerFingerprint,
   isMcpThreadEntrypoint,
@@ -594,8 +596,11 @@ export class DeviceMcpRuntime {
         const client = await this.createClient(params, { mcpApps: true }, options.singleDispatch);
         try {
           const listed = await client.listTools();
+          const matches = listed.filter((item) => item.name === toolName);
           if (
-            listed.filter((item) => item.name === toolName).length !== 1 ||
+            matches.length !== 1 ||
+            !options.singleDispatch.expectedSchema ||
+            !isDeepStrictEqual(matches[0].inputSchema, options.singleDispatch.expectedSchema) ||
             (await client.isToolHiddenFromModel(toolName))
           )
             throw new Error('MCP tool unavailable for this device.');
@@ -679,7 +684,7 @@ export class DeviceMcpRuntime {
       }
     } catch (error) {
       const enhanced = await withStdioOutput(error);
-      this.logger.error('callTool failed:', enhanced);
+      if (!options.singleDispatch) this.logger.error('callTool failed:', enhanced);
       throw enhanced;
     }
   }

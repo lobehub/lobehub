@@ -71,6 +71,7 @@ describe('authorized device MCP dispatch', () => {
       res.end(
         JSON.stringify({
           apiName: 'echo',
+          expectedSchema: { type: 'object', properties: {} },
           arguments: '{}',
           params: {
             name: 'fixture',

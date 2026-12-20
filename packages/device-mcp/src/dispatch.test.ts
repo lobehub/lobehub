@@ -1,0 +1,179 @@
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { describe, expect, it } from 'vitest';
+
+import { DeviceMcpRuntime } from './runtime';
+
+const tool = { name: 'write', inputSchema: { type: 'object', properties: {} } };
+const info = { name: 'fixture', version: '1' };
+async function localEndpoint(
+  mode: 'sse' | 'streamable',
+  fault?: 'redirect' | 'disconnect' | 'visibility' | 'changed' | 'stall',
+) {
+  const seen: string[] = [];
+  const headers: string[] = [];
+  let stream: ServerResponse | undefined;
+  let signalReady!: () => void;
+  const stalled = new Promise<void>((resolve) => {
+    signalReady = resolve;
+  });
+  const server = createServer(async (req, res) => {
+    headers.push(req.headers.authorization ?? '');
+    if (req.url === '/elsewhere') {
+      seen.push('redirect');
+      res.writeHead(404).end();
+      return;
+    }
+    if (fault === 'redirect') {
+      res.writeHead(307, { Location: '/elsewhere' }).end();
+      return;
+    }
+    if (req.method === 'GET') {
+      if (mode !== 'sse') {
+        res.writeHead(405).end();
+        return;
+      }
+      stream = res;
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      res.write('event: endpoint\ndata: /messages\n\n');
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { id, method } = JSON.parse(raw);
+    seen.push(method);
+    if (id == null) {
+      res.writeHead(202).end();
+      return;
+    }
+    const capabilities = { tools: {} };
+    let result: object;
+    if (method === 'initialize')
+      result = { capabilities, serverInfo: info, protocolVersion: '2025-11-25' };
+    else if (method === 'server/discover')
+      result = { capabilities, supportedVersions: ['2026-07-28'], cacheScope: 'private', ttlMs: 0 };
+    else if (method === 'tools/list') {
+      if (fault === 'stall') {
+        signalReady();
+        return;
+      }
+      result = {
+        tools: [
+          {
+            ...tool,
+            ...(fault === 'visibility' && { _meta: { ui: { visibility: ['app'] } } }),
+            ...(fault === 'changed' && { inputSchema: { type: 'object' } }),
+          },
+        ],
+        cacheScope: 'private',
+        ttlMs: 0,
+      };
+    } else {
+      if (fault === 'disconnect') {
+        res.destroy();
+        stream?.destroy();
+        return;
+      }
+      result = { content: [{ type: 'text', text: 'accepted' }] };
+    }
+    const packet = JSON.stringify({
+      jsonrpc: '2.0',
+      id,
+      result:
+        mode === 'sse'
+          ? result
+          : {
+              ...result,
+              resultType: 'complete',
+              _meta: { 'io.modelcontextprotocol/serverInfo': info },
+            },
+    });
+    if (mode === 'sse') {
+      res.writeHead(202).end();
+      stream?.write('event: message\ndata: ' + packet + '\n\n');
+    } else res.writeHead(200, { 'content-type': 'application/json' }).end(packet);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const runtime = new DeviceMcpRuntime({
+    getMediaUrl: async (key) => key,
+    uploadMedia: async () => undefined,
+  });
+  const abort = new AbortController();
+  return {
+    seen,
+    headers,
+    stalled,
+    cancel: () => abort.abort(),
+    close: async () => {
+      await runtime.dispose();
+      stream?.end();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+    invoke: () =>
+      runtime.runTool(
+        {
+          type: 'http',
+          transport: mode,
+          protocolVersion: mode === 'sse' ? 'legacy' : '2026-07-28',
+          name: 'fixture',
+          url: 'http://127.0.0.1:' + port + '/mcp',
+          auth: { type: 'bearer', token: 'local-test' },
+        },
+        tool.name,
+        {},
+        {
+          singleDispatch: {
+            expectedSchema: tool.inputSchema,
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
+          },
+          timeoutMs: 2000,
+        },
+      ),
+  };
+}
+describe.each(['sse', 'streamable'] as const)('durable device HTTP %s', (transport) => {
+  it('runs one authorized write in an isolated session', async () => {
+    const endpoint = await localEndpoint(transport);
+    try {
+      expect(await endpoint.invoke()).toMatchObject({ success: true, content: 'accepted' });
+      expect(endpoint.seen.filter((x) => x === 'tools/call')).toHaveLength(1);
+      expect(endpoint.headers.every((value) => value === 'Bearer local-test')).toBe(true);
+    } finally {
+      await endpoint.close();
+    }
+  });
+  it.each(['redirect', 'visibility', 'changed', 'disconnect'] as const)(
+    'stops on %s without sending a duplicate',
+    async (fault) => {
+      const endpoint = await localEndpoint(transport, fault);
+      try {
+        await expect(endpoint.invoke()).rejects.toThrow();
+        expect(endpoint.seen).not.toContain('redirect');
+        expect(endpoint.seen.filter((x) => x === 'tools/call')).toHaveLength(
+          fault === 'disconnect' ? 1 : 0,
+        );
+      } finally {
+        await endpoint.close();
+      }
+    },
+  );
+  it('interrupts a blocked discovery before the write', async () => {
+    const endpoint = await localEndpoint(transport, 'stall');
+    try {
+      const pending = endpoint.invoke();
+      await endpoint.stalled;
+      endpoint.cancel();
+      await expect(pending).rejects.toThrow();
+      expect(endpoint.seen).not.toContain('tools/call');
+    } finally {
+      await endpoint.close();
+    }
+  });
+});

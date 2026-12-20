@@ -494,7 +494,7 @@ export class MCPService {
       if (options.dispatch) {
         options.dispatch.signal.throwIfAborted();
         const catalog = await client.listTools({ refreshCatalog: true });
-        if (!acceptsModelCall(catalog, toolName, args)) {
+        if (!acceptsModelCall(catalog, toolName, args, options.dispatch.expectedSchema)) {
           return { content: 'MCP tool unavailable or arguments no longer valid.', success: false };
         }
         options.dispatch.signal.throwIfAborted();
