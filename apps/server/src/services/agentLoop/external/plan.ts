@@ -88,7 +88,7 @@ export async function prepareExternal(
   const devices = new DeviceModel(db, userId, workspaceId);
   const device = workspaceId
     ? await devices.findWorkspaceDeviceById(deviceId)
-    : await devices.findByDeviceId(deviceId);
+    : await devices.findPersonalByDeviceId(deviceId);
   if (!device || device.userId !== userId || isManagedCloudDevice(device)) unavailable();
   const topic = await new TopicModel(db, userId, workspaceId).findById(turn.topicId);
   if (!topic || topic.agentId !== resolvedAgentId || topic.senderId) revoked();

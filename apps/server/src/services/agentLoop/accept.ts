@@ -420,6 +420,7 @@ export async function acceptLoopTurn(
           commandId,
           child?.child.virtual ? supported?.filter((feature) => feature !== 'child.v1') : supported,
           external,
+          profile?.gateway,
         );
         if (child) await constrainChildPlan(plan, child);
         if (!profile) conflict();

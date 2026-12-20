@@ -64,14 +64,11 @@ export function sourceClock(
   const tools = workspaceId
     ? sql`workspace_id=${workspaceId}`
     : sql`user_id=${userId} and workspace_id is null`;
-  return sql<string>`jsonb_build_array(
+  return sql<string>`jsonb_build_object('grants', jsonb_build_array(
     (select xmin::text from agents where id=${agentId}),
     (select xmin::text from user_settings where id=${userId}),
     (select xmin::text from workspace_user_settings where workspace_id=${workspaceId ?? null} and user_id=${userId}),
     (select xmin::text from agent_shares where id=${shareId ?? null}),
-    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),
-    (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(d.xmin::text::bigint)) from agent_documents a
-      join documents d on d.id=a.document_id where a.agent_id=${agentId}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(k.xmin::text::bigint)) from agents_knowledge_bases a
       join knowledge_bases k on k.id=a.knowledge_base_id where a.agent_id=${agentId}),
     (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(f.xmin::text::bigint),sum(d.xmin::text::bigint)) from agents_files a
@@ -82,7 +79,21 @@ export function sourceClock(
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connectors where ${tools}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_connector_tools where ${tools}),
     (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_installed_plugins where user_id=${userId})
-  )::text`;
+  )::text, 'instructions', jsonb_build_array(
+    (select jsonb_build_array(count(*),sum(xmin::text::bigint)) from user_memory_persona_documents where user_id=${userId}),
+    (select jsonb_build_array(count(*),sum(a.xmin::text::bigint),sum(d.xmin::text::bigint)) from agent_documents a
+      join documents d on d.id=a.document_id where a.agent_id=${agentId})
+  ))::text`;
+}
+
+/** A tool can be uninstalled, rebound, or regain the same visible schema
+ * between two observations. Bind its grant to the authority's row versions
+ * as well as its definition. Instruction-only edits recompile the prefix
+ * independently. Keep aggregate counters as text to avoid JS rounding. */
+export function bindToolGrants(tools: Plan['tools'], clock: string) {
+  if (!tools.length) return;
+  const grants = sha256(JSON.parse(clock).grants);
+  for (const tool of tools) tool.version = version([tool.version, grants]);
 }
 
 /** Canonicalize object keys only. Arrays encode protocol and prompt order. */

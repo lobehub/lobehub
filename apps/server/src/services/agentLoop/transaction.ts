@@ -119,6 +119,7 @@ export async function readPlanBundle(turn: LockedTurn) {
     plan,
     sources,
     snapshot,
+    clock: stored.clock,
     changed: !!sources && sources.snapshot !== snapshot,
   };
 }

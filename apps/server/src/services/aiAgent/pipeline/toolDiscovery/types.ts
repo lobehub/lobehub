@@ -29,6 +29,7 @@ import type { MarketService } from '@/server/services/market';
 
 import type { resolveServerSearchDecision } from '../../searchDecision';
 import type { InternalExecAgentParams } from '../../types';
+import type { DevicePool } from './reads';
 
 export interface ToolDiscoveryDeps {
   agentDocumentsService: AgentDocumentsService;
@@ -36,6 +37,12 @@ export interface ToolDiscoveryDeps {
   connectorModel: ConnectorModel;
   connectorToolModel: ConnectorToolModel;
   db: LobeChatDatabase;
+  /** Explicit run-scoped source. Its presence forbids legacy fallbacks even
+   * when the selected gateway is disabled or all candidates are offline. */
+  deviceDiscovery?: {
+    configured: boolean;
+    read: () => Promise<DevicePool>;
+  };
   getMarketService: () => Promise<MarketService>;
   messageModel: MessageModel;
   pluginModel: PluginModel;

@@ -103,7 +103,7 @@ export const resolveDevicePlan = async (
   // A bound managed cloud device that is offline is woken instead of leaving
   // the run unrouted. Only the ids the resolver can bind are candidates.
   const wakeableDevices =
-    gatewayConfigured && canUseDevice
+    !deps.deviceDiscovery && gatewayConfigured && canUseDevice
       ? await findWakeableManagedDevices(
           { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
           [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
@@ -252,13 +252,16 @@ export const resolveDevicePlan = async (
   // Opt-in capability from the existing system-info RPC. Older desktop and CLI
   // clients omit it, so they must never receive the new Computer Use manifest.
   const systemInfoDeviceId = canUseDevice && !disableLocalSystem ? activeDeviceId : undefined;
-  const supportedDeviceTools = systemInfoDeviceId
-    ? (
-        await traceDiscoveryStage('device_system_info', () =>
-          ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
-        )
-      )?.supportedTools
-    : undefined;
+  // The independent discovery path never probes a legacy socket. Device
+  // capabilities requiring an explicit opt-in remain disabled when absent.
+  const supportedDeviceTools =
+    systemInfoDeviceId && !deps.deviceDiscovery
+      ? (
+          await traceDiscoveryStage('device_system_info', () =>
+            ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
+          )
+        )?.supportedTools
+      : undefined;
 
   return {
     activeDeviceId,

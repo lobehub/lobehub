@@ -95,7 +95,7 @@ export const loopApi = router({
     .mutation(async ({ ctx, input }) => {
       const device = ctx.workspaceId
         ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-        : await ctx.deviceModel.findByDeviceId(input.deviceId);
+        : await ctx.deviceModel.findPersonalByDeviceId(input.deviceId);
       if (!device || device.userId !== ctx.userId) revoked();
       await assertDeviceOperable(ctx, input.deviceId, 'dispatch an MCP tool');
       await assertDeviceExecAllowed(ctx, input.deviceId);
@@ -108,7 +108,7 @@ export const loopApi = router({
       const { deviceId } = input.body;
       const device = ctx.workspaceId
         ? await ctx.deviceModel.findWorkspaceDeviceById(deviceId)
-        : await ctx.deviceModel.findByDeviceId(deviceId);
+        : await ctx.deviceModel.findPersonalByDeviceId(deviceId);
       if (!device || device.userId !== ctx.userId) revoked();
       await assertDeviceOperable(ctx, deviceId, 'stream a delegated agent');
       await assertDeviceExecAllowed(ctx, deviceId);
@@ -241,7 +241,7 @@ export const loopApi = router({
       throw new TRPCError({ code: 'PRECONDITION_FAILED' });
     const device = ctx.workspaceId
       ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-      : await ctx.deviceModel.findByDeviceId(input.deviceId);
+      : await ctx.deviceModel.findPersonalByDeviceId(input.deviceId);
     if (!device) throw new TRPCError({ code: 'NOT_FOUND' });
     if (input.kind === 'device' && device.userId !== ctx.userId) revoked();
     await assertDeviceOperable(ctx, input.deviceId, 'connect a device');

@@ -9,6 +9,7 @@ import { agentLoopBranches, agentLoopPlans, agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
+  type GatewayRoute,
   type Plan,
   PlanSchema,
   RouteSchema,
@@ -27,10 +28,12 @@ import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
 import { includeCodeMode } from './code/definition';
+import { loopDeviceDiscovery } from './deviceDiscovery';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts } from './modelRoute';
 import {
+  bindToolGrants,
   canonical,
   type HostSources,
   hostSources,
@@ -201,6 +204,7 @@ export async function projectSources(
   input: PlanInput,
   turn: PlanTurn,
   deployment: LoopDeployment,
+  gateway?: GatewayRoute,
 ) {
   const deps = {
     ...inputDeps,
@@ -214,12 +218,27 @@ export async function projectSources(
     workspaceId: deps.workspaceId,
   });
   if (params.disableTools || agentConfig.chatConfig?.toolMode === 'chat') {
+    if (params.requireDevice)
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: 'Device tools are disabled for this run.',
+      });
     const materials = await buildMaterials(deps, params, input, turn, settings);
     return { tools: [], materials };
   }
+  const deviceDiscovery = loopDeviceDiscovery(deps, deployment, gateway, {
+    canUseDevice: turn.canUseDevice && !params.shareGate,
+    requestedId:
+      turn.effectiveRequestedDeviceId ??
+      turn.topicBoundDeviceId ??
+      agentConfig.agencyConfig?.boundDeviceId ??
+      undefined,
+    target: agentConfig.agencyConfig?.executionTarget ?? undefined,
+  });
   const result = await discoverTools(
     {
       ...deps,
+      deviceDiscovery,
       getMarketService: () => deps.getMarketService(runFacts),
     },
     {
@@ -280,10 +299,10 @@ export async function projectSources(
   const projected = projectTools(
     result,
     deployment,
-    turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? result.activeDeviceId,
+    result.activeDeviceId,
     turn.canUseDevice,
     deps.workspaceId,
-  );
+  ).filter((tool) => tool.scopes[2] !== 'mcp.device.v1' || deviceDiscovery.mcp.has(tool.target));
   // A visitor cannot exercise a creator's browser, credentials or private
   // execution environment. Only granted, automatic, read-only builtins run.
   const tools = params.shareGate
@@ -353,6 +372,7 @@ export async function buildPlan(
   causeId: string,
   supported?: readonly string[],
   external?: Awaited<ReturnType<typeof prepareExternal>>,
+  gateway?: GatewayRoute,
 ) {
   const [stored] = await deps.db
     .select({
@@ -391,13 +411,14 @@ export async function buildPlan(
   });
   const { tools: projected, materials } = external
     ? { tools: [external.tool], materials: [] }
-    : await projectSources(deps, params, input, turn, deployment);
+    : await projectSources(deps, params, input, turn, deployment, gateway);
   const tools = projected.filter(
     (tool) =>
       (tool.executor !== 'child' || sources.canUseChildren) &&
       (tool.executor !== 'code' || sources.canUseCode) &&
       (tool.scopes[2] !== 'mcp.device.v1' || sources.canUseDeviceMcp),
   );
+  if (!external) bindToolGrants(tools, stored.clock);
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
     agentConfig.params ?? {};

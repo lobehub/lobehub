@@ -1,0 +1,114 @@
+import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
+import type { LobeChatDatabase } from '@lobechat/database';
+import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
+
+import { DeviceModel } from '@/database/models/device';
+import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { GatewayRoute } from '@/server/modules/AgentLoop/proto/plan_pb';
+
+import type { DevicePool } from '../aiAgent/pipeline/toolDiscovery/reads';
+import { viewService } from './delivery';
+
+const deviceCapabilities = z
+  .object({
+    loopMcpV1: z.boolean().optional(),
+    streaming: z.object({ desktop: z.boolean(), simulator: z.boolean() }).optional(),
+  })
+  .strict();
+
+type Owner = { db: LobeChatDatabase; userId: string; workspaceId?: string };
+type DevicePolicy = {
+  canUseDevice: boolean;
+  requestedId?: string;
+  target?: string;
+};
+
+const conflict = () =>
+  new TRPCError({
+    code: 'PRECONDITION_FAILED',
+    message:
+      'The device gateway route or capabilities changed. Refresh the device list and try again.',
+  });
+
+/** The gateway knows who is live, not who may be selected. Supply it only
+ * candidates in the current authorized registry. A missing target cannot be
+ * silently selected from the legacy, public or another workspace pool. */
+export function loopDeviceDiscovery(
+  { db, userId, workspaceId }: Owner,
+  deployment: LoopDeployment,
+  gateway: GatewayRoute | undefined,
+  policy: DevicePolicy,
+) {
+  const configured = !!(
+    deployment.LOOP_DEVICE_GATEWAY_URL &&
+    deployment.LOOP_DEVICE_RECEIPT_TOKEN &&
+    gateway &&
+    ['go', 'edge'].includes(gateway.deviceAuthority) &&
+    gateway.deviceRouteVersion > 0n
+  );
+  const mcp = new Set<string>();
+  async function read(): Promise<DevicePool> {
+    const empty = { online: [], sleepingCloud: [] };
+    if (!configured || !policy.canUseDevice || !gateway) return empty;
+    if (!policy.requestedId && (policy.target === 'none' || policy.target === 'sandbox'))
+      return empty;
+    const registry = new DeviceModel(db, userId, workspaceId);
+    const id = policy.requestedId;
+    const registered = id
+      ? [
+          workspaceId
+            ? await registry.findWorkspaceDeviceById(id)
+            : await registry.findPersonalByDeviceId(id),
+        ]
+      : workspaceId
+        ? await registry.queryWorkspaceDevices()
+        : await registry.queryPersonal();
+    const candidates = registered
+      .filter((device) => !!device)
+      .filter(
+        (device) =>
+          device.userId === userId && (device.workspaceId ?? null) === (workspaceId ?? null),
+      );
+    if (!candidates.length) return empty;
+    const client = viewService(deployment);
+    const online: DeviceAttachment[] = [];
+    const seen = new Set<string>();
+    for (let first = 0; first < candidates.length; first += 64) {
+      const page = new Map(candidates.slice(first, first + 64).map((row) => [row.deviceId, row]));
+      const reply = await client.listDevices(
+        { userId, workspaceId: workspaceId ?? '', deviceIds: [...page.keys()] },
+        { timeoutMs: 3500 },
+      );
+      for (const item of reply.items) {
+        const row = page.get(item.deviceId);
+        if (
+          !row ||
+          seen.has(item.deviceId) ||
+          item.authority !== gateway.deviceAuthority ||
+          item.routeVersion !== gateway.deviceRouteVersion ||
+          item.sessionEpoch <= 0n ||
+          item.capabilitiesJson.length > 1024
+        )
+          throw conflict();
+        seen.add(item.deviceId);
+        const caps = deviceCapabilities.safeParse(JSON.parse(item.capabilitiesJson));
+        if (!caps.success) throw conflict();
+        if (caps.data.loopMcpV1) mcp.add(item.deviceId);
+        online.push({
+          deviceId: row.deviceId,
+          friendlyName: row.friendlyName ?? null,
+          hostname: row.hostname ?? '',
+          lastSeen: row.lastSeenAt.toISOString(),
+          online: true,
+          ownedByCaller: true,
+          platform: item.platform || row.platform || '',
+          scope: workspaceId ? 'workspace' : 'personal',
+        });
+      }
+    }
+    return { online, sleepingCloud: [], soleOwnDeviceId: resolveSoleOwnDeviceId(online) };
+  }
+  return { configured, read, mcp };
+}

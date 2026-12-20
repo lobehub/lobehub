@@ -216,7 +216,7 @@ export async function claim(
     const device = new DeviceModel(db, row.userId, row.workspaceId ?? undefined);
     const visible = row.workspaceId
       ? await device.findWorkspaceDeviceById(proposal.target)
-      : await device.findByDeviceId(proposal.target);
+      : await device.findPersonalByDeviceId(proposal.target);
     if (!visible || !config.LOOP_DEVICE_RECEIPT_TOKEN || !config.LOOP_DEVICE_GATEWAY_URL) revoked();
     if (
       (state.external || definition.scopes[2] === 'mcp.device.v1') &&

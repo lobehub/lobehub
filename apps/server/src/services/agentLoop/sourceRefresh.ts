@@ -22,7 +22,7 @@ import { MarketService } from '../market';
 import { expireAction } from './actions';
 import { lockChildApprovals } from './childPolicy';
 import { type PlanDeps, projectSources, storePlan } from './plan';
-import { type HostSources, recordPlanChange, version } from './sources';
+import { bindToolGrants, type HostSources, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
 import { readPlanBundle } from './transaction';
 
@@ -140,6 +140,7 @@ async function reproject(
       effectiveRequestedDeviceId: sources.deviceId,
     },
     deployment,
+    plan.gateway,
   );
 }
 
@@ -168,7 +169,7 @@ async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
 }
 
 export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) {
-  const { plan: previous, sources, snapshot, changed } = await readPlanBundle(turn);
+  const { plan: previous, sources, snapshot, changed, clock } = await readPlanBundle(turn);
   if (!changed || !sources) return previous;
   // A running delegate owns a frozen lease. Never reinterpret it as an LLM
   // plan or replace its arguments after the device has begun work.
@@ -182,6 +183,7 @@ export async function refreshPlan(turn: LockedTurn, deployment: LoopDeployment) 
       (tool.executor !== 'code' || sources.canUseCode) &&
       (tool.scopes[2] !== 'mcp.device.v1' || sources.canUseDeviceMcp),
   );
+  bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = previous.materials.find((item) => item.id === 'parent-context');
   if (turn.state.child && inherited) materials.push(inherited);
