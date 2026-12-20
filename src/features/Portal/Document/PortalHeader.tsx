@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionIcon, Flexbox } from '@lobehub/ui';
-import { Maximize2Icon } from 'lucide-react';
+import { Share2Icon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,7 +33,7 @@ const OpenAsPageAction = memo(() => {
 
   return (
     <ActionIcon
-      icon={Maximize2Icon}
+      icon={Share2Icon}
       size={headerActionSize}
       title={t('agentDocument.openAsPage')}
       onClick={() => {
