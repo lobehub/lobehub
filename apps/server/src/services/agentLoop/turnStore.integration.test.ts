@@ -329,11 +329,19 @@ describe('durable single-model turn', () => {
       pending: true,
       phase: 'committed',
     });
-    await db
-      .update(agentOperations)
-      .set({ updatedAt: new Date(Date.now() - 60_000) })
-      .where(eq(agentOperations.id, 'turn'));
-    await drainOutbox(db, deployment);
+    // The outbox defaults and retry leases use the database clock. Simulate
+    // a recovering host behind that clock, without moving the actual leases.
+    // PGlite uses the same JS Date as the caller, so exercising this skew
+    // requires the server-backed database with its own independent clock.
+    if (process.env.TEST_SERVER_DB === '1') {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() - 60_000);
+    }
+    try {
+      await drainOutbox(db, deployment);
+    } finally {
+      if (vi.isFakeTimers()) vi.useRealTimers();
+    }
     expect(loopState(await operation(), 'loop-test')).toMatchObject({ pending: false });
     expect(settleAgentRunFee).toHaveBeenCalledTimes(2);
   });

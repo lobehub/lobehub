@@ -31,7 +31,8 @@ const intervalMs = 5000;
  * network call. Expired claims are retried with their original event IDs. */
 async function claimBatch(db: LobeChatDatabase, deploymentId: string) {
   return db.transaction(async (tx) => {
-    const now = new Date();
+    // Inserts and retry leases use PostgreSQL time. A host clock skew must
+    // neither advance a lease nor hide an already due settlement.
     const batch = await tx
       .select({
         id: agentLoopOutbox.id,
@@ -46,7 +47,7 @@ async function claimBatch(db: LobeChatDatabase, deploymentId: string) {
         and(
           eq(agentLoopOutbox.deploymentId, deploymentId),
           isNull(agentLoopOutbox.ackAt),
-          lte(agentLoopOutbox.nextAt, now),
+          lte(agentLoopOutbox.nextAt, sql`now()`),
         ),
       )
       .orderBy(asc(agentLoopOutbox.nextAt))
