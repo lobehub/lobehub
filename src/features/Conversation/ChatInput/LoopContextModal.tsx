@@ -313,6 +313,7 @@ const LoopContextModal = ({
   const accountId = useUserStore(userProfileSelectors.userId);
   const scope = snapshot?.scope;
   const active = !!loop;
+  const pendingActions = view?.pendingActions ?? [];
   const evidence = JSON.stringify([
     active,
     view?.generation,
@@ -320,7 +321,7 @@ const LoopContextModal = ({
     view?.context?.attemptId,
     view?.context?.disposition,
     view?.context?.evidenceVersion,
-    view?.pendingActions.map((action) => [action.actionId, action.version]),
+    pendingActions.map((action) => [action.actionId, action.version]),
   ]);
   const request: LoopBudgetRequest | undefined =
     accountId &&
