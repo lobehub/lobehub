@@ -958,6 +958,29 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：`-`
 - 示例：`-all,+vercel-model-1,+vercel-model-2=vercel-special`
 
+## CLōD
+
+### `CLOD_API_KEY`
+
+- 类型：部署时可选；设置后可为部署内用户共享服务端访问，未设置时由用户在服务商设置中填写自己的密钥。
+- 描述：在 [CLōD 应用](https://app.clod.io) 中创建的 API 密钥。设置非空值时会自动在服务端启用该服务商（`ENABLED_CLOD` 由该密钥派生）。
+- 默认值：-
+- 示例：`clod-xxxxxx...xxxxxx`
+
+### `CLOD_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖 CLōD 兼容 OpenAI 的 API 基础地址。
+- 默认值：`https://api.clod.io/v1`
+- 示例：`https://api.clod.io/v1`
+
+### `CLOD_MODEL_LIST`
+
+- 类型：可选
+- 描述：使用共享的[模型列表语法][model-list]控制 CLōD 模型列表：`+` 增加模型，`-` 隐藏模型，`模型ID=显示名称` 重命名模型，多个条目用英文逗号分隔。
+- 默认值：`-`
+- 示例：`-all,+clod/qwen3p5-9b,+clod/deepseek-v4-pro`
+
 ## Cerebras
 
 ### `CEREBRAS_API_KEY`

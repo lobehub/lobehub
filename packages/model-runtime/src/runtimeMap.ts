@@ -13,6 +13,7 @@ import { LobeBedrockAI } from './providers/bedrock';
 import { LobeBflAI } from './providers/bfl';
 import { LobeCerebrasAI } from './providers/cerebras';
 import { LobeChatGPTAI } from './providers/chatGPT';
+import { LobeCLoDAI } from './providers/clod';
 import { LobeCloudflareAI } from './providers/cloudflare';
 import { LobeCohereAI } from './providers/cohere';
 import { LobeCometAPIAI } from './providers/cometapi';
@@ -107,6 +108,7 @@ export const providerRuntimeMap = {
   cerebras: LobeCerebrasAI,
   chatgpt: LobeChatGPTAI,
   cloudflare: LobeCloudflareAI,
+  clod: LobeCLoDAI,
   cohere: LobeCohereAI,
   cometapi: LobeCometAPIAI,
   comfyui: LobeComfyUI,

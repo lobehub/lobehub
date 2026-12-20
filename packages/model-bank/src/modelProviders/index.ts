@@ -16,6 +16,7 @@ import BedrockProvider from './bedrock';
 import BflProvider from './bfl';
 import CerebrasProvider from './cerebras';
 import ChatGPTProvider from './chatGPT';
+import CLoDProvider from './clod';
 import CloudflareProvider from './cloudflare';
 import CohereProvider from './cohere';
 import CometAPIProvider from './cometapi';
@@ -174,6 +175,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   XiaomiMiMoProvider,
   AiHubMixProvider,
   OpenRouterProvider,
+  CLoDProvider,
   FalProvider,
   ElevenLabsProvider,
   FishAudioProvider,
@@ -342,6 +344,7 @@ export { default as BedrockProviderCard } from './bedrock';
 export { default as BflProviderCard } from './bfl';
 export { default as CerebrasProviderCard } from './cerebras';
 export { default as ChatGPTProviderCard } from './chatGPT';
+export { default as CLoDProviderCard } from './clod';
 export { default as CloudflareProviderCard } from './cloudflare';
 export { default as CohereProviderCard } from './cohere';
 export { default as CometAPIProviderCard } from './cometapi';

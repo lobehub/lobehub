@@ -1,0 +1,46 @@
+---
+title: Using CLōD in LobeHub
+description: >-
+  Configure CLōD in LobeHub to access chat and embedding models from many developers
+  through one pay-as-you-go, OpenAI-compatible API.
+tags:
+  - LobeHub
+  - CLōD
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using CLōD in LobeHub
+
+[CLōD](https://clod.io) is a pay-as-you-go, OpenAI-compatible AI API from LōD Technologies. One endpoint (`https://api.clod.io/v1`) serves chat, embedding, image, and video models from many developers, including DeepSeek, GLM, Qwen, Gemma, Kimi, MiniMax, and Seed. For the live catalog and current rates, see [CLōD Models](https://clod.io/models) and [Pricing](https://clod.io/pricing).
+
+<Steps>
+  ### Step 1: Create a CLōD API key
+
+  - Sign in at [app.clod.io](https://app.clod.io) and create an API key.
+  - Add credit if you plan to use paid models. See [CLōD pricing](https://clod.io/pricing).
+
+  ### Step 2: Configure CLōD in LobeHub
+
+  - Open **Settings → AI Provider** and select **CLōD**.
+  - Enable the provider and paste your API key.
+  - Leave **API Proxy URL** empty to use the default endpoint `https://api.clod.io/v1`.
+  - Click **Check** to verify the connection using `clod/qwen3p5-9b`.
+
+  ### Step 3: Choose or fetch models
+
+  - The current chat and embedding models are bundled by default. Click **Fetch models** to sync the models returned by `GET /v1/models`.
+  - Select a CLōD model in the chat model picker to start chatting.
+</Steps>
+
+## Request routing and server configuration
+
+- CLōD requests run through the LobeHub server because the API endpoint does not emit cross-origin browser headers.
+- Self-hosted deployments can configure a shared key via `CLOD_API_KEY`, override the endpoint with `CLOD_PROXY_URL`, or customize visible models with `CLOD_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#clod).
+- LobeHub integrates CLōD through the OpenAI-compatible Chat Completions endpoint. Image, video, speech, and music models listed by `GET /v1/models` are excluded from the chat model fetcher.
+
+## Troubleshooting
+
+- **401 Unauthorized**: verify that the API key from [app.clod.io](https://app.clod.io) is active and entered without extra spaces.
+- **Insufficient balance**: add credit in [app.clod.io](https://app.clod.io), or use one of the free models listed at [clod.io/models](https://clod.io/models).
+- **Model not found**: click **Fetch models** in provider settings or check the live catalog at [clod.io/models](https://clod.io/models).

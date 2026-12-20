@@ -44,3 +44,17 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('CLōD deployment credentials', () => {
+  it('exposes CLOD_API_KEY to the model runtime and enables the provider', () => {
+    vi.stubEnv('CLOD_API_KEY', 'clod_test_key');
+    const config = getLLMConfig();
+    expect(config.ENABLED_CLOD).toBe(true);
+    expect(config.CLOD_API_KEY).toBe('clod_test_key');
+  });
+
+  it.each([undefined, ''])('keeps CLōD disabled without a key (%s)', (key) => {
+    vi.stubEnv('CLOD_API_KEY', key);
+    expect(getLLMConfig().ENABLED_CLOD).toBe(false);
+  });
+});

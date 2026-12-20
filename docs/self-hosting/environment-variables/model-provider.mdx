@@ -957,6 +957,29 @@ NewAPI is a multi-provider model aggregation service that supports automatic mod
 - Default: `-`
 - Example: `-all,+vercel-model-1,+vercel-model-2=vercel-special`
 
+## CLōD
+
+### `CLOD_API_KEY`
+
+- Type: Optional for the deployment; set a CLōD API key to share server-side access across users, or leave unset so users enter their own key in Provider Settings.
+- Description: The API key created in the [CLōD app](https://app.clod.io). Setting a non-empty value enables the provider in server configuration (`ENABLED_CLOD` is derived from this key).
+- Default: -
+- Example: `clod-xxxxxx...xxxxxx`
+
+### `CLOD_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL for CLōD.
+- Default: `https://api.clod.io/v1`
+- Example: `https://api.clod.io/v1`
+
+### `CLOD_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the CLōD model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate multiple entries with commas.
+- Default: `-`
+- Example: `-all,+clod/qwen3p5-9b,+clod/deepseek-v4-pro`
+
 ## Cerebras
 
 ### `CEREBRAS_API_KEY`
