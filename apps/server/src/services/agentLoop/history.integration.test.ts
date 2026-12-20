@@ -80,6 +80,38 @@ describe('canonical history as complete exchanges', () => {
     expect(await loadSpine(turns(0), plan, head)).toEqual([]);
   });
 
+  it.each([
+    { label: 'no parent calls', tools: null },
+    { label: 'only an out-of-window match', tools: raw.tools.slice(0, 1) },
+  ])('keeps an orphan result inside the configured window with $label', async ({ tools }) => {
+    await db.update(messages).set({ tools }).where(eq(messages.id, assistant));
+    const read = await loadSpine(turns(2), plan, head);
+    expect(read.map((m) => m.id)).toEqual([resultB, head]);
+    expect(read[0]).toMatchObject({ role: 'tool', toolCallId: 'b', content: 'second result' });
+    expect((await loadSpine(turns(4), plan, head)).map((m) => m.id)).toEqual([
+      assistant,
+      resultA,
+      resultB,
+      head,
+    ]);
+  });
+
+  it('does not extend a broken result chain with more orphan rows', async () => {
+    await db.update(messages).set({ parentId: null }).where(eq(messages.id, resultA));
+    const read = await loadSpine(turns(2), plan, head);
+    expect(read.map((m) => m.id)).toEqual([resultB, head]);
+  });
+
+  it('pairs an anonymous call with its anonymous result at the window boundary', async () => {
+    await db
+      .update(messages)
+      .set({ tools: [raw.tools[0], { ...raw.tools[1], id: '' }] })
+      .where(eq(messages.id, assistant));
+    await db.update(messagePlugins).set({ toolCallId: '' }).where(eq(messagePlugins.id, resultB));
+    const read = await loadSpine(turns(2), plan, head);
+    expect(read.map((m) => m.id)).toEqual([assistant, resultA, resultB, head]);
+  });
+
   it('keeps raw extension fields in storage and excludes private state from the next generation on the same channel', async () => {
     const read = await loadSpine(turns(4), plan, head);
     expect(read[0]).toMatchObject({

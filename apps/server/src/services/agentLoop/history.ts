@@ -35,6 +35,20 @@ const scope = ({ row }: SpineSource) =>
     ? eq(messages.workspaceId, row.workspaceId)
     : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
 
+/** The chain is newest first. Only results already inside the window can
+ * pull their parent into it. An older orphan may have an unrelated answer
+ * or an entirely different exchange as its nearest assistant ancestor. */
+function completesExchange(history: ModelMessage[], limit: number) {
+  const parent = history.at(-1);
+  if (parent?.role !== 'assistant' || !parent.toolCalls.length) return false;
+  const calls = new Set(parent.toolCalls.map(({ id }) => id));
+  for (let i = limit - 1; i >= 0 && history[i].role === 'tool'; i--) {
+    // An empty ID pairs a legacy anonymous result with an anonymous call.
+    if (calls.has(history[i].toolCallId)) return true;
+  }
+  return false;
+}
+
 /** Walk the chosen parent chain in the database. In particular, sibling
  * regenerations and other workspace topics never enter the model request. */
 export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {
@@ -141,6 +155,10 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     if (!parentId || (history.length >= limit && (!extended || role !== 'tool'))) break;
     current = byId.get(parentId);
     if (!current && history.length < limit) fenced();
+  }
+  if (history.length > limit && !completesExchange(history, limit)) {
+    if (marked.at(-1) === history.at(-1)?.id) marked.pop();
+    history.length = limit;
   }
   if (extended && history.length) {
     const attached = await readAttachments(
