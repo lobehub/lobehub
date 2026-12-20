@@ -48,11 +48,54 @@ it.runIf(!!checkout)(
     const requests: { mode: string; count: number; run: number; delta: boolean }[] = [];
     const directories: string[] = [];
     const policies: string[] = [];
+    const matrix: { route: string; run: number; wire: string }[] = [];
+    const summary = () =>
+      matrix.map(({ route, run, wire }) => [
+        route,
+        run,
+        Buffer.byteLength(wire),
+        wire.includes('"type":"additional_tools"'),
+        wire.match(/version-\d+/g)?.sort(),
+      ]);
     const upstream = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks).toString();
       const scenario = request.plan!.route!.routeRef;
+      if (scenario.startsWith('matrix-')) {
+        matrix.push({ route: scenario, run: request.runNo, wire: body });
+        if (matrix.length === 2 && body.includes('"type":"additional_tools"')) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: {
+                message: 'Unsupported parameter: additional_tools',
+                code: 'unsupported_parameter',
+                type: 'invalid_request_error',
+              },
+            }),
+          );
+          return;
+        }
+        if (matrix.length === 4 || matrix.length === 5) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              type: 'error',
+              error: {
+                type: 'invalid_request_error',
+                code: 'context_length_exceeded',
+                message: 'Input exceeds the maximum context length.',
+              },
+            }),
+          );
+          return;
+        }
+        return reply(res, request.provider, request.runNo === 4 ? 'text' : 'function', {
+          name: request.runNo === 1 ? 'lookup' : 'read',
+          ordinal: request.runNo,
+        });
+      }
       const mode = scenario.replace(/^reject_/, '');
       const changes = ['tool_addition', 'tool_search', 'additional_tools'].includes(mode);
       const material = mode === 'catalog' || mode === 'policy';
@@ -166,10 +209,62 @@ it.runIf(!!checkout)(
         throw new Error(
           (error.stdout || error.stderr || 'Go test failed').slice(-5000) +
             ' ' +
-            JSON.stringify(requests),
+            JSON.stringify({ matrix: summary(), requests }),
         );
       });
       expect(stdout).toContain('--- PASS: TestNativeConnectRuntime (');
+      expect(summary()).toEqual([
+        ['matrix-a', 1, expect.any(Number), false, ['version-7']],
+        ['matrix-a', 2, expect.any(Number), true, ['version-7', 'version-8']],
+        ['matrix-a', 2, expect.any(Number), false, ['version-7', 'version-8']],
+        ['matrix-b', 3, expect.any(Number), false, ['version-9']],
+        ['matrix-b', 3, expect.any(Number), false, ['version-9']],
+        ['matrix-b', 3, expect.any(Number), false, ['version-9']],
+        ['matrix-a-return', 4, expect.any(Number), false, ['version-10']],
+      ]);
+      for (const [i, { wire, run, route }] of matrix.entries()) {
+        // Check what the SDK sent, including a strict tool pair for an
+        // unfinished child and a single later notification upon its return.
+        const payload = JSON.parse(wire) as {
+          input?: { type?: string; call_id?: string }[];
+          messages?: { content: string | { type: string; id?: string; tool_use_id?: string }[] }[];
+        };
+        const pairs =
+          route === 'matrix-b'
+            ? payload.messages?.flatMap(({ content }) =>
+                typeof content === 'string'
+                  ? []
+                  : content
+                      .filter((block) => ['tool_use', 'tool_result'].includes(block.type))
+                      .map((block) => [block.type, block.id ?? block.tool_use_id]),
+              )
+            : payload.input
+                ?.filter(
+                  (entry) =>
+                    entry.type === 'function_call' || entry.type === 'function_call_output',
+                )
+                .map((entry) => [entry.type, entry.call_id]);
+        const kinds =
+          route === 'matrix-b'
+            ? ['tool_use', 'tool_result']
+            : ['function_call', 'function_call_output'];
+        expect(pairs).toEqual(
+          Array.from({ length: run - 1 }, (_, n) =>
+            kinds.map((kind) => [kind, 'use_' + (n + 1)]),
+          ).flat(),
+        );
+        expect(wire.match(/late-child-42/g) ?? []).toHaveLength(run === 4 ? 1 : 0);
+        expect(wire.match(/running/g) ?? []).toHaveLength(run >= 3 ? 1 : 0);
+        expect(/private_response_handle|private_message|previous_response_id/.test(wire)).toBe(
+          false,
+        );
+        if (i >= 3) {
+          expect(/initial-identity|removed-rule|revoked-material/.test(wire)).toBe(false);
+          expect(wire.match(/current-identity/g)).toHaveLength(1);
+        }
+        if (i === 4 || i === 5)
+          expect(Buffer.byteLength(wire)).toBeLessThan(Buffer.byteLength(matrix[i - 1].wire));
+      }
       expect(directories).toHaveLength(4);
       expect(policies).toHaveLength(4);
       for (const offset of [0, 2]) {

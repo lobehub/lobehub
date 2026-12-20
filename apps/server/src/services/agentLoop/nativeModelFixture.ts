@@ -2,7 +2,14 @@ import type { ServerResponse } from 'node:http';
 
 export type Scenario =
   'text' | 'function' | 'untraced' | 'hosted' | 'mixed' | 'eof' | 'partialHosted';
-export function reply(res: ServerResponse, provider: string, scenario: Scenario) {
+export function reply(
+  res: ServerResponse,
+  provider: string,
+  scenario: Scenario,
+  call?: { name: string; ordinal: number },
+) {
+  const args = JSON.stringify({ n: call?.ordinal ?? 1 });
+  const name = call?.name ?? 'lookup';
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const frame = (type: string, data: object) =>
     res.write('event: ' + type + '\ndata: ' + JSON.stringify({ ...data, type }) + '\n\n');
@@ -23,11 +30,11 @@ export function reply(res: ServerResponse, provider: string, scenario: Scenario)
     const block = (index: number, type: string) => {
       frame('content_block_start', {
         index,
-        content_block: { id: 'use_' + index, name: 'lookup', type, input: {} },
+        content_block: { id: 'use_' + (call?.ordinal ?? index), name, type, input: {} },
       });
       frame('content_block_delta', {
         index,
-        delta: { type: 'input_json_delta', partial_json: '{"n":1}' },
+        delta: { type: 'input_json_delta', partial_json: args },
       });
       frame('content_block_stop', { index });
     };
@@ -80,11 +87,11 @@ export function reply(res: ServerResponse, provider: string, scenario: Scenario)
     if (remote) item({ id: 'web_tool', type: 'web_search_call', status: 'completed' });
     if (local)
       item({
-        id: 'fc_lookup',
+        id: 'fc_' + (call?.ordinal ?? 'lookup'),
         type: 'function_call',
-        call_id: 'use_0',
-        name: 'lookup',
-        arguments: '{"n":1}',
+        call_id: 'use_' + (call?.ordinal ?? 0),
+        name,
+        arguments: args,
         status: 'completed',
       });
     if (!eof)
