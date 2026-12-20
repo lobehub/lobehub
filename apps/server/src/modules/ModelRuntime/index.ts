@@ -645,7 +645,7 @@ export const initModelRuntimeFromDB = async (
   workspaceId?: string,
   readProviderConfig?: ProviderConfigReader,
   /** A durable attempt owns every retry, including SDK and route fallback. */
-  dispatch?: { maxRetries: 0 },
+  dispatch?: { maxRetries: 0; fetch?: typeof fetch },
 ): Promise<ModelRuntime> => {
   // 1. Get user's provider configuration from database, or use the caller's
   // shared read of the same provider row.

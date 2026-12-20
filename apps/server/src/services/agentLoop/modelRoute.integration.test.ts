@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
@@ -21,8 +23,9 @@ import { RouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
-import { payloadFor } from './modelInput';
-import { resolveRoute } from './plan';
+import { streamModel } from './modelAdapter';
+import { payloadFor, releasePrefix } from './modelInput';
+import { resolveRoute, storePlan } from './plan';
 import { forgetPlan, planProjection } from './planProjection';
 import { PlanChanged } from './sources';
 import { readPlan, withLockedTurn } from './transaction';
@@ -103,6 +106,115 @@ afterEach(async () => {
 });
 
 describe('provider channel isolation', () => {
+  it('compares consecutive successful provider calls end to end without persisting private wire data', async () => {
+    const received: Buffer[] = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      received.push(Buffer.concat(chunks));
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const sendChunk = (delta: object, finish: string | null, usage?: object) => {
+        const chunk = {
+          id: 'chatcmpl-' + received.length,
+          object: 'chat.completion.chunk',
+          model: 'gpt-4o',
+          created: 1,
+          choices: [{ delta, finish_reason: finish, index: 0 }],
+          usage,
+        };
+        res.write('data: ' + JSON.stringify(chunk) + '\n\n');
+      };
+      sendChunk({ role: 'assistant', content: 'answer' }, null);
+      sendChunk({}, 'stop', {
+        prompt_tokens: 3,
+        completion_tokens: 1,
+        total_tokens: 4,
+        ...(received.length === 2 && { prompt_tokens_details: { cached_tokens: 0 } }),
+      });
+      res.end('data: [DONE]\n\n');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('local socket unavailable');
+    const local = 'http://127.0.0.1:' + address.port + '/v1';
+    try {
+      vi.stubEnv('SSRF_ALLOW_IP_ADDRESS_LIST', '127.0.0.1');
+      vi.stubEnv('OPENAI_PROXY_URL', local);
+      await db.insert(aiProviders).values({
+        id: 'openai',
+        userId,
+        enabled: true,
+        keyVaults: await seal(credential, local),
+      });
+      const sendLocal = createAdmissionFixture(
+        db,
+        deployment,
+        userId,
+        agentId,
+        'tpc_loop_wire',
+        'msg_loop_wire_user',
+        'msg_loop_wire_reply',
+        { provider: 'openai', model: 'gpt-4o' },
+      );
+      const { request, turnId } = await createTurnFixture({
+        db,
+        deployment,
+        send: sendLocal,
+        store,
+        userId,
+      })();
+      request.plan = await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const plan = await readPlan(turn);
+        plan.tracePolicy = 'full';
+        await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+        return plan;
+      });
+      async function call(input: typeof request) {
+        const stream = streamModel(db, store, input, new AbortController().signal);
+        const frames = await Array.fromAsync(stream);
+        const final = frames.at(-1)!;
+        expect(final.errorMessage).toBe('');
+        expect(final.complete).toBe(true);
+        expect(frames.map((frame) => frame.textDelta).join('')).toBe('answer');
+        expect(Number(final.evidence!.encodedBytes)).toBe(received.at(-1)?.length);
+        const mapping = final.evidence!.mappingJson;
+        expect([local, credential, 'user input'].some((item) => mapping.includes(item))).toBe(
+          false,
+        );
+        return { prefix: JSON.parse(mapping).prefix, cacheRead: final.usage?.cacheRead };
+      }
+      const first = await call(request);
+      const second = await call({
+        ...request,
+        attemptId: 'model-2',
+        requestKey: 'request2',
+        runNo: 2,
+        planDigest: 'digest2',
+        messages: [
+          ...request.messages,
+          create(ModelMessageSchema, { role: 'assistant', content: 'answer' }),
+        ],
+      });
+      expect(received).toHaveLength(2);
+      expect(first.prefix.baseline).toBe('cold');
+      expect(first.cacheRead).toBeUndefined();
+      expect(second.cacheRead).toBe(0n);
+      let common = 0;
+      while (common < received[0].length && received[0][common] === received[1][common]) common++;
+      expect(second.prefix).toMatchObject({
+        baseline: 'warm',
+        previousDigest: request.planDigest,
+        normalized: { firstChanged: 'messages[' + request.messages.length + ']' },
+        wire: { status: 'measured', commonBytes: common, firstChanged: 'messages' },
+      });
+      releasePrefix(request);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
   it('keeps both revisions stable on reads and invalidates a same-name key or endpoint rotation, including A→B→A', async () => {
     const read = () => resolveRoute(db, { userId }, provider, model);
     const original = await read();

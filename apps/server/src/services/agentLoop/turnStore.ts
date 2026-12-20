@@ -37,6 +37,7 @@ import { markSettled } from './admission';
 import { reserveAttempt } from './attempts';
 import { scheduleWatch } from './delivery';
 import { loadSpine } from './history';
+import { releasePrefix } from './modelInput';
 import { writeOutcome } from './outcome';
 import { leaseMs } from './plan';
 import { refreshPlan } from './sourceRefresh';
@@ -354,6 +355,7 @@ export class TurnStore {
         traceSeq: Math.max(state.traceSeq, Number(recovery.traceSeq)),
       });
       if (usesSlot(turn)) await releaseAgentRunSlot(row.userId, row.id);
+      releasePrefix(request);
       return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
     });
   }
@@ -417,6 +419,7 @@ export class TurnStore {
       startedAtMs = (row.startedAt ?? row.createdAt).getTime();
       return writeOutcome(turn, result, { commitDigest, commitId });
     });
+    releasePrefix(request);
     if (startedAtMs !== undefined) {
       hostSpan('turn.wall', startedAtMs, Date.now());
       hostSpan('turn.wait', 0, committed.waitDurationMs);

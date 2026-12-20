@@ -13,6 +13,7 @@ import { FileService } from '@/server/services/file';
 import { attachmentMaterial, readAttachments } from './attachments';
 import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
+import { PrefixComparison, type PrefixSample } from './modelPrefix';
 import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
 
@@ -22,6 +23,7 @@ type CacheEntry = {
   digest: string;
   expires: number;
   messages: ModelMessage[];
+  sample?: PrefixSample;
   projection?: { projectionDigest?: string; route: string; system: string };
   size: number;
 };
@@ -31,12 +33,58 @@ const cache = new Map<string, CacheEntry>();
 const expandedFrom = new WeakMap<StreamModelRequest, CacheEntry>();
 const cap = 64 * 1024 * 1024;
 let retained = 0;
-const cacheKey = (request: StreamModelRequest) => [request.turnId, request.epoch].join(':');
+const cacheKey = (request: Pick<StreamModelRequest, 'turnId' | 'epoch'>) =>
+  [request.turnId, request.epoch].join(':');
+let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function evict(key: string) {
   const item = cache.get(key);
   if (item) retained -= item.size;
   cache.delete(key);
+  if (!cache.size && expiry) {
+    clearTimeout(expiry);
+    expiry = undefined;
+  }
+}
+
+// One timer for a non-empty cache, including when the host becomes idle.
+function armExpiry() {
+  if (expiry) return;
+  const oldest = cache.values().next().value;
+  if (!oldest) return;
+  expiry = setTimeout(
+    () => {
+      expiry = undefined;
+      const now = Date.now();
+      for (const [id, entry] of cache) {
+        if (entry.expires > now) break;
+        evict(id);
+      }
+      armExpiry();
+    },
+    Math.max(1, oldest.expires - Date.now()),
+  );
+  expiry.unref?.();
+}
+
+export function releasePrefix(request: Pick<StreamModelRequest, 'turnId' | 'epoch'>) {
+  evict(cacheKey(request));
+}
+
+export function comparePrefix(input: StreamModelRequest, owner: Owner) {
+  const plan = owner.plan;
+  if (plan?.tracePolicy !== 'full') return;
+  const prior = cache.get(cacheKey(input));
+  const baseline =
+    prior?.sample && prior.expires > Date.now()
+      ? { sample: prior.sample, messages: prior.messages, digest: prior.digest }
+      : undefined;
+  return new PrefixComparison(
+    input,
+    plan,
+    baseline,
+    input.messages.some((m) => m.parts.some(attachmentId)),
+  );
 }
 
 export function expandPrefix(request: StreamModelRequest) {
@@ -95,6 +143,7 @@ export function rememberPrefix(
   request: StreamModelRequest,
   owner?: Owner,
   cursor?: ProjectionCursor,
+  sample?: PrefixSample,
 ) {
   if (!request.planDigest) return;
   const prior = expandedFrom.get(request);
@@ -120,13 +169,15 @@ export function rememberPrefix(
         }
       : undefined;
   if (!request.messages.length) return;
-  const size =
+  let size =
     256 +
     bytes +
     (projection ? Buffer.byteLength(projection.system) + Buffer.byteLength(projection.route) : 0);
   const key = cacheKey(request);
   evict(key);
   if (size > cap) return;
+  if (sample && size + sample.bytes + 512 <= cap) size += sample.bytes + 512;
+  else sample = undefined;
   const now = Date.now();
   for (const [id, item] of cache) {
     if (retained + size <= cap && cache.size < 4096 && item.expires > now) break;
@@ -137,10 +188,12 @@ export function rememberPrefix(
     digest: request.planDigest,
     expires: now + 120000,
     messages: request.messages,
+    sample,
     projection,
     size,
   });
   retained += size;
+  armExpiry();
 }
 
 function attachmentId(part: ModelMessage['parts'][number]) {

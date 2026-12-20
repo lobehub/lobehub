@@ -26,7 +26,13 @@ import { finalizeAttempt } from './attempts';
 import { finishTiming, noteOutput } from './attemptTiming';
 import { notifyStep } from './hostHooks';
 import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
-import { evidencePrefix, expandPrefix, payloadFor, rememberPrefix } from './modelInput';
+import {
+  comparePrefix,
+  evidencePrefix,
+  expandPrefix,
+  payloadFor,
+  rememberPrefix,
+} from './modelInput';
 import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
 
@@ -86,6 +92,7 @@ async function callModel(
   const [runtime, apiMode, payload] = await hostPhase('adapter.prepare', () =>
     Promise.all([
       initModelRuntimeFromDB(db, userId, provider, workspaceId, readProviderConfig, {
+        ...(boundary.comparison?.fetch && { fetch: boundary.comparison.fetch }),
         maxRetries: 0,
       }),
       resolveProviderResponseApiMode(db, userId, provider, workspaceId, readProviderConfig),
@@ -297,7 +304,8 @@ export async function* streamModel(
         frame,
       );
       finished = true;
-      if (!frame.errorMessage) rememberPrefix(input, owner, frame.evidence?.projectionCursor);
+      if (!frame.errorMessage)
+        rememberPrefix(input, owner, frame.evidence?.projectionCursor, boundary.comparison?.sample);
     }
     await writer.write(
       create(StreamModelResponseSchema, { ...frame, attemptId: input.attemptId, seq: ++seq }),
@@ -310,6 +318,7 @@ export async function* streamModel(
   };
   cancellation.addEventListener('abort', cancel, { once: true });
   const boundary: AttemptBoundary = {
+    comparison: comparePrefix(input, owner),
     base:
       input.acceptEvidenceDelta && owner.plan?.tracePolicy === 'full'
         ? input.evidenceBase

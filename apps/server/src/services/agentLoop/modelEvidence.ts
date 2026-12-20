@@ -15,11 +15,14 @@ import {
 } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { hostEncode } from '@/server/utils/loopHostObservation';
 
+import type { PrefixComparison } from './modelPrefix';
+
 export class UnsupportedFeature extends Error {}
 
 export interface AttemptBoundary {
   base?: ProjectionCursor;
   called: boolean;
+  comparison?: PrefixComparison;
   diagnostics: ModelRuntimeDiagnostics;
   digest: string;
   output: boolean;
@@ -187,11 +190,12 @@ function buildEvidence(
   // An SDK object is not necessarily the transmitted body. Serializing it
   // again duplicates the entire prompt and reports a misleading byte count.
   const encodedBytes =
-    typeof native === 'string'
+    boundary.comparison?.encodedBytes ??
+    (typeof native === 'string'
       ? Buffer.byteLength(native)
       : ArrayBuffer.isView(native) || native instanceof ArrayBuffer
         ? native.byteLength
-        : undefined;
+        : undefined);
   const rendered = boundary.trace && payload ? projection(boundary, payload) : undefined;
   return create(RequestEvidenceSchema, {
     digest: boundary.digest,
@@ -209,6 +213,9 @@ function buildEvidence(
     projectionCursor: rendered?.projectionCursor,
     requestJson: rendered?.requestJson ?? '',
     mappingJson: JSON.stringify({
+      prefix: boundary.trace
+        ? boundary.comparison?.report(rendered?.projectionCursor?.projectionDigest)
+        : undefined,
       route: boundary.route,
       roles: rendered?.roles,
       retainedRoles: rendered?.retainedMessages || undefined,
