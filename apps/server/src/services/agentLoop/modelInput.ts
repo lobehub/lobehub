@@ -14,6 +14,7 @@ import { attachmentMaterial, readAttachments } from './attachments';
 import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { PrefixComparison, type PrefixSample } from './modelPrefix';
+import { selectedOptions } from './modelSampling';
 import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
 
@@ -246,7 +247,7 @@ export async function payloadFor(
   const supports = (feature: string) => !plan || plan.route?.capabilities.includes(feature);
   if (selected.length && !supports('tools')) throw new UnsupportedFeature();
   const payload: ChatStreamPayload = {
-    ...JSON.parse(plan?.route?.optionsJson || '{}'),
+    ...selectedOptions(plan?.route?.optionsJson, input.plan?.route?.optionsJson),
     ...deploymentOptions(input.provider, owner.modelDeployment),
     messages: [],
     model,

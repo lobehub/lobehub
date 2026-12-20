@@ -168,7 +168,13 @@ export class PrefixComparison {
       bytes: 0,
       scope,
       segments: {
-        route: sha256(JSON.stringify([route?.routeRef, route?.protocol, route?.optionsJson])),
+        route: sha256(
+          JSON.stringify([
+            route?.routeRef,
+            route?.protocol,
+            request.plan?.route?.optionsJson || route?.optionsJson,
+          ]),
+        ),
         tools: sha256(
           JSON.stringify(request.plan?.tools.map((t) => [t.name, t.version.toString()]) ?? []),
         ),

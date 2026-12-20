@@ -16,6 +16,7 @@ import {
 import { hostEncode } from '@/server/utils/loopHostObservation';
 
 import type { PrefixComparison } from './modelPrefix';
+import { rejectedSampling } from './modelSampling';
 
 export class UnsupportedFeature extends Error {}
 
@@ -93,10 +94,24 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
   )
     errorClass = 'output_limit';
   else if (
+    (status === 400 || status === 422) &&
+    (code === 'unsupported_parameter' ||
+      code === 'unsupported_value' ||
+      /unsupported (?:parameter|value)/i.test(detailText))
+  ) {
+    const nested = isRecord(detail.error) ? detail.error : {};
+    const parameter = value.param ?? detail.param ?? nested.param;
+    errorClass =
+      rejectedSampling(boundary.payload, parameter, detailText) ??
+      (parameter === 'tools' ||
+      parameter === 'tool_choice' ||
+      /unsupported parameter\s*:\s*['"]?(?:tools|tool_choice)\b/i.test(detailText)
+        ? 'unsupported_feature'
+        : 'unsupported_parameter');
+  } else if (
     error instanceof UnsupportedFeature ||
-    code === 'unsupported_parameter' ||
     code === 'unsupported_feature' ||
-    /(?:unsupported (?:parameter|feature)|does not support (?:tools?|images?|video|audio|reasoning|function call))/i.test(
+    /(?:unsupported feature|does not support (?:tools?|images?|video|audio|reasoning|function call))/i.test(
       message ?? '',
     )
   )
