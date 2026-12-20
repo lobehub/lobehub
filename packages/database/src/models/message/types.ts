@@ -127,6 +127,8 @@ export interface TopicTranscriptMessage {
   content: string | null;
   createdAt: Date;
   error: ChatMessageError | null;
+  /** Visible attachment references. Never a storage location or signed URL. */
+  files?: { fileType: string; id: string; name: string; size: number }[];
   id: string;
   messageGroupId: string | null;
   metadata: MessageMetadata | null;

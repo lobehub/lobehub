@@ -59,7 +59,8 @@ export const queryRouter = router({
       return topic;
     }),
   getTopicTranscript: topicProcedure
-    .input(topicTranscriptInput)
+    // The operation-token reader keeps its existing projection.
+    .input(topicTranscriptInput.extend({ includeFiles: z.boolean().optional() }))
     .query(async ({ input, ctx }) =>
       readTopicTranscript(
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },

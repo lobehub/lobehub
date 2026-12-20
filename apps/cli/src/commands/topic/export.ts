@@ -7,43 +7,65 @@ import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
 import type { TopicTranscript } from './atif';
 import { toAtif } from './atif';
+import { toTopicJson } from './json';
 
 export function registerTopicExportCommand(topic: Command) {
   topic
     .command('export <id>')
     .description(
-      'Export text-only topic interactions as an ATIF trajectory (single agent, no threads or branches)',
+      'Export a single linear run as ATIF, or use --format json for all branches and subtopics',
     )
-    .addOption(new Option('--format <format>', 'Export format').choices(['atif']).default('atif'))
+    .addOption(
+      new Option(
+        '--format <format>',
+        'JSON includes visible attachment references and omits file bytes and execution credentials',
+      )
+        .choices(['atif', 'json'])
+        .default('atif'),
+    )
     .option('-o, --output <path>', 'Write to a file instead of stdout (use - for stdout)')
     .option('--workspace <id|slug>', 'Read the topic from this workspace')
-    .action(async (id: string, options: { output?: string; workspace?: string }) => {
-      const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
-      let transcript: TopicTranscript | undefined;
-      const items: TopicTranscript['items'] = [];
-      do {
-        const page = await client.topic.getTopicTranscript.query({
-          includeMessages: true,
-          limit: 500,
-          offset: items.length,
-          topicId: id,
-        });
-        if (transcript && page.total !== transcript.total) {
-          throw new Error('Topic changed during export. Retry after the run finishes.');
+    .action(
+      async (
+        id: string,
+        options: { format: 'atif' | 'json'; output?: string; workspace?: string },
+      ) => {
+        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        let transcript: TopicTranscript | undefined;
+        const items: TopicTranscript['items'] = [];
+        const json = options.format === 'json';
+        const ids = new Set<string>();
+        do {
+          const page = await client.topic.getTopicTranscript.query({
+            ...(json && { includeFiles: true }),
+            includeMessages: true,
+            limit: 500,
+            offset: items.length,
+            topicId: id,
+          });
+          if (transcript && page.total !== transcript.total) {
+            throw new Error('Topic changed during export. Retry after the run finishes.');
+          }
+          transcript ??= page;
+          for (const row of page.items) {
+            if (ids.has(row.id))
+              throw new Error('Topic changed during export. Retry after the run finishes.');
+            ids.add(row.id);
+            items.push(row);
+          }
+          if (page.items.length === 0 && items.length < (transcript.total ?? 0)) {
+            throw new Error(
+              'Topic transcript ended before all messages were retrieved. Retry export.',
+            );
+          }
+        } while (items.length < (transcript.total ?? 0));
+        const data = { ...transcript, items };
+        const output = `${JSON.stringify(json ? toTopicJson(data) : toAtif(data), null, 2)}\n`;
+        if (options.output && options.output !== '-') {
+          await writeFile(options.output, output, { encoding: 'utf8', mode: 0o600 });
+        } else {
+          process.stdout.write(output);
         }
-        transcript ??= page;
-        items.push(...page.items);
-        if (page.items.length === 0 && items.length < (transcript.total ?? 0)) {
-          throw new Error(
-            'Topic transcript ended before all messages were retrieved. Retry export.',
-          );
-        }
-      } while (items.length < (transcript.total ?? 0));
-      const output = `${JSON.stringify(toAtif({ ...transcript, items }), null, 2)}\n`;
-      if (options.output && options.output !== '-') {
-        await writeFile(options.output, output, 'utf8');
-      } else {
-        process.stdout.write(output);
-      }
-    });
+      },
+    );
 }
