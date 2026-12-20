@@ -104,10 +104,10 @@ function register(
       detach(sample);
       if (terminalMs !== undefined && (appliedMs !== undefined || exitMs !== undefined)) {
         const end = appliedMs !== undefined ? { appliedMs } : { exitMs };
-        // Diagnostics must never delay terminal UI, history, or follow-ups.
-        void Promise.resolve()
-          .then(() => report({ ...sample.value, terminalMs, ...end }))
-          .catch(() => {});
+        // Start the keepalive request inside pagehide. A later microtask
+        // may never run. Both validation and transport errors are optional.
+        const send = async () => report({ ...sample.value, terminalMs, ...end });
+        void send().catch(() => {});
       }
     },
   };

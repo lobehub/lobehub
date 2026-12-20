@@ -5,7 +5,10 @@ import { createLoopClient } from './agentLoop';
 vi.mock('@/business/client/trpc-headers', () => ({
   getBusinessTrpcHeaders: async () => ({ 'X-Workspace-Id': 'current' }),
 }));
-vi.mock('./_auth', () => ({ createHeaderWithAuth: async () => ({ 'X-Client-Version': 'test' }) }));
+vi.mock('./_auth', () => ({
+  createClientHeaders: () => new Headers({ 'X-Client-Version': 'test' }),
+  createHeaderWithAuth: async () => ({ 'X-Client-Version': 'test' }),
+}));
 
 const fetchMock = vi.fn<typeof fetch>();
 const accepted = { acceptedSeq: 26, duplicate: false, turnId: 'turn' };
@@ -62,15 +65,21 @@ describe('loop control client', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('retains only the small timing request on navigation', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
-    const input = { requestMs: 4, responseMs: 17, terminalMs: 60, exitMs: 65 };
-    await createLoopClient('original').timing('op', input);
-    const [, init] = fetchMock.mock.calls[0];
-    expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('original');
-    expect(JSON.parse(String(init?.body))).toEqual(input);
-    expect(init?.keepalive).toBe(true);
-  });
+  it.each(['original', null])(
+    'starts the keepalive fetch before pagehide returns (%s)',
+    async (workspace) => {
+      fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+      const input = { requestMs: 4, responseMs: 17, terminalMs: 60, exitMs: 65 };
+      const result = createLoopClient(workspace).timing('op', input);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, init] = fetchMock.mock.calls[0];
+      expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe(workspace);
+      expect(new Headers(init?.headers).get('X-Client-Version')).toBe('test');
+      expect(JSON.parse(String(init?.body))).toEqual(input);
+      expect(init?.keepalive).toBe(true);
+      await result;
+    },
+  );
 
   it.each([
     ['original', 'original'],

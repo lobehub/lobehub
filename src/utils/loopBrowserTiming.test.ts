@@ -182,6 +182,7 @@ describe('composer browser clock', () => {
     closeLoopTiming('op');
     vi.advanceTimersByTime(5);
     globalThis.dispatchEvent(new Event('pagehide'));
+    expect(report).toHaveBeenCalledTimes(1);
     loopApplied('op');
     await vi.runAllTimersAsync();
     expect(report).toHaveBeenCalledExactlyOnceWith({

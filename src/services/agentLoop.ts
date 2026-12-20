@@ -28,7 +28,7 @@ import { z } from 'zod';
 
 import { getBusinessTrpcHeaders } from '@/business/client/trpc-headers';
 
-import { createHeaderWithAuth } from './_auth';
+import { createClientHeaders, createHeaderWithAuth } from './_auth';
 
 const pendingActionSchema = z.object({
   items: z.array(z.object({ action: loopActionSchema, operationId: z.string().min(1) })),
@@ -64,9 +64,18 @@ export const createLoopClient = (workspaceId?: string | null) => {
     signal?: AbortSignal,
     policy: 'once' | 'retry' | 'timing' = 'retry',
   ): Promise<T> => {
-    const headers = new Headers(await createHeaderWithAuth());
-    for (const [name, value] of Object.entries(await getBusinessTrpcHeaders()))
-      headers.set(name, value);
+    // A pagehide listener has to start fetch synchronously. Initiating
+    // composers already pinned their workspace (including personal scope).
+    // Use the same client version and same-origin session cookie without
+    // loading the active workspace store in a departing document.
+    const pinnedTiming = policy === 'timing' && workspaceId !== undefined;
+    const headers = pinnedTiming
+      ? createClientHeaders()
+      : new Headers(await createHeaderWithAuth());
+    if (!pinnedTiming) {
+      for (const [name, value] of Object.entries(await getBusinessTrpcHeaders()))
+        headers.set(name, value);
+    }
     if (workspaceId) headers.set('X-Workspace-Id', workspaceId);
     else if (workspaceId === null) headers.delete('X-Workspace-Id');
     if (body) headers.set('Content-Type', 'application/json');
