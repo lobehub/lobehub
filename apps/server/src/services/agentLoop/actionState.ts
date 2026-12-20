@@ -39,7 +39,7 @@ export function projectAction(action: Action): LoopAction {
     deadlineMs: Number(proposal.deadlineMs),
     executor: action.executor,
     name: proposal.call.name,
-    status: action.status,
+    status: action.status === 'limited' ? 'rejected' : action.status,
     target: proposal.target,
     version: Number(action.version),
     result: receipt?.resultJson ? JSON.parse(receipt.resultJson) : undefined,

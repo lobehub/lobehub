@@ -18,6 +18,9 @@ export const queueTimeoutMs = 120_000;
  * plans, checkpoints, commands and diagnostics are stored independently. */
 const stateSchema = z.object({
   acceptedSeq: z.number().int().positive().default(1),
+  // Only APIs with an explicit cap have counters. Scope is this operation,
+  // independent of argument rewrites, route changes and worker ownership.
+  toolCallCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
   assistantMessageId: z.string(),
   attemptId: z.string().optional(),
   branchId: z.string().optional(),

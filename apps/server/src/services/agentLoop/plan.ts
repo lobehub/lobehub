@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { isTodoMutationCall } from '@lobechat/agent-runtime';
 import { ToolNameResolver } from '@lobechat/context-engine';
 import { hasHistoricalSkillCalls } from '@lobechat/mecha';
 import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
@@ -214,6 +215,16 @@ export function projectTools(
       executor,
       name: fn.name,
       namespace: identifier,
+      ...(Number.isSafeInteger(api?.maxCallsPerOperation) &&
+        api.maxCallsPerOperation > 0 &&
+        api.maxCallsPerOperation <= 0xff_ff_ff_ff && {
+          maxCallsPerOperation: api.maxCallsPerOperation,
+        }),
+      ...((api?.ordered === true || isTodoMutationCall(identifier, apiName)) && { ordered: true }),
+      ...(typeof api?.serializeBy === 'string' &&
+        api.serializeBy && {
+          serializeBy: api.serializeBy,
+        }),
       readOnly,
       schemaJson,
       scopes: [source ?? 'builtin', binding.type, ...(onDevice ? ['mcp.device.v1'] : [])],

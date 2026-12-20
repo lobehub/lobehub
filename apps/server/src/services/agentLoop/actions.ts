@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
+import { TOOL_CALL_BURST_LIMIT } from '@lobechat/agent-runtime';
 import type { LoopActionDecision } from '@lobechat/types';
 import Ajv from 'ajv';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -48,7 +49,12 @@ import {
 } from './state';
 import { queueSuccessor } from './successor';
 import { retainApp } from './toolSessions/app';
-import { assertStillAuthorized, readCurrentPlanBundle, withLockedTurn } from './transaction';
+import {
+  assertStillAuthorized,
+  readCurrentPlanBundle,
+  withLockedTurn,
+  writeState,
+} from './transaction';
 import {
   assertWorkspaceDeviceGrant,
   grantableDeviceTool,
@@ -154,6 +160,7 @@ async function prepareRegistration(
   if (state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const { plan, sources } = await readCurrentPlanBundle(turn);
+  if (proposals.length > TOOL_CALL_BURST_LIMIT) invalid();
   if (state.external) {
     if (
       proposals.length !== 1 ||
@@ -182,6 +189,8 @@ async function prepareRegistration(
     tool: (typeof plan.tools)[number];
     wire: string;
   }> = [];
+  let counters: Record<string, number> | undefined;
+  let orderedGroup = false;
   const values = proposals.map((proposal, index) => {
     const { actionId, call, definitionVersion, dispatchId, deadlineMs } = proposal;
     if (
@@ -217,7 +226,18 @@ async function prepareRegistration(
     )
       revoked();
     parseArgs(call.argumentsJson, tool.schemaJson);
-    if (tool.executor === 'device') {
+    // This is a reservation under the same lock as the whole group. No
+    // count is changed on a duplicate, validation failure or metadata probe.
+    let limited = false;
+    if (tool.maxCallsPerOperation) {
+      const key = sha256(JSON.stringify([tool.namespace, tool.apiName]));
+      counters ??= { ...state.toolCallCounts };
+      const count = counters[key] ?? 0;
+      limited = count >= tool.maxCallsPerOperation;
+      if (!limited) counters[key] = count + 1;
+    }
+    if (tool.ordered || tool.serializeBy) orderedGroup = true;
+    if (!limited && tool.executor === 'device') {
       const wire = deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
       if (isDeviceFileWrite(tool)) {
         if (!wire || !files) revoked();
@@ -235,11 +255,20 @@ async function prepareRegistration(
       registrationDigest: digest,
       registrationId,
       resourceVersion: null as null | string,
-      status: tool.approvalRequired ? ('pending' as const) : ('approved' as const),
+      status: limited
+        ? ('limited' as const)
+        : tool.approvalRequired
+          ? ('pending' as const)
+          : ('approved' as const),
       version: 1,
       waitInTurn: tool.waitInTurn,
     };
   });
+  if (
+    orderedGroup &&
+    proposals.some((p, i) => i > 0 && proposals[i - 1].call!.index >= p.call!.index)
+  )
+    invalid();
   if (files && writes.length) {
     for (const { index, tool, wire } of writes)
       values[index].resourceVersion =
@@ -252,6 +281,7 @@ async function prepareRegistration(
     .onConflictDoNothing()
     .returning();
   if (inserted.length !== proposals.length) reused();
+  if (counters) await writeState(turn, { ...state, toolCallCounts: counters });
   const index = new Map(inserted.map((item) => [item.id, item]));
   return create(RegisterResponseSchema, {
     actions: values.map((item) => asAction(index.get(item.id)!)),
@@ -340,7 +370,7 @@ export async function claim(
     stored.deadline <= now
   )
     fenced();
-  await checkParents(db, stored, proposal);
+  await checkParents(db, stored, proposal, definition, plan.tools);
   const [updated] = await db
     .update(agentLoopActions)
     .set({

@@ -204,6 +204,7 @@ export const agentLoopWaits = pgTable(
 export type LoopActionStatus =
   | 'pending'
   | 'approved'
+  | 'limited'
   | 'rejected'
   | 'claimed'
   | 'completed'

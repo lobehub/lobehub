@@ -25,8 +25,9 @@ import { claim, decide, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
+import { storePlan } from './plan';
 import { sha256 } from './state';
-import { withLockedTurn } from './transaction';
+import { readPlan, withLockedTurn } from './transaction';
 import {
   acquireRequest,
   createAdmissionFixture,
@@ -108,15 +109,24 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function propose(ids = [B]) {
+async function propose(ids = [B], policy?: { maxCallsPerOperation?: number; ordered?: boolean }) {
   const { turnId, acquired, dispatch, commit } = await fixture(true, undefined, false);
   await dispatch();
+  if (policy)
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const plan = await readPlan(turn);
+      Object.assign(
+        plan.tools.find((t) => t.name === 'read')!,
+        policy,
+      );
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+    });
   const request = create(RegisterRequestSchema, {
     turnId,
     epoch: 1n,
     registrationId: 'reg',
     versions: acquired.plan?.versions,
-    proposals: ids.map((actionId) => ({
+    proposals: ids.map((actionId, index) => ({
       actionId,
       originTurn: turnId,
       ownerTurn: turnId,
@@ -126,11 +136,11 @@ async function propose(ids = [B]) {
       definitionVersion: 1n,
       dispatchId: 'dispatch-' + actionId,
       argsDigest,
-      call: { id: 'call-' + actionId, name: 'read', argumentsJson: '{}' },
+      call: { id: 'call-' + actionId, index, name: 'read', argumentsJson: '{}' },
     })),
   });
   const result = await withLockedTurn(db, deployment, turnId, (turn) => register(turn, request));
-  expect(result.actions.map((a) => a.status)).toEqual(ids.map(() => 'pending'));
+  if (!policy) expect(result.actions.map((a) => a.status)).toEqual(ids.map(() => 'pending'));
   const approve = (actionId: string, commandId = 'approve-' + actionId) =>
     withLockedTurn(db, deployment, turnId, (turn) =>
       decide(turn, actionId, { version: 1, commandId, decision: 'approve' }, userId),
@@ -146,7 +156,7 @@ async function propose(ids = [B]) {
         versions: acquired.plan?.versions,
       }),
     );
-  return { approve, commit, sync, turnId };
+  return { approve, commit, sync, turnId, request, result };
 }
 
 async function dispatchOnce(turnId: string, actionId: string) {
@@ -201,6 +211,86 @@ const statuses = () =>
     .from(agentLoopActions)
     .where(eq(agentLoopActions.registrationId, 'reg'))
     .orderBy(agentLoopActions.id);
+
+describe('manifest constraints', () => {
+  it('rejects the complete burst before requesting approvals', async () => {
+    await expect(propose(Array.from({ length: 51 }, (_, i) => B + i))).rejects.toMatchObject({
+      code: Code.InvalidArgument,
+    });
+    expect(await statuses()).toEqual([]);
+  });
+  it('preserves all 50 calls at the burst limit', async () => {
+    const { result } = await propose(Array.from({ length: 50 }, (_, i) => B + i));
+    expect(result.actions).toHaveLength(50);
+  });
+
+  it('counts capped calls once across registrations, arguments and retransmission', async () => {
+    const { turnId, request, result, approve } = await propose([B], { maxCallsPerOperation: 2 });
+    const again = () => withLockedTurn(db, deployment, turnId, (turn) => register(turn, request));
+    expect((await again()).actions).toEqual(result.actions);
+    const next = (index: number) => {
+      const arg = JSON.stringify({ query: 'rephrased ' + index });
+      return withLockedTurn(db, deployment, turnId, (turn) =>
+        register(
+          turn,
+          create(RegisterRequestSchema, {
+            ...request,
+            registrationId: 'run-' + index,
+            proposals: [
+              {
+                ...request.proposals[0],
+                actionId: D + index,
+                runNo: index,
+                attemptId: 'model-' + index,
+                argsDigest: Buffer.from(sha256(arg), 'hex'),
+                dispatchId: 'dispatch-' + D + index,
+                call: {
+                  ...request.proposals[0].call!,
+                  id: 'call-' + index,
+                  name: 'read',
+                  argumentsJson: arg,
+                },
+              },
+            ],
+          }),
+        ),
+      );
+    };
+    expect((await next(2)).actions[0].status).toBe('pending');
+    expect((await next(3)).actions[0]).toMatchObject({ status: 'limited', version: 1n });
+    await expect(approve(D + '3')).rejects.toBeDefined();
+    expect(
+      await db
+        .select({ id: agentLoopReceipts.id })
+        .from(agentLoopReceipts)
+        .where(eq(agentLoopReceipts.actionId, D + '3')),
+    ).toHaveLength(0);
+  });
+
+  it('applies the cap inside one batch and preserves other approvals', async () => {
+    const { result, approve, turnId } = await propose([B, D], { maxCallsPerOperation: 1 });
+    expect(result.actions.map((a) => a.status)).toEqual(['pending', 'limited']);
+    await approve(B);
+    await dispatchOnce(turnId, B);
+    expect(await statuses()).toEqual([
+      { id: B, status: 'claimed' },
+      { id: D, status: 'limited' },
+    ]);
+  });
+
+  it('does not allow an out-of-order browser claim after reverse approval', async () => {
+    const { turnId, approve } = await propose([D, B], { ordered: true });
+    await approve(B);
+    await expect(dispatchOnce(turnId, B)).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    await approve(D);
+    const first = await dispatchOnce(turnId, D);
+    await expect(dispatchOnce(turnId, B)).rejects.toMatchObject({ code: Code.FailedPrecondition });
+    await withLockedTurn(db, deployment, turnId, async (turn) =>
+      record(turn, await lockAction(turn, D), first),
+    );
+    await dispatchOnce(turnId, B);
+  });
+});
 
 describe('durable approval ordering', () => {
   const stop = (turnId: string) =>

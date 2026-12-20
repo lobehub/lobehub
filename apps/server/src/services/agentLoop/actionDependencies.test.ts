@@ -2,8 +2,9 @@ import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
+import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { requireReceipts, validateGroup } from './actionDependencies';
+import { orderedAfter, requireReceipts, validateGroup } from './actionDependencies';
 import { encode } from './state';
 
 const proposal = (id: string, dependsOn: string[] = [], attemptId = 'attempt') =>
@@ -54,5 +55,54 @@ describe('registered groups', () => {
     ]) {
       expect(() => requireReceipts(b, rows)).toThrow();
     }
+  });
+});
+
+describe('manifest order', () => {
+  const first = proposal('alpha');
+  const later = proposal('beta');
+  first.call!.argumentsJson = JSON.stringify({ path: ' /workspace/a ' });
+  later.call!.index = 1;
+  const resource = create(ToolDefinitionSchema, {
+    namespace: 'local',
+    apiName: 'write',
+    serializeBy: 'path',
+  });
+  const edit = create(ToolDefinitionSchema, {
+    namespace: 'local',
+    apiName: 'edit',
+    serializeBy: 'file_path',
+  });
+  const ordered = create(ToolDefinitionSchema, {
+    ordered: true,
+    namespace: 'messages',
+    apiName: 'send',
+  });
+
+  it('matches resources across APIs, including uncertain keys, but not unrelated resources', () => {
+    for (const [key, blocks] of [
+      ['/workspace/a', true],
+      ['/workspace/b', false],
+      ['', true],
+      [3, true],
+      [undefined, true],
+    ] as const) {
+      const call = { ...later.call!, argumentsJson: JSON.stringify({ file_path: key }) };
+      expect(orderedAfter(edit, { ...later, call }, resource, first)).toBe(blocks);
+      expect(orderedAfter(resource, first, edit, { ...later, call })).toBe(false);
+      expect(orderedAfter(edit, { ...later, call, target: 'other' }, resource, first)).toBe(false);
+      expect(
+        orderedAfter({ ...edit, namespace: 'cloud' }, { ...later, call }, resource, first),
+      ).toBe(false);
+    }
+  });
+
+  it('orders all sequential APIs in one response only', () => {
+    const todos = { ...ordered, namespace: 'tasks', apiName: 'clear' };
+    expect(orderedAfter(todos, later, ordered, first)).toBe(true);
+    for (const patch of [{ originTurn: 'other' }, { runNo: 3 }, { attemptId: 'other' }]) {
+      expect(orderedAfter(todos, { ...later, ...patch }, ordered, first)).toBe(false);
+    }
+    expect(orderedAfter(todos, later, resource, first)).toBe(false);
   });
 });

@@ -67,13 +67,19 @@ async function lastGroup({ db, row }: LockedTurn, run: RunRecord) {
         : action.status === 'completed'
     )
       fenced();
-    const status = action.status === 'pending' ? 'pending_approval' : action.status;
+    const status =
+      action.status === 'pending'
+        ? 'pending_approval'
+        : action.status === 'limited'
+          ? 'rejected'
+          : action.status;
     const unresolved = status === 'unknown' || status === 'claimed';
     const content =
       receipt?.resultJson ??
       JSON.stringify({
         actionId: id,
         status,
+        ...(action.status === 'limited' && { reason: 'tool_call_budget_exceeded' }),
         ...(unresolved ? { state: { status }, success: false } : { executed: false }),
       });
     return {

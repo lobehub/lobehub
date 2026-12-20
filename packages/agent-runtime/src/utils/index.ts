@@ -14,4 +14,4 @@ export * from './stateSlots';
 export * from './status';
 export * from './stepContextComputer';
 export * from './tokenCounter';
-export { resetToolCallRepeatGuardOnSteer } from './toolCallRepeatGuard';
+export { resetToolCallRepeatGuardOnSteer, TOOL_CALL_BURST_LIMIT } from './toolCallRepeatGuard';
