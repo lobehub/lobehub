@@ -126,6 +126,9 @@ message Plan {
   // executor. It is never selected by a model or a client-supplied tool.
   ToolCall delegated_call = 14;
   GatewayRoute gateway = 15;
+  // Inclusive end of an explicitly selected history prefix. Only applies
+  // to the authorized spine. The worker must rebuild extracts on each plan.
+  string manual_compact_through = 16;
 }
 
 // An opaque content address of an ordered, sanitized adapter projection.
@@ -163,6 +166,15 @@ message ContextSection {
   bool estimated = 4;
 }
 
+// No source text or model-private state is stored in a manual selection.
+message ManualCompaction {
+  string first_message_id = 1;
+  string last_message_id = 2;
+  uint32 message_count = 3;
+  uint64 before_tokens = 4;
+  uint64 after_tokens = 5;
+}
+
 message ContextEstimate {
   string operation_id = 1;
   uint64 history_rev = 2;
@@ -179,4 +191,6 @@ message ContextEstimate {
   string estimator = 13;
   string compression = 14;
   uint32 pending_actions = 15;
+  // The empty message acknowledges support when no safe reduction is possible.
+  ManualCompaction manual_compaction = 16;
 }
