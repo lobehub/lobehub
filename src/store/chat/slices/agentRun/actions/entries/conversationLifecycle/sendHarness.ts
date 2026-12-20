@@ -4,6 +4,7 @@ import {
   type ConversationContext,
   type LobeAgentAgencyConfig,
   LocalExecutionHeterogeneousAgentTypeSchema,
+  type SendMessageGatewayHandoff,
 } from '@lobechat/types';
 
 import { usesGoHarness } from '@/helpers/agentHarness';
@@ -86,6 +87,40 @@ export function resolveComposerRuntime(options: {
         workspaceScoped,
       });
   return { external, heterogeneousProvider, runtimeType };
+}
+
+/** Only a pre-write refusal for the very same pending send may move to the gateway.
+ * Timeouts, arbitrary 412s and ordinary user retries are not handoffs. */
+export function acceptsGatewayHandoff(
+  error: unknown,
+  pending: { agentId: string; topicId?: string | null; userMessageId: string },
+) {
+  const data = (
+    error as
+      | {
+          data?: {
+            code?: string;
+            errorData?: Partial<SendMessageGatewayHandoff>;
+            path?: string;
+          };
+        }
+      | undefined
+  )?.data;
+  const refused = data?.errorData;
+  return !!(
+    pending.topicId &&
+    pending.agentId &&
+    pending.userMessageId &&
+    data?.code === 'PRECONDITION_FAILED' &&
+    data.path === 'aiChat.sendMessageInServer' &&
+    refused?.code === 'GATEWAY_REQUIRED' &&
+    refused.engine === 'go-v1' &&
+    refused.writeAccepted === false &&
+    refused.agentId === pending.agentId &&
+    refused.topicId === pending.topicId &&
+    refused.userMessageId === pending.userMessageId &&
+    getGatewayServerConfig()?.goAgentGatewayUrl
+  );
 }
 
 /** Share visitors use their authorized mirror. Only the server may reveal their engine and endpoint. */

@@ -267,7 +267,10 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
-        await assertLegacyNewTopic(ctx.agentModel, input.agentId);
+        await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
+          topicId: input.newTopic.id,
+          userMessageId: input.newUserMessage.id,
+        });
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (
@@ -339,7 +342,15 @@ export const aiChatRouter = router({
           { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
           input.agentId,
         ),
-        assertLegacyTopic,
+        // A just-created topic is already a write, so it cannot be retried.
+        input.newTopic
+          ? assertLegacyTopic
+          : (metadata) =>
+              assertLegacyTopic(metadata, {
+                agentId: input.agentId,
+                topicId: input.topicId,
+                userMessageId: input.newUserMessage.id,
+              }),
       );
 
       // create thread if there should be a new thread

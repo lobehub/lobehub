@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
+import type { ChatStore } from '@/store/chat/store';
 
 import {
   branchPrecondition,
   refreshOperationTicket,
+  rememberAdmittedHarness,
   requireOperationGateway,
 } from './gatewayStartRequest';
 
@@ -15,6 +17,31 @@ vi.mock('@/helpers/gatewayMode', () => ({
   getGatewayServerConfig: () => ({}),
   operationGatewayUrl: () => undefined,
 }));
+
+describe('admitted topic binding', () => {
+  it('repairs a stale binding without clearing sibling topic metadata or downgrading on late responses', () => {
+    const update = vi.fn();
+    const topic = { id: 'a', metadata: { workingDirectory: '/work' } };
+    const state = {
+      topicDataMap: {},
+      topicDetailMap: { a: topic },
+      internal_dispatchTopic: update,
+    } as unknown as ChatStore;
+    const result = { engine: 'go-v1' as const, topicId: 'a' };
+    rememberAdmittedHarness(state, { topicId: 'a' }, result);
+    expect(update).toHaveBeenCalledWith({
+      id: 'a',
+      type: 'updateTopic',
+      value: { metadata: { harness: 'go-v1', workingDirectory: '/work' } },
+    });
+    rememberAdmittedHarness(state, { topicId: 'b' }, result);
+    rememberAdmittedHarness(state, { topicId: 'a', agentShareId: 'share' }, result);
+    rememberAdmittedHarness(state, { topicId: 'a' }, { ...result, engine: 'legacy' });
+    Object.assign(topic.metadata, { harness: 'go-v1' });
+    rememberAdmittedHarness(state, { topicId: 'a' }, result);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('branch history precondition', () => {
   const context = { topicId: 'topic', threadId: 'thread' };

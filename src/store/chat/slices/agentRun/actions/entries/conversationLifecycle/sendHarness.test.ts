@@ -6,7 +6,12 @@ import { topicService } from '@/services/topic';
 import * as agentStore from '@/store/agent';
 import type { ChatStore } from '@/store/chat/store';
 
-import { externalLoopDevice, resolveComposerRuntime, resolveSendHarness } from './sendHarness';
+import {
+  acceptsGatewayHandoff,
+  externalLoopDevice,
+  resolveComposerRuntime,
+  resolveSendHarness,
+} from './sendHarness';
 
 describe('external CLI loop selection', () => {
   it('pins the configured device or this desktop and never picks a device for an ordinary model', () => {
@@ -57,6 +62,47 @@ const goConfig = {
 } as GlobalServerConfig;
 const store = (topic?: ChatTopic) => () =>
   ({ topicDataMap: {}, topicDetailMap: { t: topic } }) as unknown as ChatStore;
+
+describe('stale legacy tab after another client upgrades a topic', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const ids = { agentId: 'a', topicId: 't', userMessageId: 'm' };
+  const refused = {
+    ...ids,
+    code: 'GATEWAY_REQUIRED',
+    engine: 'go-v1',
+    writeAccepted: false,
+  };
+  const data = {
+    code: 'PRECONDITION_FAILED',
+    path: 'aiChat.sendMessageInServer',
+    errorData: refused,
+  };
+  it('honours a pre-write handoff only when the gateway is available', () => {
+    const config = vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    expect(acceptsGatewayHandoff({ data }, ids)).toBe(true);
+    config.mockReturnValue(undefined);
+    expect(acceptsGatewayHandoff({ data }, ids)).toBe(false);
+  });
+  it.each([
+    undefined,
+    { message: 'This conversation requires the Go agent gateway.' },
+    { data: { ...data, errorData: undefined } },
+    { data: { ...data, code: 'TIMEOUT' } },
+    { data: { ...data, path: 'message.createMessage' } },
+    ...[
+      { agentId: 'other' },
+      { topicId: 'other' },
+      { userMessageId: 'other' },
+      { code: undefined },
+      { engine: 'legacy' },
+      { writeAccepted: true },
+      { writeAccepted: undefined },
+    ].map((override) => ({ data: { ...data, errorData: { ...refused, ...override } } })),
+  ])('never resubmits a different or ambiguous send %#', (error) => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    expect(acceptsGatewayHandoff(error, ids)).toBe(false);
+  });
+});
 
 describe('resolveSendHarness', () => {
   afterEach(() => vi.restoreAllMocks());

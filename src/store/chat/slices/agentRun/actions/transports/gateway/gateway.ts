@@ -76,6 +76,7 @@ import {
   branchPrecondition,
   interruptGatewayTaskOrThrow,
   refreshOperationTicket,
+  rememberAdmittedHarness,
   requireOperationGateway,
   waitForGatewayConnected,
 } from './gatewayStartRequest';
@@ -928,13 +929,13 @@ export class GatewayActionImpl {
         ? { ...serverResult, operationId: serverResult.memberOperationId }
         : serverResult;
 
-    // Persistence is the ownership boundary. Notify before later UI synchronization awaits and
-    // before handling a late abort so callers never delete a file already attached server-side.
+    // Notify before UI synchronization so callers never delete an already attached file.
     try {
       onMessageAccepted?.();
     } catch (error) {
       console.error('[Gateway] onMessageAccepted callback failed:', error);
     }
+    rememberAdmittedHarness(this.#get(), executionContext, result);
     const agentGatewayUrl = requireOperationGateway(
       result.engine,
       agentShareId,
@@ -1049,8 +1050,7 @@ export class GatewayActionImpl {
       }
     }
 
-    // A run the server failed at dispatch is already settled and has no token;
-    // treating it as started wrote `running` back over that settlement.
+    // A failed dispatch has no token and must never be marked running again.
     const failedBeforeStart = result.success === false && result.status === 'error';
     if (!isCreateNewTopic && (cancelledAfterPersistence || failedBeforeStart)) {
       try {

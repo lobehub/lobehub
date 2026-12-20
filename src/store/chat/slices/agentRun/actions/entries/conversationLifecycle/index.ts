@@ -136,7 +136,12 @@ import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
-import { resolveComposerRuntime, resolveSendHarness, shouldUseGateway } from './sendHarness';
+import {
+  acceptsGatewayHandoff,
+  resolveComposerRuntime,
+  resolveSendHarness,
+  shouldUseGateway,
+} from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 
 /**
@@ -895,20 +900,18 @@ export class ConversationLifecycleActionImpl {
     }
     throwIfSendAborted(signal);
 
-    // Shared run lifecycle for the post-persist topic-title hook. Built once here
-    // so all three runtime branches fire the SAME `afterUserMessagePersisted`
-    // — gateway/hetero previously had no LLM title before the unified lifecycle.
-    // `parentMessage*` are unused by this hook.
+    // Build the lifecycle for the transport that actually accepted the message.
     const sendRunScope: RunScope =
       operationContext.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
-    const sendRunLifecycle = buildRunLifecycle(this.#get, {
-      context: operationContext,
-      parentMessageId: parentId ?? tempId,
-      parentMessageType: 'user',
-      runId: operationId,
-      runScope: sendRunScope,
-      runtimeType,
-    });
+    const sendRunLifecycle = (acceptedRuntime = runtimeType) =>
+      buildRunLifecycle(this.#get, {
+        context: operationContext,
+        parentMessageId: parentId ?? tempId,
+        parentMessageType: 'user',
+        runId: operationId,
+        runScope: sendRunScope,
+        runtimeType: acceptedRuntime,
+      });
 
     const optimisticUserMessage = {
       content: message,
@@ -1440,7 +1443,7 @@ export class ConversationLifecycleActionImpl {
       // Topic title: hetero used to set only a sliced placeholder
       // title on new topics — upgrade it to the LLM summary via the shared hook
       // (reads the just-persisted conversation from the store). Fire-and-forget.
-      void sendRunLifecycle
+      void sendRunLifecycle()
         .afterUserMessagePersisted({
           assistantMessageId: heteroData.assistantMessageId,
           context: heteroContext,
@@ -1579,13 +1582,9 @@ export class ConversationLifecycleActionImpl {
       };
     }
 
-    // ── Gateway mode: skip sendMessageInServer, let execAgentTask handle everything ──
-    if (runtimeType === 'gateway' && !directMentionRoute) {
+    const sendViaGateway = async () => {
       try {
-        // Pass `sendMessage` as `parentOperationId`: executeGatewayAgent completes it once
-        // phase-1 init finishes, so the send button doesn't flicker back during the
-        // round-trip. Once the request is out the server persists the turn, so a Stop
-        // keeps it in the chat instead of handing the text back to the composer.
+        // Keep the send operation alive until admission; a later Stop interrupts the persisted turn.
         const result = await this.#get().executeGatewayAgent({
           browserSubmittedAt,
           ...(external?.deviceId && { externalDeviceId: external.deviceId }),
@@ -1597,11 +1596,7 @@ export class ConversationLifecycleActionImpl {
             userMessageId: tempId,
             userMessageParentId: willCreateNewTopic ? undefined : parentId,
           },
-          // Execution context: what the SERVER should act on. While creating,
-          // the topic exists only client-side, so the server must see no
-          // topicId (that is what makes execAgent create it — under
-          // `clientIds.topicId`). The message context below keeps the minted id
-          // so streamed messages land in the bucket already on screen.
+          // New topic IDs belong in clientIds until admission; keep the optimistic UI bucket.
           context: willCreateNewTopic
             ? { ...operationContext, topicId: undefined }
             : operationContext,
@@ -1625,24 +1620,12 @@ export class ConversationLifecycleActionImpl {
           newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
           ...newTopicProject,
           newTopicModel: newTopicModel.carried, // the server creates the topic here
-          // Forward @-mentioned tool ids so the server runtime enables them for
-          // this run — the gateway/server path otherwise never sees the mention
-          // selection (only the client runtime did). Omit when empty.
           selectedToolIds:
             selectedTools.length > 0 ? selectedTools.map((tool) => tool.identifier) : undefined,
           // Forward both library and filesystem skill selections to the server.
           selectedSkillIds: selectedSkillIds.length ? selectedSkillIds : undefined,
-          // Forward @-mentioned agents so the server supervisor can delegate to
-          // them (multi-mention). Mirrors the client runtime's `initialContext`
-          // injection: the server enables the callAgent tool and injects the
-          // mentioned-agents delegation context so the supervisor calls them.
-          // Omit when empty (single-mention executes the target directly and does
-          // not need supervisor delegation context). Non-group only — group @member mentions are handled by
-          // the group orchestration path, not agent-management delegation.
+          // Non-group multi-mentions allow the supervisor to delegate.
           mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
-          // Pass temp message IDs so the UI doesn't show a blank loading
-          // state while waiting for the first step_start event to replace
-          // messages with the server's real IDs.
           tempMessageIds: [tempAssistantId],
           // The server persists the user row here: build it from the metadata the
           // optimistic row shows, the same object `sendMessageInServer` persists.
@@ -1655,20 +1638,13 @@ export class ConversationLifecycleActionImpl {
           this.#syncCreatedThread(operationId, result.createdThreadId, context.sourceMessageId);
         }
 
-        // Topic title: gateway-created topics had no LLM-summarized
-        // title. executeGatewayAgent has already replaced messages + switched to
-        // the new topic, so the shared hook reads the persisted conversation from
-        // the store and titles it. Fire-and-forget.
+        // Title the persisted conversation after its messages and topic have been reconciled.
         if (result.topicId) {
-          // executeGatewayAgent resolved the optimistic topic row via
-          // internal_replaceTopicId; nothing to release here — the sidebar
-          // spinner is operations-driven plus the persisted
-          // `status === 'running'`.
           if (optimisticTopic && optimisticTopicActive) {
             optimisticTopicActive = false;
           }
           if (!cancelledAfterPersistence) {
-            void sendRunLifecycle
+            void sendRunLifecycle('gateway')
               .afterUserMessagePersisted({
                 assistantMessageId: result.assistantMessageId,
                 context: {
@@ -1686,7 +1662,7 @@ export class ConversationLifecycleActionImpl {
                 operationId,
                 runId: operationId,
                 runScope: sendRunScope,
-                runtimeType,
+                runtimeType: 'gateway',
                 topicId: result.topicId,
               })
               .catch(console.error);
@@ -1731,9 +1707,11 @@ export class ConversationLifecycleActionImpl {
         restoreUnacceptedVoiceMessageContext();
         return;
       }
-    }
+    };
+    if (runtimeType === 'gateway' && !directMentionRoute) return sendViaGateway();
 
-    // ── Client mode: send via server API then run agent locally ──
+    // A topic may have been upgraded in another session since the last sidebar read.
+    let handedOff = false;
     let data: SendMessageServerResponse | undefined;
     const isCreatedTopicResponse = (response?: SendMessageServerResponse) =>
       Boolean(
@@ -1924,6 +1902,25 @@ export class ConversationLifecycleActionImpl {
         });
       }
     } catch (e) {
+      if (
+        !data &&
+        !abortController.signal.aborted &&
+        runtimeType === 'client' &&
+        !forceRuntime &&
+        !directMentionRoute &&
+        !onlyAddUserMessage &&
+        !heterogeneousProvider &&
+        acceptsGatewayHandoff(e, {
+          agentId,
+          topicId: operationContext.topicId,
+          userMessageId: tempId,
+        })
+      ) {
+        handedOff = true;
+        if (willCreateNewTopic)
+          void getAgentStoreState().internal_refreshAgentConfig(agentId).catch(console.error);
+        return sendViaGateway();
+      }
       console.error(e);
       rollbackOptimisticTopic('sendMessage/rollbackOptimisticTopic');
       // Fail operation on error
@@ -1941,7 +1938,7 @@ export class ConversationLifecycleActionImpl {
       // under the ids the server persisted, so `replaceMessages` reconciled them
       // in place — and for a brand-new topic `switchTopic({ clearNewKey: true })`
       // drops the now-empty `_new` bucket anyway.
-      if (!data)
+      if (!data && !handedOff)
         cleanupTempMessages({
           preserveOptimisticUser: Boolean(optimisticUserMessageId && !hasNotifiedMessageAccepted),
         });
@@ -1971,7 +1968,7 @@ export class ConversationLifecycleActionImpl {
     // hook. The client passes its freshly-created `data.messages`
     // (not yet in the store under the real topicId); gateway/hetero call the same
     // hook from their branches and let it read the persisted conversation.
-    void sendRunLifecycle
+    void sendRunLifecycle()
       .afterUserMessagePersisted({
         assistantMessageId: data.assistantMessageId,
         context: operationContext,

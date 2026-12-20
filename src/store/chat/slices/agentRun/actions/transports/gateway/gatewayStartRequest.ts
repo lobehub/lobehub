@@ -11,6 +11,28 @@ import { getGatewayServerConfig, operationGatewayUrl } from '@/helpers/gatewayMo
 import { createLoopClient } from '@/services/agentLoop';
 import { aiAgentService } from '@/services/aiAgent';
 import { shareChatService } from '@/services/shareChat';
+import { topicSelectors } from '@/store/chat/selectors';
+import type { ChatStore } from '@/store/chat/store';
+
+/** Existing topics can be upgraded by another tab or a workspace editor.
+ * Persist the confirmed binding across sidebar and detail caches. A late
+ * legacy admission must never undo a newer binding. */
+export function rememberAdmittedHarness(
+  state: ChatStore,
+  context: Pick<ConversationContext, 'agentShareId' | 'topicId'>,
+  result: Pick<ExecAgentResult, 'engine' | 'topicId'>,
+) {
+  const { topicId } = result;
+  if (result.engine !== 'go-v1' || context.agentShareId || !topicId || context.topicId !== topicId)
+    return;
+  const topic = topicSelectors.getTopicById(topicId)(state);
+  if (!topic || topic.metadata?.harness === 'go-v1') return;
+  state.internal_dispatchTopic({
+    id: topicId,
+    type: 'updateTopic',
+    value: { metadata: { ...topic.metadata, harness: 'go-v1' } },
+  });
+}
 
 /** The optimistic user and assistant are already in the list at send time.
  * Only the exact persisted parent can supply the revision that the user saw.
