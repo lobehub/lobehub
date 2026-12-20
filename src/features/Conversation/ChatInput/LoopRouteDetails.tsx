@@ -6,9 +6,10 @@ import { useTranslation } from 'react-i18next';
 
 type MetricKey =
   | 'loop.context.route.input'
+  | 'loop.context.route.output'
+  | 'loop.context.route.unpairedRead'
   | 'loop.context.cacheRead'
-  | 'loop.context.cacheWrite'
-  | 'loop.context.route.cost';
+  | 'loop.context.cacheWrite';
 const usd = (micros: number) =>
   (micros / 1e6).toLocaleString(undefined, {
     style: 'currency',
@@ -39,21 +40,23 @@ export const LoopRequestUsage = ({
   const { t } = useTranslation('chat');
   const unknown = t('loop.context.unknown');
   const estimate = usage?.source === 'estimated';
+  const reportedOutput = isCount(usage?.outputTokens);
   const display = (n: unknown, approximate: boolean) =>
     isCount(n) ? (approximate ? '≈ ' : '') + amount(n) : unknown;
   const stats = Object.entries(tokenFields).flatMap(([field, key]) => {
     const value = usage?.[field];
     return isCount(value) ? [t(key, { amount: amount(value) })] : [];
   });
-  if (isCount(usage?.costMicros))
-    stats.push(t('loop.context.usage.cost', { amount: usd(usage.costMicros) }));
   const missing =
     stats.length === 0 && !isCount(usage?.inputTokens) && !isCount(usage?.outputTokens);
   return (
     <>
       <Text>
         {t('loop.context.output', {
-          output: display(usage?.outputTokens, estimate),
+          output: display(
+            reportedOutput ? usage?.outputTokens : usage?.estimatedOutputTokens,
+            estimate || !reportedOutput,
+          ),
           remaining: display(remaining, estimated),
         })}
       </Text>
@@ -62,6 +65,11 @@ export const LoopRequestUsage = ({
           {estimate && t('loop.context.usage.estimated') + ' · '}
           {usage?.source === 'provider' && t('loop.context.usage.reported') + ' · '}
           {stats.join(' · ')}
+        </Text>
+      )}
+      {isCount(usage?.costMicros) && (
+        <Text type={'secondary'}>
+          {t('loop.context.usage.cost', { amount: usd(usage.costMicros) })}
         </Text>
       )}
       {disposition === 'sent' && missing && (
@@ -79,16 +87,11 @@ export const LoopRouteDetails = ({
 }: Pick<LoopContext, 'calibration' | 'usageSummary'>) => {
   const { t } = useTranslation('chat');
   if (!calibration && !usage?.requests) return null;
-  const reported = (
-    total: number | undefined,
-    reports: number,
-    key: MetricKey,
-    format = amount,
-  ) => {
+  const reported = (total: number | undefined, reports: number, key: MetricKey) => {
     if (total === undefined || reports < 1 || !usage) return null;
     return (
       <Text type={'secondary'}>
-        {t(key, { amount: format(total) })} ·{' '}
+        {t(key, { amount: amount(total) })} ·{' '}
         {t('loop.context.route.reports', {
           reports: amount(reports),
           requests: amount(usage.requests),
@@ -112,7 +115,21 @@ export const LoopRouteDetails = ({
                 })}
               </Text>
             )}
+            {reported(usage.outputTokens, usage.outputReports ?? 0, 'loop.context.route.output')}
+            {usage.estimatedOutputTokens !== undefined && !!usage.estimatedOutputReports && (
+              <Text type={'secondary'}>
+                {t('loop.context.route.estimatedOutput', {
+                  requests: amount(usage.estimatedOutputReports),
+                  amount: amount(usage.estimatedOutputTokens),
+                })}
+              </Text>
+            )}
             {reported(usage.readTokens, usage.readReports, 'loop.context.cacheRead')}
+            {reported(
+              usage.unpairedReadTokens,
+              usage.unpairedReadReports ?? 0,
+              'loop.context.route.unpairedRead',
+            )}
             {usage.hitRate !== undefined &&
               usage.readReports > 0 &&
               usage.readInputTokens !== undefined &&
@@ -125,7 +142,15 @@ export const LoopRouteDetails = ({
                 </Text>
               )}
             {reported(usage.writeTokens, usage.writeReports, 'loop.context.cacheWrite')}
-            {reported(usage.costMicros, usage.costReports, 'loop.context.route.cost', usd)}
+            {usage.costMicros !== undefined && usage.costReports > 0 && (
+              <Text type={'secondary'}>
+                {t('loop.context.route.cost', {
+                  amount: usd(usage.costMicros),
+                  reports: amount(usage.costReports),
+                  requests: amount(usage.requests),
+                })}
+              </Text>
+            )}
           </>
         )}
         {calibration && (

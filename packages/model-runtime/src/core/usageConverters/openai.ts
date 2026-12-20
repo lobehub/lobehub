@@ -8,10 +8,8 @@ import { withUsageCost } from './utils/withUsageCost';
 
 const log = debug('lobe-cost:convertOpenAIUsage');
 
-// Keep the reference implementation's behavior of filtering out zero/falsy values,
-// except for fields where 0 is semantically meaningful. `inputAudioTokens` must preserve an
-// explicitly reported zero so callers can distinguish it from a provider omission.
-// `!!value` would filter out 0, which is often desired for token counts.
+// Preserve explicit totals and cache counters even at zero. The breakdown
+// still omits empty derived buckets for existing message consumers.
 const shouldKeepUsageValue = (key: string, value: unknown) => {
   if (value === undefined || value === null) return false;
   if (typeof value !== 'number') return Boolean(value);
@@ -19,9 +17,14 @@ const shouldKeepUsageValue = (key: string, value: unknown) => {
 
   if (value !== 0) return true;
 
-  // Explicit zero cache reads distinguish a cache miss from unavailable telemetry.
   return (
-    key === 'inputAudioTokens' || key === 'inputCacheMissTokens' || key === 'inputCachedTokens'
+    key === 'inputAudioTokens' ||
+    key === 'inputCacheMissTokens' ||
+    key === 'inputCachedTokens' ||
+    key === 'inputWriteCacheTokens' ||
+    key === 'totalInputTokens' ||
+    key === 'totalOutputTokens' ||
+    key === 'totalTokens'
   );
 };
 
@@ -52,9 +55,10 @@ const resolveOpenAIInputCacheMissTokens = (params: {
   explicitMissTokens?: number;
   inputCachedTokens?: number;
   inputWriteCacheTokens?: number;
-  totalInputTokens: number;
+  totalInputTokens?: number;
 }): number | undefined => {
   if (typeof params.explicitMissTokens === 'number') return params.explicitMissTokens;
+  if (typeof params.totalInputTokens !== 'number') return undefined;
 
   const hasCacheBreakdown =
     typeof params.inputCachedTokens === 'number' ||
@@ -78,7 +82,8 @@ export const convertOpenAIUsage = (
   // dedicated audioInput pricing unit cannot charge the same tokens again as textInput.
   const inputTextTokens = Math.max(0, (usage.prompt_tokens || 0) - (inputAudioTokens ?? 0));
   const inputCitationTokens = (usage as any).citation_tokens || 0;
-  const totalInputTokens = inputCitationTokens + (usage.prompt_tokens || 0);
+  const totalInputTokens =
+    typeof usage.prompt_tokens === 'number' ? inputCitationTokens + usage.prompt_tokens : undefined;
 
   const cachedTokens =
     (usage as any).prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens;
@@ -107,7 +112,8 @@ export const convertOpenAIUsage = (
   const totalOutputTokensNormalized =
     payload?.provider === 'xai' ? totalOutputTokens + outputReasoning : totalOutputTokens;
 
-  const totalTokens = inputCitationTokens + usage.total_tokens;
+  const totalTokens =
+    typeof usage.total_tokens === 'number' ? inputCitationTokens + usage.total_tokens : undefined;
 
   const data = {
     acceptedPredictionTokens: usage.completion_tokens_details?.accepted_prediction_tokens,
@@ -145,15 +151,16 @@ export const convertOpenAIResponseUsage = (
   usage: OpenAI.Responses.ResponseUsage,
   payload?: ChatPayloadForTransformStream,
 ): ModelUsage => {
-  // 1. Extract and default primary values
-  const totalInputTokens = usage.input_tokens || 0;
+  // Compatible endpoints sometimes omit aggregate fields despite the SDK
+  // marking them required. A cache read alone cannot establish a miss count.
+  const totalInputTokens = usage.input_tokens;
   const inputCachedTokens = usage.input_tokens_details?.cached_tokens;
   const inputWriteCacheTokens = readCacheWriteTokens(usage.input_tokens_details);
 
-  const totalOutputTokens = usage.output_tokens || 0;
+  const totalOutputTokens = usage.output_tokens;
   const outputReasoningTokens = usage.output_tokens_details?.reasoning_tokens || 0;
 
-  const overallTotalTokens = usage.total_tokens || 0;
+  const overallTotalTokens = usage.total_tokens;
 
   // 2. Calculate derived values.
   // Exclude cache writes from the uncached bucket so textInput (1×) and
@@ -169,7 +176,8 @@ export const convertOpenAIResponseUsage = (
   const inputTextTokens = totalInputTokens;
 
   // For ResponseUsage, outputTextTokens is totalOutputTokens minus reasoning, as no audio output tokens are specified.
-  const outputTextTokens = totalOutputTokens - outputReasoningTokens;
+  const outputTextTokens =
+    typeof totalOutputTokens === 'number' ? totalOutputTokens - outputReasoningTokens : undefined;
   const outputImageTokens = (usage.output_tokens_details as any)?.image_tokens || 0;
 
   // 3. Construct the comprehensive data object (matching ModelTokensUsage structure)

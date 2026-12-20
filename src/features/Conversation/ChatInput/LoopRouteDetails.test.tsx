@@ -92,9 +92,65 @@ describe('individual request usage', () => {
     expect(container.textContent).not.toContain('usage.reported');
     expect(container.textContent).not.toContain('1024');
   });
+
+  it('keeps the estimated output separate from a reported total and honors reported zero', () => {
+    const sample = { source: 'provider', totalTokens: 101, estimatedOutputTokens: 3 };
+    const { container, rerender } = render(
+      <LoopRequestUsage estimated disposition={'sent'} usage={sample} />,
+    );
+    expect(container.textContent).toContain('output ≈ 3');
+    expect(container.textContent).toContain('total 101');
+    rerender(
+      <LoopRequestUsage estimated disposition={'sent'} usage={{ ...sample, outputTokens: 0 }} />,
+    );
+    expect(container.textContent).toContain('output 0');
+  });
+  it('does not attribute a price calculated from sparse counts to the upstream', () => {
+    const { getByText, rerender, queryByText } = render(
+      <LoopRequestUsage
+        estimated
+        disposition={'sent'}
+        usage={{ source: 'provider', totalTokens: 101, cacheRead: 23, costMicros: 2 }}
+      />,
+    );
+    expect(getByText(/usage\.reported/).textContent).not.toContain('usage.cost');
+    expect(getByText(/usage\.cost/).textContent).toContain('0.000002');
+    rerender(
+      <LoopRequestUsage
+        estimated
+        disposition={'sent'}
+        usage={{ source: 'provider', costMicros: 0 }}
+      />,
+    );
+    expect(queryByText(/usage\.reported/)).toBeNull();
+    expect(getByText(/missingUsage/)).toBeTruthy();
+  });
 });
 
 describe('route usage', () => {
+  it('separates reads without a denominator and estimates from measured output', () => {
+    const { container } = render(
+      <LoopRouteDetails
+        usageSummary={{
+          ...usage,
+          readReports: 0,
+          readInputTokens: undefined,
+          readTokens: undefined,
+          hitRate: undefined,
+          unpairedReadTokens: 23,
+          unpairedReadReports: 1,
+          outputReports: 2,
+          outputTokens: 41,
+          estimatedOutputReports: 1,
+          estimatedOutputTokens: 3,
+        }}
+      />,
+    );
+    expect(container.textContent).toContain('route.unpairedRead 23');
+    expect(container.textContent).toContain('route.output 41');
+    expect(container.textContent).toContain('route.estimatedOutput 1 3');
+    expect(container.textContent).not.toContain('route.hit');
+  });
   it('keeps an unreported request separate and uses the measured cache denominator', () => {
     const { container } = render(<LoopRouteDetails usageSummary={usage} />);
     expect(container.querySelector('details')?.open).toBe(false);
@@ -104,6 +160,7 @@ describe('route usage', () => {
     expect(container.textContent).toContain('route.hit 25% 80');
     expect(container.textContent).toContain('route.reports 2 4');
     expect(container.textContent).toContain('route.cost');
+    expect(container.textContent).toMatch(/route\.cost \S+ 1 4/);
     expect(container.textContent).not.toContain('cacheWrite');
   });
   it('shows signed error, absolute error and zero-input samples without raising the budget', () => {

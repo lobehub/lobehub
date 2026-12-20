@@ -1316,18 +1316,23 @@ export default {
   'loop.action.fileVersionUnavailable':
     'Approval requires a verified file version in a bound directory.',
   'loop.context.route.calibrated': 'Adjusted by ×{{factor}} using {{samples}} earlier samples',
-  'loop.context.route.cost': 'Reported cost {{amount}}',
+  'loop.context.route.cost':
+    'Estimated cost {{amount}} · Priced requests {{reports}} of {{requests}}',
   'loop.context.route.estimated':
-    'Estimated input for {{requests}} requests without reports ≈ {{amount}} tokens',
+    'Estimated input ≈ {{amount}} tokens · Requests without input counts {{requests}}',
+  'loop.context.route.estimatedOutput':
+    'Estimated output ≈ {{amount}} tokens · Requests without output counts {{requests}}',
   'loop.context.route.hit':
     'Cache hit rate {{rate}} across {{amount}} input tokens with cache reports',
   'loop.context.route.input': 'Reported input {{amount}} tokens',
+  'loop.context.route.output': 'Reported output {{amount}} tokens',
+  'loop.context.route.unpairedRead': 'Read {{amount}} cached tokens without an input count',
   'loop.context.route.median': 'Median signed error {{percent}}',
   'loop.context.route.p95': 'P95 absolute relative error {{percent}}',
   'loop.context.route.prediction':
     '{{estimator}} estimated {{raw}} input tokens before adjustment, {{prediction}} after',
-  'loop.context.route.reports': '{{reports}} of {{requests}} requests reported',
-  'loop.context.route.requests': '{{requests}} requests on this model route during this run',
+  'loop.context.route.reports': 'Reports received {{reports}} of {{requests}}',
+  'loop.context.route.requests': 'Requests on this model route during this run · {{requests}}',
   'loop.context.route.title': 'Model usage and estimate accuracy',
   'loop.context.route.uncertain':
     'Low confidence from {{samples}} earlier samples. No adjustment applied.',
@@ -1355,7 +1360,7 @@ export default {
   'loop.context.next': 'Next request estimate',
   'loop.context.draft': 'Unsent draft',
   'loop.context.unknown': 'Unknown',
-  'loop.context.usage.cost': 'Cost {{amount}}',
+  'loop.context.usage.cost': 'Estimated cost based on available usage {{amount}}',
   'loop.context.usage.estimated': 'Estimated usage',
   'loop.context.usage.reported': 'Provider report',
   'loop.context.capacity':
