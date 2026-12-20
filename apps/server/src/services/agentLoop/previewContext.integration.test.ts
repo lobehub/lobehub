@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
+import { loopCompactionInputSchema } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +10,7 @@ import {
   agentLoopBranches,
   agentOperations,
   agents,
+  messagePlugins,
   messages,
   threads,
   topics,
@@ -68,6 +70,124 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, caller.userId));
 });
 describe('pre-send preview', () => {
+  it.each(['call', 'result'])(
+    'keeps a continuation at its exact %s source before and after its first turn',
+    async (sourceMessageId) => {
+      const threadId = 'selected-thread';
+      const base = { ...caller, topicId };
+      await db
+        .insert(topics)
+        .values({ ...caller, agentId: input.agentId, id: topicId, metadata: { harness: 'go-v1' } });
+      await db.insert(messages).values([
+        { ...base, id: 'root', role: 'user' },
+        {
+          ...base,
+          id: 'call',
+          role: 'assistant',
+          parentId: 'root',
+          tools: [
+            { id: 'a', arguments: '{}' },
+            { id: 'b', arguments: '{}' },
+          ],
+        },
+        { ...base, id: 'result', role: 'tool', parentId: 'call', content: 'known' },
+        { ...base, id: 'later', role: 'tool', parentId: 'call', content: 'outside the branch' },
+      ]);
+      await db.insert(messagePlugins).values([
+        { ...caller, id: 'result', toolCallId: 'a' },
+        { ...caller, id: 'later', toolCallId: 'b' },
+      ]);
+      await db
+        .insert(threads)
+        .values({ ...base, id: threadId, type: 'continuation', sourceMessageId });
+      const read = async () => {
+        await previewContext(db, deployment, caller, { ...input, topicId, threadId });
+        return (preview.mock.calls.at(-1)?.[0] as PreviewRequest).messages.map((m) => m.id);
+      };
+      const prefix = sourceMessageId === 'call' ? ['root', 'call'] : ['root', 'call', 'result'];
+      expect(await read()).toEqual(prefix);
+      await db
+        .insert(messages)
+        .values({ ...base, threadId, id: 'next', role: 'user', parentId: sourceMessageId });
+      expect(await read()).toEqual([...prefix, 'next']);
+    },
+  );
+
+  it('previews the selected reply even when a newer sibling exists', async () => {
+    const args = { ...input, topicId };
+    await db
+      .insert(topics)
+      .values({ ...caller, agentId: input.agentId, id: topicId, metadata: { harness: 'go-v1' } });
+    await db.insert(messages).values([
+      {
+        ...caller,
+        topicId,
+        id: 'root',
+        role: 'user',
+        content: 'question',
+        metadata: { activeBranchIndex: 0 },
+        createdAt: new Date(1000),
+      },
+      {
+        ...caller,
+        topicId,
+        id: 'first',
+        role: 'assistant',
+        content: 'earlier',
+        parentId: 'root',
+        createdAt: new Date(2000),
+      },
+      {
+        ...caller,
+        topicId,
+        id: 'newer',
+        role: 'assistant',
+        content: 'other branch',
+        parentId: 'root',
+        createdAt: new Date(3000),
+      },
+    ]);
+    const selected = async (parentMessageId?: string) => {
+      await previewContext(db, deployment, caller, { ...args, parentMessageId });
+      return (preview.mock.calls.at(-1)![0] as PreviewRequest).messages.map((m) => m.id);
+    };
+    expect(await selected('first')).toEqual(['root', 'first']);
+    expect(await selected('newer')).toEqual(['root', 'newer']);
+    expect(await selected()).toEqual(['root', 'first']);
+    expect(contextQuery.parse({ ...args, parentMessageId: 'first' }).parentMessageId).toBe('first');
+    expect(contextQuery.safeParse({ ...input, parentMessageId: 'first' }).success).toBe(false);
+  });
+
+  it('rejects unknown, foreign, trashed or cross-thread preview anchors before projection', async () => {
+    const args = { ...input, topicId };
+    const other = 'other-topic',
+      threadId = 'local-thread';
+    await db.insert(topics).values(
+      [topicId, other].map((id) => ({
+        ...caller,
+        id,
+        agentId: input.agentId,
+        metadata: { harness: 'go-v1' as const },
+      })),
+    );
+    await db.insert(threads).values({ ...caller, topicId, id: threadId, type: 'isolation' });
+    await db.insert(messages).values([
+      { ...caller, topicId, id: 'visible', role: 'user' },
+      { ...caller, topicId, id: 'gone', role: 'user', isDeleted: true },
+      { ...caller, topicId, id: 'foreign-thread', threadId, role: 'user' },
+      { ...caller, topicId: other, id: 'foreign', role: 'user' },
+    ]);
+    for (const parentMessageId of ['unknown', 'gone', 'foreign-thread', 'foreign']) {
+      await expect(
+        previewContext(db, deployment, caller, { ...args, parentMessageId }),
+      ).rejects.toMatchObject({ code: Code.PermissionDenied });
+      await expect(
+        compactContext(db, deployment, caller, { ...args, parentMessageId }),
+      ).rejects.toMatchObject({ code: Code.PermissionDenied });
+    }
+    expect(preview).not.toHaveBeenCalled();
+  });
+
   it.each(['continuation', 'standalone', 'isolation'] as const)(
     'previews the %s source before and after its first message',
     async (type) => {
@@ -224,6 +344,35 @@ describe('manual compaction', () => {
     );
     preview.mockImplementation(measured);
   });
+  it('compresses only through the rendered branch and keeps the retry boundary separate', async () => {
+    await db.insert(messages).values({
+      ...caller,
+      topicId,
+      id: 'later-sibling',
+      role: 'assistant',
+      parentId: 'latest',
+      content: 'ignore me',
+      createdAt: new Date(),
+    });
+    const selected = loopCompactionInputSchema.parse({
+      ...args,
+      parentMessageId: 'tail',
+      beforeMessageId: 'latest',
+    });
+    expect(selected.parentMessageId).toBe('tail');
+    expect(await compactContext(db, deployment, caller, selected)).toEqual({
+      applied: true,
+      manualCompaction: receipt,
+    });
+    expect((preview.mock.calls[0][0] as PreviewRequest).messages.map((m) => m.id)).toEqual([
+      'old',
+      'reply',
+      'latest',
+      'tail',
+    ]);
+    expect((await readBranch())[0].manualCompactThrough).toBe('reply');
+  });
+
   it('saves a branch boundary without modifying, masking or copying the original conversation', async () => {
     const history = () =>
       db.select().from(messages).where(eq(messages.topicId, topicId)).orderBy(messages.id);

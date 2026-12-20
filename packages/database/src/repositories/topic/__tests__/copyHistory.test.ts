@@ -181,6 +181,201 @@ describe('copying mixed-generation topic history', () => {
     expect(call.tools).toMatchObject([{ id: plugin?.toolCallId }, {}]);
   });
 
+  it.each(['clone', 'fork', 'edit'] as const)(
+    'keeps a chained result tied to its original assistant in a %s',
+    async (method) => {
+      await seed(true, false);
+      await db.update(messages).set({ parentId: 't1' }).where(eq(messages.id, 't2'));
+      await db.update(messages).set({ parentId: 't2' }).where(eq(messages.id, 'answer'));
+      const copy =
+        method === 'edit'
+          ? await repo.branchAtMessage(topicId, 'next', { content: 'corrected' })
+          : await repo.duplicate(
+              topicId,
+              undefined,
+              method === 'fork' ? { upToMessageId: 't2' } : undefined,
+            );
+      const copied = await db
+        .select({
+          id: messages.id,
+          content: messages.content,
+          parentId: messages.parentId,
+          tools: messages.tools,
+          toolCallId: messagePlugins.toolCallId,
+        })
+        .from(messages)
+        .leftJoin(messagePlugins, eq(messages.id, messagePlugins.id))
+        .where(eq(messages.topicId, copy!.topic.id));
+      const call = copied.find((message) => message.tools)!;
+      const first = copied.find((message) => message.content === 'first')!;
+      const second = copied.find((message) => message.content === 'second')!;
+      expect(second.parentId).toBe(first.id);
+      expect(first.parentId).toBe(call.id);
+      expect(call.tools).toMatchObject([{ id: first.toolCallId }, { id: second.toolCallId }]);
+      expect(second.toolCallId).not.toBe('2');
+      if (method === 'fork') expect(copied).toHaveLength(4);
+    },
+  );
+
+  it.each(['fork', 'edit'] as const)(
+    'excludes other threads, duplicate, and unrelated results from an earlier exchange in a %s',
+    async (method) => {
+      await seed(true, false);
+      await db.insert(threads).values({
+        ...access,
+        topicId,
+        type: 'continuation',
+        sourceMessageId: 'call',
+        id: 'thread',
+      });
+      const foreign = [
+        { id: 'not-declared', toolCallId: 'other' },
+        { id: 'from-thread', toolCallId: '2', threadId: 'thread' },
+        { id: 'alternate', toolCallId: '1' },
+      ];
+      await db.insert(messages).values(
+        foreign.map(({ id, threadId }) => ({
+          ...access,
+          topicId,
+          threadId,
+          id,
+          parentId: 'call',
+          role: 'tool',
+          content: 'not selected',
+        })),
+      );
+      await db
+        .insert(messagePlugins)
+        .values(foreign.map(({ id, toolCallId }) => ({ ...access, id, toolCallId })));
+      const copy =
+        method === 'edit'
+          ? await repo.branchAtMessage(topicId, 'next', { content: 'corrected' })
+          : await repo.duplicate(topicId, undefined, { upToMessageId: 'next' });
+      const copied = await db
+        .select({ content: messages.content, role: messages.role })
+        .from(messages)
+        .where(eq(messages.topicId, copy!.topic.id));
+      expect(
+        copied
+          .filter(({ role }) => role === 'tool')
+          .map(({ content }) => content)
+          .sort(),
+      ).toEqual(['first', 'second']);
+    },
+  );
+
+  it.each([true, false])(
+    'respects explicit result links (%s) when sibling call ids collide',
+    async (explicit) => {
+      await seed(true, false);
+      if (explicit)
+        await db
+          .update(messages)
+          .set({ tools: [{ id: '1' }, { id: '2', result_msg_id: 't2' }] })
+          .where(eq(messages.id, 'call'));
+      await db.insert(messages).values({
+        ...access,
+        topicId,
+        id: 'conflict',
+        role: 'tool',
+        parentId: 'call',
+        content: 'conflicting',
+      });
+      await db.insert(messagePlugins).values({ ...access, id: 'conflict', toolCallId: '2' });
+      const copy = await repo.duplicate(topicId, undefined, { upToMessageId: 'next' });
+      const results = copy.messages.filter((message) => message.role === 'tool');
+      expect(results.map((message) => message.content).sort()).toEqual(
+        explicit ? ['first', 'second'] : ['first'],
+      );
+      if (explicit)
+        expect(copy.messages.find((message) => message.tools)?.tools).toMatchObject([
+          {},
+          { result_msg_id: results.find((message) => message.content === 'second')!.id },
+        ]);
+    },
+  );
+
+  it('stops at the continuation source even when another result is available in the parent thread', async () => {
+    await seed(true, false);
+    await db
+      .insert(threads)
+      .values({ ...access, topicId, type: 'continuation', sourceMessageId: 't1', id: 'thread' });
+    await db.insert(messages).values({
+      ...access,
+      topicId,
+      threadId: 'thread',
+      id: 'follow-up',
+      role: 'user',
+      parentId: 't1',
+      content: 'branch',
+    });
+    const fork = await repo.duplicate(topicId, undefined, { upToMessageId: 'follow-up' });
+    expect(fork.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'tool', 'user']);
+    expect(fork.messages[2].content).toBe('first');
+    const branch = await repo.branchAtMessage(topicId, 'follow-up', { content: 'edit' });
+    const results = await db
+      .select({ content: messages.content })
+      .from(messages)
+      .where(eq(messages.topicId, branch!.topic.id));
+    expect(results.map(({ content }) => content)).not.toContain('second');
+  });
+
+  it('does not guess between unlinked legacy rows when there are more results than calls', async () => {
+    await seed(true, false);
+    await db.delete(messagePlugins).where(eq(messagePlugins.userId, owner));
+    await db.insert(messages).values({
+      ...access,
+      topicId,
+      id: 'unknown',
+      role: 'tool',
+      parentId: 'call',
+      content: 'unknown',
+    });
+    const fork = await repo.duplicate(topicId, undefined, { upToMessageId: 'next' });
+    expect(
+      fork.messages.filter(({ role }) => role === 'tool').map(({ content }) => content),
+    ).toEqual(['first']);
+  });
+
+  it('maps repeated call IDs to their own exchanges across a long chain', async () => {
+    const rounds = Array.from({ length: 64 }, (_, n) => n);
+    await db.insert(topics).values({ id: topicId, ...access });
+    const common = { topicId, ...access };
+    await db.insert(messages).values(
+      rounds.flatMap((n) => [
+        {
+          ...common,
+          id: 'call' + n,
+          role: 'assistant',
+          tools: [{ id: 'a' }, { id: 'b' }],
+          parentId: n === 0 ? null : 'b' + (n - 1),
+        },
+        { ...common, id: 'a' + n, role: 'tool', parentId: 'call' + n },
+        { ...common, id: 'b' + n, role: 'tool', parentId: 'a' + n },
+      ]),
+    );
+    await db
+      .insert(messagePlugins)
+      .values(
+        rounds.flatMap((n) =>
+          ['a', 'b'].map((toolCallId) => ({ ...access, id: toolCallId + n, toolCallId })),
+        ),
+      );
+    const fork = await repo.duplicate(topicId, undefined, { upToMessageId: 'b' + rounds.at(-1) });
+    const results = await db
+      .select({ id: messages.id, parentId: messages.parentId, call: messagePlugins.toolCallId })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messages.id, messagePlugins.id))
+      .where(eq(messages.topicId, fork.topic.id));
+    expect(new Set(results.map(({ call }) => call)).size).toBe(rounds.length * 2);
+    const child = new Map(results.map((row) => [row.parentId, row]));
+    for (const assistant of fork.messages.filter((row) => row.role === 'assistant')) {
+      const a = child.get(assistant.id)!;
+      const b = child.get(a.id)!;
+      expect(assistant.tools).toMatchObject([{ id: a.call }, { id: b.call }]);
+    }
+  });
+
   it.each([true, false])(
     'also applies the agent default (%s) to copies of unbound topics',
     async (enabled) => {

@@ -272,6 +272,11 @@ export const copyMessagesInDatabase = async ({
     where _copied.id = _gmap.new_id
   `);
 
+  const childColumns = {
+    clientId: sql`null`,
+    userId: sql`${targetUserId}`,
+    workspaceId: sql`${targetWorkspaceId}`,
+  };
   const copyChildRows = async (
     table: ScopedMessageChildTable,
     anchor: PgColumn,
@@ -279,9 +284,7 @@ export const copyMessagesInDatabase = async ({
   ) => {
     const scope = childScope?.(table);
     const columns = buildCopyColumns(table, {
-      clientId: sql`null`,
-      userId: sql`${targetUserId}`,
-      workspaceId: sql`${targetWorkspaceId}`,
+      ...childColumns,
       ...overrides,
     });
     await executor.execute(sql`
@@ -293,7 +296,9 @@ export const copyMessagesInDatabase = async ({
     `);
   };
 
-  await copyChildRows(messagePlugins, messagePlugins.id, {
+  const pluginScope = childScope?.(messagePlugins);
+  const pluginColumns = buildCopyColumns(messagePlugins, {
+    ...childColumns,
     apiName: sql`left(${messagePlugins.apiName}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
     id: newMessageId,
     identifier: sql`left(${messagePlugins.identifier}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
@@ -301,20 +306,44 @@ export const copyMessagesInDatabase = async ({
     toolCallId: sql`case
       when ${messagePlugins.toolCallId} is null then null
       else ${remappedToolId(
-        // A separate result borrows its parent's seed only when that parent owns the call.
-        // Legacy same-row calls/plugins retain their own seed, regardless of parent role.
-        sql`coalesce((
-          select _assistant.new_id from ${messages} _result
-          join _copy_msg_id_map _assistant on _assistant.source_id = _result.parent_id
-          join ${messages} _owner on _owner.id = _assistant.source_id
-          where _result.id = ${messagePlugins.id} and _result.role = 'tool'
-            and _owner.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
-            and not coalesce(_result.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
-        ), ${newMessageId})`,
+        // A legacy same-row plugin keeps its own call, even when its parent
+        // happens to declare a call with the same ID.
+        sql`case when _result.role = 'tool'
+          and _owner.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
+          and not coalesce(_result.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
+          then _exchange.new_owner_id else ${newMessageId} end`,
         sql`${messagePlugins.toolCallId}`,
       )}
     end`,
   });
+  // A result can be either a direct child of the call or a child of a
+  // preceding result. Walk only selected edges within the original thread
+  // before flattening a fork. Each result has exactly one parent, so a
+  // detached cycle cannot be reached from any assistant root.
+  await executor.execute(sql`
+    with recursive _exchange(id, owner_id, new_owner_id, topic_id, thread_id) as (
+      select _root.id, _root.id, _map.new_id, _root.topic_id, _root.thread_id
+      from _copy_msg_id_map _map
+      join ${messages} _root on _root.id = _map.source_id
+      where _root.role = 'assistant' and _root.tools is not null
+      union all
+      select _child.id, _parent.owner_id, _parent.new_owner_id, _parent.topic_id, _parent.thread_id
+      from _exchange _parent
+      join ${messages} _child on _child.parent_id = _parent.id
+      join _copy_msg_id_map _map on _map.source_id = _child.id
+      where _child.role = 'tool'
+        and _child.topic_id is not distinct from _parent.topic_id
+        and _child.thread_id is not distinct from _parent.thread_id
+    )
+    insert into ${messagePlugins} (${pluginColumns.names})
+    select ${pluginColumns.exprs}
+    from ${messagePlugins}
+    join _copy_msg_id_map on _copy_msg_id_map.source_id = ${messagePlugins.id}
+    join ${messages} _result on _result.id = ${messagePlugins.id}
+    left join _exchange on _exchange.id = _result.id
+    left join ${messages} _owner on _owner.id = _exchange.owner_id
+    ${pluginScope ? sql`where ${pluginScope}` : sql``}
+  `);
 
   // 1:1 satellites keyed by the message id.
   await copyChildRows(messageTranslates, messageTranslates.id, { id: newMessageId });

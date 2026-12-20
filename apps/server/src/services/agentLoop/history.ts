@@ -1,6 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import { resolveHistoryCount } from '@lobechat/mecha';
-import { type ChatToolPayload, type ModelUsage } from '@lobechat/types';
+import {
+  type ChatToolPayload,
+  type DBMessageItem,
+  type MessagePluginItem,
+  type ModelUsage,
+} from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { agentLoopHistory, messagePlugins, messages, threads } from '@/database/schemas';
@@ -18,6 +23,7 @@ import { parseUsage, type summarizeAttempts } from './attempts';
 import { composerContent } from './composerContent';
 import { messageTimestamp } from './environment';
 import { countHistoryOmissions, type HistoryOmissions } from './historyOmissions';
+import { readSpine } from './spineRows';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 import { closeHistory } from './terminalHistory';
 import { threadedSpine } from './threadScope';
@@ -36,29 +42,16 @@ type SpineSource = {
   selectionVersions?: Map<string, string>;
   /** Empty standalone previews can expose only the explicit source, even if a tool. */
   sourceOnly?: boolean;
+  /** An empty thread may inherit its selected source, never the source's later children. */
+  inheritedBoundary?: boolean;
   row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
     Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
   state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
 };
-export const selectionVersion = sql<string>`${messages}.xmin::text || '/' || coalesce(${messagePlugins}.xmin::text, '')`;
 const scope = ({ row }: SpineSource) =>
   row.workspaceId
     ? eq(messages.workspaceId, row.workspaceId)
     : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
-
-/** The chain is newest first. Only results already inside the window can
- * pull their parent into it. An older orphan may have an unrelated answer
- * or an entirely different exchange as its nearest assistant ancestor. */
-function completesExchange(history: ModelMessage[], limit: number) {
-  const parent = history.at(-1);
-  if (parent?.role !== 'assistant' || !parent.toolCalls.length) return false;
-  const calls = new Set(parent.toolCalls.map(({ id }) => id));
-  for (let i = limit - 1; i >= 0 && history[i].role === 'tool'; i--) {
-    // An empty ID pairs a legacy anonymous result with an anonymous call.
-    if (calls.has(history[i].toolCallId)) return true;
-  }
-  return false;
-}
 
 /** Walk the chosen parent chain in the database. In particular, sibling
  * regenerations and other workspace topics never enter the model request. */
@@ -85,7 +78,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       : row.threadId
         ? undefined
         : isNull(messages.threadId),
-  );
+  )!;
   // A history limit may land halfway through parallel results. Extend only
   // along the authorized parent chain, through the remaining tool rows and
   // their assistant. A matching call ID on a sibling is never a parent.
@@ -102,36 +95,22 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
         AND (chain.depth<${limit} OR
           (${extend} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
   ) SELECT id,parent_id FROM chain`;
-  const rows = await db
-    .select({
-      ...(turn.selectionVersions && { selectionVersion }),
-      ...(turn.historyOmissions && {
-        ownRow: sql<boolean>`${messages.userId} = ${row.userId}`,
-        privateReasoning: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'content'), false)`,
-        privateSignature: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'signature'), false)`,
-      }),
-      content: messages.content,
-      id: messages.id,
-      metadata: messages.metadata,
-      parentId: sql<string | null>`spine.parent_id`,
-      provider: messages.provider,
-      role: messages.role,
-      toolCallId: messagePlugins.toolCallId,
-      tools: messages.tools,
-    })
-    .from(messages)
-    .innerJoin(sql`(${chain}) AS spine`, sql`spine.id=${messages.id}`)
-    .leftJoin(messagePlugins, eq(messages.id, messagePlugins.id))
-    .where(where);
-  if (turn.selectionVersions)
-    for (const row of rows) turn.selectionVersions.set(row.id, row.selectionVersion!);
-  const byId = new Map(rows.map((item) => [item.id, item]));
-  let current = byId.get(head);
-  if (!current || (!extended && current.role !== 'user')) fenced();
+  const rows = await readSpine(db, {
+    actor: row.userId,
+    chain,
+    extend,
+    head,
+    inheritedBoundary: !!turn.inheritedBoundary,
+    limit,
+    omissions: !!turn.historyOmissions,
+    versions: turn.selectionVersions,
+    where,
+  });
+  if (!extended && rows.at(-1)?.role !== 'user') fenced();
   const history: ModelMessage[] = [];
   const marked: string[] = [];
   const render = composerContent(row.userId);
-  while (current) {
+  for (const current of rows) {
     const { id, role, parentId, metadata, provider } = current;
     if (!['user', 'assistant', 'tool', 'system'].includes(role)) fenced();
     if (
@@ -182,14 +161,6 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
         }),
       }),
     );
-    byId.delete(id);
-    if (!parentId || (history.length >= limit && (!extend || role !== 'tool'))) break;
-    current = byId.get(parentId);
-    if (!current && history.length < limit) fenced();
-  }
-  if (history.length > limit && !completesExchange(history, limit)) {
-    if (marked.at(-1) === history.at(-1)?.id) marked.pop();
-    history.length = limit;
   }
   if (extended && history.length) {
     if (turn.historyOmissions && !state.agentShare)
@@ -211,7 +182,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       if (timestamp) message.parts.push(timestamp);
     }
   }
-  return restoreToolResults(db, history.reverse(), marked, {
+  return restoreToolResults(db, history, marked, {
     ...row,
     topicId: row.topicId,
     agentShare: state.agentShare,
@@ -267,6 +238,46 @@ function records(result: ModelResult, evidence: UsageEvidence | undefined): Writ
   return writes;
 }
 
+type HistoryLink = {
+  logicalId: string;
+  messageId: string;
+  runNo: number;
+  turnId: string;
+};
+type ToolWrite = Pick<
+  MessagePluginItem,
+  'id' | 'apiName' | 'identifier' | 'arguments' | 'userId'
+> & {
+  type?: string;
+  toolCallId: string;
+  workspaceId: string | null;
+  state: unknown;
+  error: unknown;
+};
+type HistoryWrite = Pick<
+  DBMessageItem,
+  | 'agentId'
+  | 'content'
+  | 'createdAt'
+  | 'id'
+  | 'model'
+  | 'parentId'
+  | 'provider'
+  | 'reasoning'
+  | 'role'
+  | 'threadId'
+  | 'topicId'
+  | 'updatedAt'
+  | 'usage'
+  | 'userId'
+  | 'workspaceId'
+> & {
+  error: unknown;
+  groupId: string | null;
+  metadata: Record<string, unknown>;
+  tools: ChatToolPayload[] | null;
+};
+
 /** Keep database IDs under host control. The first response owns the original
  * optimistic ID. Other logical IDs map to real messages in the same transaction. */
 export async function persistHistory(
@@ -307,9 +318,9 @@ export async function persistHistory(
     writes.some(({ message }) => message.role === 'tool')
       ? await toolAppIds(turn)
       : undefined;
-  const links: (typeof agentLoopHistory.$inferInsert)[] = [];
-  const plugins: (typeof messagePlugins.$inferInsert)[] = [];
-  const inserts: (typeof messages.$inferInsert)[] = [];
+  const links: HistoryLink[] = [];
+  const plugins: ToolWrite[] = [];
+  const inserts: HistoryWrite[] = [];
   const calls = new Map<string, ChatToolPayload>();
   const base = {
     agentId: row.agentId,

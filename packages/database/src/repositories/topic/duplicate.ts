@@ -7,8 +7,8 @@ import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
-import { pruneCopiedGroups, readCopySource, selectPrefix } from './copyScope';
-import { messageOwnership, type TopicRepositoryScope } from './scope';
+import { pruneCopiedGroups, readCopyRows, readCopySource, selectPrefix } from './copyScope';
+import type { TopicRepositoryScope } from './scope';
 
 /**
  * Order messages so every parent precedes its replies, keeping `createdAt`
@@ -78,17 +78,8 @@ export const duplicateTopic = async (
       )
       .returning();
 
-    const rows = await tx
-      .select({
-        id: messages.id,
-        parentId: messages.parentId,
-        role: messages.role,
-        threadId: messages.threadId,
-      })
-      .from(messages)
-      .where(and(eq(messages.topicId, topicId), messageOwnership(scope)))
-      .orderBy(asc(messages.createdAt), asc(messages.id));
     const anchor = options?.upToMessageId;
+    const rows = await readCopyRows(tx, scope, topicId, !!anchor);
     const keep = anchor ? selectPrefix(rows, anchor) : undefined;
     if (keep && !keep.size)
       throw new Error(`Message with id ${anchor} not found in topic ${topicId}`);

@@ -54,6 +54,8 @@ export const loopCompactionInputSchema = z.object({
   agentId: id,
   beforeMessageId: id.optional(),
   model: id,
+  /** Persisted tail of the rendered branch. Independent of the retry boundary. */
+  parentMessageId: id.optional(),
   provider: id,
   threadId: id.optional(),
   topicId: id,

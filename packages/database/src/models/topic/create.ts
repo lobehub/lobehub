@@ -2,7 +2,7 @@ import type { ChatTopicMetadata } from '@lobechat/types';
 import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { agents, type TopicItem, topics } from '../../schemas';
+import { agents, topics } from '../../schemas';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicModelContext } from './context';
@@ -40,7 +40,7 @@ export const create = async (
   topicParams: Omit<CreateTopicParams, 'messages'>,
   id: string = ctx.genId(),
   timing?: ModelTimingContext,
-): Promise<TopicItem> => {
+) => {
   // The type rejects a literal `messages` key; this also catches a widened
   // `CreateTopicParams` value so a missed caller fails instead of silently
   // dropping the re-parenting.

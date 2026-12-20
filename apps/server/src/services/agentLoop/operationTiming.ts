@@ -6,7 +6,7 @@ import {
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { agentLoopAttempts, type AgentOperationItem } from '@/database/schemas';
+import { agentLoopAttempts } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 const clocks = z.object({
@@ -19,7 +19,13 @@ const clocks = z.object({
 // Select timestamps only. A trace may have expired, be lagging or be disabled.
 export async function operationTiming(
   db: LobeChatDatabase,
-  operation: Pick<AgentOperationItem, 'id' | 'status' | 'startedAt' | 'completedAt' | 'metadata'>,
+  operation: {
+    id: string;
+    status: string;
+    startedAt: Date | null;
+    completedAt: Date | null;
+    metadata: Record<string, unknown> | null;
+  },
   page: { limit: number; offset: number },
 ): Promise<LoopOperationTiming> {
   const head = {

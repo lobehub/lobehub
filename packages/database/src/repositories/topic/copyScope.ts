@@ -1,10 +1,11 @@
 import type { ChatTopicMetadata } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 
-import { agents, messageGroups, messages, topics } from '../../schemas';
+import { agents, messageGroups, messagePlugins, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { selectInlineToolResults } from '../../utils/inlineToolResults';
 import { buildWorkspaceWhere } from '../../utils/workspace';
-import { topicOwnership, type TopicRepositoryScope } from './scope';
+import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
 
 /**
  * Run configuration a branched topic keeps from its source. Everything else in
@@ -75,31 +76,111 @@ export async function pruneCopiedGroups(tx: Pick<LobeChatDatabase, 'execute'>, t
       `);
 }
 
+type CopyRow = {
+  hasPlugin?: boolean;
+  id: string;
+  parentId: string | null;
+  role: string;
+  threadId: string | null;
+  toolCallId?: string | null;
+  tools?: unknown;
+};
+
+/** Only prefix selection needs call references. Keep arguments, results
+ * and message bodies inside the database, including for large histories. */
+export function readCopyRows(
+  tx: Pick<LobeChatDatabase, 'select'>,
+  scope: TopicRepositoryScope,
+  topicId: string,
+  prefix: boolean,
+) {
+  const query = tx
+    .select({
+      id: messages.id,
+      parentId: messages.parentId,
+      role: messages.role,
+      threadId: messages.threadId,
+      ...(prefix && {
+        hasPlugin: sql<boolean>`${messagePlugins.id} is not null`,
+        toolCallId: sql<
+          string | null
+        >`case when ${buildWorkspaceWhere(scope, messagePlugins)} then ${messagePlugins.toolCallId} end`,
+        tools: sql<unknown>`case when ${messages.role} = 'assistant' and jsonb_typeof(${messages.tools}) = 'array'
+        then (select jsonb_agg(jsonb_build_object(
+          'id', _call -> 'id', 'result_msg_id', _call -> 'result_msg_id'
+        )) from jsonb_array_elements(${messages.tools}) as _call)
+        end`,
+      }),
+    })
+    .from(messages);
+  return (prefix ? query.leftJoin(messagePlugins, eq(messagePlugins.id, messages.id)) : query)
+    .where(and(eq(messages.topicId, topicId), messageOwnership(scope)))
+    .orderBy(asc(messages.createdAt), asc(messages.id));
+}
+
+/** Legacy transcripts sometimes have no plugin rows at all. Retain their
+ * direct results only as transcript rows when the entire exchange is present.
+ * Never infer a call ID or synthesize a plugin for these messages. */
+function completeLegacyExchange(assistant: CopyRow, retained: CopyRow[], results: CopyRow[]) {
+  if (
+    !retained.length ||
+    !Array.isArray(assistant.tools) ||
+    assistant.tools.length !== results.length
+  )
+    return false;
+  const ids = new Set<string>();
+  for (const call of assistant.tools) {
+    if (typeof call?.id !== 'string' || !call.id || call.result_msg_id || ids.has(call.id))
+      return false;
+    ids.add(call.id);
+  }
+  return results.every((row) => row.parentId === assistant.id && !row.hasPlugin);
+}
+
 /** Complete earlier exchanges with parallel results outside the parent chain.
  * A fork at a call or one of its results ends there, even if the source now
  * has more results. A chained result must never extend that boundary. */
-export function selectPrefix(
-  rows: readonly { id: string; parentId: string | null; role: string }[],
-  messageId: string,
-) {
+export function selectPrefix(rows: readonly CopyRow[], messageId: string) {
   const byId = new Map(rows.map((row) => [row.id, row]));
+  const children = new Map<string, CopyRow[]>();
+  for (const row of rows) {
+    if (row.role !== 'tool' || !row.parentId || byId.get(row.parentId)?.threadId !== row.threadId)
+      continue;
+    const list = children.get(row.parentId);
+    if (list) list.push(row);
+    else children.set(row.parentId, [row]);
+  }
   const keep = new Set<string>();
-  const earlierAssistants = new Set<string>();
+  const earlier: CopyRow[] = [];
   let pastBoundary = false;
   let id: string | null | undefined = messageId;
+  let child: CopyRow | undefined;
   while (id && !keep.has(id)) {
     // A raw parent can refer to a different topic or owner.
     const ancestor = byId.get(id);
     if (!ancestor) break;
     keep.add(ancestor.id);
-    // Walking backwards, the trailing tool rows belong to the boundary call.
-    if (pastBoundary && ancestor.role === 'assistant') earlierAssistants.add(ancestor.id);
+    // A continuation's source is itself a boundary in the parent thread.
+    if (child && child.threadId !== ancestor.threadId) pastBoundary = false;
+    if (pastBoundary && ancestor.role === 'assistant') earlier.push(ancestor);
     if (ancestor.role !== 'tool') pastBoundary = true;
+    child = ancestor;
     id = ancestor.parentId;
   }
-  for (const row of rows) {
-    if (row.role === 'tool' && row.parentId && earlierAssistants.has(row.parentId))
-      keep.add(row.id);
+  for (const assistant of earlier) {
+    const direct = children.get(assistant.id);
+    if (!direct) continue;
+    // Every tool has a single parent. Walking down from an assistant keeps
+    // the candidate sets disjoint and cannot enter a detached tool cycle.
+    const results = [...direct];
+    for (const row of results) {
+      for (const result of children.get(row.id) ?? []) results.push(result);
+    }
+    const retained = results.filter((row) => keep.has(row.id));
+    const extra = completeLegacyExchange(assistant, retained, results)
+      ? results
+      : selectInlineToolResults({ ...assistant, tools: assistant.tools }, retained, results);
+    for (const row of extra) keep.add(row.id);
   }
   return keep;
 }

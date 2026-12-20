@@ -7,7 +7,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { ModelMessage } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { selectionVersion } from './history';
+import { selectionVersion } from './spineRows';
 import { type Scope, scopeKey } from './state';
 
 export function staleSelection(): never {

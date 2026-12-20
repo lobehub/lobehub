@@ -84,6 +84,60 @@ afterEach(async () => {
 });
 
 describe('canonical history as complete exchanges', () => {
+  it('restores only a copied tool result when the next turn parents off its assistant', async () => {
+    await db.update(messages).set({ parentId: assistant }).where(eq(messages.id, head));
+    await db
+      .update(messages)
+      .set({
+        tools: [
+          { ...raw.tools[0], result_msg_id: resultA },
+          { ...raw.tools[1], result_msg_id: 'missing' },
+        ],
+      })
+      .where(eq(messages.id, assistant));
+    const selectionVersions = new Map<string, string>();
+    const history = await loadSpine({ ...turns(2), selectionVersions }, plan, head);
+    expect(history.map((m) => m.id)).toEqual([assistant, resultA, head]);
+    expect(history[1]).toMatchObject({
+      role: 'tool',
+      toolCallId: 'a',
+      content: '',
+      parentId: assistant,
+    });
+    expect(selectionVersions.get(resultA)).toBeTruthy();
+    expect(selectionVersions.has('msg_other_branch')).toBe(false);
+    const preview = await loadSpine(turns(1), plan, assistant);
+    expect(preview.map((m) => m.id)).toEqual([assistant, resultA]);
+    const single = await loadSpine({ ...turns(3), sourceOnly: true }, plan, assistant);
+    expect(single.map((m) => m.id)).toEqual([assistant]);
+    const send = await loadSpine(
+      {
+        db,
+        row: { ...row, appContext: { sourceMessageId: head } },
+        state: { branchId: 'main', historyCount: 1 },
+      },
+      plan,
+    );
+    expect(send.map((m) => m.id)).toEqual([assistant, resultA, head]);
+    await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, resultA));
+    expect((await loadSpine(turns(2), plan, head)).map((m) => m.id)).toEqual([assistant, head]);
+  });
+
+  it('recovers parallel children and chains without extending a retained, complete spine', async () => {
+    await db.update(messages).set({ parentId: assistant }).where(eq(messages.id, head));
+    // Two unpinned b results exist. Neither one may win by database order.
+    const read = async () => (await loadSpine(turns(2), plan, head)).map((m) => m.id);
+    expect(await read()).toEqual([assistant, resultA, head]);
+    await db.delete(messages).where(eq(messages.id, 'msg_other_branch'));
+    expect(await read()).toEqual([assistant, resultA, resultB, head]);
+    await db.update(messages).set({ parentId: assistant }).where(eq(messages.id, resultB));
+    await db.update(messages).set({ parentId: resultA }).where(eq(messages.id, head));
+    const complete = await loadSpine(turns(2), plan, head);
+    expect(complete.map((m) => m.id)).toEqual([assistant, resultA, resultB, head]);
+    await db.update(messages).set({ parentId: null }).where(eq(messages.id, resultB));
+    expect(await read()).toEqual([assistant, resultA, head]);
+  });
+
   it('reports fixed omission counts after trimming, without private values, sibling fields or field names', async () => {
     await db
       .update(messages)

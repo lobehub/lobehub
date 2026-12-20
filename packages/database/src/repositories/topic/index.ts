@@ -6,11 +6,11 @@ import type { LobeChatDatabase } from '../../type';
 import { copyMessagesInDatabase } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
-import { pruneCopiedGroups, readCopySource, selectPrefix } from './copyScope';
+import { pruneCopiedGroups, readCopyRows, readCopySource, selectPrefix } from './copyScope';
 import { batchCreateTopics, createTopic } from './create';
 import { duplicateTopic } from './duplicate';
 import { batchMoveToAgent } from './move';
-import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
+import { topicOwnership, type TopicRepositoryScope } from './scope';
 
 /**
  * Owns atomic writes spanning a topic and related conversation rows or run records.
@@ -102,8 +102,6 @@ export class TopicRepository {
 
   private ownership = () => topicOwnership(this.scope);
 
-  private messageOwnership = () => messageOwnership(this.scope);
-
   /**
    * Copies the conversation that leads up to one user message into a new
    * topic, ending at that message with replacement content: edit-and-resend
@@ -140,10 +138,7 @@ export class TopicRepository {
       if (!origin) return;
       const { topic: source, metadata } = origin;
 
-      const rows = await tx
-        .select({ id: messages.id, parentId: messages.parentId, role: messages.role })
-        .from(messages)
-        .where(and(eq(messages.topicId, topicId), this.messageOwnership()));
+      const rows = await readCopyRows(tx, this.scope, topicId, true);
       if (!rows.some((row) => row.id === messageId && row.role === 'user')) return;
       const keep = selectPrefix(rows, messageId);
 

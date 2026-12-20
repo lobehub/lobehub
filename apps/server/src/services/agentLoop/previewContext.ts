@@ -1,11 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { LoopCompactionInput, LoopCompactionResult } from '@lobechat/types';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { MessageModel } from '@/database/models/message';
-import { agentLoopBranches, agents, topics } from '@/database/schemas';
+import { agentLoopBranches, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -13,6 +13,7 @@ import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 
+import { createUserTurnAnchor } from '../aiAgent/pipeline/resolveUserMessageParentId';
 import { publicEstimate } from './contextSummary';
 import { contextService } from './delivery';
 import { loadSpine } from './history';
@@ -26,12 +27,13 @@ export const contextQuery = z
   .object({
     agentId: name,
     model: name,
+    parentMessageId: name.optional(),
     provider: name,
     topicId: name.optional(),
     threadId: name.optional(),
   })
   .strict()
-  .refine((q) => !q.threadId || !!q.topicId);
+  .refine((q) => !(q.threadId || q.parentMessageId) || !!q.topicId);
 type Query = z.infer<typeof contextQuery>;
 const params = z.object({
   frequency_penalty: z.number().nullish(),
@@ -41,9 +43,59 @@ const params = z.object({
   top_p: z.number().nullish(),
 });
 
+// The rendered tail can precede a newer sibling, including when a branch
+// switch is still local to this tab. Recheck scope on every read. Callers
+// without a rendered selection use the same persisted branch as a send.
+async function previewHead(
+  db: LobeChatDatabase,
+  { userId, workspaceId }: Scope,
+  topicId: string,
+  threadId?: string,
+  parentMessageId?: string,
+) {
+  const [selected] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.topicId, topicId),
+        threadId ? eq(messages.threadId, threadId) : isNull(messages.threadId),
+        notTrashed(messages.isDeleted),
+        workspaceId
+          ? eq(messages.workspaceId, workspaceId)
+          : and(isNull(messages.workspaceId), eq(messages.userId, userId)),
+        parentMessageId
+          ? and(eq(messages.id, parentMessageId), inArray(messages.role, ['user', 'assistant']))
+          : sql`jsonb_exists(${messages.metadata},'activeBranchIndex')`,
+      ),
+    )
+    .limit(1);
+  if (parentMessageId) {
+    if (!selected) revoked();
+    return selected.id;
+  }
+  const model = new MessageModel(db, userId, workspaceId ?? undefined);
+  if (selected) {
+    return createUserTurnAnchor(model, {
+      allowShareVisitor: false,
+      threadId: threadId ?? null,
+      topicId,
+    }).resolveParentId();
+  }
+  const selection = { topicId, threadId };
+  return (
+    (await model.getLatestSpineMessageId(selection)) ??
+    (await model.getLatestNonToolMessageId(selection))
+  );
+}
+
 // A preview can precede the very first operation. Authorize through the
 // agent and selected topic rather than creating a provisional operation.
-async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, threadId }: Query) {
+async function source(
+  db: LobeChatDatabase,
+  caller: Scope,
+  { agentId, topicId, threadId, parentMessageId }: Query,
+) {
   const { userId, workspaceId } = caller;
   await assertCanUseWorkspaceAgent({ db, userId, workspaceId, agentId });
   const [agent] = await db
@@ -65,7 +117,7 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
     );
   if (!agent) revoked();
   if (!topicId) {
-    if (agent.config?.newTopicHarness !== 'go-v1') revoked();
+    if (threadId || parentMessageId || agent.config?.newTopicHarness !== 'go-v1') revoked();
     return { agent, revision: 0, generation: 1 };
   }
   await assertCanUseAgentRunConversation({ db, userId, workspaceId, topicId });
@@ -100,11 +152,7 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
         eq(agentLoopBranches.branch, threadId ?? 'main'),
       ),
     );
-  const messages = new MessageModel(db, userId, workspaceId ?? undefined);
-  const selection = { topicId, threadId };
-  const head =
-    (await messages.getLatestSpineMessageId(selection)) ??
-    (await messages.getLatestNonToolMessageId(selection));
+  const head = await previewHead(db, caller, topicId, threadId, parentMessageId);
   const inherited =
     !head && thread && ['continuation', 'standalone'].includes(thread.type) ? thread : undefined;
   return {
@@ -116,6 +164,7 @@ async function source(db: LobeChatDatabase, caller: Scope, { agentId, topicId, t
     topicUpdated: topic.updatedAt,
     head: head ?? inherited?.source ?? undefined,
     historyThreadId: inherited ? inherited.parent : threadId,
+    inheritedBoundary: !!inherited,
     sourceOnly: inherited?.type === 'standalone',
   };
 }
@@ -163,6 +212,7 @@ async function projectContext(
           {
             db,
             sourceOnly: anchor.sourceOnly,
+            inheritedBoundary: anchor.inheritedBoundary,
             selectionVersions,
             row: {
               topicId: input.topicId,
@@ -212,6 +262,7 @@ async function projectContext(
     if (
       current.head !== head ||
       current.historyThreadId !== anchor.historyThreadId ||
+      current.inheritedBoundary !== anchor.inheritedBoundary ||
       current.sourceOnly !== anchor.sourceOnly ||
       current.active !== active ||
       current.manual !== anchor.manual ||
