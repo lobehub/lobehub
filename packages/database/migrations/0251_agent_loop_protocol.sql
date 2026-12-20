@@ -430,9 +430,11 @@ BEGIN
      OR (OLD.agent_id IS NOT NULL AND NEW.agent_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM agents WHERE id = OLD.agent_id)) THEN
     NEW.source_deleted_at := now();
-    IF coalesce(OLD.metadata->'loop'->>'deploymentId', '') <> '' THEN
-      UPDATE agent_loop_trace_archives SET expires_at = NEW.source_deleted_at
-        WHERE operation_id = OLD.id AND expires_at > NEW.source_deleted_at;
+    -- The archive index survives metadata replacement. Never extend an
+    -- already expired archive or rely on a runtime tag to retire it.
+    UPDATE agent_loop_trace_archives SET expires_at = least(expires_at, NEW.source_deleted_at)
+      WHERE operation_id = OLD.id;
+    IF FOUND OR coalesce(OLD.metadata->'loop'->>'deploymentId', '') <> '' THEN
       -- Only the owner can resolve a result. A successor that took ownership
       -- of an earlier action keeps its own reference until its source expires.
       UPDATE agent_loop_result_objects o SET receipt_id = NULL, next_at = now()
@@ -458,9 +460,10 @@ CREATE TRIGGER "retire_deleted_operation_source"
 -- copies still retire when that account disappears from a surviving workspace.
 CREATE OR REPLACE FUNCTION "retire_loop_account"() RETURNS trigger AS $$
 BEGIN
-  UPDATE agent_operations SET source_deleted_at = now()
-    WHERE user_id = OLD.id AND source_deleted_at IS NULL
-      AND coalesce(metadata->'loop'->>'deploymentId', '') <> '';
+  UPDATE agent_operations op SET source_deleted_at = now()
+    WHERE op.user_id = OLD.id AND op.source_deleted_at IS NULL
+      AND (coalesce(op.metadata->'loop'->>'deploymentId', '') <> ''
+        OR EXISTS (SELECT 1 FROM agent_loop_trace_archives WHERE operation_id = op.id));
   RETURN OLD;
 END;
 $$ LANGUAGE plpgsql;--> statement-breakpoint
@@ -475,31 +478,42 @@ CREATE OR REPLACE FUNCTION "retire_loop_operation"() RETURNS trigger AS $$
 DECLARE
   state jsonb := OLD.metadata->'loop';
   deployment text := state->>'deploymentId';
+  archive_deployment text;
   tenant text;
   finished boolean := coalesce(state->>'phase', '') = 'committed';
-  cutoff numeric := floor(extract(epoch from clock_timestamp()) * 1000);
-  origin numeric := floor(extract(epoch from coalesce(OLD.started_at, OLD.created_at)) * 1000);
+  cutoff numeric;
+  origin numeric;
   elapsed numeric;
 BEGIN
-  IF coalesce(deployment, '') = '' THEN RETURN OLD; END IF;
-  IF state->>'tracePolicy' = 'full' OR EXISTS (
-      SELECT 1 FROM agent_loop_trace_archives WHERE operation_id = OLD.id) THEN
+  -- Look up the index before the FK cascade, even for a detached operation
+  -- whose current metadata no longer mentions the loop. A full capture may
+  -- also have an upload in flight before the first index transaction.
+  SELECT deployment_id INTO archive_deployment FROM agent_loop_trace_archives
+    WHERE operation_id = OLD.id;
+  IF archive_deployment IS NULL AND state->>'tracePolicy' = 'full' THEN
+    archive_deployment := deployment;
+  END IF;
+  IF coalesce(archive_deployment, '') <> '' THEN
     -- Match archiveRoot(JSON.stringify([workspaceId,userId]), operationId)
     -- exactly, including JSON escapes. Only the two digests survive.
     tenant := '[' || coalesce(to_json(OLD.workspace_id)::text, 'null')
       || ',' || to_json(OLD.user_id)::text || ']';
     INSERT INTO agent_loop_cleanup(deployment_id,kind,trace_prefix,recheck_at)
-    VALUES (deployment,'trace','agent-traces/v1/'
+    VALUES (archive_deployment,'trace','agent-traces/v1/'
       || encode(sha256(convert_to(tenant,'UTF8')),'hex') || '/'
       || encode(sha256(convert_to(OLD.id,'UTF8')),'hex') || '/', now() + interval '24 hours');
   END IF;
 
+  -- A trace locator alone is never evidence of a billing obligation.
+  IF coalesce(deployment, '') = '' THEN RETURN OLD; END IF;
   IF state->>'pending' = 'true' THEN
     -- The normal settlement subtracts parked time. Do the same for a run
     -- interrupted by the deletion itself, including its currently open wait.
     IF finished THEN
       elapsed := OLD.processing_time_ms;
     ELSE
+      cutoff := floor(extract(epoch from clock_timestamp()) * 1000);
+      origin := floor(extract(epoch from coalesce(OLD.started_at, OLD.created_at)) * 1000);
       elapsed := least(cutoff, coalesce((state->>'waitStartedAtMs')::numeric,cutoff)) - origin;
     END IF;
     IF elapsed IS NOT NULL THEN
@@ -527,5 +541,4 @@ END;
 $$ LANGUAGE plpgsql;--> statement-breakpoint
 DROP TRIGGER IF EXISTS "retire_loop_operation" ON "agent_operations";--> statement-breakpoint
 CREATE TRIGGER "retire_loop_operation" BEFORE DELETE ON "agent_operations"
-  FOR EACH ROW WHEN (coalesce(jsonb_exists(OLD.metadata,'loop'), false))
-  EXECUTE FUNCTION "retire_loop_operation"();
+  FOR EACH ROW EXECUTE FUNCTION "retire_loop_operation"();

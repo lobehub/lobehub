@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import {
+  agentLoopCleanup as jobs,
   agentLoopTraceArchives as archives,
   agentOperations as ops,
   agents,
@@ -14,6 +15,7 @@ import {
 import { AgentOperationModel } from '../agentOperation';
 
 const db = await getTestDB();
+const deploymentId = 'op-source-test';
 const userId = 'operation-source-actor';
 const model = new AgentOperationModel(db, userId);
 const scope = {
@@ -34,7 +36,7 @@ beforeEach(async () => {
   await db.insert(ops).values(operation);
   await db.insert(archives).values({
     operationId: operation.id,
-    deploymentId: 'local',
+    deploymentId,
     epoch: 1,
     state: 'ready',
     expiresAt: new Date(Date.now() + 86_400_000),
@@ -44,6 +46,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await db.delete(ops).where(eq(ops.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
+  await db.delete(jobs).where(eq(jobs.deploymentId, deploymentId));
 });
 
 describe('operation source lifetime', () => {
@@ -95,6 +98,42 @@ describe('operation source lifetime', () => {
       expect((await model.findOwnOperationById(operation.id))?.id).toBe(operation.id);
     });
   }
+
+  it('never extends an archive already expired at source removal', async () => {
+    const expired = new Date(Date.now() - 60_000);
+    await db
+      .update(archives)
+      .set({ expiresAt: expired })
+      .where(eq(archives.operationId, operation.id));
+    await db.delete(topics).where(eq(topics.id, scope.topicId));
+    expect(await expiration()).toEqual(expired);
+  });
+
+  it('expires detached archives when their owner disappears even if loop metadata is absent', async () => {
+    await db
+      .update(ops)
+      .set({ agentId: null, threadId: null, topicId: null })
+      .where(eq(ops.id, operation.id));
+    await db.delete(users).where(eq(users.id, userId));
+    expect((await source()).sourceDeletedAt).toBeInstanceOf(Date);
+    expect((await expiration())!.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  it('recovers the archive deployment from its index on hard delete without loop metadata', async () => {
+    await db.delete(ops).where(eq(ops.id, operation.id));
+    expect(await expiration()).toBeUndefined();
+    const cleanup = await db.select().from(jobs).where(eq(jobs.deploymentId, deploymentId));
+    expect(cleanup).toMatchObject([
+      {
+        kind: 'trace',
+        recheckAt: expect.any(Date),
+        tracePrefix: expect.stringMatching(/^agent-traces\/v1\/[a-f0-9]{64}\/[a-f0-9]{64}\/$/),
+        turnId: null,
+        userId: null,
+        workspaceId: null,
+      },
+    ]);
+  });
 
   it('keeps legitimate detachment and legacy topicless runs readable', async () => {
     const live = await expiration();
