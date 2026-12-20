@@ -1,8 +1,8 @@
 import { toBinary } from '@bufbuild/protobuf';
 import { type LoopAttemptTiming, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, exists, sql } from 'drizzle-orm';
 
-import { agentLoopAttempts } from '@/database/schemas';
+import { agentLoopAttempts, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type StreamModelRequest,
@@ -93,24 +93,43 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       await switchRoute(turn, plan, route.model, route.provider);
       return;
     }
-    const [attempt] = await db
-      .insert(agentLoopAttempts)
-      .values({
-        attemptId: input.attemptId,
-        digest: input.planDigest,
-        epoch: state.epoch,
-        model: route.model,
-        provider: route.provider,
-        requestKey: input.requestKey,
-        runNo: input.runNo,
-        status: 'dispatched',
-        turnId: row.id,
+    // The attempt and its visible head must advance together. A duplicate
+    // yields no row from the CTE, leaving the prior attempt untouched.
+    const reserved = db.$with('reserved_attempt').as(
+      db
+        .insert(agentLoopAttempts)
+        .values({
+          attemptId: input.attemptId,
+          digest: input.planDigest,
+          epoch: state.epoch,
+          model: route.model,
+          provider: route.provider,
+          requestKey: input.requestKey,
+          runNo: input.runNo,
+          status: 'dispatched',
+          turnId: row.id,
+        })
+        .onConflictDoNothing()
+        .returning({ id: agentLoopAttempts.id }),
+    );
+    const patch = { attemptId: input.attemptId, phase: 'dispatched' as const };
+    const [advanced] = await db
+      .with(reserved)
+      .update(agentOperations)
+      .set({
+        metadata: sql`jsonb_set(${agentOperations.metadata},'{loop}',(${agentOperations.metadata}->'loop') || ${JSON.stringify(patch)}::jsonb)`,
+        updatedAt: new Date(),
       })
-      .onConflictDoNothing()
-      .returning({ id: agentLoopAttempts.id });
-    if (!attempt) reused();
-  } else if (state.inputDigest !== sha256(toBinary(StreamModelRequestSchema, input))) fenced();
-  await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
+      .where(
+        and(eq(agentOperations.id, row.id), exists(db.select({ id: reserved.id }).from(reserved))),
+      )
+      .returning({ id: agentOperations.id });
+    if (!advanced) reused();
+    turn.state = { ...state, ...patch };
+  } else {
+    if (state.inputDigest !== sha256(toBinary(StreamModelRequestSchema, input))) fenced();
+    await writeState(turn, { ...state, attemptId: input.attemptId, phase: 'dispatched' });
+  }
   return {
     agentId: row.agentId,
     agentShare: state.agentShare,

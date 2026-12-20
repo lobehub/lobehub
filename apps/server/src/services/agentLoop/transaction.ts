@@ -14,10 +14,10 @@ import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
 import { childThreadScope } from './childThread';
+import { planProjection } from './planProjection';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
   decode,
@@ -88,35 +88,35 @@ export async function writeState(turn: LockedTurn, state: LoopState) {
   turn.state = state;
 }
 
-export async function readPlan({ db, row }: LockedTurn) {
+export async function readPlan(turn: LockedTurn) {
+  const { db, row } = turn;
+  const body = planProjection(turn);
   const [stored] = await db
-    .select({ plan: agentLoopPlans.plan, digest: agentLoopPlans.digest })
+    .select(body.fields)
     .from(agentLoopPlans)
     .where(eq(agentLoopPlans.turnId, row.id));
-  if (!stored || sha256(stored.plan) !== stored.digest)
-    throw new ConnectError('Plan unavailable', Code.FailedPrecondition);
-  return decode(PlanSchema, stored.plan);
+  return body.read(stored);
 }
 
 /** The stamp and persisted inputs share one statement snapshot. Only a dirty
  * stamp requires reconstructing the discovery context. */
-export async function readPlanBundle({ db, row, state }: LockedTurn) {
+export async function readPlanBundle(turn: LockedTurn) {
+  const { db, row, state } = turn;
+  const body = planProjection(turn);
   if (!row.agentId) revoked();
   const [stored] = await db
     .select({
-      plan: agentLoopPlans.plan,
-      digest: agentLoopPlans.digest,
+      ...body.fields,
       sources: agentLoopPlans.hostSources,
       clock: sourceClock(row.userId, row.agentId, row.workspaceId, state.agentShare?.shareId),
     })
     .from(agentLoopPlans)
     .where(eq(agentLoopPlans.turnId, row.id));
-  if (!stored || sha256(stored.plan) !== stored.digest)
-    throw new ConnectError('Plan unavailable', Code.FailedPrecondition);
+  const plan = body.read(stored);
   const sources = stored.sources ? hostSources.parse(stored.sources) : undefined;
   const snapshot = sha256(stored.clock);
   return {
-    plan: decode(PlanSchema, stored.plan),
+    plan,
     sources,
     snapshot,
     changed: !!sources && sources.snapshot !== snapshot,

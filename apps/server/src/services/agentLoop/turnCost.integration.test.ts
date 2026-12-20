@@ -76,7 +76,7 @@ async function probe(connectionString: string) {
         }
         total.sql++;
         if (/with recursive chain/i.test(text)) total.spine++;
-        if (/^\s*(insert|update|delete)\b/i.test(text)) total.writes++;
+        if (/^\s*(insert|update|delete|with "reserved_attempt")/i.test(text)) total.writes++;
         else total.reads++;
       },
     },

@@ -8,6 +8,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentLoopAdmissions,
   agentLoopAttempts,
+  agentLoopPlans,
   agentOperations,
   agents,
   aiModels,
@@ -22,7 +23,9 @@ import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { payloadFor } from './modelInput';
 import { resolveRoute } from './plan';
+import { forgetPlan, planProjection } from './planProjection';
 import { PlanChanged } from './sources';
+import { readPlan, withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
@@ -236,5 +239,59 @@ describe('provider channel isolation', () => {
     expect((await account(userId)).routeRef).not.toBe(
       (await account('loop-channel-peer')).routeRef,
     );
+  });
+});
+
+describe('authorized plan reads', () => {
+  it('reuses a verified body, isolates mutable callers and validates changes within one transaction', async () => {
+    const { turnId } = await fixture();
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const scope = eq(agentLoopPlans.turnId, turnId);
+      const select = async () => {
+        const projection = planProjection(turn);
+        const [stored] = await turn.db.select(projection.fields).from(agentLoopPlans).where(scope);
+        return { stored, read: () => projection.read(stored) };
+      };
+      forgetPlan(turn);
+      const cold = await select();
+      expect(cold.stored.plan).toBeTruthy();
+      const initial = cold.read();
+      initial.route!.model = 'mutated';
+      const hit = await select();
+      expect(hit.stored.plan).toBeNull();
+      expect(hit.read().route!.model).toBe(model);
+      const peer = planProjection({ ...turn, row: { ...turn.row, userId: 'different-scope' } });
+      const [other] = await turn.db.select(peer.fields).from(agentLoopPlans).where(scope);
+      expect(other.plan).toBeTruthy();
+      await turn.db.update(agentLoopPlans).set({ plan: cold.stored.plan! }).where(scope);
+      const replacement = await select();
+      expect(replacement.stored.plan).toBeTruthy();
+      expect(replacement.read().route!.model).toBe(model);
+      await turn.db.update(agentLoopPlans).set({ plan: 'damaged' }).where(scope);
+      await expect(readPlan(turn)).rejects.toThrow('Plan unavailable');
+      await turn.db.update(agentLoopPlans).set({ plan: cold.stored.plan! }).where(scope);
+      expect((await readPlan(turn)).route!.model).toBe(model);
+      await turn.db.delete(agentLoopPlans).where(scope);
+      await expect(readPlan(turn)).rejects.toThrow('Plan unavailable');
+    });
+  });
+  it('never moves an existing attempt backwards on a retry with a used request key', async () => {
+    const { turnId, request, dispatch } = await fixture();
+    await dispatch();
+    await dispatch({ ...request, attemptId: 'new-attempt', requestKey: 'new-key', runNo: 2 });
+    await expect(dispatch({ ...request, attemptId: 'another', runNo: 3 })).rejects.toThrow();
+    const [operation] = await db
+      .select({ metadata: agentOperations.metadata })
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    expect(operation.metadata?.loop).toMatchObject({
+      phase: 'dispatched',
+      attemptId: 'new-attempt',
+    });
+    const persisted = await db
+      .select({ id: agentLoopAttempts.attemptId })
+      .from(agentLoopAttempts)
+      .where(eq(agentLoopAttempts.turnId, turnId));
+    expect(persisted.map(({ id }) => id).sort()).toEqual([request.attemptId, 'new-attempt']);
   });
 });

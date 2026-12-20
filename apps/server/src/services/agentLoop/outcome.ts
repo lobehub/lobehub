@@ -17,6 +17,7 @@ import { enqueue } from './delivery';
 import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
+import { forgetPlan } from './planProjection';
 import { conflict, invalid, type LockedTurn, type LoopState } from './state';
 import { scheduleFollowUps } from './successor';
 import { readPlan } from './transaction';
@@ -191,6 +192,7 @@ export async function writeOutcome(
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');
   if (state.branchId && (failed || stopped)) await enqueue(db, row.id, finished, 'cancel-children');
   if (state.hasHooks || hasServerHook('onComplete')) await enqueue(db, row.id, finished, 'hook');
+  forgetPlan(turn);
   turn.state = finished;
   return finished;
 }
