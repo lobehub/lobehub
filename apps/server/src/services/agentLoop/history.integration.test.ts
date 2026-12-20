@@ -19,6 +19,7 @@ import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { verifyFiles } from './attachments';
 import { loadSpine } from './history';
+import { evidenceFor } from './modelEvidence';
 import { payloadFor } from './modelInput';
 
 const db = await getTestDB();
@@ -83,6 +84,41 @@ afterEach(async () => {
 });
 
 describe('canonical history as complete exchanges', () => {
+  it('reports fixed omission counts after trimming, without private values, sibling fields or field names', async () => {
+    await db
+      .update(messages)
+      .set({ metadata: { siblingField: true } })
+      .where(eq(messages.id, 'msg_other_branch'));
+    const historyOmissions = {};
+    const read = await loadSpine({ ...turns(2), historyOmissions }, plan, head);
+    const expected = {
+      privateReasoning: 1,
+      privateSignatures: 3,
+      unknownMetadataFields: 1,
+      unknownToolFields: 2,
+    };
+    expect(historyOmissions).toEqual(expected);
+    const details = (trace: boolean) =>
+      JSON.parse(
+        evidenceFor({
+          trace,
+          digest: 'digest',
+          called: true,
+          diagnostics: {},
+          output: false,
+          historyOmissions,
+        }).mappingJson,
+      );
+    expect(details(true).historyOmissions).toEqual(expected);
+    expect(details(false).historyOmissions).toBeUndefined();
+    for (const marker of ['opaqueExtension', 'future', 'private reasoning', 'private signature']) {
+      expect(JSON.stringify([details(true), read])).not.toContain(marker);
+    }
+    const trimmed = {};
+    await loadSpine({ ...turns(1), historyOmissions: trimmed }, plan, head);
+    expect(trimmed).toEqual({});
+  });
+
   it.each(['compression', 'parallel'] as const)(
     'reconstructs only visible members of a legacy %s group without mutating its UI summary',
     async (type) => {

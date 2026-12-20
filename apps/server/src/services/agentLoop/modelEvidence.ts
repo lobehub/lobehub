@@ -15,6 +15,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { hostEncode } from '@/server/utils/loopHostObservation';
 
+import type { HistoryOmissions } from './historyOmissions';
 import type { NativePolicy } from './modelNative';
 import { providerOverflow } from './modelOverflow';
 import type { PrefixComparison } from './modelPrefix';
@@ -28,6 +29,7 @@ export interface AttemptBoundary {
   comparison?: PrefixComparison;
   diagnostics: ModelRuntimeDiagnostics;
   digest: string;
+  historyOmissions?: HistoryOmissions;
   native?: NativePolicy;
   output: boolean;
   payload?: ChatStreamPayload;
@@ -237,6 +239,7 @@ function buildEvidence(boundary: AttemptBoundary, error?: ReturnType<typeof clas
     projectionCursor: rendered?.projectionCursor,
     requestJson: rendered?.requestJson ?? '',
     mappingJson: JSON.stringify({
+      historyOmissions: boundary.trace ? boundary.historyOmissions : undefined,
       overflow: error?.overflow,
       prefix: boundary.trace
         ? boundary.comparison?.report(rendered?.projectionCursor?.projectionDigest)

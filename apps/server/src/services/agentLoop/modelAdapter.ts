@@ -356,6 +356,7 @@ export async function* streamModel(
     called: false,
     diagnostics: {},
     digest: input.planDigest,
+    historyOmissions: owner.historyOmissions,
     output: false,
     prefix: evidencePrefix(input, owner),
     route: owner.plan?.route?.routeRef,

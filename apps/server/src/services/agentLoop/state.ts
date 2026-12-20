@@ -9,6 +9,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { childLinkSchema } from './childTypes';
+import { historyOmissionsSchema } from './historyOmissions';
 
 // Timing is shared by the durable queue deadline and the transfer lease.
 export const queueTimeoutMs = 120_000;
@@ -40,6 +41,7 @@ const stateSchema = z.object({
   startPending: z.boolean().optional(),
   legacyQueue: z.string().length(64).optional(),
   historyCount: z.number().optional(),
+  historyOmissions: historyOmissionsSchema.optional(),
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),
   modelDeployment: z.string().optional(),

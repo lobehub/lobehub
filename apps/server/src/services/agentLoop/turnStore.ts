@@ -37,6 +37,7 @@ import { markSettled } from './admission';
 import { reserveAttempt } from './attempts';
 import { scheduleWatch } from './delivery';
 import { loadSpine } from './history';
+import type { HistoryOmissions } from './historyOmissions';
 import {
   acknowledgeTransfer,
   ownerLifetime,
@@ -148,6 +149,8 @@ export class TurnStore {
         throw new ConnectError('UNSUPPORTED_PLAN', Code.FailedPrecondition);
       }
       const epoch = fresh ? state.epoch + 1 : state.epoch;
+      const historyOmissions: HistoryOmissions | undefined =
+        fresh && plan?.tracePolicy === 'full' && !state.agentShare ? {} : undefined;
       const systemRole =
         plan?.materials
           .filter((item) => item.kind === 'system')
@@ -158,7 +161,7 @@ export class TurnStore {
         epoch: BigInt(epoch),
         messages: state.external
           ? []
-          : await hostPhase('history.load', () => loadSpine(turn, plan)),
+          : await hostPhase('history.load', () => loadSpine({ ...turn, historyOmissions }, plan)),
         model: plan?.route?.model ?? row.model,
         provider: plan?.route?.provider ?? row.provider,
         systemRole,
@@ -206,6 +209,8 @@ export class TurnStore {
                 : undefined,
           }),
           epoch,
+          historyOmissions:
+            historyOmissions && Object.keys(historyOmissions).length ? historyOmissions : undefined,
           inputDigest,
           leaseUntilMs,
           phase: 'claimed',

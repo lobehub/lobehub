@@ -16,6 +16,7 @@ import { type Plan, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan
 import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { composerContent } from './composerContent';
+import { countHistoryOmissions, type HistoryOmissions } from './historyOmissions';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 import { threadedSpine } from './threadScope';
 import {
@@ -27,6 +28,7 @@ import {
 
 type SpineSource = {
   db: LockedTurn['db'];
+  historyOmissions?: HistoryOmissions;
   /** Empty standalone previews can expose only the explicit source, even if a tool. */
   sourceOnly?: boolean;
   row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
@@ -96,6 +98,11 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   ) SELECT id,parent_id FROM chain`;
   const rows = await db
     .select({
+      ...(turn.historyOmissions && {
+        ownRow: sql<boolean>`${messages.userId} = ${row.userId}`,
+        privateReasoning: sql<boolean>`${messages.reasoning}->'content' IS NOT NULL`,
+        privateSignature: sql<boolean>`${messages.reasoning}->'signature' IS NOT NULL`,
+      }),
       content: messages.content,
       id: messages.id,
       metadata: messages.metadata,
@@ -176,6 +183,8 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     history.length = limit;
   }
   if (extended && history.length) {
+    if (turn.historyOmissions && !state.agentShare)
+      countHistoryOmissions(turn.historyOmissions, rows, new Set(history.map((m) => m.id)));
     const attached = await readAttachments(
       db,
       { ...row, topicId: row.topicId, agentShare: state.agentShare },

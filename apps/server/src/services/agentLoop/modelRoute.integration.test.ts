@@ -15,6 +15,7 @@ import {
   agents,
   aiModels,
   aiProviders,
+  messages,
   users,
 } from '@/database/schemas';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
@@ -173,25 +174,31 @@ describe('provider channel isolation', () => {
           'msg_loop_wire_reply',
           { provider: 'openai', model: 'gpt-4o' },
         );
-        const { request, turnId } = await createTurnFixture({
+        const { request } = await createTurnFixture({
           db,
           deployment,
-          send: sendLocal,
+          send: async (options) => {
+            const admitted = await sendLocal(options);
+            await db
+              .update(messages)
+              .set({ metadata: { futureField: 'legacy-private-note' } })
+              .where(eq(messages.id, 'msg_loop_wire_user'));
+            await withLockedTurn(db, deployment, admitted.operationId, async (turn) => {
+              const plan = await readPlan(turn);
+              plan.tracePolicy = 'full';
+              if (rejectSampling)
+                plan.route!.optionsJson = JSON.stringify({
+                  temperature: 0.4,
+                  top_p: 0.9,
+                  max_tokens: 64,
+                });
+              await storePlan(turn.db, admitted.operationId, turn.state.branchId!, plan);
+            });
+            return admitted;
+          },
           store,
           userId,
         })();
-        request.plan = await withLockedTurn(db, deployment, turnId, async (turn) => {
-          const plan = await readPlan(turn);
-          plan.tracePolicy = 'full';
-          if (rejectSampling)
-            plan.route!.optionsJson = JSON.stringify({
-              temperature: 0.4,
-              top_p: 0.9,
-              max_tokens: 64,
-            });
-          await storePlan(turn.db, turnId, turn.state.branchId!, plan);
-          return plan;
-        });
         async function call(input: typeof request) {
           const stream = streamModel(db, store, input, new AbortController().signal);
           const frames = await Array.fromAsync(stream);
@@ -201,6 +208,10 @@ describe('provider channel isolation', () => {
           expect(frames.map((frame) => frame.textDelta).join('')).toBe('answer');
           expect(Number(final.evidence!.encodedBytes)).toBe(received.at(-1)?.length);
           const mapping = final.evidence!.mappingJson;
+          expect(JSON.parse(mapping).historyOmissions).toEqual({ unknownMetadataFields: 1 });
+          for (const marker of ['futureField', 'legacy-private-note']) {
+            expect(mapping.includes(marker) || received.at(-1)!.includes(marker)).toBe(false);
+          }
           expect([local, credential, 'user input'].some((item) => mapping.includes(item))).toBe(
             false,
           );
@@ -230,7 +241,8 @@ describe('provider channel isolation', () => {
             top_p: 0.9,
             max_tokens: 64,
           });
-          request.plan.route = clone(RouteSchema, request.plan.route!);
+          if (!request.plan?.route) throw new Error('Missing fixture route');
+          request.plan.route = clone(RouteSchema, request.plan.route);
           request.plan.route.optionsJson = JSON.stringify({ top_p: 0.9, max_tokens: 64 });
         }
         const first = await call(request);
