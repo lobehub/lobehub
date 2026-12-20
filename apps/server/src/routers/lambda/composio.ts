@@ -14,16 +14,11 @@ import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
-import {
-  type ComposioConnectorMetadata,
-  type ConnectorMetadata,
-  ConnectorSourceType,
-  ConnectorStatus,
-} from '@/database/schemas';
+import { type ComposioConnectorMetadata, type ConnectorMetadata } from '@/database/schemas';
 import { getComposioClient } from '@/libs/composio';
-import { inferCrudType } from '@/libs/mcp/utils';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { type ComposioToolInput, upsertComposioConnector } from '@/server/services/composio/upsertConnection';
 
 import { findComposioAccountConflict } from './_helpers/composioAccountBinding';
 import {
@@ -132,12 +127,6 @@ async function resolveComposioWriteTarget(
   return target;
 }
 
-type ComposioToolInput = {
-  description?: string;
-  inputSchema?: Record<string, unknown>;
-  name: string;
-};
-
 /**
  * Rejects connector identities that are not an exact member of the supported Composio catalog.
  *
@@ -153,105 +142,6 @@ const assertSupportedComposioApp = (identifier: string, appSlug: string): void =
     message: `Unsupported Composio app: ${identifier}`,
   });
 };
-
-/**
- * Dual-write helper: mirror a Composio connection into `user_connectors`
- * (+ `user_connector_tools`) so the runtime can resolve it without touching the
- * plugin table. Idempotent on (userId, identifier). The plugin-table write is
- * kept by the callers for backward compatibility; this only adds the connector
- * projection so new connections run off metadata while old ones fall back.
- */
-async function upsertComposioConnector(
-  connectorModel: ConnectorModel,
-  connectorToolModel: ConnectorToolModel,
-  params: {
-    /**
-     * When set, the Composio connection is bound to this agent: the account
-     * (`metadata.composio.connectedAccountId`) lands on the agent-scoped
-     * connector row and shadows the base one at runtime (Agent > Personal). The
-     * legacy `user_installed_plugins` projection can't carry an agent scope, so
-     * agent connections skip it (the runtime resolves off metadata).
-     */
-    agentId?: string;
-    composio: ComposioConnectorMetadata;
-    /** The row {@link resolveComposioWriteTarget} authorized; null creates one. */
-    existing: ComposioWriteTarget;
-    identifier: string;
-    label: string;
-    /**
-     * When true, the connector's tool set is REPLACED by `tools`: rows missing
-     * from the latest list are deleted. Use for the authoritative refresh
-     * (updateComposioPlugin), where the runtime manifest is built from these
-     * rows, so a shrunk/emptied tool list must not leave stale tools advertised.
-     * Leave false for the pre-auth seed (createConnection), whose tool list may
-     * be incomplete or empty before authorization.
-     */
-    replaceTools?: boolean;
-    tools?: ComposioToolInput[];
-  },
-): Promise<void> {
-  const metadata: ConnectorMetadata = {
-    avatar: '🔌',
-    composio: params.composio,
-    description: `Composio: ${params.label}`,
-  };
-
-  const status =
-    params.composio.status === 'ACTIVE'
-      ? ConnectorStatus.connected
-      : params.composio.status === 'FAILED'
-        ? ConnectorStatus.error
-        : ConnectorStatus.disconnected;
-
-  // Exact-scope idempotency: an agent connection updates/creates the agent's own
-  // row, a personal connection the base row — never crossing scopes. The row is
-  // found in any visibility: a connector switched to private must still be
-  // updated here, or the upsert would create a second, public row for the same
-  // account and republish the private connection to the workspace.
-  const { existing } = params;
-  const fields = {
-    metadata,
-    name: params.label,
-    sourceType: ConnectorSourceType.marketplace,
-    status,
-  };
-  let connectorId: string;
-  if (existing) {
-    await connectorModel.update(existing.id, fields);
-    connectorId = existing.id;
-  } else {
-    const newRow = { ...fields, identifier: params.identifier, isEnabled: true };
-    const claim = params.agentId
-      ? { created: await connectorModel.create({ ...newRow, agentId: params.agentId }) }
-      : // A base row is claimed under the identifier lock every base-row writer
-        // takes; one a concurrent writer added meanwhile is updated as if found.
-        await connectorModel.createUnlessIdentifierHeld(newRow);
-    if ('holder' in claim) await connectorModel.update(claim.holder.id, fields);
-    connectorId = 'holder' in claim ? claim.holder.id : claim.created.id;
-  }
-
-  if (params.tools) {
-    if (params.tools.length > 0) {
-      await connectorToolModel.upsertMany(
-        connectorId,
-        params.tools.map((t) => ({
-          crudType: inferCrudType(t.name),
-          description: t.description,
-          inputSchema: t.inputSchema,
-          toolName: t.name,
-        })),
-      );
-    }
-
-    // Replace (not merge) so tools removed upstream stop being advertised.
-    if (params.replaceTools) {
-      await connectorToolModel.deleteToolsNotIn(
-        connectorId,
-        params.tools.map((t) => t.name),
-      );
-    }
-  }
-}
 
 /**
  * Guard: the caller must OWN (have created) the agent before a Composio account
