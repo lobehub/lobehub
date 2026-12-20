@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { agentLoopHistory, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { readableOperationSource } from '@/database/utils/operationSource';
+import { hasLoopState, readableOperationSource } from '@/database/utils/operationSource';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 
 /** A dispatch or queue message identifier is never a conversation message ID. */
@@ -20,7 +20,7 @@ export function byMessage(
       agentId: agentOperations.agentId,
       causeId: sql<string | null>`${agentOperations.metadata}->'loop'->>'causeId'`,
       createdAt: agentOperations.createdAt,
-      engine: sql<string>`case when ${agentOperations.metadata}->'loop' is null then 'legacy' else 'go-v1' end`,
+      engine: sql<string>`case when ${hasLoopState()} then 'go-v1' else 'legacy' end`,
       operationId: agentOperations.id,
       parentOperationId: agentOperations.parentOperationId,
       sourceMessageId: sql<string | null>`${agentOperations.appContext}->>'sourceMessageId'`,

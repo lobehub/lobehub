@@ -9,7 +9,11 @@ import {
   messages,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { liveOperationSource } from '@/database/utils/operationSource';
+import {
+  liveOperationSource,
+  loopAccessNotRevoked,
+  withoutLoopShare,
+} from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { Receipt } from '@/server/modules/AgentLoop/proto/action_pb';
 import { FileS3 } from '@/server/modules/S3';
@@ -32,10 +36,10 @@ export function historyAccess(scope: HistoryOwner) {
     scope.workspaceId
       ? eq(agentOperations.workspaceId, scope.workspaceId)
       : isNull(agentOperations.workspaceId),
-    sql`${agentOperations.metadata}->'loop'->>'accessRevoked' IS DISTINCT FROM 'true'`,
+    loopAccessNotRevoked(),
     scope.agentShare
       ? sql`${agentOperations.metadata}->'loop'->'agentShare' = ${JSON.stringify(scope.agentShare)}::jsonb`
-      : sql`${agentOperations.metadata}->'loop'->'agentShare' IS NULL`,
+      : withoutLoopShare(),
   );
 }
 

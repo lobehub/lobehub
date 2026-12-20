@@ -26,11 +26,22 @@ export function liveOperationSource() {
     )))`;
 }
 
+// Keep extracted JSONB values out of IS [NOT] NULL predicates (pg_search).
+// Explicit JSON null still counts as a present key, including a share marker.
+export const hasLoopState = () =>
+  sql<boolean>`coalesce(jsonb_exists(${op.metadata}, 'loop'), false)`;
+
+export const withoutLoopShare = () =>
+  sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'loop', 'agentShare'), false)`;
+
+export const loopAccessNotRevoked = () =>
+  sql<boolean>`coalesce(${op.metadata}->'loop'->>'accessRevoked', '') <> 'true'`;
+
 /** Creator-facing reads never inherit visitor or Channel execution identities. */
 export function readableOperationSource() {
   return sql<boolean>`(${liveOperationSource()}
-    AND ${op.metadata}->'loop'->>'accessRevoked' IS DISTINCT FROM 'true'
-    AND ${op.metadata}->'loop'->'agentShare' IS NULL
+    AND ${loopAccessNotRevoked()}
+    AND ${withoutLoopShare()}
     AND NOT EXISTS (
       SELECT 1 FROM ${topics} WHERE ${topics.id} = ${op.topicId}
         AND (${topics.senderId} IS NOT NULL OR ${topics.trigger} = ${CHANNEL_TOPIC_TRIGGER})

@@ -152,9 +152,9 @@ export const update = async (
         // bring a sealed Go conversation back to running. A new admission
         // writes the live pointer and status atomically via updateMetadata.
         data.status === 'running'
-          ? sql`(${topics.metadata}->>'harness' is distinct from 'go-v1'
+          ? sql`(coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'
               or (${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'
-                and ${topics.metadata}->'runningOperation'->>'operationId' is not null
+                and coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') <> ''
                 and ${
                   options.runOperationId
                     ? sql`${topics.metadata}->'runningOperation'->>'operationId' = ${options.runOperationId}`

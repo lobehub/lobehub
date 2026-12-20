@@ -9,6 +9,7 @@ import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency'
 import { rebindAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
 import { agentLoopAdmissions as grants, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { hasLoopState } from '@/database/utils/operationSource';
 
 import { bindRunFee, claimRunFee, type RunFeeClaim } from '../aiAgent/pipeline/runFee';
 import { bindRunSlot, claimRunSlot, type RunSlotClaim } from '../aiAgent/pipeline/runSlot';
@@ -116,9 +117,7 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
       .from(agentOperations)
       // A host may have reserved an idle operation before admission. Only
       // the committed loop metadata proves that the hold was bound.
-      .where(
-        and(eq(agentOperations.id, turnId), sql`${agentOperations.metadata}->'loop' IS NOT NULL`),
-      );
+      .where(and(eq(agentOperations.id, turnId), hasLoopState()));
     if (committed) {
       await tx.update(grants).set({ phase: 'bound', updatedAt: new Date() }).where(matches(ticket));
       return;

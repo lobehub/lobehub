@@ -10,6 +10,7 @@ import {
   messages,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { withoutLoopShare } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
@@ -116,7 +117,7 @@ export async function pendingActions(
           ? eq(agentOperations.workspaceId, caller.workspaceId)
           : isNull(agentOperations.workspaceId),
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
-        sql`${agentOperations.metadata}->'loop'->'agentShare' is null`,
+        withoutLoopShare(),
         or(
           eq(agentLoopActions.status, 'pending'),
           and(

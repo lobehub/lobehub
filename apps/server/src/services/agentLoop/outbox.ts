@@ -175,7 +175,7 @@ async function adoptPending(db: LobeChatDatabase, deployment: LoopDeployment) {
         sql`${agentOperations.id} LIKE 'op\\_go\\_%'`,
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
         sql`${agentOperations.metadata}->'loop'->>'pending' = 'true'`,
-        sql`${agentOperations.metadata}->'loop'->>'branchId' IS NULL`,
+        sql`not coalesce(jsonb_exists(${agentOperations.metadata}->'loop', 'branchId'), false)`,
       ),
     );
   for (const row of rows) {

@@ -6,6 +6,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { TopicModel } from '@/database/models/topic';
 import { agentLoopInbox, agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { hasLoopState } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type LoopDeployment,
@@ -595,7 +596,7 @@ export async function acceptLoopTurn(
                 and(
                   eq(agentOperations.id, operationId),
                   eq(agentOperations.status, 'idle'),
-                  sql`${agentOperations.metadata}->'loop' IS NULL`,
+                  sql`not ${hasLoopState()}`,
                 ),
               )
               .returning(projection)

@@ -40,7 +40,7 @@ export async function restoreExternalSubagents(
         notTrashed(threads.isDeleted),
         eq(threads.type, ThreadType.Isolation),
         sql`${threads.metadata}->>'operationId' = ${row.id}`,
-        sql`${threads.metadata}->>'sourceToolCallId' IS NOT NULL`,
+        sql`coalesce(${threads.metadata}->>'sourceToolCallId', '') <> ''`,
       ),
     );
   const seen = new Set<string>();

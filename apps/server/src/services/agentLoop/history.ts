@@ -107,8 +107,8 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       ...(turn.selectionVersions && { selectionVersion }),
       ...(turn.historyOmissions && {
         ownRow: sql<boolean>`${messages.userId} = ${row.userId}`,
-        privateReasoning: sql<boolean>`${messages.reasoning}->'content' IS NOT NULL`,
-        privateSignature: sql<boolean>`${messages.reasoning}->'signature' IS NOT NULL`,
+        privateReasoning: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'content'), false)`,
+        privateSignature: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'signature'), false)`,
       }),
       content: messages.content,
       id: messages.id,

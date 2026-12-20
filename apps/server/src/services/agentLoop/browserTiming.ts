@@ -3,6 +3,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { withoutLoopShare } from '@/database/utils/operationSource';
 
 import type { Scope } from './state';
 
@@ -34,8 +35,8 @@ export async function recordBrowserTiming(
         caller.workspaceId ? eq(op.workspaceId, caller.workspaceId) : isNull(op.workspaceId),
         sql`${op.metadata}->'loop'->>'deploymentId' = ${deploymentId}`,
         sql`${op.metadata}->'loop'->>'phase' = 'committed'`,
-        sql`${op.metadata}->'loop'->'agentShare' IS NULL`,
-        sql`${op.metadata}->'loopBrowserTiming' IS NULL`,
+        withoutLoopShare(),
+        sql`not coalesce(jsonb_exists(${op.metadata}, 'loopBrowserTiming'), false)`,
       ),
     )
     .returning({ id: op.id });

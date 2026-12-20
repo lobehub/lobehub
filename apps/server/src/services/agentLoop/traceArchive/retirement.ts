@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { agentLoopTraceArchives as archives, agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { loopAccessNotRevoked } from '@/database/utils/operationSource';
 
 import type { TraceObjects } from './codec';
 
@@ -9,11 +10,7 @@ import type { TraceObjects } from './codec';
  * Trash is reversible. Only hard deletion and durable access loss retire
  * private uploads. Caller-facing reads separately check live sources and ACL.
  */
-export const canRetainTrace = () =>
-  and(
-    isNull(op.sourceDeletedAt),
-    sql`${op.metadata}->'loop'->>'accessRevoked' IS DISTINCT FROM 'true'`,
-  );
+export const canRetainTrace = () => and(isNull(op.sourceDeletedAt), loopAccessNotRevoked());
 
 /**
  * A delete can win after the upload starts, even after the expiry sweep has
