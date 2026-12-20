@@ -234,7 +234,8 @@ export class SkillCaptureService {
   /**
    * Starts the skill-management run for this topic's workflow, on the user's click.
    *
-   * The run gets its own topic and reads this topic in full, plus up to
+   * The run works in a thread under the topic's last reply, so the user can open it and follow
+   * along, and reads this topic in full with `lh topic view`, plus up to
    * {@link MAX_EXTRA_SOURCES} other topics of the same workflow to tell stable steps from
    * per-run values. It is marked `trigger: 'user'`, so its receipt and this topic's state are
    * written even with Labs → Self-evolving off.
@@ -302,7 +303,7 @@ export class SkillCaptureService {
     ];
 
     try {
-      const { operationId } = await dispatchSkillManagementRun({
+      const { operationId, threadId } = await dispatchSkillManagementRun({
         agentId,
         ...(lastAssistant ? { assistantMessageId: lastAssistant.id } : {}),
         db: this.db,
@@ -315,13 +316,21 @@ export class SkillCaptureService {
         reason: 'explicit user request from the conversation entry',
         sourceId: `skill-capture:${topicId}`,
         sources,
+        threadTitle: 'Save as skill',
         topicId,
         trigger: 'user',
         userId: this.userId,
+        // The user started it, so they watch it: a thread under the last reply, not a hidden run.
+        visible: true,
         ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
       });
 
-      const state: TopicSkillCaptureState = { ...running, operationId };
+      const state: TopicSkillCaptureState = {
+        ...running,
+        operationId,
+        ...(threadId ? { threadId } : {}),
+        ...(threadId && lastAssistant ? { sourceMessageId: lastAssistant.id } : {}),
+      };
       await this.topicModel().updateMetadata(topicId, { skillCapture: state });
 
       return state;

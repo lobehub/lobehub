@@ -210,7 +210,11 @@ export interface TopicSkillCaptureState {
   skillDocumentId?: string;
   /** Display title of that skill. */
   skillTitle?: string;
+  /** The reply the run's thread hangs under, to open the thread from. */
+  sourceMessageId?: string;
   status: 'dismissed' | 'done' | 'failed' | 'running';
+  /** Thread in this topic the run works in, which the user opens to follow it. */
+  threadId?: string;
   /** Tool keys (`identifier/apiName`) of the workflow the entry was offered for. */
   toolKeys: string[];
 }

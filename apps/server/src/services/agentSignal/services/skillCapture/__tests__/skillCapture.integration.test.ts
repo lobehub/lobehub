@@ -11,7 +11,6 @@ import {
 } from '@/server/routers/lambda/__tests__/integration/setup';
 
 import { SkillCaptureService } from '../index';
-import { readTopicTrajectory } from '../trajectory';
 
 const mocks = vi.hoisted(() => ({
   enqueueSelfIterationRun: vi.fn(async () => ({ operationId: 'op-skill', topicId: 'tpc-run' })),
@@ -27,7 +26,7 @@ const WORKFLOW = [
   ['excel', 'write'],
 ] as const;
 
-describe('SkillCaptureService + readTopicTrajectory', () => {
+describe('SkillCaptureService', () => {
   let db: LobeChatDatabase;
   let userId: string;
   let strangerId: string;
@@ -116,72 +115,6 @@ describe('SkillCaptureService + readTopicTrajectory', () => {
     await cleanupTestUser(db, strangerId);
   });
 
-  describe('readTopicTrajectory', () => {
-    /**
-     * ROOT CAUSE: synthesis read only the first 40 messages of a turn. The reader pages to the
-     * end, so a long run's last steps and final reply are reachable.
-     */
-    it('pages through a long run to its final reply, with an overview on the first page', async () => {
-      await seedTopic('t-long', WORKFLOW, { repeat: 20 }); // 1 + 120 + 1 messages
-
-      const scope = { agentId, userId };
-      const first = await readTopicTrajectory(db, scope, { topicId: 't-long' });
-      expect(first?.overview).toMatchObject({ totalMessages: 122, totalToolCalls: 60 });
-      expect(first?.overview?.tools.map((tool) => tool.name)).toEqual(
-        expect.arrayContaining(['excel/read', 'excel/write', 'lobe-web-browsing/search']),
-      );
-      expect(first?.messages[0]).toMatchObject({ role: 'user' });
-      expect(first?.messages[1].toolCalls?.[0]).toMatchObject({ name: 'lobe-web-browsing/search' });
-      expect(first?.messages[2]).toMatchObject({
-        role: 'tool',
-        toolName: 'lobe-web-browsing/search',
-      });
-
-      const seen = [...(first?.messages ?? [])];
-      let cursor = first?.nextCursor ?? null;
-      while (cursor !== null) {
-        const page = await readTopicTrajectory(db, scope, { cursor, topicId: 't-long' });
-        expect(page?.overview).toBeUndefined();
-        seen.push(...(page?.messages ?? []));
-        cursor = page?.nextCursor ?? null;
-      }
-
-      expect(seen).toHaveLength(122);
-      expect(seen.at(-1)).toMatchObject({ content: 'Report sent.', id: 't-long-final' });
-    });
-
-    it('limits the range to one turn when given since/until messages', async () => {
-      await seedTopic('t-turn', WORKFLOW);
-
-      const page = await readTopicTrajectory(
-        db,
-        { agentId, userId },
-        { sinceMessageId: 't-turn-a0-1', topicId: 't-turn', untilMessageId: 't-turn-a0-2' },
-      );
-
-      expect(page?.messages.map((message) => message.id)).toEqual([
-        't-turn-a0-1',
-        't-turn-a0-1-t',
-        't-turn-a0-2',
-      ]);
-    });
-
-    it("refuses another agent's or another user's topic", async () => {
-      await seedTopic('t-other-agent', WORKFLOW, { agent: otherAgentId });
-
-      expect(
-        await readTopicTrajectory(db, { agentId, userId }, { topicId: 't-other-agent' }),
-      ).toBeUndefined();
-      expect(
-        await readTopicTrajectory(
-          db,
-          { agentId: otherAgentId, userId: strangerId },
-          { topicId: 't-other-agent' },
-        ),
-      ).toBeUndefined();
-    });
-  });
-
   describe('SkillCaptureService', () => {
     it('offers the entry once the same workflow ran in three topics of the agent', async () => {
       await seedTopic('t1', WORKFLOW);
@@ -203,17 +136,28 @@ describe('SkillCaptureService + readTopicTrajectory', () => {
       });
     });
 
-    it('starts one run in its own topic over the full sources, and hides the entry afterwards', async () => {
+    it('starts one visible sub-agent run in a thread of the topic, and hides the entry afterwards', async () => {
       await seedTopic('t1', WORKFLOW);
       await seedTopic('t2', WORKFLOW);
       await seedTopic('t3', WORKFLOW);
+      mocks.enqueueSelfIterationRun.mockResolvedValueOnce({
+        operationId: 'op-skill',
+        threadId: 'thd-skill',
+        topicId: 't3',
+      } as never);
       const service = new SkillCaptureService(db, userId);
 
       const state = await service.capture(agentId, 't3');
       // A double click returns the running state without a second run.
       await service.capture(agentId, 't3');
 
-      expect(state).toMatchObject({ operationId: 'op-skill', status: 'running' });
+      // The UI opens this thread beside the conversation.
+      expect(state).toMatchObject({
+        operationId: 'op-skill',
+        sourceMessageId: 't3-final',
+        status: 'running',
+        threadId: 'thd-skill',
+      });
       expect(mocks.enqueueSelfIterationRun).toHaveBeenCalledOnce();
       const [dispatched] = mocks.enqueueSelfIterationRun.mock.calls[0] as unknown as [
         Record<string, any>,
@@ -227,13 +171,17 @@ describe('SkillCaptureService + readTopicTrajectory', () => {
           topicId: 't3',
           trigger: 'user',
         },
+        // DeepSeek flash, passed explicitly over the agent row's stored model.
+        model: 'deepseek-flash',
         slug: 'skill-management',
+        // Visible: a thread in the user's topic under the last reply, not a hidden topic.
+        sourceMessageId: 't3-final',
+        threadTitle: 'Save as skill',
+        topicId: 't3',
       });
-      // Own topic: neither the user's topic nor an isolation thread.
-      expect(dispatched.topicId).toBeUndefined();
-      expect(dispatched.sourceMessageId).toBeUndefined();
-      expect(dispatched.prompt).toContain('topicId=t3');
-      expect(dispatched.prompt).toContain('readTopicTrajectory');
+      // The run reads its sources with `lh topic view`.
+      expect(dispatched.prompt).toContain('`lh topic view t3`');
+      expect(dispatched.prompt).toContain('`lh topic view t2`');
 
       // The workflow is handled: neither this topic nor a sibling offers it again.
       expect(await service.getSuggestion(agentId, 't3')).toMatchObject({

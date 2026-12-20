@@ -5,6 +5,8 @@ import type {
   SignalAttempt,
 } from '@lobechat/agent-signal';
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
+import { DEFAULT_PROVIDER } from '@lobechat/business-const';
+import { DEFAULT_MODEL } from '@lobechat/const';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { AgentSignalOperationMarker } from '@/server/services/agentSignal/operationMarker';
@@ -90,15 +92,18 @@ export const buildSkillManagementAgentSignalMarker = ({
   ...(triggerMessageId ? { triggerMessageId } : {}),
 });
 
-/** Step budget for a skill-management run: room to page through long sources. */
-export const SKILL_MANAGEMENT_MAX_STEPS = 30;
+/**
+ * Step budget for a skill-management run: room to page through long sources with
+ * `lh topic view` and still write the skill.
+ */
+export const SKILL_MANAGEMENT_MAX_STEPS = 40;
 
 const renderSourceRef = (source: AgentSignalSkillSourceRef, index: number) =>
   [
-    `- source ${index + 1}${index === 0 ? ' (primary)' : ''}: topicId=${source.topicId}`,
-    source.threadId ? `threadId=${source.threadId}` : undefined,
-    source.sinceMessageId ? `sinceMessageId=${source.sinceMessageId}` : undefined,
-    source.untilMessageId ? `untilMessageId=${source.untilMessageId}` : undefined,
+    `- source ${index + 1}${index === 0 ? ' (primary)' : ''}: \`lh topic view ${source.topicId}\``,
+    source.sinceMessageId ? `starting at message ${source.sinceMessageId}` : undefined,
+    source.untilMessageId ? `ending at message ${source.untilMessageId}` : undefined,
+    source.threadId ? `(in thread ${source.threadId})` : undefined,
   ]
     .filter(Boolean)
     .join(' ');
@@ -107,7 +112,7 @@ const renderSourceRef = (source: AgentSignalSkillSourceRef, index: number) =>
  * Renders the skill-management evidence into the agent prompt. The builtin
  * skill-management agent's systemRole carries the behavioural instructions; this
  * only embeds the request (feedback message + routing reason) and either the
- * source references to read with `readTopicTrajectory` or, for legacy inbound
+ * source conversations to read with `lh topic view` or, for legacy inbound
  * dispatches, an inline turn context.
  */
 export const buildSkillFeedbackPrompt = (input: {
@@ -129,7 +134,7 @@ export const buildSkillFeedbackPrompt = (input: {
     input.reason ? `Routing reason: ${input.reason}` : undefined,
     input.sources?.length
       ? [
-          'Source conversations — read each with readTopicTrajectory, following nextCursor until it is null:',
+          'Source conversations — read each in full with `lh topic view <topicId>` (page with --from / --limit until no messages are left):',
           ...input.sources.map(renderSourceRef),
         ].join('\n')
       : undefined,
@@ -151,24 +156,36 @@ export interface DispatchSkillManagementRunInput {
   serializedContext?: string;
   sourceId: string;
   sources?: AgentSignalSkillSourceRef[];
+  /** Title of the thread a visible run works in. */
+  threadTitle?: string;
   /** The user's topic the skill came from; receipts attach to it. */
   topicId?: string;
   /** `'user'` when the user asked for this run explicitly (Save as skill). */
   trigger?: 'user';
   triggerMessageId?: string;
   userId: string;
+  /**
+   * Run in a thread under `assistantMessageId` in the user's topic, where the user can open it
+   * and watch it work (the "Save as skill" entry), instead of a hidden topic of its own.
+   */
+  visible?: boolean;
   workspaceId?: string;
 }
 
 /**
- * Starts one background skill-management run under the builtin slug.
+ * Starts one skill-management run under the builtin slug.
  *
- * With `sources` the run gets its own topic: it reads the source conversations
- * through `readTopicTrajectory` instead of receiving a transcript, so it is
- * neither capped to a prefix of the turn nor written into the user's chat.
- * Receipts still attach to the user's topic through the marker. Without
- * `sources` (legacy inbound dispatch) the run stays in an isolation thread under
- * the triggering message, as before.
+ * With `sources` the run reads the source conversations itself with
+ * `lh topic view` instead of receiving a transcript, so it is not capped to a
+ * prefix of the turn. A `visible` run works in a thread of the user's topic,
+ * which the user opens to follow it; a background one (deferred synthesis behind
+ * Labs) gets a topic of its own and stays out of the user's chat. Receipts attach
+ * to the user's topic through the marker either way. Without `sources` (legacy
+ * inbound dispatch) the run stays in an isolation thread under the triggering
+ * message, as before.
+ *
+ * Every skill run uses DeepSeek flash (`DEFAULT_MODEL`), passed explicitly so
+ * agent rows created with the older mini model switch too.
  */
 export const dispatchSkillManagementRun = async (input: DispatchSkillManagementRunInput) => {
   const prompt = buildSkillFeedbackPrompt({
@@ -196,7 +213,7 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
     ...(input.trigger ? { trigger: input.trigger } : {}),
   };
 
-  const ownTopic = Boolean(input.sources?.length);
+  const ownTopic = Boolean(input.sources?.length) && !input.visible;
   // Keep child-thread isolation separate from receipt anchoring. The fallback
   // here prevents legacy inbound skill-management messages from flattening into
   // the main topic when there is no completed assistant boundary yet.
@@ -209,10 +226,12 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
     db: input.db,
     marker,
     maxSteps: SKILL_MANAGEMENT_MAX_STEPS,
+    model: DEFAULT_MODEL,
     prompt,
+    provider: DEFAULT_PROVIDER,
     slug: BUILTIN_AGENT_SLUGS.skillManagement,
     ...(!ownTopic && sourceMessageId ? { sourceMessageId } : {}),
-    threadTitle: 'Agent Signal Skill',
+    threadTitle: input.threadTitle ?? 'Agent Signal Skill',
     // No topic: execAgent opens a fresh builtin topic for the run.
     ...(!ownTopic && input.topicId ? { topicId: input.topicId } : {}),
     userId: input.userId,

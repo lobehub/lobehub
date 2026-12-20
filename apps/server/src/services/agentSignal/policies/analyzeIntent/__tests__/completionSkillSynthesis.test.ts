@@ -17,7 +17,7 @@ import type { PendingSkillSynthesis, RecordedSkillIntent } from '../skillIntentR
  *
  * These tests pin the completion-stage handler in isolation: the parked
  * candidate is read, the run is dispatched in its own topic with a reference to
- * the whole turn (user message → assistant reply) for `readTopicTrajectory` —
+ * the whole turn (user message → assistant reply) to read with `lh topic view` —
  * never an embedded, capped prefix — the receipt anchors to the completed
  * assistant message (not a floating mainline root), and the candidate is
  * consumed exactly once so a duplicate completion cannot re-synthesize.
@@ -169,13 +169,13 @@ describe('createCompletionSkillSynthesisSourceHandler', () => {
     expect(dispatched.topicId).toBeUndefined();
     expect(dispatched.sourceMessageId).toBeUndefined();
 
-    // Acceptance: the prompt names the whole turn for readTopicTrajectory instead
+    // Acceptance: the prompt names the whole turn to read with `lh topic view` instead
     // of embedding a capped prefix (the old 40-message cap read the turn up front).
     expect(findMany).not.toHaveBeenCalled();
     expect(dispatched.prompt).toContain(USER_REQUEST);
-    expect(dispatched.prompt).toContain('readTopicTrajectory');
+    expect(dispatched.prompt).toContain(`\`lh topic view ${TOPIC_ID}\``);
     expect(dispatched.prompt).toContain(
-      `topicId=${TOPIC_ID} sinceMessageId=${USER_MESSAGE_ID} untilMessageId=${ASSISTANT_MESSAGE_ID}`,
+      `starting at message ${USER_MESSAGE_ID} ending at message ${ASSISTANT_MESSAGE_ID}`,
     );
     expect(dispatched.prompt).not.toContain('<turn_trajectory>');
 
@@ -324,7 +324,7 @@ describe('completion skill synthesis end-to-end (emit -> handler, no operation-m
     expect(dispatch).toHaveBeenCalledTimes(1);
     const dispatched = dispatch.mock.calls[0][0];
     expect(dispatched.marker.anchorMessageId).toBe(ASSISTANT_MESSAGE_ID);
-    expect(dispatched.prompt).toContain(`untilMessageId=${ASSISTANT_MESSAGE_ID}`);
+    expect(dispatched.prompt).toContain(`ending at message ${ASSISTANT_MESSAGE_ID}`);
     // The parked candidate is consumed so a duplicate completion cannot re-run.
     expect(write).toHaveBeenCalledWith(
       expect.objectContaining({ feedbackMessageId: USER_MESSAGE_ID, pendingSynthesis: undefined }),

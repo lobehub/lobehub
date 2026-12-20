@@ -1,5 +1,6 @@
 'use client';
 
+import type { TopicSkillCaptureState } from '@lobechat/types';
 import { Button, Flexbox } from '@lobehub/ui';
 import { ArrowRightIcon, SparklesIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
@@ -9,6 +10,7 @@ import { NoticeAlert } from '@/components/NoticeAlert';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useClientDataSWR } from '@/libs/swr';
 import { agentSignalService } from '@/services/agentSignal';
+import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
 
 /** How often a running capture re-checks its topic state. */
@@ -30,14 +32,28 @@ interface SkillCaptureBarProps {
  * The end-of-conversation entry that saves a repeated tool workflow as a skill.
  *
  * Shown once the same agent ran the same workflow in three topics (the server decides). One
- * click starts a background run that reads the whole workflow and writes one skill — no Labs
- * switch involved. While it runs the line shimmers; when it lands the line names the skill.
+ * click starts a skill-management sub-agent in a thread of this topic and opens that thread
+ * beside the conversation, so the user watches it read the workflow and write the skill — no
+ * Labs switch involved. While it runs the line shimmers and can reopen the thread; when it
+ * lands the line names the skill.
  * Dismissing or saving hides the offer for that workflow everywhere.
  */
 const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId }) => {
   const { t } = useTranslation('chat');
   const navigate = useWorkspaceAwareNavigate();
   const [pending, setPending] = useState<'capture' | 'dismiss'>();
+  const refreshThreads = useChatStore((s) => s.refreshThreads);
+  const openThreadInPortal = useChatStore((s) => s.openThreadInPortal);
+
+  /** Opens the run's thread beside the conversation, so the user watches the skill being made. */
+  const openRun = useCallback(
+    async (state?: TopicSkillCaptureState) => {
+      if (!state?.threadId) return;
+      await refreshThreads(topicId);
+      openThreadInPortal(state.threadId, state.sourceMessageId);
+    },
+    [openThreadInPortal, refreshThreads, topicId],
+  );
 
   const { data, mutate } = useClientDataSWR(
     ['skill-capture-suggestion', agentId, topicId, revision],
@@ -59,6 +75,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
         await mutate((current) => current && { ...current, eligible: false, state }, {
           revalidate: false,
         });
+        if (action === 'capture') await openRun(state);
       } catch {
         await mutate((current) =>
           current
@@ -73,7 +90,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
         setPending(undefined);
       }
     },
-    [agentId, mutate, topicId],
+    [agentId, mutate, openRun, topicId],
   );
 
   if (!data) return null;
@@ -83,8 +100,13 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
 
   if (state?.status === 'running') {
     return (
-      <Flexbox paddingBlock={8} paddingInline={16}>
+      <Flexbox horizontal align={'center'} gap={8} paddingBlock={8} paddingInline={16}>
         <span className={shinyTextStyles.shinyText}>{t('skillCapture.running')}</span>
+        {state.threadId && (
+          <Button size={'small'} type={'text'} onClick={() => openRun(state)}>
+            {t('skillCapture.watch')}
+          </Button>
+        )}
       </Flexbox>
     );
   }

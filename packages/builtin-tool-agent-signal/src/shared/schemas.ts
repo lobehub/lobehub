@@ -174,46 +174,13 @@ export const RESOURCE_TOOL_APIS: ToolApiSpec[] = [
 ];
 
 /**
- * Reads a source conversation page by page. Evidence for a skill is no longer embedded in the
- * prompt (a turn can hold hundreds of tool calls), so the skill-management run reads it here.
+ * Skill-only resource tools (skill reads + writes, no `writeMemory`). Derived
+ * from {@link RESOURCE_TOOL_APIS} so the skill-management mode exposes exactly
+ * the skill surface without duplicating schemas.
  */
-export const TRAJECTORY_TOOL_APIS: ToolApiSpec[] = [
-  {
-    description:
-      'Read one source conversation of the reviewed agent as compact steps: user requests, assistant replies with their tool calls, and tool results (each field capped). The first page carries an overview (message count, tool-call count, most used tools). Keep calling with nextCursor until it is null to see the whole workflow, including how it ended.',
-    name: 'readTopicTrajectory',
-    parameters: obj(
-      {
-        cursor: {
-          description: 'nextCursor from the previous page; omit for the first page.',
-          type: 'integer',
-        },
-        limit: { description: 'Messages per page, at most 80. Default 40.', type: 'integer' },
-        sinceMessageId: {
-          description: 'Start at this message (inclusive), when the prompt names one.',
-          ...str,
-        },
-        threadId: { description: 'Thread to read, when the prompt names one.', ...str },
-        topicId: { description: 'Topic id given in the prompt.', ...str },
-        untilMessageId: {
-          description: 'Stop at this message (inclusive), when the prompt names one.',
-          ...str,
-        },
-      },
-      ['topicId'],
-    ),
-  },
-];
-
-/**
- * Skill-management tools: the skill-only resource tools (skill reads + writes, no
- * `writeMemory`, derived from {@link RESOURCE_TOOL_APIS} so schemas are not duplicated) plus
- * the trajectory reader the run uses to see the whole source workflow.
- */
-export const SKILL_TOOL_APIS: ToolApiSpec[] = [
-  ...RESOURCE_TOOL_APIS.filter((api) => api.name !== 'writeMemory'),
-  ...TRAJECTORY_TOOL_APIS,
-];
+export const SKILL_TOOL_APIS: ToolApiSpec[] = RESOURCE_TOOL_APIS.filter(
+  (api) => api.name !== 'writeMemory',
+);
 
 export const REVIEW_TOOL_APIS: ToolApiSpec[] = [
   {
