@@ -9,6 +9,7 @@ import type {
   RunningOperationPatch,
   SettleRunningOperationOptions,
 } from './types';
+import { topicWriteTime } from './writeTime';
 
 /**
  * The device a topic runs on: the one its in-flight run was dispatched to,
@@ -107,7 +108,7 @@ export const settleRunningOperation = async (
       ) {
         await tx
           .update(topics)
-          .set({ status: 'active', updatedAt: new Date() })
+          .set({ status: 'active', updatedAt: topicWriteTime() })
           .where(and(eq(topics.id, id), ctx.ownership()));
 
         return {
@@ -179,7 +180,7 @@ export const settleRunningOperation = async (
           (options.settleWaitingForHuman && existing.status === 'waitingForHuman'))
           ? { status }
           : {}),
-        updatedAt: new Date(),
+        updatedAt: topicWriteTime(),
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
 
@@ -215,6 +216,7 @@ export const appendRunningOperationChild = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           runningOperation: {
@@ -264,6 +266,7 @@ export const patchRunningOperation = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: { ...existing.metadata, runningOperation: nextRunningOperation },
       })
       .where(and(eq(topics.id, id), ctx.ownership()));
@@ -286,6 +289,7 @@ export const removeRunningOperationChild = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           runningOperation: {
@@ -319,6 +323,7 @@ export const updateRunningOperationAssistantMessage = async (
       await tx
         .update(topics)
         .set({
+          updatedAt: topicWriteTime(),
           metadata: {
             ...existing.metadata,
             heteroCurrentMsgId: { msgId: assistantMessageId, operationId },
@@ -337,6 +342,7 @@ export const updateRunningOperationAssistantMessage = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           heteroCurrentMsgId: { msgId: assistantMessageId, operationId },
@@ -371,6 +377,7 @@ export const takeRunningOperation = async (
       await tx
         .update(topics)
         .set({
+          updatedAt: topicWriteTime(),
           metadata: { ...existing.metadata, runningOperation: null },
         })
         .where(and(eq(topics.id, id), ctx.ownership()));
@@ -385,6 +392,7 @@ export const takeRunningOperation = async (
     await tx
       .update(topics)
       .set({
+        updatedAt: topicWriteTime(),
         metadata: {
           ...existing.metadata,
           runningOperation: {

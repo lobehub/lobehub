@@ -8,6 +8,7 @@ import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
 import { carriedOwnedWorktrees, withOwnedWorktreeClaim } from './ownedWorktree';
 import type { TopicMetadataPatch, TopicUpdateOptions } from './types';
+import { topicWriteTime } from './writeTime';
 
 /** Empty topics stay selectable; legacy transcripts snapshot their mode once under the topic lock. */
 export const resolveConversationMode = async (
@@ -29,7 +30,10 @@ export const resolveConversationMode = async (
     if (topic.metadata?.conversationMode === 'chat') {
       await tx
         .update(topics)
-        .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
+        .set({
+          updatedAt: topicWriteTime(),
+          metadata: { ...topic.metadata, conversationMode: 'agent' },
+        })
         .where(scope);
       return 'agent';
     }
@@ -42,7 +46,10 @@ export const resolveConversationMode = async (
     if (!firstUser) return 'agent';
     await tx
       .update(topics)
-      .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
+      .set({
+        updatedAt: topicWriteTime(),
+        metadata: { ...topic.metadata, conversationMode: 'agent' },
+      })
       .where(scope);
     return 'agent';
   });
@@ -143,7 +150,7 @@ export const update = async (
 
   const updated = await ctx.db
     .update(topics)
-    .set({ ...data, metadata, updatedAt: new Date() })
+    .set({ ...data, metadata, updatedAt: topicWriteTime() })
     .where(
       and(
         eq(topics.id, id),
@@ -195,7 +202,7 @@ export const settleRunningStatus = async (
 ) => {
   return ctx.db
     .update(topics)
-    .set({ status, updatedAt: new Date() })
+    .set({ status, updatedAt: topicWriteTime() })
     .where(and(eq(topics.id, id), eq(topics.status, 'running'), ctx.ownership()))
     .returning({ id: topics.id, status: topics.status });
 };
@@ -213,7 +220,7 @@ export const settleRunningStatus = async (
 export const markRead = async (ctx: TopicModelContext, id: string) => {
   return ctx.db
     .update(topics)
-    .set({ status: 'active', updatedAt: new Date() })
+    .set({ status: 'active', updatedAt: topicWriteTime() })
     .where(and(eq(topics.id, id), eq(topics.status, 'unread'), ctx.ownership()))
     .returning({ id: topics.id, status: topics.status });
 };
@@ -295,7 +302,11 @@ export const updateMetadata = async (
 
     return tx
       .update(topics)
-      .set({ metadata: mergedMetadata, ...(options?.status ? { status: options.status } : {}) })
+      .set({
+        updatedAt: topicWriteTime(),
+        metadata: mergedMetadata,
+        ...(options?.status ? { status: options.status } : {}),
+      })
       .where(and(eq(topics.id, id), ctx.ownership()))
       .returning();
   });
@@ -344,7 +355,7 @@ export const updateModelPin = async (
 
     return tx
       .update(topics)
-      .set({ metadata: mergedMetadata, model, provider, updatedAt: new Date() })
+      .set({ metadata: mergedMetadata, model, provider, updatedAt: topicWriteTime() })
       .where(and(eq(topics.id, id), ctx.ownership()))
       .returning();
   });

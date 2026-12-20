@@ -49,6 +49,22 @@ describe('TopicModel - Update', () => {
   });
 
   describe('update', () => {
+    it('does not rewind a running topic when a prior timestamp is ahead of the database clock', async () => {
+      const topic = await topicModel.create({ title: 'clock skew' });
+      const ahead = new Date(topic.updatedAt.getTime() + 30_000);
+      await serverDB.update(topics).set({ updatedAt: ahead }).where(eq(topics.id, topic.id));
+
+      const [running] = await topicModel.update(topic.id, { status: 'running' });
+      expect(running.updatedAt.getTime()).toBeGreaterThanOrEqual(ahead.getTime());
+      await topicModel.settleRunningStatus(topic.id);
+      const [settled] = await serverDB
+        .select({ updatedAt: topics.updatedAt, status: topics.status })
+        .from(topics)
+        .where(eq(topics.id, topic.id));
+      expect(settled.status).toBe('unread');
+      expect(settled.updatedAt.getTime()).toBeGreaterThanOrEqual(running.updatedAt.getTime());
+    });
+
     it('should update a topic', async () => {
       const topicId = '123';
       await serverDB.insert(topics).values({ userId, id: topicId, title: 'Test', favorite: true });
