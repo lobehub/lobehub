@@ -8,9 +8,9 @@ import {
 } from '@/server/modules/AgentLoop/proto/control_pb';
 import type { AcquireRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { enqueue, queueTimeoutMs } from './delivery';
+import { enqueue } from './delivery';
 import { leaseMs } from './plan';
-import { fenced, invalid, type LockedTurn, type LoopState } from './state';
+import { fenced, invalid, type LockedTurn, type LoopState, queueTimeoutMs } from './state';
 import { writeState } from './transaction';
 
 // A heartbeat arrives before expiry. No per-step control RPC is required.

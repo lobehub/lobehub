@@ -10,6 +10,9 @@ import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { childLinkSchema } from './childTypes';
 
+// Timing is shared by the durable queue deadline and the transfer lease.
+export const queueTimeoutMs = 120_000;
+
 /** The head holds only ownership, revision counters and identifiers. Large
  * plans, checkpoints, commands and diagnostics are stored independently. */
 const stateSchema = z.object({

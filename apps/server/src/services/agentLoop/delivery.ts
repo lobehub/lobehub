@@ -9,9 +9,15 @@ import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ContextService, DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { hostPhase } from '@/server/utils/loopHostObservation';
 
-import { finalEventId, type LockedTurn, type LoopState, scopeKey, sha256 } from './state';
+import {
+  finalEventId,
+  type LockedTurn,
+  type LoopState,
+  queueTimeoutMs,
+  scopeKey,
+  sha256,
+} from './state';
 
-export const queueTimeoutMs = 120_000;
 export const childStartPrefix = 'child-start:';
 export const childCancelPrefix = 'child-cancel:';
 
