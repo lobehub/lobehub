@@ -87,6 +87,32 @@ afterEach(async () => {
 });
 
 describe('authorized MCP resources and prompts', () => {
+  it('closes an HTTP listen stream even if its acknowledgement never arrives', async () => {
+    const closed = Promise.withResolvers<void>();
+    fixture = await startDurableServer(
+      ({ method, params }) => {
+        if (method !== 'subscriptions/listen') return data(method, params);
+        return (stream) => {
+          stream.on('close', () => closed.resolve());
+          stream.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          stream.write(': waiting for an acknowledgement\n\n');
+        };
+      },
+      false,
+      catalog,
+    );
+    await expect(
+      run({ kind: 'watch', resource: { uri: fixed }, timeoutMs: 500 }),
+    ).resolves.toMatchObject({
+      invalidated: true,
+      reason: 'expired',
+    });
+    expect(fixture.requests.filter(({ method }) => method === 'subscriptions/listen')).toHaveLength(
+      1,
+    );
+    await closed.promise;
+  });
+
   it('re-lists before a template read, projects only the named resource and drops roles and provider metadata', async () => {
     fixture = await startDurableServer(
       ({ method, params }) => data(method, params),

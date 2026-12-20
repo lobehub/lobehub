@@ -31,18 +31,30 @@ import type { ToolCallResult } from './types';
 
 export const mcpTasksExtension = 'io.modelcontextprotocol/tasks';
 
+const connectionLost = () => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP task stream closed');
+
 // @modelcontextprotocol/client validates ordinary tool calls before returning a
 // result. The tasks extension needs its raw dispatch port to decode a task ID.
 // This host owns one short-lived client, never shared with the session cache.
-function taskDispatch(transport: Transport, dispatch: McpDispatch): RawClientDispatch {
+function taskDispatch(
+  transport: Transport,
+  dispatch: McpDispatch,
+  session: AbortSignal,
+): RawClientDispatch {
   return async (request, options) => {
     const id = randomUUID();
+    const stream = new AbortController();
     const signal = AbortSignal.any([
       dispatch.signal,
-      AbortSignal.timeout(60_000),
+      session,
+      stream.signal,
       ...(options?.signal ? [options.signal] : []),
     ]);
     signal.throwIfAborted();
+    const timer = setTimeout(
+      () => stream.abort(new SdkError(SdkErrorCode.RequestTimeout, 'MCP task request timed out')),
+      60_000,
+    );
     const previous = transport.onmessage;
     let abort: () => void;
     try {
@@ -72,19 +84,42 @@ function taskDispatch(transport: Transport, dispatch: McpDispatch): RawClientDis
         const { method, params } = request as { method: string; params: Record<string, JsonValue> };
         const meta = params._meta as Record<string, JsonValue>;
         void transport
-          .send({
-            jsonrpc: '2.0',
-            id,
-            method,
-            params: { ...params, _meta: { ...meta, progressToken: id } },
-          })
+          .send(
+            {
+              jsonrpc: '2.0',
+              id,
+              method,
+              params: { ...params, _meta: { ...meta, progressToken: id } },
+            },
+            {
+              onRequestStreamEnd: () => stream.abort(connectionLost()),
+              requestSignal: signal,
+            },
+          )
           .catch(reject);
       });
     } finally {
+      clearTimeout(timer);
       signal.removeEventListener('abort', abort!);
       transport.onmessage = previous;
+      stream.abort();
     }
   };
+}
+
+function completedResult(value: unknown): ToolCallResult {
+  // The SDK union accepts input_required, and complete objects are open.
+  // Neither an embedded challenge nor its private fields are tool output.
+  const result = CallToolResultV2Schema.safeParse(value);
+  if (
+    !result.success ||
+    result.data.resultType !== 'complete' ||
+    ['inputRequests', 'inputResponses', 'requestState'].some((key) =>
+      Object.hasOwn(result.data, key),
+    )
+  )
+    throw new Error('Invalid completed MCP task result');
+  return result.data as ToolCallResult;
 }
 
 async function elicitation(value: unknown) {
@@ -157,14 +192,16 @@ export async function callWithTasks(
   const protocolVersion = client.getNegotiatedProtocolVersion();
   if (!protocolVersion || client.getProtocolEra() !== 'modern')
     throw new Error('Missing negotiated MCP task protocol');
+  const session = new AbortController();
   const port = createSessionPortFromClient(client, binding, {
-    rawDispatch: taskDispatch(transport, dispatch),
+    rawDispatch: taskDispatch(transport, dispatch, session.signal),
     v2RequestFraming: {
       protocolVersion,
       clientInfo: { name: 'lobehub-mcp-client', version: '1.0.0' },
       clientCapabilities: { elicitation: { form: {}, url: {} } },
     },
   });
+  const detach = port.onInvalidated(() => session.abort(connectionLost()));
   const request = async (method: string, params: Record<string, unknown>) => {
     const response = await port.dispatch({ method, params } as JsonValue, { signal });
     if (response.kind === 'error') throw new Error('MCP task unavailable');
@@ -209,8 +246,7 @@ export async function callWithTasks(
       const task = GetTaskResultV2Schema.parse(raw);
       if (task.taskId !== taskId) throw new Error('MCP task ownership changed');
       const times = taskTime(task, remote);
-      if (task.status === 'completed')
-        return CallToolResultV2Schema.parse(task.result) as ToolCallResult;
+      if (task.status === 'completed') return completedResult(task.result);
       if (task.status === 'failed' || task.status === 'cancelled')
         return {
           content: [{ type: 'text', text: 'Remote MCP task did not complete.' }],
@@ -265,7 +301,7 @@ export async function callWithTasks(
         });
       } else {
         const input = InputRequiredCallToolResultV2Schema.safeParse(result);
-        if (!input.success) return CallToolResultV2Schema.parse(result) as ToolCallResult;
+        if (!input.success) return completedResult(result);
         await interaction.suspend({
           binding,
           checkpoint: {
@@ -277,6 +313,7 @@ export async function callWithTasks(
     }
     throw new McpSuspended();
   } finally {
+    detach();
     port[Symbol.dispose]();
   }
 }

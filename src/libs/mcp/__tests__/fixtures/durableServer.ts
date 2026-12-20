@@ -1,8 +1,10 @@
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export type Wire = { id: string; method: string; params: Record<string, any> };
-export type Result = (request: Wire) => Record<string, unknown>;
+export type Result = (
+  request: Wire,
+) => Record<string, unknown> | ((stream: ServerResponse) => void);
 export function challenge(key: string = 'question') {
   return {
     method: 'elicitation/create',
@@ -79,7 +81,11 @@ export async function startDurableServer(
           },
         ],
       };
-    else body = reply(incoming);
+    else {
+      const result = reply(incoming);
+      if (typeof result === 'function') return result(res);
+      body = result;
+    }
     if (typeof body.httpError === 'number') {
       res.writeHead(body.httpError);
       res.end('synthetic transient status');

@@ -16,7 +16,7 @@ vi.mock('@/libs/mcp/ssrf', async (importOriginal) => ({
 
 const mcp = new MCPService();
 let saved: McpPause | undefined;
-async function run(resume?: McpContinuation, userId = 'local') {
+async function run(resume?: McpContinuation, userId = 'local', signal = AbortSignal.timeout(3000)) {
   return mcp.callTool({
     owner: { userId },
     toolName: 'ask',
@@ -28,7 +28,7 @@ async function run(resume?: McpContinuation, userId = 'local') {
       protocolVersion: '2026-07-28',
     },
     dispatch: {
-      signal: AbortSignal.timeout(3000),
+      signal,
       interaction: {
         resume,
         requestLegacy: vi.fn(),
@@ -44,6 +44,45 @@ afterEach(async () => {
   await fixture?.close();
 });
 describe('MCP continuations over a fresh local HTTP transport', () => {
+  it('ends the actual HTTP stream on cancellation without calling the tool twice', async () => {
+    const stop = new AbortController();
+    const opened = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    fixture = await startDurableServer(
+      () => (stream) => {
+        stream.on('close', () => closed.resolve());
+        stream.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        stream.write(': waiting\n\n');
+        opened.resolve();
+      },
+      true,
+    );
+    const call = run(undefined, 'local', stop.signal);
+    await Promise.race([opened.promise, call]);
+    stop.abort();
+    await expect(call).rejects.toThrow();
+    await closed.promise;
+    expect(saved).toBeUndefined();
+    expect(fixture.requests.filter((r) => r.method === 'tools/call')).toHaveLength(1);
+  });
+
+  it('backs off when an SSE poll ends before a result and does not repeat task creation', async () => {
+    const started = new Date().toISOString();
+    fixture = await startDurableServer(({ method }) => {
+      if (method === 'tools/call') return { resultType: 'task', ...task('working', started) };
+      if (method !== 'tasks/get') throw new Error('Unexpected MCP task request');
+      return (stream) => {
+        stream.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        stream.end(': closed before result\n\n');
+      };
+    }, true);
+    await expect(run()).rejects.toBeInstanceOf(McpSuspended);
+    await expect(run(saved)).rejects.toBeInstanceOf(McpSuspended);
+    expect(saved).toMatchObject({ remote: { failedReads: 1, status: 'working' } });
+    expect(fixture.requests.filter((r) => r.method === 'tools/call')).toHaveLength(1);
+    expect(fixture.requests.filter((r) => r.method === 'tasks/get')).toHaveLength(1);
+  });
+
   it.each([
     { method: 'roots/list', params: {} },
     {

@@ -2,6 +2,7 @@ import type { Client } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 
 import { collectCatalog } from './catalog';
+import { watchResource } from './resourceWatch';
 import { mcpTasksExtension } from './tasks';
 import type { MCPClientParams } from './types';
 
@@ -202,53 +203,6 @@ async function authorizeResource(
   if (!(await readTemplates(client, signal)).some((item) => item.uriTemplate === scope.uriTemplate))
     deny();
   return expanded;
-}
-
-/** A one-shot subscription owns a fresh connection. Ending, timeout or
- * disconnection invalidates references, which must be re-authorized on read. */
-async function watchResource(client: Client, uri: string, timeoutMs: number, signal: AbortSignal) {
-  let done!: (reason: string) => void;
-  const updated = new Promise<string>((resolve) => {
-    done = resolve;
-  });
-  client.setNotificationHandler('notifications/resources/updated', ({ params }) => {
-    if (params.uri === uri) done('changed');
-  });
-  client.setNotificationHandler('notifications/resources/list_changed', () =>
-    done('catalog_changed'),
-  );
-  const expire = () => done('aborted');
-  const timer = setTimeout(() => done('expired'), timeoutMs);
-  signal.addEventListener('abort', expire, { once: true });
-  try {
-    if (client.getProtocolEra() === 'modern') {
-      const subscription = await client.listen({ resourceSubscriptions: [uri] }, { signal });
-      try {
-        if (!subscription.honoredFilter.resourceSubscriptions?.includes(uri)) deny();
-        return await Promise.race([updated, subscription.closed.then(() => 'disconnected')]);
-      } finally {
-        await subscription.close();
-      }
-    }
-    const previous = client.onclose;
-    client.onclose = () => {
-      done('disconnected');
-      previous?.();
-    };
-    try {
-      await client.subscribeResource({ uri }, { signal });
-      try {
-        return await updated;
-      } finally {
-        await client.unsubscribeResource({ uri }, { timeout: 1000 }).catch(() => {});
-      }
-    } finally {
-      client.onclose = previous;
-    }
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort', expire);
-  }
 }
 
 export async function inspectMcp(
