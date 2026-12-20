@@ -6,6 +6,7 @@ import { nanoid } from 'nanoid';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import dynamic from '@/libs/next/dynamic';
 import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
 
 import { actionLabel } from './loopRun';
@@ -40,13 +41,35 @@ const announceDecision = () => {
   channel.close();
 };
 
+const LoopToolInputCard = dynamic(() => import('./LoopToolInput'), { ssr: false });
+
 interface Props {
   action: LoopAction;
   client: LoopClient;
   onSettled: () => void;
 }
 
-const LoopApproval = ({ action, client, onSettled }: Props) => {
+const LoopApproval = (props: Props) => {
+  if (!props.action.inputRequired) return <DecisionCard {...props} />;
+  const { action } = props;
+  return (
+    <Flexbox gap={8}>
+      <Flexbox horizontal gap={8} wrap={'wrap'}>
+        <ActionName action={action} />
+      </Flexbox>
+      <LoopToolInputCard
+        {...props}
+        key={action.inputRound}
+        onSettled={() => {
+          announceDecision();
+          props.onSettled();
+        }}
+      />
+    </Flexbox>
+  );
+};
+
+const DecisionCard = ({ action, client, onSettled }: Props) => {
   const { t } = useTranslation(['chat', 'common']);
   const [busy, setBusy] = useState(false);
   const [attempts] = useState(() => new Map<Decision, string>());

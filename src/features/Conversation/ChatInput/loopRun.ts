@@ -12,13 +12,58 @@ export const actionLabel = ({ name, target }: Pick<LoopAction, 'name' | 'target'
   return target && name.startsWith(prefix) ? name.slice(prefix.length) || name : name;
 };
 
+export const requiresAction = (a: LoopAction) =>
+  a.status === 'pending' || (a.status === 'claimed' && a.inputRequired === true);
+
+const mayRequestInput = (a: LoopAction) =>
+  a.status === 'claimed' && !a.inputRequired && (a.executor === 'mcp' || a.executor === 'code');
+
+/** A remote MCP task or code invocation can ask a new question without a new
+ * action id. Refresh the private projection only while that tool is working,
+ * visible and before its deadline. Awaiting user input needs no timer. */
+export function useWorkingToolRefresh(actions: LoopAction[], refresh?: () => void) {
+  const waiting = new Set(actions.filter(requiresAction).map((item) => item.parentActionId));
+  const deadline = actions.reduce(
+    (latest, item) =>
+      mayRequestInput(item) && !waiting.has(item.actionId)
+        ? Math.max(latest, item.deadlineMs)
+        : latest,
+    0,
+  );
+  useEffect(() => {
+    if (!refresh || deadline <= Date.now()) return;
+    let delay = 1000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === 'hidden' || Date.now() + delay >= deadline) return;
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'hidden' || Date.now() >= deadline) return;
+        refresh();
+        delay = Math.min(15_000, delay * 2);
+        schedule();
+      }, delay);
+    };
+    const visibility = () => {
+      if (document.visibilityState !== 'hidden' && Date.now() < deadline) refresh();
+      schedule();
+    };
+    schedule();
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [deadline, refresh]);
+}
+
 /** A parked turn has no open socket. Remove expired cards and their container
  * without polling or keeping a per-card timer alive after navigating away. */
 export const useLiveActions = (actions?: LoopAction[]) => {
   const [now, setNow] = useState(Date.now);
   let next = Infinity;
   const live = (actions ?? []).filter((action) => {
-    if (action.status !== 'pending')
+    if (!requiresAction(action) && !mayRequestInput(action))
       return action.status === 'approved' || action.status === 'claimed';
     if (action.deadlineMs <= now) return false;
     next = Math.min(next, action.deadlineMs);
@@ -57,7 +102,7 @@ export const resolvedApprovals = (
   for (const { action, operationId } of before ?? []) {
     if (
       operationId !== active &&
-      action.status === 'pending' &&
+      requiresAction(action) &&
       action.deadlineMs > Date.now() &&
       !remaining.has(action.actionId)
     )

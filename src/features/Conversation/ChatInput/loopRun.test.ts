@@ -8,6 +8,7 @@ import {
   resolvedApprovals,
   sendLoopText,
   useLiveActions,
+  useWorkingToolRefresh,
 } from './loopRun';
 
 describe('approval presentation', () => {
@@ -35,6 +36,31 @@ describe('approval presentation', () => {
     expect(result.current).toEqual([last]);
     act(() => void vi.advanceTimersByTime(15));
     expect(result.current).toEqual([]);
+    unmount();
+  });
+
+  it('backs off only while a claimed MCP tool is working and stops during private input or after expiry', () => {
+    vi.useFakeTimers();
+    const refresh = vi.fn();
+    const task = { ...action(8500, 'claimed'), executor: 'mcp', actionId: 'id' };
+    const { rerender, unmount } = renderHook(
+      (list: LoopAction[]) => useWorkingToolRefresh(list, refresh),
+      { initialProps: [task] },
+    );
+    act(() => void vi.advanceTimersByTime(3000));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    rerender([{ ...task, inputRequired: true }]);
+    act(() => void vi.advanceTimersByTime(1600));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    rerender([
+      { ...task, executor: 'code' },
+      { ...action(1100), parentActionId: 'id' },
+    ]);
+    act(() => void vi.advanceTimersByTime(1200));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    rerender([task]);
+    act(() => void vi.advanceTimersByTime(6000));
+    expect(refresh).toHaveBeenCalledTimes(3);
     unmount();
   });
 

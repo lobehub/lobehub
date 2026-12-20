@@ -3,7 +3,7 @@
 import type { ConversationContext } from '@lobechat/types';
 import { Button, Flexbox, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import { use, useEffect, useMemo, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -14,7 +14,13 @@ import { watchLoopSuccessors } from '@/store/chat/slices/agentRun/actions/transp
 import { followQueuedTurn } from '@/store/chat/slices/agentRun/actions/transports/gateway/loopSession';
 
 import LoopApproval, { watchDecisions } from './LoopApproval';
-import { loopForTopic, resolvedApprovals, useLiveActions } from './loopRun';
+import {
+  loopForTopic,
+  requiresAction,
+  resolvedApprovals,
+  useLiveActions,
+  useWorkingToolRefresh,
+} from './loopRun';
 
 /** A pending action is not owned by the current foreground socket. Non-blocking
  * approvals survive completion, navigation, and additional turns on this branch. */
@@ -98,11 +104,12 @@ const LoopPendingApprovals = ({ context }: { context: ConversationContext }) => 
     workspaceSlug,
   ]);
   const current = snapshot?.key === key ? snapshot : undefined;
-  const pending = useLiveActions(
-    current?.items
-      ?.filter(({ action, operationId }) => operationId !== active && action.status === 'pending')
-      .map(({ action }) => action),
+  const parked = useLiveActions(
+    current?.items?.filter(({ operationId }) => operationId !== active).map(({ action }) => action),
   );
+  const refresh = useCallback(() => invalidate((n) => n + 1), []);
+  useWorkingToolRefresh(parked, refresh);
+  const pending = parked.filter(requiresAction);
   if (!enabled || !topicId || !current || (current.items && pending.length === 0)) return null;
 
   return (
@@ -124,7 +131,7 @@ const LoopPendingApprovals = ({ context }: { context: ConversationContext }) => 
             action={action}
             client={client}
             key={action.actionId + '/' + action.version}
-            onSettled={() => invalidate((n) => n + 1)}
+            onSettled={refresh}
           />
         ))
       ) : (

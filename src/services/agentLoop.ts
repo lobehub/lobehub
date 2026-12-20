@@ -15,6 +15,10 @@ import {
   type LoopReceiptInput,
   loopReceiptInputSchema,
   loopReceiptResultSchema,
+  type LoopToolAnswer,
+  loopToolAnswerResultSchema,
+  loopToolAnswerSchema,
+  loopToolInputSchema,
   loopViewSnapshotSchema,
 } from '@lobechat/types';
 import { z } from 'zod';
@@ -91,6 +95,20 @@ export const createLoopClient = (workspaceId?: string | null) => {
       if (threadId) query.set('threadId', threadId);
       return request(`actions?${query.toString()}`, pendingActionSchema, undefined, signal);
     },
+    toolInput: (actionId: string, signal?: AbortSignal) =>
+      request(
+        `actions/${encodeURIComponent(actionId)}/input`,
+        loopToolInputSchema,
+        undefined,
+        signal,
+      ),
+    answer: (actionId: string, input: LoopToolAnswer, signal?: AbortSignal) =>
+      request(
+        `actions/${encodeURIComponent(actionId)}/input`,
+        loopToolAnswerResultSchema,
+        loopToolAnswerSchema.parse(input),
+        signal,
+      ),
     claim: (actionId: string, input: LoopActionClaimInput, signal?: AbortSignal) =>
       request(
         `actions/${encodeURIComponent(actionId)}/claim`,

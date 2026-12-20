@@ -18,6 +18,35 @@ describe('loop control client', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('loads the private input round and retries exactly one idempotent answer, scoped to the workspace', async () => {
+    const client = createLoopClient('w');
+    const request = {
+      round: 3,
+      version: 5,
+      requests: { signIn: { mode: 'url', message: 'authorize', url: 'https://example.com/oauth' } },
+    };
+    fetchMock
+      .mockResolvedValueOnce(Response.json(request))
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockResolvedValueOnce(Response.json({ accepted: true, duplicate: true, version: 6 }));
+    expect(await client.toolInput('a/b')).toEqual(request);
+    const answer = {
+      round: 3,
+      version: 5,
+      commandId: 'input-3',
+      responses: { signIn: { action: 'accept' as const } },
+    };
+    expect(await client.answer('a/b', answer)).toMatchObject({ duplicate: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(url).toBe('/api/loop/v1/actions/a%2Fb/input');
+      expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('w');
+    }
+    expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined();
+    expect(fetchMock.mock.calls[1][1]?.body).toBe(fetchMock.mock.calls[2][1]?.body);
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual(answer);
+  });
+
   it('sends only fixed clock offsets, pinned to the submitting workspace', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
     const input = { requestMs: 4, responseMs: 17, terminalMs: 60, appliedMs: 62 };

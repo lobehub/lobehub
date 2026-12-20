@@ -7,6 +7,7 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
+import type { LobeAgentChatConfig } from '@lobechat/types';
 import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
@@ -56,6 +57,19 @@ const EngineEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const showHarness = useHarnessSettings(agentId);
   const [savingHarness, setSavingHarness] = useState(false);
+  const saveHarness = async (
+    chatConfig: Pick<LobeAgentChatConfig, 'newTopicHarness' | 'enableCodeMode'>,
+  ) => {
+    if (!canEdit || savingHarness) return;
+    setSavingHarness(true);
+    try {
+      await updateAgentConfigById(agentId, { chatConfig });
+    } catch {
+      toast.error(t('operationFailed', { ns: 'common' }));
+    } finally {
+      setSavingHarness(false);
+    }
+  };
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
   const driverName = heterogeneousProvider
@@ -91,19 +105,21 @@ const EngineEditor = memo(() => {
             aria-label={t('settingAgent.newTopicHarness.title')}
             checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
             disabled={!canEdit || savingHarness}
-            onChange={async (checked) => {
-              if (!canEdit || savingHarness) return;
-              setSavingHarness(true);
-              try {
-                await updateAgentConfigById(agentId, {
-                  chatConfig: { newTopicHarness: checked ? 'go-v1' : 'legacy' },
-                });
-              } catch {
-                toast.error(t('operationFailed', { ns: 'common' }));
-              } finally {
-                setSavingHarness(false);
-              }
-            }}
+            onChange={(checked) => saveHarness({ newTopicHarness: checked ? 'go-v1' : 'legacy' })}
+          />
+        </Flexbox>
+      )}
+      {showHarness && !isHeterogeneous && (
+        <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+          <Flexbox gap={4}>
+            <Text weight={500}>{t('settingAgent.codeMode.title')}</Text>
+            <Text type={'secondary'}>{t('settingAgent.codeMode.desc')}</Text>
+          </Flexbox>
+          <Switch
+            aria-label={t('settingAgent.codeMode.title')}
+            checked={config?.chatConfig?.enableCodeMode === true}
+            disabled={!canEdit || savingHarness}
+            onChange={(checked) => saveHarness({ enableCodeMode: checked })}
           />
         </Flexbox>
       )}

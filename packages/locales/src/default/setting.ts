@@ -1773,6 +1773,9 @@ export default {
   'settingAgent.knowledgePage.addFile': 'Add file',
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
+  'settingAgent.codeMode.desc':
+    'Allow the new harness to combine tools in isolated scripts. Each tool keeps its own permissions and approval rules.',
+  'settingAgent.codeMode.title': 'Enable Code Mode',
   'settingAgent.newTopicHarness.desc':
     'This applies to everyone who starts a new topic with this agent. Existing topics keep their current harness.',
   'settingAgent.newTopicHarness.title': 'Use the new harness for new topics',

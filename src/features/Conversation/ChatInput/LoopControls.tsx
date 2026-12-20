@@ -12,7 +12,7 @@ import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useChatStore } from '@/store/chat';
 
 import LoopApproval, { ActionName } from './LoopApproval';
-import { loopForTopic, useLiveActions } from './loopRun';
+import { loopForTopic, requiresAction, useLiveActions, useWorkingToolRefresh } from './loopRun';
 
 const noSubscription = () => () => {};
 const noSnapshot = () => undefined;
@@ -41,6 +41,7 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
     );
     const [busy, setBusy] = useState(false);
     const actions = useLiveActions(view?.scope === 'owner' ? view.pendingActions : undefined);
+    useWorkingToolRefresh(actions, loop?.refresh);
     if (!loop || !view) return null;
     const owner = view.scope === 'owner';
     const { context } = view;
@@ -112,7 +113,7 @@ const LoopControls = memo<{ topicId?: string | null; threadId?: string | null }>
           <Text type={'secondary'}>{t('loop.command.applied', { seq: view.lastCommand.seq })}</Text>
         ) : null}
         {actions.map((action) =>
-          action.status === 'pending' ? (
+          requiresAction(action) ? (
             <LoopApproval
               action={action}
               client={loop.client}
