@@ -28,6 +28,7 @@ const listSelectors = (params: DeviceListParams) => {
       id
         ? (deviceList(s).find((item) => item.deviceId === id)?.defaultCwd ?? undefined)
         : undefined,
+    hasTerminalTarget: (s: DeviceState) => deviceList(s).some(canHostTerminal),
     soleOwnDeviceId: (s: DeviceState) => resolveOwnDevice(deviceList(s)),
     /** A persisted copy has unknown presence and may have stale working directories. */
     isDeviceListConfirmed: (s: DeviceState) =>
@@ -39,6 +40,7 @@ const listSelectors = (params: DeviceListParams) => {
 const {
   deviceList,
   getDeviceDefaultCwd,
+  hasTerminalTarget,
   isDeviceListConfirmed,
   isDeviceListLoaded,
   soleOwnDeviceId,
@@ -98,15 +100,6 @@ export const canHostStream = (device: DeviceListItem): boolean =>
   device.online &&
   device.metadata?.[DEVICE_STREAMING_METADATA_KEY] === '1' &&
   (device.channels ?? []).some((channel) => getChannelKind(channel.channel) === 'desktop');
-
-/**
- * Whether any device can host a terminal.
- *
- * A boolean, not the filtered list: zustand compares selector results with
- * `Object.is`, and a fresh array on every call would re-render the panel on
- * every unrelated store write.
- */
-const hasTerminalTarget = (s: DeviceState): boolean => deviceList(s).some(canHostTerminal);
 
 const getDeviceById =
   (deviceId: string | undefined) =>

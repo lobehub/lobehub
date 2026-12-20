@@ -1,4 +1,15 @@
-import type { DeviceListItem } from '@lobechat/types';
+import type { DeviceListItem, DeviceScope } from '@lobechat/types';
+
+export interface TerminalRoute {
+  engine: 'go-v1';
+  scope: DeviceScope;
+}
+
+/** Legacy calls retain their existing default scope and wire format. */
+export const terminalRoute = (
+  engine: 'go-v1' | undefined,
+  device?: DeviceListItem,
+): [] | [TerminalRoute] => (engine && device ? [{ engine, scope: device.scope }] : []);
 
 /**
  * Sentinel for "run on this machine". Not an empty string: Select treats `''`

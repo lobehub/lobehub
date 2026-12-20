@@ -12,7 +12,7 @@ import { useGlobalStore } from '@/store/global';
 
 import { scriptInput } from './script';
 import { useChatTerminalStore } from './store';
-import { resolveTerminalCwd } from './targetOptions';
+import { resolveTerminalCwd, terminalRoute } from './targetOptions';
 
 interface Props {
   language: string;
@@ -22,6 +22,14 @@ interface Props {
 
 export const useRunScript = ({ language, onClose, script }: Props) => {
   const { t } = useTranslation('chat');
+  const agentId = useChatStore((s) => s.activeAgentId);
+  const {
+    agencyConfig,
+    deviceEngine: engine,
+    workspaceScoped,
+    isPreferenceLoading,
+    topicDeviceUnknown,
+  } = useEffectiveAgencyConfig(agentId);
   const [deviceId, setDeviceId] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -29,13 +37,10 @@ export const useRunScript = ({ language, onClose, script }: Props) => {
     data: devices = [],
     mutate,
     isLoading,
-  } = useDeviceList(isDesktop ? undefined : { refreshInterval: 5000 });
+  } = useDeviceList(isDesktop ? undefined : { engine, refreshInterval: 5000 });
   const targets = devices.filter((d) => d.deviceId && d.ownedByCaller && canHostTerminal(d));
   const target = isDesktop ? undefined : targets.find((d) => d.deviceId === deviceId);
-  const agentId = useChatStore((s) => s.activeAgentId);
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
-  const { agencyConfig, workspaceScoped, isPreferenceLoading, topicDeviceUnknown } =
-    useEffectiveAgencyConfig(agentId);
   const workingDirectory = useEffectiveWorkingDirectory(agentId);
   const defaultCwd =
     resolveTerminalCwd({
@@ -88,7 +93,12 @@ export const useRunScript = ({ language, onClose, script }: Props) => {
       const { activeTopicId, activeAgentId } = useChatStore.getState();
       const key = activeTopicId || (activeAgentId ? 'agent:' + activeAgentId : 'global');
       const terminal = useChatTerminalStore.getState();
-      const session = await terminal.createTab(key, cwd, target?.deviceId);
+      const session = await terminal.createTab(
+        key,
+        cwd,
+        target?.deviceId,
+        ...terminalRoute(engine, target),
+      );
       if (!session) {
         setError(t('terminalPanel.createFailed'));
         return;

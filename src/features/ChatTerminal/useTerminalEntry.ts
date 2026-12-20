@@ -2,7 +2,8 @@ import { isDesktop } from '@lobechat/const';
 
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
-import { deviceSelectors, useDeviceStore } from '@/store/device';
+
+import { useCurrentTerminal } from './useCurrentTerminal';
 
 /** Where a conversation offers its way into the terminal panel. */
 export type TerminalEntryPlacement = 'header' | 'overview';
@@ -20,7 +21,7 @@ export type TerminalEntryPlacement = 'header' | 'overview';
  */
 export const useTerminalEntry = (placement: TerminalEntryPlacement): boolean => {
   const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
-  const hasDevice = useDeviceStore(deviceSelectors.hasTerminalTarget);
+  const { hasDevice } = useCurrentTerminal();
 
   if (!isDesktop && !hasDevice) return false;
   return placement === 'header' ? isHetero : !isHetero;

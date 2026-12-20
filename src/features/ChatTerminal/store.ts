@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { electronTerminalService } from '@/services/electron/terminal';
 
 import { DeviceTerminalSession } from './deviceTerminal';
+import type { TerminalRoute } from './targetOptions';
 import { xtermManager } from './xtermManager';
 
 const log = debug('lobe-desktop:chat-terminal');
@@ -59,13 +60,20 @@ interface ChatTerminalActions {
     topicKey: string,
     cwd?: string,
     deviceId?: string,
+    route?: TerminalRoute,
   ) => Promise<SpawnedSession | undefined>;
   setActivePane: (topicKey: string, tabId: string, paneId: string) => void;
   setActiveTab: (topicKey: string, tabId: string) => void;
   setPaneFlex: (topicKey: string, tabId: string, flex: number[]) => void;
   /** Point a topic's next terminal at a device; `undefined` means this machine. */
   setTerminalDevice: (topicKey: string, deviceId?: string) => void;
-  splitPane: (topicKey: string, tabId: string, cwd?: string, deviceId?: string) => Promise<void>;
+  splitPane: (
+    topicKey: string,
+    tabId: string,
+    cwd?: string,
+    deviceId?: string,
+    route?: TerminalRoute,
+  ) => Promise<void>;
 }
 
 const tabTitle = (cwd: string, shell: string) => {
@@ -103,7 +111,12 @@ export const useChatTerminalStore = create<ChatTerminalActions & ChatTerminalSta
 ) => {
   // Shared by createTab and splitPane: both spawn a PTY and both are gated by
   // the same per-topic in-flight flag so a double click can't fork two shells.
-  const spawnSession = async (topicKey: string, cwd?: string, deviceId?: string) => {
+  const spawnSession = async (
+    topicKey: string,
+    cwd?: string,
+    deviceId?: string,
+    route?: TerminalRoute,
+  ) => {
     if (get().creatingByTopic[topicKey]) return;
     set((s) => ({
       createErrors: { ...s.createErrors, [topicKey]: undefined },
@@ -114,7 +127,9 @@ export const useChatTerminalStore = create<ChatTerminalActions & ChatTerminalSta
       // the sink routing this terminal's input back to that device. Without a
       // target the shell is local, and only the desktop app has one.
       const params = { cols: 80, cwd, rows: 24 };
-      const remote = deviceId ? await DeviceTerminalSession.open(deviceId, params) : undefined;
+      const remote = deviceId
+        ? await DeviceTerminalSession.open(deviceId, params, ...(route ? [route] : []))
+        : undefined;
       const info = remote ? remote.info : await electronTerminalService.createSession(params);
       xtermManager.ensure(info.id);
       return {
@@ -202,8 +217,8 @@ export const useChatTerminalStore = create<ChatTerminalActions & ChatTerminalSta
 
     createErrors: {},
 
-    createTab: async (topicKey, cwd, deviceId) => {
-      const info = await spawnSession(topicKey, cwd, deviceId);
+    createTab: async (topicKey, cwd, deviceId, route) => {
+      const info = await spawnSession(topicKey, cwd, deviceId, route);
       if (!info) return;
       const { activeTabIds, tabsByTopic } = get();
       set({
@@ -252,8 +267,8 @@ export const useChatTerminalStore = create<ChatTerminalActions & ChatTerminalSta
       set((s) => ({ devicePickByTopic: { ...s.devicePickByTopic, [topicKey]: { deviceId } } }));
     },
 
-    splitPane: async (topicKey, tabId, cwd, deviceId) => {
-      const info = await spawnSession(topicKey, cwd, deviceId);
+    splitPane: async (topicKey, tabId, cwd, deviceId, route) => {
+      const info = await spawnSession(topicKey, cwd, deviceId, route);
       if (!info) return;
       updateTab(topicKey, tabId, (tab) => {
         const found = tab.panes.findIndex((pane) => pane.id === tab.activePaneId);

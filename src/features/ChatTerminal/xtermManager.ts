@@ -38,6 +38,8 @@ type ResizeListener = (sessionId: string, cols: number, rows: number) => void;
 export interface TerminalSessionSink {
   close: (sessionId: string) => void;
   resize: (sessionId: string, cols: number, rows: number) => void;
+  /** Detached panes keep their PTY, but need not read at interactive rates. */
+  setAttached?: (attached: boolean) => void;
   write: (sessionId: string, data: string) => void;
 }
 
@@ -209,6 +211,7 @@ class XtermManager {
   attach(sessionId: string, host: HTMLElement) {
     const instance = this.ensure(sessionId);
     host.append(instance.container);
+    this.sinks.get(sessionId)?.setAttached?.(true);
     if (!instance.opened) {
       instance.term.open(instance.container);
       instance.opened = true;
@@ -217,6 +220,7 @@ class XtermManager {
   }
 
   detach(sessionId: string) {
+    this.sinks.get(sessionId)?.setAttached?.(false);
     const instance = this.instances.get(sessionId);
     if (!instance) return;
     // Browsers cap live WebGL contexts (~8-16) and silently evict the oldest,

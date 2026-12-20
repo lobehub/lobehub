@@ -5,9 +5,11 @@ import { cssVar, DraggablePanel } from '@lobehub/ui';
 import { lazy, memo, Suspense, useEffect, useState } from 'react';
 
 import { useToggleTerminalPanelHotkey } from '@/hooks/useHotkeys';
-import { deviceSelectors, useDeviceStore } from '@/store/device';
+import { useDeviceStore } from '@/store/device';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+
+import { useCurrentTerminal } from './useCurrentTerminal';
 
 // Content pulls in @xterm/xterm — keep it out of the main bundle until the
 // panel is actually opened.
@@ -34,8 +36,8 @@ const ChatTerminalPanel = memo(() => {
 
   // Asked unconditionally (hooks cannot be skipped) but only meaningful on the
   // web, where the device list is what decides whether the panel can exist.
-  useDeviceStore((s) => s.useFetchDevices)(!isDesktop);
-  const hasDevice = useDeviceStore(deviceSelectors.hasTerminalTarget);
+  const { engine, ready, hasDevice } = useCurrentTerminal();
+  useDeviceStore((s) => s.useFetchDevices)(!isDesktop && ready, { engine });
 
   // Same condition the panel itself opens under, so the hotkey can never toggle
   // a panel that has nothing to run on.
@@ -58,7 +60,7 @@ const ChatTerminalPanel = memo(() => {
 
   // Desktop always has a shell to hand. The web build needs a connected device
   // to run one at all.
-  if (!isDesktop && !hasDevice) return null;
+  if (!ready || (!isDesktop && !hasDevice)) return null;
 
   return (
     <DraggablePanel

@@ -8,6 +8,7 @@ const { refresh, env, closeTab, createTab, writeInput, toggleTerminalPanel } = v
   closeTab: vi.fn(),
   createTab: vi.fn(),
   env: {
+    engine: undefined as 'go-v1' | undefined,
     desktop: false,
     online: true,
     cwd: undefined as string | undefined,
@@ -31,6 +32,7 @@ vi.mock('@/store/electron', () => ({
 }));
 vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
   useEffectiveAgencyConfig: () => ({
+    deviceEngine: env.engine,
     agencyConfig: env.bound ? { executionTarget: 'device', boundDeviceId: env.bound } : undefined,
   }),
 }));
@@ -50,11 +52,12 @@ vi.mock('@/store/device', () => ({
     data: [
       { deviceId: 'other', ownedByCaller: true, defaultCwd: '/different' },
       { deviceId: 'shared', ownedByCaller: false },
-      { deviceId: 'mine', ownedByCaller: true, defaultCwd: '/work' },
+      { deviceId: 'mine', ownedByCaller: true, defaultCwd: '/work', scope: 'personal' },
     ],
   }),
 }));
 afterEach(() => {
+  env.engine = undefined;
   env.cwd = undefined;
   env.bound = undefined;
   env.desktop = false;
@@ -66,6 +69,19 @@ const setup = () =>
   renderHook(() => useRunScript({ language: 'shell', script: 'hostname', onClose: vi.fn() }));
 const mine = { deviceId: 'mine', ownedByCaller: true, defaultCwd: '/work' };
 describe('confirm a shell script', () => {
+  it('retains the gateway when opening a shell for a confirmed script', async () => {
+    env.engine = 'go-v1';
+    refresh.mockResolvedValue([{ ...mine, scope: 'personal' }]);
+    createTab.mockResolvedValue({ shell: '/bin/bash', cwd: '/work', writeInput });
+    const { result } = setup();
+    act(() => result.current.selectDevice('mine'));
+    await act(() => result.current.run());
+    expect(createTab).toHaveBeenCalledWith('topic', '/work', 'mine', {
+      engine: 'go-v1',
+      scope: 'personal',
+    });
+    expect(writeInput).toHaveBeenCalledOnce();
+  });
   it('previews the topic directory before selection and submits only the chosen path', async () => {
     env.cwd = '/topic';
     env.bound = 'mine';

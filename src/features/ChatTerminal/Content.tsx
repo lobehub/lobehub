@@ -114,7 +114,7 @@ const Content = memo(() => {
   const setPaneFlex = useChatTerminalStore((s) => s.setPaneFlex);
 
   const currentMachine = useCurrentMachine();
-  const { canSpawn, cwd, selectTarget, targetDeviceId, targets } = useTerminalTarget(
+  const { canSpawn, cwd, route, selectTarget, targetDeviceId, targets } = useTerminalTarget(
     topicKey,
     agentId || undefined,
   );
@@ -128,7 +128,7 @@ const Content = memo(() => {
   // on tab-count changes, so closing the last tab doesn't respawn a shell.
   useEffect(() => {
     prevTabCountRef.current = tabs.length;
-    if (tabs.length === 0 && canSpawn) void createTab(topicKey, cwd, targetDeviceId);
+    if (tabs.length === 0 && canSpawn) void createTab(topicKey, cwd, targetDeviceId, ...route);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topicKey, canSpawn]);
 
@@ -194,11 +194,12 @@ const Content = memo(() => {
           </TabsList>
         </TabsRoot>
         <ActionIcon
+          disabled={!canSpawn}
           icon={PlusIcon}
           loading={creating}
           size={'small'}
           title={t('terminalPanel.newTab')}
-          onClick={() => createTab(topicKey, cwd, targetDeviceId)}
+          onClick={() => createTab(topicKey, cwd, targetDeviceId, ...route)}
         />
         <Flexbox flex={1} />
         <Select
@@ -210,11 +211,13 @@ const Content = memo(() => {
           onChange={(value) => selectTarget(String(value))}
         />
         <ActionIcon
-          disabled={!activeTab || creating}
+          disabled={!activeTab || creating || !canSpawn}
           icon={SquareSplitHorizontalIcon}
           size={'small'}
           title={t('terminalPanel.split')}
-          onClick={() => activeTab && splitPane(topicKey, activeTab.id, cwd, targetDeviceId)}
+          onClick={() =>
+            activeTab && splitPane(topicKey, activeTab.id, cwd, targetDeviceId, ...route)
+          }
         />
         <ActionIcon
           icon={XIcon}
@@ -235,7 +238,10 @@ const Content = memo(() => {
         ) : createError ? (
           <Flexbox align={'center'} flex={1} gap={8} height={'100%'} justify={'center'}>
             <Text type={'secondary'}>{t('terminalPanel.createFailed')}</Text>
-            <Button onClick={() => createTab(topicKey, cwd, targetDeviceId)}>
+            <Button
+              disabled={!canSpawn}
+              onClick={() => createTab(topicKey, cwd, targetDeviceId, ...route)}
+            >
               {t('retry', { ns: 'common' })}
             </Button>
           </Flexbox>

@@ -17,9 +17,8 @@ vi.mock('@/store/agent', () => ({
 vi.mock('@/store/agent/selectors', () => ({
   agentSelectors: { isCurrentAgentHeterogeneous: () => env.isHetero },
 }));
-vi.mock('@/store/device', () => ({
-  deviceSelectors: { hasTerminalTarget: () => env.hasDevice },
-  useDeviceStore: (selector: (s: unknown) => unknown) => selector({}),
+vi.mock('./useCurrentTerminal', () => ({
+  useCurrentTerminal: () => ({ hasDevice: env.hasDevice }),
 }));
 
 const entry = (placement: 'header' | 'overview') =>

@@ -57,6 +57,89 @@ describe('DeviceTerminalSession polling', () => {
     vi.useRealTimers();
   });
 
+  it('pins every RPC and the unload close to the gateway that issued the session', async () => {
+    mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+    const session = await DeviceTerminalSession.open(
+      'dev-1',
+      { cols: 80, rows: 24 },
+      { engine: 'go-v1', scope: 'personal' },
+    );
+    const pin = expect.objectContaining({ deviceId: 'dev-1', engine: 'go-v1' });
+    await session.writeInput('a');
+    session.sink.resize('term_1', 100, 30);
+    expect(mocks.createTerminalSession).toHaveBeenCalledWith(pin, 'personal');
+    expect(mocks.readTerminal).toHaveBeenCalledWith(pin, 'personal');
+    expect(mocks.writeTerminal).toHaveBeenCalledWith(pin, 'personal');
+    expect(mocks.resizeTerminal).toHaveBeenCalledWith(pin, 'personal');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(mocks.closeOnUnload).toHaveBeenCalledWith(pin);
+    session.disposeOnUnload();
+    expect(mocks.closeOnUnload).toHaveBeenCalledOnce();
+  });
+
+  it('backs off a detached terminal and polls immediately on a new view', async () => {
+    mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+    const session = await DeviceTerminalSession.open(
+      'dev-1',
+      { cols: 80, rows: 24 },
+      { engine: 'go-v1', scope: 'personal' },
+    );
+    session.sink.setAttached?.(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(mocks.readTerminal.mock.calls.length).toBeLessThanOrEqual(2);
+    const reads = mocks.readTerminal.mock.calls.length;
+    session.sink.setAttached?.(true);
+    expect(mocks.readTerminal).toHaveBeenCalledTimes(reads + 1);
+    await session.dispose();
+  });
+
+  it('serializes overlapping resize and write requests before a normal close', async () => {
+    mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+    let release!: () => void;
+    mocks.resizeTerminal.mockImplementationOnce(
+      () =>
+        new Promise<void>((done) => {
+          release = done;
+        }),
+    );
+    const session = await DeviceTerminalSession.open(
+      'dev-1',
+      { cols: 80, rows: 24 },
+      { engine: 'go-v1', scope: 'personal' },
+    );
+    session.sink.resize('term_1', 100, 40);
+    session.sink.resize('term_1', 120, 41);
+    const written = session.writeInput('hi');
+    expect(mocks.resizeTerminal).toHaveBeenCalledTimes(1);
+    expect(mocks.writeTerminal).not.toHaveBeenCalled();
+    release();
+    await written;
+    expect(mocks.resizeTerminal).toHaveBeenCalledTimes(2);
+    expect(mocks.writeTerminal).toHaveBeenCalledOnce();
+    expect(mocks.resizeTerminal.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      mocks.writeTerminal.mock.invocationCallOrder[0],
+    );
+    await session.dispose();
+    expect(mocks.closeTerminal).toHaveBeenCalledOnce();
+  });
+
+  it('never resubmits an unconfirmed terminal write', async () => {
+    mocks.readTerminal.mockResolvedValue({ chunk: '', exited: false, nextCursor: 0 });
+    mocks.writeTerminal.mockRejectedValueOnce(new Error('lost reply'));
+    const session = await DeviceTerminalSession.open(
+      'dev-1',
+      { cols: 80, rows: 24 },
+      { engine: 'go-v1', scope: 'workspace' },
+    );
+    session.sink.write('term_1', 'only once');
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(mocks.writeTerminal).toHaveBeenCalledOnce();
+    await session.dispose();
+    expect(mocks.closeTerminal).toHaveBeenCalledWith(expect.objectContaining({ engine: 'go-v1' }), {
+      scope: 'workspace',
+    });
+  });
+
   it('widens the delay while reads keep failing instead of hammering the device', async () => {
     mocks.readTerminal.mockRejectedValue(new Error('Device is offline'));
 
