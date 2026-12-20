@@ -17,12 +17,22 @@ import {
 const OUT_DIR = path.resolve(__dirname, 'dist/streamHost');
 
 /**
- * Ships the committed scrcpy server jar next to the host bundle, so it reaches users with the
- * installer and with core updates alike and a phone never waits on a download.
+ * Ships the scrcpy server jar next to the host bundle, so it reaches users with the installer and
+ * with core updates alike and a phone never waits on a download. It is fetched at build time (our
+ * mirror first, then GitHub) into a cache reused across builds. A release build fails without it; a
+ * development build only warns, and the host then downloads it on first use.
  */
-const scrcpyServer = (): Plugin => ({
+const scrcpyServer = (isDev: boolean): Plugin => ({
   async closeBundle() {
-    await stageScrcpyServer(path.resolve(__dirname, 'vendor/scrcpy'), OUT_DIR);
+    try {
+      await stageScrcpyServer(
+        OUT_DIR,
+        path.resolve(__dirname, 'node_modules/.cache/scrcpy-server'),
+      );
+    } catch (error) {
+      if (!isDev) throw error;
+      console.warn(`[streamHost] scrcpy server not staged: ${(error as Error).message}`);
+    }
   },
   name: 'lobehub:scrcpy-server',
 });
@@ -59,7 +69,7 @@ export default defineConfig(async ({ mode }) => {
       target: MAIN_NODE_TARGET,
     },
     define: { ...processEnvDefine },
-    plugins: [viteOsPlatformResolve(), scrcpyServer()],
+    plugins: [viteOsPlatformResolve(), scrcpyServer(isDev)],
     publicDir: false,
     resolve: { alias: mainProcessAlias },
     root: __dirname,
