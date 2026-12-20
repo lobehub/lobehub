@@ -353,6 +353,11 @@ export const observeChatAttempt = async (
       receivedFinalCallback = true;
       terminalCallback(callback?.onFinal, data);
     },
+    onFinishReason: async (reason) => {
+      await runOrBuffer(async () => {
+        await callback?.onFinishReason?.(reason);
+      });
+    },
     onGrounding: async (data) => {
       grounding = data;
       await runOrBuffer(async () => {

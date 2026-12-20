@@ -4,17 +4,22 @@ import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import { promisify } from 'node:util';
 
+import { create } from '@bufbuild/protobuf';
 import { ModelRuntime } from '@lobechat/model-runtime';
 import { expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import type { StreamModelRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
+import {
+  type StreamModelRequest,
+  StreamModelRequestSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
 import {
   initModelRuntimeFromDB,
   resolveProviderResponseApiMode,
 } from '@/server/modules/ModelRuntime';
 
+import { streamModel } from './modelAdapter';
 import { releasePrefix } from './modelInput';
 import { toolAnchorFeature } from './modelToolChanges';
 import { reply, type Scenario } from './nativeModelFixture';
@@ -302,4 +307,79 @@ it.runIf(!!checkout)(
     }
   },
   120_000,
+);
+
+it.runIf(!!checkout)(
+  'closes a real SDK connection that reports stop and usage without EOF',
+  async () => {
+    let calls = 0;
+    const closed = Promise.withResolvers<void>();
+    const upstream = createServer((req, res) => {
+      req.resume();
+      calls++;
+      res.once('close', () => closed.resolve());
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      const send = (frame: object) => {
+        res.write(
+          'data: ' +
+            JSON.stringify({
+              id: 'test',
+              object: 'chat.completion.chunk',
+              created: 1,
+              model: 'gpt-4o-mini',
+              ...frame,
+            }) +
+            '\n\n',
+        );
+      };
+      send({ choices: [{ index: 0, delta: { content: 'prefix' }, finish_reason: null }] });
+      send({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+      send({ choices: [], usage: { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 } });
+      // Keep the response open. The adapter owns termination and cleanup.
+    });
+    try {
+      const baseURL = await listen(upstream);
+      const request = create(StreamModelRequestSchema, {
+        attemptId: 'stream',
+        model: 'gpt-4o-mini',
+        provider: 'openai',
+        turnId: 'turn',
+        messages: [{ role: 'user', content: 'question' }],
+      });
+      const store = {
+        dispatch: async () => ({
+          agentId: 'agent',
+          operationId: 'turn',
+          topicId: 'topic',
+          userId: 'user',
+        }),
+      } as unknown as TurnStore;
+      vi.mocked(initModelRuntimeFromDB).mockImplementationOnce(async () =>
+        ModelRuntime.initializeWithProvider('openai', {
+          apiKey: 'local-only',
+          baseURL,
+          maxRetries: 0,
+        }),
+      );
+      vi.mocked(resolveProviderResponseApiMode).mockResolvedValueOnce('chatCompletion');
+      const limit = AbortSignal.timeout(12_000);
+      const frames = await Array.fromAsync(
+        streamModel({} as LobeChatDatabase, store, request, limit),
+      );
+      expect(frames[0].textDelta).toBe('prefix');
+      expect(frames.at(-1)).toMatchObject({
+        complete: true,
+        finishReason: 'error',
+        evidence: { errorClass: 'model_tail_timeout', disposition: 'unknown' },
+        usage: { inputTokens: 8n, outputTokens: 2n, totalTokens: 10n },
+      });
+      await closed.promise;
+      expect(limit.aborted).toBe(false);
+      expect(calls).toBe(1);
+    } finally {
+      upstream.closeAllConnections();
+      upstream.close();
+    }
+  },
+  15_000,
 );

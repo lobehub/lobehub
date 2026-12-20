@@ -17,18 +17,30 @@
  * await consumeStreamUntilDone(response);
  * ```
  */
-export async function consumeStreamUntilDone(response: Response): Promise<void> {
+export async function consumeStreamUntilDone(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<void> {
   if (!response.body) {
+    signal?.throwIfAborted();
     return;
   }
 
   const reader = response.body.getReader();
+  const cancel = () => {
+    void reader.cancel(signal?.reason).catch(() => {});
+  };
   try {
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
     while (true) {
+      signal?.throwIfAborted();
       const { done } = await reader.read();
       if (done) break;
     }
+    signal?.throwIfAborted();
   } finally {
+    signal?.removeEventListener('abort', cancel);
     reader.releaseLock();
   }
 }

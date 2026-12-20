@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { consumeStreamUntilDone, type OnFinishData } from '@lobechat/model-runtime';
+import type { OnFinishData } from '@lobechat/model-runtime';
 import {
   type LoopAttemptTiming,
   type ModelUsage,
@@ -36,6 +36,7 @@ import {
   rememberPrefix,
 } from './modelInput';
 import { NativePolicy } from './modelNative';
+import { modelTail, ModelTailTimeout } from './modelTail';
 import { ToolChanges } from './modelToolChanges';
 import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
@@ -131,7 +132,8 @@ async function callModel(
   signal.throwIfAborted();
   boundary.startedAt = Date.now();
   boundary.called = true;
-  const response = await runtime.chat(
+  const tail = modelTail(signal);
+  const response = runtime.chat(
     { ...payload, apiMode },
     {
       diagnostics: boundary.diagnostics,
@@ -140,7 +142,14 @@ async function callModel(
       callback: {
         onProviderAction: native.providerAction,
         onUsage: noteUsage,
+        onFinishReason: () => {
+          boundary.output = true;
+          tail.start();
+        },
         onCompletion: async (data) => {
+          // The provider is finished. Do not time out billing or other
+          // finalization hooks that run after this callback.
+          tail.finish();
           completion = data;
           boundary.upstreamId = data.routeAttempt?.requestId ?? boundary.upstreamId;
           if (data.usage) noteUsage(data.usage);
@@ -197,11 +206,11 @@ async function callModel(
             workspaceId: owner.workspaceId,
           })),
       },
-      signal,
+      signal: tail.signal,
       user: userId,
     },
   );
-  await consumeStreamUntilDone(response);
+  await tail.consume(response);
   timing.streamEndedAtMs = Date.now();
   signal.throwIfAborted();
   native.observe(boundary.diagnostics, calls);
@@ -409,7 +418,12 @@ export async function* streamModel(
           complete: true,
           errorMessage: 'Model request failed',
           finishReason: 'error',
-          evidence: evidenceFor(boundary, classifyFailure(boundary, error)),
+          evidence: evidenceFor(
+            boundary,
+            error instanceof ModelTailTimeout
+              ? { errorClass: 'model_tail_timeout', disposition: 'unknown' }
+              : classifyFailure(boundary, error),
+          ),
         });
       else if (owner.plan) await finish('unknown');
     })

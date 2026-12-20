@@ -409,6 +409,9 @@ export interface ChatStreamCallbacks {
    * `onFinal`: Called once when the stream is closed with the final completion message.
    **/
   onFinal?: (data: OnFinishData) => Promise<void> | void;
+  /** First nonempty provider stop reason. Usage and tool fragments may follow.
+   * This is not confirmation that the response completed. */
+  onFinishReason?: (reason: string) => Promise<void> | void;
   onGrounding?: (grounding: any) => Promise<void> | void;
   /** A server-managed action was observed before normalizing the stream.
    * Its outcome is separate from tools awaiting local execution. */
