@@ -111,7 +111,7 @@ async function callModel(
   // With no explicit preference the SDK chooses per model. Keep that unknown
   // unless the provider diagnostics actually identify the outgoing protocol.
   boundary.protocol = apiMode;
-  let calls: OnFinishData['toolsCalling'];
+  let provisional: OnFinishData['toolsCalling'];
   let completion: OnFinishData | undefined;
   let failed = false;
   let failure: unknown;
@@ -153,19 +153,19 @@ async function callModel(
           completion = data;
           boundary.upstreamId = data.routeAttempt?.requestId ?? boundary.upstreamId;
           if (data.usage) noteUsage(data.usage);
-          if (data.toolsCalling?.length && !calls?.length) noteOutput(timing, 'tool');
+          if (data.toolsCalling?.length && !provisional?.length) noteOutput(timing, 'tool');
           if (data.error) {
             failed = true;
             failure = data.error;
           }
           if (data.text || data.reasoning?.content || data.toolsCalling?.length)
             boundary.output = true;
-          if (data.toolsCalling?.length) calls = data.toolsCalling;
         },
         onToolsCalling: ({ toolsCalling }) => {
-          calls = toolsCalling;
-          if (toolsCalling.length) noteOutput(timing, 'tool');
-          if (toolsCalling.length) boundary.output = true;
+          if (!toolsCalling.length) return;
+          noteOutput(timing, 'tool');
+          boundary.output = true;
+          if (toolsCalling.length >= (provisional?.length ?? 0)) provisional = toolsCalling;
         },
         onError: async (error: unknown) => {
           failure = error;
@@ -213,7 +213,10 @@ async function callModel(
   await tail.consume(response);
   timing.streamEndedAtMs = Date.now();
   signal.throwIfAborted();
-  native.observe(boundary.diagnostics, calls);
+  // A syntactically valid tool fragment is still provisional. Only the
+  // completion can authorize the assembled parameters for this attempt.
+  const calls = completion?.toolsCalling;
+  native.observe(boundary.diagnostics, calls, provisional);
   if (
     native.failure ||
     failed ||

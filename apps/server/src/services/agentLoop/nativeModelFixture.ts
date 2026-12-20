@@ -1,7 +1,16 @@
 import type { ServerResponse } from 'node:http';
 
 export type Scenario =
-  'text' | 'function' | 'untraced' | 'hosted' | 'mixed' | 'eof' | 'partialHosted';
+  | 'text'
+  | 'function'
+  | 'untraced'
+  | 'hosted'
+  | 'mixed'
+  | 'eof'
+  | 'partialHosted'
+  | 'usageOnly'
+  | 'length'
+  | 'combined';
 export function reply(
   res: ServerResponse,
   provider: string,
@@ -13,10 +22,35 @@ export function reply(
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const frame = (type: string, data: object) =>
     res.write('event: ' + type + '\ndata: ' + JSON.stringify({ ...data, type }) + '\n\n');
-  const local = ['function', 'untraced', 'mixed', 'eof'].includes(scenario);
+  const local = ['function', 'untraced', 'mixed', 'eof', 'usageOnly', 'length'].includes(scenario);
   const remote = ['hosted', 'mixed', 'partialHosted'].includes(scenario);
   const eof = ['eof', 'partialHosted'].includes(scenario);
-  if (provider === 'anthropic') {
+  if (provider === 'chat') {
+    const send = (payload: object) =>
+      res.write(
+        'data: ' +
+          JSON.stringify({
+            id: 'test',
+            object: 'chat.completion.chunk',
+            model: 'gpt-4o-mini',
+            created: 1,
+            ...payload,
+          }) +
+          '\n\n',
+      );
+    const reason = scenario === 'length' ? 'length' : scenario === 'combined' ? 'tool_calls' : null;
+    const tool = { index: 0, id: 'call', type: 'function', function: { name, arguments: args } };
+    send({
+      choices: [
+        { index: 0, delta: { role: 'assistant', tool_calls: [tool] }, finish_reason: reason },
+      ],
+    });
+    if (scenario === 'function')
+      send({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
+    if (scenario !== 'eof')
+      send({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 } });
+    res.write('data: [DONE]\n\n');
+  } else if (provider === 'anthropic') {
     frame('message_start', {
       message: {
         id: 'private_message',
@@ -50,7 +84,7 @@ export function reply(
         delta: { stop_reason: scenario === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null },
         usage: { output_tokens: 3 },
       });
-      frame('message_stop', {});
+      if (scenario !== 'usageOnly') frame('message_stop', {});
     }
   } else {
     const response = { id: 'private_response_handle', object: 'response', model: 'gpt-5' };

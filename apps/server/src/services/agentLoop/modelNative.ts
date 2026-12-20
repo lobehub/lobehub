@@ -173,7 +173,11 @@ export class NativePolicy {
     this.#issue = 'provider_action_unverified';
   };
 
-  observe(diagnostics: ModelRuntimeDiagnostics, calls?: OnFinishData['toolsCalling']) {
+  observe(
+    diagnostics: ModelRuntimeDiagnostics,
+    calls?: OnFinishData['toolsCalling'],
+    provisional?: OnFinishData['toolsCalling'],
+  ) {
     const response = diagnostics.providerResponse;
     if (
       response?.eventCounts?.['content_block_start:server_tool_use'] ||
@@ -183,10 +187,30 @@ export class NativePolicy {
       )
     )
       this.providerAction();
+    if (provisional?.length) {
+      const finalIds = new Set(calls?.map((call) => call.id));
+      if (
+        provisional.length > finalIds.size ||
+        provisional.some((call) => call.id && !finalIds.has(call.id))
+      )
+        this.#issue ??= 'provider_stream_unconfirmed';
+    }
+    if (!response?.eventCount) return;
+    // A usage chunk or EOF can flush the SDK's event accumulator even when
+    // the provider never confirmed its tool calls. A last argument patch
+    // can also share a frame with a truncation reason.
+    const { apiMode, terminalEventReceived, stopReason } = response;
     if (
-      response?.apiMode === 'responses' &&
-      response.eventCount > 0 &&
-      (!response.terminalEventReceived || (calls?.length && response.stopReason !== 'completed'))
+      apiMode === 'responses' &&
+      (!terminalEventReceived || (calls?.length && stopReason !== 'completed'))
+    )
+      this.#issue ??= 'provider_stream_unconfirmed';
+    if (
+      calls?.length &&
+      ((apiMode === 'messages' && (!terminalEventReceived || stopReason !== 'tool_use')) ||
+        (apiMode === 'chat_completions' &&
+          (!terminalEventReceived ||
+            !['tool_calls', 'function_call', 'stop'].includes(stopReason ?? ''))))
     )
       this.#issue ??= 'provider_stream_unconfirmed';
   }

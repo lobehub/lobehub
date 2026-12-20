@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 describe('bounded provider response tail', () => {
-  it.each(['timeout', 'stuck-response', 'cancel', 'stuck-cancel', 'patched'])(
+  it.each(['timeout', 'stuck-response', 'cancel', 'stuck-cancel', 'patched', 'missing-tool'])(
     'waits for final tool assembly and usage: %s',
     async (mode) => {
       const stop = new AbortController();
@@ -93,8 +93,12 @@ describe('bounded provider response tail', () => {
         type: 'function' as const,
         function: { name: 'lookup', arguments: '{"n":' },
       };
+      if (mode === 'missing-tool') partial.function.arguments = '{"n":1}';
       await callback?.onToolsCalling?.({ chunk: [], toolsCalling: [partial] });
-      if (mode === 'patched') {
+      if (mode === 'missing-tool') {
+        await callback?.onCompletion?.({ text: 'reply', finishReason: 'stop', toolsCalling: [] });
+        replyController.close();
+      } else if (mode === 'patched') {
         const done = { ...partial, function: { name: 'lookup', arguments: '{"n":1}' } };
         await callback?.onCompletion?.({
           text: '',
@@ -134,7 +138,9 @@ describe('bounded provider response tail', () => {
       }
       expect(final.finishReason).toBe('error');
       expect(final.evidence?.disposition).toBe('unknown');
-      expect(final.evidence?.errorClass).toBe('model_tail_timeout');
+      expect(final.evidence?.errorClass).toBe(
+        mode === 'missing-tool' ? 'provider_stream_unconfirmed' : 'model_tail_timeout',
+      );
       expect(final.toolCalls).toEqual([]);
       if (mode === 'timeout') expect(cancel).toHaveBeenCalledTimes(1);
     },
