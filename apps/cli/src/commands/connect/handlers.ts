@@ -11,6 +11,11 @@ import type {
 } from '@lobechat/device-gateway-client';
 import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
+import {
+  assertFileGrant,
+  getFileVersion,
+  isDeviceFileWrite,
+} from '@lobechat/local-file-shell/file';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
 import type { resolveToken } from '../../auth/resolveToken';
@@ -229,6 +234,9 @@ export function bindGatewayClientHandlers(
         const message = `This device's lh connect does not support "${type}" tool calls. Update the LobeHub CLI and retry.`;
         return { content: message, error: message, state: undefined, success: false };
       }
+      if (client.handlesFileVersions && isDeviceFileWrite(toolCall.apiName)) {
+        assertFileGrant(toolCall.apiName, JSON.parse(toolCall.arguments));
+      }
       // Computer Use's `runCommand` shares its apiName with the shell tool, and
       // the browser's apis (`click`, `screenshot`, …) are routed by identifier too.
       return toolCall.identifier === COMPUTER_USE_IDENTIFIER
@@ -297,7 +305,12 @@ export function bindGatewayClientHandlers(
 
     const endActivity = activity?.begin();
     try {
-      const run = () => executeDeviceRpc(method, params, deps);
+      if (method === 'getFileVersion' && !client.handlesFileVersions)
+        throw new Error('File inspection unavailable');
+      const run = () =>
+        method === 'getFileVersion'
+          ? getFileVersion(params)
+          : executeDeviceRpc(method, params, deps);
       const isMaintenance = ['getCliUpdateState', 'checkCliUpdate', 'restartCli'].includes(method);
       const data = await (isMaintenance ? run() : maintenance.run(run));
       client.sendRpcResponse({ requestId, result: { data, success: true } });

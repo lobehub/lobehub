@@ -80,6 +80,8 @@ export interface DeviceSystemInfo {
 export interface DeviceCapabilities {
   /** Enforces a bound working directory on the executing device. */
   loopDirectoryV1?: boolean;
+  /** Checks filesystem revisions at approval and again before modification. */
+  loopFileVersionV1?: boolean;
   /** Redeems a durable MCP invocation at the authenticated host. */
   loopMcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */

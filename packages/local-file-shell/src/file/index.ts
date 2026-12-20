@@ -1,4 +1,5 @@
-export { withDeviceDirectory } from '../deviceDirectory';
+export { getFileVersion, withDeviceDirectory } from '../deviceDirectory';
+export { assertFileGrant, isDeviceFileWrite } from '../deviceFileVersion';
 export { copyLocalFiles, getCopyName } from './copy';
 export { createLocalDirectory, createLocalFile } from './create';
 export { editLocalFile } from './edit';

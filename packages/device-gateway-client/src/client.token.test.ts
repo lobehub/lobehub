@@ -66,6 +66,23 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
     });
   });
 
+  it('does not let dynamic capabilities grant a legacy connection file or terminal RPCs', async () => {
+    const client = new GatewayClient({
+      autoReconnect: false,
+      token: 'test-only',
+      gatewayUrl: 'https://mock.test',
+      loopDirectoryV1: true,
+      loopFileVersionV1: true,
+    });
+    client.setCapabilities({ loopFileVersionV1: true, loopDirectoryV1: true, terminalRpc: true });
+    expect(client.handlesFileVersions).toBe(false);
+    await client.connect();
+    await vi.advanceTimersByTimeAsync(1);
+    const ws = mockWsInstances[0] as { send: ReturnType<typeof vi.fn> };
+    expect(JSON.parse(ws.send.mock.calls[0][0]).capabilities).toEqual({});
+    await client.disconnect();
+  });
+
   it('dials only the ticket endpoint and never reuses a previous credential after a denial', async () => {
     const issueLoopTicket = vi
       .fn()
@@ -83,6 +100,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       getToken,
       issueLoopTicket,
       loopDirectoryV1: true,
+      loopFileVersionV1: true,
       terminalRpc: true,
       token: 'account-secret',
       tokenType: 'apiKey',
@@ -99,7 +117,12 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
     expect(url.searchParams.get('workspaceId')).toBe('ws-1');
     expect(url.searchParams.has('userId')).toBe(false);
     expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({
-      capabilities: { loopDirectoryV1: true, loopMcpV1: true, terminalRpc: true },
+      capabilities: {
+        loopDirectoryV1: true,
+        loopFileVersionV1: true,
+        loopMcpV1: true,
+        terminalRpc: true,
+      },
       token: 'scoped-token',
       tokenType: 'jwt',
       type: 'auth',

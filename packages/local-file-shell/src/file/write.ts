@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { checkFileMutation } from '../deviceFileVersion';
 import type { WriteFileParams, WriteFileResult } from '../types';
 import { verifyWrittenContent, withFileLock, writeFileAtomic } from './atomicWrite';
 import { resolveAgainstCwd } from './expandTilde';
@@ -20,6 +21,7 @@ export async function writeLocalFile({
   return withFileLock(filePath, async () => {
     try {
       const dirname = path.dirname(filePath);
+      await checkFileMutation(filePath);
       await mkdir(dirname, { recursive: true });
       await writeFileAtomic(filePath, content);
 

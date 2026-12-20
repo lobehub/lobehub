@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,10 +23,12 @@ const createClient = () => {
   const handlers: Record<string, (...args: any[]) => Promise<void>> = {};
   const client = {
     connectionStatus: 'connected',
+    handlesFileVersions: false,
     off: vi.fn(),
     on: vi.fn((event: string, handler: (...args: any[]) => Promise<void>) => {
       handlers[event] = handler;
     }),
+    sendRpcResponse: vi.fn(),
     sendToolCallResponse: vi.fn(),
   };
   return { client, handlers };
@@ -58,6 +64,38 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     vi.mocked(executeDeviceMcpCall).mockClear();
     ({ client, handlers } = createClient());
     bindGatewayClientHandlers(client as unknown as GatewayClient, createContext());
+  });
+  it('resolves an opaque version only on a negotiated connection and refuses unbound writes', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'cli-file-version-'));
+    try {
+      const params = {
+        api: 'writeFile',
+        args: { path: path.join(root, 'new.txt') },
+        __loopDirectory: { path: root, root },
+      };
+      const request = { method: 'getFileVersion', params, requestId: 'check' };
+      await handlers.rpc_request(request);
+      expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+        requestId: 'check',
+        result: expect.objectContaining({ success: false }),
+      });
+      client.handlesFileVersions = true;
+      await handlers.rpc_request(request);
+      expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+        requestId: 'check',
+        result: {
+          success: true,
+          data: { resourceVersion: expect.stringMatching(/^[a-f0-9]{64}$/) },
+        },
+      });
+      await handlers.tool_call_request(
+        toolCallRequest({ apiName: 'writeFile', arguments: JSON.stringify(params.args) }),
+      );
+      expect(executeToolCall).not.toHaveBeenCalled();
+      expect(client.sendToolCallResponse.mock.calls[0][0].result.success).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('runs a plain tool call, and one from an older server without a type, locally', async () => {

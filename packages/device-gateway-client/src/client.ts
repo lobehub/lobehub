@@ -137,6 +137,7 @@ export interface GatewayClientOptions {
   logger?: GatewayClientLogger;
   /** Rejects scoped file operations when the device path no longer matches the granted directory. */
   loopDirectoryV1?: boolean;
+  loopFileVersionV1?: boolean;
   /**
    * Platform reported in the handshake. Defaults to `process.platform`; pass an
    * explicit value when it is wrong for the device (e.g. `android` on an Android
@@ -233,6 +234,7 @@ export class GatewayClient extends EventEmitter {
       this.loopCapabilities = {
         ...(options.terminalRpc && { terminalRpc: true }),
         ...(options.loopDirectoryV1 && { loopDirectoryV1: true }),
+        ...(options.loopDirectoryV1 && options.loopFileVersionV1 && { loopFileVersionV1: true }),
       };
     }
     this.token = this.issueLoopTicket ? '' : options.token;
@@ -410,13 +412,24 @@ export class GatewayClient extends EventEmitter {
     });
   }
 
+  /** Only a ticketed session that installed both file checks can inspect a target. */
+  get handlesFileVersions(): boolean {
+    return this.loopCapabilities?.loopFileVersionV1 === true;
+  }
+
   /**
    * Capabilities declared in every later auth message. They can change while the app runs (Xcode
    * installed, permissions granted), so they are set rather than fixed at construction; a change
    * reaches the gateway on the next (re)connect.
    */
   setCapabilities(capabilities: DeviceCapabilities): void {
-    this.capabilities = capabilities;
+    // Runtime probes can update streaming support, never opt a legacy or
+    // external-only connection into approval, directory or terminal RPCs.
+    const next = { ...capabilities };
+    delete next.loopFileVersionV1;
+    delete next.loopDirectoryV1;
+    delete next.terminalRpc;
+    this.capabilities = next;
   }
 
   /** Signals another device of this account for a streaming session; dropped while disconnected. */

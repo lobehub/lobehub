@@ -4,7 +4,7 @@ import type {
   SearchFilesParams,
 } from '@lobechat/local-file-shell';
 import { createFileSearchModule } from '@lobechat/local-file-shell';
-import { withDeviceDirectory } from '@lobechat/local-file-shell/file';
+import { moveLocalFiles, withDeviceDirectory } from '@lobechat/local-file-shell/file';
 import { type ILocalSystemService, LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 
 import { CLI_DISPLAY_NAME } from '../constants/identity';
@@ -74,9 +74,10 @@ const localSystemService: ILocalSystemService = {
   writeFile: writeLocalFile,
 };
 
-const createRuntime = (uploadImage?: ImageUploader) =>
+const createRuntime = (uploadImage?: ImageUploader, allowMove = false) =>
   new LocalSystemExecutionRuntime({
     ...localSystemService,
+    ...(allowMove && { moveLocalFiles }),
     discoverAgentFiles: async (params) =>
       (await import('@lobechat/device-control')).discoverAgentFiles(params),
     readLocalFile: (params) => readLocalFile(params, uploadImage),
@@ -108,7 +109,8 @@ export async function runLocalSystemTool(
   { uploadImage }: LocalSystemToolContext = {},
 ): Promise<LocalSystemToolOutput | null> {
   // The uploader carries per-call credentials, so it gets its own runtime.
-  const runtime = uploadImage ? createRuntime(uploadImage) : defaultRuntime;
+  const allowMove = apiName === 'moveFiles' && Object.hasOwn(args, '__loopDirectory');
+  const runtime = uploadImage || allowMove ? createRuntime(uploadImage, allowMove) : defaultRuntime;
 
   // `trustArgsCwd` — args reach the CLI only after the server runtime has
   // stripped any inbound `cwd` and re-injected the device-bound one, so the

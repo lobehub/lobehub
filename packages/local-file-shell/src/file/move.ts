@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { access, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 
+import { checkFileMutation } from '../deviceFileVersion';
 import type { MoveFileResultItem, MoveFilesParams } from '../types';
 import { isTakenByAnotherEntry } from './existingEntry';
 import { resolveAgainstCwd } from './expandTilde';
@@ -66,6 +67,8 @@ export async function moveLocalFiles({
       await mkdir(targetDir, { recursive: true });
 
       // Execute move
+      await checkFileMutation(sourcePath);
+      await checkFileMutation(newPath);
       await rename(sourcePath, newPath);
       resultItem.success = true;
       resultItem.newPath = newPath;

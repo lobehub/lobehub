@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   assertDeviceSearchResult,
   directoryGlobOptions,
+  getFileVersion,
   withDeviceDirectory,
 } from './deviceDirectory';
 import { globLocalFiles } from './file/glob';
@@ -38,10 +39,17 @@ describe('device directory grant', () => {
     const actual = await realpath(scope);
     const read = await run('readFile', { path: path.join(scope, 'src', 'note.txt'), cwd: scope });
     expect(read).toEqual({ cwd: actual, path: path.join(actual, 'src', 'note.txt') });
-    const written = await run('writeFile', {
-      path: path.join(scope, 'new', 'note.txt'),
-      cwd: scope,
-    });
+    const args = { path: path.join(scope, 'new', 'note.txt') };
+    const version = await getFileVersion({ api: 'writeFile', args, __loopDirectory: grant() });
+    const written = await withDeviceDirectory(
+      'writeFile',
+      {
+        ...args,
+        __loopDirectory: { ...grant(), ...version },
+        cwd: scope,
+      },
+      async (input) => input,
+    );
     expect(written.path).toBe(path.join(actual, 'new', 'note.txt'));
     expect(
       await run('runCommand', { cwd: scope, command: 'echo ok', sandbox: true }),

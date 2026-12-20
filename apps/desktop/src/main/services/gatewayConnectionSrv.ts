@@ -31,6 +31,7 @@ import type {
   GatewayEndpointInfo,
 } from '@lobechat/electron-client-ipc';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
+import { assertFileGrant, getFileVersion } from '@lobechat/local-file-shell/file';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 import { powerSaveBlocker } from 'electron';
 
@@ -603,6 +604,7 @@ export default class GatewayConnectionService extends ServiceModule {
       gatewayUrl,
       issueLoopTicket: session.issueLoopTicket,
       loopDirectoryV1: !!session.issueLoopTicket && !!this.toolCallHandler,
+      loopFileVersionV1: !!session.issueLoopTicket && !!this.toolCallHandler && !!this.rpcHandler,
       terminalRpc: !!session.issueLoopTicket && !!this.rpcHandler,
       getToken: () =>
         this.isCurrentSession(session)
@@ -832,6 +834,7 @@ export default class GatewayConnectionService extends ServiceModule {
       gatewayUrl: session.endpoint.url,
       issueLoopTicket: session.issueLoopTicket,
       loopDirectoryV1: !!session.issueLoopTicket && !!this.toolCallHandler,
+      loopFileVersionV1: !!session.issueLoopTicket && !!this.toolCallHandler && !!this.rpcHandler,
       terminalRpc: !!session.issueLoopTicket && !!this.rpcHandler,
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
@@ -1190,7 +1193,12 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     try {
-      const data = await this.rpcHandler(method, params);
+      if (method === 'getFileVersion' && !client.handlesFileVersions)
+        throw new Error('File inspection unavailable');
+      const data =
+        method === 'getFileVersion'
+          ? await getFileVersion(params)
+          : await this.rpcHandler(method, params);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));
@@ -1271,6 +1279,7 @@ export default class GatewayConnectionService extends ServiceModule {
             throw new Error('No tool call handler configured');
           }
           const args = JSON.parse(argsStr);
+          if (client.handlesFileVersions) assertFileGrant(apiName, args);
           return this.toolCallHandler(identifier, apiName, args);
         }
       });

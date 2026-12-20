@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import type { ToolCallRequestMessage } from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +28,8 @@ vi.mock('@/utils/logger', () => ({
 
 const createClient = () =>
   Object.assign(new EventEmitter(), {
+    handlesFileVersions: false,
+    sendRpcResponse: vi.fn(),
     reportToolCallCompletion: vi.fn().mockResolvedValue({
       operationId: 'op-1',
       status: 'delivered',
@@ -72,6 +77,44 @@ describe('GatewayConnectionService tool call completion', () => {
     (service as any).client = client;
     toolCallHandler = vi.fn();
     service.setToolCallHandler(toolCallHandler as any);
+  });
+
+  it('isolates file-version requests from ordinary RPCs and refuses missing write grants', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'desktop-file-version-'));
+    const rpc = vi.fn();
+    service.setRpcHandler(rpc);
+    try {
+      const args = { path: path.join(root, 'new.txt') };
+      const params = { api: 'writeFile', args, __loopDirectory: { path: root, root } };
+      const request = { method: 'getFileVersion', params, requestId: 'check' };
+      await (service as any).handleRpcRequest(client, request);
+      expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+        requestId: 'check',
+        result: expect.objectContaining({ success: false }),
+      });
+      client.handlesFileVersions = true;
+      await (service as any).handleRpcRequest(client, request);
+      expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+        requestId: 'check',
+        result: {
+          success: true,
+          data: { resourceVersion: expect.stringMatching(/^[a-f0-9]{64}$/) },
+        },
+      });
+      expect(rpc).not.toHaveBeenCalled();
+      const write = runCommandRequest({
+        toolCall: {
+          apiName: 'writeFile',
+          arguments: JSON.stringify(args),
+          identifier: 'lobe-local-system',
+        },
+      });
+      await (service as any).handleToolCallRequest(write, client);
+      expect(toolCallHandler).not.toHaveBeenCalled();
+      expect(client.sendToolCallResponse.mock.calls[0][0].result.success).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('keeps watching a still-running command and reports its final output', async () => {

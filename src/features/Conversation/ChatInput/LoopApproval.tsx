@@ -1,5 +1,6 @@
 'use client';
 
+import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
 import type { LoopAction } from '@lobechat/types';
 import { Button, Flexbox, Text, toast } from '@lobehub/ui';
 import { nanoid } from 'nanoid';
@@ -11,18 +12,28 @@ import { type LoopClient, LoopRequestError } from '@/services/agentLoop';
 
 import { actionLabel, isLocalDeviceAction, requiresFileVersion } from './loopRun';
 
-export const ActionName = ({ action }: { action: LoopAction }) => (
-  <>
-    <Text style={{ overflowWrap: 'anywhere' }} title={action.name} weight={500}>
-      {actionLabel(action)}
-    </Text>
-    {action.target && (
-      <Text style={{ overflowWrap: 'anywhere' }} type={'secondary'}>
-        {action.target}
+export const ActionName = ({ action }: { action: LoopAction }) => {
+  const { t } = useTranslation('plugin');
+  const apiName = isLocalDeviceAction(action)
+    ? action.name.split(PLUGIN_SCHEMA_SEPARATOR)[1]
+    : undefined;
+  const label =
+    apiName && /^[a-zA-Z][\da-zA-Z]*$/.test(apiName)
+      ? t(`builtins.lobe-local-system.apiName.${apiName}`, { defaultValue: apiName })
+      : actionLabel(action);
+  return (
+    <>
+      <Text style={{ overflowWrap: 'anywhere' }} title={action.name} weight={500}>
+        {label}
       </Text>
-    )}
-  </>
-);
+      {action.target && (
+        <Text style={{ overflowWrap: 'anywhere' }} type={'secondary'}>
+          {action.target}
+        </Text>
+      )}
+    </>
+  );
+};
 
 type Decision = 'approve' | 'reject';
 

@@ -63,6 +63,7 @@ describe('device approval', () => {
       const name = 'lobe-local-system____' + api + '____builtin';
       const action = { ...fixture, name, workingDirectory: '/projects' };
       const { rerender } = render(card(action, decide));
+      expect(screen.getByText(`builtins.lobe-local-system.apiName.${api}`)).toBeTruthy();
       expect(button().disabled).toBe(true);
       expect(screen.getByRole('status').textContent).toContain(
         'loop.action.fileVersionUnavailable',

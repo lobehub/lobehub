@@ -1,6 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  link,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
+
+import { checkFileMutation } from '../deviceFileVersion';
 
 /**
  * Per-path write queue for this process.
@@ -59,12 +71,13 @@ const RENAME_BLOCKED_CODES = new Set(['EACCES', 'EBUSY', 'EPERM']);
  * {@link withFileLock}, and still checked by {@link verifyWrittenContent}.
  */
 export const writeFileAtomic = async (filePath: string, content: string): Promise<void> => {
+  const approved = await checkFileMutation(filePath);
   let target = filePath;
   let mode: number | undefined;
   try {
     // Adopt the resolved path only once both lookups succeed, so a failure
     // part-way never leaves `target` pointing somewhere other than the file.
-    const resolved = await realpath(filePath);
+    const resolved = approved === undefined ? await realpath(filePath) : filePath;
     const { mode: resolvedMode } = await stat(resolved);
     target = resolved;
     mode = resolvedMode;
@@ -77,13 +90,29 @@ export const writeFileAtomic = async (filePath: string, content: string): Promis
     `.${path.basename(target)}.${randomBytes(6).toString('hex')}.tmp`,
   );
 
+  let created = false;
   try {
-    await writeFile(tempPath, content, 'utf8');
+    const handle = await open(tempPath, 'wx');
+    created = true;
+    try {
+      await handle.writeFile(content, 'utf8');
+    } finally {
+      await handle.close();
+    }
     if (mode !== undefined) await chmod(tempPath, mode);
-    await rename(tempPath, target);
+    if (approved !== undefined) await checkFileMutation(target);
+    if (approved === null) {
+      // A grant for a missing target must never overwrite a concurrent creator.
+      await link(tempPath, target);
+      await rm(tempPath);
+    } else await rename(tempPath, target);
   } catch (error) {
-    await rm(tempPath, { force: true });
-    if (!RENAME_BLOCKED_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    if (created) await rm(tempPath, { force: true });
+    if (
+      approved !== undefined ||
+      !RENAME_BLOCKED_CODES.has((error as NodeJS.ErrnoException).code ?? '')
+    )
+      throw error;
     await writeFile(target, content, 'utf8');
   }
 };

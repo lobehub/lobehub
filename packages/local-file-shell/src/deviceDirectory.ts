@@ -4,6 +4,8 @@ import path from 'node:path';
 
 import fg from 'fast-glob';
 
+import { assertFileGrant, fileVersion, isDeviceFileWrite } from './deviceFileVersion';
+
 const activeRoot = new AsyncLocalStorage<string>();
 
 function deny(): never {
@@ -83,15 +85,7 @@ async function verifyPattern(scope: string, pattern: unknown) {
   }
 }
 
-/** CLI and desktop dispatch both enter here. The host freezes the registered
- * base and the narrower effective path. This check only applies to a Go
- * directory grant and never replaces sandbox policy for shell commands. */
-export async function withDeviceDirectory<T>(
-  api: string,
-  input: Record<string, unknown>,
-  run: (args: Record<string, unknown>) => Promise<T>,
-): Promise<T> {
-  if (!Object.hasOwn(input, '__loopDirectory')) return run(input);
+async function resolveGrant(api: string, input: Record<string, unknown>) {
   const { __loopDirectory: grant, ...args } = input;
   let canonical: string;
   try {
@@ -121,7 +115,7 @@ export async function withDeviceDirectory<T>(
         break;
       }
       case 'moveFiles': {
-        if (!Array.isArray(args.items)) deny();
+        if (!Array.isArray(args.items) || args.items.length < 1 || args.items.length > 32) deny();
         const items = [];
         for (const item of args.items)
           items.push({
@@ -159,5 +153,68 @@ export async function withDeviceDirectory<T>(
   } catch {
     deny();
   }
-  return activeRoot.run(canonical, () => run(args));
+  return { args, canonical };
+}
+
+function exactKeys(item: unknown, ...keys: string[]): item is Record<string, unknown> {
+  return (
+    !!item &&
+    typeof item === 'object' &&
+    !Array.isArray(item) &&
+    Object.keys(item).length === keys.length &&
+    keys.every((key) => Object.hasOwn(item, key))
+  );
+}
+
+/** Read-only query. Reject arbitrary arguments: neither the write contents
+ * nor a command can arrive on the inspection path. */
+export async function getFileVersion(params: unknown): Promise<{ resourceVersion: string }> {
+  try {
+    if (
+      !exactKeys(params, 'api', 'args', '__loopDirectory') ||
+      !exactKeys(params.__loopDirectory, 'path', 'root') ||
+      Buffer.byteLength(JSON.stringify(params)) > 256 * 1024
+    )
+      deny();
+    const { api, args, __loopDirectory } = params;
+    if (typeof api !== 'string' || !isDeviceFileWrite(api)) deny();
+    const key = api === 'moveFiles' ? 'items' : api === 'writeFile' ? 'path' : 'file_path';
+    if (!exactKeys(args, key)) deny();
+    const paths: unknown[] = [__loopDirectory.path, __loopDirectory.root];
+    if (key === 'items') {
+      if (!Array.isArray(args.items) || !args.items.length || args.items.length > 32) deny();
+      for (const item of args.items) {
+        if (!exactKeys(item, 'oldPath', 'newPath')) deny();
+        paths.push(item.oldPath, item.newPath);
+      }
+    } else paths.push(args[key]);
+    if (paths.some((file) => typeof file !== 'string' || Buffer.byteLength(file) > 4096)) deny();
+    const checked = await resolveGrant(api, { ...args, __loopDirectory });
+    const { resourceVersion } = await fileVersion(api, checked.args, checked.canonical, (file) =>
+      physical(checked.canonical, file, true),
+    );
+    return { resourceVersion };
+  } catch {
+    return deny();
+  }
+}
+
+/** CLI and desktop dispatch both enter here. The host freezes the registered
+ * base and the narrower effective path. This check only applies to a Go
+ * directory grant and never replaces sandbox policy for shell commands. */
+export async function withDeviceDirectory<T>(
+  api: string,
+  input: Record<string, unknown>,
+  run: (args: Record<string, unknown>) => Promise<T>,
+): Promise<T> {
+  if (!Object.hasOwn(input, '__loopDirectory')) return run(input);
+  const { args, canonical } = await resolveGrant(api, input);
+  const execute = () => activeRoot.run(canonical, () => run(args));
+  if (!isDeviceFileWrite(api)) return execute();
+  assertFileGrant(api, input);
+  const { resourceVersion } = input.__loopDirectory as { resourceVersion: string };
+  const check = await fileVersion(api, args, canonical, (file) =>
+    physical(canonical, file, true),
+  ).catch(() => deny());
+  return check.run(resourceVersion, execute);
 }
