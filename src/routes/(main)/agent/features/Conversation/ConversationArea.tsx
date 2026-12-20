@@ -41,6 +41,7 @@ import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import SkillCaptureBar from './SkillCaptureBar';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
 
@@ -134,6 +135,17 @@ const Conversation = memo(() => {
       : undefined,
   );
   useGatewayReconnect(context.topicId, runningOperation, context.agentId);
+
+  // The "Save as skill" entry re-checks when the conversation grows; it only shows on a
+  // finished main-line run of a LobeHub agent (a CLI agent's tools are not LobeHub skills).
+  const messageCount = useChatStore((s) => s.dbMessagesMap[chatKey]?.length ?? 0);
+  const showSkillCapture =
+    !isSubagentThread &&
+    !isHeterogeneousAgent &&
+    !runningOperation &&
+    !context.threadId &&
+    Boolean(context.agentId && context.topicId) &&
+    messageCount > 0;
   // A run started on another device pushes here, so it streams without a refetch.
   useTopicRunEvents(context.topicId, context.agentId);
 
@@ -205,7 +217,13 @@ const Conversation = memo(() => {
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  isSubagentThread ? (
+                  showSkillCapture ? (
+                    <SkillCaptureBar
+                      agentId={context.agentId!}
+                      revision={messageCount}
+                      topicId={context.topicId!}
+                    />
+                  ) : isSubagentThread ? (
                     <Flexbox
                       horizontal
                       align={'center'}

@@ -44,6 +44,7 @@ export const AGENT_SIGNAL_SKILL_MANAGEMENT_TOOL_API_NAMES = [
   'getManagedSkill',
   'createSkillIfAbsent',
   'replaceSkillContentCAS',
+  'readTopicTrajectory',
 ] as const;
 
 export const AGENT_SIGNAL_REVIEW_TOOL_API_NAMES = [
@@ -58,7 +59,8 @@ export const AGENT_SIGNAL_REFLECTION_TOOL_API_NAMES = [
 
 export type AgentSignalToolApiName =
   | (typeof AGENT_SIGNAL_REVIEW_TOOL_API_NAMES)[number]
-  | (typeof AGENT_SIGNAL_REFLECTION_TOOL_API_NAMES)[number];
+  | (typeof AGENT_SIGNAL_REFLECTION_TOOL_API_NAMES)[number]
+  | (typeof AGENT_SIGNAL_SKILL_MANAGEMENT_TOOL_API_NAMES)[number];
 
 /**
  * Result discriminator per tool. The shared ExecutionRuntime
@@ -73,6 +75,7 @@ export const AGENT_SIGNAL_TOOL_RESULT_KIND: Record<AgentSignalToolApiName, ToolR
   listManagedSkills: 'read',
   listSelfReviewProposals: 'read',
   readSelfReviewProposal: 'read',
+  readTopicTrajectory: 'read',
   recordReflectionIdea: 'artifact',
   recordSelfFeedbackIntent: 'artifact',
   recordSelfReviewIdea: 'artifact',

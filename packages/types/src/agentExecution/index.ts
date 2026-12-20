@@ -100,6 +100,13 @@ export interface AgentSignalOperationMarker {
   /** Topic the run is scoped to. */
   topicId?: string;
   /**
+   * Who started the run. `'user'` marks a run the user asked for explicitly (the
+   * conversation's "Save as skill" entry): its completion is projected even when
+   * Labs → Self-evolving is off, because the user, not a background policy,
+   * started it. Absent for background self-iteration.
+   */
+  trigger?: 'user';
+  /**
    * Causal message source for the signal. For user-feedback flows this is the
    * user message that triggered the receipt; it is not necessarily the message
    * where the receipt should render.

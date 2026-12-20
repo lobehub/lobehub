@@ -174,6 +174,75 @@ describe('nightly review source handler', () => {
     });
   });
 
+  describe('default-on nightly review (Labs → Self-evolving off)', () => {
+    const workflowSignal = (strength: 'medium' | 'strong' | 'weak') => ({
+      evidenceRefs: [{ id: 'msg-1', type: 'message' as const }],
+      features: [],
+      kind: 'frequent_tool_workflow' as const,
+      strength,
+    });
+
+    /**
+     * Nightly review is on for everyone, but a user who never opted into Self-evolving only
+     * pays for a review on a day that repeats a workflow across topics.
+     */
+    it('skips the run on a day without a repeated workflow', async () => {
+      const deps = createDependencies({ isSelfLearningEnabled: vi.fn(async () => false) });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        reason: 'no_skill_signal',
+        status: ReviewRunStatus.Skipped,
+      });
+    });
+
+    it('skips a workflow seen in one topic only (weak)', async () => {
+      const deps = createDependencies({
+        collectContext: vi.fn(async () => ({
+          ...reviewContext,
+          selfReviewSignals: [workflowSignal('weak')],
+        })),
+        isSelfLearningEnabled: vi.fn(async () => false),
+      });
+
+      await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each(['medium', 'strong'] as const)(
+      'dispatches when the day repeats a workflow across topics (%s)',
+      async (strength) => {
+        const isSelfLearningEnabled = vi.fn(async () => false);
+        const deps = createDependencies({
+          collectContext: vi.fn(async () => ({
+            ...reviewContext,
+            selfReviewSignals: [workflowSignal(strength)],
+          })),
+          isSelfLearningEnabled,
+        });
+
+        const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+        expect(deps.dispatch).toHaveBeenCalledOnce();
+        expect(result).toMatchObject({ status: ReviewRunStatus.Dispatched });
+        // A skill signal alone decides; the preference is not read.
+        expect(isSelfLearningEnabled).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps reviewing every active day for users who turned Self-evolving on', async () => {
+      const deps = createDependencies({ isSelfLearningEnabled: vi.fn(async () => true) });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ status: ReviewRunStatus.Dispatched });
+    });
+  });
+
   it("asks the run to write proposals in the owner's response language", async () => {
     const resolveResponseLanguage = vi.fn(async () => 'zh-CN');
     const deps = createDependencies({ resolveResponseLanguage });
