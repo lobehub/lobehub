@@ -547,6 +547,13 @@ export async function refreshSubagentRunsFromDb(
   state: OperationState,
   referencedParents: ReadonlySet<string> = new Set(),
 ): Promise<void> {
+  // The delegated ACK commits with these rows. A failed restore must roll
+  // back the batch rather than fork a second child and report its usage twice.
+  if (deps.delegated) {
+    const subagents = await deps.delegated.restoreSubagents(referencedParents);
+    state.main = { ...state.main, subagents };
+    return;
+  }
   try {
     const threads = await deps.threadModel.queryByTopicId(state.topicId);
     const runs = new Map(state.main.subagents.runs);

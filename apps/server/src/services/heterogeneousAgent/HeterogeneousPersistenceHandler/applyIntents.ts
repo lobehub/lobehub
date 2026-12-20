@@ -28,21 +28,25 @@ const reportTurnUsage = (
 ) => {
   const { userId, workspaceId } = deps;
   if (!userId || !intent.usage) return;
-  const notify = () =>
+  const report = {
+    messageId: intent.messageId,
+    model: intent.model,
+    provider: intent.provider,
+    subagent,
+    usage: intent.usage,
+  };
+  if (deps.delegated) {
+    deps.delegated.recordUsage(report);
+  } else {
     afterUnscoped(() =>
       onHeteroTurnUsage({
-        messageId: intent.messageId,
-        model: intent.model,
+        ...report,
         operationId: state.operationId,
-        provider: intent.provider,
-        subagent,
-        usage: intent.usage,
         userId,
         workspaceId,
       }),
     );
-  if (deps.delegated) deps.delegated.afterCommit.push(notify);
-  else notify();
+  }
 };
 
 export async function applyMainIntent(

@@ -16,6 +16,7 @@ import { assertStillAuthorized, withLockedTurn } from '../transaction';
 import { delegatedCallId } from './plan';
 import { projectExternal } from './projection';
 import { type ExternalFinishReason, externalHead, terminalPayload } from './terminal';
+import { scheduleUsage, type UsageDelivery } from './usage';
 import { type ExternalInput, type PreparedEvent, prepareEvents } from './wire';
 
 type Ack = {
@@ -32,7 +33,7 @@ async function ingest(
   actor: Scope,
   body: ExternalInput,
   slice: PreparedEvent[],
-  afterCommit: (() => void)[],
+  deliveries: UsageDelivery[],
 ): Promise<Ack> {
   const { db, state, row } = turn;
   if (
@@ -89,7 +90,7 @@ async function ingest(
   if (body.mode === 'batch') {
     if (ack.stopRequested && !head.finishReason) return ack;
     if (!head.finishReason && stored.status !== 'claimed') fenced();
-    return projectExternal(turn, head, slice, afterCommit);
+    return projectExternal(turn, head, slice, deliveries);
   }
   if (head.finishReason) {
     if (head.finishReason !== body.finishReason || sourceSeq !== body.sourceSeq) reused();
@@ -145,11 +146,11 @@ export async function receiveExternal(
       bytes += item.size;
       slice.push(item);
     }
-    const afterCommit: (() => void)[] = [];
+    const deliveries: UsageDelivery[] = [];
     let ack: Ack;
     try {
       ack = await withLockedTurn(db, config, turnId, (turn) =>
-        ingest(turn, actor, body, slice, afterCommit),
+        ingest(turn, actor, body, slice, deliveries),
       );
     } catch (error) {
       if (error instanceof ConnectError) throw error;
@@ -157,7 +158,7 @@ export async function receiveExternal(
       if (last) return { ...last, retryFrom: last.sourceSeq + 1 };
       throw new Error('External transcript was not acknowledged', { cause: error });
     }
-    for (const action of afterCommit) action();
+    scheduleUsage(db, config.LOOP_DEPLOYMENT_ID, deliveries);
     if (ack.eventId) scheduleCommand(db, config, ack.eventId);
     delete ack.eventId;
     last = ack;

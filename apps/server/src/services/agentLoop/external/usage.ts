@@ -1,0 +1,142 @@
+import type { LoopExternalUsage } from '@lobechat/types';
+import { and, eq, isNull, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
+
+import { deliverHeteroTurnUsage } from '@/business/server/agent-run/heteroTurnUsage';
+import { agentLoopOutbox as outbox, agentOperations } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+
+import { type LockedTurn, sha256 } from '../state';
+
+export type UsageDelivery = { id: string; acceptedSeq: number };
+const count = z.number().int().nonnegative().max(2147483647).optional();
+const label = z
+  .string()
+  .regex(/^[\w.:+@/-]{1,128}(?:\[\d{1,4}[km]\])?$/i)
+  .optional();
+const usageSchema = z.object({
+  messageId: z.string().min(1).max(256),
+  model: label,
+  provider: label,
+  subagent: z.boolean(),
+  usage: z.object({
+    inputCachedTokens: count,
+    inputCacheMissTokens: count,
+    inputWriteCacheTokens: count,
+    outputReasoningTokens: count,
+    totalOutputTokens: count,
+  }),
+});
+
+/** Cumulative counts only. A device cannot supply the billable actor, the
+ * acceptance timestamp or the operation. Unknown nested fields never leave
+ * the reducer, even when an adapter attaches additional private metadata. */
+export function collectExternalUsage() {
+  const pending = new Map<string, LoopExternalUsage>();
+  const collect = (observation: unknown) => {
+    if (!deliverHeteroTurnUsage) return;
+    const accepted = usageSchema.safeParse(observation);
+    if (!accepted.success) return;
+    const { usage, messageId } = accepted.data;
+    if (!Object.values(usage).some((value) => value !== undefined)) return;
+    if ((usage.outputReasoningTokens ?? 0) > (usage.totalOutputTokens ?? 0)) return;
+    pending.set(messageId, accepted.data);
+  };
+  return { collect, pending };
+}
+
+/** Commit the latest cumulative observation in the same transaction as the
+ * projection and producer ACK. Replacing an in-flight observation preserves
+ * the first server timestamp and fences its late acknowledgment. */
+export async function enqueueExternalUsage(
+  { db, row, state }: LockedTurn,
+  reports: Map<string, LoopExternalUsage>,
+  sourceSeq: number,
+) {
+  if (!reports.size) return [];
+  const firstRetry = sql`now() + interval '10 seconds'`;
+  return db
+    .insert(outbox)
+    .values(
+      [...reports.values()].map((externalUsage) => ({
+        acceptedSeq: sourceSeq,
+        deploymentId: state.deploymentId,
+        eventId: 'external-usage:' + sha256(JSON.stringify([row.id, externalUsage.messageId])),
+        externalUsage,
+        generation: state.generation,
+        kind: 'external-usage' as const,
+        nextAt: firstRetry,
+        turnId: row.id,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [outbox.deploymentId, outbox.eventId],
+      set: {
+        acceptedSeq: sourceSeq,
+        ackAt: null,
+        attempts: 0,
+        externalUsage: sql`excluded.external_usage`,
+        nextAt: firstRetry,
+      },
+      setWhere: lt(outbox.acceptedSeq, sourceSeq),
+    })
+    .returning({ id: outbox.id, acceptedSeq: outbox.acceptedSeq });
+}
+
+export async function deliverExternalUsage(
+  db: LobeChatDatabase,
+  deploymentId: string,
+  event: UsageDelivery,
+) {
+  const pending = and(
+    eq(outbox.id, event.id),
+    eq(outbox.kind, 'external-usage'),
+    eq(outbox.deploymentId, deploymentId),
+    eq(outbox.acceptedSeq, event.acceptedSeq),
+    isNull(outbox.ackAt),
+  );
+  const [accepted] = await db
+    .select({
+      externalUsage: outbox.externalUsage,
+      occurredAt: outbox.createdAt,
+      operationId: agentOperations.id,
+      userId: agentOperations.userId,
+      workspaceId: agentOperations.workspaceId,
+    })
+    .from(outbox)
+    .innerJoin(agentOperations, eq(agentOperations.id, outbox.turnId))
+    .where(pending);
+  if (!accepted) return;
+  if (!deliverHeteroTurnUsage || !accepted.externalUsage) {
+    throw new Error('External usage consumer unavailable');
+  }
+  await deliverHeteroTurnUsage(
+    {
+      ...usageSchema.parse(accepted.externalUsage),
+      operationId: accepted.operationId,
+      userId: accepted.userId,
+      workspaceId: accepted.workspaceId ?? undefined,
+    },
+    { sourceSeq: event.acceptedSeq, occurredAt: accepted.occurredAt },
+  );
+  await db
+    .update(outbox)
+    .set({ ackAt: sql`now()`, externalUsage: null })
+    .where(pending);
+}
+
+/** The first attempt is best-effort. A stopped host or a failed consumer
+ * leaves the row due for the regular outbox drainer after the short lease. */
+export function scheduleUsage(db: LobeChatDatabase, deploymentId: string, items: UsageDelivery[]) {
+  if (items.length)
+    afterUnscoped(async () => {
+      for (const item of items) {
+        try {
+          await deliverExternalUsage(db, deploymentId, item);
+        } catch {
+          console.warn('[AgentLoop] External usage delivery deferred', { eventId: item.id });
+        }
+      }
+    });
+}

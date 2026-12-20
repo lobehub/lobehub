@@ -80,7 +80,8 @@ export interface HeterogeneousPersistenceHandlerDeps {
    * cursor and tool pointers are scoped to this operation, never the topic. */
   delegated?: {
     assistantId: string;
-    afterCommit: (() => void)[];
+    restoreSubagents: (parents: ReadonlySet<string>) => Promise<MainAgentRunState['subagents']>;
+    recordUsage: (observation: unknown) => void;
     createdAssistants: Set<string>;
     lastStepIndex: number;
     scrubText: (text: string) => string;

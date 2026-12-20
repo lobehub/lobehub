@@ -15,6 +15,7 @@ import { expireAction } from './actions';
 import { drainAdmissions } from './admission';
 import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
+import { deliverExternalUsage } from './external/usage';
 import { deliverCompletion } from './hostHooks';
 import { drainLegacyQueue } from './legacyQueue';
 import { startResultStorage } from './resultObjects/maintenance';
@@ -116,6 +117,10 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
   const batch = await claimBatch(db, deployment.LOOP_DEPLOYMENT_ID);
   for (const event of batch) {
     try {
+      if (event.kind === 'external-usage') {
+        await deliverExternalUsage(db, deployment.LOOP_DEPLOYMENT_ID, event);
+        continue;
+      }
       if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
       else if (event.kind === 'child-start')
         await launchChild(db, deployment, event.turnId, event.eventId, (scope, params) =>

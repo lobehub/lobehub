@@ -25,3 +25,9 @@ export interface HeteroTurnUsage {
  * deployment never delays or fails the run's persistence.
  */
 export const onHeteroTurnUsage = async (_turn: HeteroTurnUsage): Promise<void> => {};
+
+/** Optional durable consumer for server-accepted device usage. Absence keeps
+ * self-hosted runs free of bookkeeping for unused callbacks. */
+export const deliverHeteroTurnUsage:
+  | ((turn: HeteroTurnUsage, observation: { occurredAt: Date; sourceSeq: number }) => Promise<void>)
+  | undefined = undefined;

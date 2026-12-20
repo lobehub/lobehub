@@ -16,7 +16,9 @@ import {
   type HeterogeneousPersistenceHandlerDeps,
 } from '../../heterogeneousAgent/HeterogeneousPersistenceHandler';
 import { fenced, invalid, type LockedTurn, reused } from '../state';
+import { restoreExternalSubagents } from './subagents';
 import type { ExternalHead } from './terminal';
+import { collectExternalUsage, enqueueExternalUsage, type UsageDelivery } from './usage';
 import { type PreparedEvent, scrubText } from './wire';
 
 type Cursor = { sourceSeq: number; resyncSnapshots?: string[]; retryFrom?: number };
@@ -99,7 +101,7 @@ export async function projectExternal(
   turn: LockedTurn,
   head: ExternalHead,
   events: PreparedEvent[],
-  afterCommit: (() => void)[],
+  deliveries: UsageDelivery[],
 ): Promise<Cursor> {
   const { db, row, state } = turn;
   if (!row.topicId) fenced();
@@ -108,8 +110,10 @@ export async function projectExternal(
   if (!fresh.length) return { sourceSeq };
   if (head.finishReason || state.phase === 'committed' || state.stopRequested) fenced();
   if (fresh[0].sourceSeq !== sourceSeq + 1) return { sourceSeq, retryFrom: sourceSeq + 1 };
+  const usage = collectExternalUsage();
   const delegated: NonNullable<HeterogeneousPersistenceHandlerDeps['delegated']> = {
-    afterCommit,
+    recordUsage: usage.collect,
+    restoreSubagents: (parents) => restoreExternalSubagents(turn, parents),
     assistantId: head.assistantId,
     lastStepIndex: head.lastStepIndex,
     createdAssistants: new Set(sourceSeq ? [] : [state.assistantMessageId]),
@@ -170,5 +174,6 @@ export async function projectExternal(
       tailId: projected.main.lastSpineMessageId,
     })
     .where(eq(sessions.turnId, row.id));
+  deliveries.push(...(await enqueueExternalUsage(turn, usage.pending, committedSeq)));
   return { sourceSeq: committedSeq };
 }

@@ -2,13 +2,16 @@ import { randomUUID } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentLoopAdmissions,
   agentLoopExternalEvents,
+  agentLoopHistory,
+  agentLoopInbox,
+  agentLoopOutbox,
   agentLoopReceipts,
   agentOperations,
   agents,
@@ -26,13 +29,20 @@ import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLo
 import { claim, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
 import { receiveExternal } from './external/ingress';
+import { deliverExternalUsage } from './external/usage';
 import { externalInput } from './external/wire';
-import { submitCommand } from './inbox';
+import { stopOwnedTurn, submitCommand } from './inbox';
+import { drainOutbox } from './outbox';
 import { sha256 } from './state';
 import { withLockedTurn } from './transaction';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
+const { consumer } = vi.hoisted(() => ({ consumer: vi.fn(async (..._args: unknown[]) => {}) }));
+vi.mock('@/business/server/agent-run/heteroTurnUsage', () => ({
+  deliverHeteroTurnUsage: consumer,
+  onHeteroTurnUsage: vi.fn(),
+}));
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   negotiate: vi.fn(async () =>
@@ -200,6 +210,251 @@ async function begin() {
 }
 
 describe('device-owned external sampling', () => {
+  it('durably meters the original actor after restart, fences stale ACKs, and drops the private envelope only on success', async () => {
+    const { turnId, event, submit } = await begin();
+    consumer.mockClear();
+    await submit({ mode: 'claim' });
+    const report = (seq: number, count: number) =>
+      event(seq, 'step_complete', {
+        phase: 'turn_metadata',
+        model: 'gpt-5',
+        provider: 'codex',
+        usage: {
+          totalOutputTokens: count,
+          inputCacheMissTokens: 89,
+          prompt: 'never retain this',
+          userId: 'wrong',
+          workspaceId: 'wrong',
+        },
+      });
+    const first = {
+      mode: 'batch',
+      events: [event(1, 'stream_start', { newStep: false }), report(2, 12), report(3, 50)],
+    };
+    const pending = async () =>
+      (
+        await db
+          .select({
+            id: agentLoopOutbox.id,
+            kind: agentLoopOutbox.kind,
+            acceptedSeq: agentLoopOutbox.acceptedSeq,
+            ackAt: agentLoopOutbox.ackAt,
+            externalUsage: agentLoopOutbox.externalUsage,
+            createdAt: agentLoopOutbox.createdAt,
+          })
+          .from(agentLoopOutbox)
+          .where(eq(agentLoopOutbox.turnId, turnId))
+      ).filter((item) => item.kind === 'external-usage');
+    expect(await submit(first)).toMatchObject({ sourceSeq: 3 });
+    expect(await submit(first)).toMatchObject({ sourceSeq: 3 });
+    expect(consumer).not.toHaveBeenCalled();
+    const [queued] = await pending();
+    expect(queued.externalUsage).toEqual({
+      messageId: 'msg_external_assistant',
+      model: 'gpt-5',
+      provider: 'codex',
+      subagent: false,
+      usage: { totalOutputTokens: 50, inputCacheMissTokens: 89 },
+    });
+    expect(queued.ackAt).toBeNull();
+
+    // A failed post-commit attempt leaves the charge pending. While an older
+    // delivery is running, the next report cannot lose its own acknowledgment.
+    consumer.mockRejectedValueOnce(new Error('offline'));
+    await expect(deliverExternalUsage(db, 'test', queued)).rejects.toThrow('offline');
+    expect((await pending())[0].ackAt).toBeNull();
+    consumer.mockImplementationOnce(async () => {
+      expect(await submit({ mode: 'batch', events: [report(4, 90)] })).toMatchObject({
+        sourceSeq: 4,
+      });
+    });
+    await deliverExternalUsage(db, 'test', queued);
+    await deliverExternalUsage(db, 'test', queued);
+    expect(consumer).toHaveBeenCalledTimes(2);
+    expect(await pending()).toMatchObject([
+      { acceptedSeq: 4, ackAt: null, externalUsage: { usage: { totalOutputTokens: 90 } } },
+    ]);
+
+    // Recover in an independent drainer with no request-local reducer or hooks.
+    await db
+      .update(agentLoopOutbox)
+      .set({ nextAt: new Date(Date.now() + 60000) })
+      .where(eq(agentLoopOutbox.turnId, turnId));
+    await db
+      .update(agentLoopOutbox)
+      .set({ nextAt: new Date(0) })
+      .where(eq(agentLoopOutbox.id, queued.id));
+    await drainOutbox(db, deployment);
+    expect(consumer).toHaveBeenCalledTimes(3);
+    expect(consumer).toHaveBeenLastCalledWith(
+      {
+        messageId: 'msg_external_assistant',
+        model: 'gpt-5',
+        provider: 'codex',
+        subagent: false,
+        usage: { totalOutputTokens: 90, inputCacheMissTokens: 89 },
+        operationId: turnId,
+        userId,
+        workspaceId: undefined,
+      },
+      { sourceSeq: 4, occurredAt: queued.createdAt },
+    );
+    expect(await pending()).toMatchObject([
+      { acceptedSeq: 4, ackAt: expect.any(Date), externalUsage: null },
+    ]);
+    await drainOutbox(db, deployment);
+    expect(consumer).toHaveBeenCalledTimes(3);
+  });
+
+  it('binds concurrent quota interrupts to the producer operation and never targets a replacement run', async () => {
+    const { turnId, submit } = await begin();
+    await submit({ mode: 'claim' });
+    for (const [name, value] of Object.entries(deployment)) vi.stubEnv(name, String(value));
+    try {
+      await expect(stopOwnedTurn(db, turnId, { userId: 'someone-else' }, {})).rejects.toBeDefined();
+      await expect(
+        stopOwnedTurn(db, turnId, { userId, workspaceId: 'someone-else' }, {}),
+      ).rejects.toBeDefined();
+      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: false });
+      const stop = () => stopOwnedTurn(db, turnId, { userId }, {});
+      const results = await Promise.all([stop(), stop(), stop()]);
+      expect(results).toEqual(
+        Array.from({ length: 3 }, () => ({ success: true, operationId: turnId })),
+      );
+      const requests = await db
+        .select({ commandId: agentLoopInbox.commandId })
+        .from(agentLoopInbox)
+        .where(and(eq(agentLoopInbox.turnId, turnId), eq(agentLoopInbox.kind, 'stop')));
+      expect(requests).toEqual([{ commandId: 'stop:' + turnId }]);
+      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('uses persisted subagent message ids and never exposes the child prompt in the delivery', async () => {
+    const { turnId, submit, event } = await begin();
+    await submit({ mode: 'claim' });
+    const child = {
+      parentToolCallId: 'spawn-1',
+      spawnMetadata: { prompt: 'private', subagentType: 'Explore' },
+      subagentMessageId: 'provided-by-cli',
+    };
+    await submit({
+      mode: 'batch',
+      events: [
+        event(1, 'stream_start', { newStep: false }),
+        event(2, 'stream_chunk', { chunkType: 'text', content: 'partial', subagent: child }, 1),
+      ],
+    });
+    expect(
+      await submit({
+        mode: 'batch',
+        events: [
+          event(
+            3,
+            'step_complete',
+            {
+              phase: 'turn_metadata',
+              model: 'claude-sonnet-4-6[1m]',
+              subagent: child,
+              usage: { inputCacheMissTokens: 19, totalOutputTokens: 7 },
+            },
+            2,
+          ),
+        ],
+      }),
+    ).toMatchObject({ sourceSeq: 3 });
+    const [{ externalUsage }] = await db
+      .select({ externalUsage: agentLoopOutbox.externalUsage })
+      .from(agentLoopOutbox)
+      .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'external-usage')));
+    expect(externalUsage?.messageId).toMatch(/^msg_/);
+    expect(externalUsage).toEqual({
+      messageId: expect.any(String),
+      subagent: true,
+      model: 'claude-sonnet-4-6[1m]',
+      usage: { inputCacheMissTokens: 19, totalOutputTokens: 7 },
+    });
+    const [persisted] = await db
+      .select({ id: messages.id, role: messages.role })
+      .from(messages)
+      .where(eq(messages.id, externalUsage!.messageId));
+    expect(persisted).toEqual({ id: externalUsage?.messageId, role: 'assistant' });
+  });
+
+  it('restores the actual tail after a same-batch boundary and rolls back a missing attachment without forking', async () => {
+    const { turnId, submit, event } = await begin();
+    await submit({ mode: 'claim' });
+    const child = (subagentMessageId: string) => ({
+      parentToolCallId: 'spawn-together',
+      spawnMetadata: { prompt: 'child path', subagentType: 'Explore' },
+      subagentMessageId,
+    });
+    const text = (seq: number, id: string, content: string) =>
+      event(seq, 'stream_chunk', { chunkType: 'text', content, subagent: child(id) }, seq);
+    await submit({
+      mode: 'batch',
+      events: [
+        event(1, 'stream_start', { newStep: false }),
+        text(2, 'first', 'A'),
+        text(3, 'latest', 'B'),
+      ],
+    });
+    const children = () =>
+      db
+        .select({ id: messages.id, content: messages.content, parentId: messages.parentId })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.topicId, topicId),
+            eq(messages.role, 'assistant'),
+            isNotNull(messages.threadId),
+          ),
+        );
+    const all = await children();
+    expect(all).toHaveLength(2);
+    const tail = all.find((item) => item.content === 'B')!;
+    expect(all.some((item) => item.id === tail.parentId && item.content === 'A')).toBe(true);
+    await submit({ mode: 'batch', events: [text(4, 'latest', 'C')] });
+    expect(await children()).toContainEqual({ ...tail, content: 'BC' });
+    const pointers = await db
+      .delete(agentLoopHistory)
+      .where(and(eq(agentLoopHistory.turnId, turnId), eq(agentLoopHistory.messageId, tail.id)))
+      .returning();
+    const next = { mode: 'batch', events: [text(5, 'latest', 'D')] };
+    await expect(submit(next)).rejects.toBeDefined();
+    expect((await submit({ mode: 'probe' })).sourceSeq).toBe(4);
+    expect(await children()).toHaveLength(2);
+    await db.insert(agentLoopHistory).values(pointers);
+    expect((await submit(next)).sourceSeq).toBe(5);
+    expect(await children()).toContainEqual({ ...tail, content: 'BCD' });
+  });
+
+  it('never activates a callback for invalid counters or arbitrary external metadata', async () => {
+    const { turnId, submit, event } = await begin();
+    await submit({ mode: 'claim' });
+    expect(
+      await submit({
+        mode: 'batch',
+        events: [
+          event(1, 'stream_start', { newStep: false }),
+          event(2, 'step_complete', { phase: 'turn_metadata', usage: { totalOutputTokens: -3 } }),
+          event(3, 'step_complete', {
+            phase: 'turn_metadata',
+            usage: { totalOutputTokens: 4, outputReasoningTokens: 5 },
+          }),
+          event(4, 'step_complete', { phase: 'turn_metadata', usage: { private: 'body' } }),
+        ],
+      }),
+    ).toMatchObject({ sourceSeq: 4 });
+    const rows = await db
+      .select({ kind: agentLoopOutbox.kind })
+      .from(agentLoopOutbox)
+      .where(eq(agentLoopOutbox.turnId, turnId));
+    expect(rows.map((item) => item.kind)).not.toContain('external-usage');
+  });
+
   it('binds one producer and acknowledges only its contiguous, durable, redacted history', async () => {
     const { identity, submit, event, duplicate, commit, turnId } = await begin();
     await expect(submit({ mode: 'claim' }, 'other')).rejects.toMatchObject({
