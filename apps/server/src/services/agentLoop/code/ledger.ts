@@ -1,5 +1,6 @@
 import type { LoopAction, LoopActionDecision } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import pMap from 'p-map';
 
 import {
   agentLoopActions as actions,
@@ -129,8 +130,9 @@ export async function pendingCodeCalls(turn: LockedTurn, parents: LoopAction[]) 
         ),
       ),
     );
-  return Promise.all(
-    rows.map(async (item) => {
+  return pMap(
+    rows,
+    async (item) => {
       const parent = parents.find((row) => row.actionId === item.parent);
       if (!parent) revoked();
       const { args, target } = await unseal(turn, item);
@@ -147,7 +149,8 @@ export async function pendingCodeCalls(turn: LockedTurn, parents: LoopAction[]) 
         parentActionId: item.parent,
         version: item.version,
       } satisfies LoopAction;
-    }),
+    },
+    { concurrency: 8 },
   );
 }
 

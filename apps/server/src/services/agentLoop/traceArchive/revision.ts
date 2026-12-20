@@ -1,3 +1,4 @@
+import type { AgentTraceArchive } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
 import {
@@ -23,7 +24,7 @@ export const missingSteps = 'accepted trace steps missing after grace period';
 // row lock. A seal alone never proves contiguous coverage or valid references.
 export async function publishRevision(
   tx: LobeChatDatabase,
-  archive: typeof archives.$inferSelect,
+  archive: AgentTraceArchive,
   completedAt: Date | null,
 ) {
   const { operationId, cause, epoch, coveredSeq, receivedSeq, expectedSeq } = archive;

@@ -437,6 +437,14 @@ describe('loop deletion obligations', () => {
       .from(ops)
       .where(eq(ops.id, turnId));
     expect(op.retired).toBeInstanceOf(Date);
+    // Check immediate retirement against the database clock that stamped
+    // it, then move the due job into the past for the host-clock sweep.
+    const expired = await db
+      .update(archives)
+      .set({ expiresAt: createdAt })
+      .where(and(eq(archives.operationId, turnId), sql`${archives.expiresAt} <= now()`))
+      .returning({ id: archives.operationId });
+    expect(expired).toEqual([{ id: turnId }]);
     await drainArchives(db, deploymentId, bucket);
     expect(files.has(key)).toBe(false);
     expect(files.has(result)).toBe(true);

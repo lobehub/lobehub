@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { zstdDecompressSync } from 'node:zlib';
 
 import { create } from '@bufbuild/protobuf';
@@ -13,7 +14,8 @@ import { TraceBatchSchema, TraceSealSchema } from '@/server/modules/AgentLoop/pr
 import { FileS3 } from '@/server/modules/S3';
 
 import { digest, schema, type TraceObjects } from './codec';
-import { drainArchives, exportTrace } from './export';
+import { drainArchives, exportTrace, purgeTracePage } from './export';
+import { contextSchema } from './pool';
 import { publication, traceIndex, traceStep } from './read';
 import { scheduleArchiveCheck } from './reconcile';
 import { readPool } from './resolve';
@@ -191,6 +193,50 @@ describe('immutable trace publication', () => {
       .update(agentOperations)
       .set({ metadata: { loop: { ...loop, traceSealStatus: 'done' } } })
       .where(eq(agentOperations.id, operationId));
+
+  it('classifies a not-yet-contiguous export before opening storage', async () => {
+    await check();
+    await expect(exportTrace(db, await readOperation(), bucket)).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(objects.uploadStream).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid purge roots before accessing storage', async () => {
+    await expect(purgeTracePage(bucket, 'agent-traces/v1/')).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+    expect(objects.listFileKeys).not.toHaveBeenCalled();
+    expect(objects.deleteFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps at most four deletions active and a failed page available for retry', async () => {
+    const root = 'agent-traces/v1/' + 'a'.repeat(64) + '/' + 'b'.repeat(64) + '/';
+    const files = Array.from({ length: 10 }, (_, i) => root + 'snapshot-' + (i + 1) + '.json.zst');
+    let active = 0,
+      peak = 0;
+    const seen = new Set<string>();
+    let fail = true;
+    const storage = {
+      listFileKeys: async () => [...files, root + 'not-a-snapshot', 'unowned'],
+      deleteFile: async (key: string) => {
+        peak = Math.max(peak, ++active);
+        await nextTurn();
+        active--;
+        if (fail && key === files[1]) throw new Error('temporary');
+        seen.add(key);
+        return { $metadata: {} };
+      },
+    };
+    await expect(purgeTracePage(storage, root)).rejects.toThrow('temporary');
+    expect(peak).toBe(4);
+    expect(active).toBe(0);
+    expect(seen.size).toBeLessThan(files.length - 1);
+    expect(seen.has(files[1])).toBe(false);
+    fail = false;
+    await expect(purgeTracePage(storage, root)).resolves.toBe(true);
+    expect(seen).toEqual(new Set(files));
+  });
 
   it.each([true, false])(
     'recovers a lost producer seal through settlement, steps first=%s',
@@ -446,16 +492,16 @@ describe('immutable trace publication', () => {
     await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
     expect(memory.size).toBe(0);
   });
-  it(
-    'resolves a 500-call prefix once per segment and keeps the export incremental',
+  it.each([50, 40])(
+    'resolves a 500-call prefix once per segment and keeps the export incremental (%i calls per batch)',
     { timeout: 60_000 },
-    async () => {
+    async (width) => {
       await db
         .update(agentOperations)
         .set({ metadata: { loop: { ...loop, traceSeq: 500 } } })
         .where(eq(agentOperations.id, operationId));
-      for (let first = 1; first <= 500; first += 50) {
-        const steps = Array.from({ length: 50 }, (_, index) => {
+      for (let first = 1; first <= 500; first += width) {
+        const steps = Array.from({ length: Math.min(width, 501 - first) }, (_, index) => {
           const seq = first + index;
           const message = `m-${seq}`;
           const node = `list-${seq}`;
@@ -491,13 +537,16 @@ describe('immutable trace publication', () => {
       expect(step.contextEngine?.output).toMatchObject(
         Array.from({ length: 500 }, (_, i) => ({ content: `private-message-${i + 1}` })),
       );
-      expect(objects.getFileByteArray).toHaveBeenCalledTimes(10);
+      const segments = Math.ceil(500 / width);
+      expect(objects.getFileByteArray).toHaveBeenCalledTimes(segments);
+      objects.getFileByteArray.mockClear();
       const key = await exportTrace(db, await readOperation(), bucket);
+      expect(objects.getFileByteArray).toHaveBeenCalledTimes(segments);
       const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
       expect(file.steps[499].context.payload).toEqual({ temperature: 0 });
       expect(file.steps[499].contextEngine).not.toHaveProperty('output');
       expect(Object.keys(file.steps[499].contextEngine.pool)).toHaveLength(2);
-      if (process.env.LOOP_TEST_TRACE_PROFILE === '1') await profileSteps();
+      if (width === 50 && process.env.LOOP_TEST_TRACE_PROFILE === '1') await profileSteps();
     },
   );
   it('reads a reset at step 500 without scanning the discarded prefix or expanding its parameter owners', async () => {
@@ -716,6 +765,101 @@ describe('immutable trace publication', () => {
     expect(file.steps[2].contextEngine.pool['list-3']).toEqual({ base: 'list-2', refs: ['m-3'] });
   });
 
+  it('preserves special dictionary keys across validation, frozen reads and legacy exports', async () => {
+    const inputRefs = {
+      ['__proto__']: 'constructor',
+      constructor: 'prototype',
+      prototype: '__proto__',
+      hasOwnProperty: 'hasOwnProperty',
+      toString: 'toString',
+      temperature: '__proto__',
+    };
+    const pool = {
+      ['__proto__']: 0,
+      constructor: { ownValue: 'trace', ['__proto__']: { nested: true } },
+      prototype: 'label',
+      hasOwnProperty: null,
+      toString: false,
+    };
+    // Go interns each parameter under its first input key, then can reuse
+    // the value under another key without sending the dictionary again.
+    const first = makeStep(1, {
+      contextEngine: {
+        inputRefs: {
+          activate: '__proto__',
+          model: 'prototype',
+          descriptor: 'constructor',
+          index: 'hasOwnProperty',
+          enabled: 'toString',
+        },
+        pool,
+      },
+    });
+    const second = makeStep(2, { contextEngine: { inputRefs } });
+    await appendTrace(db, deployment, bucket, {
+      ...batch(1),
+      steps: create(TraceBatchSchema, { steps: [first] }).steps,
+    });
+    await appendTrace(db, deployment, bucket, {
+      ...batch(2),
+      steps: create(TraceBatchSchema, { steps: [second] }).steps,
+    });
+    await appendTrace(db, deployment, bucket, batch(3));
+    expect((await sealTrace(db, deployment, seal)).state).toBe('ready');
+    const { step } = await traceStep(db, { operationId, stepIndex: 1 }, bucket);
+    const input = step.contextEngine?.input;
+    expect(Object.getPrototypeOf(input!)).toBeNull();
+    expect(input).toEqual({
+      ['__proto__']: pool.constructor,
+      constructor: 'label',
+      prototype: 0,
+      hasOwnProperty: null,
+      toString: false,
+      temperature: 0,
+    });
+    expect(step.context?.payload).toEqual({ temperature: 0 });
+    expect(Object.hasOwn(Object.prototype, 'ownValue')).toBe(false);
+    const key = await exportTrace(db, await readOperation(), bucket);
+    const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
+    expect(file.steps[0].contextEngine.pool).toEqual(pool);
+    expect(file.steps[1].contextEngine.inputRefs).toEqual(inputRefs);
+    expect(file.steps[1].context.payload).toEqual({ temperature: 0 });
+    const checked = contextSchema.parse({ inputRefs, pool });
+    expect(checked.inputRefs).toEqual(inputRefs);
+    expect(checked.pool).toEqual(pool);
+  });
+
+  it('cold-loads previously unreferenced parameters once when exporting a historical dictionary', async () => {
+    const tools = [{ type: 'function', function: { name: 'fixture' } }];
+    const pool = { ['__proto__']: 0, data: tools };
+    const inputRefs = { temperature: '__proto__', tools: 'data' };
+    for (const seq of [1, 2, 3]) {
+      const contextEngine = seq === 1 ? { pool } : { inputRefs };
+      const steps = create(TraceBatchSchema, { steps: [makeStep(seq, { contextEngine })] }).steps;
+      await appendTrace(db, deployment, bucket, { ...batch(seq), steps });
+    }
+    expect((await sealTrace(db, deployment, seal)).state).toBe('ready');
+    const { step } = await traceStep(db, { operationId, stepIndex: 1 }, bucket);
+    expect(step.context?.payload).toEqual({ temperature: 0, tools });
+    objects.getFileByteArray.mockClear();
+    const key = await exportTrace(db, await readOperation(), bucket);
+    const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
+    expect(file.steps[1].context.payload).toEqual(step.context?.payload);
+    expect(file.steps[2].context.payload).toEqual({ temperature: 0 });
+    // Three streamed batches and a single cold read for both parameters.
+    expect(objects.getFileByteArray).toHaveBeenCalledTimes(4);
+  });
+
+  it('validates special input names with the same reference bounds before any upload', async () => {
+    const steps = create(TraceBatchSchema, {
+      steps: [makeStep(1, { contextEngine: { inputRefs: { ['__proto__']: '' } } })],
+    }).steps;
+    await expect(appendTrace(db, deployment, bucket, { ...batch(1), steps })).rejects.toMatchObject(
+      { code: Code.InvalidArgument },
+    );
+    expect(objects.uploadBuffer).not.toHaveBeenCalled();
+  });
+
   it('marks a broken reference incomplete instead of exporting a seemingly valid snapshot', async () => {
     const broken = create(TraceBatchSchema, {
       ...identity,
@@ -731,7 +875,9 @@ describe('immutable trace publication', () => {
     });
     await appendTrace(db, deployment, bucket, broken);
     expect((await sealTrace(db, deployment, seal)).state).toBe('incomplete');
-    await expect(exportTrace(db, await readOperation(), bucket)).rejects.toThrow();
+    await expect(exportTrace(db, await readOperation(), bucket)).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
     expect(objects.uploadStream).not.toHaveBeenCalled();
   });
   it('fills gaps without changing a previously published range and exports the legacy shape', async () => {
@@ -842,7 +988,9 @@ describe('immutable trace publication', () => {
       unavailableSteps: [0, 2],
     });
     expect((await read(1)).step.stepIndex).toBe(1);
-    await expect(exportTrace(db, await readOperation(), bucket, version)).rejects.toThrow();
+    await expect(exportTrace(db, await readOperation(), bucket, version)).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
     await appendTrace(db, deployment, bucket, batch(1, 2));
     expect((await index()).unavailableSteps).toEqual([0, 2]);
     await appendTrace(db, deployment, bucket, batch(1));

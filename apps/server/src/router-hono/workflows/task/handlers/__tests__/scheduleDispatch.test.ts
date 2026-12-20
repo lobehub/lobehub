@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -250,6 +252,85 @@ describe('scheduleDispatch', () => {
         url: 'https://example.com/api/workflows/task/schedule-execute',
       });
     });
+  });
+
+  it.each([false, true])(
+    'bounds in-flight work and releases only failed handoffs (queue=%s)',
+    async (queue) => {
+      mocks.appEnv.enableQueueAgentRuntime = queue;
+      vi.stubEnv('APP_URL', 'https://app.test');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const tasks = Array.from({ length: 21 }, (_, i) => ({
+        ...dailyNineTask(null),
+        id: 'task-' + i,
+      }));
+      mocks.getScheduledTasks.mockResolvedValue(tasks);
+      let active = 0,
+        peak = 0,
+        reserving = 0,
+        pending = 0;
+      const delivered: string[] = [];
+      const released: string[] = [];
+      mocks.swapDispatchedScheduleOccurrence.mockImplementation(
+        async (_db, id: string, expected: string | null) => {
+          if (expected) {
+            released.push(id);
+            if (id === 'task-3') throw new Error('release unavailable');
+            return true;
+          }
+          pending = Math.max(pending, ++reserving);
+          await nextTurn();
+          reserving--;
+          if (id === 'task-1') throw new Error('reservation unavailable');
+          return id !== 'task-2';
+        },
+      );
+      const run = (id: string) => {
+        delivered.push(id);
+        if (id === 'task-3') throw new Error('synchronous failure');
+        peak = Math.max(peak, ++active);
+        return nextTurn().then(() => {
+          active--;
+          if (id === 'task-4') throw new Error('asynchronous failure');
+        });
+      };
+      mocks.runScheduleTick.mockImplementation(run);
+      mocks.publishJSON.mockImplementation(({ body }) => run(body.taskId));
+      expect(await dispatch(false)).toMatchObject({ status: 200, dispatched: 17, due: 21 });
+      expect(peak).toBe(queue ? 8 : 5);
+      expect(pending).toBe(8);
+      expect(delivered).toEqual(tasks.filter((_, i) => i !== 1 && i !== 2).map((t) => t.id));
+      expect(released.sort()).toEqual(['task-3', 'task-4']);
+    },
+  );
+
+  it('gives back all reservations on queue configuration failure with bounded database concurrency', async () => {
+    vi.stubEnv('APP_URL', '');
+    mocks.appEnv.enableQueueAgentRuntime = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tasks = Array.from({ length: 16 }, (_, i) => ({
+      ...dailyNineTask(null),
+      id: 'task-' + i,
+    }));
+    mocks.getScheduledTasks.mockResolvedValue(tasks);
+    const restored: string[] = [];
+    let active = 0,
+      peak = 0;
+    mocks.swapDispatchedScheduleOccurrence.mockImplementation(
+      async (_db, id: string, expected: string | null) => {
+        if (expected) {
+          peak = Math.max(peak, ++active);
+          await nextTurn();
+          active--;
+          restored.push(id);
+        }
+        return true;
+      },
+    );
+    expect(await dispatch(false)).toMatchObject({ status: 500 });
+    expect(peak).toBe(8);
+    expect(restored).toEqual(tasks.map((t) => t.id));
+    expect(mocks.publishJSON).not.toHaveBeenCalled();
   });
 
   describe('inline dispatch', () => {

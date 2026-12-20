@@ -15,8 +15,14 @@ import { hostPhase, objectIo } from '@/server/utils/loopHostObservation';
 
 import { cleanupBatchSize, startCleanupPoll } from '../cleanupSchedule';
 import { decode, encode, scopeKey } from '../state';
-import { type Job, objectKey, persistObject, type Store, unavailable } from './codec';
+import { objectKey, persistObject, type ResultLocator, type Store, unavailable } from './codec';
 import { resultThreshold } from './queue';
+
+type Job = ResultLocator & {
+  attempts: number;
+  receiptId: string | null;
+  retireAt: Date | null;
+};
 
 // Lease only the small locator. Result bytes and all storage traffic stay
 // outside the claim transaction, and competing servers skip busy jobs.
@@ -51,7 +57,16 @@ async function claim(db: LobeChatDatabase, deployment: string, retiredOnly: bool
           rows.map((row) => row.id),
         ),
       )
-      .returning();
+      .returning({
+        id: objects.id,
+        attempts: objects.attempts,
+        deploymentId: objects.deploymentId,
+        receiptId: objects.receiptId,
+        retireAt: objects.retireAt,
+        digest: objects.digest,
+        scope: objects.scope,
+        size: objects.size,
+      });
   });
 }
 

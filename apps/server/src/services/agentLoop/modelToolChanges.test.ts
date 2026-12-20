@@ -219,6 +219,21 @@ function fixture(mode: AnchorMode, tracePolicy = 'full') {
   return { input, plan, send, close: () => releasePrefix(input) };
 }
 
+it('keeps added tool definitions in catalog order across multiple digest batches', async () => {
+  const f = fixture('additional_tools');
+  try {
+    await f.send();
+    const additions = Array.from({ length: 12 }, (_, i) => 'read_' + (12 - i));
+    f.plan.tools = [tool('lookup', 2n), ...additions.map((name) => tool(name))];
+    const { body, report } = await f.send();
+    expect(report).toMatchObject({ mode: 'additional_tools', additions: 1 });
+    const delta = body.input!.filter((entry) => entry.type === 'additional_tools');
+    expect(delta.map((item) => item.tools?.map((entry) => entry.name))).toEqual([additions]);
+  } finally {
+    f.close();
+  }
+});
+
 describe.each(['additional_tools', 'tool_search', 'tool_addition'] as const)(
   'negotiated %s',
   (mode) => {

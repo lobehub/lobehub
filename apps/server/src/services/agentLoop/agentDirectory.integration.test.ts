@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import { RequestTrigger } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -5,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { agents, users, workspaceMembers, workspaces } from '@/database/schemas';
+import * as permissions from '@/server/services/resourcePermission';
 import { getScopePermissions } from '@/utils/rbac';
 
 import { agentDirectory, delegationSelection, directoryChanged } from './agentDirectory';
@@ -104,6 +107,44 @@ describe('scoped delegation directory', () => {
     ]);
     expect(await agentDirectory(scope, runner, false, selected, [])).toBeUndefined();
   });
+  it('bounds concurrent permission checks and preserves mention order across batches', async () => {
+    const ids = Array.from({ length: 19 }, (_, n) => 'agt_dir_' + String(n).padStart(2, '0'));
+    await db.insert(agents).values(
+      ids.map((id) => ({
+        id,
+        workspaceId,
+        userId: me,
+        title: id,
+        visibility: 'public' as const,
+      })),
+    );
+    const original = permissions.canPerformResourceAction;
+    let active = 0,
+      peak = 0;
+    const checks = vi
+      .spyOn(permissions, 'canPerformResourceAction')
+      .mockImplementation(async (input) => {
+        peak = Math.max(peak, ++active);
+        try {
+          await nextTurn();
+          return await original(input);
+        } finally {
+          active--;
+        }
+      });
+    try {
+      const selected: HostSources['delegation'] = { mentions: ids.toReversed() };
+      const item = await agentDirectory(workspace, runner, true, selected, [api]);
+      expect(JSON.parse(item!.text).mentionedAgents.map((row: { id: string }) => row.id)).toEqual(
+        selected.mentions,
+      );
+      expect(checks).toHaveBeenCalledTimes(ids.length);
+      expect(peak).toBe(8);
+    } finally {
+      checks.mockRestore();
+    }
+  });
+
   it('revalidates actual member permissions and never lists a private target to a shared caller', async () => {
     const acl = new ResourcePermissionModel(db, workspaceId);
     await acl.setAccessLevel('agent', shared, 'use', other);

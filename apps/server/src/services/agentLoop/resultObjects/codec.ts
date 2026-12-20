@@ -3,7 +3,6 @@ import { zstdCompress, zstdDecompress } from 'node:zlib';
 
 import { Code, ConnectError } from '@connectrpc/connect';
 
-import type { agentLoopResultObjects } from '@/database/schemas';
 import type { Receipt } from '@/server/modules/AgentLoop/proto/action_pb';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type { FileS3 } from '@/server/modules/S3';
@@ -12,7 +11,14 @@ import { objectIo } from '@/server/utils/loopHostObservation';
 import { type Scope, sha256 } from '../state';
 
 export type Store = Pick<FileS3, 'getFileByteArray' | 'uploadBuffer' | 'deleteFile'>;
-export type Job = typeof agentLoopResultObjects.$inferSelect;
+/** Only the identity and size authenticated by the encrypted object. */
+export type ResultLocator = Readonly<{
+  deploymentId: string;
+  digest: string;
+  id: string;
+  scope: string;
+  size: number;
+}>;
 export type Owner = Scope & { sourceDeletedAt?: Date | null; topicId?: string | null };
 
 export const maxBytes = 8 * 1024 * 1024;
@@ -33,7 +39,7 @@ export function resultScope(owner: Owner, receipt: Receipt) {
   );
 }
 
-export function objectKey(job: Job) {
+export function objectKey(job: ResultLocator) {
   if (
     !/^[a-f0-9]{64}$/.test(job.scope) ||
     !/^[a-f0-9]{64}$/.test(job.digest) ||
@@ -49,7 +55,7 @@ export function unavailable(): never {
   throw new ConnectError('TOOL_RESULT_UNAVAILABLE', Code.Unavailable);
 }
 
-function verify(job: Job, receipt: Receipt, owner: Owner) {
+function verify(job: ResultLocator, receipt: Receipt, owner: Owner) {
   if (
     job.scope !== resultScope(owner, receipt) ||
     job.size <= 0 ||
@@ -61,13 +67,13 @@ function verify(job: Job, receipt: Receipt, owner: Owner) {
 
 // A copy of a different valid object cannot satisfy this binding. The path,
 // compression revision and byte count are authenticated alongside the ciphertext.
-function binding(job: Job) {
+function binding(job: ResultLocator) {
   return objectKey(job) + '\n' + job.size + '\n';
 }
 
 export async function restoreObject(
   store: Store,
-  job: Job,
+  job: ResultLocator,
   receipt: Receipt,
   owner: Owner,
   options?: { verifying?: boolean; signal?: AbortSignal },
@@ -96,7 +102,12 @@ export async function restoreObject(
   }
 }
 
-export async function persistObject(store: Store, job: Job, receipt: Receipt, owner: Owner) {
+export async function persistObject(
+  store: Store,
+  job: ResultLocator,
+  receipt: Receipt,
+  owner: Owner,
+) {
   verify(job, receipt, owner);
   const bytes = Buffer.from(receipt.resultJson);
   if (bytes.length !== job.size || sha256(bytes) !== job.digest) unavailable();

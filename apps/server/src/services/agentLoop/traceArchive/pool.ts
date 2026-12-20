@@ -8,13 +8,35 @@ type Context = NonNullable<StepSnapshot['contextEngine']>;
 export const digest = (bytes: Uint8Array | string) =>
   createHash('sha256').update(bytes).digest('hex');
 
-const ref = z.string().min(1).max(256);
+const isRef = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 256;
+const ref = z.custom<string>(isRef);
+const maxInputs = 1024;
+const maxValues = 65536;
+
+// Zod's default record parser skips the "__proto__" entry. Trace dictionaries
+// are serialized data, so validate every own key, even a built-in property name.
+function validDictionary(value: unknown, inputs: boolean) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  return (
+    keys.length <= (inputs ? maxInputs : maxValues) &&
+    keys.every((key) => isRef(key) && (!inputs || isRef((value as Record<string, unknown>)[key])))
+  );
+}
+
+function mapOwn<T, R>(source: Record<string, T>, project: (value: T) => R): Record<string, R> {
+  const result: Record<string, R> = Object.create(null);
+  for (const [key, value] of Object.entries(source)) result[key] = project(value);
+  return result;
+}
+
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const list = z.object({ base: ref.optional(), refs: z.array(ref).max(65536) });
 export const contextSchema = z.looseObject({
-  inputRefs: z.record(ref, ref).optional(),
+  inputRefs: z.custom<Record<string, string>>((value) => validDictionary(value, true)).optional(),
   outputRef: ref.optional(),
-  pool: z.record(ref, z.unknown()).optional(),
+  pool: z.custom<Record<string, unknown>>((value) => validDictionary(value, false)).optional(),
 });
 const manifest = z.object({
   entries: z.array(z.tuple([hash, hash])),
@@ -38,7 +60,10 @@ const broken = (): never => {
 // message or tool definition stays in its original private segment.
 export function indexContext(ce?: Context) {
   if (!ce?.pool && !ce?.inputRefs && !ce?.outputRef) return null;
-  if (Object.keys(ce.pool ?? {}).length > 65536 || Object.keys(ce.inputRefs ?? {}).length > 1024)
+  if (
+    Object.keys(ce.pool ?? {}).length > maxValues ||
+    Object.keys(ce.inputRefs ?? {}).length > maxInputs
+  )
     return broken();
   const entries = Object.entries(ce.pool ?? {}).map(([name, value]) => [
     digest(name),
@@ -114,10 +139,7 @@ export class TracePool {
 
   plan(ce: Context): FrozenPlan {
     const result: FrozenPlan = {};
-    if (ce.inputRefs)
-      result.inputs = Object.fromEntries(
-        Object.entries(ce.inputRefs).map(([k, v]) => [k, digest(v)]),
-      );
+    if (ce.inputRefs) result.inputs = mapOwn(ce.inputRefs, digest);
     if (ce.outputRef) {
       let cursor: string | undefined = digest(ce.outputRef);
       const chain: string[][] = [];
@@ -155,9 +177,7 @@ export function expandStep<T extends StepSnapshot>(
   if (!step.contextEngine || (!plan.inputs && !plan.messages)) return step;
   const { inputRefs: _inputs, outputRef: _output, pool: _pool, ...ce } = step.contextEngine;
   const resolve = (id: string) => (values.has(id) ? values.get(id) : broken());
-  const input = Object.fromEntries(
-    Object.entries(plan.inputs ?? {}).map(([k, id]) => [k, resolve(id)]),
-  );
+  const input = mapOwn(plan.inputs ?? {}, resolve);
   if (plan.inputs) ce.input = input;
   if (plan.messages) ce.output = plan.messages.map(resolve);
   return withPayload(
@@ -170,10 +190,12 @@ export function expandStep<T extends StepSnapshot>(
 // Legacy CLI readers use context.payload for generation parameters and
 // inherit the last recorded tools array. Keep the pooled messages intact
 // and only repeat definitions when they change, including an explicit reset.
-export function legacyCalls() {
+export function legacyCalls(
+  coldRead: (seq: number, ids: string[]) => Promise<Map<string, unknown>>,
+) {
   const parameters = new Map<string, unknown>();
   let previousTools: string | undefined;
-  return <T extends StepSnapshot>(step: T): T => {
+  return async <T extends StepSnapshot>(step: T): Promise<T> => {
     const ce = step.contextEngine;
     if (!ce?.inputRefs) return step;
     // Different request keys may share one interned value (e.g. 0). Keep
@@ -181,14 +203,19 @@ export function legacyCalls() {
     for (const id of Object.values(ce.inputRefs)) {
       if (Object.hasOwn(ce.pool ?? {}, id)) parameters.set(id, ce.pool![id]);
     }
-    const input: Record<string, unknown> = {};
-    for (const key of [...MODEL_GENERATION_KEYS, 'tools']) {
-      const id = ce.inputRefs[key];
-      if (!id) continue;
-      if (!parameters.has(id)) return broken();
-      input[key] = parameters.get(id);
+    const refs = ce.inputRefs;
+    const keys = [...MODEL_GENERATION_KEYS, 'tools'].filter((key) => Object.hasOwn(refs, key));
+    const missing = new Set(keys.map((key) => refs[key]).filter((id) => !parameters.has(id)));
+    if (missing.size) {
+      const extra = await coldRead(step.stepIndex + 1, [...missing]);
+      for (const id of missing) {
+        if (!extra.has(id)) return broken();
+        parameters.set(id, extra.get(id));
+      }
     }
-    const id = ce.inputRefs.tools;
+    const input: Record<string, unknown> = Object.create(null);
+    for (const key of keys) input[key] = parameters.get(refs[key]);
+    const id = Object.hasOwn(ce.inputRefs, 'tools') ? ce.inputRefs.tools : undefined;
     const changed = id !== previousTools;
     previousTools = id;
     if (id && !Array.isArray(input.tools)) return broken();

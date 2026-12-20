@@ -1,6 +1,7 @@
 import { AVAILABLE_AGENTS_LIMIT } from '@lobechat/mecha';
 import { RequestTrigger } from '@lobechat/types';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import pMap from 'p-map';
 
 import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -75,8 +76,9 @@ async function loadDirectory(
     workspaceId && rows.length
       ? await resolveWorkspaceGrantedPermissions({ db, userId, workspaceId })
       : undefined;
-  const allowed = await Promise.all(
-    rows.map(async (meta) => {
+  const allowed = await pMap(
+    rows,
+    async (meta) => {
       if (
         workspaceId &&
         !(await canPerformResourceAction({
@@ -92,7 +94,8 @@ async function loadDirectory(
       )
         return;
       return { id: meta.id, name: meta.name, title: meta.title };
-    }),
+    },
+    { concurrency: 8 },
   );
   const byId = new Map(allowed.filter((item) => item !== undefined).map((item) => [item.id, item]));
   return (ids ?? rows.map((row) => row.id))

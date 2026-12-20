@@ -9,6 +9,12 @@ import type { Receipt } from '@/server/modules/AgentLoop/proto/action_pb';
 
 import { maxBytes, type Owner, resultScope } from './codec';
 
+type AcceptedReceipt = Pick<Receipt, 'actionId' | 'dispatchId' | 'receiptId'> & {
+  acceptedSeq: number;
+  digest: string;
+  receipt: string;
+};
+
 export function resultThreshold() {
   const configured = process.env.LOOP_RESULT_OBJECT_MIN_BYTES;
   if (!configured || !/^\d+$/.test(configured)) return;
@@ -24,7 +30,7 @@ export async function writeReceipt(
   owner: Owner,
   deploymentId: string,
   receipt: Receipt,
-  data: typeof receipts.$inferInsert,
+  data: AcceptedReceipt,
 ) {
   const threshold = resultThreshold();
   const size = threshold ? Buffer.byteLength(receipt.resultJson) : 0;

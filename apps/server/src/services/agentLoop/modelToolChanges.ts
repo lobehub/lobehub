@@ -2,6 +2,7 @@ import { equals } from '@bufbuild/protobuf';
 import type { ChatMethodOptions, ChatStreamPayload } from '@lobechat/model-runtime';
 import type { ToolActivationPlan } from '@lobechat/types';
 import { stableJsonDigest } from '@lobechat/utils';
+import pMap from 'p-map';
 
 import {
   type ModelMessage,
@@ -253,8 +254,10 @@ export class ToolChanges {
         next.#reason = 'exchange_changed';
         return next;
       }
-      const revisions = await Promise.all(
-        names.map(async (name) => [name, await stableJsonDigest(byName.get(name))]),
+      const revisions = await pMap(
+        names,
+        async (name) => [name, await stableJsonDigest(byName.get(name))] as const,
+        { concurrency: 8 },
       );
       results.push({
         callId: item.toolCallId,

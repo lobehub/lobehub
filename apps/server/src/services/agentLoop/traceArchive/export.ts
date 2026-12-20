@@ -4,6 +4,7 @@ import { createZstdCompress } from 'node:zlib';
 import type { AgentTraceArchive, AgentTraceOperation } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
+import pMap from 'p-map';
 
 import { agentLoopTraceArchives as archives, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -13,7 +14,7 @@ import { archiveRoot, type TraceObjects } from './codec';
 import { legacyCalls } from './pool';
 import { type publication, publicationRecord, streamSteps } from './read';
 import { scheduleArchiveCheck } from './reconcile';
-import { readPool } from './resolve';
+import { archivedParameters, readPool } from './resolve';
 import { discardRetiredUpload } from './retirement';
 
 // Serialize a compatibility file one step at a time. The object stream never
@@ -42,10 +43,10 @@ async function* legacyBytes(
     userId: op.userId,
   };
   yield Buffer.from(JSON.stringify(metadata).slice(0, -1) + ',"steps":[');
-  const restore = legacyCalls();
   const root = archiveRoot(JSON.stringify([op.workspaceId, op.userId]), op.id);
+  const restore = legacyCalls(archivedParameters(db, objects, op.id, root));
   for await (const step of streamSteps(db, objects, op.id, version.covered, root)) {
-    yield Buffer.from((step.stepIndex ? ',' : '') + JSON.stringify(restore(step)));
+    yield Buffer.from((step.stepIndex ? ',' : '') + JSON.stringify(await restore(step)));
   }
   yield Buffer.from(']}');
 }
@@ -63,7 +64,10 @@ export async function exportTrace(
     root,
   );
   if (!version.covered || !['ready', 'recording'].includes(version.state)) {
-    throw new Error('No continuous trace export available');
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'No continuous trace export available',
+    });
   }
   if (version.state === 'recording') await readPool(db, op.id, version.covered);
   const key = `${root}snapshot-${version.version}.json.zst`;
@@ -174,7 +178,7 @@ export async function purgeTracePage(
   root: string,
 ) {
   if (!/^agent-traces\/v1\/[a-f0-9]{64}\/[a-f0-9]{64}\/$/.test(root))
-    throw new Error('Invalid archive prefix');
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid archive prefix' });
   const keys = await objects.listFileKeys(root, 65);
   const owned = keys
     .filter(
@@ -183,8 +187,22 @@ export async function purgeTracePage(
         /^(?:[a-f0-9]{64}|snapshot-[1-9]\d*\.json)\.zst$/.test(key.slice(root.length)),
     )
     .slice(0, 64);
-  for (let i = 0; i < owned.length; i += 4)
-    await Promise.all(owned.slice(i, i + 4).map((key) => objects.deleteFile(key)));
+  // Stop issuing deletes on storage failure but let in-flight requests
+  // settle before the next page starts. The failed page stays retryable.
+  const failures: unknown[] = [];
+  await pMap(
+    owned,
+    async (key) => {
+      if (failures.length) return;
+      try {
+        await objects.deleteFile(key);
+      } catch (error) {
+        failures.push(error);
+      }
+    },
+    { concurrency: 4 },
+  );
+  if (failures.length) throw failures[0];
   return keys.length < 65;
 }
 
