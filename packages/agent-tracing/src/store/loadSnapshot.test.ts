@@ -149,26 +149,45 @@ describe('loadSnapshot', () => {
 
 describe('opaque turn ids', () => {
   const operationId = 'op_go_' + 'e'.repeat(32);
-  it('requests a fresh signed export while the operation is recording', async () => {
+  it.each(['recording', 'ready'])(
+    'requests a fresh signed export while the operation is %s',
+    async (state) => {
+      const rootDir = await makeRoot();
+      const resolveDownloadUrl = vi
+        .fn()
+        .mockResolvedValue('https://storage.example.com/file?signature=secret');
+      const request = vi.fn().mockImplementation(async () =>
+        Response.json({
+          ...snapshot(operationId),
+          operationId,
+          loop: { engine: 'go-v1', version: 1, state, covered: 3 },
+        }),
+      );
+      vi.stubGlobal('fetch', request);
+      for (let i = 0; i < 2; i++)
+        expect(
+          (await loadSnapshot(operationId, { allowDownload: true, rootDir, resolveDownloadUrl }))
+            ?.operationId,
+        ).toBe(operationId);
+      expect(resolveDownloadUrl).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('ignores stale private caches after a workspace change while retaining explicit files', async () => {
     const rootDir = await makeRoot();
-    const resolveDownloadUrl = vi
-      .fn()
-      .mockResolvedValue('https://storage.example.com/file?signature=secret');
-    const request = vi.fn().mockImplementation(async () =>
-      Response.json({
-        ...snapshot(operationId),
-        operationId,
-        loop: { engine: 'go-v1', version: 1, state: 'recording', covered: 3 },
-      }),
-    );
+    await writeRemoteCache(rootDir, operationId);
+    const resolveDownloadUrl = vi.fn().mockResolvedValue(null);
+    const request = vi.fn();
     vi.stubGlobal('fetch', request);
-    for (let i = 0; i < 2; i++)
-      expect(
-        (await loadSnapshot(operationId, { allowDownload: true, rootDir, resolveDownloadUrl }))
-          ?.operationId,
-      ).toBe(operationId);
-    expect(resolveDownloadUrl).toHaveBeenCalledTimes(2);
-    expect(request).toHaveBeenCalledTimes(2);
+    const options = { rootDir, allowDownload: true, resolveDownloadUrl };
+    expect(await loadSnapshot(operationId, options)).toBeUndefined();
+    expect(await loadSnapshot(operationId.slice(0, -1), options)).toBeUndefined();
+    expect(await loadSnapshot('op_', options)).toBeUndefined();
+    expect(resolveDownloadUrl).toHaveBeenCalledExactlyOnceWith(operationId);
+    expect(request).not.toHaveBeenCalled();
+    const file = path.join(rootDir, 'offline.json');
+    await writeFile(file, JSON.stringify({ ...snapshot('private'), operationId }));
+    expect((await loadSnapshot(file))?.operationId).toBe(operationId);
   });
   it('does not construct an unsigned address when signing is refused', async () => {
     const rootDir = await makeRoot();

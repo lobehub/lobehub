@@ -3,6 +3,7 @@ import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../../api/client';
 import { printTable } from '../../../utils/format';
+import { resolveTraceTarget } from './selection';
 
 type Client = Awaited<ReturnType<typeof getTrpcClient>>;
 type Options = { json?: boolean; operation?: string };
@@ -11,23 +12,6 @@ const clockNote =
   'Browser offsets start at submit. Server and adapter timestamps are UTC. Do not subtract values across clocks. History can render before a socket replay.';
 
 const singleLine = (value: string) => value.replaceAll(/[\p{Cc}\p{Cf}]/gu, '');
-
-async function selectOperation(client: Client, target: string, selected?: string) {
-  if (!target.startsWith('msg_')) {
-    if (selected && selected !== target)
-      throw new Error('--operation must match the supplied operation ID.');
-    return target;
-  }
-  const { data } = await client.agentTrace.operationsByMessage.query({ messageId: target });
-  const operations = new Set<string>(data.map((row: { operationId: string }) => row.operationId));
-  if (!operations.size) throw new Error(`No visible operations for message ${target}.`);
-  if (selected && operations.has(selected)) return selected;
-  if (!selected && operations.size === 1) return [...operations][0]!;
-  const reason = selected ? 'The selected operation does not match' : 'Multiple operations match';
-  throw new Error(
-    `${reason} ${target}. Choose --operation <id> from: ${[...operations].join(', ')}`,
-  );
-}
 
 // Fetch only timing metadata. Reject a repeated cursor or changed operation
 // instead of silently duplicating rows in a long-running report.
@@ -149,7 +133,7 @@ export function registerOpTimingCommand(op: Command) {
     .option('--json', 'Print observed timings as JSON')
     .action(async (target: string, options: Options) => {
       const client = await getTrpcClient();
-      const operationId = await selectOperation(client, target, options.operation);
+      const operationId = await resolveTraceTarget(target, options.operation, client);
       const timing = await readTiming(client, operationId);
       if (options.json) console.log(JSON.stringify({ ...timing, clockNote }, null, 2));
       else renderTiming(timing);

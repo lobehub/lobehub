@@ -1,6 +1,45 @@
 import { isOperationId, type StepSnapshot } from '@lobechat/agent-tracing';
 
-import { getTrpcClient } from '../../../api/client';
+import { getTrpcClient, type TrpcClient } from '../../../api/client';
+
+/** Resolve only explicit message references. Local file and URL targets do
+ * not require an account, and a multi-run message must never pick a winner. */
+export function resolveTraceTarget(
+  target: string,
+  selected?: string,
+  client?: TrpcClient,
+): Promise<string>;
+export function resolveTraceTarget(
+  target: string | undefined,
+  selected?: string,
+  client?: TrpcClient,
+): Promise<string | undefined>;
+export async function resolveTraceTarget(
+  target: string | undefined,
+  selected?: string,
+  client?: TrpcClient,
+) {
+  if (!target) {
+    if (selected) throw new Error('--operation requires a message or operation ID.');
+    return target;
+  }
+  if (!/^msg_[a-zA-Z0-9_-]+$/.test(target)) {
+    if (selected && selected !== target)
+      throw new Error('--operation must match the supplied operation ID.');
+    return target;
+  }
+  const { data } = await (client ?? (await getTrpcClient())).agentTrace.operationsByMessage.query({
+    messageId: target,
+  });
+  const operations = new Set<string>(data.map((row: { operationId: string }) => row.operationId));
+  if (!operations.size) throw new Error(`No visible operations for message ${target}.`);
+  if (selected && operations.has(selected)) return selected;
+  if (!selected && operations.size === 1) return [...operations][0]!;
+  const reason = selected ? 'The selected operation does not match' : 'Multiple operations match';
+  throw new Error(
+    `${reason} ${target}. Choose --operation <id> from: ${[...operations].join(', ')}`,
+  );
+}
 
 /**
  * Explicit Go operation IDs are lookups by their current authorization.

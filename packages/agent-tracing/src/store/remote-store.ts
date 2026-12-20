@@ -104,6 +104,8 @@ export class RemoteSnapshotStore {
   }
 
   async getCached(operationId: string): Promise<ExecutionSnapshot | null> {
+    // An older CLI may have written a private export into a shared cwd.
+    if (operationId.startsWith('op_go_')) return null;
     try {
       const filePath = path.join(this.cacheDir, `${operationId}.json`);
       const content = await fs.readFile(filePath, 'utf8');
@@ -123,7 +125,7 @@ export class RemoteSnapshotStore {
       const entries = await fs.readdir(this.cacheDir);
       const suffix = '.json';
       return entries
-        .filter((f) => f.endsWith(suffix) && f.startsWith(prefix))
+        .filter((f) => f.endsWith(suffix) && f.startsWith(prefix) && !f.startsWith('op_go_'))
         .map((f) => f.slice(0, -suffix.length))
         .sort();
     } catch {
@@ -144,7 +146,7 @@ export class RemoteSnapshotStore {
     // URL first and fall back to the legacy sibling on any non-OK response.
     console.error(`↓ Downloading: ${operationId}`);
     let res = await fetch(url);
-    if (!res.ok && url.endsWith(ZSTD_SUFFIX)) {
+    if (!res.ok && !operationId.startsWith('op_go_') && url.endsWith(ZSTD_SUFFIX)) {
       const legacyUrl = url.slice(0, -ZSTD_SUFFIX.length) + LEGACY_SUFFIX;
       console.error(`↻ Trying legacy key: ${legacyUrl}`);
       const legacyRes = await fetch(legacyUrl);
@@ -164,7 +166,7 @@ export class RemoteSnapshotStore {
     if (operationId.startsWith('op_go_')) {
       if (snapshot.operationId !== operationId)
         throw new Error('Downloaded trace belongs to a different operation');
-      if (snapshot.loop?.state !== 'ready') return snapshot;
+      return snapshot;
     }
 
     // Cache locally as plain JSON for easy inspection.

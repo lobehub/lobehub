@@ -19,7 +19,7 @@ import pc from 'picocolors';
 import { cliFetch } from '../../../api/fetch';
 import { getAuthInfo } from '../../../api/http';
 import { log } from '../../../utils/logger';
-import { loadTraceSelection } from './selection';
+import { loadTraceSelection, resolveTraceTarget } from './selection';
 import { resolveSnapshotOrExit } from './snapshot';
 import { printTrajectorySummary, TrajectoryStrip } from './trajectoryView';
 
@@ -74,7 +74,11 @@ export function registerOpReplayCommand(parent: Command) {
   parent
     .command('replay')
     .description('Re-issue a frozen LLM call from a recorded operation against one or more models')
-    .argument('[target]', 'Operation id, trace id, snapshot json path, URL, or "latest"')
+    .argument(
+      '[target]',
+      'Operation id, message id, trace id, snapshot json path, URL, or "latest"',
+    )
+    .option('--operation <id>', 'Choose one operation when a message maps to multiple runs')
     .option(
       '-s, --step <n>',
       'Snapshot step index to replay (default: the last call_llm step)',
@@ -110,6 +114,7 @@ export function registerOpReplayCommand(parent: Command) {
           judgeModel: string;
           maxTokens?: number;
           model?: string;
+          operation?: string;
           step?: number;
           temperature?: number;
           tools: boolean;
@@ -123,7 +128,8 @@ export function registerOpReplayCommand(parent: Command) {
           return;
         }
 
-        const { snapshot, full } = await replaySource(target, options.step);
+        const source = await resolveTraceTarget(target, options.operation);
+        const { snapshot, full } = await replaySource(source, options.step);
         const call = allSteps ? undefined : selectFrozenCall(snapshot, options.step);
 
         if (!allSteps && !call) {

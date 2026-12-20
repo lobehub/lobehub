@@ -8,7 +8,7 @@ import {
 import type { Command } from 'commander';
 
 import { log } from '../../../utils/logger';
-import { loadTraceSelection } from './selection';
+import { loadTraceSelection, resolveTraceTarget } from './selection';
 import { resolveSnapshotOrExit } from './snapshot';
 
 export function registerOpInspectCommand(parent: Command) {
@@ -16,7 +16,11 @@ export function registerOpInspectCommand(parent: Command) {
     .command('inspect')
     .alias('i')
     .description('Inspect a recorded operation: steps, messages, tools, context engine input')
-    .argument('[target]', 'Operation id, trace id, snapshot json path, URL, or "latest"')
+    .argument(
+      '[target]',
+      'Operation id, message id, trace id, snapshot json path, URL, or "latest"',
+    )
+    .option('--operation <id>', 'Choose one operation when a message maps to multiple runs')
     .option('-s, --step <n>', 'View specific step (default: 0 for -r/--env)')
     .option('-m, --messages', 'Show messages context')
     .option('-t, --tools', 'Show tool call details')
@@ -32,15 +36,16 @@ export function registerOpInspectCommand(parent: Command) {
     .option('-S, --agent-signal', 'Show local agent-signal chain analysis')
     .option('-p, --payload', 'Show context engine input overview')
     .option('-j, --json', 'Output as JSON')
-    .action(async (target: string | undefined, opts: InspectOptions) => {
+    .action(async (target: string | undefined, opts: InspectOptions & { operation?: string }) => {
       try {
         const query = inspectStepQuery(opts);
-        const steps = await loadTraceSelection(target, query);
+        const source = await resolveTraceTarget(target, opts.operation);
+        const steps = await loadTraceSelection(source, query);
         if (steps && query) {
           console.log(inspectSteps(steps, opts, query));
           return;
         }
-        console.log(inspectSnapshot(await resolveSnapshotOrExit(target), opts));
+        console.log(inspectSnapshot(await resolveSnapshotOrExit(source), opts));
       } catch (error) {
         if (error instanceof InspectError) {
           log.error(error.message);

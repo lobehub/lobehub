@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerOpInspectCommand } from './inspect';
 import { registerOpReplayCommand } from './replay';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), full: vi.fn(), chat: vi.fn() }));
+const mocks = vi.hoisted(() => ({ find: vi.fn(), read: vi.fn(), full: vi.fn(), chat: vi.fn() }));
 vi.mock('../../../api/client', () => ({
-  getTrpcClient: async () => ({ agentTrace: { getTraceStep: { query: mocks.read } } }),
+  getTrpcClient: async () => ({
+    agentTrace: { operationsByMessage: { query: mocks.find }, getTraceStep: { query: mocks.read } },
+  }),
 }));
 vi.mock('../../../api/fetch', () => ({ cliFetch: mocks.chat }));
 vi.mock('../../../api/http', () => ({
@@ -50,6 +52,56 @@ afterEach(() => {
 });
 
 describe('selected Go trace steps', () => {
+  it('resolves an unambiguous message to one authorized inspection, without issuing a model call', async () => {
+    mocks.find.mockResolvedValueOnce({ data: [{ operationId }, { operationId }] });
+    await run('inspect', 'msg_source', '--step', '0', '--json');
+    expect(mocks.find).toHaveBeenCalledWith({ messageId: 'msg_source' });
+    expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 0, compareTo: undefined });
+    expect(mocks.chat).not.toHaveBeenCalled();
+    expect(mocks.full).not.toHaveBeenCalled();
+  });
+
+  it.each(['inspect', 'replay'])(
+    'requires an authorized selection for %s with overlapping runs',
+    async (command) => {
+      mocks.find.mockResolvedValue({ data: [{ operationId }, { operationId: 'op_other' }] });
+      await expect(run(command, 'msg_pair', '--step', '1')).rejects.toThrow(/Choose --operation/);
+      await expect(
+        run(command, 'msg_pair', '--operation', 'op_missing', '--step', '1'),
+      ).rejects.toThrow(/does not match/);
+      mocks.find.mockResolvedValueOnce({ data: [] });
+      await expect(run(command, 'msg_denied', '--step', '1')).rejects.toThrow(
+        /No visible operations/,
+      );
+      expect(mocks.read).not.toHaveBeenCalled();
+      expect(mocks.chat).not.toHaveBeenCalled();
+      expect(mocks.full).not.toHaveBeenCalled();
+    },
+  );
+
+  it('replays a selected message step without a whole download or executing the new tool call', async () => {
+    mocks.find.mockResolvedValueOnce({ data: [{ operationId }, { operationId: 'op_other' }] });
+    mocks.chat.mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { id: 'call', type: 'function', function: { name: 'readFile', arguments: '{}' } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    await run('replay', 'msg_pair', '--operation', operationId, '--step', '2', '--json');
+    expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 2 });
+    expect(mocks.chat).toHaveBeenCalledOnce();
+    expect(mocks.full).not.toHaveBeenCalled();
+    expect(output[0]).toContain('readFile');
+  });
+
   it('uses a single authorized read for step zero, including implicit tool lookup', async () => {
     await run('inspect', operationId, '--payload-tools', '--json');
     expect(mocks.read).toHaveBeenCalledWith({ operationId, stepIndex: 0, compareTo: undefined });
