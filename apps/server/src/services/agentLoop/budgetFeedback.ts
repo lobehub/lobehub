@@ -1,5 +1,21 @@
 import type { LoopContext } from '@lobechat/types';
 
+import type { LoopState } from './state';
+
+/** Only a terminal rejection from the context compiler or provider may
+ * offer manual compaction. Neither an HTTP status nor the raw text is proof. */
+export function canCompactAfterFailure(
+  state: Pick<LoopState, 'agentShare' | 'external'>,
+  reason: string,
+  blocked?: LoopContext['blocked'],
+) {
+  if (reason !== 'context_budget' || state.agentShare || state.external || !blocked) return false;
+  if (blocked.source === 'provider') return true;
+  return (
+    blocked.input !== undefined && blocked.limit !== undefined && blocked.input > blocked.limit
+  );
+}
+
 /** Only trusted quantities and enum values enter a persisted user error.
  * The provider's raw message and any local material identifiers stay out. */
 export function budgetFeedback(blocked?: LoopContext['blocked']) {

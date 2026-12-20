@@ -1,4 +1,5 @@
 import { create, toBinary } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,6 +7,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentLoopAdmissions,
   agentLoopAttempts,
+  agentLoopBranches,
   agentOperations,
   agents,
   messages,
@@ -13,8 +15,14 @@ import {
 } from '@/database/schemas';
 import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { negotiate } from './capabilities';
 import { sha256 } from './state';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import {
+  acquireRequest,
+  createAdmissionFixture,
+  createTurnFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('./capabilities', async (original) => ({
@@ -48,16 +56,10 @@ const deployment = {
   LOOP_WORKER_URL: 'http://localhost:10002',
 };
 const store = new TurnStore(db, deployment);
+const topicId = 'tpc_loop_feedback';
+const userMessageId = 'msg_loop_feedback_user';
 const reply = 'msg_loop_feedback_reply';
-const send = createAdmissionFixture(
-  db,
-  deployment,
-  userId,
-  agentId,
-  'tpc_loop_feedback',
-  'msg_loop_feedback_user',
-  reply,
-);
+const send = createAdmissionFixture(db, deployment, userId, agentId, topicId, userMessageId, reply);
 const fixture = createTurnFixture({ db, deployment, send, store, userId });
 
 beforeEach(async () => {
@@ -71,6 +73,48 @@ afterEach(async () => {
 });
 
 describe('context budget feedback', () => {
+  it('freezes a manual compaction boundary and refuses workers that could ignore it', async () => {
+    const { dispatch, commit } = await fixture(false, { historyRev: 0 });
+    await dispatch();
+    await commit(1n);
+    await db
+      .update(agentLoopBranches)
+      .set({ manualCompactThrough: reply })
+      .where(eq(agentLoopBranches.topicId, topicId));
+    const options = {
+      appContext: { topicId },
+      commandId: 'manual-next',
+      parentMessageId: reply,
+      clientIds: {
+        assistantMessageId: 'msg_manual_reply',
+        userMessageId: 'msg_manual_user',
+        topicId,
+      },
+    };
+    await expect(send(options)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(
+      await db.select({ id: messages.id }).from(messages).where(eq(messages.topicId, topicId)),
+    ).toHaveLength(2);
+    const feature = 'manual_compaction.v1';
+    vi.mocked(negotiate).mockResolvedValueOnce(
+      workerProfile([...acquireRequest('test').capabilities, feature]),
+    );
+    const { operationId } = await send({ ...options, commandId: 'manual-supported' });
+    const request = acquireRequest(operationId, 2n);
+    await expect(store.acquire(request)).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+      rawMessage: 'UNSUPPORTED_PLAN',
+    });
+    request.capabilities.push(feature);
+    const acquired = await store.acquire(request);
+    expect(acquired.plan?.features).toContain(feature);
+    expect(acquired.plan?.manualCompactThrough).toBe(reply);
+    expect(acquired.messages.map((m) => m.id)).toEqual([
+      userMessageId,
+      reply,
+      options.clientIds.userMessageId,
+    ]);
+  });
   it.each([
     {
       blocked: {
@@ -125,7 +169,13 @@ describe('context budget feedback', () => {
         .where(eq(messages.userId, userId));
       expect(rows).toHaveLength(2);
       expect(rows.find((r) => r.id !== reply)?.content).toBe('user input');
-      const feedback = String(rows.find((r) => r.id === reply)?.error?.message);
+      const error = rows.find((r) => r.id === reply)?.error;
+      expect(error).toMatchObject({
+        type: 'ExceededContextWindow',
+        body: { code: 'context_budget' },
+      });
+      expect(JSON.stringify(error)).not.toContain('private-');
+      const feedback = String(error?.message);
       expect(feedback).toContain(expected);
       expect(feedback).toContain('larger context window');
       if (blocked.source === 'estimated') expect(feedback).toContain('about 152 tokens');

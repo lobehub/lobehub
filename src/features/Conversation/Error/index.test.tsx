@@ -565,6 +565,32 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
+  it.each(['owner', 'share', 'ordinary'])(
+    'shows validated Go feedback only on a writable %s card',
+    (kind) => {
+      if (kind === 'share') shareContextMock.topicShareId = 'share-1';
+      render(
+        <ErrorMessageExtra
+          error={{ message: 'response.ExceededContextWindow' }}
+          data={{
+            id: 'msg-budget',
+            error: {
+              type: AgentRuntimeErrorType.ExceededContextWindow,
+              message: 'safe budget feedback',
+              body: kind === 'ordinary' ? undefined : { code: 'context_budget' },
+            },
+          }}
+        />,
+      );
+      expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          canCompact: kind !== 'share',
+          budgetFeedback: kind === 'owner' ? 'safe budget feedback' : undefined,
+        }),
+      );
+    },
+  );
+
   it('offers context compaction for an oversized request body', () => {
     render(
       <ErrorMessageExtra

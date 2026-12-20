@@ -1,6 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { type LoopContext, loopContextSchema } from '@lobechat/types';
+import { AgentRuntimeErrorType, type LoopContext, loopContextSchema } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
@@ -14,7 +14,7 @@ import {
 import { type ModelResult, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { parseUsage, summarizeAttempts } from './attempts';
-import { budgetFeedback } from './budgetFeedback';
+import { budgetFeedback, canCompactAfterFailure } from './budgetFeedback';
 import { finishChildThread } from './childThread';
 import { enqueue } from './delivery';
 import { finishExternal } from './external/terminal';
@@ -143,7 +143,12 @@ export async function writeOutcome(
     failed && !stopped
       ? {
           message: failureMessage(state, result.finishReason, context),
-          type: 'ServerAgentRuntimeError',
+          ...(canCompactAfterFailure(state, result.finishReason, context?.blocked)
+            ? {
+                type: AgentRuntimeErrorType.ExceededContextWindow,
+                body: { code: 'context_budget' },
+              }
+            : { type: 'ServerAgentRuntimeError' }),
         }
       : null;
   const now = new Date();

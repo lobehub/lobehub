@@ -27,6 +27,8 @@ const COPY = {
 } as const;
 
 interface ExceededContextWindowErrorProps {
+  /** The server's sanitized budget explanation with safe token counts. */
+  budgetFeedback?: string;
   /**
    * Whether the user may write to this conversation. Supplied by the error renderer so the
    * card shares its retry gate (workspace permission plus `use` access to the agent or group);
@@ -40,7 +42,7 @@ interface ExceededContextWindowErrorProps {
 }
 
 const ExceededContextWindowError = memo<ExceededContextWindowErrorProps>(
-  ({ canCompact, id, parentId: groupParentId, reason = 'exceededContext' }) => {
+  ({ budgetFeedback, canCompact, id, parentId: groupParentId, reason = 'exceededContext' }) => {
     const { t } = useTranslation('error');
 
     const context = useConversationStore((s) => s.context);
@@ -71,7 +73,7 @@ const ExceededContextWindowError = memo<ExceededContextWindowErrorProps>(
     return (
       <BaseErrorForm
         avatar={<Icon icon={Minimize2} size={ICON_SIZE.xxl} />}
-        desc={t(COPY[reason].desc)}
+        desc={budgetFeedback ?? t(COPY[reason].desc)}
         title={t(COPY[reason].title)}
         action={
           <Button
