@@ -33,6 +33,7 @@ import {
   payloadFor,
   rememberPrefix,
 } from './modelInput';
+import { NativePolicy } from './modelNative';
 import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
 
@@ -72,7 +73,6 @@ type Frame = Partial<
     | 'usage'
     | 'evidence'
     | 'reasoningSignature'
-    | 'responseId'
     | 'toolCalls'
   >
 >;
@@ -100,6 +100,8 @@ async function callModel(
     ]),
   );
   boundary.payload = payload;
+  const native = new NativePolicy(payload);
+  boundary.native = native;
   boundary.protocol = apiMode ?? 'chatCompletion';
   let calls: OnFinishData['toolsCalling'];
   let completion: OnFinishData | undefined;
@@ -114,7 +116,9 @@ async function callModel(
     { ...payload, apiMode },
     {
       diagnostics: boundary.diagnostics,
+      beforeProviderRequest: native.validate,
       callback: {
+        onProviderAction: native.providerAction,
         onCompletion: async (data) => {
           completion = data;
           if (data.usage) timing.usageAtMs ??= Date.now();
@@ -178,10 +182,19 @@ async function callModel(
   await consumeStreamUntilDone(response);
   timing.streamEndedAtMs = Date.now();
   signal.throwIfAborted();
-  if (failed || !completion || (!streamedText && !completion.text && !calls?.length)) {
+  native.observe(boundary.diagnostics, calls);
+  if (
+    native.failure ||
+    failed ||
+    !completion ||
+    (!streamedText && !completion.text && !calls?.length)
+  ) {
     const evidence = evidenceFor(
       boundary,
-      failed ? classifyFailure(boundary, failure) : { errorClass: 'empty', disposition: 'unknown' },
+      native.failure ??
+        (failed
+          ? classifyFailure(boundary, failure)
+          : { errorClass: 'empty', disposition: 'unknown' }),
     );
     await emit({
       complete: true,
@@ -226,9 +239,13 @@ async function callModel(
   await emit({
     complete: true,
     evidence,
-    responseId: evidence.upstreamId,
     reasoningSignature: completion.reasoning?.signature,
-    finishReason: completion.finishReason || (calls?.length ? 'tool_calls' : 'stop'),
+    finishReason:
+      calls?.length &&
+      (!completion.finishReason ||
+        ['tool_use', 'STOP', 'completed'].includes(completion.finishReason))
+        ? 'tool_calls'
+        : completion.finishReason || 'stop',
     toolCalls: calls?.map((call, index) =>
       create(ToolCallSchema, {
         name: call.function.name,

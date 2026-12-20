@@ -95,6 +95,7 @@ export const chatViaMessages = async (
     ...requestPayload,
     metadata: options?.user ? { user_id: options.user } : undefined,
   };
+  options?.beforeProviderRequest?.('messages', providerRequestPayload);
   const providerRequestStartedAt = Date.now();
   const providerResponseDiagnostics = initializeAnthropicDiagnostics({
     diagnostics: options?.diagnostics,

@@ -15,6 +15,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { hostEncode } from '@/server/utils/loopHostObservation';
 
+import type { NativePolicy } from './modelNative';
 import { providerOverflow } from './modelOverflow';
 import type { PrefixComparison } from './modelPrefix';
 import { rejectedSampling } from './modelSampling';
@@ -27,6 +28,7 @@ export interface AttemptBoundary {
   comparison?: PrefixComparison;
   diagnostics: ModelRuntimeDiagnostics;
   digest: string;
+  native?: NativePolicy;
   output: boolean;
   payload?: ChatStreamPayload;
   prefix?: { count: number; digest: string; projectionDigest?: string };
@@ -39,6 +41,8 @@ export interface AttemptBoundary {
 /** A provider callback can fire after text, reasoning, a tool proposal or usage.
  * Such a request cannot be classified as safely rejected, even after a 4xx. */
 export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
+  boundary.native?.observe(boundary.diagnostics);
+  if (boundary.native?.failure) return boundary.native.failure;
   const response = boundary.diagnostics.providerResponse;
   const value = isRecord(error) ? error : {};
   const detail = isRecord(value.error) ? value.error : {};
@@ -236,6 +240,7 @@ function buildEvidence(boundary: AttemptBoundary, error?: ReturnType<typeof clas
       encodedBytesKnown: encodedBytes !== undefined,
       runtimeCalledAtMs: boundary.startedAt,
       native: !!providerRequest,
+      nativePolicy: boundary.native?.report,
       status: providerResponse?.status,
     }),
   });
