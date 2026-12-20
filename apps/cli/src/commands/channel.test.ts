@@ -192,6 +192,48 @@ describe('Channel CLI', () => {
       threadId: undefined,
     });
   });
+  it('reads another Channel by --channel within the run, since its token is refused on member routes', async () => {
+    readMessages.mockResolvedValue({ cutoffSequence: 9, messages: [], nextBeforeSequence: null });
+    await run(['channel', 'history', '--channel', 'chn_console', '--thread', 'cht_dataset']);
+    expect(readMessages).toHaveBeenCalledWith({
+      beforeSequence: undefined,
+      channelId: 'chn_console',
+      limit: undefined,
+      threadId: 'cht_dataset',
+    });
+    expect(detail).not.toHaveBeenCalled();
+
+    readMessage.mockResolvedValue({ message: historyMessage, nextOffset: null, offset: 0 });
+    await run(['channel', 'message', 'message-id', '--channel', 'chn_console']);
+    expect(readMessage).toHaveBeenCalledWith({
+      channelId: 'chn_console',
+      messageId: 'message-id',
+      offset: undefined,
+      threadId: undefined,
+    });
+
+    await expect(
+      run(['channel', 'history', '--channel', 'chn_console', '--exchange', 'chn_pair']),
+    ).rejects.toThrow('Pass either --channel or --exchange, not both');
+  });
+  it('points a Thread the run’s Channel lacks at --channel, not at another workspace', async () => {
+    readMessages.mockRejectedValue(
+      TRPCClientError.from({
+        error: {
+          code: -32004,
+          data: { code: 'NOT_FOUND', httpStatus: 404 },
+          message: 'Thread not found',
+        },
+      }),
+    );
+    await expect(run(['channel', 'history', '--thread', 'cht_elsewhere'])).rejects.toThrow(
+      'Thread cht_elsewhere is not in this Channel. To read a Thread of another Channel you and your requester are both in, pass --channel <channelId>',
+    );
+    // Not found in the Channel it named is the server's answer as it is.
+    await expect(
+      run(['channel', 'history', '--channel', 'chn_console', '--thread', 'cht_elsewhere']),
+    ).rejects.toThrow('Thread not found');
+  });
   it('surfaces denied reads without retrying under another credential', async () => {
     readMessages.mockRejectedValue(new Error('Operation has already ended'));
     await expect(run(['channel', 'history'])).rejects.toThrow('Operation has already ended');

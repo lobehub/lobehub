@@ -29,6 +29,15 @@ const NO_RUN_RENAME_THREAD =
 const NO_RUN_CHANNEL =
   'No running Agent conversation to read: pass --channel <channelId> (from `lh channel list`) to read a Channel as yourself';
 
+const ONE_CONVERSATION = 'Pass either --channel or --exchange, not both';
+
+/** A Thread the run's own Channel does not have: it may well be in another Channel. */
+const threadNotInChannel = (threadId: string) =>
+  `Thread ${threadId} is not in this Channel. To read a Thread of another Channel you and your requester are both in, pass --channel <channelId> (from \`lh channel list\`) with --thread`;
+
+const isNotFound = (error: unknown) =>
+  error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND';
+
 /** The server refused the run a login named: not that person's running Channel run. */
 const isRefusedRun = (error: unknown) =>
   error instanceof TRPCClientError && ['FORBIDDEN', 'CONFLICT'].includes(error.data?.code);
@@ -37,8 +46,9 @@ const isRefusedRun = (error: unknown) =>
  * Two credentials, never mixed:
  * - Inside a Channel run, its operation token, or the requester's own login naming the run by
  *   `LOBEHUB_OPERATION_ID` (Lobot or LobeHub desktop running the run's commands): reads stay in the
- *   run's Channel (its own conversation, or another Thread of it by `--thread`), and an Agent it
- *   asks is asked as the run's Agent.
+ *   run's Channel (its own conversation, or another Thread of it by `--thread`), a conversation
+ *   with another Agent (`--exchange`), or, with the run token, another group Channel both the run's
+ *   Agent and its requester are in (`--channel`); an Agent it asks is asked as the run's Agent.
  * - The caller's own login (device login, a user `LOBEHUB_JWT`): `--channel` names any Channel the
  *   caller is a member of, checked like the app checks it, and Threads can be archived.
  * An operation-token run never falls back to the device owner's account.
@@ -60,7 +70,10 @@ export const registerChannelCommand = (program: Command) => {
       '--exchange <channelId>',
       'Read, within this run, your conversation with another Agent (the `exchange` of your report)',
     )
-    .option('--channel <channelId>', 'Read this Channel as yourself, with your own login')
+    .option(
+      '--channel <channelId>',
+      'Read another Channel (from `channel list`): in an Agent run, one you and your requester are both in; with your own login, any of yours',
+    )
     .option('--json', 'Print structured JSON')
     .action(
       async (options: {
@@ -70,7 +83,10 @@ export const registerChannelCommand = (program: Command) => {
         limit?: number;
         thread?: string;
       }) => {
-        if (options.channel) {
+        if (options.channel && options.exchange) throw new Error(ONE_CONVERSATION);
+        // A run token is refused on the member routes, so its reads of another Channel go through
+        // the run's own route, which checks the run's Agent and requester are both members.
+        if (options.channel && !hasOperationToken()) {
           outputJson(
             await readOwnHistory(await getChannelUserApi(), {
               before: options.before,
@@ -83,16 +99,20 @@ export const registerChannelCommand = (program: Command) => {
         }
         if (!inChannelRun()) throw new Error(NO_RUN_CHANNEL);
         const channel = await getChannelApi();
-        outputJson(
-          projectChannelHistory(
-            await channel.readMessages.query({
-              beforeSequence: options.before,
-              channelId: options.exchange,
-              limit: options.limit,
-              threadId: options.thread,
-            }),
-          ),
-        );
+        const channelId = options.channel ?? options.exchange;
+        const page = await channel.readMessages
+          .query({
+            beforeSequence: options.before,
+            channelId,
+            limit: options.limit,
+            threadId: options.thread,
+          })
+          .catch((error: unknown) => {
+            if (options.thread && !channelId && isNotFound(error))
+              throw new Error(threadNotInChannel(options.thread), { cause: error });
+            throw error;
+          });
+        outputJson(projectChannelHistory(page));
       },
     );
   channel
@@ -101,17 +121,19 @@ export const registerChannelCommand = (program: Command) => {
     .option('--offset <characters>', 'Continue at nextOffset', numberOption)
     .option('--thread <threadId>', 'The Thread `history --thread` returned the message from')
     .option('--exchange <channelId>', 'The conversation `history --exchange` returned it from')
+    .option('--channel <channelId>', 'The Channel `history --channel` returned it from, in a run')
     .option('--json', 'Print structured JSON')
     .action(
       async (
         messageId: string,
-        options: { exchange?: string; offset?: number; thread?: string },
+        options: { channel?: string; exchange?: string; offset?: number; thread?: string },
       ) => {
+        if (options.channel && options.exchange) throw new Error(ONE_CONVERSATION);
         const channel = await getChannelApi();
         outputJson(
           projectChannelHistory(
             await channel.readMessage.query({
-              channelId: options.exchange,
+              channelId: options.channel ?? options.exchange,
               messageId,
               offset: options.offset,
               threadId: options.thread,
