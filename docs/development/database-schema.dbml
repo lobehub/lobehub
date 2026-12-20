@@ -931,6 +931,12 @@ table agent_loop_admissions {
   }
 }
 
+table agent_loop_agent_revisions {
+  agent_id text [pk, not null]
+  written_row text [not null]
+  grant_row text [not null]
+}
+
 table agent_loop_attempts {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   turn_id text [not null]

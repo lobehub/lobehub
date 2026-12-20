@@ -70,7 +70,10 @@ export function sourceClock(
     ? sql`(${tools} or (user_id=${userId} and workspace_id is null))`
     : tools;
   return sql<string>`jsonb_build_object('grants', jsonb_build_array(
-    (select xmin::text from agents where id=${agentId}),
+    (select coalesce(r.grant_row, a.xmin::text || ':' || a.ctid::text)
+     from agents a left join agent_loop_agent_revisions r
+       on r.agent_id=a.id and r.written_row=(a.xmin::text || ':' || a.ctid::text)
+     where a.id=${agentId}),
     (select xmin::text from user_settings where id=${userId}),
     (select xmin::text from workspace_user_settings where workspace_id=${workspaceId ?? null} and user_id=${userId}),
     (select xmin::text from agent_shares where id=${shareId ?? null}),

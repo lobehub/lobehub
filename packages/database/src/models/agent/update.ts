@@ -22,6 +22,7 @@ import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
+import { updateDefaultHarness } from './defaultHarness';
 
 /**
  * Fields the Agent Builder's own row (`slug = BUILTIN_AGENT_SLUGS.agentBuilder`) must never
@@ -300,6 +301,14 @@ export const updateConfig = async (
   if (!input || Object.keys(input).length === 0) return;
 
   const data = stripImmutableFields(input);
+
+  const harness = data.chatConfig?.newTopicHarness;
+  if (
+    (harness === 'go-v1' || harness === 'legacy') &&
+    Object.keys(data).length === 1 &&
+    Object.keys(data.chatConfig ?? {}).length === 1
+  )
+    return updateDefaultHarness(ctx, agentId, harness);
 
   const agent = await ctx.db.query.agents.findFirst({
     where: and(eq(agents.id, agentId), ctx.ownership()),

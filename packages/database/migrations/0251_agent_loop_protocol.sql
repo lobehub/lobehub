@@ -39,6 +39,12 @@ CREATE TABLE IF NOT EXISTS "agent_loop_admissions" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "agent_loop_agent_revisions" (
+	"agent_id" text PRIMARY KEY NOT NULL,
+	"written_row" text NOT NULL,
+	"grant_row" text NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "agent_loop_attempts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"turn_id" text NOT NULL,
@@ -275,6 +281,9 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
   ALTER TABLE "agent_loop_actions" ADD CONSTRAINT "agent_loop_actions_owner_turn_agent_operations_id_fk" FOREIGN KEY ("owner_turn") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
+DO $$ BEGIN
+  ALTER TABLE "agent_loop_agent_revisions" ADD CONSTRAINT "agent_loop_agent_revisions_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;--> statement-breakpoint
 DO $$ BEGIN
   ALTER TABLE "agent_loop_attempts" ADD CONSTRAINT "agent_loop_attempts_turn_id_agent_operations_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."agent_operations"("id") ON DELETE cascade ON UPDATE no action;

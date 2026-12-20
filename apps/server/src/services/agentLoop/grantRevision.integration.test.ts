@@ -3,10 +3,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { AgentModel } from '@/database/models/agent';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import {
   agentLoopActions,
   agentLoopAdmissions,
+  agentLoopAgentRevisions,
   agentLoopPlanChanges,
   agentOperations,
   agents,
@@ -110,6 +112,48 @@ async function change(next: string[]) {
 }
 
 describe('grant revision', () => {
+  it('isolates Lab and future-topic defaults from an active plan without masking real changes', async () => {
+    const { turnId, acquired } = await fixture(false, { disableTools: false });
+    const update = (newTopicHarness: 'legacy' | 'go-v1') =>
+      new AgentModel(db, userId).updateConfig(agentId, { chatConfig: { newTopicHarness } });
+    const sync = () =>
+      store.sync(
+        create(SyncRequestSchema, {
+          turnId,
+          epoch: acquired.epoch,
+          lastApplied: 1n,
+          historyRev: acquired.historyRev,
+          workerId: 'worker',
+          versions: acquired.plan?.versions,
+        }),
+      );
+    await update('go-v1');
+    await db
+      .update(users)
+      .set({ preference: { lab: { showHarnessSettings: false } } })
+      .where(eq(users.id, userId));
+    await Promise.all([update('legacy'), update('go-v1')]);
+    await update('go-v1');
+    expect((await sync()).plan).toBeUndefined();
+    expect(
+      (await db.select({ config: agents.chatConfig }).from(agents).where(eq(agents.id, agentId)))[0]
+        .config?.newTopicHarness,
+    ).toBe('go-v1');
+    await change([]);
+    await change(['a']);
+    await update('legacy');
+    await update('go-v1');
+    const changed = await sync();
+    expect(changed.plan?.tools[0].version).not.toBe(acquired.plan?.tools[0].version);
+    expect(changed.plan?.tools[0].namespace).toBe('a');
+    await db.delete(agents).where(eq(agents.id, agentId));
+    expect(
+      await db
+        .select({ id: agentLoopAgentRevisions.agentId })
+        .from(agentLoopAgentRevisions)
+        .where(eq(agentLoopAgentRevisions.agentId, agentId)),
+    ).toHaveLength(0);
+  });
   it('replays add, replace, remove and re-add against each fresh projection even after duplicate and stale syncs', async () => {
     const { turnId, acquired } = await fixture(false, { disableTools: false });
     const sync = (versions = acquired.plan?.versions) =>
@@ -220,6 +264,12 @@ describe('grant revision', () => {
             .from(agentLoopActions)
             .where(eq(agentLoopActions.id, actionId))
         )[0];
+      const model = new AgentModel(db, userId);
+      for (const newTopicHarness of ['go-v1', 'legacy', 'go-v1'] as const) {
+        await model.updateConfig(agentId, { chatConfig: { newTopicHarness } });
+        expect((await sync()).plan).toBeUndefined();
+        expect(await read()).toEqual({ status, dispatchedAt: null });
+      }
       await new UserPersonaModel(db, userId).upsertPersona({ persona: 'style' });
       const instruction = await sync();
       expect(instruction.plan?.tools[0].version).toBe(tool.version);

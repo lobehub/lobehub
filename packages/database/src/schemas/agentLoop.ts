@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { createdAt, timestamps, timestamptz } from './_helpers';
+import { agents } from './agent';
 import { agentOperations } from './agentOperations';
 import { messages } from './message';
 import { topics } from './topic';
@@ -20,6 +21,17 @@ const turnReference = (name = 'turn_id') =>
   text(name)
     .notNull()
     .references(() => agentOperations.id, { onDelete: 'cascade' });
+
+/** The default for future topics does not change this agent's active grants.
+ * Only the exact agent row produced by that narrow write may reuse its old
+ * revision. Any other write automatically supersedes this mapping. */
+export const agentLoopAgentRevisions = pgTable('agent_loop_agent_revisions', {
+  agentId: text('agent_id')
+    .primaryKey()
+    .references(() => agents.id, { onDelete: 'cascade' }),
+  writtenRow: text('written_row').notNull(),
+  grantRow: text('grant_row').notNull(),
+});
 
 /** A device may claim a delegated run once. Stream cursors and event identities
  * stay outside the operation row, including when trace recording is disabled. */

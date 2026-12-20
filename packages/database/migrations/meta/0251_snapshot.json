@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "9fb28fb5-176d-47ea-a090-8c1cb035518a",
+  "id": "ca31b5a6-a345-4e2b-90ae-19603877ea4b",
   "policies": {},
   "prevId": "3c066a19-3957-4338-a251-d746503cab68",
   "roles": {},
@@ -8134,6 +8134,47 @@
         }
       },
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_loop_agent_revisions": {
+      "name": "agent_loop_agent_revisions",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "written_row": {
+          "name": "written_row",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grant_row": {
+          "name": "grant_row",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agent_loop_agent_revisions_agent_id_agents_id_fk": {
+          "name": "agent_loop_agent_revisions_agent_id_agents_id_fk",
+          "tableFrom": "agent_loop_agent_revisions",
+          "tableTo": "agents",
+          "columnsFrom": ["agent_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
