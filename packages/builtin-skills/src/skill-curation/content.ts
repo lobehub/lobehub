@@ -1,6 +1,6 @@
 /**
  * How to turn conversation transcripts into one reusable skill. The skill curator
- * (self-evolution) runs with this skill on; any agent can activate it too.
+ * (self-evolution) runs with this skill on; no other agent can see or activate it.
  */
 export const systemPrompt = `# Skill curation: from transcripts to a reusable skill
 

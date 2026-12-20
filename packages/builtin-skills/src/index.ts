@@ -3,7 +3,6 @@ import type { BuiltinSkill } from '@lobechat/types';
 import { AgentBrowserSkill } from './agent-browser';
 import { ArtifactsSkill } from './artifacts';
 import { LobeHubSkill } from './lobehub';
-import { SkillCurationSkill } from './skill-curation';
 
 export { AgentBrowserIdentifier } from './agent-browser';
 export { ArtifactsIdentifier } from './artifacts';
@@ -31,6 +30,5 @@ export const builtinSkills: BuiltinSkill[] = [
   AgentBrowserSkill,
   ArtifactsSkill,
   LobeHubSkill,
-  SkillCurationSkill,
   // FindSkillsSkill
 ];
