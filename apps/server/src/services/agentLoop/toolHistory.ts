@@ -1,10 +1,14 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { create } from '@bufbuild/protobuf';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import {
   agentLoopActions,
   agentLoopHistory,
   agentLoopReceipts,
+  agentOperations,
   messagePlugins,
   messages,
 } from '@/database/schemas';
@@ -13,7 +17,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { decode, fenced, type LockedTurn } from './state';
+import { decode, fenced, type LockedTurn, type Scope, sha256 } from './state';
 
 function object(content: string) {
   try {
@@ -117,51 +121,103 @@ export async function projectNotification(turn: LockedTurn, message: ModelMessag
     .where(eq(messages.id, original.id));
 }
 
-/** Restore a runtime event from a verified history link on this exact spine,
- * never from a caller-editable metadata value or a globally scoped call ID. */
-export async function restoreNotifications(
+/** Recover the original provider-visible result in one batch. Both immediate
+ * results and delayed events use the immutable message → turn/action link:
+ * metadata is only a read hint. Workspace collaborators keep the visible card
+ * but cannot use another member's operation to hydrate a private receipt. */
+export async function restoreToolResults(
   db: LobeChatDatabase,
   history: ModelMessage[],
   marked: string[],
+  scope: Scope & { topicId: string; agentShare?: LockedTurn['state']['agentShare'] },
 ) {
   if (!marked.length) return history;
   const events = await db
     .select({
       anchor: agentLoopHistory.messageId,
+      logicalId: agentLoopHistory.logicalId,
       id: agentLoopActions.id,
+      dispatch: agentLoopActions.dispatchId,
       version: agentLoopActions.version,
       status: agentLoopActions.status,
       proposal: agentLoopActions.proposal,
       receipt: agentLoopReceipts.receipt,
+      pluginState: messagePlugins.state,
+      pluginError: messagePlugins.error,
     })
     .from(agentLoopHistory)
+    .innerJoin(agentOperations, eq(agentOperations.id, agentLoopHistory.turnId))
     .innerJoin(
       agentLoopActions,
       and(
         eq(agentLoopActions.ownerTurn, agentLoopHistory.turnId),
-        sql`${agentLoopHistory.logicalId} = 'event:' || ${agentLoopActions.id} || '/' || ${agentLoopActions.version}`,
+        sql`${agentLoopActions.id}=split_part(regexp_replace(${agentLoopHistory.logicalId},'^event:', ''), '/', 1)`,
       ),
     )
+    .leftJoin(messagePlugins, eq(messagePlugins.id, agentLoopHistory.messageId))
     .leftJoin(agentLoopReceipts, eq(agentLoopReceipts.actionId, agentLoopActions.id))
-    .where(inArray(agentLoopHistory.messageId, marked))
+    .where(
+      and(
+        inArray(agentLoopHistory.messageId, marked),
+        eq(agentOperations.userId, scope.userId),
+        eq(agentOperations.topicId, scope.topicId),
+        scope.workspaceId
+          ? eq(agentOperations.workspaceId, scope.workspaceId)
+          : isNull(agentOperations.workspaceId),
+        sql`${agentOperations.metadata}->'loop'->>'accessRevoked' IS DISTINCT FROM 'true'`,
+        scope.agentShare
+          ? sql`${agentOperations.metadata}->'loop'->'agentShare' = ${JSON.stringify(scope.agentShare)}::jsonb`
+          : sql`${agentOperations.metadata}->'loop'->'agentShare' IS NULL`,
+      ),
+    )
     .orderBy(agentLoopHistory.runNo, agentLoopHistory.logicalId);
+  const anchors = new Map(history.map((message) => [message.id, message]));
   const before = new Map<string, ModelMessage[]>();
   for (const event of events) {
-    const call = decode(ProposalSchema, event.proposal).call;
-    const result = event.receipt
-      ? JSON.parse(decode(ReceiptSchema, event.receipt).resultJson)
-      : undefined;
+    const anchor = anchors.get(event.anchor);
     const id = event.id + '/' + event.version;
+    const immediate = anchor?.role === 'tool';
+    const reuse = immediate && event.logicalId.startsWith(event.id + '/reuse-');
+    if (!anchor || (!reuse && event.logicalId !== (immediate ? id : 'event:' + id))) continue;
+    const proposal = decode(ProposalSchema, event.proposal);
+    const call = proposal.call;
+    if (!call || proposal.actionId !== event.id || proposal.dispatchId !== event.dispatch)
+      throw new ConnectError('INVALID_TOOL_HISTORY', Code.FailedPrecondition);
+    const receipt = event.receipt ? decode(ReceiptSchema, event.receipt) : undefined;
+    if (!receipt && event.status === 'completed')
+      throw new ConnectError('MISSING_TOOL_RECEIPT', Code.FailedPrecondition);
+    if (
+      receipt &&
+      (receipt.actionId !== event.id ||
+        receipt.dispatchId !== event.dispatch ||
+        receipt.status !== event.status ||
+        Buffer.from(receipt.resultDigest).toString('hex') !== sha256(receipt.resultJson))
+    )
+      throw new ConnectError('INVALID_TOOL_RECEIPT', Code.FailedPrecondition);
+    if (immediate) {
+      if (!receipt || (!reuse && call.id !== anchor.toolCallId)) continue;
+      const display = toolDisplay(receipt.resultJson);
+      // Edits win, including an intentionally cleared result. Never fill an
+      // old acknowledgement with a receipt which arrived at a later version.
+      if (
+        anchor.content === display.content &&
+        isDeepStrictEqual(display.state, event.pluginState) &&
+        isDeepStrictEqual(display.error, event.pluginError)
+      )
+        anchor.content = receipt.resultJson;
+      continue;
+    }
+    const result = receipt ? JSON.parse(receipt.resultJson) : undefined;
     const entries = before.get(event.anchor) ?? [];
     entries.push(
       create(ModelMessageSchema, {
         id,
         role: 'user',
-        name: call?.name,
+        name: call.name,
         content: JSON.stringify({
           source: 'runtime',
           actionId: event.id,
-          callId: call?.id,
+          callId: call.id,
           version: event.version,
           status: event.status,
           result,

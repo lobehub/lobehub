@@ -21,7 +21,7 @@ import { threadedSpine } from './threadScope';
 import {
   initialToolContent,
   projectNotification,
-  restoreNotifications,
+  restoreToolResults,
   toolDisplay,
 } from './toolHistory';
 
@@ -119,10 +119,10 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     const { id, role, parentId, metadata, provider } = current;
     if (!['user', 'assistant', 'tool', 'system'].includes(role)) fenced();
     if (
-      role === 'assistant' &&
       metadata &&
       typeof metadata === 'object' &&
-      'loopNotifications' in metadata
+      ((role === 'assistant' && 'loopNotifications' in metadata) ||
+        (role === 'tool' && 'operationId' in metadata && !('loopAck' in metadata)))
     )
       marked.push(id);
     const tools = Array.isArray(current.tools) ? (current.tools as ChatToolPayload[]) : [];
@@ -187,7 +187,11 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       if (material) byMessage.get(file.messageId)?.parts.push(material);
     }
   }
-  return restoreNotifications(db, history.reverse(), marked);
+  return restoreToolResults(db, history.reverse(), marked, {
+    ...row,
+    topicId: row.topicId,
+    agentShare: state.agentShare,
+  });
 }
 
 type UsageEvidence = Awaited<ReturnType<typeof summarizeAttempts>>;
