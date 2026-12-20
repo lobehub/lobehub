@@ -2,6 +2,8 @@ import { toast } from '@lobehub/ui';
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
+import * as loopApi from '@/services/agentLoop';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -70,7 +72,113 @@ afterEach(() => {
   closeToast.mockReset();
 });
 
+describe('manual Go compaction', () => {
+  const compact = vi.fn<loopApi.LoopClient['compact']>();
+  beforeEach(() => {
+    compact.mockReset();
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'http://localhost:19123',
+    } as ReturnType<typeof gatewayMode.getGatewayServerConfig>);
+    vi.spyOn(loopApi, 'createLoopClient').mockReturnValue({
+      ...loopApi.createLoopClient(),
+      compact,
+    });
+    vi.spyOn(toast, 'success').mockImplementation(() => ({ close: closeToast }) as any);
+    vi.spyOn(toast, 'info').mockImplementation(() => ({ close: closeToast }) as any);
+    useChatStore.setState({
+      topicDetailMap: {
+        [topicId]: {
+          id: topicId,
+          metadata: { harness: 'go-v1' },
+          model: 'pinned',
+          provider: 'configured',
+        } as any,
+      },
+    });
+  });
+
+  it('protects the failed user turn and preserves the original messages without a summary', async () => {
+    const summary = vi.spyOn(chatService, 'fetchPresetTaskResult');
+    compact.mockImplementationOnce(async () => {
+      expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
+      expect(
+        operationSelectors.isInputVisiblyLoadingByContext(context)(useChatStore.getState()),
+      ).toBe(true);
+      return {
+        applied: true,
+        manualCompaction: {
+          firstMessageId: 'a',
+          lastMessageId: 'b',
+          messageCount: 2,
+          beforeTokens: 40,
+          afterTokens: 6,
+        },
+      };
+    });
+    expect(
+      await useChatStore
+        .getState()
+        .executeCompression(context, '', { beforeMessageId: 'failed-turn' }),
+    ).toBe(true);
+    expect(compact).toHaveBeenCalledWith(
+      { agentId, topicId, model: 'pinned', provider: 'configured', beforeMessageId: 'failed-turn' },
+      expect.any(AbortSignal),
+    );
+    expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
+    expect(messageService.createCompressionGroup).not.toHaveBeenCalled();
+    expect(summary).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an empty or uncreated thread from compacting its parent', async () => {
+    compact.mockResolvedValue({ applied: false, reason: 'nothing_to_compact' });
+    expect(
+      await useChatStore
+        .getState()
+        .executeCompression({ ...context, scope: 'thread', isNew: true }, ''),
+    ).toBe(false);
+    expect(compact).not.toHaveBeenCalled();
+    expect(
+      await useChatStore.getState().executeCompression({ ...context, threadId: 'thread' }, ''),
+    ).toBe(false);
+    expect(compact).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: 'thread' }),
+      expect.anything(),
+    );
+    expect(toast.info).toHaveBeenCalledTimes(2);
+    expect(messageService.createCompressionGroup).not.toHaveBeenCalled();
+  });
+
+  it('never regenerates after a conflict or offers to use the legacy service', async () => {
+    const onRetry = vi.fn();
+    compact.mockRejectedValueOnce(new loopApi.LoopRequestError(409));
+    expect(await useChatStore.getState().executeCompression(context, '', { onRetry })).toBe(false);
+    expect(compact).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.any(String));
+    expect(messageService.createCompressionGroup).not.toHaveBeenCalled();
+  });
+
+  it('refuses to create a legacy group when a bound topic loses its configured gateway', async () => {
+    vi.mocked(gatewayMode.getGatewayServerConfig).mockReturnValue(undefined);
+    expect(await useChatStore.getState().executeCompression(context, '')).toBe(false);
+    expect(compact).not.toHaveBeenCalled();
+    expect(messageService.createCompressionGroup).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+});
+
 describe('executeCompression', () => {
+  it('restores the original rows and asks for refresh on a stale legacy window', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(messageService.createCompressionGroup).mockRejectedValueOnce({
+      data: { code: 'PRECONDITION_FAILED' },
+    });
+    expect(await useChatStore.getState().executeCompression(context, '')).toBe(false);
+    expect(messageService.createCompressionGroup).toHaveBeenCalledOnce();
+    expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
+    expect(toast.error).toHaveBeenCalledWith(expect.any(String));
+  });
   it('keeps a source-only compaction visible and allows the composer Stop action to cancel it', async () => {
     const prior = {
       id: 'prior-summary',

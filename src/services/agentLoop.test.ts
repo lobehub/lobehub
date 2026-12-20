@@ -112,6 +112,53 @@ describe('loop control client', () => {
     }
   });
 
+  it('submits only branch, model and the protected retry boundary when compacting', async () => {
+    const input = {
+      agentId: 'agent',
+      topicId: 'topic',
+      model: 'm',
+      provider: 'p',
+      threadId: 'thread',
+      beforeMessageId: 'failed-question',
+    };
+    const manualCompaction = {
+      firstMessageId: 'first',
+      lastMessageId: 'last',
+      messageCount: 12,
+      beforeTokens: 470,
+      afterTokens: 90,
+    };
+    const payload = { ...input, prompt: 'draft', files: ['private'] };
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        applied: true,
+        manualCompaction: { ...manualCompaction, prompt: 'private' },
+      }),
+    );
+    await expect(createLoopClient('pinned').compact(payload)).resolves.toEqual({
+      applied: true,
+      manualCompaction,
+    });
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe('/api/loop/v1/context/compact');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('pinned');
+    expect(JSON.parse(String(init?.body))).toEqual(input);
+  });
+
+  it.each([401, 403, 404, 409, 412, 502, 503, 504, 'disconnect'])(
+    'does not replay manual compaction after %s',
+    async (status) => {
+      if (typeof status === 'number')
+        fetchMock.mockResolvedValueOnce(new Response(null, { status }));
+      else fetchMock.mockRejectedValueOnce(new TypeError('network'));
+      await expect(
+        createLoopClient().compact({ agentId: 'a', topicId: 't', model: 'm', provider: 'p' }),
+      ).rejects.toThrow();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('reads pending approvals only under the requested branch with no private payload', async () => {
     const client = createLoopClient('w');
     fetchMock

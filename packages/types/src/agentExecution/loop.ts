@@ -40,6 +40,33 @@ export const loopActionSchema = z.object({
 });
 export type LoopAction = z.infer<typeof loopActionSchema>;
 
+/** Preview and manual compaction refer to immutable message boundaries, never summary text. */
+export const loopManualCompactionSchema = z.object({
+  afterTokens: seq,
+  beforeTokens: seq,
+  firstMessageId: id,
+  lastMessageId: id,
+  messageCount: seq.positive(),
+});
+export type LoopManualCompaction = z.infer<typeof loopManualCompactionSchema>;
+
+export const loopCompactionInputSchema = z.object({
+  agentId: id,
+  beforeMessageId: id.optional(),
+  model: id,
+  provider: id,
+  threadId: id.optional(),
+  topicId: id,
+});
+export type LoopCompactionInput = z.infer<typeof loopCompactionInputSchema>;
+
+export const loopCompactionResultSchema = z.object({
+  applied: z.boolean(),
+  manualCompaction: loopManualCompactionSchema.optional(),
+  reason: z.literal('nothing_to_compact').optional(),
+});
+export type LoopCompactionResult = z.infer<typeof loopCompactionResultSchema>;
+
 export const loopContextSchema = z.object({
   adjustment: z.number().int().optional(),
   attemptId: id.optional(),
@@ -80,6 +107,7 @@ export const loopContextSchema = z.object({
   estimator: z.string().optional(),
   evidenceVersion: seq.optional(),
   input: seq,
+  manualCompaction: loopManualCompactionSchema.optional(),
   media: seq.optional(),
   model: id,
   overage: seq.optional(),

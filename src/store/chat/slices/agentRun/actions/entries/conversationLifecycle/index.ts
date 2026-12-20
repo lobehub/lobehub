@@ -95,7 +95,6 @@ import {
   mergeAgentRuntimeInitialContexts,
   resolveActiveTopicDocumentInitialContext,
 } from '@/store/chat/utils/activeTopicDocumentContext';
-import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
@@ -437,13 +436,7 @@ export class ConversationLifecycleActionImpl {
 
     // /compact — directly compress context without sending any message
     if (commandOverrides.triggerCompression) {
-      const compressContext = { ...context };
-      if (
-        compressContext.topicId &&
-        !hasRunningCompressionOperation(Object.values(this.#get().operations), compressContext)
-      ) {
-        await this.executeCompression(compressContext, '');
-      }
+      await this.executeCompression(context, '');
       return;
     }
 
@@ -2139,10 +2132,10 @@ export class ConversationLifecycleActionImpl {
   /**
    * Execute context compression for /compact command.
    *
-   * @returns Whether the history was replaced by a summary.
+   * @returns Whether the selected engine confirmed compaction.
    */
   executeCompression = async (
-    context: Record<string, any>,
+    context: ConversationContext,
     parentOperationId: string,
     options?: ContextCompressionOptions,
   ): Promise<boolean> =>

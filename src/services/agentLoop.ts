@@ -10,6 +10,9 @@ import {
   type LoopCommandInput,
   loopCommandInputSchema,
   loopCommandResultSchema,
+  type LoopCompactionInput,
+  loopCompactionInputSchema,
+  loopCompactionResultSchema,
   loopContextSchema,
   loopContextSummarySchema,
   type LoopReceiptInput,
@@ -49,8 +52,8 @@ export class LoopRequestError extends Error {
 
 /**
  * Pin the workspace of a subscribed operation. Background tabs can outlive
- * navigation to another workspace. Every write carries a stable command,
- * claim or receipt identity so a lost HTTP response can be retried once.
+ * navigation to another workspace. Only retry idempotent calls. A manual
+ * compaction has no stable command ID and must not be replayed.
  */
 export const createLoopClient = (workspaceId?: string | null) => {
   const request = async <T>(
@@ -58,6 +61,7 @@ export const createLoopClient = (workspaceId?: string | null) => {
     schema: z.ZodType<T>,
     body?: unknown,
     signal?: AbortSignal,
+    policy: 'once' | 'retry' = 'retry',
   ): Promise<T> => {
     const headers = new Headers(await createHeaderWithAuth());
     for (const [name, value] of Object.entries(await getBusinessTrpcHeaders()))
@@ -75,10 +79,13 @@ export const createLoopClient = (workspaceId?: string | null) => {
         signal,
       });
     const first = await send().catch((error) => {
-      if (signal?.aborted || !(error instanceof TypeError)) throw error;
+      if (policy === 'once' || signal?.aborted || !(error instanceof TypeError)) throw error;
       return undefined;
     });
-    const response = !first || [502, 503, 504].includes(first.status) ? await send() : first;
+    const response =
+      !first || (policy === 'retry' && [502, 503, 504].includes(first.status))
+        ? await send()
+        : first;
     if (!response.ok) throw new LoopRequestError(response.status);
     return schema.parse(await response.json());
   };
@@ -122,6 +129,14 @@ export const createLoopClient = (workspaceId?: string | null) => {
         loopCommandResultSchema,
         loopCommandInputSchema.parse(input),
         signal,
+      ),
+    compact: (input: LoopCompactionInput, signal?: AbortSignal) =>
+      request(
+        'context/compact',
+        loopCompactionResultSchema,
+        loopCompactionInputSchema.parse(input),
+        signal,
+        'once',
       ),
     context: (operationId: string, signal?: AbortSignal) =>
       request(

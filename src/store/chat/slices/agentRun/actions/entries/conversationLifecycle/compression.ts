@@ -1,10 +1,11 @@
 import { contextReplayMessageIds } from '@lobechat/context-engine';
 import { chainCompressContext } from '@lobechat/prompts';
-import { RequestTrigger } from '@lobechat/types';
+import { type ConversationContext, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { chatService } from '@/services/chat';
 import { messageService } from '@/services/message';
 import { getAgentStoreState } from '@/store/agent';
@@ -15,9 +16,13 @@ import { type ChatStore } from '@/store/chat/store';
 import {
   createPendingCompressedGroup,
   getCompressionCandidateMessages,
+  hasRunningCompressionOperation,
   withPendingCompressedGroup,
 } from '@/store/chat/utils/compression';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+
+import { compactLoopContext } from './loopCompression';
+import { resolveSendHarness } from './sendHarness';
 
 const isAbortError = (error: unknown, abortController?: AbortController) =>
   !!abortController?.signal.aborted ||
@@ -40,16 +45,13 @@ const createAbortError = () =>
   Object.assign(new Error('Compression cancelled'), { name: 'AbortError' });
 
 export interface ContextCompressionParams extends ContextCompressionOptions {
-  context: Record<string, any>;
+  context: ConversationContext;
   parentOperationId: string;
 }
 
 /**
- * Compress the conversation history into a summary group (`/compact` and the compact-and-retry
- * error card). Reuses the same service methods as the agent runtime's compress_context executor.
- *
- * @returns Whether the history was replaced by a summary. A failed or empty summary rolls the
- * compression group back so the original messages stay intact.
+ * Route /compact and the compact-and-retry error card through the branch's engine.
+ * Only a confirmed change may trigger regeneration of the failed turn.
  */
 export const executeContextCompression = async (
   params: ContextCompressionParams,
@@ -57,6 +59,19 @@ export const executeContextCompression = async (
 ): Promise<boolean> => {
   const { context, parentOperationId, ...options } = params;
   const { agentId, topicId } = context;
+  const workspaceId = getActiveWorkspaceId();
+  const { boundTopic, go, unavailable } = await resolveSendHarness(get, context);
+  if (
+    unavailable ||
+    workspaceId !== getActiveWorkspaceId() ||
+    ((context.agentShareId || context.topicShareId) && boundTopic?.metadata?.harness === 'go-v1')
+  ) {
+    toast.error(t('loop.compact.unavailable', { ns: 'chat' }));
+    return false;
+  }
+
+  if (hasRunningCompressionOperation(Object.values(get().operations), context)) return false;
+  if (go) return compactLoopContext(params, get, workspaceId);
   if (!topicId) return false;
 
   const contextKey = messageMapKey(context as any);
@@ -232,6 +247,10 @@ export const executeContextCompression = async (
 
     const reason = error instanceof Error ? error.message : String(error);
     get().failOperation(operationId, { message: reason, type: 'compression_failed' });
+    if ((error as { data?: { code?: string } } | null)?.data?.code === 'PRECONDITION_FAILED') {
+      toast.error(t('loop.compact.refresh', { ns: 'chat' }));
+      return false;
+    }
     // Keep the toast until dismissed: the conversation looks unchanged after the rollback, so a
     // toast that fades on its own leaves no trace that compaction was attempted.
     const retry =

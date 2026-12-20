@@ -17,6 +17,7 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 import { dataSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
 import { LoopAttempts } from './LoopAttempts';
+import { LoopCompactionRange } from './LoopCompactionRange';
 import {
   branchOperation,
   confirmedBudget,
@@ -291,6 +292,7 @@ const LoopContextModal = ({
     value: LoopBudgetDetails | 'error';
   }>();
   const scope = view?.scope;
+  const active = !!loop;
   const identity = JSON.stringify([workspaceId, agentId, topicId, threadId, operationId, scope]);
   const requestKey = JSON.stringify([
     key,
@@ -345,11 +347,13 @@ const LoopContextModal = ({
       { agentId, model, provider, topicId, threadId },
       operationId,
       controller.signal,
+      active,
     )
       .then(complete)
       .catch(() => complete('error'));
     return () => controller.abort();
   }, [
+    active,
     agentId,
     client,
     model,
@@ -397,6 +401,13 @@ const LoopContextModal = ({
                 </Text>
               )}
             </Flexbox>
+            {result.preview.manualCompaction && (
+              <LoopCompactionRange
+                context={context}
+                range={result.preview.manualCompaction}
+                onClose={onClose}
+              />
+            )}
             <BudgetCard preview extraDraft={extras} value={includeDraft(result.preview, draft)} />
             {result.last ? (
               <BudgetCard value={result.last} />

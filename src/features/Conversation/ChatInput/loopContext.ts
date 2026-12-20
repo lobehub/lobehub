@@ -103,6 +103,7 @@ export const readLoopContext = async (
   query: LoopPreviewQuery,
   operationId?: string,
   signal?: AbortSignal,
+  active = false,
 ): Promise<LoopBudgetDetails> => {
   if (!operationId) return { preview: await client.preview(query, signal) };
   let summary;
@@ -115,7 +116,13 @@ export const readLoopContext = async (
     return { preview: await client.preview(query, signal) };
   }
   if (summary.operationId !== operationId) throw new Error('Unexpected context summary');
-  if (summary.preview.provider === query.provider && summary.preview.model === query.model)
+  // A settled operation predates any later manual compaction, edit or deletion.
+  // Retain its usage as evidence, but read today's branch for the next request.
+  if (
+    active &&
+    summary.preview.provider === query.provider &&
+    summary.preview.model === query.model
+  )
     return summary;
   return { ...summary, preview: await client.preview(query, signal) };
 };
