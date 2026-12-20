@@ -21,16 +21,24 @@ export const loopBrowserMilestonesSchema = z.strictObject({
 export const loopBrowserTimingSchema = loopBrowserMilestonesSchema
   .extend({
     terminalMs: offset,
-    appliedMs: offset,
+    appliedMs: offset.optional(),
+    /** Page left after the terminal frame but before the UI finished applying it. */
+    exitMs: offset.optional(),
   })
   .refine(
     (t) =>
       t.requestMs <= t.responseMs &&
       t.responseMs <= t.terminalMs &&
-      t.terminalMs <= t.appliedMs &&
+      (t.appliedMs !== undefined
+        ? t.exitMs === undefined && t.terminalMs <= t.appliedMs
+        : t.exitMs !== undefined && t.terminalMs <= t.exitMs) &&
       [t.readyMs, t.frameMs, t.textMs, t.reloadMs].every(
         (v) => v === undefined || (v >= t.responseMs && v <= t.terminalMs),
       ) &&
-      (t.paintMs === undefined || (t.paintMs >= t.responseMs && t.paintMs <= t.appliedMs + 1000)),
+      (t.paintMs === undefined ||
+        (t.paintMs >= t.responseMs &&
+          (t.appliedMs !== undefined
+            ? t.paintMs <= t.appliedMs + 1000
+            : t.exitMs !== undefined && t.paintMs <= t.exitMs))),
   );
 export type LoopBrowserTiming = z.infer<typeof loopBrowserTimingSchema>;

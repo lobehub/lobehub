@@ -8,13 +8,14 @@ type Report = (timing: LoopBrowserTiming) => Promise<unknown>;
 interface Sample {
   appliedMs?: number;
   elapsed: () => number;
+  exitMs?: number;
   flush: () => void;
   messageId?: string;
   operationId: string;
   origin: number;
   terminalMs?: number;
   timer?: ReturnType<typeof setTimeout>;
-  value: Omit<LoopBrowserTiming, 'terminalMs' | 'appliedMs'>;
+  value: Omit<LoopBrowserTiming, 'terminalMs' | 'appliedMs' | 'exitMs'>;
 }
 
 // Only initiating composers own a sample. No conversation data is retained.
@@ -22,6 +23,13 @@ const operations = new Map<string, Sample>();
 const bubbles = new Map<string, Sample>();
 function stashOnExit(event: PageTransitionEvent) {
   if (event.persisted) return;
+  // A terminal operation will not re-subscribe in the next document. Preserve
+  // what was observed before navigation, including a pending history update.
+  for (const sample of operations.values()) {
+    if (sample.terminalMs === undefined) continue;
+    if (sample.appliedMs === undefined) sample.exitMs = sample.elapsed();
+    sample.flush();
+  }
   const entries = [...operations.values()]
     .filter((s) => s.terminalMs === undefined)
     .map((s) => ({
@@ -92,12 +100,13 @@ function register(
     value,
     flush: () => {
       if (operations.get(operationId) !== sample) return;
-      const { terminalMs, appliedMs } = sample;
+      const { terminalMs, appliedMs, exitMs } = sample;
       detach(sample);
-      if (terminalMs !== undefined && appliedMs !== undefined) {
+      if (terminalMs !== undefined && (appliedMs !== undefined || exitMs !== undefined)) {
+        const end = appliedMs !== undefined ? { appliedMs } : { exitMs };
         // Diagnostics must never delay terminal UI, history, or follow-ups.
         void Promise.resolve()
-          .then(() => report({ ...sample.value, terminalMs, appliedMs }))
+          .then(() => report({ ...sample.value, terminalMs, ...end }))
           .catch(() => {});
       }
     },

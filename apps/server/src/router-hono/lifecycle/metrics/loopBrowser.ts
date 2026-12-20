@@ -24,6 +24,11 @@ export function installLoopBrowserMetrics(registers: Registry[]) {
     const phase = (label: string, ms: number) =>
       histogram.observe({ phase: t.reloadMs === undefined ? label : 'reload.' + label }, ms / 1000);
     if (t.reloadMs !== undefined) phase('submit.pagehide', t.reloadMs);
+    // Navigation is an observed cutoff. It does not establish UI completion.
+    if (t.appliedMs === undefined) {
+      if (t.exitMs !== undefined) phase('terminal.pagehide', t.exitMs - t.terminalMs);
+      return;
+    }
     phase('submit.request', t.requestMs);
     phase('request.response', t.responseMs - t.requestMs);
     if (t.readyMs !== undefined) phase('response.ready', t.readyMs - t.responseMs);

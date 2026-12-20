@@ -62,7 +62,7 @@ export const createLoopClient = (workspaceId?: string | null) => {
     schema: z.ZodType<T>,
     body?: unknown,
     signal?: AbortSignal,
-    policy: 'once' | 'retry' = 'retry',
+    policy: 'once' | 'retry' | 'timing' = 'retry',
   ): Promise<T> => {
     const headers = new Headers(await createHeaderWithAuth());
     for (const [name, value] of Object.entries(await getBusinessTrpcHeaders()))
@@ -75,6 +75,8 @@ export const createLoopClient = (workspaceId?: string | null) => {
         body: body ? JSON.stringify(body) : undefined,
         cache: 'no-store',
         headers,
+        // Only the bounded diagnostic offsets may outlive the document.
+        keepalive: policy === 'timing',
         method: body ? 'POST' : 'GET',
         redirect: 'error',
         signal,
@@ -84,7 +86,7 @@ export const createLoopClient = (workspaceId?: string | null) => {
       return undefined;
     });
     const response =
-      !first || (policy === 'retry' && [502, 503, 504].includes(first.status))
+      !first || (policy !== 'once' && [502, 503, 504].includes(first.status))
         ? await send()
         : first;
     if (!response.ok) throw new LoopRequestError(response.status);
@@ -97,6 +99,7 @@ export const createLoopClient = (workspaceId?: string | null) => {
         z.object({ ok: z.literal(true) }),
         loopBrowserTimingSchema.parse(timing),
         AbortSignal.timeout(5000),
+        'timing',
       ),
     actions: (topicId: string, threadId?: string | null, signal?: AbortSignal) => {
       const query = new URLSearchParams({ topicId });

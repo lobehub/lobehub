@@ -50,6 +50,7 @@ const browserFields: [keyof LoopBrowserTiming, string][] = [
   ['textMs', 'First socket text'],
   ['paintMs', 'First text paint opportunity'],
   ['terminalMs', 'Terminal event received'],
+  ['exitMs', 'Page left before terminal state applied'],
   ['appliedMs', 'Terminal state applied'],
 ];
 

@@ -131,6 +131,15 @@ describe('trace op timing', () => {
     expect(result).toContain('Do not subtract');
   });
 
+  it('distinguishes leaving the page from applying the terminal state', async () => {
+    mocks.timing.mockResolvedValue({
+      data: { ...page, browser: { requestMs: 0, responseMs: 1, terminalMs: 8, exitMs: 230 } },
+    });
+    const result = await invoke('op_a');
+    expect(result).toMatch(/Page left before terminal state applied\s+230/);
+    expect(result).not.toContain('Terminal state applied');
+  });
+
   it('renders legacy data without fictional browser or model timestamps', async () => {
     mocks.timing.mockResolvedValue({
       data: { ...page, engine: 'legacy', legacyStartedAtMs: 1080 },

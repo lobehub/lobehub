@@ -20,8 +20,34 @@ describe('Go browser timing', () => {
       { responseMs: 0 },
       { paintMs: 3000 },
       { appliedMs: 604800001 },
+      { appliedMs: undefined },
+      { appliedMs: undefined, exitMs: 1099 },
+      { appliedMs: undefined, exitMs: 1101, paintMs: 1102 },
+      { exitMs: 1130 },
     ])
       expect(loopBrowserTimingSchema.safeParse({ ...sample, ...input }).success).toBe(false);
+  });
+
+  it('separates an interrupted history refresh from applied turns', async () => {
+    const registry = new Registry();
+    const stop = installLoopBrowserMetrics([registry]);
+    try {
+      const partial = loopBrowserTimingSchema.parse({
+        ...sample,
+        appliedMs: undefined,
+        exitMs: 1350,
+      });
+      observeLoopBrowserTiming(partial);
+      const observed = await registry.metrics();
+      expect(observed).toContain(
+        'lobehub_loop_browser_phase_seconds_sum{phase="terminal.pagehide"} 0.25',
+      );
+      expect(observed).not.toContain('phase="terminal.applied"');
+      expect(observed).not.toContain('phase="submit.applied"');
+      expect(observed).not.toContain('phase="submit.request"');
+    } finally {
+      stop();
+    }
   });
 
   it('observes seconds only for measured phases and disconnects the active bridge', async () => {

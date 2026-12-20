@@ -5,6 +5,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations } from '@/database/schemas';
 
 import { recordBrowserTiming } from './browserTiming';
+import { operationTiming } from './operationTiming';
 
 const db = await getTestDB();
 const owner = { userId: 'browser-timing-owner' };
@@ -31,6 +32,18 @@ afterEach(async () => {
 });
 
 describe('browser timing annotations', () => {
+  it('reads a page exit back by operation without a fabricated application time', async () => {
+    const op = await add();
+    const observed = { requestMs: 5, responseMs: 15, terminalMs: 600, exitMs: 605 };
+    expect(await recordBrowserTiming(db, 'dev', owner, id, observed)).toBe(true);
+    expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(false);
+    const [stored] = await db.select().from(agentOperations).where(eq(agentOperations.id, id));
+    expect(stored.updatedAt).toEqual(op.updatedAt);
+    const result = await operationTiming(db, stored, { limit: 5, offset: 0 });
+    expect(result.browser).toEqual(observed);
+    expect(result.browser).not.toHaveProperty('appliedMs');
+  });
+
   it('accepts exactly one report without changing the execution state or timestamps', async () => {
     const before = await add();
     const report = () => recordBrowserTiming(db, 'dev', owner, id, timing);

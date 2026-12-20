@@ -53,12 +53,23 @@ describe('loop control client', () => {
     await createLoopClient('original').timing('op', input);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/loop/v1/views/op/timing');
+    expect(init?.keepalive).toBe(true);
     expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('original');
     expect(JSON.parse(String(init?.body))).toEqual(input);
     expect(() =>
       createLoopClient(null).timing('op', { ...input, prompt: 'text' } as typeof input),
     ).toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains only the small timing request on navigation', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    const input = { requestMs: 4, responseMs: 17, terminalMs: 60, exitMs: 65 };
+    await createLoopClient('original').timing('op', input);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('original');
+    expect(JSON.parse(String(init?.body))).toEqual(input);
+    expect(init?.keepalive).toBe(true);
   });
 
   it.each([

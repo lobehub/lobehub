@@ -173,6 +173,59 @@ describe('composer browser clock', () => {
     },
   );
 
+  it('retains an observed terminal frame if navigation interrupts history refresh', async () => {
+    loopSocketReady('op');
+    vi.advanceTimersByTime(7);
+    loopFrame('op', event('stream_chunk', { chunkType: 'text', content: 'private' }), false);
+    vi.advanceTimersByTime(12);
+    loopFrame('op', event('agent_runtime_end'), true);
+    closeLoopTiming('op');
+    vi.advanceTimersByTime(5);
+    globalThis.dispatchEvent(new Event('pagehide'));
+    loopApplied('op');
+    await vi.runAllTimersAsync();
+    expect(report).toHaveBeenCalledExactlyOnceWith({
+      requestMs: 10,
+      responseMs: 40,
+      readyMs: 40,
+      frameMs: 47,
+      textMs: 47,
+      terminalMs: 59,
+      exitMs: 64,
+    });
+    expect(sessionStorage.getItem('lobehub.loop.browser-clock.v1')).toBeNull();
+  });
+
+  it('reports application without inventing a paint if the page leaves during the frame wait', async () => {
+    loopFrame('op', event('agent_runtime_end'), true);
+    loopApplied('op');
+    globalThis.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(report).toHaveBeenCalledExactlyOnceWith({
+      requestMs: 10,
+      responseMs: 40,
+      frameMs: 40,
+      terminalMs: 40,
+      appliedMs: 40,
+    });
+  });
+
+  it('keeps the clock alive when the browser parks the page in the back-forward cache', async () => {
+    loopFrame('op', event('agent_runtime_end'), true);
+    globalThis.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    await vi.advanceTimersByTimeAsync(8);
+    expect(report).not.toHaveBeenCalled();
+    loopApplied('op');
+    await vi.runAllTimersAsync();
+    expect(report).toHaveBeenCalledExactlyOnceWith({
+      requestMs: 10,
+      responseMs: 40,
+      frameMs: 40,
+      terminalMs: 40,
+      appliedMs: 48,
+    });
+  });
+
   it('does not interrupt the operation when storage is disabled', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('disabled');
