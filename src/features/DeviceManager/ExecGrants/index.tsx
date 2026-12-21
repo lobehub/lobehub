@@ -142,7 +142,6 @@ const PendingActions = memo<{ deviceId: string; requestId: string }>(({ deviceId
         disabled={!!busy}
         loading={busy === 'approve'}
         size={'small'}
-        variant={'primary'}
         onClick={() => void decide('approve')}
       >
         {t('devices.execGrants.approve')}
