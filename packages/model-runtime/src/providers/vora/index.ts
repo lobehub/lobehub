@@ -1,4 +1,3 @@
-import type { ReasoningEffortLevel } from 'model-bank';
 import { createReasoningEffortSettings, ModelProvider, REASONING_EFFORT_LEVELS } from 'model-bank';
 
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
@@ -23,22 +22,21 @@ export interface VoraModelCard {
   type?: string;
 }
 
-const VALID_EFFORT_LEVELS = new Set<string>(REASONING_EFFORT_LEVELS);
+// /v1/models lists the level without reasoning as `off`. Requests accept `none` for the same level.
+const toEffortLevel = (level?: string) => (level === 'off' ? 'none' : level);
 
 const toReasoningEffortSettings = (reasoning?: VoraModelCard['reasoning']) => {
   if (!reasoning?.supported || !Array.isArray(reasoning.supported_efforts)) return undefined;
 
-  const levels = reasoning.supported_efforts.filter((level): level is ReasoningEffortLevel =>
-    VALID_EFFORT_LEVELS.has(level),
-  );
+  const efforts = reasoning.supported_efforts.map(toEffortLevel);
+  const levels = REASONING_EFFORT_LEVELS.filter((level) => efforts.includes(level));
   if (levels.length === 0) return undefined;
 
-  const defaultLevel =
-    reasoning.default_effort && levels.includes(reasoning.default_effort as ReasoningEffortLevel)
-      ? (reasoning.default_effort as ReasoningEffortLevel)
-      : undefined;
+  const defaultEffort = toEffortLevel(reasoning.default_effort);
 
-  return createReasoningEffortSettings(levels, { default: defaultLevel });
+  return createReasoningEffortSettings(levels, {
+    default: levels.find((level) => level === defaultEffort),
+  });
 };
 
 export const params = {
@@ -67,8 +65,7 @@ export const params = {
       const reasoningEffort = toReasoningEffortSettings(m.reasoning);
 
       return {
-        contextWindowTokens:
-          typeof m.context_window === 'number' ? m.context_window : undefined,
+        contextWindowTokens: typeof m.context_window === 'number' ? m.context_window : undefined,
         created: m.created,
         description: m.description ?? '',
         displayName: m.name ?? m.id,

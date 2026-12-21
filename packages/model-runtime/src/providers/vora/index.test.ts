@@ -74,9 +74,26 @@ describe('LobeVoraAI - custom features', () => {
             modalities: ['text', 'image'],
             name: 'Qwen4 35B-A3B',
             reasoning: {
-              default_effort: 'medium',
+              default_effort: 'high',
               supported: true,
-              supported_efforts: ['none', 'low', 'medium', 'high'],
+              supported_efforts: ['off', 'low', 'high', 'xhigh'],
+            },
+            type: 'chat',
+          },
+          {
+            capabilities: ['chat', 'streaming', 'tools', 'json', 'reasoning', 'vision'],
+            context_window: 1_048_576,
+            created: 1790812800,
+            deployment: 'live',
+            description: 'Write and review code, interpret screenshots and call tools.',
+            id: 'muse-glimmer-1.5-30b',
+            max_output_tokens: 32_768,
+            modalities: ['text', 'image'],
+            name: 'Muse Glimmer 1.5 30B',
+            reasoning: {
+              default_effort: 'high',
+              supported: true,
+              supported_efforts: ['low', 'medium', 'high', 'xhigh'],
             },
             type: 'chat',
           },
@@ -97,7 +114,7 @@ describe('LobeVoraAI - custom features', () => {
 
       const models = await instance.models();
 
-      expect(models).toHaveLength(1);
+      expect(models).toHaveLength(2);
       expect(models[0]).toMatchObject({
         contextWindowTokens: 1_000_000,
         displayName: 'Qwen4 35B-A3B',
@@ -105,8 +122,21 @@ describe('LobeVoraAI - custom features', () => {
         id: 'qwen4-35b-a3b',
         maxOutput: 32_768,
         reasoning: true,
+        // The API lists `off`, which LobeHub shows and sends as `none`.
+        settings: {
+          reasoningEffort: { default: 'high', levels: ['none', 'low', 'high', 'xhigh'] },
+        },
         type: 'chat',
         vision: true,
+      });
+      expect(models[1]).toMatchObject({
+        contextWindowTokens: 1_048_576,
+        displayName: 'Muse Glimmer 1.5 30B',
+        id: 'muse-glimmer-1.5-30b',
+        settings: {
+          reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
+        },
+        type: 'chat',
       });
     });
 

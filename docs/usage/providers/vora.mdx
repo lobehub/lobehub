@@ -1,11 +1,12 @@
 ---
 title: Using Vora Compute in LobeHub
 description: >-
-  Configure Vora Compute in LobeHub to run Qwen4 35B-A3B (1M context) on GPUs in
-  the European Union with zero API prompt retention and flat-rate unlimited token plans.
+  Configure Vora Compute in LobeHub to run Qwen4 35B-A3B and Muse Glimmer 1.5 30B (1M context) on
+  GPUs in the European Union with zero API prompt retention and flat-rate unlimited token plans.
 tags:
   - Vora Compute
   - Qwen4
+  - Muse Glimmer
   - European Union
   - Provider Configuration
   - Setup Guide
@@ -15,7 +16,9 @@ tags:
 
 [Vora Compute](https://voracompute.com/inference) provides an OpenAI-compatible inference API running open-weight models on GPUs in the European Union with zero API prompt retention. Paid plans are billed as a flat subscription with unlimited tokens and requests (subject to individual or team concurrency limits); see [Models & limits](https://inference.voracompute.com/docs/models) and [pricing](https://voracompute.com/inference#pricing) for current rates and terms.
 
-The bundled default model is `qwen4-35b-a3b` (**Qwen4 35B-A3B**, FP8, 1,000,000 context window, 32,768 max output tokens) with tool calling, structured JSON output, base64 image input, and adjustable `reasoning_effort` (`none`, `low`, `medium`, `high`).
+The bundled default model is `qwen4-35b-a3b` (**Qwen4 35B-A3B**, FP8, 1,000,000 context window, 32,768 max output tokens) with tool calling, structured JSON output, base64 image input, and adjustable `reasoning_effort` (`none`, `low`, `high`, or `xhigh`, with `high` as the default).
+
+`muse-glimmer-1.5-30b` (**Muse Glimmer 1.5 30B**, NVFP4, 1,048,576 context window, 32,768 max output tokens) is bundled too, with the same tools, JSON output, and image input. It always reasons, and `reasoning_effort` takes `low`, `medium`, `high` (default), or `xhigh`.
 
 <Steps>
   ### Step 1: Create a Vora Compute API key
@@ -33,8 +36,8 @@ The bundled default model is `qwen4-35b-a3b` (**Qwen4 35B-A3B**, FP8, 1,000,000 
 
   ### Step 3: Select a model
 
-  - `qwen4-35b-a3b` is enabled by default. Click **Fetch models** anytime to sync newly deployed live chat models from `https://api.voracompute.com/v1/models`.
-  - Pick **Qwen4 35B-A3B** in your assistant's model selector and start chatting.
+  - Both bundled models are enabled by default. Click **Fetch models** anytime to sync newly deployed live chat models from `https://api.voracompute.com/v1/models`.
+  - Pick **Qwen4 35B-A3B** or **Muse Glimmer 1.5 30B** in your assistant's model selector and start chatting.
 </Steps>
 
 ## Server-side configuration
@@ -44,6 +47,6 @@ For self-hosted deployments, set `VORA_API_KEY` (and optionally `VORA_PROXY_URL`
 ## Notes & Troubleshooting
 
 - **401 Unauthorized**: verify that your `vora_sk_...` key is active in [API keys](https://inference.voracompute.com/console/keys) and that your account has an active paid plan or pilot grant.
-- **429 Too Many Requests.** Individual accounts can run up to 4 requests at a time across Chat and the API. Each paid [Teams](https://inference.voracompute.com/docs/teams) seat adds up to 4 concurrent requests to the team’s shared limit. Fair-use limits apply. Each account can run up to 2 long requests at once. A request is long if the input and reserved output together exceed 262,144 tokens. If you reach your concurrency limit, wait at least the number of seconds in `Retry-After` before retrying.
-- **Vision limits**: up to 8 base64 JPEG, PNG, or WebP images and 10 MiB decoded per request (15 MiB total JSON request body).
+- **429 Too Many Requests.** Each Standard individual account or Standard [team seat](https://inference.voracompute.com/docs/teams) can run up to 4 requests at a time, shared by Chat, the API, and both models, with at most 2 of them on Muse Glimmer 1.5. Fair-use limits apply. A request is long if the input and reserved output together exceed 262,144 tokens. Up to 2 long requests can run at once on Qwen4 and 1 on Muse Glimmer 1.5. If you reach your concurrency limit, wait at least the number of seconds in `Retry-After` before retrying.
+- **Vision limits**: up to 8 base64 JPEG, PNG, or WebP images and 10 MiB decoded per request, including conversation history, and 16,777,216 pixels per image (15 MiB total JSON request body).
 - **Live availability**: check [Vora Compute Status](https://inference.voracompute.com/status).
