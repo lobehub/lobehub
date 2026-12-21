@@ -1,3 +1,4 @@
+// CI probe for lobehub/lobehub#25483 — do not merge.
 /**
  * Zoom math for the full-screen comparison. Both panes share one view, so the
  * same region of the before and after captures stays under each other.
