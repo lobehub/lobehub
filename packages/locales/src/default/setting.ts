@@ -1489,6 +1489,7 @@ export default {
   'plugin.settings.title': '{{id}} connector configuration',
   'plugin.settings.tooltip': 'Connector configuration',
   'plugin.store': 'Skill store',
+  'settingAgent.avatar.persona': 'Illustration',
   'settingAgent.avatar.sizeExceeded': 'Image size exceeds 1MB limit, please choose a smaller image',
   'settingAgent.avatar.title': 'Avatar',
   'settingAgent.artwork.avatar.generating': 'Creating an image that matches this agent…',
