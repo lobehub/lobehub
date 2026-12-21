@@ -1673,8 +1673,10 @@ table passkey {
   credentialID text [not null]
   deviceType text
   id text [pk, not null]
+  lastUsedAt "timestamp with time zone"
   name text
   publicKey text [not null]
+  rpId text
   transports text
   userId text [not null]
 
