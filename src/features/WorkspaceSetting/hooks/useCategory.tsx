@@ -174,21 +174,15 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Conversation,
               label: t('tab.conversation'),
             },
-            // Notification preferences, memory and referral exist only as
-            // personal pages; listing them keeps the account set the same in
-            // every space. The workspace's own Notifications tab stays in the
+            // Notification preferences and referral exist only as personal
+            // pages; listing them keeps the account set the same in every
+            // space. The workspace's own Notifications tab stays in the
             // Workspace group.
             (enableBusinessFeatures || isDesktop) && {
               href: `/settings/${SettingsTabs.Notification}`,
               icon: BellIcon,
               key: SettingsTabs.Notification,
               label: t('tab.notification'),
-            },
-            {
-              href: `/settings/${SettingsTabs.Memory}`,
-              icon: BrainCircuit,
-              key: SettingsTabs.Memory,
-              label: t('tab.memory'),
             },
             enableBusinessFeatures && {
               href: `/settings/${SettingsTabs.Referral}`,
@@ -306,6 +300,14 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: SkillsIcon,
               key: WorkspaceSettingsTabs.Skill,
               label: t('workspaceSetting.tab.skill'),
+            },
+            // The member's own memory sits with the agents that use it, as in
+            // personal settings. It is a personal page in every space.
+            {
+              href: `/settings/${SettingsTabs.Memory}`,
+              icon: BrainCircuit,
+              key: SettingsTabs.Memory,
+              label: t('tab.memory'),
             },
             // Label registry is readable by everyone; the page itself keeps
             // management actions behind the admin gate (disabled, not hidden).

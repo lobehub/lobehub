@@ -139,11 +139,6 @@ export const useCategory = () => {
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
       },
-      {
-        icon: BrainCircuit,
-        key: SettingsTabs.Memory,
-        label: t('tab.memory'),
-      },
       enableBusinessFeatures && {
         icon: Gift,
         key: SettingsTabs.Referral,
@@ -208,6 +203,13 @@ export const useCategory = () => {
         icon: SkillsIcon,
         key: SettingsTabs.Skill,
         label: t('tab.skill'),
+      },
+      // What agents remember about the user. The data follows the account, but it is
+      // part of how agents work, so it sits with them rather than with preferences.
+      {
+        icon: BrainCircuit,
+        key: SettingsTabs.Memory,
+        label: t('tab.memory'),
       },
       ENABLE_TOOL_CHANNEL_SETTINGS && {
         icon: Wrench,

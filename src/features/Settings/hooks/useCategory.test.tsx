@@ -95,9 +95,12 @@ describe('settings useCategory', () => {
       SettingsTabs.Conversation,
       SettingsTabs.Hotkey,
       SettingsTabs.Notification,
-      SettingsTabs.Memory,
       SettingsTabs.Referral,
     ]);
+    // Memory is a section of the Agent group, next to the skills agents use.
+    const agentKeys = groupKeys(SettingsGroupKey.Agent) ?? [];
+    expect(agentKeys).toContain(SettingsTabs.Memory);
+    expect(agentKeys.indexOf(SettingsTabs.Memory)).toBe(agentKeys.indexOf(SettingsTabs.Skill) + 1);
     // Diagnostics is desktop-only.
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 

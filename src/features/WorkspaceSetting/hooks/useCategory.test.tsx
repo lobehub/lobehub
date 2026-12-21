@@ -109,8 +109,13 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Appearance,
       WorkspaceSettingsTabs.Hotkey,
       WorkspaceSettingsTabs.Conversation,
-      SettingsTabs.Memory,
     ]);
+    // A member's own memory sits in the Agent group, as in personal settings.
+    expect(
+      result.current
+        .find((group) => group.key === WorkspaceSettingsGroupKey.Agent)
+        ?.items.map((item) => item.key),
+    ).toContain(SettingsTabs.Memory);
     expect(generalGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.Profile,
     );
@@ -350,8 +355,9 @@ describe('workspace settings useCategory account set', () => {
     const accountItems = result.current
       .filter((group) => group.scope === 'account')
       .flatMap((group) => group.items);
+    const allItems = result.current.flatMap((group) => group.items);
 
-    expect(accountItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
+    expect(allItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
       '/settings/memory',
     );
     expect(accountItems.find((item) => item.key === SettingsTabs.Referral)?.href).toBe(
