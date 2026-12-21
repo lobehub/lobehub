@@ -8,7 +8,8 @@ export interface ShouldEmitTopicBriefInput {
   isTrivialContent: boolean;
   reason: string;
   reviewTerminated: boolean;
-  task: Pick<TaskItem, 'automationMode' | 'config'> | null;
+  /** `config` is read for the Channel delivery (`config.delivery`); missing = none. */
+  task: (Pick<TaskItem, 'automationMode'> & Partial<Pick<TaskItem, 'config'>>) | null;
 }
 
 /**
