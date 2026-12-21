@@ -234,7 +234,9 @@ export const registerEmojiCommand = (program: Command) => {
   const emoji = program
     .command('emoji')
     .alias('sticker')
-    .description('Make and manage your custom emojis (stickers) for Channel messages');
+    .description(
+      'Make and manage your custom emojis (stickers) for Channel messages; in an Agent run they are the Agent’s own, whoever asked it',
+    );
 
   emoji
     .command('list')
