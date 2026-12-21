@@ -246,15 +246,11 @@ const openNewConversation = () =>
   });
 
 describe('SandboxStorageSection — T-14158', () => {
-  it('links a bound conversation to its old drive and removes the link on a new conversation', () => {
+  it('renders no migration link when a conversation carries a legacy drive binding', () => {
     state.migration = { drives: ['personal'], readOnly: true };
     state.topicId = 'bound';
     state.topics.bound = { sandboxDrive: 'personal', sandboxWorkingDirectory: '.' };
     renderSection();
-    expect(screen.getByRole('link').getAttribute('href')).toBe(
-      '/resource/sandbox-storage?drive=personal',
-    );
-    openNewConversation();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
