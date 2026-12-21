@@ -23,9 +23,9 @@ import {
 } from './types';
 
 const authoringApis = [...SKILL_AUTHORING_API_NAMES].sort();
-const apiNames = (manifest: { api: { name: string }[] } | undefined) =>
+const apiNames = (manifest: { api: { name: string }[] } | null | undefined) =>
   (manifest?.api ?? []).map(({ name }) => name);
-const offersAuthoring = (manifest: { api: { name: string }[] } | undefined) =>
+const offersAuthoring = (manifest: { api: { name: string }[] } | null | undefined) =>
   authoringApis.filter((name) => apiNames(manifest).includes(name)).sort();
 
 describe('skills tool identifier', () => {
@@ -92,7 +92,7 @@ describe('skill authoring APIs', () => {
 
   it('require the full package on create', () => {
     const create = SkillsManifest.api.find((api) => api.name === SkillsApiName.createSkill);
-    expect(create?.parameters.required).toEqual(['name', 'description', 'body']);
+    expect(create?.parameters.required).toEqual(['name', 'description', 'body', 'note']);
     expect(Object.keys(create?.parameters.properties ?? {})).toContain('files');
   });
 
@@ -205,7 +205,7 @@ describe('SkillsExecutor authoring', () => {
     const executor = new SkillsExecutor(runtime);
 
     const result = await executor.createSkill(
-      { body: 'b', description: 'd', name: 'weekly-report' },
+      { body: 'b', description: 'd', name: 'weekly-report', note: 'first version' },
       {} as never,
     );
 

@@ -316,6 +316,7 @@ export class ServerToolTransport implements ToolTransport {
           () =>
             toolExecutionService.executeTool(chatToolPayload, {
               abortSignal: context.abortSignal,
+              acceptsImageToolErrorCard: context.state.host?.acceptsImageToolErrorCard === true,
               activatedSkills: context.activatedSkills as any,
               activeDeviceId: resolveRunActiveDeviceId(context.state),
               executionBinding: context.state.binding?.executionBinding,
@@ -373,8 +374,10 @@ export class ServerToolTransport implements ToolTransport {
               memoryEffort: context.state.world?.agent?.chatConfig?.memory?.effort,
               memoryToolPermission: context.state.world?.agent?.chatConfig?.memory?.toolPermission,
               messageId: context.state.origin?.sourceMessageId,
+              model: context.state.modelRuntimeConfig?.model,
               operationId,
               projectId: context.state.origin?.projectId,
+              provider: context.state.modelRuntimeConfig?.provider,
               projectSkills: resolveRunProjectSkills(
                 context.state.plan,
                 context.state.discoveredAgentFiles,
@@ -524,6 +527,7 @@ export class ServerToolTransport implements ToolTransport {
         ? controlled.result
         : await archiveRuntimeToolResult(resultWithExecutionTime, {
             agentId: context.state.origin?.agentId,
+            apiName: chatToolPayload.apiName,
             canReadArchive: enabledToolIds.includes(AgentDocumentsIdentifier),
             identifier: chatToolPayload.identifier,
             limit: context.toolResultMaxLength,

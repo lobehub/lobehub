@@ -3,12 +3,13 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import { buildSentAt } from '@lobechat/prompts';
-import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
-import {
-  agentShareFileAccessScope,
-  ordinaryFileAccessScope,
-  resolveToolMode,
+import type {
+  AgentSenderMetadata,
+  ExecAgentResult,
+  UIChatMessage,
+  UserInterventionConfig,
 } from '@lobechat/types';
+import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -28,6 +29,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
+import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
 import {
@@ -86,7 +88,10 @@ export interface ExecAgentTurnDeps {
   ) => Promise<MarketService>;
   messageModel: MessageModel;
   pluginModel: PluginModel;
-  resolveAgentConfigOrThrow: (identifier: string) => Promise<AgentConfigWithId>;
+  resolveAgentConfigOrThrow: (
+    identifier: string,
+    runFacts?: Pick<RunFacts, 'userSettings'>,
+  ) => Promise<AgentConfigWithId>;
   resolveDeviceWorkspaceId: (deviceId: string | undefined) => Promise<string | undefined>;
   resolveOperationTaskId: (idOrIdentifier?: string | null) => Promise<string | undefined>;
   resolveSourceAgentSnapshot: (
@@ -112,6 +117,7 @@ export const execAgentTurn = async (
   approvalClaim: ApprovalClaimState,
   runSlot: RunSlotClaim = {},
   runFee: RunFeeClaim = {},
+  sharedRunFacts?: RunFacts,
 ): Promise<ExecAgentResult> => {
   const {
     [webhookRouteGrantKey]: webhookRouteGrant,
@@ -282,6 +288,14 @@ export const execAgentTurn = async (
 
   throwIfAborted(signal, 'Agent execution aborted before startup');
 
+  // One reader for the facts that cannot change within this turn, created
+  // before the first stage that reads one so every stage shares the read.
+  // The caller may pass the reader it created before the topic-start
+  // reservation, whose topic read this turn then reuses.
+  const runFacts =
+    sharedRunFacts ??
+    createRunFacts({ db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId });
+
   // Stages 1–2.5 — resolve the effective agent config for this run
   // (see `pipeline/resolveRunAgentConfig`).
   const {
@@ -297,12 +311,15 @@ export const execAgentTurn = async (
     memberDeviceOverride,
     persistAgentId,
     resolvedAgentId,
+    shareGrantChatConfig,
   } = await traceSendStage('agent_config', () =>
     resolveRunAgentConfig(
       {
         db: deps.db,
         includeShareVisitor: !!deps.topicModel.includesShareVisitors,
-        resolveAgentConfigOrThrow: deps.resolveAgentConfigOrThrow,
+        resolveAgentConfigOrThrow: (identifier) =>
+          deps.resolveAgentConfigOrThrow(identifier, runFacts),
+        runFacts,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
       },
@@ -322,22 +339,34 @@ export const execAgentTurn = async (
     ),
   );
 
-  // Never widen the conversation's Chat tool whitelist to accommodate a route.
-  if (webhookRouteGrant && resolveToolMode(agentConfig.chatConfig) === 'chat')
-    throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+  // Routed webhook delivery requires tool execution; fail fast if tools are disabled.
+  if (webhookRouteGrant && params.disableTools) throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
 
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
   if (requestedShareGate) applyShareGateToAgentConfig(agentConfig);
 
+  // Each run brings part of the agent's documents into its dedicated space, in
+  // the background (see `services/agentSpace`). A share visitor runs someone
+  // else's agent, so their runs leave its documents alone.
+  if (!requestedShareGate) {
+    scheduleAgentSpaceMigration({
+      agentId: resolvedAgentId,
+      db: deps.db,
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+    });
+  }
+
   // Resolve `autoGrantAgentTools` against this run's Agent config before any
-  // stage reads the share's grants.
+  // stage reads the share's grants. Use `shareGrantChatConfig` so the forced
+  // Agent-mode execution upgrade does not silently widen legacy Chat shares.
   const shareGate = requestedShareGate
     ? await resolveShareAutoAgentGrants(requestedShareGate, {
         agent: {
           autoSkillIds,
-          chatConfig: agentConfig.chatConfig,
+          chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
           createdAt: agentConfig.createdAt,
           disabledPluginIds,
           plugins: agentConfig.plugins,
@@ -362,6 +391,7 @@ export const execAgentTurn = async (
     modelOverride,
     providerOverride,
     resolvedAgentId,
+    runFacts,
     topicId: appContext?.topicId,
   });
   await claimRunFee(runFee, {
@@ -542,13 +572,6 @@ export const execAgentTurn = async (
   // injected separately via `initialContext.mentionedAgents` below.
   const hasMentionedAgents = !appContext?.groupId && !!mentionedAgents?.length;
 
-  // One reader for the facts that cannot change within this turn, so the
-  // send window asks the routed device and the user's row once each.
-  const runFacts = createRunFacts({
-    db: deps.db,
-    userId: deps.userId,
-    workspaceId: deps.workspaceId,
-  });
   // When the user sent this turn, in the timezone of whoever is conversing (a
   // share visitor's own, not the creator's). An eval attempt is sent at its
   // case clock, in the case timezone.
@@ -564,6 +587,7 @@ export const execAgentTurn = async (
       {
         db: deps.db,
         messageModel: deps.messageModel,
+        runFacts,
         topicModel: deps.topicModel,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
@@ -629,6 +653,7 @@ export const execAgentTurn = async (
     provider,
     requestTriggerMetadata,
     runAttachments,
+    priorMessages,
     selfMessageIds,
     topicId,
   } = turn;
@@ -723,6 +748,7 @@ export const execAgentTurn = async (
         },
         runContext,
         {
+          apiKeyId,
           builtinTools,
           callerContexts: additionalContexts,
           callerTools: functionTools,
@@ -736,6 +762,7 @@ export const execAgentTurn = async (
           localDeviceId,
           maxSteps,
           memberDeviceOverride,
+          oauthClientId,
           operationTaskId,
           // The hetero run settles its fee on `heteroFinish` under this id, so the
           // fee moves to it as soon as the durable operation row exists.
@@ -804,6 +831,10 @@ export const execAgentTurn = async (
       effectiveResume,
       existingMessageIds,
       parentMessageId,
+      // A run this start stopped may have saved more text since the turn was anchored.
+      priorMessages: params.followsStoppedRun
+        ? undefined
+        : (priorMessages as UIChatMessage[] | undefined),
       resumeParentMessage,
       selfMessageIds,
     },
@@ -965,6 +996,7 @@ export const execAgentTurn = async (
       {
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
+        acceptsImageToolErrorCard: params.acceptsImageToolErrorCard,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,
         apiKeyId,
         oauthClientId,
@@ -1006,6 +1038,7 @@ export const execAgentTurn = async (
         queueRetries,
         queueRetryDelay,
         reservedOperation: !!params.reservedOperationId,
+        shareGrantChatConfig: requestedShareGate ? shareGrantChatConfig : undefined,
         signal,
         stream,
         clientProtocol: params.clientProtocol,

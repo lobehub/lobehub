@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
-import type { CheckUserResponseData } from '@/app/(backend)/api/auth/check-user/route';
-import type { ResolveUsernameResponseData } from '@/app/(backend)/api/auth/resolve-username/route';
 import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
 import { useAuthServerConfigStore } from '@/features/AuthShell/AuthServerConfigProvider';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import { requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
+import type { CheckUserResponseData } from '@/server/routeHandlers/api/auth/check-user/route';
+import type { ResolveUsernameResponseData } from '@/server/routeHandlers/api/auth/resolve-username/route';
 import {
   buildOnboardingRedirectUrl,
   sanitizeRedirectPath,

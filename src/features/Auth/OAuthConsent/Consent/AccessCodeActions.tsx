@@ -9,6 +9,7 @@ import SwitchAccountForm from '../SwitchAccountForm';
 import { accessCodeErrorOf } from './accessCodeView';
 
 export interface AccessCodeActionsProps {
+  /** The client being authorized; kept for callers such as the Lobot invite page. */
   clientId: string;
   uid: string;
   /**
@@ -25,7 +26,7 @@ const ERROR_ID = 'oauth-access-code-error';
  * the way out; there is no deny. Submitting a code re-runs consent; a rejected code comes back
  * with its reason.
  */
-const AccessCodeActions = memo<AccessCodeActionsProps>(({ clientId, uid, variant = 'primary' }) => {
+const AccessCodeActions = memo<AccessCodeActionsProps>(({ uid, variant = 'primary' }) => {
   const { t } = useTranslation('oauth');
   const [searchParams] = useSearchParams();
   const submittedError = accessCodeErrorOf(searchParams.get('accessError'));
@@ -119,7 +120,6 @@ const AccessCodeActions = memo<AccessCodeActionsProps>(({ clientId, uid, variant
         )}
       </form>
       <SwitchAccountForm
-        clientId={clientId}
         disabled={isLoading}
         loading={isSwitching}
         uid={uid}

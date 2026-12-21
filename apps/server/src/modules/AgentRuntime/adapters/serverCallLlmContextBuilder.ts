@@ -50,7 +50,6 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
-import { resolveLlmImageUrls } from './resolveLlmImageUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -91,6 +90,7 @@ const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {
 
 export interface ServerCallLlmContextBuildResult {
   contextReplaySnapshot?: ContextReplaySnapshot;
+  executionModel?: string;
   getToolActivationContext?: ResolveToolActivationContext;
   preserveThinkingForPayload?: boolean;
   processedMessages: ChatStreamPayload['messages'];
@@ -153,16 +153,21 @@ export const buildServerCallLlmContext = async ({
   const { operationId, stepIndex } = ctx;
   const { resolved, resolvedSkills, toolDiscoveryConfig, activeDeviceId, executionTarget } =
     tooling;
+  const topicId = ctx.topicId ?? state.origin?.topicId;
   const contextHints = await resolveServerCallLlmContextHints({
     ctx,
     llmPayload,
     model,
     provider,
+    topicId,
+    trigger: typeof state.origin?.trigger === 'string' ? state.origin.trigger : undefined,
+    userAgent: state.principal?.audit?.userAgent,
     world: state.world,
   });
   const {
     capabilities,
     enableAgentMode,
+    executionModel,
     historyCount,
     messagesForContext,
     modelDisplayName,
@@ -173,7 +178,6 @@ export const buildServerCallLlmContext = async ({
   } = contextHints;
 
   const agentId = state.origin?.agentId;
-  const topicId = ctx.topicId ?? state.origin?.topicId;
   // `<current_group_context>` must describe the group the builder tools will
   // write to — after a `createGroup` that is the new group, not the pinned one.
   const editingGroupId =
@@ -204,6 +208,11 @@ export const buildServerCallLlmContext = async ({
   // The cloud-sandbox prompt blocks render from a snapshot; a change since
   // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
   const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
+  const factProviders = createServerContextFactProviders({
+    ctx,
+    documentIndexTurn: indexTurn,
+    state,
+  });
   const [facts, skillIndexSnapshot] = await Promise.all([
     gatherContextFacts(
       {
@@ -231,13 +240,7 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      sandboxContext.wrap(
-        createServerContextFactProviders({
-          ctx,
-          documentIndexTurn: indexTurn,
-          state,
-        }),
-      ),
+      sandboxContext.wrap(factProviders),
     ),
     enableAgentMode !== false
       ? resolveServerSkillIndex({
@@ -279,6 +282,10 @@ export const buildServerCallLlmContext = async ({
         ),
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
+  const runTopicLoader =
+    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
+      ? factProviders.readRunTopic
+      : undefined;
   const executionBinding =
     contextReplay &&
     (snapshots[contextReplay.invocationId]?.executionBinding ??
@@ -291,6 +298,7 @@ export const buildServerCallLlmContext = async ({
         agentId: agentId!,
         topicId,
         includeShareVisitor: !!ctx.agentShareVisitor,
+        ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
   const contextEngineInput = {
@@ -459,7 +467,7 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
-  const { messages: engineMessages, metadata: ceMetadata } =
+  const { messages: processedMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
       {
@@ -510,11 +518,6 @@ export const buildServerCallLlmContext = async ({
       },
     );
 
-  const processedMessages = await resolveLlmImageUrls(engineMessages, {
-    serverDB: ctx.serverDB,
-    userId: ctx.userId,
-  });
-
   const {
     messages: _inputMsgs,
     toolsConfig: _toolsConfig,
@@ -528,6 +531,7 @@ export const buildServerCallLlmContext = async ({
 
   return {
     contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
+    ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,
       resolved,

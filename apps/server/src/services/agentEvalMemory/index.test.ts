@@ -347,7 +347,7 @@ describe('AgentEvalMemoryService', () => {
         .insert(threads)
         .values({ title, topicId: params.topicId, type: 'eval', userId, ...extra } as any)
         .returning()
-        .then(([row]) => row as { id: string });
+        .then((rows) => (rows as Array<{ id: string }>)[0]);
     // A sub-agent runs in an isolation thread hanging off the tool message that started it.
     const spawnFrom = async (parentThreadId: string, title: string) => {
       const [message] = (await db
@@ -383,13 +383,13 @@ describe('AgentEvalMemoryService', () => {
   it('keeps retained deleted-thread memories out of the parent and live sibling attempts', async () => {
     const params = await trial();
     const service = new AgentEvalMemoryService(db, userId);
-    const [deletedThread, liveThread] = await db
+    const [deletedThread, liveThread] = (await db
       .insert(threads)
       .values([
         { title: 'Deleted attempt', topicId: params.topicId, type: 'eval', userId },
         { title: 'Live attempt', topicId: params.topicId, type: 'eval', userId },
       ])
-      .returning();
+      .returning()) as Array<{ id: string }>;
     const parentRef = await service.prepare({
       ...params,
       fixture: { preferences: [preference('Parent tea', 'Parent tea only.')] },
@@ -539,7 +539,7 @@ describe('AgentEvalMemoryService', () => {
     await db.update(agentEvalRuns).set({ workspaceId }).where(eq(agentEvalRuns.id, params.runId));
     await db.update(agentEvalRunTopics).set({ workspaceId });
     await db.update(topics).set({ workspaceId, metadata: { evalHistoryTailMessageId: 'keep' } });
-    const [thread] = await db
+    const [thread] = (await db
       .insert(threads)
       .values({
         topicId: params.topicId,
@@ -547,7 +547,7 @@ describe('AgentEvalMemoryService', () => {
         userId: collaborator,
         workspaceId,
       })
-      .returning();
+      .returning()) as Array<{ id: string }>;
     const target = { ...params, threadId: thread.id };
     const service = new AgentEvalMemoryService(db, collaborator, workspaceId);
     const reference = await service.prepare({ ...target, fixture });

@@ -12,7 +12,7 @@ import {
 
 interface Candidate {
   id: string;
-  title?: string;
+  suggestions?: string | null;
 }
 
 const searchParams = {} as SearchMemoryParams;
@@ -46,7 +46,7 @@ const createContext = (
   return { context: context as unknown as UserMemoryQueryContext, spies: context };
 };
 
-const ids = (results: { item: Candidate }[]) => results.map(({ item }) => item.id);
+const ids = (results: { item: { id: string } }[]) => results.map(({ item }) => item.id);
 
 describe('userMemory hybrid retrieval', () => {
   describe('early exit when the overfetch limit is exhausted', () => {
@@ -74,8 +74,8 @@ describe('userMemory hybrid retrieval', () => {
   describe('searchHybridPreferences', () => {
     it('merges semantic and lexical candidates, deduping by id', async () => {
       const { context, spies } = createContext({
-        lexical: [{ id: 'b', title: 'lexical-b' }, { id: 'c' }],
-        semantic: [{ id: 'a' }, { id: 'b', title: 'semantic-b' }],
+        lexical: [{ id: 'b', suggestions: 'lexical-b' }, { id: 'c' }],
+        semantic: [{ id: 'a' }, { id: 'b', suggestions: 'semantic-b' }],
       });
 
       const result = await searchHybridPreferences(context, {
@@ -87,12 +87,12 @@ describe('userMemory hybrid retrieval', () => {
 
       expect(ids(result).sort()).toEqual(['a', 'b', 'c']);
       // The map keeps first-seen order but the lexical copy lands last, so it wins the dedupe.
-      expect(result.find(({ item }) => item.id === 'b')?.item.title).toBe('lexical-b');
+      expect(result.find(({ item }) => item.id === 'b')?.item.suggestions).toBe('lexical-b');
       expect(spies.searchPreferencesSemantic).toHaveBeenCalledWith([0.1, 0.2], 20, searchParams);
       expect(spies.searchPreferencesLexical).toHaveBeenCalledWith('alpha', 20, searchParams);
       expect(spies.loadBaseSignals).toHaveBeenCalledWith([
         { id: 'a' },
-        { id: 'b', title: 'lexical-b' },
+        { id: 'b', suggestions: 'lexical-b' },
         { id: 'c' },
       ]);
     });

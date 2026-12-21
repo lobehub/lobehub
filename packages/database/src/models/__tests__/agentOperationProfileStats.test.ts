@@ -160,7 +160,7 @@ describe('getAgentProfileStats', () => {
           createdAt: at(1),
           id: `op-${id}`,
           startedAt: at(1),
-          status: 'done',
+          status: 'done' as const,
           totalTokens: 1234,
           userId,
           workspaceId: wsId,

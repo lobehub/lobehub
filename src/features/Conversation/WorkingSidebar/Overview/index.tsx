@@ -48,6 +48,7 @@ import { SidebarRowSkeleton } from '../DeferredSkeleton';
 import GoalSection from '../GoalSection';
 import ProgressSection from '../ProgressSection';
 import { toLinkedPullRequest } from '../PullRequest/useSidebarPullRequests';
+import AppleProjectSection from './AppleProjectSection';
 import { BackgroundTasksSection } from './BackgroundTasks';
 import DeviceStatusSection from './DeviceStatusSection';
 import KeptWorktreeRows, { RemovedWorktreeRow, useTopicWorktrees } from './KeptWorktreeRows';
@@ -69,8 +70,10 @@ import { TerminalRow } from './TerminalRow';
 const styles = stylex.create({
   body: {
     overflowY: 'auto',
-    paddingBlockStart: sidebarRow.paneBlockStart,
-    paddingBlockEnd: sidebarRow.paneBlockEnd,
+    // The Overview floats as a bordered card, not a pane under the tab bar: the
+    // pane's 4px top / 12px bottom left the first row hugging the top border while
+    // the last 36px row added its own inset below. Equal block padding balances them.
+    paddingBlock: sidebarRow.paneBlockEnd,
     paddingInline: sidebarRow.paneInline,
   },
 });
@@ -508,6 +511,13 @@ const Overview = memo<OverviewProps>(
 
         {/* The bound machine's live state, as its device card shows it. */}
         {statusDeviceId && <DeviceStatusSection active={active} deviceId={statusDeviceId} />}
+        {deviceId && hasWorkspace && (
+          <AppleProjectSection
+            active={active}
+            deviceId={deviceId}
+            workingDirectory={workingDirectory!}
+          />
+        )}
 
         <TopicBackgroundActivity topicId={topicId} />
         {showEmptyWorkspace && (

@@ -334,7 +334,6 @@ export const buildSelectorView = ({
               : (modeLabel ?? defaultLabel),
         }
       : getTriggerLabel({
-          defaultConfigLabel: t('heteroAgent.modelSelector.defaultConfig'),
           defaultModelLabel: t('heteroAgent.modelSelector.defaultModel'),
           defaultReasoningLabel: t('heteroAgent.modelSelector.defaultReasoning'),
           effort,

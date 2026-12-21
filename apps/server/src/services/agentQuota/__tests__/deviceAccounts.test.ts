@@ -32,14 +32,21 @@ const addDevice = async (gatewayId: string) => {
   return row.id;
 };
 
+const requireAccount = (account: Awaited<ReturnType<AgentQuotaService['ingestSnapshot']>>) => {
+  if (!account) throw new Error('Expected ingestSnapshot to return an account');
+  return account;
+};
+
 /** An account signed in on `deviceId` (a sample ingested from there). */
-const signedIn = (externalAccountId: string, deviceId?: string) =>
-  service.ingestSnapshot({
-    deviceId,
-    identity: { email: `${externalAccountId}@example.com`, externalAccountId },
-    provider: 'claude-code',
-    readings: [],
-  });
+const signedIn = async (externalAccountId: string, deviceId?: string) =>
+  requireAccount(
+    await service.ingestSnapshot({
+      deviceId,
+      identity: { email: `${externalAccountId}@example.com`, externalAccountId },
+      provider: 'claude-code',
+      readings: [],
+    }),
+  );
 
 beforeEach(async () => {
   await serverDB.delete(users);
@@ -243,21 +250,23 @@ describe('AgentQuotaService.planDeviceRun', () => {
   const HOUR = 3_600_000;
   const now = Date.now();
 
-  const withWeekly = (externalAccountId: string, deviceId: string, utilization: number) =>
-    service.ingestSnapshot({
-      deviceId,
-      identity: { email: `${externalAccountId}@example.com`, externalAccountId },
-      provider: 'claude-code',
-      readings: [
-        {
-          capturedAt: now - HOUR,
-          limitType: 'weekly',
-          resetsAt: now + 48 * HOUR,
-          scopeKey: '',
-          utilization,
-        },
-      ],
-    });
+  const withWeekly = async (externalAccountId: string, deviceId: string, utilization: number) =>
+    requireAccount(
+      await service.ingestSnapshot({
+        deviceId,
+        identity: { email: `${externalAccountId}@example.com`, externalAccountId },
+        provider: 'claude-code',
+        readings: [
+          {
+            capturedAt: now - HOUR,
+            limitType: 'weekly',
+            resetsAt: now + 48 * HOUR,
+            scopeKey: '',
+            utilization,
+          },
+        ],
+      }),
+    );
 
   it('names the pinned account by id with its headroom', async () => {
     const onA = await withWeekly('acc-a', deviceA, 40);
@@ -325,15 +334,17 @@ describe('AgentQuotaService.resolveAgentAvailability', () => {
   const resetsAt = now + 2 * HOUR;
 
   /** An account signed in on `deviceId` whose 5-hour window is at `utilization`. */
-  const withSession = (externalAccountId: string, deviceId: string, utilization: number) =>
-    service.ingestSnapshot({
-      deviceId,
-      identity: { email: `${externalAccountId}@example.com`, externalAccountId },
-      provider: 'claude-code',
-      readings: [
-        { capturedAt: now - HOUR, limitType: 'session', resetsAt, scopeKey: '', utilization },
-      ],
-    });
+  const withSession = async (externalAccountId: string, deviceId: string, utilization: number) =>
+    requireAccount(
+      await service.ingestSnapshot({
+        deviceId,
+        identity: { email: `${externalAccountId}@example.com`, externalAccountId },
+        provider: 'claude-code',
+        readings: [
+          { capturedAt: now - HOUR, limitType: 'session', resetsAt, scopeKey: '', utilization },
+        ],
+      }),
+    );
 
   // Regression: presence judged the whole pool, so an agent whose device pin
   // was spent read "idle" while every run on that device hit the limit.

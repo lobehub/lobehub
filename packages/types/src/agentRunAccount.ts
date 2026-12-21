@@ -1,7 +1,6 @@
 export const RUN_ACCOUNT_METADATA_KEY = 'runAccount';
 
-export type RunAccountSource =
-  'auto' | 'device-choice' | 'device-login' | 'plan' | 'pool' | 'sandbox';
+export type RunAccountSource = 'auto' | 'device-choice' | 'device-login' | 'plan' | 'sandbox';
 
 export type RunAccountSkipReason =
   | 'disabled'
@@ -30,11 +29,9 @@ export interface RunAccountRecord {
   candidates?: string[];
   deviceId?: string;
   headroom?: RunAccountHeadroom;
-  poolId?: string;
   purchaseId?: string;
   reportedAt?: string;
   scheduledAt: string;
   skipped?: RunAccountSkip[];
   source: RunAccountSource;
-  woke?: boolean;
 }

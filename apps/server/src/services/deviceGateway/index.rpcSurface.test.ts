@@ -815,4 +815,26 @@ describe('DeviceGateway RPC surface', () => {
       });
     });
   });
+
+  describe('claudeCodeQuota unsupported-client classification', () => {
+    it.each([
+      ['Unknown device RPC method: getClaudeCodeQuota'],
+      ['This device is connected for external agents only'],
+      ['Disabled in lh connect external mode'],
+    ])('returns an unsupported-client unavailable snapshot for %s', async (error) => {
+      configureGateway();
+      mockClient.invokeRpc.mockResolvedValue({ error, success: false });
+
+      await expect(new DeviceGateway().claudeCodeQuota({ ...base })).resolves.toEqual({
+        error: null,
+        provider: 'claude-code',
+        reason: 'unsupported-client',
+        scopedWeekly: null,
+        session: null,
+        status: 'unavailable',
+        updatedAt: expect.any(Number),
+        weekly: null,
+      });
+    });
+  });
 });

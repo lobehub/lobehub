@@ -325,6 +325,7 @@ export const fileUploads = pgTable(
     index('file_uploads_user_scope_status_idx').on(table.userId, table.workspaceId, table.status),
     index('file_uploads_workspace_status_idx').on(table.workspaceId, table.status),
     index('file_uploads_status_expires_at_idx').on(table.status, table.expiresAt),
+    index('file_uploads_file_id_idx').on(table.fileId).where(isNotNull(table.fileId)),
     index('file_uploads_status_updated_at_id_idx').on(table.status, table.updatedAt, table.id),
     uniqueIndex('file_uploads_live_pathname_unique')
       .on(table.pathname)

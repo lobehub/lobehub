@@ -1,4 +1,4 @@
-import type { DeviceExecutionTarget } from '@lobechat/types';
+import type { ChatTopicMetadata, DeviceExecutionTarget } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { getTopicBoundDeviceId, isTopicDeviceUnknown } from '@/helpers/execution
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { localFileService } from '@/services/electron/localFileService';
+import { topicService } from '@/services/topic';
 import { getAgentStoreState, useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -146,17 +147,6 @@ export const useTopicAwareTargetSelect = ({
   const topicDeviceId = useChatStore((s) =>
     getTopicBoundDeviceId(topicId ? topicSelectors.getTopicById(topicId)(s) : undefined, agentId),
   );
-  const topicDeviceUnknown = useChatStore((s) =>
-    isTopicDeviceUnknown(
-      topicId ? topicSelectors.getTopicById(topicId)(s) : undefined,
-      agentId,
-      undefined,
-    ),
-  );
-  // Moved here, and nothing has run here since: the topic holds nothing on this machine.
-  const topicMovePending = useChatStore(
-    (s) => !!topicId && !!topicSelectors.getTopicById(topicId)(s)?.metadata?.heteroSessionCarryover,
-  );
   const updateTopicMetadata = useChatStore((s) => s.updateTopicMetadata);
 
   const selectTarget = useCallback(
@@ -173,6 +163,20 @@ export const useTopicAwareTargetSelect = ({
       // `local` before this desktop's id resolved cannot say which machine it
       // is — leave the topic pin alone rather than unbinding it.
       const machineKnown = target !== 'local' || !!currentDeviceId;
+      const cached = topicId
+        ? topicSelectors.getTopicById(topicId)(useChatStore.getState())
+        : undefined;
+      let topic = cached;
+      // A turn can bind the topic on the server before the composer sees the pin.
+      if (topicId && machineKnown && !getTopicBoundDeviceId(cached, agentId)) {
+        const fresh = await topicService.getTopicDetail(topicId).catch(() => null);
+        if (!fresh) {
+          toast.error(t('saveAgentConfigFail', { ns: 'common' }));
+          return;
+        }
+        topic = fresh;
+      }
+      const boundDeviceId = getTopicBoundDeviceId(topic, agentId);
       // Only a new conversation: an existing topic's directory follows the
       // topic rules below.
       const clearsDirectory = !topicId && !!nextMachineId && nextMachineId !== shownMachineId;
@@ -191,16 +195,23 @@ export const useTopicAwareTargetSelect = ({
       const move = async (id: string) => {
         const result = await moveTopicToTarget({
           afterRepin: localSandbox ? () => ensureSandboxWorkingDirectory(true) : undefined,
-          // Metadata read when the move lands, not from a render-time snapshot.
-          repinTopic: () =>
-            updateTopicMetadata(
+          repinTopic: () => {
+            const current = topicSelectors.getTopicById(id)(useChatStore.getState())?.metadata;
+            // Apply only edits since lookup, so unrelated reports cannot drop
+            // a server-only session or restore stale fields from the cache.
+            const before = cached?.metadata;
+            const metadata = { ...topic?.metadata };
+            const keys = Object.keys({ ...before, ...current }) as (keyof ChatTopicMetadata)[];
+            for (const key of keys) {
+              if (current?.[key] !== before?.[key]) {
+                Object.assign(metadata, { [key]: current?.[key] });
+              }
+            }
+            return updateTopicMetadata(
               id,
-              buildTopicMachineMovePatch(
-                topicSelectors.getTopicById(id)(useChatStore.getState())?.metadata,
-                topicDeviceId,
-                nextMachineId,
-              ),
-            ),
+              buildTopicMachineMovePatch(metadata, boundDeviceId, nextMachineId),
+            );
+          },
           saveTarget: () => selectExecutionTarget(target, deviceId, { localSandbox }),
         });
         // A refused/failed target save already toasted inside the hook.
@@ -210,12 +221,17 @@ export const useTopicAwareTargetSelect = ({
 
       // Nothing ran where a moved topic now sits, so moving it on (or back to
       // its session's machine) loses nothing and asks nothing.
-      if (topicId && topicMovePending && machineKnown && nextMachineId !== topicDeviceId) {
+      if (
+        topicId &&
+        topic?.metadata?.heteroSessionCarryover &&
+        machineKnown &&
+        nextMachineId !== boundDeviceId
+      ) {
         await move(topicId);
         return;
       }
 
-      if (!topicId || !topicDeviceId || !machineKnown || nextMachineId === topicDeviceId) {
+      if (!topicId || !boundDeviceId || !machineKnown || nextMachineId === boundDeviceId) {
         const saved = await apply();
         if (saved) await afterApply?.();
         // A topic whose cwd never recorded its machine: this pick is the user
@@ -223,7 +239,7 @@ export const useTopicAwareTargetSelect = ({
         // Only once the target saved, or topic and agent would disagree; and
         // `local` pins the stable id, since `currentDeviceId` may still be the
         // pre-connect fallback.
-        if (saved && topicId && topicDeviceUnknown && machineKnown) {
+        if (saved && topicId && machineKnown && isTopicDeviceUnknown(topic, agentId, undefined)) {
           const pinId =
             target === 'local'
               ? await getElectronStoreState().resolveGatewayDeviceId()
@@ -233,12 +249,12 @@ export const useTopicAwareTargetSelect = ({
         return;
       }
 
-      const topicDevice = devices?.find((d) => d.deviceId === topicDeviceId);
+      const topicDevice = devices?.find((d) => d.deviceId === boundDeviceId);
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
         content: t('heteroAgent.executionTarget.switchTopic.content', {
           name:
-            topicDeviceId === currentDeviceId
+            boundDeviceId === currentDeviceId
               ? t('heteroAgent.executionTarget.local')
               : (topicDevice?.friendlyName ??
                 topicDevice?.hostname ??
@@ -250,6 +266,7 @@ export const useTopicAwareTargetSelect = ({
       });
     },
     [
+      agentId,
       clearInheritedWorkingDirectory,
       currentDeviceId,
       devices,
@@ -257,10 +274,7 @@ export const useTopicAwareTargetSelect = ({
       selectExecutionTarget,
       shownMachineId,
       t,
-      topicDeviceId,
-      topicDeviceUnknown,
       topicId,
-      topicMovePending,
       updateTopicMetadata,
     ],
   );

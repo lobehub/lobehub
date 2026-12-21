@@ -1,3 +1,10 @@
+import { AsyncResource } from 'node:async_hooks';
+
+import type { MeasurableClient, QueryOutcome } from './queryTiming';
+import { measureQueries, safely, secondsSince } from './queryTiming';
+
+export type { QueryOutcome } from './queryTiming';
+
 /**
  * Process-wide list of database pools for a Prometheus-style metrics endpoint.
  *
@@ -28,20 +35,12 @@ export const MAIN_DB_POOL_NAME = 'app';
  */
 export type AcquireOutcome = 'acquired' | 'error' | 'timeout';
 
-/** How a statement ended: a result (`ok`) or an error from the server or the connection. */
-export type QueryOutcome = 'error' | 'ok';
-
 export interface PoolMetricsObservers {
   acquire: (pool: string, outcome: AcquireOutcome, seconds: number) => void;
   query: (pool: string, outcome: QueryOutcome, seconds: number) => void;
 }
 
 type Callback = (...args: unknown[]) => void;
-
-/** A connection as pg-pool hands it out; only `query` is wrapped. */
-interface MeasurableClient {
-  query: (...args: unknown[]) => unknown;
-}
 
 /** The parts of a `pg.Pool` / Neon `Pool` that metrics read. */
 export interface MeasurablePool {
@@ -87,62 +86,6 @@ export const getRegisteredPools = (): readonly PoolMetricsEntry[] =>
 const isAcquireTimeout = (error: unknown) =>
   error instanceof Error && error.message === POOL_ACQUIRE_TIMEOUT_MESSAGE;
 
-const secondsSince = (start: number) => (performance.now() - start) / 1000;
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  typeof (value as PromiseLike<unknown> | null)?.then === 'function';
-
-/** Runs on every checkout and statement: a failing observer must never break or leak either. */
-const safely = (observe: () => void) => {
-  try {
-    observe();
-  } catch (error) {
-    console.error('[poolMetrics] observer failed:', (error as Error)?.message ?? error);
-  }
-};
-
-/**
- * Times every statement on one connection, from the call until its callback or promise settles.
- * pg-pool's `pool.query()` checks out a connection and runs this same `query()`, so wrapping the
- * connection alone counts each statement once, inside a transaction or not. A submittable
- * (cursor, stream) returns neither and is not timed.
- */
-const measureQueries = (
-  client: MeasurableClient,
-  observe: (outcome: QueryOutcome, seconds: number) => void,
-): MeasurableClient => {
-  const query = client.query;
-  client.query = function (this: unknown, ...args: unknown[]) {
-    const start = performance.now();
-    const done = (error: unknown) =>
-      safely(() => observe(error ? 'error' : 'ok', secondsSince(start)));
-    const last = args.length - 1;
-    const callback = args[last];
-    if (typeof callback === 'function') {
-      args[last] = function (this: unknown, ...result: unknown[]) {
-        done(result[0]);
-        return (callback as Callback).apply(this, result);
-      };
-      return query.apply(this, args);
-    }
-    const result = query.apply(this, args);
-    if (!isThenable(result)) return result;
-    // Hand back a promise that settles the same way, so a rejection nobody awaits still surfaces
-    // as an unhandled rejection; observing a branch of `result` would mark it handled.
-    return result.then(
-      (value) => {
-        done(undefined);
-        return value;
-      },
-      (error: unknown) => {
-        done(true);
-        throw error;
-      },
-    );
-  };
-  return client;
-};
-
 /**
  * Adds a pool under `name` (such as `MAIN_DB_POOL_NAME`). Several pools may share a name when a
  * module is evaluated more than once; metrics add them up.
@@ -167,9 +110,12 @@ export const registerPoolForMetrics = (name: string, pool: MeasurablePool) => {
   pool.connect = function (this: MeasurablePool, callback?: Callback) {
     const start = performance.now();
     if (typeof callback === 'function') {
+      // pg-pool hands a freed connection to a waiting checkout from the releasing caller's async
+      // context. Run the callback (and `pool.query()`'s statement inside it) in this caller's.
+      const resume = AsyncResource.bind(callback);
       return connect.call(this, (error, ...rest) => {
         settle(start, error);
-        callback(error, ...rest);
+        resume(error, ...rest);
       });
     }
     return (connect.call(this) as Promise<unknown>).then(

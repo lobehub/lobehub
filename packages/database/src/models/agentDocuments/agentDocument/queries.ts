@@ -20,9 +20,11 @@ import {
   DOCUMENT_FOLDER_TYPE,
   documents,
   knowledgeBaseFiles,
+  knowledgeBases,
 } from '../../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../../type';
 import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
+import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { isUuid } from '../../../utils/uuid';
 import { deriveAgentDocumentFields } from '../deriveFields';
 import { canReadDocument, parseLoadRules } from '../policy';
@@ -361,8 +363,11 @@ export async function listExistingDocumentIds(
 }
 
 /**
- * Which backing documents are knowledge-base items: filed directly under a knowledge base or
+ * Which backing documents are knowledge-base items: filed directly under a user library or
  * backed by a file added to one.
+ *
+ * An agent's or project's dedicated space does not count: it only stores what its owner
+ * wrote, so a document there has no life apart from its bindings.
  *
  * Use when:
  * - Removing a document from an agent must not revoke the same document where it is still a
@@ -382,11 +387,15 @@ export async function listKnowledgeBaseMemberIds(
     .selectDistinct({ id: documents.id })
     .from(documents)
     .leftJoin(knowledgeBaseFiles, eq(documents.fileId, knowledgeBaseFiles.fileId))
+    .leftJoin(knowledgeBases, eq(documents.knowledgeBaseId, knowledgeBases.id))
     .where(
       and(
         documentOwnership(ctx),
         inArray(documents.id, ids),
-        or(isNotNull(documents.knowledgeBaseId), isNotNull(knowledgeBaseFiles.fileId)),
+        or(
+          and(isNotNull(documents.knowledgeBaseId), isUserKnowledgeBase()),
+          isNotNull(knowledgeBaseFiles.fileId),
+        ),
       ),
     );
 

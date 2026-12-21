@@ -105,6 +105,7 @@ type Tokens = { access_token: string; id_token: string; refresh_token: string };
 /** A code + PKCE sign-in on a grant; `beforeMove` stores the grant as it was before issuers were recorded. */
 const signIn = async ({ beforeMove }: { beforeMove: boolean }) => {
   const client = await provider.Client.find(CLIENT_ID);
+  if (!client) throw new Error(`Missing OIDC test client: ${CLIENT_ID}`);
   const grant = new provider.Grant({ accountId: USER_ID, clientId: CLIENT_ID });
   grant.addOIDCScope('openid profile offline_access');
   grant.addResourceScope('urn:lobehub:chat', 'openid profile offline_access');
@@ -118,6 +119,7 @@ const signIn = async ({ beforeMove }: { beforeMove: boolean }) => {
     codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
     codeChallengeMethod: 'S256',
     grantId,
+    gty: 'authorization_code',
     redirectUri: REDIRECT_URI,
     resource: 'urn:lobehub:chat',
     scope: 'openid profile offline_access',

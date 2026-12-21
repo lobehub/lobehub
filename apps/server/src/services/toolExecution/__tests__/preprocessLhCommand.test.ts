@@ -10,11 +10,14 @@ import {
   isDirectLhInvocation,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunToken,
 } from '../preprocessLhCommand';
 
 const mockSignUserJWT = vi.hoisted(() => vi.fn().mockResolvedValue('mock-jwt-token'));
+const mockSignHeteroOperationJWT = vi.hoisted(() => vi.fn().mockResolvedValue('run-token'));
 
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
+  signHeteroOperationJWT: mockSignHeteroOperationJWT,
   signUserJWT: mockSignUserJWT,
 }));
 
@@ -433,8 +436,54 @@ describe('buildDeviceLhEnv', () => {
     expect(buildDeviceLhEnv({ workspaceId: 'ws-1' })).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-1' });
   });
 
-  it('never ships the caller JWT onto the device', () => {
+  it('sends no sign-in unless the run has its own', () => {
     expect(buildDeviceLhEnv({ workspaceId: 'ws-1' })).not.toHaveProperty('LOBEHUB_JWT');
+  });
+
+  it("sends the run's own sign-in with the server that signed it", () => {
+    expect(buildDeviceLhEnv({ operationId: 'op-1', runToken: 'run-token' })).toEqual({
+      LOBEHUB_JWT: 'run-token',
+      LOBEHUB_OPERATION_ID: 'op-1',
+      LOBEHUB_SERVER: 'https://app.lobehub.com',
+    });
+  });
+});
+
+describe('signDeviceRunToken', () => {
+  it('signs a caller token bound to the run, device and workspace', async () => {
+    await expect(
+      signDeviceRunToken({
+        deviceId: 'device-1',
+        operationId: 'op-1',
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+      }),
+    ).resolves.toBe('run-token');
+    expect(mockSignHeteroOperationJWT).toHaveBeenLastCalledWith({
+      capabilities: ['caller:act'],
+      deviceId: 'device-1',
+      expiresIn: '1h',
+      operationId: 'op-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+  });
+
+  it.each([
+    ['a share visitor run', { operationId: 'op-1', shareVisitor: true, userId: 'user-1' }],
+    ['no operation', { userId: 'user-1' }],
+    ['no user', { operationId: 'op-1' }],
+  ])('signs nothing for %s', async (_label, params) => {
+    mockSignHeteroOperationJWT.mockClear();
+    await expect(signDeviceRunToken(params)).resolves.toBeUndefined();
+    expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();
+  });
+
+  it('returns undefined instead of throwing when signing fails', async () => {
+    mockSignHeteroOperationJWT.mockRejectedValueOnce(new Error('no signing key'));
+    await expect(signDeviceRunToken({ operationId: 'op-1', userId: 'user-1' })).resolves.toBe(
+      undefined,
+    );
   });
 
   it('returns undefined when there is neither a workspace nor a run id', () => {
@@ -449,6 +498,35 @@ describe('buildDeviceLhEnv', () => {
     expect(buildDeviceLhEnv({ operationId: 'op-1', workspaceId: 'ws-1' })).toEqual({
       LOBEHUB_OPERATION_ID: 'op-1',
       LOBEHUB_WORKSPACE_ID: 'ws-1',
+    });
+  });
+
+  it('names the conversation, agent, device and model the command runs for', () => {
+    expect(
+      buildDeviceLhEnv({
+        agentId: 'agt-1',
+        deviceId: 'dev-1',
+        model: 'claude-sonnet-5-5',
+        operationId: 'op-1',
+        provider: 'anthropic',
+        topicId: 'tpc-1',
+        workspaceId: 'ws-1',
+      }),
+    ).toEqual({
+      LOBEHUB_AGENT_ID: 'agt-1',
+      LOBEHUB_DEVICE_ID: 'dev-1',
+      LOBEHUB_MODEL: 'claude-sonnet-5-5',
+      LOBEHUB_OPERATION_ID: 'op-1',
+      LOBEHUB_PROVIDER: 'anthropic',
+      LOBEHUB_TOPIC_ID: 'tpc-1',
+      LOBEHUB_WORKSPACE_ID: 'ws-1',
+    });
+  });
+
+  it('omits each run identity the run does not have', () => {
+    expect(buildDeviceLhEnv({ deviceId: 'dev-1', topicId: 'tpc-1' })).toEqual({
+      LOBEHUB_DEVICE_ID: 'dev-1',
+      LOBEHUB_TOPIC_ID: 'tpc-1',
     });
   });
 

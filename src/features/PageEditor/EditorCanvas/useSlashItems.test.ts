@@ -3,6 +3,7 @@ import {
   INSERT_CHART_COMMAND,
   INSERT_FOOTNOTE_COMMAND,
   INSERT_VIDEO_COMMAND,
+  type ISlashMenuOption,
   type SlashOptions,
 } from '@lobehub/editor';
 import { renderHook } from '@testing-library/react';
@@ -33,10 +34,8 @@ vi.mock('@/features/EditorCanvas', () => ({
   requestListNumberMenu: vi.fn(),
 }));
 
-type SlashItem = Extract<NonNullable<SlashOptions['items']>[number], { key: string }>;
-
 const findItem = (items: SlashOptions['items'], key: string) =>
-  (items as SlashItem[]).find((item) => item.key === key);
+  (items as ISlashMenuOption[]).find((item) => item.key === key);
 
 describe('useSlashItems', () => {
   it.each([

@@ -1,7 +1,7 @@
 import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
-import { chatModeAllowedToolIds, getUserDisabledToolIds } from '@lobechat/builtin-tools';
+import { getUserDisabledToolIds } from '@lobechat/builtin-tools';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type {
   AgentPluginEntry,
@@ -151,11 +151,6 @@ export const assertToolDispatchPolicy = (input: {
   const denied = getUserDisabledToolIds(input.plugins, config);
   if (denied.includes(input.identifier) || denied.includes(baseId))
     throw new ToolDispatchRefusedError('tool_disabled', 'Tool is no longer enabled');
-  if (mode === 'chat' && !chatModeAllowedToolIds.includes(baseId))
-    throw new ToolDispatchRefusedError(
-      'conversation_mode',
-      'Tool is unavailable in this conversation mode',
-    );
   if (
     mode === 'custom' &&
     ![...getOptedInPluginIds(input.plugins), ...(input.grantedToolIds ?? [])].some(

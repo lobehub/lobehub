@@ -1,0 +1,115 @@
+---
+title: 在 Claude Code 中使用编程套餐
+description: 通过 Anthropic Messages 协议将本地 Claude Code CLI 与 VS Code 插件接入 LobeHub 编程套餐 API Key。
+tags:
+  - LobeHub
+  - 编程套餐
+  - Claude Code
+  - API Key
+---
+
+# 在 Claude Code 中使用编程套餐
+
+将本地 **Claude Code** CLI 或 VS Code 插件连接到 LobeHub 编程套餐后，所有请求将直接消耗套餐中的 **Claude Code** 5 小时与 7 天额度，与云端 Agent 共用额度池。
+
+## 前置准备
+
+1. 拥有生效中的 LobeHub 编程套餐，并在**设置 → 订阅与账单 → 编程套餐 → 我的套餐 → [套餐] → API 接入**中创建了一把 API Key（`lhcp_...`）。详见[统一 API Key 接入](/zh/docs/usage/agent/coding-plans/api-key)。
+2. 本地已安装 **Claude Code**：
+
+```bash
+npm install -g @anthropic-ai/claude-code
+```
+
+## 快速配置
+
+推荐通过 `settings.json` 持久化配置（跨终端自动生效），也可以使用 Shell 环境变量。
+
+<Tabs items={['settings.json（推荐）', 'macOS / Linux 环境变量', 'Windows PowerShell']}>
+  <Tab>
+    新建或编辑 Claude Code 用户级配置文件：
+
+    - **macOS / Linux / WSL**：`~/.claude/settings.json`
+    - **Windows**：`%USERPROFILE%\.claude\settings.json`
+
+    在 `"env"` 字段中填入 Base URL 与 API Key：
+
+    ```json
+    {
+      "env": {
+        "ANTHROPIC_BASE_URL": "https://api.lobehub.com/coding",
+        "ANTHROPIC_AUTH_TOKEN": "lhcp_你的_api_key"
+      }
+    }
+    ```
+
+    `~/.claude/settings.json` 中的 `"env"` 会自动在所有终端生效，且优先级高于 Shell 配置文件中的同名环境变量。
+  </Tab>
+
+  <Tab>
+    将以下环境变量写入 `~/.zshrc`（若使用 Bash 请改为 `~/.bashrc`）：
+
+    ```bash
+    export ANTHROPIC_BASE_URL="https://api.lobehub.com/coding"
+    export ANTHROPIC_AUTH_TOKEN="lhcp_你的_api_key"
+    ```
+
+    使配置立即生效：
+
+    ```bash
+    source ~/.zshrc
+    ```
+  </Tab>
+
+  <Tab>
+    在 PowerShell 中写入持久化用户环境变量：
+
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable("ANTHROPIC_BASE_URL", "https://api.lobehub.com/coding", "User")
+    [System.Environment]::SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", "lhcp_你的_api_key", "User")
+    ```
+
+    请重新打开一个**新的** PowerShell 窗口使变量生效。如需仅在当前终端临时测试，可执行 `$env:ANTHROPIC_BASE_URL = "https://api.lobehub.com/coding"` 与 `$env:ANTHROPIC_AUTH_TOKEN = "lhcp_你的_api_key"`。
+  </Tab>
+</Tabs>
+
+<Callout type={'warning'}>
+  **请勿在 `ANTHROPIC_BASE_URL` 末尾追加 `/v1`。** Claude Code 会自动拼接 `/v1/messages` 与 `/v1/messages/count_tokens`；如果填成 `https://api.lobehub.com/coding/v1`，请求路径会变成 `/v1/v1/messages` 并返回 `404`。
+</Callout>
+
+## 启动与验证
+
+在项目目录中启动 Claude Code：
+
+```bash
+claude
+```
+
+在交互界面中输入 `/status`，确认以下信息：
+
+- **API Base URL** 显示为 `https://api.lobehub.com/coding`。
+- 发起对话正常响应，并在**设置 → 编程套餐 → 我的套餐 → [套餐] → API 接入**（与**用量**页）中可以看到最近使用时间与用量记录。
+
+## VS Code 插件配置
+
+如果你使用官方 **Claude Code for VS Code** 插件，且已经配置了 `~/.claude/settings.json`，重载窗口后即可自动读取。
+
+如需在 VS Code 设置中单独指定，请在 VS Code `settings.json` 中添加：
+
+```json
+{
+  "claudeCode.environmentVariables": [
+    { "name": "ANTHROPIC_BASE_URL", "value": "https://api.lobehub.com/coding" },
+    { "name": "ANTHROPIC_AUTH_TOKEN", "value": "lhcp_你的_api_key" }
+  ]
+}
+```
+
+保存后重新加载 VS Code 窗口即可生效。
+
+## 常见问题排查
+
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**：检查 `ANTHROPIC_BASE_URL` 是否严格为 `https://api.lobehub.com/coding`（不要包含 `/v1` 或多余斜杠）。
+- **与旧登录态或已有环境变量冲突**：优先使用 `ANTHROPIC_AUTH_TOKEN` 而非 `ANTHROPIC_API_KEY`，并排查 `~/.zshrc`、`~/.bashrc` 或 `~/.claude/settings.json` 中是否残留旧的 `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL`。
+- **`401 CODING_PLAN_INVALID_KEY` 或 `CODING_PLAN_KEY_DISABLED`**：确认密钥以 `lhcp_` 开头、处于启用状态，且未被轮转或删除。
+- **`429 CODING_PLAN_QUOTA_EXCEEDED`**：套餐的 Claude Code 5 小时或 7 天额度已用完，可在**编程套餐 → 我的套餐 → [套餐] → 用量**查看重置时间（此时 Codex 额度不受影响）。

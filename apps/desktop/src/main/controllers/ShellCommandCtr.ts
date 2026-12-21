@@ -26,7 +26,7 @@ import {
 } from '@lobechat/local-file-shell/shell';
 import { managedProcessEnvironment, spawnManagedFor } from '@lobechat/utils/managedProcess';
 
-import { isPlainCliInvocation } from '@/utils/cliInvocation';
+import { isPlainCliInvocation, runsCliInCommandPosition } from '@/utils/cliInvocation';
 import { createLogger } from '@/utils/logger';
 
 import CliCtr from './CliCtr';
@@ -44,6 +44,18 @@ const safeSegment = (value: string): string => value.replaceAll(/[^\w-]/g, '') |
 
 /** A command that starts with an `lh`/`lobe`/`lobehub` invocation (keyword + boundary). */
 const SIMPLE_LH_PREFIX = /^\s*(?:lh|lobe|lobehub)(?=\s|$)/;
+
+/**
+ * Whether `lh` in this command gets the app's sign-in. A bare `lh …` always
+ * does, sandboxed or not (see the carve-out below). One reached later in a
+ * compound command (`which lh; lh --help`, `echo …; lh vault list`) only
+ * outside the sandbox: agents rarely send a bare `lh …`, and without this the
+ * user's own `lh` ran with the run's `LOBEHUB_OPERATION_ID` but no sign-in, so
+ * the CLI refused every call. A sandboxed command is model-authored shell, and
+ * the sandbox keeps credentials away from it.
+ */
+const needsCliEnv = (command: string, sandbox?: boolean): boolean =>
+  SIMPLE_LH_PREFIX.test(command) || (!sandbox && runsCliInCommandPosition(command));
 
 export default class ShellCommandCtr extends ControllerModule {
   static override readonly groupName = 'shellCommand';
@@ -262,7 +274,7 @@ export default class ShellCommandCtr extends ControllerModule {
     const managedEnv = managedProcessEnvironment(owner, params.env?.AGENT_BROWSER_SESSION);
     params = { ...params, env: { ...params.env, ...managedEnv } };
 
-    if (SIMPLE_LH_PREFIX.test(params.command)) {
+    if (needsCliEnv(params.command, params.sandbox)) {
       const cliCtr = this.app.getController(CliCtr);
       if (cliCtr && (await this.canUseCliRoute(params))) {
         // Deliberate carve-out: `lh` keeps its in-app route even for a

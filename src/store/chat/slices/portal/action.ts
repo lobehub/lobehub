@@ -706,6 +706,10 @@ export class ChatPortalActionImpl {
     });
   };
 
+  openDeviceStream = (params: { deviceId: string; deviceName?: string; udid?: string }): void => {
+    this.#get().pushPortalView({ ...params, type: PortalViewType.DeviceStream });
+  };
+
   openAcceptanceCheck = (acceptanceId: string, checkId: string): void => {
     this.#get().pushPortalView({ acceptanceId, checkId, type: PortalViewType.AcceptanceCheck });
   };

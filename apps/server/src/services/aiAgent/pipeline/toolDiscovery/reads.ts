@@ -183,18 +183,69 @@ const filterInstalledMarketplaceConnectors = <T extends DecryptedConnector>(
     isMarketplaceInstallRunnable(connector, installedIds.has(connector.identifier)),
   );
 
+/** The connector rows one run resolves, before either read filters them. */
+export interface ConnectorRows {
+  discoverable: RunConnector[];
+  /**
+   * Whether the discoverable resolution ran to completion. Its failure
+   * degrades to no rows (as that read always did), and a caller that needs
+   * every scope row must not treat the partial union as complete.
+   */
+  discoverableComplete: boolean;
+  main: RunConnector[];
+}
+
+/**
+ * Resolve the run's invocation rows and its discoverable rows once. Both
+ * reads below filter this same resolution; Composio's manifest read reuses
+ * it too when every scope row is in the union (see `startToolReads`).
+ */
+const resolveConnectorRows = async (
+  deps: ToolDiscoveryDeps,
+  ctx: ToolReadsContext,
+  gateKeeper: KeyVaultsGateKeeper | undefined,
+): Promise<ConnectorRows> => {
+  const target = { agentId: ctx.resolvedAgentId, topicId: ctx.topicId };
+  const discoverableIds = ctx.shareGrantedExtensionIds ?? ctx.optedInExtensionIds;
+  const unresolvedIds =
+    !ctx.exclusivePluginIds && !ctx.isGoalTurn && discoverableIds
+      ? [...discoverableIds].filter((identifier) => !ctx.candidateIds.includes(identifier))
+      : undefined;
+  // The main resolution failing fails the turn (its caller always saw that);
+  // the discoverable one degrading to no rows keeps its own degrade-to-empty
+  // contract instead of taking the main read down with it.
+  const [mainResult, discoverableResult] = await Promise.allSettled([
+    // One tool set per row: a private agent's own topic keeps the owner's
+    // private and personal rows beside the shared one of an identifier
+    ctx.candidateIds.length > 0
+      ? deps.connectorModel.resolveToolSets(target, ctx.candidateIds, gateKeeper)
+      : Promise.resolve<RunConnector[]>([]),
+    ctx.exclusivePluginIds || ctx.isGoalTurn || unresolvedIds?.length === 0
+      ? Promise.resolve<RunConnector[]>([])
+      : deps.connectorModel.resolveToolSets(
+          target,
+          unresolvedIds,
+          gateKeeper,
+          unresolvedIds ? [] : [...ctx.candidateIds, ...(ctx.disabledPluginIds ?? [])],
+        ),
+  ]);
+  if (mainResult.status === 'rejected') throw mainResult.reason;
+  const discoverableComplete = discoverableResult.status === 'fulfilled';
+  return {
+    discoverable: discoverableComplete ? discoverableResult.value : [],
+    discoverableComplete,
+    main: mainResult.value,
+  };
+};
+
 const readConnectors = async (
   deps: ToolDiscoveryDeps,
   ctx: ToolReadsContext,
   installedPluginIds: Promise<Set<string>>,
+  connectorRows: Promise<ConnectorRows>,
+  connectorGateKeeperPromise: Promise<KeyVaultsGateKeeper | undefined>,
 ) => {
-  const { candidateIds, resolvedAgentId } = ctx;
-  let connectorGateKeeper: KeyVaultsGateKeeper | undefined;
-  try {
-    connectorGateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
-  } catch (err) {
-    log('execAgent: failed to init gatekeeper for connector credentials: %O', err);
-  }
+  const connectorGateKeeper = await connectorGateKeeperPromise;
 
   return traceDiscoveryStage('connectors', async (span) => {
     let refreshTimeouts = 0;
@@ -210,17 +261,10 @@ const readConnectors = async (
       connectorGateKeeper,
       onRefreshTimeout,
       installedPluginIds,
+      connectorRows,
     );
-    const [resolved, installedIds] = await Promise.all([
-      // One tool set per row: a private agent's own topic keeps the owner's
-      // private and personal rows beside the shared one of an identifier
-      candidateIds.length > 0
-        ? deps.connectorModel.resolveToolSets(
-            { agentId: resolvedAgentId, topicId: ctx.topicId },
-            candidateIds,
-            connectorGateKeeper,
-          )
-        : [],
+    const [{ main: resolved }, installedIds] = await Promise.all([
+      connectorRows,
       installedPluginIds,
     ]);
     // OAuth can connect after installation was canceled. A connected row alone
@@ -285,6 +329,7 @@ const readDiscoverableConnectors = async (
   gateKeeper: KeyVaultsGateKeeper | undefined,
   onRefreshTimeout: () => void,
   installedPluginIds: Promise<Set<string>>,
+  connectorRows: Promise<ConnectorRows>,
 ): Promise<{
   connectorsMcp: RunConnector[];
   manifests: LobeToolManifest[];
@@ -301,14 +346,9 @@ const readDiscoverableConnectors = async (
       ? [...discoverableIds].filter((identifier) => !candidates.has(identifier))
       : undefined;
     if (unresolvedIds?.length === 0) return none;
-    // One tool set per row, in the run's conversation (see `readConnectors`)
-    const [resolved, installedIds] = await Promise.all([
-      deps.connectorModel.resolveToolSets(
-        { agentId: ctx.resolvedAgentId, topicId: ctx.topicId },
-        unresolvedIds,
-        gateKeeper,
-        unresolvedIds ? [] : [...candidates, ...(ctx.disabledPluginIds ?? [])],
-      ),
+    // The rows the run resolved once, in its conversation (see `readConnectors`)
+    const [{ discoverable: resolved }, installedIds] = await Promise.all([
+      connectorRows,
       installedPluginIds,
     ]);
     const connectorsMcp = filterInstalledMarketplaceConnectors(resolved, installedIds).filter(
@@ -589,6 +629,25 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
   const installedPluginIds = started(
     installedPlugins.then((plugins) => new Set(plugins.map((plugin) => plugin.identifier))),
   );
+  const connectorGateKeeper = started(
+    KeyVaultsGateKeeper.initWithEnvKey().catch((err) => {
+      log('execAgent: failed to init gatekeeper for connector credentials: %O', err);
+      return undefined;
+    }),
+  );
+  const connectorRows = started(
+    (async () => resolveConnectorRows(deps, ctx, await connectorGateKeeper))(),
+  );
+  // Composio resolves every scope row by identifier. The wave's two
+  // resolutions cover the whole scope only when nothing carves rows out of
+  // them: no share grant, no exact toolset or goal turn, no opt-in cut, and
+  // no agent-disabled identifier (which the discoverable read excludes).
+  const shareConnectorRowsWithComposio =
+    !ctx.shareGate &&
+    !ctx.exclusivePluginIds &&
+    !ctx.isGoalTurn &&
+    !ctx.optedInExtensionIds &&
+    !ctx.disabledPluginIds?.length;
   return {
     // The fallbacks sit OUTSIDE `traceDiscoveryStage` on purpose: the wrapper
     // only marks a span errored when its callback throws, so absorbing the
@@ -616,7 +675,23 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
         : traceDiscoveryStage('composio', () =>
             deps.composioService.getComposioManifests(
               { agentId: ctx.resolvedAgentId, topicId: ctx.topicId },
-              ctx.shareGrantedExtensionIds && { identifiers: [...ctx.shareGrantedExtensionIds] },
+              {
+                identifiers: ctx.shareGrantedExtensionIds
+                  ? [...ctx.shareGrantedExtensionIds]
+                  : undefined,
+                // The wave already read the installed plugins; the legacy
+                // Composio mirrors filter from that same read. A shared
+                // resolution that did not complete (or failed) resolves to
+                // nothing, and Composio reads live as it did before.
+                connectors: shareConnectorRowsWithComposio
+                  ? connectorRows
+                      .then(({ discoverable, discoverableComplete, main }) =>
+                        discoverableComplete ? [...main, ...discoverable] : undefined,
+                      )
+                      .catch(() => undefined)
+                  : undefined,
+                installedPlugins,
+              },
             ),
           )
       ).catch((error) => {
@@ -624,7 +699,9 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
         return [] as LobeToolManifest[];
       }),
     ),
-    connectors: started(readConnectors(deps, ctx, installedPluginIds)),
+    connectors: started(
+      readConnectors(deps, ctx, installedPluginIds, connectorRows, connectorGateKeeper),
+    ),
     devicePool: started(readDevicePool(deps, ctx)),
     installedPlugins,
     lobehubSkillManifests: started(readLobehubSkillManifests(deps, ctx)),

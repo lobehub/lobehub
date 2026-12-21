@@ -23,7 +23,7 @@ describe('initModelRuntimeWithUserPayload: ElevenLabs', () => {
 
     expect(runtime).toBeInstanceOf(ModelRuntime);
     expect(runtime['_runtime']).toBeInstanceOf(LobeElevenLabsAI);
-    expect(runtime['_runtime']['apiKey']).toBe('user-elevenlabs-key');
+    expect((runtime['_runtime'] as LobeElevenLabsAI)['apiKey']).toBe('user-elevenlabs-key');
     expect(runtime['_runtime'].baseURL).toBe('https://api.eu.residency.elevenlabs.io');
   });
 

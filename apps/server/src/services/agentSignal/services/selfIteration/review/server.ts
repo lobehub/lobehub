@@ -474,9 +474,8 @@ export const createReviewRuntimePrimitives = (
     ...(operationId ? { operationId } : {}),
   };
   /**
-   * A run's user that cannot manage the agent (not its creator or a workspace
-   * owner) may not write its registry skills: skip the write instead of
-   * failing the review.
+   * A run's user without edit access to the agent may not write its registry
+   * skills: skip the write instead of failing the review.
    */
   const skipForbiddenSkillWrite = (error: unknown, resourceId?: string) => {
     const reason = getSkillWriteForbiddenReason(error);

@@ -2,7 +2,6 @@ import type { Context } from 'hono';
 
 import { BaseController } from '../common/base.controller';
 import { PluginRestService } from '../services/plugin.service';
-import type { UpdatePluginRequest } from '../types/plugin.type';
 
 export class PluginController extends BaseController {
   private async getService(c: Context) {
@@ -13,20 +12,6 @@ export class PluginController extends BaseController {
       this.getWorkspaceId(c),
       c.get('workspaceRole') || undefined,
     );
-  }
-
-  async updatePlugin(c: Context) {
-    try {
-      const { identifier } = this.getParams<{ identifier: string }>(c);
-      const body = await this.getBody<UpdatePluginRequest>(c);
-      return this.success(
-        c,
-        await (await this.getService(c)).updatePlugin(identifier, body),
-        'Plugin updated',
-      );
-    } catch (error) {
-      return this.handleError(c, error);
-    }
   }
 
   async uninstallPlugin(c: Context) {

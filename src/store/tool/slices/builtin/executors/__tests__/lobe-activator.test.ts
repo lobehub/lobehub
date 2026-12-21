@@ -93,9 +93,9 @@ describe('lobe-activator executor discovery allowlist', () => {
       { identifiers: ['lobe-user-memory', 'lobe-attachments'], reason: 'Read an attachment' },
       { messageId: 'msg', stepContext: { discoverableToolIds: ['lobe-attachments'] } },
     );
-    expect(result.state?.activatedTools?.map((item) => item.identifier)).toEqual([
-      'lobe-attachments',
-    ]);
+    expect(
+      result.state?.activatedTools?.map((item: { identifier: string }) => item.identifier),
+    ).toEqual(['lobe-attachments']);
   });
 
   it('should reject all identifiers when none are discoverable', async () => {

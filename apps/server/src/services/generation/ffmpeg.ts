@@ -5,14 +5,8 @@ import { getFfmpegPath } from '@/server/services/generation/ffmpegPath';
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Explains a missing ffmpeg to whoever deployed LobeHub. Vercel functions have no ffmpeg and cannot
- * install one, so the only fix there is to deploy with Docker.
- */
 const getFfmpegUnavailableMessage = (ffmpegPath: string): string =>
-  process.env.VERCEL
-    ? 'Video generation needs ffmpeg to process the generated video, and Vercel deployments do not include it. Deploy LobeHub with Docker: the image ships ffmpeg.'
-    : `Video generation needs ffmpeg to process the generated video, but "${ffmpegPath}" was not found. Install ffmpeg on PATH or set FFMPEG_PATH to its binary, or deploy LobeHub with Docker: the image ships ffmpeg.`;
+  `Video generation needs ffmpeg to process the generated video, but "${ffmpegPath}" was not found. Install ffmpeg on PATH or set FFMPEG_PATH to its binary, or deploy LobeHub with Docker: the image ships ffmpeg.`;
 
 /** Runs ffmpeg with `args`; a missing binary rejects with {@link getFfmpegUnavailableMessage}. */
 export const execFfmpeg = async (args: string[]): Promise<{ stderr: string; stdout: string }> => {

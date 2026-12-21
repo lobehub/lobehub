@@ -237,6 +237,18 @@ describe('spawnHeteroAgentRun', () => {
     expect(written).toMatchObject({ builtinTools: 'none', callerTools });
   });
 
+  it('drops the lh guide and tells the wrapper about a runtimePrompt none run', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, runtimePrompt: 'none' });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toEqual({ content: [{ text: 'hi', type: 'text' }], runtimePrompt: 'none' });
+  });
+
   it('forwards the topic workspace as LOBEHUB_WORKSPACE_ID for ingest', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);

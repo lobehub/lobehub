@@ -138,7 +138,7 @@ describe('oauthApp replicas', () => {
 
     let reject!: (error: Error) => void;
     vi.spyOn(oauthAppService, 'setEnabled').mockImplementation(
-      () => new Promise((_, r) => (reject = r)),
+      () => new Promise((_, r) => (reject = r)) as ReturnType<typeof oauthAppService.setEnabled>,
     );
 
     let call!: Promise<void>;

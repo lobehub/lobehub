@@ -31,7 +31,6 @@ export const CreateAgentInspector = memo<BuiltinInspectorProps<CreateAgentParams
 
     const title = args?.title || partialArgs?.title;
     const avatar = args?.avatar || partialArgs?.avatar;
-    const backgroundColor = args?.backgroundColor || partialArgs?.backgroundColor;
 
     if (isArgumentsStreaming && !title) {
       return (
@@ -50,7 +49,7 @@ export const CreateAgentInspector = memo<BuiltinInspectorProps<CreateAgentParams
         </span>
         <AgentAvatar
           avatar={avatar}
-          background={backgroundColor || theme.colorBgContainer}
+          background={theme.colorBgContainer}
           shape={'square'}
           size={24}
           title={title || undefined}

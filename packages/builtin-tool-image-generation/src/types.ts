@@ -114,20 +114,22 @@ export interface GetImageGenerationStatusState {
   error: AsyncTaskError | null;
   generation: Generation | null;
   generationId: string;
+  /** Original requested model identifier persisted on the async task, when available. */
+  requestedModelId?: string;
   status: AsyncTaskStatus;
 }
 
 export interface ImageGenerationCreateImagePayload {
   generationTopicId: string;
   imageNum: number;
-  model: string;
+  model?: string;
   params: RuntimeImageGenParams & Record<string, unknown>;
-  provider: string;
+  provider?: string;
 }
 
 export interface ImageGenerationCreateImageResult {
   data?: {
-    batch?: { id?: string };
+    batch?: { id?: string; model?: string; provider?: string };
     generations?: Array<{
       asyncTaskId?: null | string;
       id?: string;

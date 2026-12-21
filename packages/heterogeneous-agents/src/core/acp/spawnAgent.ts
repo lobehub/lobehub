@@ -160,7 +160,10 @@ const createAcpSpawnHandle = (
   bridge: ReturnType<typeof createAcpSpawnBridge>,
   session: AcpSpawnSession,
   getSessionId: () => string | undefined = () => session.sessionId,
-  extra: Pick<SpawnAgentHandle, 'sendUserMessage' | 'supportsSteerImageAttachments'> = {},
+  extra: Pick<
+    SpawnAgentHandle,
+    'sendUserMessage' | 'steerCapabilities' | 'supportsSteerImageAttachments'
+  > = {},
   jwtFile?: RunJwtFile,
 ): SpawnAgentHandle => {
   const { exit, interrupt, kill } = bridge.attach(session);
@@ -349,6 +352,7 @@ export const spawnDevinAcpAgent = async (
   const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
   try {
     const bridge = createAcpSpawnBridge();
+    const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
     const session = new DevinAcpSession({
       args: options.extraArgs ?? [],
       askUserBridge: options.askUserBridge,
@@ -360,7 +364,10 @@ export const spawnDevinAcpAgent = async (
       initialModel: options.initialModel,
       onEvents: bridge.onEvents,
       onRawMessage: teeAcpRawStdout(options.onRawStdout),
-      onRuntimeStatus: () => {},
+      onRuntimeStatus: ({ state }) => {
+        if (state === 'running') ready.resolve(session.supportsSteer && { acceptsImages: false });
+        if (state === 'closed') ready.resolve(false);
+      },
       onSessionId: () => {},
       onStderr: bridge.onStderr,
       operationId: options.operationId,
@@ -368,7 +375,23 @@ export const spawnDevinAcpAgent = async (
       resumeSessionId: options.resumeSessionId,
       sessionId: options.operationId,
     });
-    return createAcpSpawnHandle(bridge, session, undefined, {}, jwtEnv.jwtFile);
+    return createAcpSpawnHandle(
+      bridge,
+      session,
+      undefined,
+      {
+        sendUserMessage: async (followUp, sendOptions) => {
+          if (
+            !sendOptions?.uuid ||
+            (Array.isArray(followUp) && followUp.some((block) => block.type !== 'text'))
+          )
+            return false;
+          return session.steer(await buildDevinAcpPrompt(followUp), sendOptions.uuid);
+        },
+        steerCapabilities: ready.promise,
+      },
+      jwtEnv.jwtFile,
+    );
   } catch (error) {
     await jwtEnv.jwtFile?.cleanup();
     throw error;

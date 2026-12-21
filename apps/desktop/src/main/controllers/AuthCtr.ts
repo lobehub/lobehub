@@ -12,7 +12,6 @@ import { BrowserWindow, shell } from 'electron';
 import { isDev } from '@/const/env';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { openAuthorizationUrl } from '@/utils/authorizationUrl';
-import { appendVercelCookie } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
 import { netFetch } from '@/utils/net-fetch';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
@@ -375,7 +374,6 @@ export default class AuthCtr extends ControllerModule {
 
       // Use Electron net.fetch to respect system CA store (self-signed/private CA certs)
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      appendVercelCookie(headers);
       setDesktopUserAgentHeader(headers);
       const response = await netFetch(url.toString(), { headers, method: 'GET' });
 
@@ -494,7 +492,6 @@ export default class AuthCtr extends ControllerModule {
       const tokenHeaders: Record<string, string> = {
         'Content-Type': 'application/x-www-form-urlencoded',
       };
-      appendVercelCookie(tokenHeaders);
       setDesktopUserAgentHeader(tokenHeaders);
       const response = await netFetch(tokenUrl.toString(), {
         body,

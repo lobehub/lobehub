@@ -10,7 +10,8 @@ import TopicItem from './index';
 import type * as MetaCardData from './metaCardData';
 
 const scopedTopicMock = vi.hoisted(() => ({
-  value: undefined as { agentId: string; agentAvatar: string; agentName: string } | undefined,
+  value: undefined as
+    { agentId: string; agentAvatar?: string | null; agentName: string } | undefined,
 }));
 const useTopicNavigationMock = vi.hoisted(() => vi.fn());
 const prefetchMessagesMock = vi.hoisted(() => vi.fn());
@@ -194,7 +195,7 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 vi.mock('@/store/electron', () => {
   const state = () => ({ ...electronTabMocks, activeTabId: undefined, tabs: [] });
-  const useElectronStore = (selector: (state: ReturnType<typeof state>) => unknown) =>
+  const useElectronStore = (selector: (s: ReturnType<typeof state>) => unknown) =>
     selector(state());
   useElectronStore.getState = state;
   return { useElectronStore };

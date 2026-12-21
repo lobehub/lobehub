@@ -310,6 +310,17 @@ describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
     expect(await readTree(rootDir)).not.toContain(CODEX_RELAY_TOKEN);
   });
 
+  it('marks the relay as actor-authorized so Codex offers its built-in image tool', async () => {
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    const provider = config.slice(config.indexOf('[model_providers.lobehub_relay]'));
+    expect(provider).toContain(
+      'http_headers = { "x-openai-actor-authorization" = "lobehub-relay" }',
+    );
+    expect(provider).not.toContain('requires_openai_auth = true');
+  });
+
   it("keeps the user's settings but drops their own provider and auth keys", async () => {
     const userHome = path.join(tempDir, '.codex');
     await mkdir(userHome, { recursive: true });

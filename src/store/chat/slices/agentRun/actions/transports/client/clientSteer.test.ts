@@ -131,6 +131,23 @@ describe('steerQueuedFollowUps', () => {
     expect(store.internal_confirmClientMessages).toHaveBeenCalledWith([id]);
   });
 
+  it('resets per-reply tool call budget counters when a steer message joins', async () => {
+    const { get } = createStore([queued('q1', 'new question')]);
+
+    const steered = await steer(get, {
+      ...toolResultStep,
+      state: {
+        ...toolResultStep.state,
+        toolCallRepeatGuard: {
+          apiCalls: { '["lobe-web-browsing","search"]': 7 },
+          counts: {},
+        },
+      },
+    });
+
+    expect(steered?.state.toolCallRepeatGuard).toBeUndefined();
+  });
+
   it('takes nothing while a tool of this turn waits for approval', async () => {
     const { get, queue } = createStore([queued('q1', 'first')]);
     const waiting = {

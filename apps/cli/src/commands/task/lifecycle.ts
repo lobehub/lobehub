@@ -270,7 +270,7 @@ export function registerLifecycleCommands(task: Command) {
     .description('Add a comment to a task')
     .requiredOption(
       '-m, --message <text>',
-      'Comment content (markdown). Mention a member with <mention name="Name" id="user_xxx" /> to notify them (ids from `lh workspace members`); a plain "@Name" is only text',
+      'Comment content (markdown). Mention a member with <mention name="Name" id="user_xxx" /> to notify them (ids from `lh workspace member list`); a plain "@Name" is only text',
     )
     .action(async (id: string, options: { message: string }) => {
       const client = await getTrpcClient();

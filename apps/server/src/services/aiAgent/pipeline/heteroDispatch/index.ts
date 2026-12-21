@@ -141,6 +141,8 @@ const dispatchHeteroAgentImpl = async (
         ...(shareGate && {
           agentShareVisitor: { shareId: shareGate.shareId, visitorUserId: shareGate.visitorUserId },
         }),
+        ...(input.apiKeyId && { apiKeyId: input.apiKeyId }),
+        ...(input.oauthClientId && { clientId: input.oauthClientId }),
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
         // GET /runs reads the pending caller tool calls only for such a run.
@@ -213,8 +215,6 @@ const dispatchHeteroAgentImpl = async (
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
-    poolAssignment,
-    poolFailure,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,
@@ -536,8 +536,6 @@ const dispatchHeteroAgentImpl = async (
       cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
-      poolAssignment,
-      poolFailure,
       prepared,
     };
     let failure: ExecAgentResult | undefined;

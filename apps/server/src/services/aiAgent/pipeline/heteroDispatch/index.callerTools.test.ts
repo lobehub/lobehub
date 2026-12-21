@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   dispatchAgentRun: vi.fn(),
   dispatchToPlatformDevice: vi.fn(),
   queueToExternalInbox: vi.fn(),
-  scheduleAccountPoolRun: vi.fn(async () => undefined),
   finalizeHeteroDispatchError: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
@@ -90,10 +89,6 @@ vi.mock('@/server/services/heterogeneousAgent/sandboxRunner', () => ({
 vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
 }));
-vi.mock('@/business/server/accountPool', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  scheduleAccountPoolRun: mocks.scheduleAccountPoolRun,
-}));
 vi.mock('./inbox', () => ({ queueToExternalInbox: mocks.queueToExternalInbox }));
 vi.mock('./expertiseContext', () => ({
   buildHeteroExpertiseContext: vi.fn(async () => 'LEARNED EXPERTISE'),
@@ -127,8 +122,10 @@ const createCtx = (agencyConfig: Record<string, unknown>): ExecRunContext =>
   ({
     agentConfig: { agencyConfig, id: 'agent-1', systemRole: 'You model parts.', userId: 'user-1' },
     assistantMessageId: 'asst-1',
+    autoSkillIds: [],
     canUseDevice: true,
     deviceAccessReason: 'first-party',
+    disabledPluginIds: [],
     model: 'model',
     parentMessageId: 'parent-1',
     persistAgentId: 'agent-1',
@@ -138,7 +135,7 @@ const createCtx = (agencyConfig: Record<string, unknown>): ExecRunContext =>
     runFacts: {} as any,
     topicId: 'topic-1',
     userMessageId: 'user-msg-1',
-  }) as ExecRunContext;
+  }) as unknown as ExecRunContext;
 
 const cadStep = {
   description: 'Run one CAD step.',
@@ -205,6 +202,20 @@ describe('dispatchHeteroAgent — caller tools', () => {
     );
     expect(mocks.recordStart).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: expect.objectContaining({ heteroCallerTools: true }) }),
+    );
+  });
+
+  it('records the API key and OAuth client that started the run on its operation row', async () => {
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), {
+      ...input,
+      apiKeyId: 'key-1',
+      oauthClientId: 'client-1',
+    });
+
+    expect(mocks.recordStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ apiKeyId: 'key-1', clientId: 'client-1' }),
+      }),
     );
   });
 
@@ -330,15 +341,6 @@ describe('dispatchHeteroAgent — caller tools', () => {
     expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalled();
   });
 
-  it('asks an account pool for a device that can mount the caller tools', async () => {
-    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
-
-    expect(mocks.scheduleAccountPoolRun).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ requiredRuntimes: [HETERO_CALLER_TOOLS_RUNTIME] }),
-    );
-  });
-
   it('refuses caller tools on Qoder, which cannot turn its own tools off', async () => {
     await dispatchHeteroAgent(
       createDeps(),
@@ -397,6 +399,47 @@ describe('dispatchHeteroAgent — caller tools', () => {
     );
 
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+  });
+
+  it('tells the device to drop the lh guide only on a runtimePrompt none run', async () => {
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+    expect(mocks.dispatchAgentRun.mock.calls[0]![0].runtimePrompt).toBe('none');
+
+    mocks.dispatchAgentRun.mockClear();
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), {
+      ...input,
+      runtimePrompt: undefined,
+    });
+    expect(mocks.dispatchAgentRun.mock.calls[0]![0]).not.toHaveProperty('runtimePrompt');
+  });
+
+  it('runs a Codex agent with its own tools and no lh guide on runtimePrompt none', async () => {
+    await dispatchHeteroAgent(
+      createDeps(),
+      createCtx({ ...deviceConfig, heterogeneousProvider: { type: 'codex' } }),
+      { ...input, callerContexts: undefined, callerTools: undefined, heteroType: 'codex' },
+    );
+
+    expect(mocks.finalizeHeteroDispatchError).not.toHaveBeenCalled();
+    const sent = mocks.dispatchAgentRun.mock.calls[0]![0];
+    expect(sent).toMatchObject({ agentType: 'codex', runtimePrompt: 'none' });
+    expect(sent).not.toHaveProperty('builtinTools');
+  });
+
+  it('tells the cloud sandbox to drop the lh guide on a runtimePrompt none run', async () => {
+    const deps = createDeps();
+    deps.getMarketService = vi.fn().mockResolvedValue({});
+    mocks.spawnHeteroSandbox.mockResolvedValue(undefined);
+
+    await dispatchHeteroAgent(deps, createCtx({ heterogeneousProvider: { type: 'claude-code' } }), {
+      ...input,
+      callerContexts: undefined,
+      callerTools: undefined,
+    });
+
+    expect(mocks.spawnHeteroSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimePrompt: 'none' }),
+    );
   });
 
   it('refuses caller tools named like the lobe_cc tools mounted next to them', async () => {

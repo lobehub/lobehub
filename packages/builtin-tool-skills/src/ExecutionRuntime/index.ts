@@ -421,7 +421,13 @@ export class SkillsExecutionRuntime {
   }
 
   async exportFile(args: ExportFileParams): Promise<BuiltinServerRuntimeOutput> {
-    const { path, filename } = args;
+    const { path } = args;
+    // `filename` is required in the manifest, but a model can still leave it out;
+    // the exported file's own name is what it would have chosen anyway.
+    const filename =
+      typeof args.filename === 'string' && args.filename.trim()
+        ? args.filename
+        : (path?.split(/[/\\]/).findLast(Boolean) ?? '');
 
     if (!this.service.exportFile) {
       return {

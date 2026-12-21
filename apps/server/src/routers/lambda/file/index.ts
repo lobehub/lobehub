@@ -1,6 +1,7 @@
 import { mergeRouters } from '@/libs/trpc/lambda';
 
 import { knowledgeItemsRouter } from './knowledgeItems';
+import { orphansRouter } from './orphans';
 import { queriesRouter } from './queries';
 import { removeRouter } from './remove';
 import { transferRouter } from './transfer';
@@ -12,6 +13,7 @@ export const fileRouter = mergeRouters(
   queriesRouter,
   knowledgeItemsRouter,
   removeRouter,
+  orphansRouter,
   updateRouter,
   transferRouter,
 );

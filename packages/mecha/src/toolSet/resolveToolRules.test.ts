@@ -15,12 +15,12 @@ const request = (overrides: Partial<ToolRuleRequest> = {}): ToolRuleRequest => (
 });
 
 describe('resolveToolRules', () => {
-  it('derives the three modes from the chat config, never from the model', () => {
+  it('normalizes legacy chat config to agent mode while preserving custom mode, never deriving mode from the model', () => {
     expect(resolveToolRules(request()).toolMode).toBe('agent');
     expect(
       resolveToolRules(request({ agent: { chatConfig: { enableAgentMode: false }, plugins: [] } }))
         .toolMode,
-    ).toBe('chat');
+    ).toBe('agent');
     expect(
       resolveToolRules(request({ agent: { chatConfig: { toolMode: 'custom' }, plugins: [] } }))
         .toolMode,
@@ -43,19 +43,18 @@ describe('resolveToolRules', () => {
     expect(chatMode.rules['lobe-attachments']).toBe(true);
   });
 
-  it('chat mode is a strict whitelist with no activator and no always-on tools', () => {
+  it('normalizes legacy enableAgentMode=false to agent mode with activator and pinned tools', () => {
     const resolved = resolveToolRules(
       request({
         agent: { chatConfig: { enableAgentMode: false }, plugins: ['my-plugin'] },
         hasEnabledKnowledgeBases: true,
       }),
     );
-    expect(resolved.allowExplicitActivation).toBe(false);
-    expect(resolved.rules['my-plugin']).toBeUndefined();
-    expect(resolved.rules['lobe-agent']).toBeUndefined();
+    expect(resolved.allowExplicitActivation).toBe(true);
+    expect(resolved.rules['my-plugin']).toBe(true);
+    expect(resolved.rules['lobe-activator']).toBe(true);
     expect(resolved.rules['lobe-knowledge-base']).toBe(true);
     expect(resolved.rules['lobe-web-browsing']).toBe(true);
-    expect(resolved.defaultToolIds).not.toContain('lobe-agent');
   });
 
   it('custom mode is exactly the pinned plugins', () => {

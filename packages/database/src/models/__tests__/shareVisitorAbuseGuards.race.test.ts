@@ -167,6 +167,7 @@ describe('shareVisitorAbuseGuards — revoked share authorization', () => {
           db: serverDB,
           expectedShareId: share.id,
           ownerId,
+          visitorUserId,
           workspaceId,
         },
         { agentId, senderId: visitorUserId, title: 'workspace-scoped topic' },
@@ -180,6 +181,7 @@ describe('shareVisitorAbuseGuards — revoked share authorization', () => {
           db: serverDB,
           expectedShareId: share.id,
           ownerId,
+          visitorUserId,
           workspaceId: otherWorkspaceId,
         },
         { agentId, senderId: visitorUserId, title: 'wrong-workspace topic' },
@@ -204,7 +206,7 @@ describe('shareVisitorAbuseGuards — revoked share authorization', () => {
 
     await expect(
       reserveShareVisitorTopic(
-        { agentId, db: serverDB, expectedShareId: share.id, ownerId },
+        { agentId, db: serverDB, expectedShareId: share.id, ownerId, visitorUserId },
         { agentId, senderId: visitorUserId, title: 'stale-topic' },
       ),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -232,7 +234,7 @@ describe('shareVisitorAbuseGuards — revoked share authorization', () => {
 
     await expect(
       reserveShareVisitorTopic(
-        { agentId, db: serverDB, expectedShareId: staleShare.id, ownerId },
+        { agentId, db: serverDB, expectedShareId: staleShare.id, ownerId, visitorUserId },
         { agentId, senderId: visitorUserId, title: 'stale-instance-topic' },
       ),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });

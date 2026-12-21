@@ -46,6 +46,7 @@ import {
   users,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
@@ -107,6 +108,22 @@ export class FileModel {
     insertToGlobalFiles?: boolean,
     trx?: Transaction,
   ): Promise<{ id: string }> => {
+    // Entry points validate the name; this keeps a writer that still loses it
+    // (see `resolveMissingFileRecordName`) from failing the NOT NULL column and
+    // dropping the file. Warn with type, source and the call stack only (no
+    // url or metadata), so the writer that lost it can be found and fixed.
+    const defaultName = resolveMissingFileRecordName(params);
+    if (defaultName) {
+      console.warn(
+        '[FileModel.create] file record had no name; defaulted it (source=%s, fileType=%s, knowledgeBase=%s)\n%s',
+        params.source ?? 'none',
+        params.fileType,
+        params.knowledgeBaseId ? 'yes' : 'no',
+        new Error('file record without a name').stack,
+      );
+      params = { ...params, name: defaultName };
+    }
+
     const executeInTransaction = async (tx: Transaction): Promise<FileItem> => {
       if (insertToGlobalFiles) {
         await tx

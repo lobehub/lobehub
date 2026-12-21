@@ -511,7 +511,6 @@
   "src/routes/(main)/agent/features/Conversation/Header/index.tsx",
   "src/routes/(main)/agent/features/Conversation/HeterogeneousChatInput/ScheduledSendChip.tsx",
   "src/routes/(main)/agent/features/Conversation/MainChatInput/AgentConfigError.tsx",
-  "src/routes/(main)/agent/features/Portal/features/Body.tsx",
   "src/routes/(main)/agent/features/Portal/features/Portal.tsx",
   "src/routes/(main)/agent/features/TelemetryNotification.tsx",
   "src/routes/(main)/agent/profile/features/EditorCanvas/index.tsx",

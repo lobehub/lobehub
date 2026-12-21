@@ -37,7 +37,8 @@ vi.mock('@/server/services/knowledgeBaseAccess', async (importOriginal) => ({
 }));
 vi.mock('@/database/models/file', () => ({
   FileModel: vi.fn(function () {
-    return { checkHash: mocks.checkHash, create: mocks.create };
+    const findById = vi.fn().mockResolvedValue({ fileHash: upload.hash });
+    return { checkHash: mocks.checkHash, create: mocks.create, findById };
   }),
 }));
 vi.mock('@/server/services/file', () => ({
@@ -51,7 +52,7 @@ vi.mock('@/server/services/file', () => ({
 vi.mock('@/server/services/fileUpload', () => ({
   FileUploadService: vi.fn(function () {
     return {
-      findLatest: vi.fn().mockResolvedValue({ fileId: null, status: 'settled' }),
+      findLatest: vi.fn().mockResolvedValue({ fileId: 'settled-file-id', status: 'settled' }),
       hasAnyLiveSession: vi.fn().mockResolvedValue(false),
     };
   }),
@@ -102,6 +103,7 @@ describe('uploadRouter.createFile into a knowledge base', () => {
     await expect(workspaceCaller().createFile(upload)).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
+    expect(mocks.assertKnowledgeBaseBrowsable).toHaveBeenCalledOnce();
     expect(mocks.create).not.toHaveBeenCalled();
   });
 

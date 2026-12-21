@@ -205,8 +205,7 @@ export class AgentBotProviderModel {
    *
    * `(platform, applicationId)` is globally unique, so this returns the single
    * matching row regardless of which user / workspace owns it. Use only from
-   * post-authorization runtime layers (gateway service / manager / connect-queue
-   * cron) where the caller has already been authorized at the router boundary —
+   * post-authorization runtime layers (gateway service / manager) where the caller has already been authorized at the router boundary —
    * never as an authorization check itself.
    */
   static findEnabledByPlatformAndAppId = async (
