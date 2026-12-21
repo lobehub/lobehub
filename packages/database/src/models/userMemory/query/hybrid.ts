@@ -1,4 +1,5 @@
 import type { SearchMemoryParams } from '@lobechat/types';
+import pMap from 'p-map';
 
 import type { UserMemoryQueryContext } from './context';
 import { scoreHybridCandidates } from './scoring';
@@ -11,6 +12,7 @@ import { buildRetrievalQuery, combineEmbeddings } from './utils';
  * at most {@link MAX_LEXICAL_QUERIES} lexical queries run per layer to bound the database load.
  */
 const MAX_LEXICAL_QUERIES = 5;
+const LEXICAL_QUERY_CONCURRENCY = 3;
 
 const lexicalQueries = (queries: string[]): (string | undefined)[] =>
   queries.length > 0 ? queries.slice(0, MAX_LEXICAL_QUERIES) : [undefined];
@@ -44,10 +46,10 @@ export async function searchHybridActivities(
   const retrievalQuery = buildRetrievalQuery(params.queries);
   const lexicalLists =
     params.lexicalSearch && (retrievalQuery || ctx.hasSearchFilters(params.params))
-      ? await Promise.all(
-          lexicalQueries(params.queries).map((query) =>
-            ctx.searchActivitiesLexical(query, limit, params.params),
-          ),
+      ? await pMap(
+          lexicalQueries(params.queries),
+          (query) => ctx.searchActivitiesLexical(query, limit, params.params),
+          { concurrency: LEXICAL_QUERY_CONCURRENCY },
         )
       : [];
 
@@ -88,10 +90,10 @@ export async function searchHybridContexts(
   const retrievalQuery = buildRetrievalQuery(params.queries);
   const lexicalLists =
     params.lexicalSearch && (retrievalQuery || ctx.hasSearchFilters(params.params))
-      ? await Promise.all(
-          lexicalQueries(params.queries).map((query) =>
-            ctx.searchContextsLexical(query, limit, params.params),
-          ),
+      ? await pMap(
+          lexicalQueries(params.queries),
+          (query) => ctx.searchContextsLexical(query, limit, params.params),
+          { concurrency: LEXICAL_QUERY_CONCURRENCY },
         )
       : [];
 
@@ -132,10 +134,10 @@ export async function searchHybridIdentities(
   const retrievalQuery = buildRetrievalQuery(params.queries);
   const lexicalLists =
     params.lexicalSearch && (retrievalQuery || ctx.hasSearchFilters(params.params))
-      ? await Promise.all(
-          lexicalQueries(params.queries).map((query) =>
-            ctx.searchIdentitiesLexical(query, limit, params.params),
-          ),
+      ? await pMap(
+          lexicalQueries(params.queries),
+          (query) => ctx.searchIdentitiesLexical(query, limit, params.params),
+          { concurrency: LEXICAL_QUERY_CONCURRENCY },
         )
       : [];
 
@@ -176,10 +178,10 @@ export async function searchHybridPreferences(
   const retrievalQuery = buildRetrievalQuery(params.queries);
   const lexicalLists =
     params.lexicalSearch && (retrievalQuery || ctx.hasSearchFilters(params.params))
-      ? await Promise.all(
-          lexicalQueries(params.queries).map((query) =>
-            ctx.searchPreferencesLexical(query, limit, params.params),
-          ),
+      ? await pMap(
+          lexicalQueries(params.queries),
+          (query) => ctx.searchPreferencesLexical(query, limit, params.params),
+          { concurrency: LEXICAL_QUERY_CONCURRENCY },
         )
       : [];
 
