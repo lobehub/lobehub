@@ -13,7 +13,10 @@ const baseInput = (overrides: Partial<Parameters<typeof shouldEmitTopicBrief>[0]
   isTrivialContent: false,
   reason: 'done' as string,
   reviewTerminated: false,
-  task: { automationMode: null } as { automationMode: 'heartbeat' | 'schedule' | null },
+  task: { automationMode: null } as {
+    automationMode: 'heartbeat' | 'schedule' | null;
+    config?: Record<string, unknown> | null;
+  },
   ...overrides,
 });
 
@@ -65,6 +68,34 @@ describe('shouldEmitTopicBrief', () => {
     const result = shouldEmitTopicBrief(baseInput());
     expect(result.emit).toBe('unknown');
     expect(result.reason).toBe('needs-llm-judge');
+  });
+
+  describe('Channel delivery', () => {
+    const delivered = { delivery: { channelId: 'chn_1', threadId: null } };
+
+    it.each(['schedule', 'heartbeat', null] as const)(
+      "returns 'no' for a %s run whose results post to a Channel",
+      (automationMode) => {
+        const result = shouldEmitTopicBrief(
+          baseInput({ task: { automationMode, config: delivered } }),
+        );
+        expect(result).toEqual({ emit: 'no', reason: 'channel-delivery' });
+      },
+    );
+
+    it("still returns 'yes' for a failed run (failures reach the inbox either way)", () => {
+      const result = shouldEmitTopicBrief(
+        baseInput({ reason: 'error', task: { automationMode: 'schedule', config: delivered } }),
+      );
+      expect(result.emit).toBe('yes');
+    });
+
+    it('keeps the scheduled-tick brief when the delivery was cleared', () => {
+      const result = shouldEmitTopicBrief(
+        baseInput({ task: { automationMode: 'schedule', config: { delivery: null } } }),
+      );
+      expect(result).toEqual({ emit: 'yes', reason: 'scheduled-tick' });
+    });
   });
 
   it("returns 'unknown' for heartbeat even when other conditions look fine", () => {
