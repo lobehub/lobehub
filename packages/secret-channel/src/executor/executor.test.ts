@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import {
   ASC_SUITE_AUTH,
   fingerprintClientKey,
@@ -6,9 +8,7 @@ import {
   pairedClientsFrom,
   sealSecret,
   utf8Encode,
-} from '@lobechat/secret-channel';
-import { describe, expect, it } from 'vitest';
-
+} from '../asc';
 import { SecretExecutor } from './executor';
 import { checkBoundTarget, secureFieldTarget, terminalTarget } from './target';
 

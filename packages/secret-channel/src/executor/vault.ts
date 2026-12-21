@@ -1,5 +1,4 @@
-import { toBase64Url } from '@lobechat/secret-channel';
-
+import { toBase64Url } from '../asc';
 import type { BoundTarget, SecretUsage } from './usage';
 
 /** What the model sees in place of the secret. */

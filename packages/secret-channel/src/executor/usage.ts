@@ -1,4 +1,4 @@
-import type { AscTarget } from '@lobechat/secret-channel';
+import type { AscTarget } from '../asc';
 
 /** How the device may use an opened secret. Only typing into an input the OS hides. */
 export type SecretUsage =

@@ -1,30 +1,28 @@
 import { hostname } from 'node:os';
 
 import type { DeviceSecretRpcDeps } from '@lobechat/device-control';
-import {
-  checkBoundTarget,
-  checkSecureFieldTarget,
-  checkTerminalPasswordTarget,
-  formatPairingCode,
-  pairingCode,
-  SecretExecutor,
-  type SecretHandle,
-  secureFieldTarget,
-  terminalTarget,
-} from '@lobechat/device-secret';
 import type { DeviceSecretPairedClient, DeviceSecretSettings } from '@lobechat/electron-client-ipc';
 import {
   type AscEnvelope,
   type AscIdentityKeyPair,
   type AscRequest,
+  checkBoundTarget,
+  checkSecureFieldTarget,
+  checkTerminalPasswordTarget,
   fingerprintClientKey,
   fingerprintIdentityKey,
   formatFingerprintForDisplay,
+  formatPairingCode,
   fromBase64Url,
   generateIdentity,
   identityFromSeed,
   pairedClientsFrom,
+  pairingCode,
   parseClientPublicKey,
+  SecretExecutor,
+  type SecretHandle,
+  secureFieldTarget,
+  terminalTarget,
   toBase64Url,
 } from '@lobechat/secret-channel';
 import { dialog, safeStorage } from 'electron';
@@ -104,6 +102,8 @@ export interface DeviceSecretIdentity {
 export interface SecretRequestParams {
   /** The Agent's own words about why; shown as unverified. */
   agentClaim?: string;
+  /** The device id to sign as: a workspace share's own id, or this device's personal id. */
+  executorId?: string;
   label: string;
   runId: string;
 }
@@ -324,6 +324,7 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
     const target = terminalTarget({ argv: state.argv, exePath: state.foregroundCommand });
     const request = await this.executor.createRequest({
       agentClaim: params.agentClaim,
+      executorId: params.executorId,
       label: params.label,
       runId: params.runId,
       systemObserved: `\`${target.argvDisplay}\` is waiting for a password in ${terminal.place}`,
@@ -520,20 +521,31 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
 
   /**
    * Register this device's identity with the server, so it can relay requests this device signs
-   * and clients can pin its fingerprint. Called on every gateway connect; a server without the
-   * secret channel answers 404 and nothing happens.
+   * and clients can pin its fingerprint. Called on every gateway connect: for the personal
+   * connection under this device's own id, and for each workspace share under the id it holds in
+   * that workspace (`workspace`). One key signs for all of them. A server without the secret
+   * channel answers 404 and nothing happens.
    */
-  async registerIdentity({ serverUrl, token }: { serverUrl: string; token: string }) {
+  async registerIdentity(
+    { serverUrl, token }: { serverUrl: string; token: string },
+    workspace?: { deviceId: string; workspaceId: string },
+  ) {
     try {
       const { executorId, executorName, identityKeyFp, identityPublicKey } = this.getIdentity();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'Oidc-Auth': token,
+        ...(workspace && { 'X-Workspace-Id': workspace.workspaceId }),
       };
       setDesktopUserAgentHeader(headers);
       const res = await fetch(`${serverUrl}/trpc/lambda/channel.deviceSecret.registerIdentity`, {
         body: JSON.stringify({
-          json: { deviceId: executorId, executorName, identityKeyFp, identityPublicKey },
+          json: {
+            deviceId: workspace?.deviceId ?? executorId,
+            executorName,
+            identityKeyFp,
+            identityPublicKey,
+          },
         }),
         headers,
         method: 'POST',

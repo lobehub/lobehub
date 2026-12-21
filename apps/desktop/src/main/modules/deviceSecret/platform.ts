@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import type { FocusedElementInfo, TerminalStateInfo } from '@lobechat/device-secret';
+import type { FocusedElementInfo, TerminalStateInfo } from '@lobechat/secret-channel';
 import { systemPreferences } from 'electron';
 
 const execFileAsync = promisify(execFile);

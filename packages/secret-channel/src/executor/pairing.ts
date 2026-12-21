@@ -1,4 +1,4 @@
-import { concatBytes, fromBase64Url, sha256, utf8Encode } from '@lobechat/secret-channel';
+import { concatBytes, fromBase64Url, sha256, utf8Encode } from '../asc';
 
 const PAIRING_LABEL = 'lobehub/device-secret/pairing-code/v1';
 

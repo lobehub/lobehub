@@ -109,6 +109,29 @@ describe('DeviceSecretSrv', () => {
     expect((await service.typeIntoTerminal(handle.handle, 'term_1')).ok).toBe(false);
   });
 
+  it('signs as the workspace device id a share connection passes, with the same identity key', async () => {
+    const { service } = createService();
+    const { identityKeyFp } = service.getIdentity();
+    platform.probeTerminalState.mockResolvedValue(sudoPrompt);
+
+    const request = (await service.gatewayDeps().create({
+      executorId: 'dev_ws',
+      label: 'sudo',
+      runId: 'op_1',
+      target: 'terminal',
+      terminalId: 'term_1',
+    })) as Awaited<ReturnType<typeof service.requestForTerminal>>;
+    expect(request.executor.executorId).toBe('dev_ws');
+    expect(request.executor.identityKeyFp).toBe(identityKeyFp);
+
+    const personal = await service.requestForTerminal({
+      label: 'sudo',
+      runId: 'op_1',
+      terminalId: 'term_1',
+    });
+    expect(personal.executor.executorId).toBe('dev_a');
+  });
+
   it('refuses a terminal now running another command, and keeps the secret for the right one', async () => {
     const { service } = createService();
     platform.probeTerminalState.mockResolvedValue(sudoPrompt);
@@ -268,6 +291,19 @@ describe('DeviceSecretSrv', () => {
         },
       });
 
+      await service.registerIdentity(
+        { serverUrl: 'https://app.example', token: 'tok' },
+        { deviceId: 'dev_ws', workspaceId: 'ws_1' },
+      );
+      const [, wsInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+      expect((wsInit.headers as Record<string, string>)['X-Workspace-Id']).toBe('ws_1');
+      expect(JSON.parse(wsInit.body as string).json).toEqual({
+        deviceId: 'dev_ws',
+        executorName: expect.any(String),
+        identityKeyFp,
+        identityPublicKey,
+      });
+
       fetchMock.mockRejectedValueOnce(new Error('offline'));
       await expect(
         service.registerIdentity({ serverUrl: 'https://app.example', token: 'tok' }),
@@ -278,7 +314,7 @@ describe('DeviceSecretSrv', () => {
   });
 
   it('pairs a client only when the person allows it, showing the code the client shows', async () => {
-    const { pairingCode, formatPairingCode } = await import('@lobechat/device-secret');
+    const { pairingCode, formatPairingCode } = await import('@lobechat/secret-channel');
     const { service } = createService();
     const phone = await generateClientKey();
     const code = formatPairingCode(

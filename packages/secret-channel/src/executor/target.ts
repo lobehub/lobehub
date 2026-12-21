@@ -1,5 +1,4 @@
-import { type AscTarget, hashArgv } from '@lobechat/secret-channel';
-
+import { type AscTarget, hashArgv } from '../asc';
 import type { GuardResult } from './guards';
 import { type BoundTarget, SECURE_FIELD_TARGET_KIND } from './usage';
 

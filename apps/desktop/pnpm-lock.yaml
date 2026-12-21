@@ -95,9 +95,6 @@ importers:
       '@lobechat/device-sandbox':
         specifier: workspace:*
         version: link:../../packages/device-sandbox
-      '@lobechat/device-secret':
-        specifier: workspace:*
-        version: link:../../packages/device-secret
       '@lobechat/electron-client-ipc':
         specifier: workspace:*
         version: link:../../packages/electron-client-ipc
@@ -461,16 +458,6 @@ importers:
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.66
         version: 0.0.66
-    devDependencies:
-      vitest:
-        specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.1)(happy-dom@21.0.4)(vite@8.4.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  ../../packages/device-secret:
-    dependencies:
-      '@lobechat/secret-channel':
-        specifier: workspace:*
-        version: link:../secret-channel
     devDependencies:
       vitest:
         specifier: 5.1.2

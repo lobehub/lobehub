@@ -8,8 +8,7 @@ import {
   type AscTarget,
   createRequest,
   EphemeralRecipient,
-} from '@lobechat/secret-channel';
-
+} from '../asc';
 import { usageForTarget } from './usage';
 import { type SecretHandle, SecretVault } from './vault';
 
@@ -22,6 +21,11 @@ export interface ExecutorProfile {
 export interface CreateSecretRequestParams {
   /** The Agent's own words about why; shown as unverified, not bound. */
   agentClaim?: string;
+  /**
+   * The device id to sign as, when this machine is known by several (its personal id and one per
+   * workspace it is shared into). Defaults to the profile's.
+   */
+  executorId?: string;
   kind?: AscSecretKind;
   label: string;
   /** The Agent run the secret is for; bound into the signature and the AAD. */
@@ -87,7 +91,10 @@ export class SecretExecutor {
     const recipient = await EphemeralRecipient.create();
     const request = createRequest({
       ephPub: recipient.publicKey,
-      executor: this.deps.profile(),
+      executor: {
+        ...this.deps.profile(),
+        ...(params.executorId ? { executorId: params.executorId } : {}),
+      },
       identity,
       kind: params.kind ?? 'password',
       label: params.label,

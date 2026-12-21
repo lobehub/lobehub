@@ -422,6 +422,11 @@ export interface DeviceSecretRpcDeps {
   /** Observe the target and sign a request for it; returns the ASC request. */
   create: (params: {
     agentClaim?: string;
+    /**
+     * The device id to sign as. Set by the host from the connection the RPC arrived on (a
+     * workspace share has its own id), never taken from the server.
+     */
+    executorId?: string;
     label: string;
     runId: string;
     target: 'secure-field' | 'terminal';
