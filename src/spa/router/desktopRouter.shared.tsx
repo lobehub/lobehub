@@ -26,6 +26,7 @@ import {
   providerDetailRouteMeta,
   settingsRouteMeta,
 } from '@/features/Settings/features/routeMeta';
+import { topicConversationRouteMeta } from '@/features/TopicConversation/routeMeta';
 import { workspaceHomeRouteMeta } from '@/features/Workspace/routeMeta';
 import WorkspaceProviderRedirect from '@/features/WorkspaceSetting/ProviderRedirect';
 import { createWorkspaceSettingsRouteMeta } from '@/features/WorkspaceSetting/routeMeta';
@@ -191,6 +192,19 @@ export const sharedMainAreaChildren: RouteObject[] = [
       },
     ],
     path: 'group',
+  },
+
+  // A topic opened from Home (e.g. Recent): the Home sidebar stays, the conversation
+  // replaces the right side. Resolves the topic's agent; group topics redirect.
+  {
+    element: dynamicElement(
+      () => loadRouteWithBuiltinToolSurfaces(() => import('@/routes/(main)/topic')),
+      'Desktop > Topic',
+      { fallback: delayed(<ConversationSegmentSkeleton />), preloadId: 'topic' },
+    ),
+    errorElement: <ErrorBoundary />,
+    handle: { meta: topicConversationRouteMeta },
+    path: 'topic/:topicId',
   },
 
   // Marketplace (formerly Community) and its legacy `/community/*` redirect

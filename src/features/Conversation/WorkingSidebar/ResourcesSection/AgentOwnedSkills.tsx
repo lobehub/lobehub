@@ -1,13 +1,10 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
-import { ActionIcon, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
-import { EyeIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
-import type { SkillListItem } from '@/features/SkillsList';
+import { type SkillListItem, SkillRowActions } from '@/features/SkillsList';
 import type { AgentOwnedSkillListItem } from '@/services/skill';
 import {
   agentOwnedSkillActions,
@@ -29,6 +26,7 @@ export const useAgentOwnedSkills = (agentId: string | undefined, enabled = true)
   const items = useMemo<SkillListItem[]>(
     () =>
       (list ?? EMPTY_ARRAY).map((skill) => ({
+        badge: skill.latestVersion ? `v${skill.latestVersion}` : undefined,
         description: skill.description || undefined,
         id: skill.id,
         name: skill.name,
@@ -47,19 +45,18 @@ export const useAgentOwnedSkills = (agentId: string | undefined, enabled = true)
 
 interface AgentOwnedSkillRowsOptions {
   agentId: string;
-  /** Offer "Promote to library" (a write on the agent). */
+  /** Offer "Promote to library" and "Delete" (edit access to the agent). */
   canManage: boolean;
 }
 
 /**
  * Row behaviour for the agent's own registry skills when they share one list
  * with its document skills: click selects into the composer by the registry
- * identifier, the trailing slot shows the version, a preview button and a menu, and the menu or
+ * identifier, the name carries the version, the trailing slot a preview button and a menu, and the menu or
  * a right-click opens the detail or promotes the skill. `isOwned` tells the
  * host which rows these handlers are for.
  */
 export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRowsOptions) => {
-  const { t } = useTranslation('chat');
   const list = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));
   const byId = useMemo(() => new Map((list ?? []).map((skill) => [skill.id, skill])), [list]);
   const { buildMenuItems, openDetail, showSkillContextMenu } = useAgentOwnedSkillMenu(
@@ -82,37 +79,10 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
   );
 
   const renderExtra = useCallback(
-    (item: SkillListItem) => {
-      const version = byId.get(item.id)?.latestVersion;
-      return (
-        <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
-          {version ? (
-            <Text fontSize={12} type={'secondary'}>
-              {`v${version}`}
-            </Text>
-          ) : null}
-          {/* lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row */}
-          <span style={{ display: 'inline-flex' }} onClick={(event) => event.stopPropagation()}>
-            <ActionIcon
-              aria-label={t('agentOwnedSkill.action.preview')}
-              icon={EyeIcon}
-              size={'small'}
-              title={t('agentOwnedSkill.action.preview')}
-              onClick={() => openDetail(item)}
-            />
-            <DropdownMenu items={buildMenuItems(item)} placement={'bottomRight'}>
-              <ActionIcon
-                aria-label={t('agentOwnedSkill.action.more')}
-                icon={MoreHorizontalIcon}
-                size={'small'}
-                title={t('agentOwnedSkill.action.more')}
-              />
-            </DropdownMenu>
-          </span>
-        </Flexbox>
-      );
-    },
-    [buildMenuItems, byId, openDetail, t],
+    (item: SkillListItem) => (
+      <SkillRowActions menuItems={buildMenuItems(item)} onPreview={() => openDetail(item)} />
+    ),
+    [buildMenuItems, openDetail],
   );
 
   return {

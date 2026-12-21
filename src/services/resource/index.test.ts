@@ -4,13 +4,19 @@ import type { FileListItem } from '@/types/files';
 
 import { resourceService } from './index';
 
-const { mockGetKnowledgeItem, mockGetKnowledgeItems, mockUpdateDocument, mockUpdateFile } =
-  vi.hoisted(() => ({
-    mockGetKnowledgeItem: vi.fn(),
-    mockGetKnowledgeItems: vi.fn(),
-    mockUpdateDocument: vi.fn(),
-    mockUpdateFile: vi.fn(),
-  }));
+const {
+  mockCreateFile,
+  mockGetKnowledgeItem,
+  mockGetKnowledgeItems,
+  mockUpdateDocument,
+  mockUpdateFile,
+} = vi.hoisted(() => ({
+  mockCreateFile: vi.fn(),
+  mockGetKnowledgeItem: vi.fn(),
+  mockGetKnowledgeItems: vi.fn(),
+  mockUpdateDocument: vi.fn(),
+  mockUpdateFile: vi.fn(),
+}));
 
 vi.mock('../document', () => ({
   documentService: {
@@ -20,6 +26,7 @@ vi.mock('../document', () => ({
 
 vi.mock('../file', () => ({
   fileService: {
+    createFile: mockCreateFile,
     getKnowledgeItem: mockGetKnowledgeItem,
     getKnowledgeItems: mockGetKnowledgeItems,
     updateFile: mockUpdateFile,
@@ -206,5 +213,32 @@ describe('resourceService.queryResources', () => {
       libraryId: undefined,
     });
     expect(result.items[0].contentPreview).toBe('Server-generated preview');
+  });
+});
+
+describe('resourceService.createResource', () => {
+  const fileParams = {
+    fileType: 'text/plain',
+    name: 'notes.txt',
+    size: 1,
+    sourceType: 'file' as const,
+    url: 'files/notes.txt',
+  };
+
+  it('creates a file record under its content hash', async () => {
+    mockCreateFile.mockResolvedValueOnce({ id: 'file-1', url: 'https://example.com/f/file-1' });
+    mockGetKnowledgeItem.mockResolvedValueOnce(createKnowledgeItem({ id: 'file-1' }));
+
+    await resourceService.createResource({ ...fileParams, hash: 'content-hash' });
+
+    expect(mockCreateFile).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: 'content-hash', url: 'files/notes.txt' }),
+      undefined,
+    );
+  });
+
+  it('refuses a file without a content hash before calling the server', async () => {
+    await expect(resourceService.createResource(fileParams)).rejects.toThrow('content hash');
+    expect(mockCreateFile).not.toHaveBeenCalled();
   });
 });

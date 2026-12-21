@@ -289,6 +289,19 @@ export const mcpRouter = router({
       }
     }),
 
+  refreshPlugin: marketPersonalProcedure
+    .input(z.object({ identifier: z.string().trim().min(1) }))
+    .mutation(async ({ input, ctx }) => {
+      log('refreshPlugin input: %O', input);
+
+      try {
+        return await ctx.marketService.refreshPlugin(input.identifier);
+      } catch (error) {
+        log('Error refreshing plugin metadata: %O', error);
+        throw mapMarketError(error, 'Failed to refresh MCP plugin metadata');
+      }
+    }),
+
   revokeGithub: marketPersonalProcedure.mutation(async ({ ctx }) => {
     log('revokeGithub');
 

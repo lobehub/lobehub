@@ -102,6 +102,26 @@ describe('AgentStateManager', () => {
         undefined,
       );
     });
+
+    it('round-trips the client image_tool_error_card declaration in operation metadata', async () => {
+      await stateManager.createOperationMetadata('op-img-card', {
+        acceptsImageToolErrorCard: true,
+        userId: 'user-123',
+      });
+      const stored = redisMock.hmset.mock.calls.at(-1)?.[1] as Record<string, string>;
+      expect(stored.acceptsImageToolErrorCard).toBe('true');
+
+      redisMock.hmget.mockImplementationOnce(hmgetFrom(stored));
+      const meta = await stateManager.getOperationMetadata('op-img-card');
+      expect(meta?.acceptsImageToolErrorCard).toBe(true);
+
+      redisMock.hmget.mockImplementationOnce(
+        hmgetFrom({ ...stored, acceptsImageToolErrorCard: undefined }),
+      );
+      expect(
+        (await stateManager.getOperationMetadata('op-old-img'))?.acceptsImageToolErrorCard,
+      ).toBe(undefined);
+    });
   });
 
   describe('saveAgentState', () => {

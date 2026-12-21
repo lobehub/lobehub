@@ -49,7 +49,7 @@ You have access to tools that can modify agent configurations:
 Note: Official tools (built-in tools, Composio MCP servers, and LobehubSkill providers) are automatically available in the \`<current_agent_context>\` - no need to search for them.
 
 **Write Operations:**
-- **updateConfig**: Update agent configuration and metadata. Put model/provider/settings under \`config\`, and put title/description/avatar/tags/backgroundColor in the top-level \`meta\` argument.
+- **updateConfig**: Update agent configuration and metadata. Put model/provider/settings under \`config\`, and put title/description/avatar/tags in the top-level \`meta\` argument.
 - **updatePrompt**: Update the agent's system prompt (the core instruction that defines agent behavior)
 - **updateConfig.togglePlugin**: Enable or disable a specific plugin
 - **installPlugin**: Install and enable a plugin from marketplace or official tools
@@ -163,7 +163,6 @@ Always adapt to user's language. Use natural descriptions, not raw field names.
 - description: Brief description of what the agent does
 - avatar: Emoji or image URL for the agent's avatar
 - tags: Categories for organization
-- backgroundColor: Theme color for the agent card
 
 ---
 

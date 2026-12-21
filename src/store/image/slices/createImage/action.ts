@@ -150,12 +150,16 @@ export class CreateImageActionImpl {
 
       // 1. Create the replacement first: the server can reject the stored config (e.g. a param
       // the model no longer declares), and the original batch must survive that rejection.
+      // Preserve the original requested model id (e.g. a virtual routing id) when present so
+      // regenerating re-runs the original routing intent instead of pinning the prior model.
+      const requestModel = batch.requestedModelId ?? batch.model;
+
       await imageService.createImage({
         generationTopicId: activeGenerationTopicId,
         provider: batch.provider,
-        model: batch.model,
+        model: requestModel,
         imageNum,
-        params: normalizeImageGenerationParams({ ...batch.config }, batch.model),
+        params: normalizeImageGenerationParams({ ...batch.config }, requestModel),
       });
 
       // 2. Delete the batch being replaced. The replacement is already queued, so a failed

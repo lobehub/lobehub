@@ -176,17 +176,6 @@ Solution:
 
 - Direct troubleshooting: Use `curl` in the LobeHub container terminal to access `https://auth.example.com/.well-known/openid-configuration`. If JSON data is returned, your authentication service is working correctly.
 
-#### OAuth Token Exchange Failures with Reverse Proxy
-
-If OAuth authentication fails during the token exchange phase when using Docker behind a reverse proxy, this is typically caused by the default `MIDDLEWARE_REWRITE_THROUGH_LOCAL=1` setting.
-
-**Solution**: Set `MIDDLEWARE_REWRITE_THROUGH_LOCAL=0` in your `.env` file and restart Docker containers:
-
-```bash
-docker compose down
-docker compose up -d
-```
-
 ### Docker Compose Configuration Files
 
 Casdoor Docker Compose configuration files can be found in the [docker-compose/local/casdoor](https://github.com/lobehub/lobehub/tree/main/docker-compose/local/casdoor) directory.

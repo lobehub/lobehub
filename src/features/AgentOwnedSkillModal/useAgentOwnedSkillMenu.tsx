@@ -18,8 +18,8 @@ export interface AgentOwnedSkillRef {
 }
 
 /**
- * What a row of the agent's own skills offers: its details, and, for whoever
- * manages the agent, "Promote to library" and "Delete". Shared by the
+ * What a row of the agent's own skills offers: its details, and, for anyone
+ * with edit access to the agent, "Promote to library" and "Delete". Shared by the
  * conversation sidebar and the agent's Skills page so both menus stay the same.
  */
 export const useAgentOwnedSkillMenu = (agentId: string, canManage: boolean) => {

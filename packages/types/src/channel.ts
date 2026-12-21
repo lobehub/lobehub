@@ -6,6 +6,7 @@ import {
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
+import type { ChannelDecision } from './channelDecision';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
@@ -845,6 +846,8 @@ export interface ChannelPublicMessage {
   connector?: ChannelConnectorRequest | null;
   content: string;
   createdAt: Date;
+  /** The calls and work an Agent put to its requester, on a `decision` message; null otherwise. */
+  decision?: ChannelDecision | null;
   /**
    * Set once the message was deleted. Its row stays as a tombstone, without text, mentions or
    * attachments, so Threads, replies and jobs that point at it still resolve.

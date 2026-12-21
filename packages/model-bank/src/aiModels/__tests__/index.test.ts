@@ -466,6 +466,9 @@ describe('recent direct-provider models', () => {
     ['google', 'gemini-4-neon', 'high'],
     ['vertexai', 'gemini-4-neon', 'high'],
     ['openrouter', 'google/gemini-4-neon', 'high'],
+    ['google', 'gemini-helium', 'high'],
+    ['vertexai', 'gemini-helium', 'high'],
+    ['openrouter', 'google/gemini-helium', 'high'],
     ['xai', 'grok-4.6', 'high'],
     ['qwen', 'qwen3.8-max', 'medium'],
     ['qwen', 'qwen3.8-max-0902', 'medium'],
@@ -740,6 +743,53 @@ describe('Google context-caching pricing', () => {
       );
     },
   );
+});
+
+describe('Gemini Helium cards', () => {
+  it.each([
+    ['google', 'gemini-helium'],
+    ['vertexai', 'gemini-helium'],
+    ['openrouter', 'google/gemini-helium'],
+  ])(
+    'exposes %s/%s with 5 thinking levels, $1.50/$7.50/$0.075 pricing and 2026-03 cutoff',
+    (providerId, id) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model).toMatchObject({
+        contextWindowTokens: 1_048_576,
+        enabled: true,
+        family: 'gemini',
+        knowledgeCutoff: '2026-03',
+        maxOutput: 65_536,
+        releasedAt: '2026-12-18',
+        settings: {
+          disabledParams: ['temperature', 'top_p'],
+          reasoningEffort: {
+            default: 'high',
+            levels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          },
+        },
+        type: 'chat',
+      });
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+        ]),
+      );
+    },
+  );
+
+  it('marks only the Gemini API card as the official price source', () => {
+    const official = LOBE_DEFAULT_MODEL_LIST.filter(
+      (entry) => entry.id === 'gemini-helium' && entry.isOfficial,
+    );
+    expect(official.map((entry) => entry.providerId)).toEqual(['google']);
+  });
 });
 
 describe('Gemini 4 Neon pricing', () => {

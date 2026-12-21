@@ -74,12 +74,10 @@ COPY packages ./packages
 COPY patches ./patches
 # workspace manifests must exist before pnpm i so --filter can resolve them
 COPY apps/desktop/src/main/package.json ./apps/desktop/src/main/package.json
+COPY apps/server/package.json ./apps/server/package.json
 COPY apps/share/package.json ./apps/share/package.json
 COPY apps/workbench/package.json ./apps/workbench/package.json
 
-# @neondatabase/serverless is required at load time by drizzle-orm/neon-serverless, which the
-# bundled Elasticsearch sync CLI imports through the shared server DB factory even when
-# DATABASE_DRIVER=node selects the pg driver; without it the sync container crash-loops.
 RUN set -e && \
     if [ "${USE_CN_MIRROR:-false}" = "true" ]; then \
         export SENTRYCLI_CDNURL="https://npmmirror.com/mirrors/sentry-cli"; \
@@ -90,11 +88,7 @@ RUN set -e && \
     npm i -g corepack@latest && \
     corepack enable && \
     corepack use $(sed -n 's/.*"packageManager": "\(.*\)".*/\1/p' package.json) && \
-    pnpm i && \
-    mkdir -p /deps && \
-    cd /deps && \
-    echo '{"name":"deps","private":true}' > package.json && \
-    pnpm add pg drizzle-orm @neondatabase/serverless
+    pnpm i
 
 # Fail the build when ffmpeg cannot run on this platform
 RUN --mount=type=bind,from=ffmpeg,source=/ffmpeg,target=/tmp/ffmpeg \
@@ -104,18 +98,24 @@ COPY . .
 
 # Prebuild: env checks (checkDeprecatedAuth, checkRequiredEnvVars, printEnvInfo) then remove desktop-only code
 RUN pnpm exec tsx scripts/dockerPrebuild.mts
-RUN rm -rf src/app/desktop "src/app/(backend)/trpc/desktop"
 
-# run build standalone for docker version
-RUN npm run build:docker
+RUN pnpm run build:docker
 RUN pnpm exec esbuild scripts/elasticsearchReindex/index.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-elasticsearch-reindex.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
 RUN pnpm exec esbuild scripts/elasticsearchSync/cli.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-elasticsearch-sync.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
 RUN pnpm exec esbuild scripts/elasticsearchCleanupIneligibleMessages/cli.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-ineligible-message-cleanup.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
 RUN pnpm exec esbuild scripts/pgSearchCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-pg-search-cleanup.cjs --external:pg
 RUN pnpm exec esbuild scripts/s3OrphanCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/s3-orphan-cleanup.cjs --external:pg
 
-# Preserve SWC helpers referenced through pnpm virtual-store symlinks by Next.js.
-RUN mkdir -p /runtime-deps && cp -a node_modules/.pnpm/@swc+helpers@* /runtime-deps/
+# The server bundle inlines every JS dependency; only the native and binary packages listed in
+# apps/server/honoExternals.ts stay external. The migration and search scripts load pg and
+# drizzle-orm from node_modules, and drizzle-orm/neon-serverless needs @neondatabase/serverless at
+# load time even when DATABASE_DRIVER=node selects the pg driver.
+RUN mkdir -p /deps && \
+    pnpm exec tsx scripts/honoRuntimeDeps.mts --dist apps/server/dist --out /deps \
+      --with pg,drizzle-orm,@neondatabase/serverless && \
+    cp -r patches /deps/patches && \
+    cd /deps && \
+    pnpm i --prod
 
 ## Runtime filesystem: busybox, node with its libraries and certificates, and the app user. It
 ## changes only when a base image does, so it ships as its own layer and stays cached.
@@ -134,14 +134,13 @@ RUN set -e && \
 ## Application files, copy all the files for production
 FROM runtime AS app
 
-# Automatically leverage output traces to reduce image size
-# https://nextjs.org/docs/advanced-features/output-file-tracing
-COPY --from=builder /app/.next/standalone /app/
-COPY --from=builder /app/.next/static /app/.next/static
-# Copy SPA assets (Vite build output)
-COPY --from=builder /app/public/_spa /app/public/_spa
-COPY --from=builder /app/public/_spa-share /app/public/_spa-share
-COPY --from=builder /app/public/_spa-workbench /app/public/_spa-workbench
+COPY --from=builder /app/apps/server/dist /app/dist
+# Worker threads start these by path; the server resolves them under <cwd>/dist/file-parse-worker.
+COPY --from=builder /app/dist/file-parse-worker /app/dist/file-parse-worker
+# The bundle is ESM; the launcher and migration scripts next to it stay CommonJS.
+RUN echo '{"type":"module"}' > /app/dist/package.json
+# Static files and the SPA builds, served from <cwd>/public.
+COPY --from=builder /app/public /app/public
 # Copy database migrations
 COPY --from=builder /app/packages/database/migrations /app/migrations
 COPY --from=builder /app/scripts/migrateServerDB/docker.cjs /app/docker.cjs
@@ -153,12 +152,7 @@ COPY --from=builder /app/fts-search-ineligible-message-cleanup.cjs /app/fts-sear
 COPY --from=builder /app/fts-search-pg-search-cleanup.cjs /app/fts-search-pg-search-cleanup.cjs
 COPY --from=builder /app/s3-orphan-cleanup.cjs /app/s3-orphan-cleanup.cjs
 
-# copy dependencies
-COPY --from=builder /deps/node_modules/.pnpm /app/node_modules/.pnpm
-COPY --from=builder /deps/node_modules/pg /app/node_modules/pg
-COPY --from=builder /runtime-deps/ /app/node_modules/.pnpm/
-COPY --from=builder /deps/node_modules/drizzle-orm /app/node_modules/drizzle-orm
-COPY --from=builder /deps/node_modules/@neondatabase /app/node_modules/@neondatabase
+COPY --from=builder /deps/node_modules /app/node_modules
 
 # Copy server launcher and shared scripts
 COPY --from=builder /app/scripts/serverLauncher/startServer.js /app/startServer.js
@@ -169,7 +163,7 @@ COPY --from=builder /app/scripts/_shared /app/scripts/_shared
 # the one-off Compose service can write checkpoints without running as root.
 RUN mkdir -p /app/.elasticsearch-reindex
 
-## Production image, copy all the files and run next
+## Production image
 ## Layers go from the least to the most often changed, so a release re-uploads only the app layer:
 ## the runtime and ffmpeg layers keep their digests while their content is unchanged.
 FROM scratch
@@ -179,8 +173,8 @@ COPY --from=runtime / /
 # System ffmpeg for video generation (FFMPEG_PATH below)
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 
-# Copy the app files, owned by nextjs (uid/gid 1001) for the prerender cache. --chown also covers
-# /app itself, which a plain COPY would leave to root.
+# Copy the app files, owned by nextjs (uid/gid 1001). --chown also covers /app itself, which a
+# plain COPY would leave to root.
 COPY --from=app --chown=1001:1001 /app /app
 
 ENV NODE_ENV="production" \
@@ -189,11 +183,6 @@ ENV NODE_ENV="production" \
     NODE_TLS_REJECT_UNAUTHORIZED="" \
     SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
 
-# Make the middleware rewrite through local as default
-# refs: https://github.com/lobehub/lobehub/issues/5876
-ENV MIDDLEWARE_REWRITE_THROUGH_LOCAL="1"
-
-# set hostname to localhost
 ENV HOSTNAME="0.0.0.0" \
     PORT="3210"
 
@@ -405,6 +394,8 @@ ENV \
     CEREBRAS_API_KEY="" CEREBRAS_MODEL_LIST=""
 
 USER nextjs
+
+WORKDIR /app
 
 EXPOSE 3210/tcp
 

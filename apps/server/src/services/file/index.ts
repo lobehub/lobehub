@@ -1,7 +1,7 @@
 import { type LobeChatDatabase, type Transaction } from '@lobechat/database';
 import type { FileAccessScope, FileSource } from '@lobechat/types';
 import { ordinaryFileAccessScope } from '@lobechat/types';
-import { inferContentTypeFromImageUrl, nanoid, uuid } from '@lobechat/utils';
+import { inferContentTypeFromImageUrl, nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 import { sha256 } from 'js-sha256';
 
@@ -9,6 +9,7 @@ import { serverDBEnv } from '@/config/db';
 import { FileModel } from '@/database/models/file';
 import { type FileItem } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
+import type { ReadObjectOptions } from '@/server/modules/S3';
 import { TempFileManager } from '@/server/utils/tempFileManager';
 import { isDev } from '@/utils/env';
 
@@ -31,7 +32,6 @@ export interface FileAccessUrlItem {
 interface FileRecordParams {
   fileHash: string;
   fileType: string;
-  id?: string;
   metadata?: Record<string, unknown>;
   name: string;
   size: number;
@@ -117,17 +117,23 @@ export class FileService {
   /**
    * Get file content
    */
-  public async getFileContent(key: string, byteLength?: number): Promise<string> {
+  public async getFileContent(
+    key: string,
+    byteLength?: number,
+    options?: ReadObjectOptions,
+  ): Promise<string> {
+    if (options) return this.impl.getFileContent(key, byteLength, options);
     return byteLength === undefined
       ? this.impl.getFileContent(key)
       : this.impl.getFileContent(key, byteLength);
   }
 
   /**
-   * Get file byte array
+   * Get file byte array. `options.maxBytes` refuses larger files before reading
+   * them (FileTooLargeError); files of 64 MiB or more are logged.
    */
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
-    return this.impl.getFileByteArray(key);
+  public async getFileByteArray(key: string, options?: ReadObjectOptions): Promise<Uint8Array> {
+    return options ? this.impl.getFileByteArray(key, options) : this.impl.getFileByteArray(key);
   }
 
   /**
@@ -317,7 +323,6 @@ export class FileService {
         {
           fileHash: params.fileHash,
           fileType: params.fileType,
-          id: params.id,
           metadata: params.metadata,
           name: params.name,
           size: params.size,
@@ -451,14 +456,10 @@ export class FileService {
     }
     const hash = sha256(buffer);
 
-    // Generate UUID for cleaner URLs
-    const fileId = uuid();
-
     // Use common method to create file record
     const { fileId: createdId, url } = await this.createFileRecord({
       fileHash: hash,
       fileType,
-      id: fileId, // Use UUID instead of auto-generated ID
       // Keep generated/base64 uploads compatible with UI hash-dedup, which reads metadata.path.
       metadata: {
         date: new Date().toISOString().slice(0, 10),
@@ -497,7 +498,6 @@ export class FileService {
     const name = pathname.split('/').pop() || 'unknown';
     const size = buffer.length;
     const hash = sha256(buffer);
-    const fileId = uuid();
 
     // Derive dirname from pathname for metadata compatibility with UI upload path.
     // UI stores { date, dirname, filename, path } in globalFiles.metadata;
@@ -510,7 +510,6 @@ export class FileService {
       {
         fileHash: hash,
         fileType: mimeType,
-        id: fileId,
         metadata: {
           date: new Date().toISOString().slice(0, 10),
           dirname,

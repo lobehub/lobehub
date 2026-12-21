@@ -19,7 +19,6 @@ import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import ImportTrigger from '../LinearSync/ImportTrigger';
-import type { ProjectComposerMode } from '../Workspace/useProjectComposer';
 import BasicRow from './BasicRow';
 import ConnectTile from './ConnectTile';
 import { getOnboardingCardVisible, type OnboardingConnection } from './steps';
@@ -61,7 +60,8 @@ const CONNECT_ICONS: Record<OnboardingConnection['key'], LucideIcon> = {
 
 interface ProjectOnboardingCardProps {
   detail: ProjectDetail;
-  onComposerRequest: (mode: ProjectComposerMode) => void;
+  /** Brings the home composer into view for a first conversation. */
+  onComposerRequest: () => void;
 }
 
 const OnboardingChecklistCard = ({ detail, onComposerRequest }: ProjectOnboardingCardProps) => {
@@ -71,7 +71,7 @@ const OnboardingChecklistCard = ({ detail, onComposerRequest }: ProjectOnboardin
   const linear = useLinearIntegration();
   const [waitingForScript, setWaitingForScript] = useState(false);
   const { checklist, refreshSites } = useOnboardingChecklist(detail, waitingForScript);
-  const { inviteMembers, openConnection } = useOnboardingActions(detail, refreshSites);
+  const { inviteMembers, openConnection, openTasks } = useOnboardingActions(detail, refreshSites);
 
   const siteWaiting = checklist.connect.some((item) => item.site === 'waiting');
   if (siteWaiting !== waitingForScript) setWaitingForScript(siteWaiting);
@@ -82,13 +82,13 @@ const OnboardingChecklistCard = ({ detail, onComposerRequest }: ProjectOnboardin
 
   const basicActions = {
     firstChat: (
-      <Button size="small" onClick={() => onComposerRequest('chat')}>
+      <Button size="small" onClick={onComposerRequest}>
         {t('onboarding.basics.firstChat.action')}
       </Button>
     ),
     importTasks: (
       <>
-        <Button size="small" onClick={() => onComposerRequest('task')}>
+        <Button size="small" onClick={openTasks}>
           {t('onboarding.basics.importTasks.create')}
         </Button>
         {canImportFromLinear ? (

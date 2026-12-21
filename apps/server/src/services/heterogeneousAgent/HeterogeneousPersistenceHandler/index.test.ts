@@ -51,6 +51,146 @@ describe('HeterogeneousPersistenceHandler', () => {
         content: 'hello world',
         metadata: { operationId: 'op-1' },
       });
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses a cold restore when an advanced batch still targets the restored assistant', async () => {
+      const h = createHarness(conversationAnchor());
+      h.messages.set('asst-2', {
+        agentId: null,
+        content: 'persisted',
+        id: 'asst-2',
+        role: 'assistant',
+        topicId: 'topic-1',
+      });
+      h.topicModel.findById.mockResolvedValue({
+        agentId: null,
+        id: 'topic-1',
+        metadata: {
+          heteroCurrentMsgId: { msgId: 'asst-2', operationId: 'op-1' },
+          runningOperation: { assistantMessageId: 'asst-1', operationId: 'op-1' },
+        },
+      });
+
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 1, { chunkType: 'text', content: ' next' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
+      expect(h.messages.get('asst-2')?.content).toBe('persisted next');
+    });
+
+    it('restores a changed advanced-step pointer once before replaying the batch', async () => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messages.set('asst-2', {
+        agentId: null,
+        content: 'persisted',
+        id: 'asst-2',
+        role: 'assistant',
+        topicId: 'topic-1',
+      });
+      h.topicModel.findById.mockResolvedValue({
+        agentId: null,
+        id: 'topic-1',
+        metadata: {
+          heteroCurrentMsgId: { msgId: 'asst-2', operationId: 'op-1' },
+          runningOperation: { assistantMessageId: 'asst-1', operationId: 'op-1' },
+        },
+      });
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 1, { chunkType: 'text', content: ' next' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
+      expect(h.messages.get('asst-2')?.content).toBe('persisted next');
+    });
+
+    it('restores cross-replica text without scanning the topic tool index', async () => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messages.get('asst-1')!.content = 'from another replica';
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [
+          buildEvent('stream_chunk', 0, { chunkType: 'text', content: ' next' }, 1_700_000_000_999),
+        ],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).not.toHaveBeenCalled();
+      expect(h.messages.get('asst-1')?.content).toBe('from another replica next');
+    });
+
+    it.each<[string, AgentStreamEvent['type'], Record<string, unknown>]>([
+      ['text', 'stream_chunk', { chunkType: 'text', content: ' next' }],
+      ['reasoning', 'stream_chunk', { chunkType: 'reasoning', reasoning: ' next' }],
+      ['turn metadata', 'step_complete', { phase: 'turn_metadata', usage: {} }],
+      ['visible output flush', 'visible_output_end', {}],
+      ['stream end', 'stream_end', {}],
+    ])('skips the tool index for a warm %s batch', async (_, type, data) => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [buildEvent(type, 0, data, 1_700_000_000_999)],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, AgentStreamEvent['type'], Record<string, unknown>]>([
+      ['tool creation', 'stream_chunk', { chunkType: 'tools_calling', toolsCalling: [] }],
+      [
+        'tool state update',
+        'stream_chunk',
+        { chunkType: 'tool_state', pluginState: {}, toolCallId: 'call-1' },
+      ],
+      ['tool result', 'tool_result', {}],
+      ['intervention request', 'agent_intervention_request', {}],
+      ['intervention response', 'agent_intervention_response', {}],
+      ['background task', 'background_task', {}],
+      ['runtime end', 'agent_runtime_end', {}],
+      ['runtime error', 'error', {}],
+    ])('refreshes the tool index for a warm %s batch', async (_, type, data) => {
+      const h = createHarness(conversationAnchor());
+      await h.handler.ingest({
+        events: [buildEvent('stream_chunk', 0, { chunkType: 'text', content: 'first' })],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+      h.messageModel.listToolCallIndexByTopic.mockClear();
+
+      await h.handler.ingest({
+        events: [buildEvent(type, 0, data, 1_700_000_000_999)],
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      });
+
+      expect(h.messageModel.listToolCallIndexByTopic).toHaveBeenCalledTimes(1);
     });
 
     it('throws when the topic has no matching runningOperation', async () => {

@@ -360,7 +360,7 @@ describe('completeDeferredShell', () => {
       result: { content: 'fast', success: true, toolCallId: 'call_1' },
     };
 
-    it.each(['operation_gone', 'operation_ended', 'no_step_in_flight'] as const)(
+    it.each(['operation_gone', 'operation_ended', 'no_step_in_flight', 'wait_expired'] as const)(
       'stops at once when nothing can park the call any more (%s)',
       async (wait) => {
         const { deps, updateToolMessage } = buildDeps();
@@ -376,7 +376,7 @@ describe('completeDeferredShell', () => {
         // Permanent: the caller answers 4xx so the device stops resending,
         // instead of a 503 on every resend until the delivery expires.
         expect(outcome).toEqual({ handled: false, reason: 'not_awaiting', wait });
-        expect(checkDeferredShellWait).toHaveBeenCalledWith('op_1');
+        expect(checkDeferredShellWait).toHaveBeenCalledWith('op_1', 'call_1');
         // One look before the check, one after it — no polling.
         expect(findByCallId).toHaveBeenCalledTimes(2);
         expect(updateToolMessage).not.toHaveBeenCalled();

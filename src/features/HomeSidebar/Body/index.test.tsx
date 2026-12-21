@@ -74,7 +74,7 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
           data-gap={style?.gap}
           data-testid="sidebar-accordion"
         >
-          <button aria-label="collapse recents" onClick={() => onValueChange?.(['agent'])} />
+          <button aria-label="collapse section" onClick={() => onValueChange?.(['agent'])} />
           {children}
         </div>
       ),
@@ -171,23 +171,40 @@ afterEach(() => {
 });
 
 describe('Home sidebar body', () => {
+  /** The accordion group that renders `key`'s section. */
+  const accordionOf = (key: string) =>
+    screen
+      .getByTestId(`sidebar-item-${key}`)
+      .closest<HTMLElement>('[data-testid="sidebar-accordion"]');
+
   it('uses persisted sidebar accordion expanded keys', () => {
     mocks.globalState.status.sidebarExpandedKeys = ['agent'];
 
     render(<Body />);
 
-    expect(screen.getByTestId('sidebar-accordion')).toHaveAttribute(
-      'data-expanded-keys',
-      '["agent"]',
-    );
+    expect(accordionOf('agent')).toHaveAttribute('data-expanded-keys', '["agent"]');
   });
 
   it('persists sidebar accordion expanded changes', () => {
+    mocks.globalState.status.sidebarExpandedKeys = ['project', 'agent'];
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
+
     render(<Body />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'collapse recents' }));
+    fireEvent.click(
+      within(accordionOf('agent')!).getByRole('button', { name: 'collapse section' }),
+    );
 
     expect(mocks.updateSystemStatus).toHaveBeenCalledWith({ sidebarExpandedKeys: ['agent'] });
+  });
+
+  it('keeps Recent out of the collapsible accordion', () => {
+    mocks.globalState.status.sidebarItems = ['recents', 'project', 'agent'];
+
+    render(<Body />);
+
+    expect(accordionOf('recents')).toBeNull();
+    expect(accordionOf('agent')).toContainElement(screen.getByTestId('sidebar-item-project'));
   });
 
   it('renders items strictly in sidebarItems order as one continuous list', () => {
@@ -303,7 +320,8 @@ describe('Home sidebar body', () => {
     // Each expanded section spaces itself (`sectionItemClassName`); a group gap would
     // also push apart collapsed headers.
     expect(screen.getByTestId('sidebar-sections')).not.toHaveAttribute('data-gap');
-    expect(screen.getByTestId('sidebar-accordion')).not.toHaveAttribute('data-gap');
+    for (const accordion of screen.getAllByTestId('sidebar-accordion'))
+      expect(accordion).not.toHaveAttribute('data-gap');
   });
 
   it('places Channels where the saved order puts them', () => {
@@ -314,8 +332,8 @@ describe('Home sidebar body', () => {
     const children = Array.from(screen.getByTestId('sidebar-sections').children);
 
     expect(children[0]).toHaveAttribute('data-testid', 'sidebar-channels');
-    expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-recents'));
-    expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+    expect(children[1]).toHaveAttribute('data-testid', 'sidebar-item-recents');
+    expect(children[2]).toContainElement(screen.getByTestId('sidebar-item-agent'));
   });
 
   it('leaves Channels out by default', () => {
@@ -346,8 +364,7 @@ describe('Home sidebar body', () => {
 
     render(<Body />);
 
-    const accordion = screen.getByTestId('sidebar-accordion');
-    expect(within(accordion).getByTestId('sidebar-item-project')).toBeInTheDocument();
+    expect(accordionOf('project')).toContainElement(screen.getByTestId('sidebar-item-agent'));
     expect(screen.queryByText('Projects')).toBeNull();
   });
 

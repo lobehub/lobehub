@@ -1,6 +1,7 @@
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type ChatSemanticSearchChunk,
+  clampSemanticSearchTopK,
   type FileSearchResult,
   RequestTrigger,
   type SemanticSearchSchemaType,
@@ -137,7 +138,7 @@ export class KnowledgeBaseSearchService {
   async semanticSearchForChat(
     input: SemanticSearchSchemaType,
   ): Promise<SemanticSearchForChatResult> {
-    const topK = input.topK ?? 20;
+    const topK = clampSemanticSearchTopK(input.topK ?? 20, 20);
     const knowledgeIds = input.knowledgeIds ?? [];
 
     // Path 1: vector search over file chunks

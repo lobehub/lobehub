@@ -1,3 +1,7 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +21,9 @@ const historyMessage = {
 
 const {
   archiveThread,
+  postAsAgent,
   postMessage,
+  requestDecisions,
   startThread,
   detail,
   hasOperationToken,
@@ -34,7 +40,9 @@ const {
   output,
 } = vi.hoisted(() => ({
   archiveThread: vi.fn(),
+  postAsAgent: vi.fn(),
   postMessage: vi.fn(),
+  requestDecisions: vi.fn(),
   startThread: vi.fn(),
   detail: vi.fn(),
   hasOperationToken: vi.fn(),
@@ -60,7 +68,9 @@ vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
       archiveThread: { mutate: archiveThread },
+      postAsAgent: { mutate: postAsAgent },
       postMessage: { mutate: postMessage },
+      requestDecisions: { mutate: requestDecisions },
       startThread: { mutate: startThread },
       detail: { query: detail },
       list: { query: list },
@@ -189,6 +199,48 @@ describe('Channel CLI', () => {
       threadId: undefined,
     });
   });
+  it('reads another Channel by --channel within the run, since its token is refused on member routes', async () => {
+    readMessages.mockResolvedValue({ cutoffSequence: 9, messages: [], nextBeforeSequence: null });
+    await run(['channel', 'history', '--channel', 'chn_console', '--thread', 'cht_dataset']);
+    expect(readMessages).toHaveBeenCalledWith({
+      beforeSequence: undefined,
+      channelId: 'chn_console',
+      limit: undefined,
+      threadId: 'cht_dataset',
+    });
+    expect(detail).not.toHaveBeenCalled();
+
+    readMessage.mockResolvedValue({ message: historyMessage, nextOffset: null, offset: 0 });
+    await run(['channel', 'message', 'message-id', '--channel', 'chn_console']);
+    expect(readMessage).toHaveBeenCalledWith({
+      channelId: 'chn_console',
+      messageId: 'message-id',
+      offset: undefined,
+      threadId: undefined,
+    });
+
+    await expect(
+      run(['channel', 'history', '--channel', 'chn_console', '--exchange', 'chn_pair']),
+    ).rejects.toThrow('Pass either --channel or --exchange, not both');
+  });
+  it('points a Thread the run’s Channel lacks at --channel, not at another workspace', async () => {
+    readMessages.mockRejectedValue(
+      TRPCClientError.from({
+        error: {
+          code: -32004,
+          data: { code: 'NOT_FOUND', httpStatus: 404 },
+          message: 'Thread not found',
+        },
+      }),
+    );
+    await expect(run(['channel', 'history', '--thread', 'cht_elsewhere'])).rejects.toThrow(
+      'Thread cht_elsewhere is not in this Channel. To read a Thread of another Channel you and your requester are both in, pass --channel <channelId>',
+    );
+    // Not found in the Channel it named is the server's answer as it is.
+    await expect(
+      run(['channel', 'history', '--channel', 'chn_console', '--thread', 'cht_elsewhere']),
+    ).rejects.toThrow('Thread not found');
+  });
   it('surfaces denied reads without retrying under another credential', async () => {
     readMessages.mockRejectedValue(new Error('Operation has already ended'));
     await expect(run(['channel', 'history'])).rejects.toThrow('Operation has already ended');
@@ -291,6 +343,30 @@ describe('Channel CLI', () => {
     expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
   });
 
+  it('puts a round of decisions from a JSON file as one card', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lh-decide-'));
+    const file = path.join(dir, 'items.json');
+    const items = {
+      items: [
+        { kind: 'decide', title: 'Merge #24765?' },
+        { instruction: 'Close it with a note', kind: 'execute', title: 'Close #24744' },
+      ],
+      title: 'Patrol round',
+    };
+    await writeFile(file, JSON.stringify(items));
+    const posted = { items: [], messageId: 'msg-1' };
+    requestDecisions.mockResolvedValue(posted);
+
+    await run(['channel', 'decide', '--file', file, '--request-key', 'retry-1']);
+    expect(requestDecisions).toHaveBeenCalledWith({ ...items, requestKey: 'retry-1' });
+    expect(output).toHaveBeenCalledWith(posted);
+
+    await writeFile(file, '{ not json');
+    await expect(run(['channel', 'decide', '--file', file])).rejects.toThrow(
+      'Cannot read the decisions file',
+    );
+  });
+
   it('posts once when a run repeats the same post without --request-key', async () => {
     vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-1');
     try {
@@ -331,6 +407,17 @@ describe('Channel CLI', () => {
     postMessage.mockResolvedValue({ channelId: 'chn-owner', messageId: 'msg-3', threadId: null });
     await run(['channel', 'post', '--user', 'owner', '-c', 'Arvin asked me to tell you']);
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner' }));
+  });
+
+  it('never lets a run override its sender or fall back to a login on refusal', async () => {
+    await expect(
+      run(['channel', 'post', '--agent-id', 'other', '--user', 'u', '-c', 'Hi']),
+    ).rejects.toThrow('Omit --agent-id');
+    listChannels.mockRejectedValueOnce(new Error('forbidden'));
+    await expect(run(['channel', 'list'])).rejects.toThrow('forbidden');
+    expect(list).not.toHaveBeenCalled();
+    expect(postAsAgent).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
   });
 
   it('posts a progress update where it is answering, and one that needs action', async () => {
@@ -403,7 +490,59 @@ describe('Channel CLI', () => {
     });
     afterEach(() => vi.unstubAllEnvs());
 
-    it('posts nothing outside an Agent run', async () => {
+    it('requires an explicit sender and destination, and keeps progress inside Channels', async () => {
+      vi.stubEnv('LOBEHUB_AGENT_ID', 'stale');
+      await expect(run(['channel', 'post', '--user', 'u', '-c', 'Hi'])).rejects.toThrow(
+        '--agent-id',
+      );
+      await expect(
+        run(['channel', 'post', '--agent-id', 'a', '--thread', 't', '-c', 'Hi']),
+      ).rejects.toThrow('--channel');
+      await expect(
+        run(['channel', 'post', '--agent-id', 'a', '--progress', '-c', 'Hi']),
+      ).rejects.toThrow('--progress');
+      expect(postAsAgent).not.toHaveBeenCalled();
+    });
+
+    it('posts to a person or Thread with the explicit login-owned Agent', async () => {
+      await run([
+        'channel',
+        'post',
+        '--agent-id',
+        'a',
+        '--user',
+        'u',
+        '-c',
+        'Hi',
+        '--request-key',
+        'one',
+      ]);
+      await run([
+        'channel',
+        'post',
+        '--agent-id',
+        'a',
+        '--channel',
+        'c',
+        '--thread',
+        't',
+        '-c',
+        'Hi',
+      ]);
+      expect(postAsAgent.mock.calls[0][0]).toMatchObject({
+        agentId: 'a',
+        userId: 'u',
+        requestKey: 'one',
+      });
+      expect(postAsAgent.mock.calls[1][0]).toMatchObject({
+        agentId: 'a',
+        channelId: 'c',
+        threadId: 't',
+      });
+      expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('posts nothing without a destination outside an Agent run', async () => {
       await expect(run(['channel', 'post', '-c', 'Hi'])).rejects.toThrow(
         'running Agent conversation',
       );

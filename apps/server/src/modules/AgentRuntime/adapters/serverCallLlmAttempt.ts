@@ -102,6 +102,8 @@ interface CreateServerCallLlmAttemptInput {
    */
   enforceInvocationDeadline?: boolean;
   events: AgentEvent[];
+  /** Concrete target model id when the request uses an alias or virtual model. */
+  executionModel?: string;
   getToolActivationContext?: ChatMethodOptions['getToolActivationContext'];
   maxAttempts: number;
   messageCount: number;
@@ -129,6 +131,7 @@ export class ServerCallLlmAttempt {
   private completion?: OnFinishData;
   private readonly contentPartEvents: ContentPartData[] = [];
   private readonly ctx: RuntimeExecutorContext;
+  private readonly executionModel?: string;
   private readonly getToolActivationContext?: ChatMethodOptions['getToolActivationContext'];
   private finishReason?: string;
   private grounding: GroundingSearch | null = null;
@@ -168,6 +171,7 @@ export class ServerCallLlmAttempt {
     ctx,
     enforceInvocationDeadline,
     events,
+    executionModel,
     maxAttempts,
     messageCount,
     model,
@@ -185,6 +189,7 @@ export class ServerCallLlmAttempt {
     this.getToolActivationContext = getToolActivationContext;
     this.ctx = ctx;
     this.enforceInvocationDeadline = !!enforceInvocationDeadline;
+    this.executionModel = executionModel;
     this.maxAttempts = maxAttempts;
     this.messageCount = messageCount;
     this.model = model;
@@ -282,7 +287,7 @@ export class ServerCallLlmAttempt {
           const ttlSeconds =
             cacheTTLToSeconds(data.pricingOptions?.lookupParams?.ttl) ??
             (data.usage?.inputCachedTokens
-              ? resolveImplicitCacheTTLSeconds(this.model)
+              ? resolveImplicitCacheTTLSeconds(this.executionModel ?? this.model)
               : undefined);
           this.promptCache = ttlSeconds ? { requestStartedAt, ttlSeconds } : undefined;
           if (data.speed) this.speed = data.speed;

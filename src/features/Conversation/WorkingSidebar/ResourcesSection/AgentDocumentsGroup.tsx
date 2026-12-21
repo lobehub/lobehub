@@ -4,7 +4,17 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import { ActionIcon, Center, confirmModal, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Center,
+  confirmModal,
+  Empty,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -27,11 +37,13 @@ import {
   DocumentExplorerTree,
 } from '@/features/AgentDocumentsExplorer';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { createAgentSkillModal } from '@/features/AgentSkillModal';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { startDocumentDrag } from '@/features/ChatInput/InputEditor/ReferDocument/documentDragData';
 import {
   filterSkillItems,
   type SkillListItem,
+  SkillRowActions,
   SkillSection,
   SkillsList,
   SkillsSearchBar,
@@ -56,7 +68,7 @@ import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills'
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
-import { useCanManageAgentOwnedSkills, useCanManageUserSkills } from './useCanManageUserSkills';
+import { useCanManageUserSkills } from './useCanManageUserSkills';
 import UserLevelSkills, { useUserSkills } from './UserLevelSkills';
 import { useSelectSkill } from './useSelectSkill';
 
@@ -352,7 +364,6 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const agentId = useAgentStore((s) => s.activeAgentId);
     const canManageUserSkills = useCanManageUserSkills(agentId || '');
-    const canManageAgentOwnedSkills = useCanManageAgentOwnedSkills(agentId || '');
     const { docId } = useParams<{ docId?: string }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
@@ -458,7 +469,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
-      canManage: !isDocumentMode && canManageAgentOwnedSkills,
+      canManage: canManageSkills,
     });
 
     const openAgentDocument = useCallback(
@@ -507,11 +518,24 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [openAgentDocument, skillBundleViews],
     );
 
-    const handleAgentSkillContextMenu = useCallback(
-      (item: SkillListItem, event: MouseEvent) => {
-        const view = skillBundleViews.find(({ bundle }) => bundle.documentId === item.id);
+    const findSkillBundleView = useCallback(
+      (item: SkillListItem) => skillBundleViews.find(({ bundle }) => bundle.documentId === item.id),
+      [skillBundleViews],
+    );
+
+    const previewAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
         if (!agentId || !view) return;
-        event.preventDefault();
+        createAgentSkillModal({ agentDocumentId: view.bundle.id, agentId, title: item.name });
+      },
+      [agentId, findSkillBundleView],
+    );
+
+    const confirmDeleteAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
+        if (!agentId || !view) return;
         const { bundle, pathToDocumentId } = view;
         const deleteSkill = async () => {
           try {
@@ -536,27 +560,34 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
           }
         };
 
+        confirmModal({
+          cancelText: t('cancel', { ns: 'common' }),
+          content: t('workingPanel.skills.delete.content'),
+          okButtonProps: { danger: true },
+          okText: t('delete', { ns: 'common' }),
+          onOk: deleteSkill,
+          title: t('workingPanel.skills.delete.title', { name: item.name }),
+        });
+      },
+      [agentId, findSkillBundleView, t],
+    );
+
+    const handleAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (!agentId || !findSkillBundleView(item)) return;
+        event.preventDefault();
         showContextMenu([
           {
             danger: true,
             icon: <Trash2Icon size={ICON_SIZE.sm} />,
             key: 'delete',
             label: t('delete', { ns: 'common' }),
-            onClick: () => {
-              confirmModal({
-                cancelText: t('cancel', { ns: 'common' }),
-                content: t('workingPanel.skills.delete.content'),
-                okButtonProps: { danger: true },
-                okText: t('delete', { ns: 'common' }),
-                onOk: deleteSkill,
-                title: t('workingPanel.skills.delete.title', { name: item.name }),
-              });
-            },
+            onClick: () => confirmDeleteAgentSkill(item),
             sfSymbol: 'trash',
           },
         ]);
       },
-      [agentId, skillBundleViews, t],
+      [agentId, confirmDeleteAgentSkill, findSkillBundleView, t],
     );
 
     const getAgentSkillIdentifier = useCallback(
@@ -627,9 +658,38 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [handleAgentSkillDragStart, handleOwnedSkillDragStart, isOwned],
     );
 
+    // Document skills get the same hover actions as registry ones: preview in a
+    // modal, and delete when the viewer may manage this agent's skills.
     const renderMergedAgentSkillExtra = useCallback(
-      (item: SkillListItem) => (isOwned(item) ? renderOwnedSkillExtra(item) : null),
-      [isOwned, renderOwnedSkillExtra],
+      (item: SkillListItem) => {
+        if (isOwned(item)) return renderOwnedSkillExtra(item);
+        return (
+          <SkillRowActions
+            menuItems={
+              canManageUserSkills
+                ? [
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash2Icon} />,
+                      key: 'delete',
+                      label: t('delete', { ns: 'common' }),
+                      onClick: () => confirmDeleteAgentSkill(item),
+                    },
+                  ]
+                : undefined
+            }
+            onPreview={() => previewAgentSkill(item)}
+          />
+        );
+      },
+      [
+        canManageUserSkills,
+        confirmDeleteAgentSkill,
+        isOwned,
+        previewAgentSkill,
+        renderOwnedSkillExtra,
+        t,
+      ],
     );
 
     if (!agentId) return null;
