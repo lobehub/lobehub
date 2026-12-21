@@ -392,6 +392,14 @@ describe('FileS3', () => {
     });
   });
 
+  it('only deletes the preview version from the original upload', async () => {
+    const s3 = new FileS3();
+    await s3.deleteFile('preview.mp4', { versionId: 'old' });
+    expect(DeleteObjectCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ Key: 'preview.mp4', VersionId: 'old' }),
+    );
+  });
+
   describe('getFileByteArray', () => {
     it('should retrieve file content as byte array', async () => {
       const s3 = new FileS3();
@@ -994,6 +1002,36 @@ describe('FileS3', () => {
       } finally {
         concat.mockRestore();
       }
+    });
+
+    it('cancels stalled multipart creation and cleans up a late upload ID', async () => {
+      const s3 = new FileS3();
+      const controller = new AbortController();
+      const creation = Promise.withResolvers<{ UploadId: string }>();
+      mockS3ClientSend.mockReturnValueOnce(creation.promise).mockResolvedValue({});
+
+      const upload = s3.uploadStream('preview.mp4', chunksOf('abcdef'), 'video/mp4', {
+        abortSignal: controller.signal,
+        partSize: 5,
+      });
+      await vi.waitFor(() => expect(CreateMultipartUploadCommand).toHaveBeenCalledOnce());
+      controller.abort(new Error('deadline'));
+
+      // The caller must be released even if the transport ignores cancellation.
+      await expect(
+        Promise.race([upload, new Promise((resolve) => setImmediate(resolve))]),
+      ).rejects.toThrow('deadline');
+      expect(mockS3ClientSend.mock.calls[0][1].abortSignal).toBe(controller.signal);
+      creation.resolve({ UploadId: 'late' });
+      await vi.waitFor(() =>
+        expect(AbortMultipartUploadCommand).toHaveBeenCalledWith({
+          Bucket: 'test-bucket',
+          Key: 'preview.mp4',
+          UploadId: 'late',
+        }),
+      );
+      expect(UploadPartCommand).not.toHaveBeenCalled();
+      expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
     });
 
     it('aborts the multipart upload while the producer is still blocked', async () => {

@@ -6,10 +6,15 @@ import { uuid } from '@/utils/uuid';
 
 import { getTestDB } from '../../core/getTestDB';
 import {
+  asyncTasks,
   chunks,
+  documents,
   embeddings,
   fileChunks,
   files,
+  messageQueries,
+  messageQueryChunks,
+  messages,
   unstructuredChunks,
   users,
   workspaces,
@@ -17,6 +22,9 @@ import {
 import type { LobeChatDatabase } from '../../type';
 import { INSERT_BATCH_SIZE } from '../../utils/batchInsert';
 import { ChunkModel } from '../chunk';
+import { DocumentModel } from '../document';
+import { FileModel } from '../file';
+import { MessageRelationQueries } from '../message/relations';
 import { codeEmbedding, designThinkingQuery, designThinkingQuery2 } from './fixtures/embedding';
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -68,6 +76,123 @@ afterEach(async () => {
 });
 
 describe('ChunkModel', () => {
+  it('publishes one private transcript and rolls back stale or incomplete replacements', async () => {
+    const model = new ChunkModel(serverDB, userId, workspaceId);
+    const taskId = uuid();
+    await serverDB.insert(asyncTasks).values({ id: taskId, userId, workspaceId });
+    await serverDB.insert(files).values({
+      ...sharedFileList[0],
+      id: 'lecture',
+      name: 'lecture.ts',
+      fileType: 'video/mp2t',
+      workspaceId,
+      visibility: 'private',
+      chunkTaskId: taskId,
+    });
+    const publish = (content: string, task = taskId, fail = false) =>
+      model.publishVideo({
+        fileId: 'lecture',
+        taskId: task,
+        url: sharedFileList[0].url,
+        content,
+        frameEmbeddings: [
+          {
+            embedding: Array.from({ length: 768 }, (_, i) => Number(i === 0)),
+            index: 0,
+            model: 'test',
+          },
+        ],
+        items: [
+          {
+            index: 0,
+            text: content,
+            type: 'DocumentChunk',
+            metadata: { startTime: 1.75, endTime: 2 },
+          },
+        ],
+        assertActive: () => {
+          if (fail) throw new Error('expired');
+        },
+      });
+    await publish('first');
+    const read = () =>
+      serverDB.query.documents.findMany({ where: eq(documents.fileId, 'lecture') });
+    expect(await read()).toMatchObject([{ content: 'first', visibility: 'private' }]);
+    const member = new ChunkModel(serverDB, 'member', workspaceId);
+    const scope = { fileIds: ['lecture'], model: 'test' };
+    expect(await model.hasVideoFrames(scope)).toBe(true);
+    expect(await model.hasVideoFrames({ ...scope, callerAgentVisibility: 'public' })).toBe(false);
+    expect(await member.hasVideoFrames(scope)).toBe(false);
+    expect(await member.findByFileId('lecture')).toEqual([]);
+    expect(
+      await member.semanticSearch({
+        embedding: designThinkingQuery,
+        fileIds: undefined,
+        query: 'test',
+      }),
+    ).toEqual([]);
+    const [cached] = await read();
+    await serverDB
+      .update(documents)
+      .set({ visibility: 'public' })
+      .where(eq(documents.id, cached.id));
+    expect(
+      await new DocumentModel(serverDB, 'member', workspaceId).findById(cached.id),
+    ).toBeUndefined();
+    expect(
+      await new DocumentModel(serverDB, userId, workspaceId, 'public').findById(cached.id),
+    ).toBeUndefined();
+    await expect(publish('stale', uuid())).rejects.toThrow();
+    await expect(publish('expired', taskId, true)).rejects.toThrow('expired');
+    expect(await model.findByFileId('lecture')).toMatchObject([{ text: 'first' }]);
+    const [old] = await model.findByFileId('lecture');
+    const messageId = 'video-reference';
+    await serverDB
+      .insert(messages)
+      .values({ id: messageId, role: 'assistant', userId, workspaceId, content: 'Reply' });
+    const [query] = await serverDB
+      .insert(messageQueries)
+      .values({ messageId, userId, workspaceId })
+      .returning();
+    await serverDB
+      .insert(messageQueryChunks)
+      .values({ messageId, chunkId: old.id, queryId: query.id, userId, workspaceId });
+    await publish('second');
+    expect(await model.countByFileId('lecture')).toBe(1);
+    expect(await model.getChunksTextByFileId('lecture')).toMatchObject([{ text: 'second' }]);
+    expect(
+      await new MessageRelationQueries(serverDB, userId, workspaceId).queryMessageChunkRelations([
+        messageId,
+      ]),
+    ).toMatchObject([{ id: old.id, fileId: 'lecture', text: 'first', startTime: 1.75 }]);
+    expect(await read()).toMatchObject([{ content: 'second', visibility: 'private' }]);
+    expect(await model.findByFileId('lecture')).toMatchObject([{ text: 'second' }]);
+    const fileModel = new FileModel(serverDB, userId, workspaceId);
+    await fileModel.setVisibility('lecture', 'public');
+    expect(await read()).toMatchObject([{ visibility: 'public' }]);
+    await fileModel.setVisibility('lecture', 'private');
+    expect(await read()).toMatchObject([{ visibility: 'private' }]);
+    await serverDB.insert(documents).values({
+      userId,
+      workspaceId,
+      fileId: 'lecture',
+      sourceType: 'file',
+      fileType: 'custom/document',
+      source: 'lecture',
+      totalCharCount: 20,
+      totalLineCount: 1,
+      title: 'Legacy',
+      content: 'Old TypeScript cache',
+      createdAt: new Date(0),
+      visibility: 'private',
+    });
+    expect(
+      (await new DocumentModel(serverDB, userId, workspaceId).findByFileId('lecture'))?.content,
+    ).toBe('second');
+    await serverDB.update(files).set({ isDeleted: true }).where(eq(files.id, 'lecture'));
+    await expect(publish('trashed')).rejects.toThrow();
+  });
+
   describe('bulkCreate', () => {
     it('should create multiple chunks', async () => {
       const params = [
@@ -493,6 +618,96 @@ describe('ChunkModel', () => {
       const result = await chunkModel.countByFileId('non-existent');
 
       expect(result).toBe(0);
+    });
+  });
+
+  it('binds frame vectors to visible chunks and retires them on replacement', async () => {
+    const taskId = uuid();
+    await serverDB.insert(asyncTasks).values({ id: taskId, userId });
+    await serverDB.insert(files).values({
+      ...sharedFileList[0],
+      chunkTaskId: taskId,
+      fileType: 'video/mp2t',
+      id: 'video',
+      name: 'clip.ts',
+      visibility: 'private',
+    });
+    const vector = (axis: number) => Array.from({ length: 768 }, (_, i) => Number(i === axis));
+    const options = {
+      assertActive: () => {},
+      content: 'A slide and a diagram',
+      fileId: 'video',
+      items: [0, 1].map((index) => ({
+        index,
+        metadata: { endTime: index + 1, source: 'video-frame', startTime: index },
+        text: index ? 'Diagram' : 'Slide',
+        type: 'DocumentChunk',
+      })),
+      taskId,
+      url: sharedFileList[0].url,
+    };
+    await chunkModel.publishVideo({
+      ...options,
+      frameEmbeddings: [1, 0].map((index) => ({
+        embedding: vector(index),
+        index,
+        model: 'vision',
+      })),
+    });
+    const scope = { fileIds: ['video'], model: 'vision' };
+    const args = { ...scope, embedding: vector(1), topK: 2 };
+    const hits = await chunkModel.searchVideoFrames(args);
+    expect(hits.map((row) => row.text)).toEqual(['Diagram', 'Slide']);
+    expect(hits[0].similarity).toBeCloseTo(1);
+    expect(hits[0].metadata).toEqual(options.items[1].metadata);
+    expect(await chunkModel.searchVideoFrames({ ...args, model: 'other' })).toEqual([]);
+    expect(await chunkModel.searchVideoFrames({ ...args, fileIds: [] })).toEqual([]);
+    expect(await new ChunkModel(serverDB, 'other').searchVideoFrames(args)).toEqual([]);
+    expect(await chunkModel.hasVideoFrames(scope)).toBe(true);
+    expect(await new ChunkModel(serverDB, 'other').hasVideoFrames(scope)).toBe(false);
+    await expect(
+      chunkModel.publishVideo({
+        ...options,
+        frameEmbeddings: [{ embedding: vector(1), index: 8, model: 'vision' }],
+      }),
+    ).rejects.toThrow();
+    expect(await chunkModel.hasVideoFrames(scope)).toBe(true);
+    await chunkModel.publishVideo(options);
+    expect(await chunkModel.hasVideoFrames(scope)).toBe(false);
+  });
+
+  describe('searchVideoKeywords', () => {
+    it('matches literal identifiers only in timed video chunks the caller can read', async () => {
+      const video = {
+        ...sharedFileList[0],
+        fileType: 'video/mp2t',
+        id: 'video',
+        name: 'lesson.ts',
+      };
+      await serverDB.insert(files).values(video);
+      const timed = {
+        metadata: { startTime: 0, endTime: 5 },
+        text: '[00:00:00–00:00:05] OCR: image_map',
+        userId,
+      };
+      await chunkModel.bulkCreate(
+        [timed, { ...timed, text: 'Spoken text\nOCR: imageXmap' }, { text: 'image_map', userId }],
+        video.id,
+      );
+      await chunkModel.bulkCreate([timed], '1');
+
+      const params = { fileIds: [video.id, '1'], terms: ['image_map'], topK: 5 };
+      const result = await chunkModel.searchVideoKeywords(params);
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        fileId: video.id,
+        metadata: timed.metadata,
+        text: timed.text,
+      });
+      expect(await chunkModel.searchVideoKeywords({ ...params, terms: ['ocr'] })).toEqual([]);
+      expect(await chunkModel.searchVideoKeywords({ ...params, fileIds: [] })).toEqual([]);
+      const other = new ChunkModel(serverDB, 'other');
+      expect(await other.searchVideoKeywords(params)).toEqual([]);
     });
   });
 

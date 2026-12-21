@@ -4568,6 +4568,18 @@ table unstructured_chunks {
   }
 }
 
+table video_frame_embeddings {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  chunk_id uuid [not null]
+  model text [not null]
+  embedding vector(768) [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    chunk_id [name: 'video_frame_embeddings_chunk_id_unique', unique]
+  }
+}
+
 table rag_eval_dataset_records {
   id text [pk, not null]
   dataset_id text [not null]

@@ -122,11 +122,14 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
           if (effectiveKnowledgeIds.length === 0) {
             return { chunks: [], documents: [], fileResults: [], searchedKnowledgeBaseIds: [] };
           }
-          const result = await searchService.semanticSearchForChat({
-            knowledgeIds: effectiveKnowledgeIds,
-            query,
-            topK,
-          });
+          const result = await searchService.semanticSearchForChat(
+            {
+              knowledgeIds: effectiveKnowledgeIds,
+              query,
+              topK,
+            },
+            { resolveUsableKnowledgeBaseIds },
+          );
           return {
             chunks: result.chunks,
             documents: result.documents,

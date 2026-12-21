@@ -20,6 +20,8 @@ import MSDocViewer from './Renderer/MSDoc';
 import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
+import { TransportStream } from './Renderer/Video/TransportStream';
+import { type VideoSeek } from './videoTimestamp';
 
 // File type definitions
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
@@ -111,6 +113,7 @@ interface FileViewerProps extends FileListItem {
   /** Forwarded to the PDF renderer; see {@link PDFViewerProps.showChunkHighlights}. */
   showChunkHighlights?: boolean;
   style?: CSSProperties;
+  videoSeek?: VideoSeek;
 }
 
 type PDFRenderer = JSXElementConstructor<PDFViewerProps>;
@@ -200,8 +203,20 @@ const FileViewer = memo<FileViewerProps>((props) => {
   }
 
   // Video files
+  if (fileType === 'video/mp2t' && /\.ts$/i.test(name)) {
+    return (
+      <TransportStream
+        fileId={props.fileId ?? id}
+        fileName={name}
+        key={id}
+        seek={props.videoSeek}
+        url={url}
+      />
+    );
+  }
+
   if (matchesFileType(fileType, name, VIDEO_EXTENSIONS, VIDEO_MIME_TYPES)) {
-    return <VideoViewer fileId={id} url={url} />;
+    return <VideoViewer fileId={id} seek={props.videoSeek} url={url} />;
   }
 
   // Archive files (zip, rar, 7z, etc.) - not supported for preview

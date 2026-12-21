@@ -5,6 +5,8 @@ import { useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
 import { type FileChunk } from '@/types/chunk';
 
+import { TimestampedText } from '../TimestampedText';
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   container: css`
     padding-block: ${densityVars.contentGap};
@@ -27,7 +29,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
 type ChunkItemProps = FileChunk;
 
-const ChunkItem = memo<ChunkItemProps>(({ text, type, id }) => {
+const ChunkItem = memo<ChunkItemProps>(({ metadata, text, type, id }) => {
   const highlightChunks = useFileStore((s) => s.highlightChunks);
 
   const typeClassName = useMemo(() => {
@@ -51,7 +53,7 @@ const ChunkItem = memo<ChunkItemProps>(({ text, type, id }) => {
         highlightChunks([]);
       }}
     >
-      {text}
+      <TimestampedText metadata={metadata} text={text} />
     </Flexbox>
   );
 });

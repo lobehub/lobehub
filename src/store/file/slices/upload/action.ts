@@ -1,4 +1,8 @@
 import { LOBE_CHAT_CLOUD } from '@lobechat/business-const';
+import {
+  isTransportStreamHeader,
+  TRANSPORT_STREAM_HEADER_SIZE,
+} from '@lobechat/utils/transportStream';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -86,6 +90,15 @@ export const normalizeUploadedFileType = async (
 ): Promise<{ detectedMimeType?: string; file: File }> => {
   const { fileTypeFromBlob } = await import('file-type');
   const detectedMimeType = (await fileTypeFromBlob(file))?.mime;
+
+  if (/\.ts$/i.test(file.name) && (!file.type || file.type === 'application/octet-stream')) {
+    const header = new Uint8Array(await file.slice(0, TRANSPORT_STREAM_HEADER_SIZE).arrayBuffer());
+    if (isTransportStreamHeader(header))
+      return {
+        detectedMimeType: 'video/mp2t',
+        file: new File([file], file.name, { lastModified: file.lastModified, type: 'video/mp2t' }),
+      };
+  }
 
   if (!detectedMimeType?.startsWith('image/') || detectedMimeType === file.type) {
     return { detectedMimeType, file };

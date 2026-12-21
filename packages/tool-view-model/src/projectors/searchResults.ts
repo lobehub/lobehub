@@ -23,7 +23,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const createSearchResultProjector = (...listKeys: string[]): ToolProjector => {
   const dropped = new Set(listKeys);
 
-  return ({ pluginState }) => {
+  return ({ apiName, pluginState }) => {
     if (!isRecord(pluginState)) return { content: null, storedPayloadNeededBy: 'render' };
 
     const hits = listKeys.map((k) => pluginState[k]).find(Array.isArray);
@@ -31,9 +31,14 @@ const createSearchResultProjector = (...listKeys: string[]): ToolProjector => {
       Object.entries(pluginState).filter(([key]) => !dropped.has(key)),
     );
 
+    const videoCitations = apiName === 'searchKnowledgeBase' ? getVideoCitations(pluginState) : [];
     return {
       content: null,
-      pluginState: { ...rest, ...(hits && { resultCount: hits.length }) },
+      pluginState: {
+        ...rest,
+        ...(hits && { resultCount: hits.length }),
+        ...(videoCitations.length && { videoCitations }),
+      },
       storedPayloadNeededBy: 'render',
     };
   };
@@ -45,10 +50,66 @@ export const webSearchProjector = createSearchResultProjector('results');
 /**
  * `lobe-knowledge-base/searchKnowledgeBase`. Three parallel hit lists, one of
  * which (`fileResults`) is what the chip counts; `chunks` and `documents` are
- * the same matches in other shapes and are equally card-only.
+ * alternate shapes of the same matches. Inline video citations only need the
+ * compact time ranges and identifiers, even when the card stays collapsed.
  */
 export const searchKnowledgeBaseProjector = createSearchResultProjector(
   'fileResults',
   'chunks',
   'documents',
 );
+
+export interface VideoCitation {
+  chunkId: string;
+  endTime: number;
+  fileId: string;
+  startTime: number;
+}
+
+// Keep only the identifiers and playback bounds. The original transcript remains in the tool card.
+export const getVideoCitations = (state: unknown): VideoCitation[] => {
+  if (!isRecord(state)) return [];
+  const raw = Array.isArray(state.chunks);
+  const rows = raw ? state.chunks : state.videoCitations;
+  if (!Array.isArray(rows)) return [];
+
+  // New search payloads expose the model's exact shortlist. Legacy cards only have chunks.
+  const shortlist = new Map<string, Set<string>>();
+  if (raw && Array.isArray(state.fileResults)) {
+    for (const file of state.fileResults) {
+      if (!isRecord(file) || typeof file.fileId !== 'string' || !Array.isArray(file.topChunks))
+        continue;
+      const ids = new Set<string>();
+      for (const chunk of file.topChunks) {
+        if (isRecord(chunk) && typeof chunk.id === 'string') ids.add(chunk.id);
+      }
+      if (ids.size) shortlist.set(file.fileId, ids);
+    }
+  }
+  const citations: VideoCitation[] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    if (raw && (typeof row.fileName !== 'string' || !/\.ts$/i.test(row.fileName))) continue;
+    const times = raw ? row.metadata : row;
+    if (!isRecord(times)) continue;
+    const { startTime, endTime } = times;
+    const chunkId = raw ? row.id : row.chunkId;
+    const fileId = row.fileId;
+    if (
+      typeof chunkId !== 'string' ||
+      !chunkId ||
+      typeof fileId !== 'string' ||
+      !fileId ||
+      typeof startTime !== 'number' ||
+      !Number.isFinite(startTime) ||
+      startTime < 0 ||
+      typeof endTime !== 'number' ||
+      !Number.isFinite(endTime) ||
+      endTime <= startTime
+    )
+      continue;
+    if (shortlist.size && !shortlist.get(fileId)?.has(chunkId)) continue;
+    citations.push({ chunkId, endTime, fileId, startTime });
+  }
+  return citations;
+};
