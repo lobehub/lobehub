@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { bodyThickness, cameraLayout } from './deviceModel';
+import { cameraLayout, deviceForm } from './deviceModel';
+
+const layout = (model: string, width = 438) => cameraLayout({ model, width });
 
 describe('cameraLayout', () => {
-  const lenses = (model: string) => cameraLayout(model).lenses.length;
+  const lenses = (model: string) => layout(model).lenses.length;
 
   it('tells the camera systems of the iPhone lines apart', () => {
     expect(lenses('iPhone 17 Pro')).toBe(3);
@@ -15,10 +17,19 @@ describe('cameraLayout', () => {
     expect(lenses('iPhone 8')).toBe(1);
   });
 
-  it('gives the 17 Pro and later the full-width plateau', () => {
-    const width = (model: string) => cameraLayout(model).bump?.width ?? 0;
-    expect(width('iPhone 17 Pro')).toBeGreaterThan(width('iPhone 16 Pro') * 1.5);
-    expect(width('iPhone 18 Pro Max')).toBe(width('iPhone 17 Pro'));
+  it('sets the lenses of the 13 to 15 diagonally and those of the 16 on in a column', () => {
+    const [first, second] = layout('iPhone 14').lenses;
+    expect(second.x).toBeGreaterThan(first.x);
+    const [top, bottom] = layout('iPhone 16').lenses;
+    expect(bottom.x).toBe(top.x);
+  });
+
+  it('stretches the plateau with the body and keeps the flash at its right end', () => {
+    const small = layout('iPhone 17 Pro', 438);
+    const large = layout('iPhone 17 Pro Max', 476);
+    expect(large.bump!.width - small.bump!.width).toBeCloseTo(38);
+    expect(large.flash!.x - small.flash!.x).toBeCloseTo(38);
+    expect(large.lenses).toEqual(small.lenses);
   });
 
   it('has a camera for a device it does not know', () => {
@@ -27,10 +38,16 @@ describe('cameraLayout', () => {
   });
 });
 
-describe('bodyThickness', () => {
+describe('deviceForm', () => {
   it('makes the Air and iPads thinner than other iPhones', () => {
-    const phone = bodyThickness({ model: 'iPhone 17' });
-    expect(bodyThickness({ model: 'iPhone Air' })).toBeLessThan(phone);
-    expect(bodyThickness({ model: 'iPad (A16)' })).toBeLessThan(phone);
+    const phone = deviceForm({ model: 'iPhone 17' }).thickness;
+    expect(deviceForm({ model: 'iPhone Air' }).thickness).toBeLessThan(phone);
+    expect(deviceForm({ model: 'iPad (A16)' }).thickness).toBeLessThan(phone);
+  });
+
+  it('insets a glass panel in aluminum from the 17 Pro on only', () => {
+    expect(deviceForm({ model: 'iPhone 18 Pro Max' }).backPanel).toBeDefined();
+    expect(deviceForm({ model: 'iPhone 16 Pro' }).backPanel).toBeUndefined();
+    expect(deviceForm({ model: 'iPhone 17' }).backPanel).toBeUndefined();
   });
 });

@@ -1,89 +1,117 @@
 import type { DeviceBody } from '@lobechat/electron-client-ipc/streaming';
 
-// Real iPhones are about 72 mm across 418 points, so sizes seen on the back hold for any screen.
-const PHONE_WIDTH = 418;
+// Sizes on the back are shares of a 71.9 mm wide iPhone, which is 438 points across.
+const UNIT = 438;
 
-export interface CameraLayout {
-  bump?: { height: number; radius: number; width: number; x: number; y: number };
-  flash?: { x: number; y: number };
-  lenses: Array<{ x: number; y: number }>;
-  lensRadius: number;
-  scanner?: { x: number; y: number };
+interface Point {
+  x: number;
+  y: number;
 }
 
-const scaled = (layout: CameraLayout): CameraLayout => {
-  const s = (value: number) => value * PHONE_WIDTH;
-  const at = ({ x, y }: { x: number; y: number }) => ({ x: s(x), y: s(y) });
-  return {
-    ...(layout.bump && {
-      bump: {
-        height: s(layout.bump.height),
-        radius: s(layout.bump.radius),
-        width: s(layout.bump.width),
-        ...at(layout.bump),
-      },
-    }),
-    ...(layout.flash && { flash: at(layout.flash) }),
-    ...(layout.scanner && { scanner: at(layout.scanner) }),
-    lensRadius: s(layout.lensRadius),
-    lenses: layout.lenses.map(at),
-  };
+export interface CameraLayout {
+  bump?: Point & { height: number; radius: number; width: number };
+  flash?: Point;
+  lenses: Point[];
+  lensRadius: number;
+  scanner?: Point;
+}
+
+export interface DeviceForm {
+  /** Radius of the edge between the side and the back. */
+  backEdge: number;
+  /** Aluminum around an inset glass panel, instead of glass up to the frame. */
+  backPanel?: { bottom: number; radius: number; side: number; top: number };
+  glassBack: boolean;
+  thickness: number;
+}
+
+const u = (share: number) => share * UNIT;
+const point = (x: number, y: number): Point => ({ x: u(x), y: u(y) });
+
+const single = (): CameraLayout => ({
+  flash: point(0.3, 0.155),
+  lensRadius: u(0.082),
+  lenses: [point(0.155, 0.155)],
+});
+
+const tablet = (): CameraLayout => ({ lensRadius: u(0.08), lenses: [point(0.16, 0.16)] });
+
+const pill = (): CameraLayout => ({
+  bump: { ...point(0.055, 0.055), height: u(0.49), radius: u(0.13), width: u(0.26) },
+  flash: point(0.385, 0.185),
+  lensRadius: u(0.105),
+  lenses: [point(0.185, 0.185), point(0.185, 0.415)],
+});
+
+const square = (diagonal: boolean): CameraLayout => ({
+  bump: { ...point(0.05, 0.05), height: u(0.42), radius: u(0.115), width: u(0.42) },
+  flash: diagonal ? point(0.37, 0.15) : point(0.375, 0.26),
+  lensRadius: u(0.092),
+  lenses: diagonal
+    ? [point(0.16, 0.16), point(0.36, 0.36)]
+    : [point(0.165, 0.16), point(0.165, 0.36)],
+});
+
+const triple = (): CameraLayout => ({
+  bump: { ...point(0.045, 0.045), height: u(0.52), radius: u(0.14), width: u(0.52) },
+  flash: point(0.455, 0.135),
+  lensRadius: u(0.108),
+  lenses: [point(0.175, 0.18), point(0.175, 0.43), point(0.4, 0.305)],
+  scanner: point(0.455, 0.475),
+});
+
+const triplePlateau = (width: number): CameraLayout => ({
+  bump: {
+    ...point(0.075, 0.06),
+    height: u(0.545),
+    radius: u(0.13),
+    width: width - u(0.15),
+  },
+  flash: { x: width - u(0.189), y: u(0.195) },
+  lensRadius: u(0.107),
+  lenses: [point(0.204, 0.198), point(0.204, 0.468), point(0.456, 0.333)],
+  scanner: { x: width - u(0.189), y: u(0.473) },
+});
+
+const singlePlateau = (width: number): CameraLayout => ({
+  bump: { ...point(0.06, 0.05), height: u(0.27), radius: u(0.135), width: width - u(0.12) },
+  flash: { x: width - u(0.19), y: u(0.185) },
+  lensRadius: u(0.105),
+  lenses: [point(0.195, 0.185)],
+});
+
+const generation = (model: string) => Number(/^iPhone (\d+)/.exec(model)?.[1] ?? Infinity);
+const isTablet = (model: string) => model.startsWith('iPad');
+const isAir = (model: string) => model.startsWith('iPhone Air');
+const isPro = (model: string) => /^iPhone \d+ Pro/.test(model);
+const isUnibody = (model: string) => isPro(model) && generation(model) >= 17;
+const hasHomeButton = (model: string) => /^iPod|^iPhone (?:SE|[678]\b)/.test(model);
+const hasSingleCamera = (model: string) =>
+  hasHomeButton(model) || /^iPhone (?:X[Rʀ]|\d+e\b)/.test(model);
+
+/** Which cameras to put on the back of `model`, recognizable rather than exact. */
+export const cameraLayout = ({ model, width }: Pick<DeviceBody, 'model' | 'width'>) => {
+  if (isTablet(model)) return tablet();
+  if (isAir(model)) return singlePlateau(width);
+  if (hasSingleCamera(model)) return single();
+  if (isPro(model)) return isUnibody(model) ? triplePlateau(width) : triple();
+  const number = generation(model);
+  if (number >= 11 && number <= 15) return square(number >= 13);
+  return pill();
 };
 
-const SINGLE = scaled({
-  flash: { x: 0.31, y: 0.16 },
-  lensRadius: 0.075,
-  lenses: [{ x: 0.16, y: 0.16 }],
-});
-const TABLET = scaled({ lensRadius: 0.075, lenses: [{ x: 0.17, y: 0.17 }] });
-const DUAL = scaled({
-  bump: { height: 0.47, radius: 0.125, width: 0.25, x: 0.055, y: 0.055 },
-  flash: { x: 0.385, y: 0.18 },
-  lensRadius: 0.092,
-  lenses: [
-    { x: 0.18, y: 0.18 },
-    { x: 0.18, y: 0.4 },
-  ],
-});
-const TRIPLE = scaled({
-  bump: { height: 0.5, radius: 0.14, width: 0.5, x: 0.05, y: 0.05 },
-  flash: { x: 0.46, y: 0.13 },
-  lensRadius: 0.095,
-  lenses: [
-    { x: 0.175, y: 0.175 },
-    { x: 0.175, y: 0.425 },
-    { x: 0.4, y: 0.3 },
-  ],
-  scanner: { x: 0.46, y: 0.47 },
-});
-const TRIPLE_PLATEAU = scaled({
-  bump: { height: 0.5, radius: 0.15, width: 0.92, x: 0.04, y: 0.04 },
-  flash: { x: 0.85, y: 0.15 },
-  lensRadius: 0.1,
-  lenses: [
-    { x: 0.18, y: 0.17 },
-    { x: 0.18, y: 0.41 },
-    { x: 0.41, y: 0.29 },
-  ],
-  scanner: { x: 0.85, y: 0.43 },
-});
-const SINGLE_PLATEAU = scaled({
-  bump: { height: 0.25, radius: 0.125, width: 0.92, x: 0.04, y: 0.04 },
-  flash: { x: 0.85, y: 0.165 },
-  lensRadius: 0.095,
-  lenses: [{ x: 0.17, y: 0.165 }],
-});
-
-export const cameraLayout = (model: string): CameraLayout => {
-  if (model.startsWith('iPad')) return TABLET;
-  if (model.startsWith('iPhone Air')) return SINGLE_PLATEAU;
-  if (/^iPod|^iPhone (?:SE|Xʀ|[678]\D|[678]$|\d+e\b)/.test(model)) return SINGLE;
-  const pro = /^iPhone (\d+) Pro/.exec(model);
-  if (pro) return Number(pro[1]) >= 17 ? TRIPLE_PLATEAU : TRIPLE;
-  return DUAL;
-};
-
-export const bodyThickness = ({ model }: Pick<DeviceBody, 'model'>) => {
-  if (model.startsWith('iPad')) return 30;
-  return model.startsWith('iPhone Air') ? 33 : 48;
+export const deviceForm = ({ model }: Pick<DeviceBody, 'model'>): DeviceForm => {
+  if (isTablet(model)) return { backEdge: 7, glassBack: false, thickness: 30 };
+  if (isAir(model)) return { backEdge: 7, glassBack: true, thickness: 33 };
+  if (isUnibody(model)) {
+    return {
+      backEdge: 16,
+      backPanel: { bottom: u(0.045), radius: u(0.11), side: u(0.056), top: u(0.68) },
+      glassBack: true,
+      thickness: 53,
+    };
+  }
+  if (hasHomeButton(model) || generation(model) === 11)
+    return { backEdge: 20, glassBack: true, thickness: 45 };
+  return { backEdge: 6, glassBack: true, thickness: 48 };
 };

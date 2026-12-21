@@ -1,23 +1,20 @@
 import type { DeviceBody } from '@lobechat/electron-client-ipc/streaming';
 import {
-  AmbientLight,
   CanvasTexture,
-  DirectionalLight,
   LinearFilter,
   LinearMipmapLinearFilter,
   NeutralToneMapping,
+  PCFSoftShadowMap,
   PerspectiveCamera,
-  PMREMGenerator,
-  PointLight,
   Raycaster,
   Scene,
   SRGBColorSpace,
   Vector2,
   WebGLRenderer,
 } from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 import { buildDevice } from './deviceMesh';
+import { createFillLight, createKeyLight, createStudio } from './deviceStudio';
 import type { PointLocator } from './pointerInput';
 
 const FIELD_OF_VIEW = 20;
@@ -61,15 +58,12 @@ export class DeviceScene {
     this.renderer.setPixelRatio(devicePixelRatio);
     this.renderer.toneMapping = NeutralToneMapping;
 
-    const generator = new PMREMGenerator(this.renderer);
-    this.environment = generator.fromScene(new RoomEnvironment(), 0.04);
-    generator.dispose();
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.environment = createStudio(this.renderer);
     this.scene.environment = this.environment.texture;
-    const key = new DirectionalLight(0xff_ff_ff, 1.6);
-    key.position.set(-600, 900, 1400);
-    const sheen = new PointLight(0xff_ff_ff, 1.4, 0, 0);
-    sheen.position.set(-260, 420, 700);
-    this.scene.add(new AmbientLight(0xff_ff_ff, 0.35), key, sheen);
+    const reach = Math.hypot(body.width, body.height) * 1.1;
+    this.scene.add(createKeyLight(reach), createFillLight(reach));
 
     this.texture = new CanvasTexture(picture);
     this.texture.colorSpace = SRGBColorSpace;
@@ -166,7 +160,6 @@ export class DeviceScene {
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || this.drag || this.locate(event, false)) return;
-    this.picture.focus();
     this.picture.setPointerCapture(event.pointerId);
     this.picture.style.cursor = 'grabbing';
     this.returning = undefined;

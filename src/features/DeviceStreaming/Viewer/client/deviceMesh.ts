@@ -1,8 +1,9 @@
 import type { DeviceBody } from '@lobechat/electron-client-ipc/streaming';
 import {
+  type BufferGeometry,
   CapsuleGeometry,
+  CircleGeometry,
   CylinderGeometry,
-  ExtrudeGeometry,
   Group,
   type Material,
   Mesh,
@@ -10,158 +11,144 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   RingGeometry,
-  Shape,
-  ShapeGeometry,
+  SphereGeometry,
   type Texture,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-import { bodyThickness, cameraLayout } from './deviceModel';
+import {
+  edgeProfile,
+  flatPanel,
+  loft,
+  type ProfilePoint,
+  raisedProfile,
+  sideBand,
+} from './deviceGeometry';
+import { cameraLayout, deviceForm } from './deviceModel';
 
-const EDGE_BEVEL = 6;
-const RIM = 5;
-const CURVE_SEGMENTS = 32;
+const FRONT_EDGE = 4;
+const RIM = 4.5;
 // Coplanar layers need this much between them not to flicker at the camera's distance.
 const LAYER = 0.6;
 
-const roundedRect = (width: number, height: number, radius: number) => {
-  const r = Math.max(0.01, Math.min(radius, width / 2, height / 2));
-  const x = width / 2;
-  const y = height / 2;
-  return new Shape()
-    .moveTo(-x + r, -y)
-    .lineTo(x - r, -y)
-    .absarc(x - r, -y + r, r, -Math.PI / 2, 0, false)
-    .lineTo(x, y - r)
-    .absarc(x - r, y - r, r, 0, Math.PI / 2, false)
-    .lineTo(-x + r, y)
-    .absarc(-x + r, y - r, r, Math.PI / 2, Math.PI, false)
-    .lineTo(-x, -y + r)
-    .absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5, false);
-};
-
-const slab = (width: number, height: number, radius: number, depth: number, bevel: number) => {
-  const geometry = new ExtrudeGeometry(
-    roundedRect(width - bevel * 2, height - bevel * 2, radius - bevel),
-    {
-      bevelEnabled: true,
-      bevelSegments: 6,
-      bevelSize: bevel,
-      bevelThickness: bevel,
-      curveSegments: CURVE_SEGMENTS,
-      depth: depth - bevel * 2,
-    },
-  );
-  geometry.translate(0, 0, -depth / 2 + bevel);
-  return geometry;
-};
-
-const screenGeometry = ({ height, radius, width }: DeviceBody['screen']) => {
-  const geometry = new ShapeGeometry(roundedRect(width, height, radius), CURVE_SEGMENTS);
-  const position = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
-  for (let index = 0; index < position.count; index++) {
-    uv.setXY(index, position.getX(index) / width + 0.5, position.getY(index) / height + 0.5);
-  }
-  return geometry;
-};
-
 const createMaterials = () => ({
-  back: new MeshPhysicalMaterial({
-    clearcoat: 0.5,
-    clearcoatRoughness: 0.45,
-    color: 0x7c_7d_83,
-    metalness: 0.75,
-    roughness: 0.48,
-  }),
-  bezel: new MeshStandardMaterial({
+  aluminum: new MeshStandardMaterial({ color: 0xd4_d4_d2, metalness: 1, roughness: 0.34 }),
+  band: new MeshStandardMaterial({ color: 0x9c_9c_9b, metalness: 0.2, roughness: 0.6 }),
+  black: new MeshPhysicalMaterial({
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.06,
     color: 0x02_02_03,
-    envMapIntensity: 0.12,
+    envMapIntensity: 0.22,
     metalness: 0,
     roughness: 0.6,
+    specularIntensity: 0.2,
   }),
-  dark: new MeshStandardMaterial({
-    color: 0x04_04_06,
-    envMapIntensity: 0.12,
-    metalness: 0,
-    roughness: 0.4,
+  element: new MeshPhysicalMaterial({
+    color: 0x2a_28_33,
+    envMapIntensity: 0.9,
+    metalness: 1,
+    roughness: 0.12,
   }),
-  flash: new MeshStandardMaterial({
-    color: 0xa8_9a_78,
-    envMapIntensity: 0.3,
+  flash: new MeshPhysicalMaterial({
+    clearcoat: 1,
+    clearcoatRoughness: 0.15,
+    color: 0xe9_e6_dc,
     metalness: 0,
-    roughness: 0.6,
+    roughness: 0.5,
   }),
   glass: new MeshPhysicalMaterial({
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
-    color: 0x03_04_08,
-    envMapIntensity: 0.18,
-    metalness: 0,
-    roughness: 0.08,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.35,
+    color: 0xd0_d0_ce,
+    envMapIntensity: 0.8,
+    metalness: 0.15,
+    roughness: 0.42,
   }),
-  glint: new MeshBasicMaterial({ color: 0xc9_d6_ff, opacity: 0.55, transparent: true }),
-  iris: new MeshStandardMaterial({
-    color: 0x14_20_42,
-    envMapIntensity: 0.6,
-    metalness: 0.6,
-    roughness: 0.25,
+  hole: new MeshStandardMaterial({ color: 0x06_06_07, envMapIntensity: 0.2, roughness: 0.8 }),
+  lensWell: new MeshStandardMaterial({
+    color: 0x0b_0b_0d,
+    envMapIntensity: 0.4,
+    metalness: 0.3,
+    roughness: 0.5,
   }),
-  metal: new MeshStandardMaterial({ color: 0xa4_a5_aa, metalness: 1, roughness: 0.32 }),
+  polished: new MeshStandardMaterial({ color: 0xdc_dc_da, metalness: 1, roughness: 0.2 }),
 });
 type Materials = ReturnType<typeof createMaterials>;
 
-const at = (mesh: Mesh, x: number, y: number, z: number) => {
+const place = (geometry: BufferGeometry, material: Material, x: number, y: number, z: number) => {
+  const mesh = new Mesh(geometry, material);
   mesh.position.set(x, y, z);
   return mesh;
 };
 
-const buildCameras = (model: string, materials: Materials) => {
-  const { bump, flash, lenses, lensRadius, scanner } = cameraLayout(model);
+const buildLens = (radius: number, materials: Materials) => {
   const group = new Group();
-  const bumpHeight = bump ? 8 : 0;
+  const height = 11;
+  const ringSize = { height: radius * 2, radius, width: radius * 2 };
+  const top = height + LAYER;
+  const dome = new SphereGeometry(radius * 0.3, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2);
+  dome.rotateX(Math.PI / 2);
+  dome.scale(1, 1, 0.35);
+  group.add(
+    new Mesh(loft(ringSize, raisedProfile(height, 1.2, 2.4)), materials.polished),
+    place(new CircleGeometry(radius * 0.875, 64), materials.black, 0, 0, top),
+    place(
+      new RingGeometry(radius * 0.52, radius * 0.56, 64),
+      materials.lensWell,
+      0,
+      0,
+      top + LAYER,
+    ),
+    place(new CircleGeometry(radius * 0.4, 64), materials.lensWell, 0, 0, top + LAYER),
+    place(dome, materials.element, 0, 0, top + LAYER * 2),
+  );
+  return group;
+};
+
+const buildCameras = (body: DeviceBody, unibody: boolean, materials: Materials) => {
+  const { bump, flash, lenses, lensRadius, scanner } = cameraLayout(body);
+  const group = new Group();
+  const bumpHeight = bump ? (unibody ? 13 : 7) : 0;
   if (bump) {
-    const mesh = new Mesh(
-      slab(bump.width, bump.height, bump.radius, bumpHeight * 2, 4),
-      materials.back,
+    group.add(
+      place(
+        loft(bump, unibody ? raisedProfile(bumpHeight, 8, 5) : raisedProfile(bumpHeight, 2, 4)),
+        unibody ? materials.aluminum : materials.glass,
+        bump.x + bump.width / 2,
+        -(bump.y + bump.height / 2),
+        0,
+      ),
     );
-    group.add(at(mesh, bump.x + bump.width / 2, -(bump.y + bump.height / 2), 0));
   }
-  const disc = (radius: number, depth: number, material: Material) => {
-    const mesh = new Mesh(new CylinderGeometry(radius, radius, depth, 48), material);
-    mesh.rotation.x = Math.PI / 2;
-    return mesh;
-  };
   for (const { x, y } of lenses) {
-    const ringDepth = 10;
-    const top = bumpHeight + ringDepth;
-    const layers: Array<[number, Material]> = [
-      [0.88, materials.glass],
-      [0.56, materials.dark],
-      [0.44, materials.iris],
-      [0.27, materials.dark],
-    ];
-    group.add(
-      at(disc(lensRadius, ringDepth, materials.metal), x, -y, bumpHeight + ringDepth / 2),
-      ...layers.map(([share, material], index) =>
-        at(disc(lensRadius * share, 1, material), x, -y, top + LAYER * (index + 1)),
-      ),
-      at(
-        disc(lensRadius * 0.07, 1, materials.glint),
-        x - lensRadius * 0.17,
-        -y + lensRadius * 0.17,
-        top + LAYER * (layers.length + 1),
-      ),
-    );
+    const lens = buildLens(lensRadius, materials);
+    lens.position.set(x, -y, bumpHeight);
+    group.add(lens);
   }
+  const inBump = flash && bump && flash.x < bump.x + bump.width;
+  const spot = lensRadius * 0.44;
   if (flash) {
+    const z = (inBump ? bumpHeight : 0) + LAYER * 2;
     group.add(
-      at(disc(lensRadius * 0.36, 1, materials.metal), flash.x, -flash.y, bumpHeight),
-      at(disc(lensRadius * 0.31, 1, materials.flash), flash.x, -flash.y, bumpHeight + LAYER),
+      place(new CircleGeometry(spot, 48), materials.flash, flash.x, -flash.y, z),
+      place(
+        new RingGeometry(spot * 0.94, spot * 1.06, 48),
+        materials.band,
+        flash.x,
+        -flash.y,
+        z + LAYER,
+      ),
     );
   }
-  if (scanner)
-    group.add(at(disc(lensRadius * 0.36, 1, materials.glass), scanner.x, -scanner.y, bumpHeight));
+  if (scanner) {
+    const z = bumpHeight + LAYER * 2;
+    group.add(place(new CircleGeometry(spot, 48), materials.black, scanner.x, -scanner.y, z));
+  }
+  if (flash && scanner) {
+    const y = -(flash.y + scanner.y) / 2;
+    const z = bumpHeight + LAYER * 2;
+    group.add(place(new CircleGeometry(spot * 0.13, 16), materials.hole, flash.x, y, z));
+  }
   return group;
 };
 
@@ -171,33 +158,77 @@ const buildButtons = (body: DeviceBody, thickness: number, material: Material) =
     const across = thickness * 0.3;
     const centre = offset + length / 2;
     if (side === 'top') {
-      const geometry = new RoundedBoxGeometry(length, protrusion * 2, across, 4, protrusion);
-      return at(new Mesh(geometry, material), centre - body.width / 2, body.height / 2, 0);
+      const geometry = new RoundedBoxGeometry(length, protrusion * 2, across, 6, protrusion);
+      return place(geometry, material, centre - body.width / 2, body.height / 2, 0);
     }
-    const geometry = new RoundedBoxGeometry(protrusion * 2, length, across, 4, protrusion);
+    const geometry = new RoundedBoxGeometry(protrusion * 2, length, across, 6, protrusion);
     const x = ((side === 'left' ? -1 : 1) * body.width) / 2;
-    return at(new Mesh(geometry, material), x, body.height / 2 - centre, 0);
+    return place(geometry, material, x, body.height / 2 - centre, 0);
   });
 
+const buildAntennaBands = (body: DeviceBody, profile: ProfilePoint[], material: Material) => {
+  const y = body.height / 2 - body.radius * 1.25;
+  return [y, -y].flatMap((height) =>
+    [0, Math.PI].map((turn) => {
+      const facing = turn
+        ? profile
+            .map(({ inset, normal: [out, forward], z }): ProfilePoint => ({
+              inset,
+              normal: [out, -forward],
+              z: -z,
+            }))
+            .reverse()
+        : profile;
+      const band = place(sideBand(body.width, 4, facing), material, 0, height, 0);
+      band.rotation.y = turn;
+      return band;
+    }),
+  );
+};
+
+const buildBottom = (body: DeviceBody, material: Material) => {
+  const y = -body.height / 2;
+  const port = place(new CapsuleGeometry(5.5, 40, 6, 24), material, 0, y + 5, 0);
+  port.rotation.z = Math.PI / 2;
+  const holes = [-1, 1].flatMap((side) =>
+    [0, 1, 2, 3, 4].map((index) =>
+      place(new CylinderGeometry(3.4, 3.4, 1, 20), material, side * (58 + index * 13), y, 0),
+    ),
+  );
+  return [port, ...holes];
+};
+
+/**
+ * The device in points, centred on the origin with its screen facing +z and `texture` on it.
+ * `screenZ` is the plane of the picture.
+ */
 export const buildDevice = (body: DeviceBody, texture: Texture) => {
   const { height, homeButton, model, radius, screen, width } = body;
+  const { backEdge, backPanel, glassBack, thickness } = deviceForm(body);
   const materials = createMaterials();
   const picture = new MeshBasicMaterial({ map: texture, toneMapped: false });
-  const thickness = bodyThickness(body);
   const face = thickness / 2;
   const group = new Group();
 
-  group.add(new Mesh(slab(width, height, radius, thickness, EDGE_BEVEL), materials.metal));
-  const panel = () =>
-    new ShapeGeometry(roundedRect(width - RIM * 2, height - RIM * 2, radius - RIM), CURVE_SEGMENTS);
-  const back = at(new Mesh(panel(), materials.back), 0, 0, -face - LAYER);
-  back.rotation.y = Math.PI;
-  group.add(at(new Mesh(panel(), materials.bezel), 0, 0, face + LAYER), back);
-
-  const screenZ = face + LAYER * 2;
+  const profile = edgeProfile(thickness, FRONT_EDGE, backEdge);
+  const front = { height: height - RIM * 2, radius: radius - RIM, width: width - RIM * 2 };
   group.add(
-    at(
-      new Mesh(screenGeometry(screen), picture),
+    new Mesh(loft({ height, radius, width }, profile), materials.aluminum),
+    place(loft(front, raisedProfile(1.6, 0.1, 1.4)), materials.black, 0, 0, face),
+  );
+
+  const screenZ = face + 1.6 + LAYER;
+  const screenGeometry = flatPanel(screen);
+  const position = screenGeometry.getAttribute('position');
+  const uv = screenGeometry.getAttribute('uv');
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index) / screen.width + 0.5;
+    uv.setXY(index, x, position.getY(index) / screen.height + 0.5);
+  }
+  group.add(
+    place(
+      screenGeometry,
+      picture,
       screen.x + screen.width / 2 - width / 2,
       height / 2 - screen.y - screen.height / 2,
       screenZ,
@@ -205,19 +236,45 @@ export const buildDevice = (body: DeviceBody, texture: Texture) => {
   );
   if (homeButton) {
     const outer = homeButton.diameter / 2;
-    const ring = new Mesh(new RingGeometry(outer - 3, outer, 64), materials.metal);
-    group.add(at(ring, 0, height / 2 - homeButton.y, screenZ));
+    const ring = new RingGeometry(outer - 1.5, outer, 64);
+    group.add(place(ring, materials.band, 0, height / 2 - homeButton.y, screenZ));
   }
-  group.add(...buildButtons(body, thickness, materials.metal));
 
-  const port = new Mesh(new CapsuleGeometry(5, 38, 6, 24), materials.dark);
-  port.rotation.z = Math.PI / 2;
-  group.add(at(port, 0, -height / 2 + 4, 0));
+  const back = new Group();
+  back.rotation.y = Math.PI;
+  back.position.z = -face;
+  if (glassBack) {
+    const inset = backPanel ?? {
+      bottom: backEdge,
+      radius: radius - backEdge,
+      side: backEdge,
+      top: backEdge,
+    };
+    const size = {
+      height: height - inset.top - inset.bottom,
+      radius: inset.radius,
+      width: width - inset.side * 2,
+    };
+    const y = (inset.bottom - inset.top) / 2;
+    back.add(place(loft(size, raisedProfile(0.9, 0.1, 0.8)), materials.glass, 0, y, 0));
+  }
+  const cameras = buildCameras(body, !!backPanel, materials);
+  cameras.position.set(-width / 2, height / 2, backPanel ? 0 : 0.9);
+  back.add(cameras);
+  group.add(back);
 
-  const cameras = buildCameras(model, materials);
-  cameras.rotation.y = Math.PI;
-  cameras.position.set(width / 2, height / 2, -face - LAYER);
-  group.add(cameras);
+  group.add(
+    ...buildButtons(body, thickness, materials.aluminum),
+    ...buildBottom(body, materials.hole),
+  );
+  if (!homeButton && !model.startsWith('iPad'))
+    group.add(...buildAntennaBands(body, profile, materials.band));
+
+  group.traverse((object) => {
+    if (!(object instanceof Mesh) || object.material === picture) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+  });
 
   return {
     dispose: () => {
