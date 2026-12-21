@@ -300,7 +300,13 @@ export class AntigravityAcpSession extends AcpAgentSession<
 
   protected async onRunFailure(error: Error): Promise<void> {
     this.steerable = false;
-    await this.pushToPipeline({ message: error.message, type: 'antigravity_error' });
+    await this.pushToPipeline({
+      ...(isAntigravityAcpSessionNotFoundError(error) && {
+        details: { kind: 'session_not_found', method: error.method },
+      }),
+      message: error.message,
+      type: 'antigravity_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

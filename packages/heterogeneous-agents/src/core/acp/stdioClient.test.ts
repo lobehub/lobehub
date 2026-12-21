@@ -101,6 +101,36 @@ describe('AcpStdioClient', () => {
     client.close();
   });
 
+  it('decodes UTF-8 across byte boundaries on both output streams', async () => {
+    const { child, stdout } = createProcess();
+    spawnMock.mockReturnValue(child);
+    const onMessage = vi.fn();
+    const onRawMessage = vi.fn();
+    const onStderr = vi.fn();
+    const client = new AcpStdioClient({
+      args: [],
+      commandPath: 'agent',
+      cwd: '/workspace',
+      env: process.env,
+      onMessage,
+      onRawMessage,
+      onStderr,
+    });
+    await client.start();
+
+    const text = '中文🙂';
+    const message = { method: 'session/update', params: { text } };
+    const line = `${JSON.stringify(message)}\n`;
+    for (const byte of Buffer.from(line)) stdout.write(Buffer.from([byte]));
+    for (const byte of Buffer.from(text)) child.stderr.write(Buffer.from([byte]));
+    await client.drain();
+    client.close(null);
+
+    expect(onMessage).toHaveBeenCalledWith(message);
+    expect(onRawMessage).toHaveBeenCalledWith(line);
+    expect(onStderr.mock.calls.flat().join('')).toBe(text);
+  });
+
   it('drains a final structured RPC error before applying the process-exit fallback', async () => {
     const { child, stdout, writes } = createProcess();
     spawnMock.mockReturnValue(child);

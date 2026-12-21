@@ -804,11 +804,15 @@ describe('AntigravityAcpSession', () => {
       loadError: { code: -32_002, message: 'Session not found: gone' },
       resumeError: { code: -32_603, message: 'Failed to read session gone' },
     });
-    const { session } = createSession(agy, { resumeSessionId: 'gone' });
+    const { events, session } = createSession(agy, { resumeSessionId: 'gone' });
 
     const error = await session.run().catch((cause) => cause);
     expect(isAntigravityAcpSessionNotFoundError(error)).toBe(true);
     expect(String(error.message)).toMatch(/session not found/i);
+    expect(events.at(-1)).toMatchObject({
+      data: { details: { kind: 'session_not_found', method: 'session/load' } },
+      type: 'error',
+    });
   });
 
   it('turns a signed-out agy into the Antigravity sign-in guide', async () => {

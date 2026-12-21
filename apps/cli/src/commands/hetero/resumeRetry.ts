@@ -1,4 +1,4 @@
-import { isRecord } from '@lobechat/utils/object';
+import { toRecord } from '@lobechat/utils/object';
 
 /**
  * Patterns that indicate a `--resume <sessionId>` run should be retried
@@ -30,12 +30,23 @@ const RESUME_RETRY_PATTERNS = [
   /maximum.*context.*length/i,
 ] as const;
 
-export const looksLikeNeedsRetryWithoutResume = (text: string): boolean =>
-  RESUME_RETRY_PATTERNS.some((p) => p.test(text));
-
-export const isMissingGrokResumeSession = (data: Record<string, unknown> | undefined): boolean => {
-  if (data?.agentType !== 'grok-build' || !isRecord(data.details)) return false;
-  const { details } = data;
-  const rpcData = details.data;
-  return details.method === 'session/load' && isRecord(rpcData) && rpcData.code === 'FS_NOT_FOUND';
+export const shouldRetryWithoutResume = (
+  agentType: string,
+  text: string,
+  data?: Record<string, unknown>,
+): boolean => {
+  const details = toRecord(data?.details);
+  // The RPC method in "(session/prompt): Path not found" also matches the
+  // legacy session regex. Only agy's failed load can identify a stale session.
+  if (agentType === 'antigravity') {
+    return details?.method === 'session/load' && details.kind === 'session_not_found';
+  }
+  if (
+    agentType === 'grok-build' &&
+    details?.method === 'session/load' &&
+    toRecord(details.data)?.code === 'FS_NOT_FOUND'
+  ) {
+    return true;
+  }
+  return RESUME_RETRY_PATTERNS.some((p) => p.test(text));
 };
