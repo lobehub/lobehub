@@ -791,6 +791,156 @@ describe('displayMessageSelectors', () => {
       expect(result).toBe('assistant-block-2');
     });
 
+    it('should resolve an in-bubble council block to its last real member id', () => {
+      // ROOT CAUSE:
+      //
+      // Broadcast turns add a virtual AssistantContentBlock with
+      // id=`council-${firstAssistant.id}` to the end of the supervisor's
+      // assistantGroup. That block is display-only and has no database row.
+      // Persisting its id as parent_id violates the messages self-reference.
+      const assistantGroup = {
+        id: 'supervisor-group',
+        role: 'assistantGroup',
+        content: '',
+        children: [
+          {
+            id: 'supervisor-tool-block',
+            content: 'Supervisor response',
+          },
+          {
+            id: 'council-msg_supervisor',
+            content: '',
+            council: [
+              {
+                id: 'council-member-1',
+                role: 'assistant',
+                content: 'First member response',
+              },
+              {
+                id: 'council-member-2',
+                role: 'assistant',
+                content: 'Second member response',
+              },
+            ],
+          },
+        ],
+      } as unknown as UIChatMessage;
+
+      const state: Partial<ChatStore> = createDisplayState(assistantGroup);
+
+      const result = displayMessageSelectors.findLastMessageId('supervisor-group')(
+        state as ChatStore,
+      );
+
+      expect(result).toBe('council-member-2');
+    });
+
+    it('should resolve an assistant group council member to its last real block id', () => {
+      const assistantGroup = {
+        id: 'supervisor-group',
+        role: 'assistantGroup',
+        content: '',
+        children: [
+          {
+            id: 'council-msg_supervisor',
+            content: '',
+            council: [
+              {
+                id: 'council-member-group',
+                role: 'assistantGroup',
+                content: '',
+                children: [
+                  {
+                    id: 'member-block-1',
+                    content: 'Member first step',
+                  },
+                  {
+                    id: 'member-block-2',
+                    content: 'Member final step',
+                    tools: [
+                      {
+                        id: 'internal-tool-call',
+                        identifier: 'test-runner',
+                        apiName: 'internal_update',
+                        arguments: '{}',
+                        type: 'default',
+                        result_msg_id: 'internal-tool-result-message',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      } as unknown as UIChatMessage;
+
+      const state: Partial<ChatStore> = createDisplayState(assistantGroup);
+
+      const result = displayMessageSelectors.findLastMessageId('supervisor-group')(
+        state as ChatStore,
+      );
+
+      expect(result).toBe('member-block-2');
+    });
+
+    it('should resolve a legacy agent council node to its last real member id', () => {
+      const agentCouncil = {
+        id: 'agentCouncil-parent-council-member-1-council-member-2',
+        role: 'agentCouncil',
+        content: '',
+        members: [
+          {
+            id: 'council-member-1',
+            role: 'assistant',
+            content: 'First member response',
+          },
+          {
+            id: 'council-member-2',
+            role: 'assistant',
+            content: 'Second member response',
+          },
+        ],
+      } as unknown as UIChatMessage;
+
+      const state: Partial<ChatStore> = createDisplayState(agentCouncil);
+
+      const result = displayMessageSelectors.findLastMessageId(agentCouncil.id)(state as ChatStore);
+
+      expect(result).toBe('council-member-2');
+    });
+
+    it('should not return a synthetic id when a council container has no members', () => {
+      const assistantGroup = {
+        id: 'supervisor-group',
+        role: 'assistantGroup',
+        content: '',
+        children: [
+          {
+            id: 'council-msg_supervisor',
+            content: '',
+            council: [],
+          },
+        ],
+      } as unknown as UIChatMessage;
+      const emptyGroupState: Partial<ChatStore> = createDisplayState(assistantGroup);
+
+      const legacyCouncil = {
+        id: 'agentCouncil-parent-empty',
+        role: 'agentCouncil',
+        content: '',
+        members: [],
+      } as unknown as UIChatMessage;
+      const emptyLegacyState: Partial<ChatStore> = createDisplayState(legacyCouncil);
+
+      expect(
+        displayMessageSelectors.findLastMessageId('supervisor-group')(emptyGroupState as ChatStore),
+      ).toBeUndefined();
+      expect(
+        displayMessageSelectors.findLastMessageId(legacyCouncil.id)(emptyLegacyState as ChatStore),
+      ).toBeUndefined();
+    });
+
     it('should return lastMessageId for compressedGroup instead of group id', () => {
       const compressedGroupMessage = {
         id: 'mg_123456',
