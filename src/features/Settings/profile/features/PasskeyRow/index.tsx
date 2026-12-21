@@ -83,7 +83,7 @@ const PasskeyRow = () => {
         )}
         {passkeys.map((item) => (
           <Flexbox horizontal align={'center'} gap={8} key={item.id}>
-            <Icon icon={KeyRound} size={ICON_SIZE} {...stylex.props(styles.icon)} />
+            <Icon icon={KeyRound} size={ICON_SIZE.md} {...stylex.props(styles.icon)} />
             <Flexbox gap={2} {...stylex.props(styles.info)}>
               <Flexbox horizontal align={'center'} gap={6}>
                 <Text ellipsis>{getName(item)}</Text>
