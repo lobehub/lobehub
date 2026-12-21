@@ -460,7 +460,7 @@ describe('signDeviceRunToken', () => {
       }),
     ).resolves.toBe('run-token');
     expect(mockSignHeteroOperationJWT).toHaveBeenLastCalledWith({
-      capabilities: ['caller:act'],
+      capabilities: ['caller:act', 'work:write'],
       deviceId: 'device-1',
       expiresIn: '1h',
       operationId: 'op-1',
