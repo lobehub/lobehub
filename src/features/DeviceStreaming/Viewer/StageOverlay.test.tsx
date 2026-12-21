@@ -205,6 +205,17 @@ describe('StageOverlay', () => {
       fireEvent.click(screen.getByRole('button', { name: 'streaming.access.retry' }));
       expect(onReopenSource).toHaveBeenCalledWith('window:42');
 
+      // Its window closed and the Mac fell back to the desktop: asking for it again would end both.
+      cleanup();
+      const onReopenFallback = renderOverlay({
+        error,
+        hasPicture: true,
+        selected: 'window:42',
+        streaming: 'display',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'streaming.access.retry' }));
+      expect(onReopenFallback).toHaveBeenCalledWith('display');
+
       cleanup();
       renderOverlay({ error, hasPicture: true, selected: 'A', streaming: 'A' });
       expect(screen.queryByRole('button', { name: 'streaming.access.retry' })).toBeNull();

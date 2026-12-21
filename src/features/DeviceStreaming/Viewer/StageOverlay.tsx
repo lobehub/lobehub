@@ -91,10 +91,12 @@ interface StageOverlayProps {
 const StageOverlay = memo<StageOverlayProps>(
   ({ closeLabel, deviceId, deviceName, onClose, onReopenSource, snapshot }) => {
     const { t } = useTranslation('device');
-    const { boot, connection, endReason, error, hasPicture, selected, sources } = snapshot;
+    const { boot, connection, endReason, error, hasPicture, selected, sources, streaming } =
+      snapshot;
     const access = missingAccess(snapshot);
+    const shown = streaming ?? selected;
     const viewOnly =
-      error?.code === 'input_unavailable' && isDesktopValue(selected) ? selected : undefined;
+      error?.code === 'input_unavailable' && isDesktopValue(shown) ? shown : undefined;
 
     const bannerError = access ? undefined : error;
     const banner = (connection === 'reconnecting' || bannerError) && connection !== 'ended' && (

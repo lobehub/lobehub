@@ -21,7 +21,8 @@ export const safeFileName = (name: string): string => {
 export const partialPath = (directory: string) =>
   path.join(directory, `.lobehub-${randomUUID()}.part`);
 
-export const keepDownload = async (partial: string, directory: string, name: string) => {
+export const keepDownload = async (partial: string, directory: string, untrustedName: string) => {
+  const name = safeFileName(untrustedName);
   const { ext, name: stem } = path.parse(name);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const target = path.join(directory, attempt === 1 ? name : `${stem} ${attempt}${ext}`);

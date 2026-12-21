@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { type FileHandle, mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
 
-import { keepDownload, partialPath, safeFileName } from './downloads';
+import { keepDownload, partialPath } from './downloads';
 import {
   type FileWire,
   parseViewerFileMessage,
@@ -80,7 +80,7 @@ export class FileReceiver {
         this.discardPartial(partial);
         return;
       }
-      this.current = { handle, id, name: safeFileName(name), partial, received: 0, size };
+      this.current = { handle, id, name, partial, received: 0, size };
       this.reply({ id, t: 'accept' });
       if (size === 0) await this.finish(this.current);
     } catch (error) {
