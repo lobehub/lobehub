@@ -25,6 +25,16 @@ const OverloadedState = ({
 }: HeterogeneousAgentGuideStateProps) => {
   const { t } = useTranslation('chat');
   const rawErrorDetails = error?.stderr || error?.message;
+  // Dropped connections share this card for the auto-retry contract, but the
+  // cause is the local network or proxy, not a busy provider — say so.
+  const isNetworkDrop = error?.details?.kind === 'network_drop';
+  const name = config.title;
+  const title = isNetworkDrop
+    ? t('cliOverloadedGuide.network.title', { name })
+    : t('cliOverloadedGuide.title', { name });
+  const autoRetryTitle = isNetworkDrop
+    ? t('cliOverloadedGuide.network.autoRetry.title', { name })
+    : t('cliOverloadedGuide.autoRetry.title', { name });
 
   // Auto-retry pending: a lightweight progress card. Keep it compact — the
   // countdown is folded into the description line and the raw error details are
@@ -35,7 +45,7 @@ const OverloadedState = ({
       <GuideShell
         compact
         icon={<Spin size="small" />}
-        title={t('cliOverloadedGuide.autoRetry.title', { name: config.title })}
+        title={autoRetryTitle}
         variant={variant}
         actions={
           <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
@@ -54,11 +64,16 @@ const OverloadedState = ({
         }
         headerDescription={
           <Text style={{ fontSize: 12 }} type="secondary">
-            {t('cliOverloadedGuide.autoRetry.status', {
-              attempt: autoRetry.attempt,
-              max: autoRetry.maxAttempts,
-              seconds: autoRetry.secondsLeft,
-            })}
+            {t(
+              isNetworkDrop
+                ? 'cliOverloadedGuide.network.autoRetry.status'
+                : 'cliOverloadedGuide.autoRetry.status',
+              {
+                attempt: autoRetry.attempt,
+                max: autoRetry.maxAttempts,
+                seconds: autoRetry.secondsLeft,
+              },
+            )}
           </Text>
         }
       />
@@ -68,17 +83,23 @@ const OverloadedState = ({
   return (
     <GuideShell
       icon={<config.icon size={24} />}
-      title={t('cliOverloadedGuide.title', { name: config.title })}
+      title={title}
       variant={variant}
       actions={
         <GuideActions retryLabel={t('cliOverloadedGuide.actions.retry')} onRetry={onRetry} />
       }
       headerDescription={
-        <Text type="secondary">{t('cliOverloadedGuide.desc', { name: config.title })}</Text>
+        <Text type="secondary">
+          {isNetworkDrop
+            ? t('cliOverloadedGuide.network.desc', { name })
+            : t('cliOverloadedGuide.desc', { name })}
+        </Text>
       }
     >
       <Text style={{ fontSize: 12 }} type="secondary">
-        {t('cliOverloadedGuide.retryHint')}
+        {isNetworkDrop
+          ? t('cliOverloadedGuide.network.retryHint')
+          : t('cliOverloadedGuide.retryHint')}
       </Text>
 
       {rawErrorDetails && (
