@@ -335,7 +335,7 @@ describe('recent direct-provider models', () => {
 
   it.each([
     ['solar-pro4', 0.3, 0.06, 1.2],
-    ['solar-mini4', 0.1, 0.01, 0.4],
+    ['solar-mini-4-5', 0.1, 0.01, 0.4],
   ])('registers Upstage %s with its published limits and pricing', (id, input, cached, output) => {
     const model = LOBE_DEFAULT_MODEL_LIST.find(
       (entry) => entry.providerId === ModelProvider.Upstage && entry.id === id,

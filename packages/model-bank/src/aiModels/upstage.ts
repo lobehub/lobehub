@@ -37,12 +37,12 @@ const upstageChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 512_000,
     description:
-      'Solar Mini 4 is a compact, cost-efficient Solar model from Upstage, with a 512K context window, tool calling, structured outputs (JSON schema), and adjustable reasoning via reasoning_effort.',
-    displayName: 'Solar Mini 4',
+      'Solar Mini 4.5 is a compact, cost-efficient Solar model from Upstage, with a 512K context window, tool calling, structured outputs (JSON schema), and adjustable reasoning via reasoning_effort.',
+    displayName: 'Solar Mini 4.5',
     enabled: true,
     family: 'solar',
-    id: 'solar-mini4',
-    knowledgeCutoff: '2026-02',
+    id: 'solar-mini-4-5',
+    knowledgeCutoff: '2026-08',
     maxOutput: 128_000,
     pricing: {
       units: [
@@ -51,7 +51,7 @@ const upstageChatModels: AIChatModelCard[] = [
         { name: 'textOutput', rate: 0.4, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
-    releasedAt: '2026-09-22',
+    releasedAt: '2026-12-03',
     type: 'chat',
   },
   {
@@ -79,7 +79,7 @@ const upstageChatModels: AIChatModelCard[] = [
       'Solar Mini is a compact LLM that outperforms GPT-3.5, with strong multilingual capability supporting English and Korean, offering an efficient small-footprint solution.',
     displayName: 'Solar Mini',
     family: 'solar',
-    id: 'solar-mini', // deprecated on 2026-10-30, replaced by solar-mini4
+    id: 'solar-mini', // deprecated on 2026-10-30, replaced by solar-mini-4-5
     pricing: {
       units: [
         { name: 'textInput', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
