@@ -64,6 +64,25 @@ describe('ViewerClient source selection', () => {
     ).toEqual([{ kind: 'display' }, SIM]);
   });
 
+  it('asks for the desktop as soon as the Mac lists its sources', async () => {
+    await fromHost({ display: { available: true }, simulators: [], type: 'sources' });
+    await vi.waitFor(() => expect(selects()).toHaveLength(1));
+    expect(selects()[0].source).toEqual({ kind: 'display' });
+  });
+
+  it('asks for the desktop again after it was refused or a permission was missing', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'consent_denied', message: 'refused', type: 'error' });
+    client.reopenSource(DISPLAY_SOURCE);
+    expect(client.getSnapshot()).toMatchObject({ error: undefined, selected: DISPLAY_SOURCE });
+
+    // View only: the desktop streams and is still chosen, so picking it again would do nothing.
+    await fromHost({ code: 'input_unavailable', message: 'no accessibility', type: 'error' });
+    client.reopenSource(DISPLAY_SOURCE);
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(client.getSnapshot().error).toBeUndefined();
+  });
+
   it('goes back to the source still streaming when viewing the desktop is refused', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);
@@ -115,7 +134,7 @@ describe('ViewerClient source selection', () => {
   });
 
   it('ends the session when the stream host goes away without saying so', async () => {
-    await fromHost({ displays: [], simulators: [], type: 'sources' });
+    await fromHost({ display: { available: false }, simulators: [], type: 'sources' });
     host.close();
     await vi.waitFor(() =>
       expect(client.getSnapshot()).toMatchObject({ connection: 'ended', endReason: 'host_exited' }),

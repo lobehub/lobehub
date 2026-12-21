@@ -102,6 +102,8 @@ export interface ViewerClientOptions {
   onSourceSize?: (size: { height: number; width: number }) => void;
   preferredUdid?: string;
   probe: boolean;
+  /** Leaves the desktop out of what is opened first, for hosts that do not offer it. */
+  simulatorsOnly?: boolean;
   viewerName: string;
 }
 
@@ -204,7 +206,11 @@ export class ViewerClient {
   // ── Commands from the page ─────────────────────────────────────────────────────────────────
 
   selectSource(value: string) {
-    if (value === this.snapshot.selected) return;
+    if (value !== this.snapshot.selected) this.reopenSource(value);
+  }
+
+  /** Asks for `value` even when it is already chosen, e.g. after a permission was given. */
+  reopenSource(value: string) {
     this.input?.reset();
     this.set({ boot: undefined, error: undefined, selected: value });
     this.send({ source: fromSourceValue(value), type: 'select' });
@@ -344,7 +350,7 @@ export class ViewerClient {
           sources: message,
         });
         if (this.snapshot.selected) return;
-        const initial = pickInitialSource(message, this.options.preferredUdid);
+        const initial = pickInitialSource(message, this.options);
         if (initial) this.selectSource(initial);
         break;
       }

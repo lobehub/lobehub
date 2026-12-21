@@ -126,6 +126,10 @@ const StreamViewer = memo<StreamViewerProps>(
             deviceName={name}
             snapshot={snapshot}
             onClose={close.onClose}
+            onReopenSource={(value) => {
+              viewer.reopenSource(value);
+              canvasRef.current?.focus();
+            }}
           />
           <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
           {statsOpen && <StatsPanel stats={snapshot.stats} />}
