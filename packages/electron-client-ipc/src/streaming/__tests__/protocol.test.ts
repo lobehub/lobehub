@@ -104,6 +104,32 @@ describe('parseControlMessage', () => {
     ).toBeUndefined();
   });
 
+  it("accepts a foldable's opened size and how far to open it", () => {
+    const screen = { height: 678, radius: 59, width: 466, x: 26, y: 14 };
+    const fold = {
+      height: 703,
+      hingeRadius: 8,
+      screen: { height: 669, radius: 55, width: 951, x: 17, y: 17 },
+      width: 985,
+    };
+    const body = {
+      buttons: [],
+      fold,
+      height: 706,
+      model: 'iPhone Duo',
+      radius: 80,
+      screen,
+      width: 514,
+    };
+    const message = { body, type: 'device-body', udid: 'A' };
+    expect(parseControlMessage(JSON.stringify(message))).toEqual(message);
+    expect(parseControlMessage(JSON.stringify({ angle: 90, type: 'hinge' }))).toEqual({
+      angle: 90,
+      type: 'hinge',
+    });
+    expect(parseControlMessage(JSON.stringify({ angle: 200, type: 'hinge' }))).toBeUndefined();
+  });
+
   it('rejects a window without a positive integer id', () => {
     for (const windowId of [0, -1, 1.5, '7']) {
       expect(

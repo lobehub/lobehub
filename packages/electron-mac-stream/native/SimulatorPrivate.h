@@ -15,6 +15,8 @@
 - (NSArray *)ioPorts;
 - (id)descriptor;
 - (unsigned short)displayClass;
+- (id)screenProperties;
+- (unsigned int)screenID;
 - (id)framebufferSurface;
 - (void)registerScreenCallbacksWithUUID:(NSUUID *)uuid
                           callbackQueue:(dispatch_queue_t)queue

@@ -8,8 +8,10 @@ import { useTranslation } from 'react-i18next';
 
 import type { DeviceScene } from './client/deviceScene';
 import type { ViewerClient } from './client/ViewerClient';
+import HingeSlider from './HingeSlider';
 
 const styles = stylex.create({
+  aboveSlider: { insetBlockEnd: '48px' },
   device: { pointerEvents: 'none', position: 'absolute', inset: 0 },
   reset: {
     position: 'absolute',
@@ -50,12 +52,16 @@ const DeviceStage = memo<DeviceStageProps>(({ body, onReadyChange, pictureRef, v
       sceneRef.current = scene;
       viewer.setPointLocator(scene.locate);
       const stopPicture = viewer.onPicture(scene.onPicture);
+      const { hinge } = viewer;
+      scene.fold(hinge.getAngle());
+      const stopHinge = hinge.subscribe(() => scene.fold(hinge.getAngle()));
       const observer = new ResizeObserver(() => scene.resize(host.clientWidth, host.clientHeight));
       observer.observe(host);
       onReadyChange(true);
       stop = () => {
         observer.disconnect();
         stopPicture();
+        stopHinge();
         viewer.setPointLocator(undefined);
         sceneRef.current = undefined;
         scene.dispose();
@@ -74,7 +80,12 @@ const DeviceStage = memo<DeviceStageProps>(({ body, onReadyChange, pictureRef, v
 
   return (
     <>
-      <div aria-hidden ref={hostRef} {...stylex.props(styles.device)} />
+      <div
+        aria-hidden
+        ref={hostRef}
+        {...stylex.props(styles.device, body.fold && styles.aboveSlider)}
+      />
+      {body.fold && <HingeSlider hinge={viewer.hinge} />}
       {!facingFront && (
         <span {...stylex.props(styles.reset)}>
           <ActionIcon

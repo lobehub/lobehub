@@ -32,6 +32,13 @@ describe('cameraLayout', () => {
     expect(large.lenses).toEqual(small.lenses);
   });
 
+  it("lays a foldable's two lenses side by side, away from its hinge", () => {
+    const { flash, lenses: pair } = layout('iPhone Duo', 492);
+    expect(pair[1].y).toBe(pair[0].y);
+    expect(pair[1].x).toBeLessThan(492 / 2);
+    expect(flash!.x).toBeGreaterThan(pair[1].x);
+  });
+
   it('has a camera for a device it does not know', () => {
     expect(lenses('iPhone 99 Ultra')).toBeGreaterThan(0);
     expect(lenses('iPad mini (A20 Pro)')).toBe(1);

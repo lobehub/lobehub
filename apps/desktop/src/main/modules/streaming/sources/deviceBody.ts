@@ -34,12 +34,15 @@ const chromeSchema = z.object({
 export type DeviceChrome = z.infer<typeof chromeSchema>;
 
 const displaySchema = z.object({
+  chromeIdentifier: z.string().optional(),
   cornerRadiusUL: z.coerce.number().default(0),
+  cornerRadiusUR: z.coerce.number().optional(),
+  displayType: z.string().optional(),
   height: z.coerce.number().positive(),
   scale: z.coerce.number().positive(),
   width: z.coerce.number().positive(),
 });
-export type DeviceDisplay = z.infer<typeof displaySchema>;
+export type DeviceDisplay = z.input<typeof displaySchema>;
 
 interface Size {
   height: number;
@@ -69,21 +72,35 @@ export const pdfPageSize = (pdf: string): Size | undefined => {
   return box ? { height: Number(box[2]), width: Number(box[1]) } : undefined;
 };
 
+// The inner display and its chrome are described standing up, but a foldable opens on its side.
+const layoutFold = (
+  outer: DeviceDisplay,
+  inner: { chrome: DeviceChrome; display: DeviceDisplay },
+): DeviceBody['fold'] => {
+  const { bottomHeight, leftWidth, rightWidth, topHeight } = inner.chrome.images.sizing;
+  const { cornerRadiusUL, height, scale, width } = displaySchema.parse(inner.display);
+  const screen = { height: width / scale, width: height / scale };
+  return {
+    height: leftWidth + screen.height + rightWidth,
+    hingeRadius: displaySchema.parse(outer).cornerRadiusUL,
+    screen: { ...screen, radius: cornerRadiusUL, x: bottomHeight, y: leftWidth },
+    width: bottomHeight + screen.width + topHeight,
+  };
+};
+
 export const layoutDeviceBody = (options: {
   chrome: DeviceChrome;
   display: DeviceDisplay;
   imageSizes: Record<string, Size | undefined>;
+  inner?: { chrome: DeviceChrome; display: DeviceDisplay };
   model: string;
 }): DeviceBody => {
-  const { chrome, display, imageSizes, model } = options;
+  const { chrome, imageSizes, inner, model } = options;
+  const display = displaySchema.parse(options.display);
   const { bottomHeight, leftWidth, rightWidth, topHeight } = chrome.images.sizing;
   const screen = { height: display.height / display.scale, width: display.width / display.scale };
   const width = leftWidth + screen.width + rightWidth;
   const height = topHeight + screen.height + bottomHeight;
-
-  const radius = chrome.paths.simpleOutsideBorder.cornerRadiusX;
-  // A foldable reports the near-square corner at its hinge, which would reach past the body.
-  const screenRadius = Math.max(display.cornerRadiusUL, radius - Math.max(leftWidth, topHeight), 0);
 
   const buttons: DeviceBody['buttons'] = [];
   let homeButton: DeviceBody['homeButton'];
@@ -103,11 +120,17 @@ export const layoutDeviceBody = (options: {
 
   return {
     buttons,
+    ...(inner && { fold: layoutFold(options.display, inner) }),
     height,
     ...(homeButton && { homeButton }),
     model,
-    radius,
-    screen: { ...screen, radius: screenRadius, x: leftWidth, y: topHeight },
+    radius: chrome.paths.simpleOutsideBorder.cornerRadiusX,
+    screen: {
+      ...screen,
+      radius: display.cornerRadiusUR ?? display.cornerRadiusUL,
+      x: leftWidth,
+      y: topHeight,
+    },
     width,
   };
 };
@@ -115,6 +138,25 @@ export const layoutDeviceBody = (options: {
 const plistValue = async (file: string, key: string, format: 'json' | 'raw') => {
   const { stdout } = await execFileAsync('plutil', ['-extract', key, format, '-o', '-', file]);
   return stdout.trim();
+};
+
+const readChrome = async (identifier: string) => {
+  const name = CHROME_IDENTIFIER.exec(identifier)?.[1];
+  if (!name) throw new Error(`Unknown device chrome ${identifier}.`);
+  const directory = path.join(CHROME_DIRECTORY, `${name}.devicechrome`, 'Contents/Resources');
+  const json = await readFile(path.join(directory, 'chrome.json'), 'utf8');
+  return { chrome: chromeSchema.parse(JSON.parse(json)), directory };
+};
+
+const readImageSizes = async (chrome: DeviceChrome, directory: string) => {
+  const images = [...new Set(chrome.inputs.map((input) => input.image))];
+  const sizes = await Promise.all(
+    images.map(async (image) => {
+      const pdf = await readFile(path.join(directory, `${image}.pdf`), 'latin1').catch(() => '');
+      return [image, pdfPageSize(pdf)] as const;
+    }),
+  );
+  return Object.fromEntries(sizes);
 };
 
 export const readDeviceBody = async (udid: string): Promise<DeviceBody> => {
@@ -125,35 +167,27 @@ export const readDeviceBody = async (udid: string): Promise<DeviceBody> => {
   if (!type) throw new Error(`Simulator ${udid} has no known device type.`);
 
   const resources = path.join(type.bundlePath, 'Contents/Resources');
-  const [identifier, displayJson] = await Promise.all([
+  const [identifier, displaysJson] = await Promise.all([
     plistValue(path.join(resources, 'profile.plist'), 'chromeIdentifier', 'raw'),
-    plistValue(path.join(resources, 'capabilities.plist'), 'capabilities.displays.0', 'json'),
+    plistValue(path.join(resources, 'capabilities.plist'), 'capabilities.displays', 'json'),
   ]);
-  const chromeName = CHROME_IDENTIFIER.exec(identifier)?.[1];
-  if (!chromeName) throw new Error(`Unknown device chrome ${identifier}.`);
+  const displays = z.array(z.unknown()).parse(JSON.parse(displaysJson));
+  const display = displaySchema.parse(displays[0]);
+  const innerDisplay = displays
+    .slice(1)
+    .map((entry) => displaySchema.safeParse(entry).data)
+    .find((entry) => entry?.displayType === 'integrated' && entry.chromeIdentifier);
 
-  const chromeResources = path.join(
-    CHROME_DIRECTORY,
-    `${chromeName}.devicechrome`,
-    'Contents/Resources',
-  );
-  const chrome = chromeSchema.parse(
-    JSON.parse(await readFile(path.join(chromeResources, 'chrome.json'), 'utf8')),
-  );
-  const images = [...new Set(chrome.inputs.map((input) => input.image))];
-  const sizes = await Promise.all(
-    images.map(async (image) => {
-      const pdf = await readFile(path.join(chromeResources, `${image}.pdf`), 'latin1').catch(
-        () => '',
-      );
-      return [image, pdfPageSize(pdf)] as const;
-    }),
-  );
-
+  const { chrome, directory } = await readChrome(identifier);
+  const inner = innerDisplay?.chromeIdentifier && {
+    chrome: (await readChrome(innerDisplay.chromeIdentifier)).chrome,
+    display: innerDisplay,
+  };
   return layoutDeviceBody({
     chrome,
-    display: displaySchema.parse(JSON.parse(displayJson)),
-    imageSizes: Object.fromEntries(sizes),
+    display,
+    imageSizes: await readImageSizes(chrome, directory),
+    ...(inner && { inner }),
     model: type.name,
   });
 };

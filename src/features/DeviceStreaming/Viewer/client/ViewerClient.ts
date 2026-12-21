@@ -16,6 +16,7 @@ import {
 } from '@lobechat/electron-client-ipc/streaming';
 
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
+import { HingeControl } from './hingeControl';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
 import { attachPointerInput, type PointLocator } from './pointerInput';
 import type { RemoteCursor } from './remoteCursor';
@@ -123,6 +124,7 @@ export interface ViewerClientOptions {
 }
 
 export class ViewerClient {
+  readonly hinge = new HingeControl((angle) => this.send({ angle, type: 'hinge' }));
   private snapshot: ViewerSnapshot = {
     connection: 'connecting',
     consentPending: false,
@@ -208,6 +210,7 @@ export class ViewerClient {
     this.timer = undefined;
     this.port?.close();
     this.port = undefined;
+    this.hinge.reset();
     this.end('viewer_closed');
   }
 
@@ -431,6 +434,7 @@ export class ViewerClient {
       }
       case 'device-body': {
         this.set({ body: { body: message.body, udid: message.udid } });
+        this.followFold();
         break;
       }
       case 'boot-progress': {
@@ -444,7 +448,11 @@ export class ViewerClient {
         const streaming = toSourceValue(message.source);
         const previous = this.snapshot.streaming;
         // The Mac opens a fresh input for every source, also one it falls back to by itself.
-        if (streaming !== previous) this.input?.reset();
+        if (streaming !== previous) {
+          this.input?.reset();
+          this.hinge.reset();
+          this.resolution = undefined;
+        }
         this.set({
           boot: undefined,
           consentPending: false,
@@ -632,12 +640,21 @@ export class ViewerClient {
     if (
       this.resolution?.width !== frame.displayWidth ||
       this.resolution.height !== frame.displayHeight
-    )
+    ) {
       this.resolution = { height: frame.displayHeight, width: frame.displayWidth };
+      this.followFold();
+    }
     this.probe?.onFrame(frame);
     frame.close();
     this.framesThisSecond++;
     if (!this.snapshot.hasPicture) this.set({ hasPicture: true });
+  }
+
+  /** A foldable's inner display is the one that is wider than tall. */
+  private followFold() {
+    const { body, streaming } = this.snapshot;
+    if (this.resolution && body?.body.fold && body.udid === streaming)
+      this.hinge.showing(this.resolution.width > this.resolution.height);
   }
 
   // ── Plumbing ───────────────────────────────────────────────────────────────────────────────

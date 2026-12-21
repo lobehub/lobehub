@@ -14,7 +14,9 @@ import {
 } from 'three';
 
 import { buildDevice } from './deviceMesh';
+import type { DeviceModel, ScreenSurface } from './deviceParts';
 import { createFillLight, createKeyLight, createStudio } from './deviceStudio';
+import { buildFoldable, type FoldableBody, type FoldableModel } from './foldableMesh';
 import type { PointLocator } from './pointerInput';
 
 const FIELD_OF_VIEW = 20;
@@ -26,7 +28,14 @@ const MIN_SPEED = 0.000_05;
 const THROW_WINDOW_MS = 60;
 const RETURN_MS = 420;
 const FACING_EPSILON = 0.03;
+/** How far a foldable is opened before its outer display starts to face away. */
+const AJAR = 35;
+const FOLD_REST_MS = 450;
+const TURN_EASING = 0.992;
+const TURNED_EPSILON = 0.002;
 
+const isFoldable = (body: DeviceBody): body is FoldableBody => !!body.fold;
+const clampShare = (share: number) => Math.min(1, Math.max(0, share));
 const nearestTurn = (yaw: number) => Math.round(yaw / (Math.PI * 2)) * Math.PI * 2;
 
 export class DeviceScene {
@@ -35,7 +44,8 @@ export class DeviceScene {
   private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 100, 20_000);
   private readonly raycaster = new Raycaster();
   private readonly texture: CanvasTexture;
-  private readonly device: ReturnType<typeof buildDevice>;
+  private readonly device: DeviceModel;
+  private readonly foldable?: FoldableModel;
   private readonly environment;
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -46,12 +56,17 @@ export class DeviceScene {
   private drag?: { at: number; pointer: number; x: number; y: number };
   private facingFront = true;
   private lastPoint = { x: 0.5, y: 0.5 };
+  private lastSurface?: ScreenSurface;
+  private aspect = 0;
+  private opened = { angle: 0, at: -Infinity };
+  private unfolded = false;
+  private towardOuter = 0;
   private textureSize = '';
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly picture: HTMLCanvasElement,
-    private readonly body: DeviceBody,
+    body: DeviceBody,
     private readonly onFacingFront: (facing: boolean) => void,
   ) {
     this.renderer = new WebGLRenderer({ alpha: true, antialias: true, canvas });
@@ -62,7 +77,7 @@ export class DeviceScene {
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.environment = createStudio(this.renderer);
     this.scene.environment = this.environment.texture;
-    const reach = Math.hypot(body.width, body.height) * 1.1;
+    const reach = Math.hypot(body.fold?.width ?? body.width, body.height) * 1.1;
     this.scene.add(createKeyLight(reach), createFillLight(reach));
 
     this.texture = new CanvasTexture(picture);
@@ -70,7 +85,9 @@ export class DeviceScene {
     this.texture.minFilter = LinearMipmapLinearFilter;
     this.texture.magFilter = LinearFilter;
     this.texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    this.device = buildDevice(body, this.texture);
+    this.foldable = isFoldable(body) ? buildFoldable(body, this.texture) : undefined;
+    this.device = this.foldable ?? buildDevice(body, this.texture);
+    this.foldable?.pose(0, 0);
     this.device.group.rotation.order = 'XYZ';
     this.scene.add(this.device.group);
 
@@ -103,13 +120,25 @@ export class DeviceScene {
   resize(width: number, height: number) {
     if (!width || !height) return;
     this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    const slope = Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
-    const fitHeight = this.body.height / 2 / slope;
-    const fitWidth = this.body.width / 2 / slope / this.camera.aspect;
-    this.camera.position.z = Math.max(fitHeight, fitWidth) * FIT_MARGIN + this.device.screenZ;
-    this.camera.updateProjectionMatrix();
+    this.aspect = width / height;
+    this.fit();
     this.invalidate();
+  }
+
+  /** Opens a foldable by `angle` degrees. */
+  fold(angle: number) {
+    this.opened = { angle, at: performance.now() };
+    this.invalidate();
+  }
+
+  private fit() {
+    if (!this.aspect) return;
+    const { front, height, width } = this.device.view;
+    const slope = Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
+    const distance = Math.max(height, width / this.aspect) / 2 / slope;
+    this.camera.aspect = this.aspect;
+    this.camera.position.z = distance * FIT_MARGIN + front;
+    this.camera.updateProjectionMatrix();
   }
 
   onPicture = () => {
@@ -118,6 +147,9 @@ export class DeviceScene {
     // WebGL texture storage keeps the size it was first given.
     if (size !== this.textureSize) this.texture.dispose();
     this.textureSize = size;
+    // A foldable's inner display is the one that is wider than tall.
+    this.unfolded = this.picture.width > this.picture.height;
+    this.foldable?.showOn(this.unfolded ? 'inner' : 'outer');
     this.texture.needsUpdate = true;
     this.invalidate();
   };
@@ -135,8 +167,7 @@ export class DeviceScene {
 
   locate: PointLocator = (event, clamp) => {
     const box = this.canvas.getBoundingClientRect();
-    const { group, screenZ } = this.device;
-    group.updateMatrixWorld();
+    this.device.group.updateMatrixWorld();
     this.raycaster.setFromCamera(
       new Vector2(
         ((event.clientX - box.x) / box.width) * 2 - 1,
@@ -144,19 +175,34 @@ export class DeviceScene {
       ),
       this.camera,
     );
-    const ray = this.raycaster.ray.applyMatrix4(group.matrixWorld.clone().invert());
+    const { lit, occluders } = this.device;
+    const hits = lit.flatMap((surface) => this.project(surface) ?? []);
+    let hit = hits.find(({ inside }) => inside);
+    if (hit && this.raycaster.intersectObjects(occluders, false)[0]?.distance < hit.distance)
+      hit = undefined;
     // A finger still down has to be lifted somewhere, also once its ray misses the screen.
-    const missed = clamp ? this.lastPoint : undefined;
-    if (ray.direction.z >= 0) return missed;
-    const distance = (screenZ - ray.origin.z) / ray.direction.z;
-    const { screen, height, width } = this.body;
-    const x = (ray.origin.x + ray.direction.x * distance + width / 2 - screen.x) / screen.width;
-    const y = (height / 2 - ray.origin.y - ray.direction.y * distance - screen.y) / screen.height;
-    const inside = x >= 0 && x <= 1 && y >= 0 && y <= 1;
-    if (!inside && !clamp) return undefined;
-    this.lastPoint = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+    if (!hit && clamp) {
+      hit = hits.find(({ surface }) => surface === this.lastSurface);
+      if (!hit) return this.lastPoint;
+    }
+    if (!hit) return undefined;
+    const { surface, x, y } = hit;
+    const [from, to] = surface.u;
+    this.lastSurface = surface;
+    this.lastPoint = { x: from + clampShare(x) * (to - from), y: clampShare(y) };
     return this.lastPoint;
   };
+
+  /** Where the ray meets the plane of `surface`, unless that is seen from behind. */
+  private project(surface: ScreenSurface) {
+    const { height, mesh, width } = surface;
+    const ray = this.raycaster.ray.clone().applyMatrix4(mesh.matrixWorld.clone().invert());
+    const distance = -ray.origin.z / ray.direction.z;
+    if (ray.direction.z >= 0 || distance <= 0) return undefined;
+    const x = (ray.origin.x + ray.direction.x * distance) / width + 0.5;
+    const y = 0.5 - (ray.origin.y + ray.direction.y * distance) / height;
+    return { distance, inside: x >= 0 && x <= 1 && y >= 0 && y <= 1, surface, x, y };
+  }
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || this.drag || this.locate(event, false)) return;
@@ -218,11 +264,30 @@ export class DeviceScene {
     this.frame = undefined;
     const elapsed = Math.max(0, now - this.lastTick);
     this.lastTick = now;
-    const moving = this.advance(now, elapsed);
+    const folding = this.advanceFold(now, elapsed);
+    const moving = this.advance(now, elapsed) || folding;
     this.renderer.render(this.scene, this.camera);
     this.reportFacing();
     if (moving) this.frame = requestAnimationFrame(this.tick);
   };
+
+  /**
+   * Opening turns the outer display away, but the Simulator keeps it lit until about half open.
+   * Left there, the device turns round to show it.
+   */
+  private advanceFold(now: number, elapsed: number) {
+    const { foldable, opened, towardOuter, unfolded } = this;
+    if (!foldable) return false;
+    const hidden = !unfolded && opened.angle > AJAR;
+    const resting = now - opened.at > FOLD_REST_MS;
+    const target = hidden && (resting || towardOuter > 0) ? 1 : 0;
+    const rest = (towardOuter - target) * (this.reducedMotion ? 0 : TURN_EASING ** elapsed);
+    const settled = Math.abs(rest) < TURNED_EPSILON;
+    this.towardOuter = settled ? target : target + rest;
+    foldable.pose(opened.angle, this.towardOuter);
+    this.fit();
+    return !settled || (hidden && !resting);
+  }
 
   private advance(now: number, elapsed: number) {
     const { rotation } = this.device.group;

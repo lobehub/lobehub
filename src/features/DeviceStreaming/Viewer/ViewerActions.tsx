@@ -22,6 +22,7 @@ import { electronStylish } from '@/styles/electron';
 
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import { isDesktopValue } from './client/viewerState';
+import FoldAction from './FoldAction';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
 
@@ -38,6 +39,7 @@ const dotTone = stylex.create({
 
 interface ViewerActionsProps {
   bodyShown?: boolean;
+  foldable: boolean;
   onToggleBody: () => void;
   onToggleStats: () => void;
   snapshot: ViewerSnapshot;
@@ -47,7 +49,7 @@ interface ViewerActionsProps {
 
 /** The title bar's controls right of the source picker. */
 const ViewerActions = memo<ViewerActionsProps>((props) => {
-  const { bodyShown, onToggleBody, onToggleStats, snapshot, statsOpen, viewer } = props;
+  const { bodyShown, foldable, onToggleBody, onToggleStats, snapshot, statsOpen, viewer } = props;
   const { t } = useTranslation('device');
   const { clipboardBusy, connection, sound, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
@@ -104,6 +106,7 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
           onClick={onToggleBody}
         />
       )}
+      {simulator && foldable && <FoldAction hinge={viewer.hinge} />}
       {simulator && (
         <DropdownMenu
           placement={'bottomRight'}

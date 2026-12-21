@@ -96,6 +96,7 @@ const StreamViewer = memo<StreamViewerProps>(
           actions: (
             <ViewerActions
               bodyShown={body && bodyWanted}
+              foldable={!!body?.fold}
               snapshot={snapshot}
               statsOpen={statsOpen}
               viewer={viewer}

@@ -56,6 +56,11 @@ describe('ViewerClient source selection', () => {
     expect(client.getSnapshot().body).toEqual({ body, udid: 'A' });
   });
 
+  it('sends how far to open a foldable', async () => {
+    client.hinge.set(120);
+    await vi.waitFor(() => expect(sent).toContainEqual({ angle: 120, type: 'hinge' }));
+  });
+
   it('lets any source be chosen after one failed to open in place of the previous', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);

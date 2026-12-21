@@ -57,7 +57,7 @@ import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
 import { ScreenLockGuard } from './screenLock';
-import { applySimulatorInput } from './simulatorInputBridge';
+import { applySimulatorInput, type SimulatorPanel } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
 
 const ENCODER_REPORT_MS = 1000;
@@ -65,6 +65,7 @@ const ENCODER_REPORT_MS = 1000;
 interface OpenedSource {
   applyInput?: (message: InputMessage) => void;
   closeInput: () => void;
+  hinge?: (angle: number) => void;
   /** A window's app and title, for the streaming indicator. */
   name?: string;
   /** Width in points of the desktop or window captured, which the viewer scales the cursor by. */
@@ -117,6 +118,7 @@ export class PublisherController {
   private hello?: Extract<ControlMessage, { type: 'hello' }>;
   private stream?: VideoStream;
   private applyInput?: (message: InputMessage) => void;
+  private hinge?: (angle: number) => void;
   /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
   private desktopAllowed = false;
   /** The source being streamed. */
@@ -238,6 +240,8 @@ export class PublisherController {
     } else if (message.type === 'audio') {
       this.audioChoice = message.enabled;
       this.applyAudio();
+    } else if (message.type === 'hinge') {
+      this.hinge?.(message.angle);
     } else if (message.type === 'unlock') {
       this.unlockScreen(message.password);
     }
@@ -393,6 +397,7 @@ export class PublisherController {
           : this.openSimulator(source.udid, codec, handlers);
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
+    this.hinge = opened.hinge;
     this.current = source;
     if (source.kind === 'simulator') void this.sendDeviceBody(source.udid);
     else this.screenLock.watch();
@@ -419,6 +424,7 @@ export class PublisherController {
           this.current = undefined;
           this.stream = undefined;
           this.applyInput = undefined;
+          this.hinge = undefined;
           this.options.onPublishing?.(viewerName, undefined);
         }
       },
@@ -440,6 +446,7 @@ export class PublisherController {
         },
       },
     );
+    let panel: SimulatorPanel | undefined;
     try {
       const stream = openSimulatorStream(
         {
@@ -449,11 +456,18 @@ export class PublisherController {
           lowLatency: true,
           udid,
         },
-        handlers,
+        {
+          ...handlers,
+          onEvent: (event) => {
+            if (event.type === 'panel') panel = event;
+            else handlers.onEvent?.(event);
+          },
+        },
       );
       return {
-        applyInput: (message: InputMessage) => applySimulatorInput(input, message),
+        applyInput: (message: InputMessage) => applySimulatorInput(input, message, panel),
         closeInput: () => input.close(),
+        hinge: (angle) => input.hinge(angle),
         stream,
       };
     } catch (error) {

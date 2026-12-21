@@ -3,9 +3,12 @@ import { BufferGeometry, Float32BufferAttribute, Shape, ShapeGeometry } from 'th
 const CORNER_SEGMENTS = 32;
 const ARC_SEGMENTS = 12;
 
+/** Counterclockwise from the top right. */
+export type CornerRadii = [number, number, number, number];
+
 export interface Size {
   height: number;
-  radius: number;
+  radius: CornerRadii | number;
   width: number;
 }
 
@@ -15,6 +18,18 @@ export interface ProfilePoint {
   normal: [out: number, forward: number];
   z: number;
 }
+
+const MIN_RADIUS = 0.01;
+
+const cornersOf = ({ height, radius, width }: Size) =>
+  (Array.isArray(radius) ? radius : [radius, radius, radius, radius]).map((wanted, quarter) => {
+    const r = Math.max(MIN_RADIUS, Math.min(wanted, width / 2, height / 2));
+    return {
+      r,
+      x: (quarter === 0 || quarter === 3 ? 1 : -1) * (width / 2 - r),
+      y: (quarter < 2 ? 1 : -1) * (height / 2 - r),
+    };
+  });
 
 const arc = (
   from: number,
@@ -52,15 +67,11 @@ export const raisedProfile = (height: number, foot: number, edge: number): Profi
   })),
 ];
 
-export const roundedRect = ({ height, radius, width }: Size) => {
-  const r = Math.max(0.01, Math.min(radius, width / 2, height / 2));
-  const x = width / 2 - r;
-  const y = height / 2 - r;
-  return new Shape()
-    .absarc(x, y, r, 0, Math.PI / 2, false)
-    .absarc(-x, y, r, Math.PI / 2, Math.PI, false)
-    .absarc(-x, -y, r, Math.PI, Math.PI * 1.5, false)
-    .absarc(x, -y, r, Math.PI * 1.5, Math.PI * 2, false);
+export const roundedRect = (size: Size) => {
+  const shape = new Shape();
+  for (const [quarter, { r, x, y }] of cornersOf(size).entries())
+    shape.absarc(x, y, r, (quarter * Math.PI) / 2, ((quarter + 1) * Math.PI) / 2, false);
+  return shape;
 };
 
 export const flatPanel = (size: Size) => new ShapeGeometry(roundedRect(size), CORNER_SEGMENTS);
@@ -69,16 +80,13 @@ export const flatPanel = (size: Size) => new ShapeGeometry(roundedRect(size), CO
  * Sweeps `profile`, listed front to back, around a rounded rectangle. Unlike a beveled
  * ExtrudeGeometry its normals are exact, so metal shows no facets along the edges.
  */
-export const loft = ({ height, radius, width }: Size, profile: ProfilePoint[]) => {
-  const r = Math.min(radius, width / 2, height / 2);
-  const contour = [0, 1, 2, 3].flatMap((quarter) => {
-    const x = (quarter === 0 || quarter === 3 ? 1 : -1) * (width / 2 - r);
-    const y = (quarter < 2 ? 1 : -1) * (height / 2 - r);
-    return Array.from({ length: CORNER_SEGMENTS + 1 }, (_, index) => {
+export const loft = (size: Size, profile: ProfilePoint[]) => {
+  const contour = cornersOf(size).flatMap(({ r, x, y }, quarter) =>
+    Array.from({ length: CORNER_SEGMENTS + 1 }, (_, index) => {
       const angle = ((quarter + index / CORNER_SEGMENTS) * Math.PI) / 2;
-      return { cos: Math.cos(angle), sin: Math.sin(angle), x, y };
-    });
-  });
+      return { cos: Math.cos(angle), r, sin: Math.sin(angle), x, y };
+    }),
+  );
 
   const position: number[] = [];
   const normal: number[] = [];
@@ -88,7 +96,7 @@ export const loft = ({ height, radius, width }: Size, profile: ProfilePoint[]) =
     normal: [out, forward],
     z,
   } of profile) {
-    for (const { cos, sin, x, y } of contour) {
+    for (const { cos, r, sin, x, y } of contour) {
       position.push(x + cos * (r - inset), y + sin * (r - inset), z);
       normal.push(cos * out, sin * out, forward);
     }
@@ -110,7 +118,7 @@ export const loft = ({ height, radius, width }: Size, profile: ProfilePoint[]) =
     const { inset, z } = profile[ring];
     position.push(0, 0, z);
     normal.push(0, 0, forward);
-    for (const { cos, sin, x, y } of contour) {
+    for (const { cos, r, sin, x, y } of contour) {
       position.push(x + cos * (r - inset), y + sin * (r - inset), z);
       normal.push(0, 0, forward);
     }

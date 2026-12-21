@@ -63,14 +63,30 @@ describe('layoutDeviceBody', () => {
     expect(body.homeButton).toEqual({ diameter: 50, y: 1190 - 65 + 25 });
   });
 
-  it('keeps a screen with a square hinge side inside the rounded body', () => {
-    const { screen } = layoutDeviceBody({
-      chrome: chrome([], { bottom: 14, side: 26, top: 14 }),
-      display: { cornerRadiusUL: 8, height: 2034, scale: 3, width: 1398 },
+  it('lays a foldable out closed, and opened on its side from its inner display', () => {
+    const body = layoutDeviceBody({
+      chrome: {
+        images: {
+          sizing: { bottomHeight: 14, leftWidth: 26, rightWidth: 22, topHeight: 14 },
+        },
+        inputs: [],
+        paths: { simpleOutsideBorder: { cornerRadiusX: 80 } },
+      },
+      display: { cornerRadiusUL: 8, cornerRadiusUR: 59, height: 2034, scale: 3, width: 1398 },
       imageSizes: {},
+      inner: {
+        chrome: chrome([], 17),
+        display: { cornerRadiusUL: 55, cornerRadiusUR: 55, height: 2853, scale: 3, width: 2007 },
+      },
       model: 'iPhone Duo',
     });
-    expect(screen.radius).toBe(54);
+    expect(body).toMatchObject({ height: 706, screen: { radius: 59, x: 26, y: 14 }, width: 514 });
+    expect(body.fold).toEqual({
+      height: 703,
+      hingeRadius: 8,
+      screen: { height: 669, radius: 55, width: 951, x: 17, y: 17 },
+      width: 985,
+    });
   });
 
   it('leaves out a button whose image is missing', () => {

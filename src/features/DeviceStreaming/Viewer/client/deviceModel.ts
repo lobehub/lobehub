@@ -80,9 +80,20 @@ const singlePlateau = (width: number): CameraLayout => ({
   lenses: [point(0.195, 0.185)],
 });
 
+const foldable = (): CameraLayout => ({
+  bump: { height: 130, radius: 65, width: 340, x: 34, y: 22 },
+  flash: { x: 308, y: 87 },
+  lensRadius: 47,
+  lenses: [
+    { x: 101, y: 87 },
+    { x: 205, y: 87 },
+  ],
+});
+
 const generation = (model: string) => Number(/^iPhone (\d+)/.exec(model)?.[1] ?? Infinity);
 const isTablet = (model: string) => model.startsWith('iPad');
 const isAir = (model: string) => model.startsWith('iPhone Air');
+const isFoldable = (model: string) => model.startsWith('iPhone Duo');
 const isPro = (model: string) => /^iPhone \d+ Pro/.test(model);
 const isUnibody = (model: string) => isPro(model) && generation(model) >= 17;
 const hasHomeButton = (model: string) => /^iPod|^iPhone (?:SE|[678]\b)/.test(model);
@@ -93,6 +104,7 @@ const hasSingleCamera = (model: string) =>
 export const cameraLayout = ({ model, width }: Pick<DeviceBody, 'model' | 'width'>) => {
   if (isTablet(model)) return tablet();
   if (isAir(model)) return singlePlateau(width);
+  if (isFoldable(model)) return foldable();
   if (hasSingleCamera(model)) return single();
   if (isPro(model)) return isUnibody(model) ? triplePlateau(width) : triple();
   const number = generation(model);
@@ -103,6 +115,8 @@ export const cameraLayout = ({ model, width }: Pick<DeviceBody, 'model' | 'width
 export const deviceForm = ({ model }: Pick<DeviceBody, 'model'>): DeviceForm => {
   if (isTablet(model)) return { backEdge: 7, glassBack: false, thickness: 30 };
   if (isAir(model)) return { backEdge: 7, glassBack: true, thickness: 33 };
+  // One half of it, less the gap the closed halves keep.
+  if (isFoldable(model)) return { backEdge: 7, glassBack: true, thickness: 29 };
   if (isUnibody(model)) {
     return {
       backEdge: 16,
