@@ -1,3 +1,4 @@
+import { isDesktop } from '@lobechat/const';
 import { type SWRResponse } from 'swr';
 
 import { useOnlyFetchOnceSWR } from '@/libs/swr';
@@ -6,6 +7,7 @@ import { globalService } from '@/services/global';
 import { type StoreSetter } from '@/store/types';
 import { type GlobalRuntimeConfig } from '@/types/serverConfig';
 
+import { writeCachedRuntimeConfig } from './desktopCache';
 import { type ServerConfigStore } from './store';
 
 const CLOUD_DESKTOP_BUSINESS_FEATURES_FLAG = '__LOBECLOUD_DESKTOP_BUSINESS_FEATURES__';
@@ -49,7 +51,11 @@ export class ServerConfigActionImpl {
     void get;
   }
 
-  useInitServerConfig = (): SWRResponse<GlobalRuntimeConfig> => {
+  /**
+   * @param userId The signed-in user the config is fetched for. Desktop caches
+   * the response under it for the next launch (`readCachedRuntimeConfig`).
+   */
+  useInitServerConfig = (userId?: string): SWRResponse<GlobalRuntimeConfig> => {
     return useOnlyFetchOnceSWR<GlobalRuntimeConfig>(
       serverConfigKeys.get,
       () => globalService.getGlobalConfig(),
@@ -60,6 +66,7 @@ export class ServerConfigActionImpl {
         },
         onSuccess: (data) => {
           this.#set(applyRuntimeConfig(data), false, 'initServerConfig');
+          if (isDesktop) void writeCachedRuntimeConfig(userId, data);
         },
       },
     );

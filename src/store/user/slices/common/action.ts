@@ -12,6 +12,7 @@ import { analyticsClient } from '@/libs/analytics/client';
 import {
   cacheScope,
   createReplicaSlice,
+  identityScopeOf,
   type ReplicaLens,
   type ReplicaSyncResult,
   revalidateReplica,
@@ -29,7 +30,7 @@ import { setNamespace } from '@/utils/storeDebug';
 import { writeUserDisplaySnapshot } from '../../displaySnapshot';
 import { userGeneralSettingsSelectors } from '../settings/selectors';
 import type { CommonState } from './initialState';
-import { createUserStateResource, USER_STATE_KEY } from './projection';
+import { createUserStateResource, toPersistedUserState, USER_STATE_KEY } from './projection';
 
 const n = setNamespace('common');
 
@@ -150,11 +151,18 @@ export class CommonActionImpl {
         merge: (incoming, confirmed) => (isEqual(incoming, confirmed) ? undefined : incoming),
         set: this.#set,
         stateKey: 'userStateReplica',
+        toPersisted: toPersistedUserState,
         view,
       });
     }
 
     return this.#userState;
+  };
+
+  /** Drop the payload persisted for `userId` (desktop) once that user signs out. */
+  clearPersistedUserState = async (userId: string | undefined): Promise<void> => {
+    if (!userId) return;
+    await this.#ensureUserState().clearScope(identityScopeOf(userId));
   };
 
   /**
@@ -268,11 +276,12 @@ export class CommonActionImpl {
       revalidateOnReconnect: false,
       onError: (error, { isActive }) => {
         // The replica forwards a failed bootstrap even after an identity /
-        // workspace switch, so its captured scope can still clean up. This
-        // resource is memory-only, so there is nothing of the previous identity
-        // to purge — and `isActive: false` means the failure belongs to that
-        // previous identity, which must not paint the current one's error state
-        // (`isUserStateInitError`) over its loading state.
+        // workspace switch, so its captured scope can still clean up. A failed
+        // request invalidates nothing persisted (desktop), so there is nothing
+        // of the previous identity to purge — and `isActive: false` means the
+        // failure belongs to that previous identity, which must not paint the
+        // current one's error state (`isUserStateInitError`) over its loading
+        // state.
         if (!isActive) return;
         // Record the init failure so gated tabs (Advanced / ServiceModel) can
         // render error + Retry instead of a permanent skeleton.
