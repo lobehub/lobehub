@@ -77,7 +77,7 @@ const DISCONNECT_GRACE_MS = 10_000;
  * How long a session may take to connect at all. The peer can stay silent for good: a gateway
  * without the streaming relay drops the open, and so does a desktop too old to publish.
  */
-const CONNECT_TIMEOUT_MS = 30_000;
+export const CONNECT_TIMEOUT_MS = 30_000;
 
 // A session macOS keeps off the local network may still connect through a reflexive or relayed
 // candidate; past this it ends with what to allow instead of waiting out the connect timeout.
