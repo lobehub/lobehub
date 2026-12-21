@@ -1,6 +1,8 @@
 'use client';
 
-import { Avatar, Button, createStaticStyles, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import { Avatar, Button, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,14 +10,16 @@ import { useSession } from '@/libs/better-auth/auth-client';
 
 import { useInteractionDetails } from '../useInteractionDetails';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  row: css`
-    padding-block: 12px;
-    padding-inline: 14px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 12px;
-  `,
-}));
+const styles = stylex.create({
+  row: {
+    paddingBlock: '12px',
+    paddingInline: '14px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '12px',
+  },
+});
 
 interface ConsentAccountProps {
   disabled?: boolean;
@@ -38,7 +42,7 @@ const ConsentAccount = memo<ConsentAccountProps>(({ disabled, onSwitch, switchin
   const name = user?.name || user?.email || '';
 
   return (
-    <Flexbox horizontal align={'center'} className={styles.row} gap={12}>
+    <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.row)}>
       {isPending || !user ? (
         <>
           <Skeleton.Avatar size={32} />

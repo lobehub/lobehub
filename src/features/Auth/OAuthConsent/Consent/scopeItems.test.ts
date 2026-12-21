@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { redirectHostOf, scopeItemsFor } from './scopeItems';
 
 describe('scopeItemsFor', () => {
+  it('gives each scope family its own icon and falls back for unknown ones', () => {
+    const items = scopeItemsFor(['file:read', 'model:invoke', 'workspace:read', 'future:thing']);
+
+    expect(items.map((item) => item.icon)).toEqual(['file', 'model', 'workspace', 'other']);
+  });
+
   it('folds the sign-in scopes into one row and lists offline access last', () => {
     const items = scopeItemsFor([
       'openid',

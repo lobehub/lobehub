@@ -15,8 +15,8 @@ import ConsentHeader from './ConsentHeader';
 import { consentViewFor } from './consentView';
 import DesktopConsent from './DesktopConsent';
 import ReviewTarget from './ReviewTarget';
-import ScopeList from './ScopeList';
 import { redirectHostOf, scopeItemsFor } from './scopeItems';
+import ScopeList from './ScopeList';
 
 interface ClientProps {
   acceptanceReview?: OidcInteractionDetailsResponse['acceptanceReview'];

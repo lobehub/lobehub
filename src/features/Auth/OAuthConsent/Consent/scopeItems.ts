@@ -2,25 +2,49 @@ import { isOAuthApiScope } from '@lobechat/const';
 
 import { scopeDescriptionKey } from './scopeDescription';
 
-export type ScopeItemIcon =
-  | 'acceptance'
-  | 'agent'
-  | 'generation'
-  | 'identity'
-  | 'keepAlive'
-  | 'run'
-  | 'sync'
-  | 'tool'
-  | 'other';
+/** Scope families with their own icon; any other family falls back to `other`. */
+const ICON_FAMILIES = [
+  'acceptance',
+  'agent',
+  'artboard',
+  'artifact',
+  'bot',
+  'chat',
+  'dashboard',
+  'device',
+  'document',
+  'eval',
+  'file',
+  'generation',
+  'knowledge',
+  'mcp',
+  'model',
+  'oauth_app',
+  'project',
+  'run',
+  'share',
+  'sync',
+  'tool',
+  'trace',
+  'trash',
+  'usage',
+  'user',
+  'widget',
+  'workspace',
+] as const;
+
+export type ScopeItemIcon = (typeof ICON_FAMILIES)[number] | 'identity' | 'keepAlive' | 'other';
+
+const ICON_FAMILY_SET: ReadonlySet<string> = new Set(ICON_FAMILIES);
 
 /** One row of the consent page's permission list. */
 export interface ScopeItem {
   /** The raw API scope, shown small for API scopes only. */
   code?: string;
-  icon: ScopeItemIcon;
-  key: string;
   /** i18n key (namespace `oauth`) of the row's second line, if any. */
   detailKey?: string;
+  icon: ScopeItemIcon;
+  key: string;
   /** i18n key (namespace `oauth`) of the row's title. */
   titleKey: string;
 }
@@ -29,29 +53,7 @@ const IDENTITY_SCOPES = new Set(['openid', 'profile', 'email']);
 
 const iconFor = (scope: string): ScopeItemIcon => {
   const family = scope.split(':')[0];
-  switch (family) {
-    case 'acceptance': {
-      return 'acceptance';
-    }
-    case 'agent': {
-      return 'agent';
-    }
-    case 'generation': {
-      return 'generation';
-    }
-    case 'run': {
-      return 'run';
-    }
-    case 'sync': {
-      return 'sync';
-    }
-    case 'tool': {
-      return 'tool';
-    }
-    default: {
-      return 'other';
-    }
-  }
+  return ICON_FAMILY_SET.has(family) ? (family as ScopeItemIcon) : 'other';
 };
 
 /**

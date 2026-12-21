@@ -1,29 +1,38 @@
 'use client';
 
-import { Avatar, Center, createStaticStyles, Flexbox, Icon, Text } from '@lobehub/ui';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@lobechat/const/iconSize';
+import { Avatar, Center, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { KeyRoundIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import { ProductLogo } from '@/components/Branding';
 
-const LOGO_SIZE = 48;
+const LOGO_SIZE = ICON_DISPLAY_SIZE.lg;
+/** Size of a logo drawn inside the tile, leaving its padding around it. */
+const INNER_LOGO_SIZE = ICON_DISPLAY_SIZE.sm;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  connector: css`
-    width: 28px;
-    border-block-start: 1px dashed ${cssVar.colorBorder};
-  `,
-  tile: css`
-    overflow: hidden;
-
-    width: ${LOGO_SIZE}px;
-    height: ${LOGO_SIZE}px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 12px;
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-}));
+const styles = stylex.create({
+  connector: {
+    width: '28px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: cssVar.colorBorder,
+  },
+  tile: {
+    overflow: 'hidden',
+    // StyleX only compiles literals here: this is ICON_DISPLAY_SIZE.lg.
+    width: '48px',
+    height: '48px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '12px',
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+});
 
 interface ConsentHeaderProps {
   clientDisplayName: string;
@@ -39,7 +48,7 @@ const ConsentHeader = memo<ConsentHeaderProps>(
   ({ clientDisplayName, host, isFirstParty, logoUrl, title }) => (
     <Flexbox align={'center'} gap={16}>
       <Flexbox horizontal align={'center'} gap={10}>
-        <Center className={styles.tile}>
+        <Center {...stylex.props(styles.tile)}>
           {logoUrl ? (
             <Avatar
               alt={clientDisplayName}
@@ -48,16 +57,16 @@ const ConsentHeader = memo<ConsentHeaderProps>(
               size={LOGO_SIZE - 2}
             />
           ) : isFirstParty ? (
-            <ProductLogo size={32} />
+            <ProductLogo size={INNER_LOGO_SIZE} />
           ) : (
-            <Icon icon={KeyRoundIcon} size={22} />
+            <Icon icon={KeyRoundIcon} size={ICON_SIZE.xxl} />
           )}
         </Center>
         {!isFirstParty && (
           <>
-            <div className={styles.connector} />
-            <Center className={styles.tile}>
-              <ProductLogo size={32} />
+            <div {...stylex.props(styles.connector)} />
+            <Center {...stylex.props(styles.tile)}>
+              <ProductLogo size={INNER_LOGO_SIZE} />
             </Center>
           </>
         )}
