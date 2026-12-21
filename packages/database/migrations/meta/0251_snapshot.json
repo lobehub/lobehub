@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "1bcb5c70-25f8-413f-a7bf-4163f14c7055",
+  "id": "1e9debfe-4c43-4b76-88ac-430c1e760516",
   "policies": {},
   "prevId": "3c066a19-3957-4338-a251-d746503cab68",
   "roles": {},
@@ -22142,14 +22142,6 @@
         "emoji_packs_workspace_shape_check": {
           "name": "emoji_packs_workspace_shape_check",
           "value": "\"emoji_packs\".\"scope\" <> 'workspace' OR (\"emoji_packs\".\"workspace_id\" IS NOT NULL AND \"emoji_packs\".\"user_id\" IS NULL)"
-        },
-        "emoji_packs_agent_shape_check": {
-          "name": "emoji_packs_agent_shape_check",
-          "value": "\"emoji_packs\".\"scope\" <> 'agent' OR (\"emoji_packs\".\"user_id\" IS NULL AND \"emoji_packs\".\"workspace_id\" IS NULL)"
-        },
-        "emoji_packs_agent_owner_check": {
-          "name": "emoji_packs_agent_owner_check",
-          "value": "\"emoji_packs\".\"agent_id\" IS NULL OR \"emoji_packs\".\"scope\" = 'agent'"
         },
         "emoji_packs_favorites_owner_check": {
           "name": "emoji_packs_favorites_owner_check",

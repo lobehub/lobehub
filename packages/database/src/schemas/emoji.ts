@@ -40,8 +40,9 @@ export const emojiPacks = pgTable(
     /** Owner of a `workspace` pack. NULL on `user` packs. */
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
     /**
-     * Owner of an `agent` pack: what an Agent makes in its runs, whoever asked it. Cleared, not
-     * cascaded, when the Agent is deleted, so stickers it already sent keep resolving.
+     * Owner of an `agent` pack: what an Agent makes in its runs, whoever asked it. Such a pack
+     * has no `user_id` or `workspace_id`; the emoji repository keeps that shape, not a CHECK.
+     * Cleared, not cascaded, when the Agent is deleted, so stickers it already sent keep resolving.
      */
     agentId: text('agent_id').references(() => agents.id, { onDelete: 'set null' }),
     kind: text('kind').$type<EmojiPackKind>().notNull(),
@@ -67,12 +68,6 @@ export const emojiPacks = pgTable(
       'emoji_packs_workspace_shape_check',
       sql`${t.scope} <> 'workspace' OR (${t.workspaceId} IS NOT NULL AND ${t.userId} IS NULL)`,
     ),
-    // `agent_id` alone may be NULL: the Agent was deleted and the pack lives on for history.
-    check(
-      'emoji_packs_agent_shape_check',
-      sql`${t.scope} <> 'agent' OR (${t.userId} IS NULL AND ${t.workspaceId} IS NULL)`,
-    ),
-    check('emoji_packs_agent_owner_check', sql`${t.agentId} IS NULL OR ${t.scope} = 'agent'`),
     check(
       'emoji_packs_favorites_owner_check',
       sql`${t.kind} <> 'favorites' OR ${t.scope} = 'user'`,
