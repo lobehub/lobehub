@@ -76,6 +76,45 @@ afterEach(async () => {
 });
 
 describe('ChunkModel', () => {
+  it.each(['publish', 'visibility', 'transfer'])(
+    'locks the transcript before the file during %s',
+    async (operation) => {
+      const order: string[] = [];
+      const stop = new Error('first row lock');
+      const lock = (table: unknown) => {
+        order.push(table === documents ? 'documents' : 'files');
+        throw stop;
+      };
+      const tx = {
+        execute: async () => {},
+        query: { files: { findFirst: async () => ({ id: 'file' }) } },
+        select: () => ({
+          from: (table: unknown) => ({ where: () => ({ for: () => lock(table) }) }),
+        }),
+        update: lock,
+      };
+      const db = {
+        transaction: (run: (txArg: unknown) => unknown) => run(tx),
+      } as unknown as LobeChatDatabase;
+      const file = new FileModel(db, userId, workspaceId);
+      const write =
+        operation === 'publish'
+          ? new ChunkModel(db, userId, workspaceId).publishVideo({
+              fileId: 'file',
+              taskId: 'task',
+              url: 'video.ts',
+              content: 'text',
+              items: [{ text: 'text', index: 0 }],
+              assertActive: () => {},
+            })
+          : operation === 'visibility'
+            ? file.setVisibility('file', 'public')
+            : file.transferTo('file', null, userId);
+      await expect(write).rejects.toBe(stop);
+      expect(order).toEqual(['documents']);
+    },
+  );
+
   it('publishes one private transcript and rolls back stale or incomplete replacements', async () => {
     const model = new ChunkModel(serverDB, userId, workspaceId);
     const taskId = uuid();

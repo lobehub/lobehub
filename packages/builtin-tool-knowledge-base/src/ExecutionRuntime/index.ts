@@ -105,7 +105,7 @@ const MAX_PARENT_DEPTH = 64;
 interface RagService {
   getFileContents: (fileIds: string[], signal?: AbortSignal) => Promise<FileContentResult[]>;
   semanticSearchForChat: (
-    params: { knowledgeIds?: string[]; query: string; topK: number },
+    params: { knowledgeIds?: string[]; query: string; topK: number; toolMessageId?: string },
     signal?: AbortSignal,
   ) => Promise<{
     chunks: any[];
@@ -337,7 +337,7 @@ export class KnowledgeBaseExecutionRuntime {
       }
 
       const result = await this.ragService.semanticSearchForChat(
-        { knowledgeIds: options?.knowledgeBaseIds, query, topK },
+        { knowledgeIds: options?.knowledgeBaseIds, query, topK, toolMessageId: options?.messageId },
         options?.signal,
       );
 

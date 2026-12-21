@@ -54,6 +54,7 @@ import {
   notAgentShareFile,
   ownChatAttachment,
 } from '../utils/fileVisibility';
+import { lockVideoTranscript } from '../utils/lockVideoTranscript';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /**
@@ -759,6 +760,7 @@ export class FileModel {
     const fromVisibility = visibility === 'public' ? 'private' : 'public';
 
     return this.db.transaction(async (tx) => {
+      await lockVideoTranscript(tx, fileId);
       const changed = await tx
         .update(files)
         .set({ updatedAt: new Date(), visibility })
@@ -806,6 +808,7 @@ export class FileModel {
     targetVisibility?: 'private' | 'public',
   ): Promise<{ fileId: string }> => {
     return this.db.transaction(async (trx) => {
+      await lockVideoTranscript(trx, fileId);
       const file = await trx.query.files.findFirst({
         where: and(eq(files.id, fileId), this.ownership()),
       });

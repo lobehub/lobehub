@@ -29,6 +29,7 @@ import {
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { insertInBatches } from '../utils/batchInsert';
+import { lockVideoTranscript } from '../utils/lockVideoTranscript';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 interface FrameScope {
@@ -115,9 +116,7 @@ export class ChunkModel {
     if (!items.length || !content) throw new Error('Empty video index');
     await this.db.transaction(async (tx) => {
       const scope = { userId: this.userId, workspaceId: this.workspaceId };
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${'parseFile:' + fileId})::bigint)`,
-      );
+      await lockVideoTranscript(tx, fileId);
       const [file] = await tx
         .select()
         .from(files)

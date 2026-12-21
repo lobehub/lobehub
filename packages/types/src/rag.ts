@@ -14,6 +14,7 @@ export const clampSemanticSearchTopK = (topK: number, fallback: number): number 
 export const SemanticSearchSchema = z.object({
   fileIds: z.array(z.string()).optional(),
   knowledgeIds: z.array(z.string()).optional(),
+  toolMessageId: z.string().optional(),
   query: z.string(),
   topK: z
     .number()

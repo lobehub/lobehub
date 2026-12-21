@@ -23,6 +23,7 @@ import { DocumentService } from '@/server/services/document';
 import { FileService } from '@/server/services/file';
 import { videoPreviewKey } from '@/server/services/file/videoPreview';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
+import { resolveClientSearchMounts } from '@/server/services/knowledgeBase/clientMounts';
 import { resolveFileEmbeddingModel } from '@/server/services/knowledgeBase/fileEmbeddingModel';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 
@@ -235,7 +236,9 @@ export const chunkRouter = router({
   semanticSearchForChat: chunkProcedure
     .input(SemanticSearchSchema)
     .mutation(async ({ ctx, input }) => {
-      const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(input);
+      const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(input, {
+        resolveUsableKnowledgeBaseIds: (ids) => resolveClientSearchMounts(ctx, input, ids),
+      });
 
       // Backward compatibility: if BM25 was not attempted (no KB scope) AND
       // vector failed, surface the original TRPCError so existing chat flows
