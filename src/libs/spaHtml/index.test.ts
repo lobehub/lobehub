@@ -53,6 +53,30 @@ describe('renderSpaHtml', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
   });
 
+  it('drops the bootstrap when the client disconnects before it settles', async () => {
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const res = renderSpaHtml(shellTemplate, {
+        bootstrap: promise,
+        seoMeta: '',
+        serverConfig: {},
+      });
+      const reader = res.body!.getReader();
+      await reader.read();
+      await reader.cancel();
+
+      resolve({ userState: {} });
+      // Node reports a detached rejection only after the tick's microtasks drain.
+      await new Promise((settle) => setImmediate(settle));
+
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('closes the page without a bootstrap when there is none', async () => {
     const res = renderSpaHtml(shellTemplate, {
       bootstrap: Promise.resolve(undefined),

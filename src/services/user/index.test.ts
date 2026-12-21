@@ -28,6 +28,12 @@ vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: mockLambdaClient,
 }));
 
+const mockCacheScope = vi.hoisted(() => ({ current: 'user-1:personal' }));
+
+vi.mock('@/libs/swr/useCacheScope', () => ({
+  getCacheScope: () => mockCacheScope.current,
+}));
+
 describe('UserService', () => {
   testService(UserService);
 
@@ -134,6 +140,24 @@ describe('UserService', () => {
       query.mockResolvedValueOnce(mockState);
       await userService.getUserState();
       expect(query).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not hand an in-flight request to another identity', async () => {
+      const query = mockLambdaClient.user.getUserState.query;
+      query.mockClear();
+      const previous = Promise.withResolvers<{ userId: string }>();
+      query.mockReturnValueOnce(previous.promise);
+      query.mockResolvedValueOnce({ userId: 'user-2' });
+
+      const first = userService.getUserState();
+      mockCacheScope.current = 'user-2:personal';
+      const second = userService.getUserState();
+      previous.resolve({ userId: 'user-1' });
+
+      await expect(first).resolves.toEqual({ userId: 'user-1' });
+      await expect(second).resolves.toEqual({ userId: 'user-2' });
+      expect(query).toHaveBeenCalledTimes(2);
+      mockCacheScope.current = 'user-1:personal';
     });
 
     it('answers the first call from the server-rendered bootstrap', async () => {

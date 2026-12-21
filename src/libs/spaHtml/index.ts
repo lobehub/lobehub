@@ -105,11 +105,18 @@ const streamWithBootstrap = (html: string, bootstrap: Promise<unknown>): Respons
   const split = html.lastIndexOf(BODY_CLOSE);
   const [head, tail] = split === -1 ? [html, ''] : [html.slice(0, split), html.slice(split)];
   const encoder = new TextEncoder();
+  // A client that leaves before the bootstrap settles cancels the stream; the
+  // late write would throw from a detached promise and take the process down.
+  let cancelled = false;
 
   const body = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+    },
     start(controller) {
       controller.enqueue(encoder.encode(head));
       void bootstrap.then((data) => {
+        if (cancelled) return;
         if (data !== undefined) {
           controller.enqueue(
             encoder.encode(

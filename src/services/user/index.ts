@@ -11,8 +11,8 @@ import type {
 } from '@lobechat/types';
 import { type PartialDeep } from 'type-fest';
 
-import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { takeSpaBootstrap } from '@/libs/spaBootstrap';
+import { getCacheScope } from '@/libs/swr/useCacheScope';
 import { lambdaClient } from '@/libs/trpc/client';
 import {
   type SSOProvider,
@@ -49,18 +49,20 @@ export class UserService {
     return lambdaClient.user.getUserRegistrationDuration.query();
   };
 
-  #userStateRequest?: { promise: Promise<UserInitializationState>; workspaceId: string | null };
+  #userStateRequest?: { promise: Promise<UserInitializationState>; scope: string };
 
   /**
    * Concurrent callers share one request: the user bootstrap sync and the
-   * builtin-tool replica both read it when the app mounts. Keyed by workspace
-   * because the request carries the active workspace header. The first call of
-   * the page answers from the server-rendered bootstrap when there is one.
+   * builtin-tool replica both read it when the app mounts. Keyed by the cache
+   * scope (identity and workspace): the request carries the workspace header,
+   * and an account switch must not receive the previous identity's answer. The
+   * first call of the page answers from the server-rendered bootstrap when
+   * there is one.
    */
   getUserState = async (): Promise<UserInitializationState> => {
-    const workspaceId = getActiveWorkspaceId();
+    const scope = getCacheScope();
     const inFlight = this.#userStateRequest;
-    if (inFlight && inFlight.workspaceId === workspaceId) return inFlight.promise;
+    if (inFlight && inFlight.scope === scope) return inFlight.promise;
 
     const bootstrap = takeSpaBootstrap('userState');
     const promise = (
@@ -68,7 +70,7 @@ export class UserService {
     ).finally(() => {
       if (this.#userStateRequest?.promise === promise) this.#userStateRequest = undefined;
     });
-    this.#userStateRequest = { promise, workspaceId };
+    this.#userStateRequest = { promise, scope };
 
     return promise;
   };
