@@ -352,6 +352,12 @@ describe('feature-enabled MCP App lifecycle', () => {
     ]);
     expect(buildHostContext(false)).not.toHaveProperty('lobehub/link');
   });
+  it('names the conversation an app is open in, so it can show what belongs there', () => {
+    expect(buildHostContext(false, undefined, undefined, 'tpc_1')).toMatchObject({
+      'lobehub/conversation': { id: 'tpc_1' },
+    });
+    expect(buildHostContext(false)).not.toHaveProperty('lobehub/conversation');
+  });
   it('uses fixed panel dimensions and inline maximum height', () => {
     expect(
       buildHostContext(false, {

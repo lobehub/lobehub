@@ -162,8 +162,8 @@ export const connectAppView = ({
   // Set once the view starts leaving; see `AppViewSession.retire`
   let retiring = false;
   const hostContext = () => {
-    const { display, isDark, link } = getContext();
-    return buildHostContext(isDark, display, link);
+    const { display, isDark, link, topicId } = getContext();
+    return buildHostContext(isDark, display, link, topicId);
   };
   const { bridge, dispose, teardown } = connectMcpAppBridge(target, {
     ...(getContext().lifecycle && {

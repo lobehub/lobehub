@@ -21,6 +21,7 @@ export const buildHostContext = (
   isDark: boolean,
   display?: AppDisplayContext,
   link?: McpAppLink,
+  topicId?: string,
 ): McpUiHostContext => ({
   availableDisplayModes: display?.availableDisplayModes ?? ['inline'],
   displayMode: display?.displayMode ?? 'inline',
@@ -30,6 +31,7 @@ export const buildHostContext = (
   theme: isDark ? 'dark' : 'light',
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   ...(link && { 'lobehub/link': link }),
+  ...(topicId && { 'lobehub/conversation': { id: topicId } }),
 });
 
 export interface McpAppBridgeHost {

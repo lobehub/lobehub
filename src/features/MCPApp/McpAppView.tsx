@@ -281,8 +281,10 @@ const McpAppView = memo<McpAppViewProps>(
 
     const displaySignature = JSON.stringify(display);
     useEffect(() => {
-      bridgeRef.current?.setHostContext(buildHostContext(isDark, latest.current.display, link));
-    }, [isDark, displaySignature, latest, link]);
+      bridgeRef.current?.setHostContext(
+        buildHostContext(isDark, latest.current.display, link, topicId),
+      );
+    }, [isDark, displaySignature, latest, link, topicId]);
 
     useEffect(() => {
       const element = containerRef.current;
