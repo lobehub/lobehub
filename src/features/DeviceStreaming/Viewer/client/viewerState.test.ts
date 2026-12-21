@@ -39,19 +39,34 @@ describe('source values', () => {
 });
 
 describe('pickInitialSource', () => {
+  const display = { available: true };
+
+  it('opens the desktop, even with a Simulator booted', () => {
+    expect(pickInitialSource({ display, simulators: [] })).toBe(DISPLAY_SOURCE);
+    expect(pickInitialSource({ display, simulators: [sim('A', 'booted')] })).toBe(DISPLAY_SOURCE);
+  });
+
   it('prefers the Simulator the window was opened for, booted or not', () => {
     const simulators = [sim('A', 'booted'), sim('B', 'shutdown')];
-    expect(pickInitialSource({ simulators }, 'B')).toBe('B');
+    expect(pickInitialSource({ display, simulators }, { preferredUdid: 'B' })).toBe('B');
   });
 
-  it('falls back to the first booted Simulator', () => {
+  it('stays with Simulators when the one it was opened for is gone', () => {
     const simulators = [sim('A', 'shutdown'), sim('B', 'booted'), sim('C', 'booted')];
-    expect(pickInitialSource({ simulators }, 'gone')).toBe('B');
+    expect(pickInitialSource({ display, simulators }, { preferredUdid: 'gone' })).toBe('B');
   });
 
-  it('picks nothing, not the desktop, when no Simulator is booted', () => {
-    expect(pickInitialSource({ simulators: [sim('A', 'shutdown')] })).toBeUndefined();
-    expect(pickInitialSource({ simulators: [] })).toBeUndefined();
+  it('falls back to a booted Simulator when the desktop cannot be streamed', () => {
+    const simulators = [sim('A', 'shutdown'), sim('B', 'booted')];
+    expect(pickInitialSource({ display: { available: false }, simulators })).toBe('B');
+  });
+
+  it('never asks for the desktop from a host that shows Simulators only', () => {
+    const options = { simulatorsOnly: true };
+    expect(pickInitialSource({ display, simulators: [sim('A', 'booted')] }, options)).toBe('A');
+    expect(
+      pickInitialSource({ display, simulators: [sim('A', 'shutdown')] }, options),
+    ).toBeUndefined();
   });
 });
 

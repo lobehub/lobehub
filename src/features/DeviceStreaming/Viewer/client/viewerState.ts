@@ -30,17 +30,20 @@ export const isDesktopValue = (value: string | undefined) =>
 
 /**
  * What the viewer streams when the publisher first lists its sources: the Simulator the window was
- * opened for, else the first booted one. The desktop is never picked on the viewer's behalf: showing
- * it asks the person at the Mac, so it is the user's choice.
+ * opened for, else the desktop. A viewer opened for a Simulator that is gone stays with Simulators
+ * while one is booted: showing the desktop asks the person at the Mac.
  */
 export const pickInitialSource = (
-  sources: Pick<SourcesMessage, 'simulators'>,
-  preferredUdid?: string,
-): string | undefined =>
-  (
-    sources.simulators.find((simulator) => simulator.udid === preferredUdid) ??
-    sources.simulators.find((simulator) => simulator.state === 'booted')
-  )?.udid;
+  sources: Pick<SourcesMessage, 'display' | 'simulators'>,
+  options: { preferredUdid?: string; simulatorsOnly?: boolean } = {},
+): string | undefined => {
+  const { preferredUdid, simulatorsOnly = false } = options;
+  const preferred = sources.simulators.find((simulator) => simulator.udid === preferredUdid)?.udid;
+  if (preferred) return preferred;
+  const booted = sources.simulators.find((simulator) => simulator.state === 'booted')?.udid;
+  const desktop = !simulatorsOnly && sources.display.available ? DISPLAY_SOURCE : undefined;
+  return preferredUdid ? (booted ?? desktop) : (desktop ?? booted);
+};
 
 export type ViewerConnection = 'connected' | 'connecting' | 'ended' | 'reconnecting';
 
