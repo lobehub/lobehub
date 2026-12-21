@@ -44,9 +44,9 @@ const Body = memo(() => {
   const navigate = useWorkspaceAwareNavigate();
   const location = useActiveLocation();
 
-  // The Memory group lists the memory pages; `/settings/memory` is the overview.
+  // The Memory group lists the memory pages; the bare `/settings/memory` is its settings form.
   const activeMemorySection =
-    activeTab === SettingsTabs.Memory ? location.pathname.split('/')[3] || 'overview' : undefined;
+    activeTab === SettingsTabs.Memory ? location.pathname.split('/')[3] || 'settings' : undefined;
 
   const { expandedGroups, onExpandedGroupsChange } = useExpandedSettingsGroups(
     scopeGroups,

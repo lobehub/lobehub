@@ -7,6 +7,7 @@ import {
   CalendarClockIcon,
   HeartPulseIcon,
   ScaleIcon,
+  Settings2Icon,
   SignatureIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +27,8 @@ interface MemorySection {
     | 'tab.identities'
     | 'tab.overview'
     | 'tab.preferences'
-    | 'tab.rules';
+    | 'tab.rules'
+    | 'tab.settings';
 }
 
 const OVERVIEW: MemorySection = {
@@ -41,6 +43,8 @@ const RECORDS: MemorySection[] = [
   { icon: BubblesIcon, key: 'contexts', titleKey: 'tab.contexts' },
   { icon: CalendarClockIcon, key: 'activities', titleKey: 'tab.activities' },
 ];
+/** The memory settings form (on/off, extraction effort), at the bare `/settings/memory`. */
+const SETTINGS: MemorySection = { icon: Settings2Icon, key: 'settings', titleKey: 'tab.settings' };
 
 interface MemorySubNavProps {
   activeSection?: string;
@@ -57,12 +61,12 @@ const MemorySubNav = ({ activeSection, escape }: MemorySubNavProps) => {
   const navigate = useWorkspaceAwareNavigate();
   // Rules are limited to the self-iteration rollout and Labs opt-ins.
   const { enabled: enableSelfLearning } = useSelfLearningSurface();
-  const sections = [OVERVIEW, ...(enableSelfLearning ? [RULES] : []), ...RECORDS];
+  const sections = [OVERVIEW, ...(enableSelfLearning ? [RULES] : []), ...RECORDS, SETTINGS];
 
   return (
     <Flexbox gap={1} paddingBlock={1}>
       {sections.map(({ icon, key, titleKey }) => {
-        const url = `/settings/memory/${key}`;
+        const url = key === SETTINGS.key ? '/settings/memory' : `/settings/memory/${key}`;
         return (
           <Link
             key={key}
