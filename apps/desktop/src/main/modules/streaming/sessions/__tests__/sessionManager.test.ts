@@ -70,6 +70,36 @@ describe('StreamingSessionManager', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('streams through the relay only as the publisher, asked anew for each session', () => {
+    let relayOnly = true;
+    const relayHosts: FakeHost[] = [];
+    const relayManager = new StreamingSessionManager({
+      createHost: () => {
+        const host = new FakeHost();
+        relayHosts.push(host);
+        return host;
+      },
+      relayOnly: () => relayOnly,
+    });
+    const relayGateway = new FakeGateway();
+    relayManager.attachGateway(relayGateway);
+    const open = (sessionId: string) =>
+      relayGateway.deliver({ fromDeviceId: 'phone', iceServers: ICE, kind: 'open', sessionId });
+
+    open('relayed');
+    relayOnly = false;
+    open('direct');
+    relayOnly = true;
+    const { sessionId } = relayManager.openViewer('mac');
+    relayGateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+
+    expect(relayHosts.map((host) => host.commands[0])).toMatchObject([
+      { relayOnly: true, role: 'publisher' },
+      { relayOnly: undefined, role: 'publisher' },
+      { relayOnly: undefined, role: 'viewer' },
+    ]);
+  });
+
   describe('as the viewer', () => {
     it('opens through the gateway, starts once ICE servers arrive, and holds signals until then', () => {
       const { sessionId } = manager.openViewer('mac');

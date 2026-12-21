@@ -57,6 +57,7 @@ export interface PublisherSessionOptions {
   onKeyframeRequest: () => void;
   onStateChange?: (state: string) => void;
   onStats: (report: StatsReport) => void;
+  relayOnly?: boolean;
   signaling: SignalingChannel;
 }
 
@@ -89,7 +90,12 @@ export class PublisherSession {
   private closed = false;
 
   constructor(private readonly options: PublisherSessionOptions) {
-    this.peer = createPeer('lobe-stream-publisher', options.iceServers, options.signaling);
+    this.peer = createPeer(
+      'lobe-stream-publisher',
+      options.iceServers,
+      options.signaling,
+      options.relayOnly,
+    );
     const { pc } = this.peer;
     pc.onStateChange((state) => options.onStateChange?.(state));
 

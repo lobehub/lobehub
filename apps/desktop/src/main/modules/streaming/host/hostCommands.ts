@@ -12,6 +12,7 @@ export type HostCommand =
   /** One end of a real session; signaling flows through the main process and Device Gateway. */
   | {
       iceServers: IceServerInput[];
+      relayOnly?: boolean;
       role: 'publisher' | 'viewer';
       type: 'start';
       /** Viewer role: the credential this publisher issued earlier, presented in the hello. */

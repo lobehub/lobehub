@@ -166,6 +166,7 @@ export class PublisherController {
       onPeerState?: (state: string) => void;
       /** Who is watching what, for the streaming indicator on this Mac. */
       onPublishing?: (viewerName: string, source: PublishingSource | undefined) => void;
+      relayOnly?: boolean;
       /** Asks whether this viewer may see the desktop, presenting its unattended credential. */
       requestConsent: (
         viewerName: string,
@@ -185,6 +186,7 @@ export class PublisherController {
         this.stream?.requestKeyframe();
       },
       onStateChange: options.onPeerState,
+      relayOnly: options.relayOnly,
       onStats: (report) => {
         this.stream?.setBitrate(this.aimd.update(report, performance.now()));
         this.reportEncoder();
