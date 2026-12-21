@@ -246,6 +246,9 @@ export const lifecycleRouter = router({
   listPlatformAgents: agentProcedure.query(async ({ ctx }) =>
     ctx.agentService.listPlatformAgents(),
   ),
+  getAgentByBundledStarterIdentifier: agentProcedure
+    .input(z.object({ identifier: z.string().startsWith('local:starter:').max(128) }))
+    .query(({ ctx, input }) => ctx.agentModel.getAgentByBundledStarterIdentifier(input.identifier)),
   /**
    * Get an agent by forkedFromIdentifier stored in params
    * @returns agent id if exists, null otherwise

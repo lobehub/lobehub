@@ -309,6 +309,21 @@ export const getAgentByForkedFromIdentifier = async (
   return result?.id ?? null;
 };
 
+export const getAgentByBundledStarterIdentifier = async (
+  ctx: AgentModelContext,
+  identifier: string,
+) => {
+  const result = await ctx.db.query.agents.findFirst({
+    columns: { id: true },
+    where: and(
+      ctx.ownership(),
+      sql`${agents.params}->>'bundledStarterIdentifier' = ${identifier}`,
+      sql`coalesce(${agents.virtual}, false) = false`,
+    ),
+  });
+  return result?.id ?? null;
+};
+
 /**
  * Resolve a user-facing slug to its agent id, scoped by the caller's ownership
  * predicate. Returns `null` when no visible agent owns that slug — callers must

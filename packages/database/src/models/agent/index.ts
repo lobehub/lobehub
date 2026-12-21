@@ -78,6 +78,7 @@ export class AgentModel {
   getAgentVisibilityMeta = this.withContext(find.getAgentVisibilityMeta);
   checkByMarketIdentifier = this.withContext(find.checkByMarketIdentifier);
   getAgentByMarketIdentifier = this.withContext(find.getAgentByMarketIdentifier);
+  getAgentByBundledStarterIdentifier = this.withContext(find.getAgentByBundledStarterIdentifier);
   getAgentByForkedFromIdentifier = this.withContext(find.getAgentByForkedFromIdentifier);
   resolveIdBySlug = this.withContext(find.resolveIdBySlug);
 

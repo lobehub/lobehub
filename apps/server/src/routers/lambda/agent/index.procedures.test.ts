@@ -36,6 +36,7 @@ function expected(): Array<
     ['deleteAgentFile', 'mutation', 13],
     ['deleteAgentKnowledgeBase', 'mutation', 13],
     ['duplicateAgent', 'mutation', 13],
+    ['getAgentByBundledStarterIdentifier', 'query', 12],
     ['getAgentByForkedFromIdentifier', 'query', 12],
     ['getAgentByMarketIdentifier', 'query', 12],
     ['getAgentConfig', 'query', 12],
