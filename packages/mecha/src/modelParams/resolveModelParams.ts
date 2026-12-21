@@ -327,7 +327,11 @@ export const resolveModelParams = async (
   });
 
   const subAgentChatConfigOverride = request.agent.subAgentChatConfigOverride ?? undefined;
-  const preserveThinkingConfigured = modelChatConfig?.preserveThinking;
+  const { preserveThinkingOverride } = request.agent;
+  const preserveThinkingConfigured =
+    preserveThinkingOverride === undefined
+      ? modelChatConfig?.preserveThinking
+      : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
   const effectiveChatConfig: LobeAgentChatConfig | undefined =

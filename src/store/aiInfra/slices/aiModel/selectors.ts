@@ -189,7 +189,7 @@ const isModelHasChatConfig = (id: string, provider: string) => (s: AIProviderSto
 
 /**
  * The extend params an agent can set. `preserveThinking` is the user's setting
- * for the model, edited in the model panel, so a ControlsForm never renders it.
+ * for the model, edited in the provider settings, so a ControlsForm never renders it.
  */
 const modelAgentExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) =>
   (modelExtendParams(id, provider)(s) ?? []).filter((param) => param !== 'preserveThinking');
@@ -302,7 +302,6 @@ export const aiModelSelectors = {
   isModelHasExtendParams,
   isModelHasNonReasoningExtendParams,
   isModelHasReasoningControls,
-  isModelHasPreserveThinking,
   isModelHasReasoningMode,
   isModelPreserveThinkingEnabled,
   isModelLoading,

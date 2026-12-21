@@ -315,6 +315,11 @@ export interface RunAgentSnapshot extends Partial<LobeAgentConfig> {
   /** Agent-row description; surfaces in tracing spans and skill placeholders. */
   description?: string | null;
   id?: string;
+  /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
   slug?: string | null;
   /**
    * Raw callSubAgent chatConfig override, stamped alongside the merged

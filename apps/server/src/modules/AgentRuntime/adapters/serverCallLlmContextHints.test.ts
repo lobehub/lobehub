@@ -591,6 +591,30 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
     expect(hints.resolvedExtendParams).toEqual({ reasoning_effort: 'high' });
   });
 
+  it('passes the run override on preserveThinking over the user setting', async () => {
+    loadModelsMock.mockResolvedValue([
+      {
+        abilities: {},
+        id: 'gpt-4',
+        providerId: 'openai',
+        settings: { extendParams: ['preserveThinking'] },
+      },
+    ]);
+    getModelReasoningConfigMock.mockResolvedValue({ preserveThinking: true });
+    const hintsWith = (preserveThinkingOverride?: boolean | null) =>
+      resolveServerCallLlmContextHints({
+        ctx: createCtx(),
+        world: { agent: { chatConfig: {}, preserveThinkingOverride } },
+        llmPayload,
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+    expect((await hintsWith()).preserveThinkingForPayload).toBe(true);
+    expect((await hintsWith(false)).preserveThinkingForPayload).toBe(false);
+    expect((await hintsWith(null)).preserveThinkingForPayload).toBeUndefined();
+  });
+
   it('should derive the DeepSeek V4 thinking opt-out from the instance config', async () => {
     getModelReasoningConfigMock.mockResolvedValue({ reasoningEffort: 'none' });
 

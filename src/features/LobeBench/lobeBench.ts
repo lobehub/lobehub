@@ -279,6 +279,7 @@ export const CONTENDER_SETTING_KEYS = [
   'reasoningBudgetToken80k',
   'thinking',
   'thinkingBudget',
+  'preserveThinking',
   'textVerbosity',
   'disableContextCaching',
 ] as const satisfies readonly (keyof EvalRunChatConfig)[];
@@ -308,7 +309,8 @@ export const describeSettings = (
       parts.push(`adaptive thinking ${value ? 'on' : 'off'}`);
     else if (key === 'disableContextCaching') {
       if (value) parts.push('context caching off');
-    } else if (key === 'reasoningEffort') parts.push(`${reasoning} ${value}`);
+    } else if (key === 'preserveThinking') parts.push(`keep thinking ${value ? 'on' : 'off'}`);
+    else if (key === 'reasoningEffort') parts.push(`${reasoning} ${value}`);
     else if (key.startsWith('reasoningBudgetToken')) parts.push(`reasoning budget ${value}`);
     else if (key === 'reasoningMode') parts.push(`${reasoning} mode ${value}`);
     else if (key === 'thinkingBudget') parts.push(`thinking budget ${value}`);

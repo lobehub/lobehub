@@ -74,7 +74,9 @@ export const evalRunChatConfigSchema = AgentChatConfigSchema.pick({
   textVerbosity: true,
   thinking: true,
   thinkingBudget: true,
-}).strict();
+})
+  .extend({ preserveThinking: z.boolean().optional() })
+  .strict();
 
 export const evalRunModelParamsSchema = z
   .object({

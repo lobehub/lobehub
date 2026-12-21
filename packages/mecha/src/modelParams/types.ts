@@ -32,6 +32,8 @@ export interface ModelParamsRequest {
   agent: {
     chatConfig?: LobeAgentChatConfig | null;
     id?: string;
+    /** The run's own choice over the user's model setting; `null` sends none. */
+    preserveThinkingOverride?: boolean | null;
     /** Raw sub-agent chatConfig patch; explicit reasoning fields here win. */
     subAgentChatConfigOverride?: Partial<LobeAgentChatConfig> | null;
   };

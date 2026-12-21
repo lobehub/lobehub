@@ -280,7 +280,7 @@ describe('AiModelAction reasoning config', () => {
       expect(toast.error).toHaveBeenCalledWith(t('reasoningEffort.updateFailed', { ns: 'chat' }));
     });
 
-    it('names the failed setting when saving preserveThinking', async () => {
+    it('leaves the error to the caller when silent', async () => {
       const { result } = renderHook(() => useStore());
       vi.spyOn(aiModelService, 'updateAiModelReasoningConfig').mockRejectedValue(
         new Error('Service error'),
@@ -288,15 +288,16 @@ describe('AiModelAction reasoning config', () => {
 
       await expect(async () => {
         await act(async () => {
-          await result.current.updateModelReasoningConfig('gpt-6.2-sol', 'chatgpt', {
-            preserveThinking: true,
-          });
+          await result.current.updateModelReasoningConfig(
+            'gpt-6.2-sol',
+            'chatgpt',
+            { preserveThinking: true },
+            { silent: true },
+          );
         });
       }).rejects.toThrow('Service error');
 
-      expect(toast.error).toHaveBeenCalledWith(
-        t('extendParams.preserveThinking.updateFailed', { ns: 'chat' }),
-      );
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
     it('should drop the key on failed rollback when it was not cached before', async () => {

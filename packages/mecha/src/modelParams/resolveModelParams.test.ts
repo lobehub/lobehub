@@ -380,6 +380,24 @@ describe('resolveModelParams', () => {
         expect(facts.resolvedExtendParams).not.toHaveProperty('preserveThinking');
       });
 
+      it.each([
+        { expected: true, override: true, savedValue: false },
+        { expected: false, override: false, savedValue: true },
+        // `null` names no choice, and still keeps the user's setting out of the run.
+        { expected: undefined, override: null, savedValue: true },
+        { expected: true, override: undefined, savedValue: true },
+      ])(
+        'lets a run override of $override decide over a saved $savedValue',
+        async ({ expected, override, savedValue }) => {
+          const facts = await resolveModelParams(
+            request({ agent: { chatConfig: {}, preserveThinkingOverride: override } }),
+            saved(savedValue),
+          );
+          expect(facts.preserveThinkingForPayload).toBe(expected);
+          expect(facts.shouldReplayAssistantReasoning).toBe(expected === true);
+        },
+      );
+
       it('applies to a model whose only control is preserveThinking', async () => {
         const facts = await resolveModelParams(
           request(),

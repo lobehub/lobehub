@@ -336,12 +336,14 @@ export class AiModelActionImpl {
   /**
    * Optimistically saves the user's per-model-instance reasoning defaults
    * (personal scope, cross-workspace). Rolls the local value back and surfaces
-   * an error toast when the request fails.
+   * an error toast when the request fails, unless the caller shows it itself
+   * (`silent`).
    */
   updateModelReasoningConfig = async (
     id: string,
     provider: string,
     value: AiModelChatConfig,
+    { silent }: { silent?: boolean } = {},
   ): Promise<void> => {
     const key = modelReasoningConfigKey(provider, id);
     const previous = this.#get().modelReasoningConfigMap[key];
@@ -380,11 +382,7 @@ export class AiModelActionImpl {
           `updateModelReasoningConfig/rollback/${key}`,
         );
 
-      toast.error(
-        'preserveThinking' in value
-          ? t('extendParams.preserveThinking.updateFailed', { ns: 'chat' })
-          : t('reasoningEffort.updateFailed', { ns: 'chat' }),
-      );
+      if (!silent) toast.error(t('reasoningEffort.updateFailed', { ns: 'chat' }));
       throw error;
     } finally {
       // After a scope switch the marker is already gone; one with the same key

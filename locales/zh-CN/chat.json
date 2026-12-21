@@ -596,7 +596,6 @@
   "extendParams.imageResolution.title": "图片分辨率",
   "extendParams.preserveThinking.desc": "启用后，助手的历史推理将作为上下文发送给模型。这可能会增加令牌使用量。",
   "extendParams.preserveThinking.title": "传递历史思考过程",
-  "extendParams.preserveThinking.updateFailed": "设置更新失败，请重试",
   "extendParams.reasoningBudgetToken.title": "思考 Token 预算",
   "extendParams.reasoningEffort.title": "推理强度",
   "extendParams.reasoningMode.desc": "标准模式在速度和成本之间保持平衡。专业模式针对复杂任务进行更多模型处理，并可能使用更多的令牌。",

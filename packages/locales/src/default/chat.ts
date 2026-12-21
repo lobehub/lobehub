@@ -735,7 +735,6 @@ export default {
   'extendParams.preserveThinking.desc':
     'When enabled, assistant historical reasoning will be sent back as context for models. This may increase token usage.',
   'extendParams.preserveThinking.title': 'Preserve historical thinking',
-  'extendParams.preserveThinking.updateFailed': 'Failed to update the setting, please try again',
   'extendParams.imageAspectRatio.title': 'Image aspect ratio',
   'extendParams.imageResolution.title': 'Image resolution',
   'extendParams.reasoningBudgetToken.title': 'Thinking consumption token',
