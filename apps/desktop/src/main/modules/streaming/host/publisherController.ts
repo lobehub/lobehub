@@ -1,3 +1,6 @@
+import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import type {
@@ -35,6 +38,7 @@ import {
 import { macClipboard, simulatorClipboard } from '../clipboard/backends';
 import { ClipboardServer } from '../clipboard/endpoints';
 import { AimdController } from '../congestion/aimd';
+import { FileReceiver } from '../files/receiver';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
 import {
   bootSimulator,
@@ -145,6 +149,15 @@ export class PublisherController {
     send: (wire) => this.session.sendClipboard(wire),
   });
 
+  /** Files go to the Mac, so only a viewer being shown its desktop may send them. */
+  private readonly files = new FileReceiver({
+    allowed: () =>
+      this.desktopAllowed && (this.current?.kind === 'display' || this.current?.kind === 'window'),
+    directory: path.join(homedir(), 'Downloads'),
+    reveal: (file) => execFile('open', ['-R', file], () => {}),
+    send: (wire) => this.session.sendFiles(wire),
+  });
+
   constructor(
     private readonly options: {
       /** Xcode's location; only a Simulator source needs it. */
@@ -165,6 +178,7 @@ export class PublisherController {
       iceServers: options.iceServers,
       onClipboard: (raw) => void this.clipboard.onMessage(raw),
       onControl: (message) => this.onControl(message),
+      onFiles: (raw) => void this.files.onMessage(raw),
       onInput: (message) => this.applyInput?.(message),
       onKeyframeRequest: () => {
         this.counters.keyframeRequests++;
@@ -200,6 +214,7 @@ export class PublisherController {
     this.cursor.stop();
     this.screenLock.close();
     this.sources.close();
+    this.files.close();
     this.session.close();
   }
 

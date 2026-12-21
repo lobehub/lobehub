@@ -37,6 +37,7 @@ export const usePortalStream = (deviceId: string, preferredUdid?: string) => {
           onClipboardNotice: (notice, detail) => toastClipboardNotice(tRef.current, notice, detail),
           preferredUdid,
           probe: false,
+          simulatorsOnly: true,
           viewerName: viewerNameRef.current,
         });
         viewer.connect();

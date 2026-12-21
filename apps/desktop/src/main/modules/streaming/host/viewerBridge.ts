@@ -6,6 +6,7 @@ import { STREAM_PROTOCOL_VERSION } from '@lobechat/electron-client-ipc/streaming
 import type { MessagePortMain } from 'electron';
 
 import { ClipboardClient } from '../clipboard/endpoints';
+import { FileSender } from '../files/sender';
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
 import { ViewerSession } from '../transport/viewerSession';
@@ -24,6 +25,12 @@ export class ViewerBridge {
   private lastParamSets?: string;
   private readonly clipboard = new ClipboardClient({
     send: (wire) => this.session.sendClipboard(wire),
+  });
+
+  private readonly files = new FileSender({
+    available: () => this.session.filesOpen,
+    onUpdate: (update) => this.post({ type: 'file', update }),
+    send: (wire) => this.session.sendFiles(wire),
   });
 
   constructor(
@@ -64,6 +71,7 @@ export class ViewerBridge {
         else this.post({ message, type: 'control' });
       },
       onControlOpen: () => this.sendHello(),
+      onFiles: (raw) => this.files.onMessage(raw),
       onStateChange: options.onPeerState,
       signaling: options.signaling,
     });
@@ -80,6 +88,7 @@ export class ViewerBridge {
 
   close() {
     this.clipboard.close();
+    this.files.close();
     this.session.close();
   }
 
@@ -121,6 +130,18 @@ export class ViewerBridge {
           (error: Error) =>
             this.post({ action: 'failed', message: error.message, type: 'clipboard' }),
         );
+        break;
+      }
+      case 'file-send': {
+        this.files.add(message.id, message.path);
+        break;
+      }
+      case 'file-cancel': {
+        this.files.cancel(message.id);
+        break;
+      }
+      case 'file-reveal': {
+        this.files.reveal(message.id);
         break;
       }
       case 'input': {

@@ -3,6 +3,8 @@
 // and sends pointer, keyboard, button and clipboard requests back. React reads its snapshot.
 import {
   type ControlMessage,
+  type FileTransferFailure,
+  type FileTransferUpdate,
   type HostToViewerMessage,
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
@@ -59,6 +61,15 @@ export interface ViewerStats {
   rttMs?: number;
 }
 
+export type FileTransfer = { id: number; name: string } & (
+  | { state: 'queued' }
+  | { savedAs: string; state: 'done' }
+  | { message?: string; reason: FileTransferFailure; state: 'failed' }
+  | { sent: number; size: number; state: 'sending' }
+);
+
+export const isFileSettled = ({ state }: FileTransfer) => state === 'done' || state === 'failed';
+
 export interface ViewerSnapshot {
   /** A Simulator the publisher is booting for this viewer, or failed to. */
   boot?: { state: 'booting' | 'failed'; udid: string };
@@ -70,6 +81,7 @@ export interface ViewerSnapshot {
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
+  files: FileTransfer[];
   /** At least one frame of the current source was drawn. */
   hasPicture: boolean;
   screenLocked: boolean;
@@ -102,6 +114,8 @@ export interface ViewerClientOptions {
   onSourceSize?: (size: { height: number; width: number }) => void;
   preferredUdid?: string;
   probe: boolean;
+  /** Leaves the desktop out of what is opened first, for hosts that do not offer it. */
+  simulatorsOnly?: boolean;
   viewerName: string;
 }
 
@@ -109,12 +123,14 @@ export class ViewerClient {
   private snapshot: ViewerSnapshot = {
     connection: 'connecting',
     consentPending: false,
+    files: [],
     hasPicture: false,
     screenLocked: false,
     sound: false,
     stats: { decodeMs: 0, fps: 0, hostToViewerMs: 0, probe: '' },
     unlocking: false,
   };
+  private nextFileId = 1;
   private readonly cursorImages = new Map<string, string>();
   private pendingUnlock?: Promise<UnlockOutcome>;
   private settleUnlock?: (outcome: UnlockOutcome) => void;
@@ -204,7 +220,11 @@ export class ViewerClient {
   // ── Commands from the page ─────────────────────────────────────────────────────────────────
 
   selectSource(value: string) {
-    if (value === this.snapshot.selected) return;
+    if (value !== this.snapshot.selected) this.reopenSource(value);
+  }
+
+  /** Asks for `value` even when it is already chosen, e.g. after a permission was given. */
+  reopenSource(value: string) {
     this.input?.reset();
     this.set({ boot: undefined, error: undefined, selected: value });
     this.send({ source: fromSourceValue(value), type: 'select' });
@@ -243,6 +263,42 @@ export class ViewerClient {
   fetchClipboard() {
     this.set({ clipboardBusy: 'fetch' });
     this.send({ type: 'clipboard-fetch' });
+  }
+
+  /** `path` is null for something dropped that is no file on this device, e.g. a web page's image. */
+  sendFiles(files: { name: string; path: string | null }[]) {
+    if (this.snapshot.connection === 'ended') return;
+    const added = files.map(({ name, path }): FileTransfer => {
+      const id = this.nextFileId++;
+      if (!path) return { id, name, reason: 'unreadable', state: 'failed' };
+      this.send({ id, path, type: 'file-send' });
+      return { id, name, state: 'queued' };
+    });
+    this.set({ files: [...this.snapshot.files, ...added] });
+  }
+
+  revealFile(id: number) {
+    this.send({ id, type: 'file-reveal' });
+  }
+
+  /** Cancels a file still on its way, or takes a settled one off the list. */
+  removeFile(id: number) {
+    const file = this.snapshot.files.find((item) => item.id === id);
+    if (!file) return;
+    if (!isFileSettled(file)) this.send({ id, type: 'file-cancel' });
+    this.set({ files: this.snapshot.files.filter((item) => item !== file) });
+  }
+
+  clearSettledFiles() {
+    this.set({ files: this.snapshot.files.filter((file) => !isFileSettled(file)) });
+  }
+
+  private onFileUpdate(update: FileTransferUpdate) {
+    this.set({
+      files: this.snapshot.files.map((file) =>
+        file.id === update.id ? { ...update, name: file.name } : file,
+      ),
+    });
   }
 
   unlock(password: string): Promise<UnlockOutcome> {
@@ -320,6 +376,10 @@ export class ViewerClient {
         void this.onClipboardResult(data);
         break;
       }
+      case 'file': {
+        this.onFileUpdate(data.update);
+        break;
+      }
       case 'connection': {
         this.set({ connection: connectionFromPeerState(data.state, this.snapshot.connection) });
         break;
@@ -344,7 +404,7 @@ export class ViewerClient {
           sources: message,
         });
         if (this.snapshot.selected) return;
-        const initial = pickInitialSource(message, this.options.preferredUdid);
+        const initial = pickInitialSource(message, this.options);
         if (initial) this.selectSource(initial);
         break;
       }
@@ -468,6 +528,11 @@ export class ViewerClient {
       connection: 'ended',
       consentPending: false,
       endReason: toEndReason(reason),
+      files: this.snapshot.files.map((file) =>
+        isFileSettled(file)
+          ? file
+          : { id: file.id, name: file.name, reason: 'ended', state: 'failed' },
+      ),
     });
   }
 

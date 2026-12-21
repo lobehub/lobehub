@@ -30,7 +30,11 @@ const ModelConfigFooter = memo<ModelConfigFooterProps>(({ formRef, id, showDeplo
 
   return (
     <Flexbox gap={8}>
-      {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
+      {error && (
+        <InlineErrorText detail={error.detail} style={{ paddingBlockStart: 8, paddingInline: 16 }}>
+          {error.summary}
+        </InlineErrorText>
+      )}
       <ModalFooter>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
         <Button

@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 
@@ -9,6 +12,8 @@ import type {
 } from '@lobechat/electron-client-ipc/streaming';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FileReceiver } from '../../files/receiver';
+import { FileSender } from '../../files/sender';
 import { PublisherSession } from '../publisherSession';
 import { createLoopbackSignaling } from '../signaling';
 import { type ReceivedAccessUnit, type ReceivedAudioPacket, ViewerSession } from '../viewerSession';
@@ -189,6 +194,60 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
     }
     await waitUntil(() => audio.length === 10);
   });
+
+  it('carries a file while input keeps arriving', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'lobe-loopback-'));
+    const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
+    let inputsDuringTransfer = 0;
+    const publisher: PublisherSession = new PublisherSession({
+      iceServers: [],
+      onControl: () => {},
+      onFiles: (raw) => void receiver.onMessage(raw),
+      onInput: (message) => {
+        if (message.t === 'wheel' && savedAs === undefined) inputsDuringTransfer++;
+      },
+      onKeyframeRequest: () => {},
+      onStats: () => {},
+      signaling: publisherSignaling,
+    });
+    const receiver = new FileReceiver({
+      allowed: () => true,
+      directory: path.join(directory, 'Downloads'),
+      reveal: () => {},
+      send: (wire) => publisher.sendFiles(wire),
+    });
+    const viewer: ViewerSession = new ViewerSession({
+      iceServers: [],
+      onAccessUnit: () => {},
+      onControl: () => {},
+      onFiles: (raw) => sender.onMessage(raw),
+      signaling: viewerSignaling,
+    });
+    let savedAs: string | undefined;
+    const sender = new FileSender({
+      available: () => viewer.filesOpen,
+      onUpdate: (update) => {
+        if (update.state === 'done') savedAs = update.savedAs;
+      },
+      send: (wire) => viewer.sendFiles(wire),
+    });
+    sessions.push(publisher, viewer);
+    await waitUntil(() => viewer.filesOpen && viewer.controlOpen);
+
+    const content = randomBytes(20 * 1024 * 1024);
+    await writeFile(path.join(directory, 'movie.bin'), content);
+    sender.add(1, path.join(directory, 'movie.bin'));
+    const input = setInterval(
+      () => viewer.sendInput({ dx: 1, dy: 0, t: 'wheel', x: 0.5, y: 0.5 }),
+      10,
+    );
+    await waitUntil(() => savedAs !== undefined, 20_000).finally(() => clearInterval(input));
+    expect((await readFile(path.join(directory, 'Downloads', savedAs!))).equals(content)).toBe(
+      true,
+    );
+    expect(inputsDuringTransfer).toBeGreaterThan(0);
+    await rm(directory, { force: true, recursive: true });
+  }, 30_000);
 
   it('turns a viewer keyframe request into a publisher callback', async () => {
     const { keyframeRequests, viewer } = await connect();
