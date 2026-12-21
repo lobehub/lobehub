@@ -33,6 +33,28 @@ const windowEntry = z.object({
 });
 export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
+const points = z.number().finite().min(0).max(8192);
+
+const deviceBodySchema = z.object({
+  buttons: z
+    .array(z.object({ length: points, offset: points, side: z.enum(['left', 'right', 'top']) }))
+    .max(16),
+  height: points.positive(),
+  homeButton: z.object({ diameter: points, y: points }).optional(),
+  // The device type, e.g. `iPhone 17 Pro`: a Simulator's own name is the user's to choose.
+  model: z.string().max(200),
+  radius: points,
+  screen: z.object({
+    height: points.positive(),
+    radius: points,
+    width: points.positive(),
+    x: points,
+    y: points,
+  }),
+  width: points.positive(),
+});
+export type DeviceBody = z.infer<typeof deviceBodySchema>;
+
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
   z.object({
@@ -74,6 +96,7 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('selected'),
     width: z.number().int().positive(),
   }),
+  z.object({ body: deviceBodySchema, type: z.literal('device-body'), udid: z.string().min(1) }),
   z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
   z.object({
     bitrate: z.number().int().positive(),

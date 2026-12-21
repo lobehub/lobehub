@@ -9,6 +9,7 @@ import {
   ClipboardPasteIcon,
   HouseIcon,
   LockIcon,
+  Rotate3dIcon,
   SmartphoneIcon,
   Volume1Icon,
   Volume2Icon,
@@ -36,6 +37,8 @@ const dotTone = stylex.create({
 });
 
 interface ViewerActionsProps {
+  bodyShown?: boolean;
+  onToggleBody: () => void;
   onToggleStats: () => void;
   snapshot: ViewerSnapshot;
   statsOpen: boolean;
@@ -43,7 +46,8 @@ interface ViewerActionsProps {
 }
 
 /** The title bar's controls right of the source picker. */
-const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, statsOpen, viewer }) => {
+const ViewerActions = memo<ViewerActionsProps>((props) => {
+  const { bodyShown, onToggleBody, onToggleStats, snapshot, statsOpen, viewer } = props;
   const { t } = useTranslation('device');
   const { clipboardBusy, connection, sound, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
@@ -88,6 +92,18 @@ const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, stats
           tooltipProps={{ placement: 'bottom' }}
         />
       </DropdownMenu>
+      {simulator && bodyShown !== undefined && (
+        <ActionIcon
+          active={bodyShown}
+          aria-label={t(bodyShown ? 'streaming.body.hide' : 'streaming.body.show')}
+          aria-pressed={bodyShown}
+          icon={Rotate3dIcon}
+          size={ACTION_SIZE}
+          title={t(bodyShown ? 'streaming.body.hide' : 'streaming.body.show')}
+          tooltipProps={{ placement: 'bottom' }}
+          onClick={onToggleBody}
+        />
+      )}
       {simulator && (
         <DropdownMenu
           placement={'bottomRight'}

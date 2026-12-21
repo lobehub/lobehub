@@ -88,6 +88,22 @@ describe('parseControlMessage', () => {
     expect(parseControlMessage(JSON.stringify({ ...shape, width: 0 }))).toBeUndefined();
   });
 
+  it("accepts a Simulator's hardware and bounds what it can describe", () => {
+    const body = {
+      buttons: [{ length: 101, offset: 262, side: 'right' }],
+      height: 910,
+      model: 'iPhone 17 Pro',
+      radius: 80,
+      screen: { height: 874, radius: 62, width: 402, x: 18, y: 18 },
+      width: 438,
+    };
+    const message = { body, type: 'device-body', udid: 'A' };
+    expect(parseControlMessage(JSON.stringify(message))).toEqual(message);
+    expect(
+      parseControlMessage(JSON.stringify({ ...message, body: { ...body, width: 1e9 } })),
+    ).toBeUndefined();
+  });
+
   it('rejects a window without a positive integer id', () => {
     for (const windowId of [0, -1, 1.5, '7']) {
       expect(

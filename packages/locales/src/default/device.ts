@@ -107,6 +107,9 @@ export default {
   'streaming.access.screenRecording.stepRetry':
     'Come back here and try again. If this view has ended, close it and open Remote view again.',
   'streaming.access.screenRecording.title': 'Allow screen recording on {{name}}',
+  'streaming.body.faceFront': 'Face front',
+  'streaming.body.hide': 'Hide device frame',
+  'streaming.body.show': 'Show device frame',
   'streaming.clipboard.empty': 'The remote clipboard is empty',
   'streaming.clipboard.failed': 'Clipboard transfer failed: {{detail}}',
   'streaming.clipboard.fetch': 'Copy remote clipboard here',

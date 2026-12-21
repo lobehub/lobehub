@@ -39,6 +39,7 @@ import { macClipboard, simulatorClipboard } from '../clipboard/backends';
 import { ClipboardServer } from '../clipboard/endpoints';
 import { AimdController } from '../congestion/aimd';
 import { FileReceiver } from '../files/receiver';
+import { readDeviceBody } from '../sources/deviceBody';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
 import {
   bootSimulator,
@@ -307,6 +308,15 @@ export class PublisherController {
     }
   }
 
+  private async sendDeviceBody(udid: string) {
+    try {
+      const body = await readDeviceBody(udid);
+      this.session.sendControl({ body, type: 'device-body', udid });
+    } catch (error) {
+      console.warn(`[streamHost] no device body for ${udid}:`, error);
+    }
+  }
+
   private stopSimulatorAudio() {
     this.audioToken = undefined;
     this.simulatorAudio?.close();
@@ -384,7 +394,8 @@ export class PublisherController {
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
     this.current = source;
-    if (source.kind !== 'simulator') this.screenLock.watch();
+    if (source.kind === 'simulator') void this.sendDeviceBody(source.udid);
+    else this.screenLock.watch();
     if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
     else this.cursor.stop();
     this.applyAudio();

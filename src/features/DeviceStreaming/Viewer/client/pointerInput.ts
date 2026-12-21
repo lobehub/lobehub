@@ -7,6 +7,11 @@ const MOUSE_BUTTONS: Record<number, 'left' | 'middle' | 'right'> = {
   2: 'right',
 };
 const WHEEL_LINE_PX = 16;
+
+export type PointLocator = (
+  event: { clientX: number; clientY: number },
+  clamp: boolean,
+) => { x: number; y: number } | undefined;
 const MODIFIER_CODE = /^(Alt|Control|Meta|Shift)(Left|Right)$|^CapsLock$|^Fn$/;
 const MODIFIER_FLAGS = [
   ['Meta', 'metaKey'],
@@ -24,10 +29,11 @@ export const attachPointerInput = (
   deps: {
     /** Whether the main display is streamed: mouse semantics instead of touch. */
     isDisplay: () => boolean;
+    locate?: () => PointLocator | undefined;
     sendInput: (input: ViewerInput) => void;
   },
 ) => {
-  const { isDisplay, sendInput } = deps;
+  const { isDisplay, locate, sendInput } = deps;
   let activePointer: number | undefined;
   let pendingMove: ViewerInput | undefined;
   /** Keys pressed into the stream: the streamed Mac keeps them down until it gets their keyup. */
@@ -60,15 +66,17 @@ export const attachPointerInput = (
     }
   };
 
-  const toPoint = (event: MouseEvent, clamp: boolean) =>
-    canvas.width === 0
-      ? undefined
-      : normalizeViewPoint(
-          { x: event.clientX, y: event.clientY },
-          canvas.getBoundingClientRect(),
-          canvas,
-          { clamp },
-        );
+  const toPoint = (event: MouseEvent, clamp: boolean) => {
+    if (canvas.width === 0) return undefined;
+    const locator = locate?.();
+    if (locator) return locator(event, clamp);
+    return normalizeViewPoint(
+      { x: event.clientX, y: event.clientY },
+      canvas.getBoundingClientRect(),
+      canvas,
+      { clamp },
+    );
+  };
 
   const queueMove = (input: ViewerInput) => {
     if (!pendingMove) {

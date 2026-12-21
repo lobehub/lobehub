@@ -3,6 +3,7 @@
 // and sends pointer, keyboard, button and clipboard requests back. React reads its snapshot.
 import {
   type ControlMessage,
+  type DeviceBody,
   type FileTransferFailure,
   type FileTransferUpdate,
   type HostToViewerMessage,
@@ -16,7 +17,7 @@ import {
 
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
-import { attachPointerInput } from './pointerInput';
+import { attachPointerInput, type PointLocator } from './pointerInput';
 import type { RemoteCursor } from './remoteCursor';
 import { TapProbe } from './tapProbe';
 import {
@@ -71,6 +72,8 @@ export type FileTransfer = { id: number; name: string } & (
 export const isFileSettled = ({ state }: FileTransfer) => state === 'done' || state === 'failed';
 
 export interface ViewerSnapshot {
+  // The hardware of the Simulator `udid`, which may not be the one streaming any more.
+  body?: { body: DeviceBody; udid: string };
   /** A Simulator the publisher is booting for this viewer, or failed to. */
   boot?: { state: 'booting' | 'failed'; udid: string };
   clipboardBusy?: 'fetch' | 'send';
@@ -135,6 +138,8 @@ export class ViewerClient {
   private pendingUnlock?: Promise<UnlockOutcome>;
   private settleUnlock?: (outcome: UnlockOutcome) => void;
   private readonly listeners = new Set<() => void>();
+  private readonly pictureListeners = new Set<() => void>();
+  private pointLocator?: PointLocator;
 
   private port?: MessagePort;
   private canvas?: HTMLCanvasElement;
@@ -177,6 +182,17 @@ export class ViewerClient {
 
   getSnapshot = () => this.snapshot;
 
+  onPicture(listener: () => void) {
+    this.pictureListeners.add(listener);
+    return () => {
+      this.pictureListeners.delete(listener);
+    };
+  }
+
+  setPointLocator(locator: PointLocator | undefined) {
+    this.pointLocator = locator;
+  }
+
   /** Asks the preload for the port to the stream host; the window's one session starts with it. */
   connect() {
     if (this.timer) return;
@@ -205,6 +221,7 @@ export class ViewerClient {
     this.context = canvas.getContext('2d') ?? undefined;
     this.input = attachPointerInput(canvas, {
       isDisplay: () => isDesktopValue(this.snapshot.streaming),
+      locate: () => this.pointLocator,
       sendInput: (input) => this.sendInput(input),
     });
     return () => {
@@ -412,6 +429,10 @@ export class ViewerClient {
         this.set({ windows: message.windows });
         break;
       }
+      case 'device-body': {
+        this.set({ body: { body: message.body, udid: message.udid } });
+        break;
+      }
       case 'boot-progress': {
         this.set({
           boot:
@@ -606,6 +627,7 @@ export class ViewerClient {
         canvas.height = frame.displayHeight;
       }
       this.context.drawImage(frame, 0, 0);
+      for (const listener of this.pictureListeners) listener();
     }
     if (
       this.resolution?.width !== frame.displayWidth ||
