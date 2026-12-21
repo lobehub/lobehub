@@ -2517,6 +2517,7 @@ table emoji_packs {
   scope text [not null]
   user_id text
   workspace_id text
+  agent_id text
   kind text [not null]
   title text [not null]
   removed_at "timestamp with time zone"
@@ -2528,6 +2529,7 @@ table emoji_packs {
   indexes {
     user_id [name: 'emoji_packs_user_id_idx']
     workspace_id [name: 'emoji_packs_workspace_id_idx']
+    agent_id [name: 'emoji_packs_agent_id_idx']
     user_id [name: 'emoji_packs_user_favorites_unique', unique]
     
     

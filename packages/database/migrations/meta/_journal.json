@@ -1757,6 +1757,13 @@
       "when": 1797578866474,
       "tag": "0250_channel_credential_grants_live_scope_by_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1797855987759,
+      "tag": "0251_emoji_packs_agent_owner",
+      "breakpoints": true
     }
   ],
   "version": "6"
