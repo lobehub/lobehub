@@ -254,6 +254,63 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     expect(run.dispatched).toBe(120);
   });
 
+  /**
+   * @example
+   * Kimi stores `<tool>:0` as the call id on every step. A topic that already
+   * holds 50 earlier A/B reads under that id must not count against a new
+   * operation, and the loop inside the operation must still be caught.
+   */
+  it('counts only the latest result per call id when the provider reuses ids', async () => {
+    const reusedId = 'readDocument:0';
+    let messageSeq = 0;
+    const kimiRead = (doc: string): ChatToolPayload => ({
+      ...call('docs', 'readDocument', { id: doc }),
+      id: reusedId,
+    });
+    const settleReused = (
+      state: AgentState,
+      calls: ChatToolPayload[],
+      resultOf: (tool: ChatToolPayload) => string,
+    ): AgentState => ({
+      ...state,
+      messages: [
+        ...state.messages,
+        ...calls.map((tool) => ({
+          content: resultOf(tool),
+          id: `tool-msg-${messageSeq++}`,
+          plugin: { apiName: tool.apiName, arguments: tool.arguments, identifier: tool.identifier },
+          role: 'tool',
+          tool_call_id: tool.id,
+        })),
+      ],
+    });
+
+    // The topic's history from an earlier reply: 50 alternating reads.
+    let state = createState();
+    for (let index = 0; index < 50; index++)
+      state = settleReused(
+        state,
+        [kimiRead(index % 2 === 0 ? 'doc-a' : 'doc-b')],
+        (t) => t.arguments,
+      );
+
+    let firstRejectionTurn: number | undefined;
+    let finished = false;
+    let turn = 0;
+    for (; turn < 200 && !finished; turn++) {
+      const result = await runTurn(state, [kimiRead(turn % 2 === 0 ? 'doc-a' : 'doc-b')], turn);
+      if (firstRejectionTurn === undefined && rejectedInstructions(result.instructions).length > 0)
+        firstRejectionTurn = turn;
+      finished = result.instructions.some((instruction) => instruction.type === 'finish');
+      state = settleReused(result.state, dispatchedCalls(result.instructions), (t) => t.arguments);
+    }
+
+    // Each document gets its full allowance inside this operation…
+    expect(firstRejectionTurn).toBeGreaterThanOrEqual(2 * TOOL_CALL_STALE_LIMIT - 2);
+    // …and the loop is still stopped.
+    expect(finished).toBe(true);
+  });
+
   it('answers the stale call with guidance to use the earlier result, without ending the run', async () => {
     let state = createState();
     let rejection: AgentInstruction | undefined;

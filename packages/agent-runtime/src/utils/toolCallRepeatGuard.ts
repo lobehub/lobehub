@@ -181,6 +181,12 @@ export const buildStaleToolCallContent = (toolCalling: ChatToolPayload, limit: n
 
 interface VisibleToolResult {
   content: unknown;
+  /**
+   * The result's own identity: its tool message id when the shape carries one,
+   * else the call id. Call ids alone are not unique — Kimi stores `<tool>:0`
+   * on every step — so they cannot tell one turn's result from another's.
+   */
+  key: string;
   plugin: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>;
   toolCallId: string;
 }
@@ -204,6 +210,7 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
       if (typeof message.contentLength === 'number' && !message.content) continue;
       results.push({
         content: message.content,
+        key: message.id ?? message.tool_call_id,
         plugin: message.plugin,
         toolCallId: message.tool_call_id,
       });
@@ -218,6 +225,7 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
         if (typeof result.contentLength === 'number' && !result.content) continue;
         results.push({
           content: result.content,
+          key: tool.result_msg_id ?? result.id ?? tool.id,
           plugin: { apiName: tool.apiName, arguments: tool.arguments, identifier: tool.identifier },
           toolCallId: tool.id,
         });
@@ -255,15 +263,26 @@ export const updateStaleToolCallGuard = (
   // summary, so a result that left the context must not count: re-reading it
   // is how the model gets the exact content back.
   const visibleResults = collectVisibleToolResults(state.messages);
-  const visibleResultIds = new Set(visibleResults.map(({ toolCallId }) => toolCallId));
-  const isVisible = (entry: { callId?: string } | undefined) =>
-    !!entry?.callId && visibleResultIds.has(entry.callId);
+  const visibleKeys = new Set(visibleResults.map(({ key }) => key));
+  const isVisible = (entry: { resultKey?: string } | undefined) =>
+    !!entry?.resultKey && visibleKeys.has(entry.resultKey);
 
   const pending = new Set(previousGuard?.pendingCallIds ?? []);
   if (pending.size > 0) {
-    for (const { content, plugin, toolCallId } of visibleResults) {
-      if (!pending.has(toolCallId)) continue;
+    // The previous turn's results are the latest ones carrying its call ids.
+    // Older results with a reused id (an earlier reply in the topic, or an
+    // earlier turn of this one) must not be counted again, so take only the
+    // newest per id, and never one already recorded.
+    const recorded = new Set(Object.values(staleResults).map(({ resultKey }) => resultKey));
+    const latest: VisibleToolResult[] = [];
+    for (let index = visibleResults.length - 1; index >= 0 && pending.size > 0; index--) {
+      const result = visibleResults[index];
+      if (!pending.has(result.toolCallId)) continue;
+      pending.delete(result.toolCallId);
+      if (!recorded.has(result.key)) latest.unshift(result);
+    }
 
+    for (const { content, key, plugin } of latest) {
       const signature = hashCallSignature(plugin);
       const hash = hashResultContent(content);
       const previous = staleResults[signature];
@@ -272,7 +291,7 @@ export const updateStaleToolCallGuard = (
       const stale = unchanged && previous.novel === novelResults ? previous.stale + 1 : 0;
       if (previous?.hash !== hash) novelResults += 1;
 
-      staleResults[signature] = { callId: toolCallId, hash, novel: novelResults, stale };
+      staleResults[signature] = { hash, novel: novelResults, resultKey: key, stale };
     }
   }
 
