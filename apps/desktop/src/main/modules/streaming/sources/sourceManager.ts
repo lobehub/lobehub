@@ -33,9 +33,15 @@ export interface SourceManagerDeps {
   listSimulators: () => Promise<SimulatorEntry[]>;
   /**
    * Starts capturing `source` (`simulator` is its list entry); throws when it cannot. A phone opens
-   * asynchronously (the helper is pushed and started over adb).
+   * asynchronously (the helper is pushed and started over adb). `signal` aborts when a newer
+   * selection supersedes this one: an async open must then close what it opened and reject without
+   * making it current, so it never takes over input or the stream from the newer source.
    */
-  open: (source: StreamSource, simulator?: SimulatorEntry) => ActiveSource | Promise<ActiveSource>;
+  open: (
+    source: StreamSource,
+    simulator: SimulatorEntry | undefined,
+    signal: AbortSignal,
+  ) => ActiveSource | Promise<ActiveSource>;
   sendControl: (message: ControlMessage) => void;
 }
 
@@ -50,8 +56,43 @@ export class SourceManager {
   private active?: ActiveSource;
   private booting?: AbortController;
   private generation = 0;
+  /** Aborts when the selection in flight is superseded or the manager closes. */
+  private selection?: AbortController;
+  /** The phone list last sent, to resend only when it changes. */
+  private sentPhones?: string;
+  private phoneWatch?: ReturnType<typeof setInterval>;
+  private phoneCheckRunning = false;
 
   constructor(private readonly deps: SourceManagerDeps) {}
+
+  private listPhones() {
+    return this.deps.listAndroid
+      ? this.deps.listAndroid().then(
+          (list) => ({ list }),
+          (error: Error) => ({ list: [] as StreamAndroidEntry[], reason: error.message }),
+        )
+      : Promise.resolve(undefined);
+  }
+
+  /**
+   * Keeps the viewer's phone list current: a phone plugged in, unplugged, or newly allowing USB
+   * debugging is sent within `intervalMs`. Only a change is sent; stops with {@link close}.
+   */
+  watchPhones(intervalMs = 2000) {
+    if (!this.deps.listAndroid || this.phoneWatch) return;
+    this.phoneWatch = setInterval(() => void this.checkPhones(), intervalMs);
+  }
+
+  private async checkPhones() {
+    if (this.phoneCheckRunning) return;
+    this.phoneCheckRunning = true;
+    try {
+      const phones = await this.listPhones();
+      if (this.phoneWatch && JSON.stringify(phones) !== this.sentPhones) await this.sendSources();
+    } finally {
+      this.phoneCheckRunning = false;
+    }
+  }
 
   async sendSources() {
     const [simulators, android] = await Promise.all([
@@ -59,13 +100,9 @@ export class SourceManager {
         (list) => ({ list }),
         (error: Error) => ({ list: [], reason: error.message }),
       ),
-      this.deps.listAndroid
-        ? this.deps.listAndroid().then(
-            (list) => ({ list }),
-            (error: Error) => ({ list: [], reason: error.message }),
-          )
-        : undefined,
+      this.listPhones(),
     ]);
+    this.sentPhones = JSON.stringify(android);
     this.deps.sendControl({
       display: this.deps.display(),
       simulators: simulators.list,
@@ -79,6 +116,9 @@ export class SourceManager {
   async select(source: StreamSource) {
     const generation = ++this.generation;
     this.abortBoot();
+    this.selection?.abort();
+    const selection = new AbortController();
+    this.selection = selection;
     const allowed = await this.deps.authorize(source).catch(() => false);
     if (generation !== this.generation) return;
     if (!allowed) {
@@ -103,8 +143,9 @@ export class SourceManager {
     if (source.kind === 'android' && !(await this.checkPhone(source.serial, generation))) return;
 
     try {
-      const opened = await this.deps.open(source, entry);
-      // A newer selection came in while the phone was starting: this one is no longer wanted.
+      const opened = await this.deps.open(source, entry, selection.signal);
+      // A newer selection came in while the phone was starting: this one is no longer wanted. An
+      // `open` that honours the signal never gets here; this guards one that does not.
       if (generation !== this.generation) {
         opened.close();
         return;
@@ -148,8 +189,11 @@ export class SourceManager {
 
   /** Ends whatever is current: the open source and any selection in flight. */
   close() {
+    clearInterval(this.phoneWatch);
+    this.phoneWatch = undefined;
     this.generation++;
     this.abortBoot();
+    this.selection?.abort();
     this.closeActive();
   }
 

@@ -257,7 +257,11 @@ describe('SourceManager', () => {
 
     const androidSetup = (
       phones: ReturnType<typeof phone>[],
-      open: (source: StreamSource) => ActiveSource | Promise<ActiveSource>,
+      open: (
+        source: StreamSource,
+        entry: SimulatorEntry | undefined,
+        signal: AbortSignal,
+      ) => ActiveSource | Promise<ActiveSource>,
     ) => {
       const sent: ControlMessage[] = [];
       const manager = new SourceManager({
@@ -310,6 +314,54 @@ describe('SourceManager', () => {
       expect(sent).toEqual([
         expect.objectContaining({ code: 'source_unavailable', type: 'error' }),
       ]);
+    });
+
+    it('tells an async open that it was superseded, so it never becomes current', async () => {
+      const signals: AbortSignal[] = [];
+      const { manager } = androidSetup([phone('P1')], (_source, _entry, signal) => {
+        signals.push(signal);
+        return new Promise<ActiveSource>(() => {});
+      });
+      void manager.select({ kind: 'android', serial: 'P1' });
+      await flush();
+      expect(signals[0].aborted).toBe(false);
+      void manager.select({ kind: 'display' });
+      await flush();
+      expect(signals[0].aborted).toBe(true);
+      expect(signals[1].aborted).toBe(false);
+      manager.close();
+      expect(signals[1].aborted).toBe(true);
+    });
+
+    it('resends the sources when a phone changes state, and only then', async () => {
+      vi.useFakeTimers();
+      try {
+        const phones = [phone('P1', 'unauthorized')];
+        const sent: ControlMessage[] = [];
+        const manager = new SourceManager({
+          authorize: async () => true,
+          boot: async () => {},
+          display: () => ({ available: true }),
+          listAndroid: async () => phones.map((entry) => ({ ...entry })),
+          listSimulators: async () => [],
+          open: () => ({ close: () => {} }),
+          sendControl: (message) => sent.push(message),
+        });
+        await manager.sendSources();
+        manager.watchPhones(1000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(sent).toHaveLength(1);
+        phones[0].state = 'device';
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).toMatchObject({ android: [{ serial: 'P1', state: 'device' }] });
+        manager.close();
+        phones.push(phone('P2'));
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(sent).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('closes a phone that finished opening after a newer selection', async () => {

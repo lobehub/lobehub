@@ -217,7 +217,7 @@ export class PublisherController {
       listAndroid: async () =>
         this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
       listSimulators,
-      open: (source, simulator) => this.open(source, simulator),
+      open: (source, simulator, signal) => this.open(source, simulator, signal),
       sendControl: (message) => this.session.sendControl(message),
     });
   }
@@ -251,6 +251,8 @@ export class PublisherController {
       this.hello = message;
       this.options.onPublishing?.(message.viewerName, undefined);
       void this.sources.sendSources();
+      // Phones come and go (and get USB debugging allowed) while the viewer is open.
+      if (message.android) this.sources.watchPhones();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
     } else if (message.type === 'list-windows') {
@@ -366,7 +368,8 @@ export class PublisherController {
    */
   private open(
     source: StreamSource,
-    simulator?: SimulatorEntry,
+    simulator: SimulatorEntry | undefined,
+    signal: AbortSignal,
   ): ActiveSource | Promise<ActiveSource> {
     // Phone encoders are uneven at HEVC; H.264 is the one every Android device has.
     const codec = source.kind !== 'android' && this.hello?.decoders.hevc ? 'hevc' : 'h264';
@@ -413,7 +416,17 @@ export class PublisherController {
       active = this.activate(source, opened, simulator);
       return active;
     };
-    if (source.kind === 'android') return this.openAndroid(source.serial, handlers).then(bind);
+    if (source.kind === 'android') {
+      return this.openAndroid(source.serial, handlers, signal).then((opened) => {
+        // Superseded while starting: close it without touching the newer source's stream and input.
+        if (signal.aborted) {
+          opened.stream.close();
+          opened.closeInput();
+          throw new SourceError('superseded', 'A newer source was selected.');
+        }
+        return bind(opened);
+      });
+    }
     return bind(
       source.kind === 'display'
         ? this.openDisplay(codec, handlers)
@@ -482,6 +495,7 @@ export class PublisherController {
   private async openAndroid(
     serial: string,
     handlers: Parameters<typeof openAndroidStream>[1],
+    signal: AbortSignal,
   ): Promise<OpenedSource> {
     const adb = await this.requireAdb();
     const [serverPath, phones] = await Promise.all([
@@ -499,6 +513,7 @@ export class PublisherController {
         serverPath,
       },
       handlers,
+      signal,
     );
     return {
       android: input,
