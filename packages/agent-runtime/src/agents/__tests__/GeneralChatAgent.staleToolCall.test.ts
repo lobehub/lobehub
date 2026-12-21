@@ -24,6 +24,13 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
       api: [{ name: 'readDocument', parameters: { properties: {}, type: 'object' } }],
       identifier: 'docs',
     },
+    browser: {
+      api: [
+        { name: 'scroll', parameters: { properties: {}, type: 'object' } },
+        { name: 'screenshot', parameters: { properties: {}, type: 'object' } },
+      ],
+      identifier: 'browser',
+    },
     shell: {
       api: [
         { name: 'runCommand', parameters: { properties: {}, type: 'object' } },
@@ -392,6 +399,91 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     // And the count starts over from that read, instead of carrying the old one.
     const next = await runTurn(state, [read('doc-a')], ++turn);
     expect(rejectedInstructions(next.instructions)).toHaveLength(0);
+  });
+
+  /**
+   * @example
+   * The desktop browser's screenshot returns the same text for the same
+   * viewport and puts the new frame on `pluginState.images`, which the context
+   * engine sends to the model. Scrolling a long page and screenshotting in turn
+   * brings new information every time although no text changes.
+   */
+  it('never rejects screenshots whose text is fixed but whose image changes', async () => {
+    const browserCalls = (turn: number) =>
+      turn % 2 === 0
+        ? [call('browser', 'scroll', { dy: 600 })]
+        : [call('browser', 'screenshot', {})];
+    const resultOf = (tool: ChatToolPayload) =>
+      tool.apiName === 'scroll' ? 'Scrolled by 600px.' : 'Screenshot captured (1280×800).';
+    const imagesOf = (tool: ChatToolPayload, turn: number) =>
+      tool.apiName === 'screenshot'
+        ? [{ mediaType: 'image/png', url: `data:image/png;base64,frame-${turn}` }]
+        : undefined;
+
+    const settleWithImages = (shape: 'flat' | 'grouped') => {
+      let turnOfSettle = 0;
+      return (state: AgentState, calls: ChatToolPayload[]): AgentState => {
+        const turn = turnOfSettle++;
+        return {
+          ...state,
+          messages: [
+            ...state.messages,
+            ...calls.map((tool) => {
+              const images = imagesOf(tool, turn);
+              const pluginState = images ? { images } : undefined;
+              const plugin = {
+                apiName: tool.apiName,
+                arguments: tool.arguments,
+                identifier: tool.identifier,
+              };
+              if (shape === 'flat')
+                return {
+                  content: resultOf(tool),
+                  plugin,
+                  pluginState,
+                  role: 'tool',
+                  tool_call_id: tool.id,
+                };
+              return {
+                children: [
+                  {
+                    content: '',
+                    id: `assistant-of-${tool.id}`,
+                    tools: [
+                      {
+                        ...tool,
+                        result: {
+                          content: resultOf(tool),
+                          id: `tool-msg-${tool.id}`,
+                          state: pluginState,
+                        },
+                        result_msg_id: `tool-msg-${tool.id}`,
+                      },
+                    ],
+                  },
+                ],
+                content: '',
+                id: `group-of-${tool.id}`,
+                role: 'assistantGroup',
+              };
+            }),
+          ],
+        };
+      };
+    };
+
+    for (const shape of ['flat', 'grouped'] as const) {
+      const run = await loop(browserCalls, resultOf, 120, settleWithImages(shape));
+
+      expect(run.rejectedTurns).toBe(0);
+      expect(run.dispatched).toBe(120);
+    }
+
+    // The same loop with an unchanged frame is still caught.
+    const frozen = await loop(browserCalls, resultOf, 200, (state, calls) =>
+      settleWithImages('flat')(state, calls),
+    );
+    expect(frozen.finished).toBe(true);
   });
 
   it('lets a stale call run again once another call brings something new', async () => {

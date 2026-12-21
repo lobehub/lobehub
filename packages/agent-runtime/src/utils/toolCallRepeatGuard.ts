@@ -168,8 +168,21 @@ const hashCallSignature = (
   toolCalling: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>,
 ) => hashString(getToolCallSignature(toolCalling as ChatToolPayload));
 
-const hashResultContent = (content: unknown) =>
-  hashString(typeof content === 'string' ? content : JSON.stringify(content ?? null));
+/**
+ * Image URLs attached to a result (`pluginState.images`). The context engine
+ * sends them to the model as image parts, so they are part of what it reads:
+ * a browser screenshot returns fixed text with a new image every time.
+ */
+const getResultImageUrls = (state: unknown): string[] => {
+  const images = (state as { images?: unknown } | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image) => (typeof image?.url === 'string' ? [image.url] : []));
+};
+
+const hashResultContent = (content: unknown, imageUrls: string[]) => {
+  const text = typeof content === 'string' ? content : JSON.stringify(content ?? null);
+  return hashString(imageUrls.length > 0 ? JSON.stringify([text, imageUrls]) : text);
+};
 
 /**
  * What the model reads back for a call that kept returning the same result.
@@ -181,6 +194,8 @@ export const buildStaleToolCallContent = (toolCalling: ChatToolPayload, limit: n
 
 interface VisibleToolResult {
   content: unknown;
+  /** Image URLs the model also receives with this result. */
+  imageUrls: string[];
   /**
    * The result's own identity: its tool message id when the shape carries one,
    * else the call id. Call ids alone are not unique — Kimi stores `<tool>:0`
@@ -210,6 +225,7 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
       if (typeof message.contentLength === 'number' && !message.content) continue;
       results.push({
         content: message.content,
+        imageUrls: getResultImageUrls(message.pluginState),
         key: message.id ?? message.tool_call_id,
         plugin: message.plugin,
         toolCallId: message.tool_call_id,
@@ -225,6 +241,7 @@ const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleTool
         if (typeof result.contentLength === 'number' && !result.content) continue;
         results.push({
           content: result.content,
+          imageUrls: getResultImageUrls(result.state ?? result.pluginState),
           key: tool.result_msg_id ?? result.id ?? tool.id,
           plugin: { apiName: tool.apiName, arguments: tool.arguments, identifier: tool.identifier },
           toolCallId: tool.id,
@@ -282,9 +299,9 @@ export const updateStaleToolCallGuard = (
       if (!recorded.has(result.key)) latest.unshift(result);
     }
 
-    for (const { content, key, plugin } of latest) {
+    for (const { content, imageUrls, key, plugin } of latest) {
       const signature = hashCallSignature(plugin);
-      const hash = hashResultContent(content);
+      const hash = hashResultContent(content, imageUrls);
       const previous = staleResults[signature];
       // A repeat only adds nothing when the earlier result is still in view.
       const unchanged = previous?.hash === hash && isVisible(previous);
