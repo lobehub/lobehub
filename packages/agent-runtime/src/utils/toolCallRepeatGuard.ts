@@ -203,6 +203,16 @@ export const updateStaleToolCallGuard = (
   const staleResults = { ...previousGuard?.staleResults };
   let novelResults = previousGuard?.novelResults ?? 0;
 
+  // Results the model can still read. Compression folds tool rows into a
+  // summary, so a result that left the context must not count: re-reading it
+  // is how the model gets the exact content back.
+  const visibleResultIds = new Set<string>();
+  for (const message of state.messages ?? [])
+    if (message?.role === 'tool' && message.tool_call_id)
+      visibleResultIds.add(message.tool_call_id);
+  const isVisible = (entry: { callId?: string } | undefined) =>
+    !!entry?.callId && visibleResultIds.has(entry.callId);
+
   const pending = new Set(previousGuard?.pendingCallIds ?? []);
   if (pending.size > 0) {
     for (const message of state.messages ?? []) {
@@ -212,11 +222,12 @@ export const updateStaleToolCallGuard = (
       const signature = hashCallSignature(message.plugin);
       const hash = hashResultContent(message.content);
       const previous = staleResults[signature];
-      const unchanged = previous?.hash === hash;
+      // A repeat only adds nothing when the earlier result is still in view.
+      const unchanged = previous?.hash === hash && isVisible(previous);
       const stale = unchanged && previous.novel === novelResults ? previous.stale + 1 : 0;
-      if (!unchanged) novelResults += 1;
+      if (previous?.hash !== hash) novelResults += 1;
 
-      staleResults[signature] = { hash, novel: novelResults, stale };
+      staleResults[signature] = { callId: message.tool_call_id, hash, novel: novelResults, stale };
     }
   }
 
@@ -225,7 +236,12 @@ export const updateStaleToolCallGuard = (
     if (rejectedCallIds.has(toolCalling.id)) continue;
 
     const entry = staleResults[hashCallSignature(toolCalling)];
-    if (entry && entry.novel === novelResults && entry.stale + 1 >= TOOL_CALL_STALE_LIMIT)
+    if (
+      entry &&
+      isVisible(entry) &&
+      entry.novel === novelResults &&
+      entry.stale + 1 >= TOOL_CALL_STALE_LIMIT
+    )
       staleCalls.push({ limit: entry.stale + 1, toolCalling });
   }
 

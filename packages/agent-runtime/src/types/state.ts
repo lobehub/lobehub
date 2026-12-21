@@ -801,8 +801,10 @@ export interface AgentState {
      * many times in a row it came back unchanged with nothing new in between.
      * Unlike `counts` it spans the whole operation, so a model alternating
      * between two reads (which resets `counts` every turn) is still caught.
+     * `callId` is the call that returned that result: a repeat only counts
+     * while its row is still in `messages`, not after compression folded it.
      */
-    staleResults?: Record<string, { hash: string; novel: number; stale: number }>;
+    staleResults?: Record<string, { callId?: string; hash: string; novel: number; stale: number }>;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:
      * 'done'` — the turn was finalized without tool calls, which is what

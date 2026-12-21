@@ -244,6 +244,34 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     expect(run.dispatched).toBe(120);
   });
 
+  it('lets a stale read run again once compression removed its earlier result', async () => {
+    let state = createState();
+    let turn = 0;
+    const read = (id: string) => call('docs', 'readDocument', { id });
+    for (; turn < 100; turn++) {
+      const result = await runTurn(state, [read(turn % 2 === 0 ? 'doc-a' : 'doc-b')], turn);
+      state = settle(result.state, dispatchedCalls(result.instructions), (t) => t.arguments);
+      if (rejectedInstructions(result.instructions).length > 0) break;
+    }
+    expect(turn).toBeLessThan(100);
+
+    // Compression folds every earlier tool row into a summary; the guard is kept.
+    state = {
+      ...state,
+      messages: [{ content: 'summary of earlier work', role: 'compressedGroup' }],
+    };
+
+    // The model has no copy of the document any more, so the read must run.
+    const recovery = await runTurn(state, [read('doc-a')], ++turn);
+    expect(rejectedInstructions(recovery.instructions)).toHaveLength(0);
+    expect(dispatchedCalls(recovery.instructions)).toHaveLength(1);
+    state = settle(recovery.state, dispatchedCalls(recovery.instructions), (t) => t.arguments);
+
+    // And the count starts over from that read, instead of carrying the old one.
+    const next = await runTurn(state, [read('doc-a')], ++turn);
+    expect(rejectedInstructions(next.instructions)).toHaveLength(0);
+  });
+
   it('lets a stale call run again once another call brings something new', async () => {
     let state = createState();
     let turn = 0;
