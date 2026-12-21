@@ -74,7 +74,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
+import { createTopicDetailSlice, type RunWatch, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -1320,8 +1320,8 @@ export class ChatTopicActionImpl {
   };
 
   /** By-id details and background run discovery. An absent id disables the read. */
-  useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
-    useTopicDetailSync(this.#topicDetail, topicId, watchRuns);
+  useFetchTopicDetail = (topicId?: string | null, watch?: RunWatch): ReplicaSyncResult =>
+    useTopicDetailSync(this.#topicDetail, topicId, watch);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
