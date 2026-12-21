@@ -38,6 +38,11 @@ export const LobePerplexityAI = createOpenAICompatibleRuntime({
       } as OpenAI.ChatCompletionCreateParamsStreaming;
     },
   },
+  constructorOptions: {
+    defaultHeaders: {
+      'X-Pplx-Integration': 'lobehub',
+    },
+  },
   debug: {
     chatCompletion: () => process.env.DEBUG_PERPLEXITY_CHAT_COMPLETION === '1',
   },
