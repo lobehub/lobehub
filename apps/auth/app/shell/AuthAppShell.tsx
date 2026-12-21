@@ -21,6 +21,7 @@ interface AuthWorkerConfig {
   analyticsConfig: AnalyticsConfig;
   config: Pick<
     GlobalServerConfig,
+    | 'appOrigin'
     | 'disableEmailPassword'
     | 'enableEmailVerification'
     | 'enableLegacyPasskey'

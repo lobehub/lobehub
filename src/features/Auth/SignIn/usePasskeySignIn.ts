@@ -11,7 +11,7 @@ import {
   isPasskeySupported,
   PASSKEY_ALREADY_REGISTERED_CODE,
 } from '@/libs/better-auth/utils/passkey';
-import { sanitizeRedirectPath } from '@/utils/onboardingRedirect';
+import { resolveSignInRedirect } from '@/utils/onboardingRedirect';
 
 import { type AuthErrorLike, translateAuthError } from '../utils/translateAuthError';
 
@@ -24,12 +24,14 @@ export const PASSKEY_PROVIDER = 'passkey';
 interface UsePasskeySignInOptions {
   /** Signed in with a legacy passkey: offer a new one before leaving the page. */
   onLegacySignIn: () => void;
+  /** Signed in, and this device holds a passkey that the passkey button can offer next time. */
   onSignedIn: () => void;
 }
 
 export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignInOptions) => {
   const { t } = useTranslation(['auth', 'authError']);
   const [searchParams] = useSearchParams();
+  const appOrigin = useAuthServerConfigStore((s) => s.serverConfig.appOrigin);
   const disableEmailPassword = useAuthServerConfigStore(
     (s) => s.serverConfig.disableEmailPassword || false,
   );
@@ -50,7 +52,7 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
 
   const continueToApp = () => {
     // callbackUrl targets the main app, outside this auth SPA: full page load required
-    window.location.href = sanitizeRedirectPath(searchParams.get('callbackUrl') || '/');
+    window.location.href = resolveSignInRedirect(searchParams.get('callbackUrl'), appOrigin);
   };
 
   const failSignIn = (message: string) => {
@@ -86,10 +88,13 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
       return;
     }
 
+    if (kind === 'legacy') {
+      onLegacySignIn();
+      return;
+    }
     onSignedIn();
-    if (kind === 'legacy') onLegacySignIn();
     // The button keeps loading until the browser leaves the page.
-    else continueToApp();
+    continueToApp();
   };
 
   const handleCreatePasskey = async () => {
@@ -101,6 +106,7 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
       const { error } = await passkey.addPasskey({ name: getDefaultPasskeyName() });
       // A new passkey is already on this device, which is what this step is for.
       if (error && (error as AuthErrorLike).code !== PASSKEY_ALREADY_REGISTERED_CODE) throw error;
+      onSignedIn();
       continueToApp();
     } catch (error) {
       if (!isPasskeyPromptEnded((error as AuthErrorLike).code))

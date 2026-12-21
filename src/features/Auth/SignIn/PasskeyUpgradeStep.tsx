@@ -38,7 +38,8 @@ export const PasskeyUpgradeStep = ({
           {t('betterAuth.signin.passkey.upgrade.create')}
         </Button>
         {error && <InlineErrorText>{error}</InlineErrorText>}
-        <Button block disabled={creating} size="large" onClick={onSkip}>
+        {/* Stays enabled while creating: the browser prompt can hang, and the person is signed in. */}
+        <Button block size="large" onClick={onSkip}>
           {t('betterAuth.signin.passkey.upgrade.skip')}
         </Button>
       </Flexbox>

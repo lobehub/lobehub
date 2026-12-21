@@ -12,6 +12,7 @@ import { getServerAuthConfig } from '@/server/globalConfig/getServerAuthConfig';
 // `enableBusinessFeatures` is not among them — it is a build-time constant.
 export const GET = () => {
   const {
+    appOrigin,
     disableEmailPassword,
     enableEmailVerification,
     enableLegacyPasskey,
@@ -23,6 +24,7 @@ export const GET = () => {
     {
       analyticsConfig: buildAnalyticsConfig(),
       config: {
+        appOrigin,
         disableEmailPassword,
         enableEmailVerification,
         enableLegacyPasskey,

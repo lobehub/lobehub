@@ -5,13 +5,14 @@ import { usePasskeySignIn } from './usePasskeySignIn';
 
 const mocks = vi.hoisted(() => ({
   addPasskey: vi.fn(),
+  callbackUrl: '/agent/a',
   legacySignIn: vi.fn(),
-  serverConfig: { disableEmailPassword: false, enableLegacyPasskey: true },
+  serverConfig: {} as Record<string, unknown>,
   signIn: vi.fn(),
 }));
 
 vi.mock('react-router', () => ({
-  useSearchParams: () => [new URLSearchParams({ callbackUrl: '/agent/a' })],
+  useSearchParams: () => [new URLSearchParams({ callbackUrl: mocks.callbackUrl })],
 }));
 vi.mock('@/libs/better-auth/auth-client', () => ({
   passkey: { addPasskey: mocks.addPasskey },
@@ -41,7 +42,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('PublicKeyCredential', class {});
-  mocks.serverConfig = { disableEmailPassword: false, enableLegacyPasskey: true };
+  mocks.callbackUrl = '/agent/a';
+  mocks.serverConfig = {
+    appOrigin: 'https://app.example.com',
+    disableEmailPassword: false,
+    enableLegacyPasskey: true,
+  };
   Object.defineProperty(window, 'location', { configurable: true, value: { href: '' } });
 });
 
@@ -61,6 +67,26 @@ describe('usePasskeySignIn', () => {
     expect(onSignedIn).toHaveBeenCalledOnce();
     expect(onLegacySignIn).not.toHaveBeenCalled();
     expect(window.location.href).toBe('/agent/a');
+  });
+
+  it('returns to the app when it runs on another origin than the sign-in page', async () => {
+    mocks.callbackUrl = 'https://app.example.com/agent/a?tab=1';
+    mocks.signIn.mockResolvedValue(success);
+    const { result } = render();
+
+    await act(() => result.current.handlePasskeySignIn('current'));
+
+    expect(window.location.href).toBe('https://app.example.com/agent/a?tab=1');
+  });
+
+  it('does not follow a callback URL to any other origin', async () => {
+    mocks.callbackUrl = 'https://app.example.com.evil.com/agent/a';
+    mocks.signIn.mockResolvedValue(success);
+    const { result } = render();
+
+    await act(() => result.current.handlePasskeySignIn('current'));
+
+    expect(window.location.href).toBe('/');
   });
 
   it('offers the legacy passkey only after an attempt failed', async () => {
@@ -104,7 +130,8 @@ describe('usePasskeySignIn', () => {
     await act(() => result.current.handlePasskeySignIn('legacy'));
 
     expect(mocks.signIn).not.toHaveBeenCalled();
-    expect(onSignedIn).toHaveBeenCalledOnce();
+    // The passkey button cannot offer a legacy passkey, so it must not become the last used one.
+    expect(onSignedIn).not.toHaveBeenCalled();
     expect(onLegacySignIn).toHaveBeenCalledOnce();
     expect(window.location.href).toBe('');
   });
@@ -114,16 +141,17 @@ describe('usePasskeySignIn', () => {
     ['already there', { error: { code: 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED' } }],
   ])('continues once the new passkey is %s', async (_, response) => {
     mocks.addPasskey.mockResolvedValue(response);
-    const { result } = render();
+    const { onSignedIn, result } = render();
 
     await act(() => result.current.handleCreatePasskey());
 
+    expect(onSignedIn).toHaveBeenCalledOnce();
     expect(window.location.href).toBe('/agent/a');
   });
 
   it('lets the person retry or skip when the new passkey was not created', async () => {
     mocks.addPasskey.mockResolvedValue(cancelled);
-    const { result } = render();
+    const { onSignedIn, result } = render();
 
     await act(() => result.current.handleCreatePasskey());
     expect(result.current.createPasskeyError).toBe('betterAuth.signin.passkey.upgrade.failed');
@@ -131,6 +159,7 @@ describe('usePasskeySignIn', () => {
     expect(window.location.href).toBe('');
 
     act(() => result.current.handleSkipCreatePasskey());
+    expect(onSignedIn).not.toHaveBeenCalled();
     expect(window.location.href).toBe('/agent/a');
   });
 

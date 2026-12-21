@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     posthog: { debug: false, host: 'https://ph', key: 'phc' },
   })),
   getServerAuthConfig: vi.fn(() => ({
+    appOrigin: 'https://app.example.com',
     disableEmailPassword: false,
     enableEmailVerification: true,
     enableLegacyPasskey: true,
@@ -52,5 +53,11 @@ describe('GET /webapi/auth/spa-config', () => {
     const body = await (await GET()).json();
 
     expect(body.config.enableLegacyPasskey).toBe(true);
+  });
+
+  it('tells the sign-in page where the app runs, so it can return there', async () => {
+    const body = await (await GET()).json();
+
+    expect(body.config.appOrigin).toBe('https://app.example.com');
   });
 });
