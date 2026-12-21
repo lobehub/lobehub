@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
 vi.mock('@/modules/terminal/remote', () => ({ getRemoteTerminalDeps: () => ({}) }));
 vi.mock('@/modules/updater/configs', () => ({ updaterConfig: { enableAppUpdate: false } }));
 vi.mock('@/modules/updater/remoteUpdate', () => ({ createRemoteAppUpdateDeps: () => ({}) }));
+vi.mock('@/services/deviceSecretSrv', () => ({ default: class DeviceSecretSrv {} }));
 vi.mock('@/services/gatewayConnectionSrv', () => ({ default: class {} }));
 vi.mock('./HeterogeneousAgentCtr', () => ({ default: class {} }));
 vi.mock('./LocalFileCtr', () => ({ default: class {} }));
@@ -135,5 +136,34 @@ describe('desktop agent credential RPC handlers', () => {
 
     expect((error as Error).message).toContain('Agent credential error');
     expect((error as Error).message).not.toContain(TOKEN);
+  });
+});
+
+describe('desktop device secret RPC handlers', () => {
+  it('serves the one-time secret RPCs from the device secret service', async () => {
+    const broker = {
+      cancel: vi.fn(() => true),
+      create: vi.fn(async () => ({ id: 'req_1' })),
+      deliver: vi.fn(async () => ({ expiresAt: 1, handle: 'secret://h', usage: 'type:terminal' })),
+      pair: vi.fn(async () => ({ paired: true })),
+      type: vi.fn(async () => ({ message: 'Typed', ok: true })),
+    };
+    const DeviceSecretSrv = (await import('@/services/deviceSecretSrv')).default;
+    const deps = createDesktopDeviceControlDeps({
+      ...fakeApp,
+      getService: (service: unknown) =>
+        service === DeviceSecretSrv ? { gatewayDeps: () => broker } : {},
+    } as unknown as App);
+
+    const create = { label: 'sudo', runId: 'op_1', target: 'terminal', terminalId: 'build' };
+    await expect(executeDeviceRpc('createDeviceSecretRequest', create, deps)).resolves.toEqual({
+      id: 'req_1',
+    });
+    expect(broker.create).toHaveBeenCalledWith(create);
+    await executeDeviceRpc('typeDeviceSecret', { handle: 'secret://h', runId: 'op_1' }, deps);
+    expect(broker.type).toHaveBeenCalledWith({ handle: 'secret://h', runId: 'op_1' });
+    await expect(
+      executeDeviceRpc('cancelDeviceSecretRequest', { requestId: 'req_1' }, deps),
+    ).resolves.toBe(true);
   });
 });

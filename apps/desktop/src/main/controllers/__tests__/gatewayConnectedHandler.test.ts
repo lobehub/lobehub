@@ -81,6 +81,26 @@ describe('createGatewayConnectedHandler', () => {
     );
   });
 
+  it('registers the secret identity under a workspace share’s own device id, not the personal one', async () => {
+    const registerWorkspaceSecretIdentity = vi.fn(async () => {});
+    const handler = createGatewayConnectedHandler({
+      getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
+      gateway,
+      logger: { warn: vi.fn() },
+      heterogeneousAgentCtr: agentCtr(),
+      registerWorkspaceSecretIdentity,
+    });
+
+    await handler({ deviceId: 'dev-personal' });
+    expect(registerWorkspaceSecretIdentity).not.toHaveBeenCalled();
+
+    await handler({ deviceId: 'dev-ws', workspaceId: 'ws-1' });
+    expect(registerWorkspaceSecretIdentity).toHaveBeenCalledWith(
+      { serverUrl: 'https://s.test', token: 't' },
+      { deviceId: 'dev-ws', workspaceId: 'ws-1' },
+    );
+  });
+
   it('stops reporting to a workspace share once it is unenrolled', async () => {
     vi.useFakeTimers();
     let enrolled = true;
