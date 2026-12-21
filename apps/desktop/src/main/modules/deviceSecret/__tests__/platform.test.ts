@@ -7,6 +7,7 @@ import {
   parseSttyEcho,
   probeTerminalState,
   type SpawnLike,
+  ttyDevicePath,
   typeIntoSecureField,
 } from '../platform';
 
@@ -95,6 +96,31 @@ describe('probeTerminalState', () => {
   it('gives up when the process has no terminal', async () => {
     const exec = vi.fn(async () => ({ stdout: '??  0\n' }));
     await expect(probeTerminalState(42, exec)).resolves.toBeUndefined();
+    exec.mockResolvedValueOnce({ stdout: '?  -1\n' });
+    await expect(probeTerminalState(42, exec)).resolves.toBeUndefined();
+  });
+
+  it('reads the echo state of a Linux pseudo-terminal at its own path', async () => {
+    const exec = vi.fn(async (file: string, args: string[]) => {
+      if (file === '/bin/ps' && args[1] === 'tty=,tpgid=') return { stdout: 'pts/3  8123\n' };
+      if (file === '/bin/ps' && args[1] === 'args=') return { stdout: 'sudo -v\n' };
+      if (file === '/bin/ps') return { stdout: 'sudo\n' };
+      return { stdout: 'isig icanon iexten -echo echoe echok\n' };
+    });
+    await expect(probeTerminalState(42, exec)).resolves.toMatchObject({ echo: false });
+    expect(exec).toHaveBeenCalledWith('/bin/stty', ['-a', expect.any(String), '/dev/pts/3']);
+  });
+});
+
+describe('ttyDevicePath', () => {
+  it('maps what ps prints on macOS and Linux to the device', () => {
+    expect(ttyDevicePath('ttys004')).toBe('/dev/ttys004');
+    expect(ttyDevicePath('s004')).toBe('/dev/ttys004');
+    expect(ttyDevicePath('pts/0')).toBe('/dev/pts/0');
+    expect(ttyDevicePath('tty1')).toBe('/dev/tty1');
+    expect(ttyDevicePath('??')).toBeUndefined();
+    expect(ttyDevicePath('?')).toBeUndefined();
+    expect(ttyDevicePath('pts/../../etc')).toBeUndefined();
   });
 });
 

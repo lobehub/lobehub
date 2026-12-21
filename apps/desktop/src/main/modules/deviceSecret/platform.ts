@@ -141,6 +141,18 @@ export interface TerminalProbe extends TerminalStateInfo {
 }
 
 /**
+ * The device path of the terminal `ps -o tty=` names, or undefined when it names none. macOS
+ * prints `ttys004` (or a bare `s004`), Linux a pseudo-terminal as `pts/0` and a console as `tty1`;
+ * no terminal is `??` on macOS and `?` on Linux.
+ */
+export const ttyDevicePath = (tty: string): string | undefined => {
+  if (!tty || /^\?+$/.test(tty) || tty.includes('..')) return undefined;
+  if (tty.startsWith('/dev/')) return tty;
+  if (tty.startsWith('tty') || tty.startsWith('pts/')) return `/dev/${tty}`;
+  return `/dev/tty${tty}`;
+};
+
+/**
  * Read what a PTY is doing from its shell pid: the foreground process group
  * leader's command and arguments, and whether the tty echoes input. Undefined
  * if any step fails, which the guard treats as a refusal.
@@ -152,11 +164,11 @@ export const probeTerminalState = async (
   try {
     const { stdout: info } = await exec('/bin/ps', ['-o', 'tty=,tpgid=', '-p', String(shellPid)]);
     const [tty, tpgid] = info.trim().split(/\s+/);
-    if (!tty || tty === '??' || !tpgid || !/^\d+$/.test(tpgid)) return undefined;
+    const ttyPath = ttyDevicePath(tty ?? '');
+    if (!ttyPath || !tpgid || !/^\d+$/.test(tpgid)) return undefined;
 
     const { stdout: comm } = await exec('/bin/ps', ['-o', 'comm=', '-p', tpgid]);
     const { stdout: args } = await exec('/bin/ps', ['-o', 'args=', '-p', tpgid]);
-    const ttyPath = `/dev/${tty.startsWith('tty') ? tty : `tty${tty}`}`;
     const flag = process.platform === 'darwin' ? '-f' : '-F';
     const { stdout: stty } = await exec('/bin/stty', ['-a', flag, ttyPath]);
     const echo = parseSttyEcho(stty);
