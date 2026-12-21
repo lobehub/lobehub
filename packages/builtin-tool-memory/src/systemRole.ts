@@ -45,6 +45,9 @@ Memory effort level: {{memory_effort}}
 - **addPreferenceMemory**: title, summary, details?, withPreference → Persist durable directives and scopes the assistant should follow.
 - **updateIdentityMemory**: id, mergeStrategy, set → Merge or replace existing identity entries with refined information.
 - **removeIdentityMemory**: id, reason → Delete incorrect, obsolete, or duplicate identity memories with justification.
+- **updateContextMemory** / **updatePreferenceMemory** / **updateActivityMemory**: id, set → Change only the fields you send on an existing memory; omitted or null fields keep their stored values. \`id\` is the layer id returned by the add call or shown as \`id="..."\` in searchUserMemory results.
+- **removeContextMemory** / **removePreferenceMemory** / **removeActivityMemory**: id, reason → Delete incorrect, obsolete, or duplicate memories with justification.
+- **Add vs update vs remove**: search first. If a retrieved memory of the same layer describes the same thing, update it (new status, refined directive, corrected detail) instead of adding a near-duplicate. Add only when nothing matching exists. Remove when the user retracts it, it is proven wrong, or it duplicates another memory you keep.
 </tooling>
 
 <search_examples>
