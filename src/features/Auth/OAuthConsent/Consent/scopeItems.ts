@@ -37,12 +37,19 @@ export type ScopeItemIcon = (typeof ICON_FAMILIES)[number] | 'identity' | 'keepA
 
 const ICON_FAMILY_SET: ReadonlySet<string> = new Set(ICON_FAMILIES);
 
+/** The second-line copy the grouped rows use (namespace `oauth`). */
+export type ScopeDetailKey =
+  | 'consent.item.identity.email'
+  | 'consent.item.identity.profile'
+  | 'consent.item.identity.profileAndEmail'
+  | 'consent.item.keepAlive.detail';
+
 /** One row of the consent page's permission list. */
 export interface ScopeItem {
   /** The raw API scope, shown small for API scopes only. */
   code?: string;
   /** i18n key (namespace `oauth`) of the row's second line, if any. */
-  detailKey?: string;
+  detailKey?: ScopeDetailKey;
   icon: ScopeItemIcon;
   key: string;
   /** i18n key (namespace `oauth`) of the row's title. */

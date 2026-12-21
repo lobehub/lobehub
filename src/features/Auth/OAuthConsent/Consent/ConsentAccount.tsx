@@ -46,7 +46,7 @@ const ConsentAccount = memo<ConsentAccountProps>(({ disabled, onSwitch, switchin
       {isPending || !user ? (
         <>
           <Skeleton.Avatar size={32} />
-          <Skeleton paragraph={false} style={{ flex: 1 }} />
+          <Skeleton.Text rows={2} style={{ flex: 1 }} width={['40%', '60%']} />
         </>
       ) : (
         <>
