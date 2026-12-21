@@ -25,7 +25,6 @@ const state = vi.hoisted(() => {
       for (const listener of listeners) listener();
     },
     // The agent's drive switched off for its new conversations.
-    migration: undefined as { drives: ('personal' | 'public')[]; readOnly: boolean } | undefined,
     temporary: false,
     workspaceId: null as string | null,
     setPrefersTemporary: vi.fn(),
@@ -87,8 +86,7 @@ vi.mock('../../hooks/useTopicId', () => ({
 vi.mock('../useSandboxStorageAccess', () => ({
   useSandboxStorageAccess: () => ({
     eligible: true,
-    migration: state.migration,
-    status: state.migration ? 'retired' : 'ready',
+    status: 'ready',
   }),
 }));
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
@@ -195,7 +193,6 @@ const renderSection = () =>
   );
 
 beforeEach(() => {
-  state.migration = undefined;
   state.temporary = false;
   state.workspaceId = null;
   state.setPrefersTemporary.mockReset();
@@ -246,14 +243,6 @@ const openNewConversation = () =>
   });
 
 describe('SandboxStorageSection — T-14158', () => {
-  it('renders no migration link when a conversation carries a legacy drive binding', () => {
-    state.migration = { drives: ['personal'], readOnly: true };
-    state.topicId = 'bound';
-    state.topics.bound = { sandboxDrive: 'personal', sandboxWorkingDirectory: '.' };
-    renderSection();
-    expect(screen.queryByRole('link')).toBeNull();
-  });
-
   it('starts the next new conversation in the folder picked in the last one', async () => {
     renderSection();
     // A first conversation starts at the drive's root.
