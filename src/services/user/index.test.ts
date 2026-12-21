@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { SPABootstrap } from '@/types/spaServerConfig';
 import { testService } from '~test-utils';
 
 import { UserService, userService } from './index';
@@ -113,6 +114,68 @@ describe('UserService', () => {
 
       expect(mockLambdaClient.user.getUserState.query).toHaveBeenCalled();
       expect(result).toEqual(mockState);
+    });
+
+    it('shares one request between concurrent callers', async () => {
+      const query = mockLambdaClient.user.getUserState.query;
+      query.mockClear();
+      const mockState = { preference: {}, settings: {} };
+      const { promise, resolve } = Promise.withResolvers<typeof mockState>();
+      query.mockReturnValueOnce(promise);
+
+      const first = userService.getUserState('user-1:personal');
+      const second = userService.getUserState('user-1:personal');
+      resolve(mockState);
+
+      await expect(Promise.all([first, second])).resolves.toEqual([mockState, mockState]);
+      expect(query).toHaveBeenCalledTimes(1);
+
+      // Once settled, the next read goes back to the server.
+      query.mockResolvedValueOnce(mockState);
+      await userService.getUserState('user-1:personal');
+      expect(query).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not hand an in-flight request to another identity', async () => {
+      const query = mockLambdaClient.user.getUserState.query;
+      query.mockClear();
+      const previous = Promise.withResolvers<{ userId: string }>();
+      query.mockReturnValueOnce(previous.promise);
+      query.mockResolvedValueOnce({ userId: 'user-2' });
+
+      const first = userService.getUserState('user-1:personal');
+      const second = userService.getUserState('user-2:personal');
+      previous.resolve({ userId: 'user-1' });
+
+      await expect(first).resolves.toEqual({ userId: 'user-1' });
+      await expect(second).resolves.toEqual({ userId: 'user-2' });
+      expect(query).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers the first call from the server-rendered bootstrap', async () => {
+      const bootState = {
+        preference: {},
+        settings: {},
+        userId: 'user-1',
+      } as SPABootstrap['userState'];
+      window.__SPA_BOOTSTRAP__ = {
+        globalConfig: {} as SPABootstrap['globalConfig'],
+        userState: bootState,
+      };
+      // The page bootstrap is read once per module instance: load a fresh one after setting it.
+      vi.resetModules();
+      const { userService: freshService } = await import('./index');
+      const query = mockLambdaClient.user.getUserState.query;
+      query.mockClear();
+
+      await expect(freshService.getUserState()).resolves.toBe(bootState);
+      expect(query).not.toHaveBeenCalled();
+
+      query.mockResolvedValueOnce({ preference: {}, settings: {} });
+      await freshService.getUserState();
+      expect(query).toHaveBeenCalledTimes(1);
+
+      delete window.__SPA_BOOTSTRAP__;
     });
   });
 
