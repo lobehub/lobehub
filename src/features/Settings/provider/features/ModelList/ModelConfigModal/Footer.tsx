@@ -7,9 +7,8 @@ import { useTranslation } from 'react-i18next';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
-import { useAiInfraStore } from '@/store/aiInfra';
 
-import { pickModelConfigFormValues, pickPreserveThinkingChange } from './utils';
+import { useSaveModelConfig } from './useSaveModelConfig';
 
 interface ModelConfigFooterProps {
   formRef: { current?: FormInstance };
@@ -25,9 +24,7 @@ const ModelConfigFooter = memo<ModelConfigFooterProps>(
     const [loading, setLoading] = useState(false);
     /** Save failure, shown above the footer buttons: the modal stays open with the edited form. */
     const [error, setError] = useState<InlineErrorState | null>(null);
-    const [editingProvider, updateAiModelsConfig, updateModelReasoningConfig] = useAiInfraStore(
-      (s) => [s.activeAiProvider!, s.updateAiModelsConfig, s.updateModelReasoningConfig],
-    );
+    const save = useSaveModelConfig(id, { preferencesOnly, showDeployName });
 
     return (
       <Flexbox gap={8}>
@@ -46,31 +43,12 @@ const ModelConfigFooter = memo<ModelConfigFooterProps>(
             variant="primary"
             onClick={async () => {
               const form = formRef.current;
-              if (!editingProvider || !id || !form) return;
-              const builtinCard = useAiInfraStore
-                .getState()
-                .builtinAiModelList.find(
-                  (item) => item.id === id && item.providerId === editingProvider,
-                );
-              const values = form.getValues();
-              const preserveThinking = pickPreserveThinkingChange(values);
-              const data = pickModelConfigFormValues(values, {
-                cardReasoningEffort: builtinCard?.settings?.reasoningEffort,
-                showDeployName,
-              });
+              if (!form) return;
 
               setError(null);
               setLoading(true);
               try {
-                if (!preferencesOnly) await updateAiModelsConfig(id, editingProvider, data);
-                // Personal, unlike the model row, which a workspace shares.
-                if (preserveThinking !== undefined)
-                  await updateModelReasoningConfig(
-                    id,
-                    editingProvider,
-                    { preserveThinking },
-                    { silent: true },
-                  );
+                await save(form.getValues());
                 close();
               } catch (err) {
                 console.error(err);
