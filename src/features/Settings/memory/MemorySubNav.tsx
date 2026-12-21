@@ -44,10 +44,15 @@ const RECORDS: MemorySection[] = [
 
 interface MemorySubNavProps {
   activeSection?: string;
+  /**
+   * Leave the current space: a workspace's settings sidebar lists the member's
+   * personal memory pages, which live only at `/settings/memory/*`.
+   */
+  escape?: boolean;
 }
 
-/** The memory pages, listed under the Memory row of the settings sidebar while it is open. */
-const MemorySubNav = ({ activeSection }: MemorySubNavProps) => {
+/** The memory pages, listed as the items of the Memory group in the settings sidebar. */
+const MemorySubNav = ({ activeSection, escape }: MemorySubNavProps) => {
   const { t } = useTranslation('memory');
   const navigate = useWorkspaceAwareNavigate();
   // Rules are limited to the self-iteration rollout and Labs opt-ins.
@@ -55,7 +60,7 @@ const MemorySubNav = ({ activeSection }: MemorySubNavProps) => {
   const sections = [OVERVIEW, ...(enableSelfLearning ? [RULES] : []), ...RECORDS];
 
   return (
-    <Flexbox gap={1} style={{ paddingInlineStart: 16 }}>
+    <Flexbox gap={1} paddingBlock={1}>
       {sections.map(({ icon, key, titleKey }) => {
         const url = `/settings/memory/${key}`;
         return (
@@ -65,7 +70,7 @@ const MemorySubNav = ({ activeSection }: MemorySubNavProps) => {
             onClick={(e) => {
               if (isModifierClick(e)) return;
               e.preventDefault();
-              navigate(url);
+              navigate(url, escape ? { escape: true } : undefined);
             }}
           >
             <NavItem active={activeSection === key} icon={icon} title={t(titleKey)} />

@@ -60,6 +60,7 @@ export enum SettingsGroupKey {
   Agent = 'agent',
   Connection = 'connection',
   Data = 'data',
+  Memory = 'memory',
   Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
@@ -204,13 +205,6 @@ export const useCategory = () => {
         key: SettingsTabs.Skill,
         label: t('tab.skill'),
       },
-      // What agents remember about the user. The data follows the account, but it is
-      // part of how agents work, so it sits with them rather than with preferences.
-      {
-        icon: BrainCircuit,
-        key: SettingsTabs.Memory,
-        label: t('tab.memory'),
-      },
       ENABLE_TOOL_CHANNEL_SETTINGS && {
         icon: Wrench,
         key: SettingsTabs.Tools,
@@ -228,6 +222,17 @@ export const useCategory = () => {
       key: SettingsGroupKey.Agent,
       scope: 'space',
       title: t('group.aiConfig'),
+    });
+
+    // Memory group — what agents remember about the user, right under the Agent
+    // group that uses it. The sidebar lists the memory pages themselves here
+    // (overview, rules, identities, …), so it reads as a section, not a setting.
+    // The data follows the account in every space.
+    groups.push({
+      items: [{ icon: BrainCircuit, key: SettingsTabs.Memory, label: t('tab.memory') }],
+      key: SettingsGroupKey.Memory,
+      scope: 'account',
+      title: t('tab.memory'),
     });
 
     // Resource group — where agents run, right after the Agent group that uses it.
