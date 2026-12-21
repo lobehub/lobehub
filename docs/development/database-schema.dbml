@@ -2379,7 +2379,10 @@ table device_exec_grants {
   workspace_id text [not null]
   device_id varchar(64) [not null]
   grantee_id text [not null]
-  granted_by text [not null]
+  granted_by text
+  status text [not null, default: 'approved']
+  requested_command text
+  request_context jsonb
   note text
   expires_at "timestamp with time zone"
   revoked_at "timestamp with time zone"
@@ -2391,6 +2394,7 @@ table device_exec_grants {
 
   indexes {
     (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_lookup_idx']
+    (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_pending_unique', unique]
   }
 }
 
