@@ -61,6 +61,7 @@ import { type ChatTopic, type ChatTopicStatus, type CreateTopicParams } from '@/
 import { setNamespace } from '@/utils/storeDebug';
 
 import { displayMessageSelectors } from '../message/selectors';
+import { ClientStatusWrites } from './clientStatusWrites';
 import { type PendingNewTopicDirectory, type TopicData } from './initialState';
 import { type PendingTopicStatusSource, PendingTopicStatusWrites } from './pendingStatusWrites';
 import {
@@ -832,7 +833,7 @@ export class ChatTopicActionImpl {
   };
 
   /** Optimistic status writes a refetch must not clobber — see {@link PendingTopicStatusWrites}. */
-  #clientStarts = new Map<string, Promise<unknown>>();
+  #clientWrites = new ClientStatusWrites();
   #pendingTopicStatusWrites = new PendingTopicStatusWrites();
 
   #reconcileFetchedTopics = (
@@ -943,29 +944,33 @@ export class ChatTopicActionImpl {
 
     this.internal_pinTopicStatus(params);
 
-    // "Archive" in the UI writes status:'completed'. Stamp `completedAt` on that
-    // transition so bulk/stale archive records when the topic was completed,
-    // matching the single-item `markTopicCompleted`. Other status transitions
-    // (agent runs → running/active/unread/…) leave `completedAt` untouched.
+    // Match markTopicCompleted when archiving. Other transitions preserve completedAt.
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    // A fast terminal event must not reach the server before its own claim.
-    if (clientRunId && status !== 'running')
-      await this.#clientStarts.get(clientRunId)?.catch(() => {});
-    const previousClientRunId =
-      clientRunId && status === 'running' ? topic?.metadata?.clientRun?.id : undefined;
-    const persisted =
-      runOperationId || clientRunId
-        ? topicService.updateTopic(topicId, patch, {
-            clientRunId,
-            previousClientRunId,
-            runOperationId,
-          })
-        : topicService.updateTopic(topicId, patch);
-    if (clientRunId && status === 'running') this.#clientStarts.set(clientRunId, persisted);
+    let previous = topic?.metadata?.clientRun?.id;
     try {
-      const updated = await persisted;
+      const updated = await (clientRunId
+        ? this.#clientWrites.write(topicId, status === 'running', (owner) => {
+            previous = owner ?? previous;
+            return topicService.updateTopic(topicId, patch, {
+              clientRunId,
+              previousClientRunId: status === 'running' ? previous : undefined,
+              runOperationId,
+            });
+          })
+        : runOperationId
+          ? topicService.updateTopic(topicId, patch, { runOperationId })
+          : topicService.updateTopic(topicId, patch));
+      const lease = updated?.[0]?.metadata?.clientRun;
+      if (clientRunId && updated?.length && (status !== 'running' || lease?.id === clientRunId)) {
+        this.#topicEntity.update(topicId, (current) => {
+          const owner = current.metadata?.clientRun?.id;
+          if (owner && owner !== clientRunId && (status !== 'running' || owner !== previous))
+            return current;
+          return { ...current, metadata: { ...current.metadata, clientRun: lease } };
+        });
+      }
       if (clientRunId && updated?.length === 0) {
         this.#pendingTopicStatusWrites.settle(topicId, status);
         await this.#get().refreshTopic(key);
@@ -974,16 +979,11 @@ export class ChatTopicActionImpl {
       console.error('[updateTopicStatus] persist failed:', err);
       // The DB never got the write — stop pinning it over fetched rows.
       this.#pendingTopicStatusWrites.drop(topicId);
-    } finally {
-      if (clientRunId && this.#clientStarts.get(clientRunId) === persisted)
-        this.#clientStarts.delete(clientRunId);
     }
   };
 
   /**
-   * Local-only half of {@link updateTopicStatus}: registers the optimistic
-   * pending-write pin and dispatches the in-memory patch, without persisting
-   * to the server.
+   * Pin and apply an optimistic status without writing it to the server.
    *
    * For completion paths that already have their own ownership-guarded
    * server write (e.g. the gateway transport's `settleRunningOperation`,

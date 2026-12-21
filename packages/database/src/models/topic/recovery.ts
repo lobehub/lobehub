@@ -1,10 +1,14 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { IN_FLIGHT_OPERATION_STATUS_LIST } from '@lobechat/types';
-import { and, desc, eq, gt, inArray, notExists, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, notExists, or, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, topics } from '../../schemas';
 import type { TopicModelContext } from './context';
-import { isRunningOperationAlive } from './runningOperation';
+import {
+  ABANDONED_OPERATION_TTL_MS,
+  isRunningOperationAlive,
+  UNBOUNDED_OPERATION_STATUSES,
+} from './runningOperation';
 import { hasLiveTaskCallbackReservation } from './taskCallback';
 
 const CLIENT_TIMEOUT = 5 * 60_000;
@@ -101,6 +105,12 @@ export const recoverStaleRun = async (ctx: TopicModelContext, id: string) =>
         and(
           eq(agentOperations.topicId, id),
           inArray(agentOperations.status, [...IN_FLIGHT_OPERATION_STATUS_LIST]),
+          // The reaper can miss historical rows. Parked approvals and tools have no deadline.
+          or(
+            inArray(agentOperations.status, [...UNBOUNDED_OPERATION_STATUSES]),
+            gt(agentOperations.createdAt, new Date(now - ABANDONED_OPERATION_TTL_MS)),
+            gt(agentOperations.updatedAt, new Date(now - ABANDONED_OPERATION_TTL_MS)),
+          ),
         ),
       );
     const recentActivity = tx

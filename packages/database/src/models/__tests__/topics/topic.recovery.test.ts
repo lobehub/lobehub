@@ -138,6 +138,23 @@ describe('Topic run recovery', () => {
     expect((await read()).metadata?.clientRun).toBeUndefined();
   });
 
+  it.each(['running', 'waiting_for_human', 'waiting_for_async_tool'] as const)(
+    'applies the abandonment deadline to historical %s rows',
+    async (status) => {
+      await seed({ clientRun: { id: 'expired', heartbeatAt: ago(8).toISOString() } }, 9);
+      await db.insert(agentOperations).values({
+        id: 'old',
+        createdAt: ago(1500),
+        updatedAt: ago(1500),
+        status,
+        topicId: id,
+        userId,
+      });
+      await model.recoverStaleRun(id);
+      expect((await read()).status).toBe(status === 'running' ? 'active' : 'running');
+    },
+  );
+
   it.each([
     'running',
     'idle',

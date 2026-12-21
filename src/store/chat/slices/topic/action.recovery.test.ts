@@ -66,6 +66,40 @@ describe('persistent topic recovery', () => {
     expect(topicSelectors.hasPersistedRunningTopic(get())).toBe(false);
   });
 
+  it.each([false, true])(
+    'hands off the accepted lease without refetch (pending start %s)',
+    async (pending) => {
+      const topic = row('queued-' + pending);
+      useChatStore.setState({ topicDataMap: { [key]: page([topic]) } });
+      const clientRun = { id: 'first', heartbeatAt: new Date().toISOString() };
+      const write = vi
+        .spyOn(topicService, 'updateTopic')
+        .mockImplementation(
+          async (_id, _value, options) =>
+            [{ metadata: { clientRun: { ...clientRun, id: options?.clientRunId } } }] as Awaited<
+              ReturnType<typeof topicService.updateTopic>
+            >,
+        );
+      const start = (clientRunId: string) =>
+        get().updateTopicStatus({ agentId, topicId: topic.id, status: 'running', clientRunId });
+      const first = start('first');
+      if (!pending) await first;
+      await Promise.all([first, start('next')]);
+      expect(write).toHaveBeenLastCalledWith(
+        topic.id,
+        { status: 'running' },
+        expect.objectContaining({ clientRunId: 'next', previousClientRunId: 'first' }),
+      );
+      await start('third');
+      expect(write).toHaveBeenLastCalledWith(
+        topic.id,
+        { status: 'running' },
+        expect.objectContaining({ clientRunId: 'third', previousClientRunId: 'next' }),
+      );
+      expect(topicService.queryTopics).not.toHaveBeenCalled();
+    },
+  );
+
   it('registers a new run even if the previous one left the topic running', async () => {
     const topic = row('still-running');
     topic.metadata = { clientRun: { heartbeatAt: new Date().toISOString(), id: 'previous' } };
