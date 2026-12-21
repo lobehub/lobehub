@@ -6,7 +6,11 @@ import type {
   ModelMediaCapabilities,
   UserModelRowFacts,
 } from '@lobechat/types';
-import type { AiModelReasoningConfig, ResolvedReasoningEffortSettings } from 'model-bank';
+import type {
+  AiModelChatConfig,
+  AiModelReasoningConfig,
+  ResolvedReasoningEffortSettings,
+} from 'model-bank';
 
 // The facts a host reads for the rules are also what an operation freezes onto
 // its state, so they are declared once in `@lobechat/types`.
@@ -51,11 +55,11 @@ export interface ModelParamsRequest {
 export interface ModelParamsProviders {
   /** The topic's reasoning pin. Share-visitor topics must be readable too. */
   findTopicReasoningPin?: (topicId: string) => Promise<TopicReasoningPinFacts | null | undefined>;
-  /** The user's model-instance reasoning config (personal scope). */
+  /** The user's model-instance chat settings (personal scope). */
   getModelReasoningConfig?: (
     model: string,
     provider: string,
-  ) => Promise<AiModelReasoningConfig | null | undefined>;
+  ) => Promise<AiModelChatConfig | null | undefined>;
   getUserModelRow?: (
     model: string,
     provider: string,

@@ -6,6 +6,7 @@ import type {
 } from 'model-bank/aiModel';
 import {
   MODEL_REASONING_CONFIG_KEYS,
+  pickReasoningConfig,
   resolveChatImageResolutions,
   resolveReasoningEffortLevel,
 } from 'model-bank/aiModel';
@@ -33,18 +34,6 @@ export interface ResolveEffectiveReasoningChatConfigContext {
   subAgentReasoningOverrides?: AiModelReasoningConfig | null;
 }
 
-const pickReasoningFields = (config?: AiModelReasoningConfig | null): AiModelReasoningConfig => {
-  const result: AiModelReasoningConfig = {};
-  if (!config) return result;
-
-  for (const key of MODEL_REASONING_CONFIG_KEYS) {
-    const value = config[key];
-    if (value !== undefined) (result as Record<string, unknown>)[key] = value;
-  }
-
-  return result;
-};
-
 /**
  * Builds the effective chat config for reasoning-param resolution, shared by the
  * client chat service and the server agent runtime so both produce the same
@@ -60,8 +49,8 @@ export const resolveEffectiveReasoningChatConfig = (
 
   return {
     ...base,
-    ...pickReasoningFields(ctx.modelReasoningConfig),
-    ...pickReasoningFields(ctx.subAgentReasoningOverrides),
+    ...pickReasoningConfig(ctx.modelReasoningConfig),
+    ...pickReasoningConfig(ctx.subAgentReasoningOverrides),
   };
 };
 

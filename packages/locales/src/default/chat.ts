@@ -735,6 +735,15 @@ export default {
   'extendParams.preserveThinking.desc':
     'When enabled, assistant historical reasoning will be sent back as context for models. This may increase token usage.',
   'extendParams.preserveThinking.title': 'Preserve historical thinking',
+  'extendParams.preserveThinking.agentOverride':
+    'This agent has its own setting ({{value}}), which takes priority.',
+  'extendParams.preserveThinking.followAgent': 'Follow agent ({{value}})',
+  'extendParams.preserveThinking.followModel': 'Follow model ({{value}})',
+  'extendParams.preserveThinking.modelDesc':
+    'Send earlier reasoning back to the model as context. May use more tokens. Applies to every agent you use with this model, unless the agent has its own setting.',
+  'extendParams.preserveThinking.off': 'Off',
+  'extendParams.preserveThinking.on': 'On',
+  'extendParams.preserveThinking.updateFailed': 'Failed to update the setting, please try again',
   'extendParams.imageAspectRatio.title': 'Image aspect ratio',
   'extendParams.imageResolution.title': 'Image resolution',
   'extendParams.reasoningBudgetToken.title': 'Thinking consumption token',

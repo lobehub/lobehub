@@ -2,6 +2,7 @@ import type { AiProviderModelListItem } from 'model-bank';
 import {
   AiModelSourceEnum,
   getChatCardImageResolutions,
+  pickReasoningConfig,
   resolveChatImageResolutions,
   resolveReasoningEffortSettings,
 } from 'model-bank/aiModel';
@@ -176,6 +177,16 @@ const isModelHasReasoningMode = (id: string, provider: string) => (s: AIProvider
 const isModelHasReasoningControls = (id: string, provider: string) => (s: AIProviderStoreState) =>
   !!modelReasoningEffortSettings(id, provider)(s) || isModelHasReasoningMode(id, provider)(s);
 
+const isModelHasPreserveThinking = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  !!modelExtendParams(id, provider)(s)?.includes('preserveThinking');
+
+/**
+ * Whether the user can save any chat setting on this model instance
+ * (`AiModelChatConfig`), i.e. whether its saved config is worth loading.
+ */
+const isModelHasChatConfig = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  isModelHasReasoningControls(id, provider)(s) || isModelHasPreserveThinking(id, provider)(s);
+
 /**
  * Whether the model exposes extend params beyond the reasoning controls. Those
  * are edited through the ChatInput Effort control (user-level model-instance
@@ -188,10 +199,21 @@ const isModelHasNonReasoningExtendParams =
     (modelExtendParams(id, provider)(s) ?? []).some((param) => param !== 'reasoningMode');
 
 /**
- * The user's saved per-model-instance reasoning defaults (personal scope).
+ * The user's saved per-model-instance chat settings (personal scope).
  */
 const modelReasoningConfig = (id: string, provider: string) => (s: AIProviderStoreState) =>
   s.modelReasoningConfigMap?.[modelReasoningConfigKey(provider, id)];
+
+/**
+ * What a new topic pins out of the saved config: the reasoning picks alone.
+ * `preserveThinking` stays user-level so a change reaches existing topics.
+ */
+const modelReasoningPin = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  pickReasoningConfig(modelReasoningConfig(id, provider)(s));
+
+const isModelPreserveThinkingEnabled =
+  (id: string, provider: string) => (s: AIProviderStoreState) =>
+    !!modelReasoningConfig(id, provider)(s)?.preserveThinking;
 
 /**
  * Whether the replica holds a saved config for this model (the key is kept
@@ -271,10 +293,13 @@ export const aiModelSelectors = {
   isModelHasBuiltinSearch,
   isModelHasBuiltinSearchConfig,
   isModelHasContextWindowToken,
+  isModelHasChatConfig,
   isModelHasExtendParams,
   isModelHasNonReasoningExtendParams,
   isModelHasReasoningControls,
+  isModelHasPreserveThinking,
   isModelHasReasoningMode,
+  isModelPreserveThinkingEnabled,
   isModelLoading,
   isModelReasoningConfigLoaded,
   isModelReasoningConfigUpdating,
@@ -291,6 +316,7 @@ export const aiModelSelectors = {
   modelDisabledParams,
   modelExtendParams,
   modelReasoningConfig,
+  modelReasoningPin,
   modelReasoningEffortSettings,
   totalAiProviderModelList,
 };

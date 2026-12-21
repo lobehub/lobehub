@@ -21,6 +21,7 @@ import { useAgentModelSelection } from '../../hooks/useAgentModelSelection';
 import { useModelLockTooltip } from '../../hooks/useModelLockTooltip';
 import { useReasoningEffortControl } from '../../hooks/useReasoningEffortControl';
 import { useActionBarContext } from '../context';
+import PreserveThinkingBar from './PreserveThinkingBar';
 import ReasoningEffortBar from './ReasoningEffortBar';
 import { useTopicModelSwitch } from './useTopicModelSwitch';
 
@@ -81,8 +82,12 @@ const ModelSwitch = memo(() => {
   // second action slot. Like the model, it pins to the composer's topic when
   // there is one and edits the user's per-model default otherwise.
   const effort = useReasoningEffortControl(model, provider, topicId ?? undefined);
-  // A pinned model still opens the menu when there is an effort to pick there.
-  const interactive = canSelectModel || effort.hasReasoningParams;
+  const hasPreserveThinking = useAiInfraStore(
+    aiModelSelectors.isModelHasPreserveThinking(model, provider),
+  );
+  const hasModelSettings = effort.hasReasoningParams || hasPreserveThinking;
+  // A pinned model still opens the menu when it has settings to change there.
+  const interactive = canSelectModel || hasModelSettings;
 
   // Both current values on one chip, the way the heterogeneous selector reads:
   // "GPT-5.6 Sol 中". The effort half is dropped for models without one; the
@@ -110,11 +115,18 @@ const ModelSwitch = memo(() => {
   if (!canDisplayModel)
     return isModelLoading ? <SkeletonBar height={28} radius={6} width={96} /> : null;
 
-  // The selected model's effort sits in the model panel's footer, so the chip opens one
-  // surface for both settings. Keyed by model: a level held while dragging must not
-  // carry over to another model's levels.
-  const effortBar = effort.hasReasoningParams ? (
-    <ReasoningEffortBar effort={effort} key={`${provider}/${model}`} />
+  // The selected model's settings sit in the model panel's footer, so the chip opens one
+  // surface for all of them. The effort is keyed by model: a level held while dragging
+  // must not carry over to another model's levels.
+  const settingsBar = hasModelSettings ? (
+    <>
+      {effort.hasReasoningParams && (
+        <ReasoningEffortBar effort={effort} key={`${provider}/${model}`} />
+      )}
+      {hasPreserveThinking && (
+        <PreserveThinkingBar agentId={agentId} model={model} provider={provider} />
+      )}
+    </>
   ) : undefined;
 
   // Locked: say which model is pinned AND why it can't be changed here — the
@@ -124,9 +136,9 @@ const ModelSwitch = memo(() => {
     : (lockTooltip ?? displayName);
 
   if (!canSelectModel)
-    // The effort stays the user's to change, so a pinned model with one opens just
+    // These settings stay the user's to change, so a pinned model with any opens just
     // the footer, under the same lock note the tooltip gives.
-    return effortBar ? (
+    return settingsBar ? (
       <Popover
         arrow={false}
         placement={dropdownPlacement ?? 'topRight'}
@@ -135,7 +147,7 @@ const ModelSwitch = memo(() => {
         content={
           <div {...stylex.props(styles.lockedPopup)}>
             <div {...stylex.props(styles.lockNote)}>{lockText}</div>
-            {effortBar}
+            {settingsBar}
           </div>
         }
       >
@@ -150,7 +162,7 @@ const ModelSwitch = memo(() => {
       // The row's own label reads the user-level default; a topic pin overrides it.
       activeSecondaryText={effortLabel}
       enabledList={enabledList}
-      footer={effortBar}
+      footer={settingsBar}
       model={model}
       notice={modelNotice}
       openOnHover={false}

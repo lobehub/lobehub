@@ -113,9 +113,11 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
 
   /**
    * Whether to preserve and pass historical thinking content to the model
-   * (provider support required, e.g. Qwen preserve_thinking)
+   * (provider support required, e.g. Qwen preserve_thinking).
+   * Unset or `null` follows the user's setting for the model (`AiModelChatConfig`);
+   * `null` clears an earlier choice, since partial updates skip `undefined`.
    */
-  preserveThinking?: boolean;
+  preserveThinking?: boolean | null;
   reasoningBudgetToken?: number;
   /**
    * Reasoning budget token for models with 32k max (GLM-5/GLM-4.7)
@@ -247,7 +249,7 @@ export const AgentChatConfigSchema = z
     imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
-    preserveThinking: z.boolean().optional(),
+    preserveThinking: z.boolean().nullish(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),
     reasoningBudgetToken80k: z.number().optional(),

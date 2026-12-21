@@ -18,6 +18,7 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
+import { pickReasoningConfig } from 'model-bank/aiModel';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
@@ -104,7 +105,7 @@ const resolveTopicReasoningSnapshot = async ({
     if (!modelHasReasoningControls) return undefined;
 
     const reasoningConfig = await aiModelModel.getModelReasoningConfig(model, provider);
-    return { reasoningConfig: reasoningConfig ?? {} };
+    return { reasoningConfig: pickReasoningConfig(reasoningConfig) };
   } catch (error) {
     log('execAgent: failed to snapshot topic reasoning config for %s: %O', model, error);
     return undefined;

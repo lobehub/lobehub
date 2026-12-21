@@ -359,6 +359,36 @@ describe('aiModelSelectors', () => {
     });
   });
 
+  describe('saved model chat config', () => {
+    const withModel = (extendParams: string[], saved?: object) =>
+      ({
+        builtinAiModelList: [],
+        enabledAiModels: [{ id: 'm', providerId: 'p', settings: { extendParams } }],
+        modelReasoningConfigMap: saved ? { 'p/m': saved } : {},
+      }) as any;
+
+    it('loads the config for a model whose only control is preserveThinking', () => {
+      const state = withModel(['preserveThinking']);
+      expect(aiModelSelectors.isModelHasReasoningControls('m', 'p')(state)).toBe(false);
+      expect(aiModelSelectors.isModelHasChatConfig('m', 'p')(state)).toBe(true);
+      expect(aiModelSelectors.isModelHasChatConfig('m', 'p')(withModel(['urlContext']))).toBe(
+        false,
+      );
+    });
+
+    it('pins only the reasoning picks onto a new topic', () => {
+      const state = withModel(['preserveThinking'], {
+        preserveThinking: true,
+        reasoningEffort: 'high',
+      });
+      expect(aiModelSelectors.modelReasoningPin('m', 'p')(state)).toEqual({
+        reasoningEffort: 'high',
+      });
+      expect(aiModelSelectors.isModelPreserveThinkingEnabled('m', 'p')(state)).toBe(true);
+      expect(aiModelSelectors.modelReasoningPin('m', 'p')(withModel([]))).toEqual({});
+    });
+  });
+
   describe('getModelCard', () => {
     it('should find model in enabledAiModels first', () => {
       const state: AIProviderStoreState = {

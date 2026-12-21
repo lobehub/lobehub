@@ -364,6 +364,102 @@ describe('resolveModelParams', () => {
       expect(declined.preserveThinkingForPayload).toBe(false);
     });
 
+    describe('user setting for the model', () => {
+      const replayCard: ModelCardFacts = { ...cards[0], extendParams: ['preserveThinking'] };
+      /** Declares nothing else, so it has no reasoning control to trigger the read. */
+      const replayOnlyCard: ModelCardFacts = {
+        abilities: {},
+        extendParams: ['preserveThinking'],
+        id: 'gpt-4',
+        providerId: 'openai',
+      };
+      const saved = (
+        preserveThinking: boolean | undefined,
+        overrides: Partial<ModelParamsProviders> = {},
+      ) =>
+        providers({
+          getModelReasoningConfig: async () => ({ preserveThinking }),
+          listModelCards: () => [replayCard],
+          ...overrides,
+        });
+
+      it.each([
+        { agent: undefined, expected: undefined, model: undefined },
+        { agent: undefined, expected: true, model: true },
+        { agent: undefined, expected: false, model: false },
+        { agent: null, expected: true, model: true },
+        { agent: true, expected: true, model: false },
+        { agent: true, expected: true, model: undefined },
+        { agent: false, expected: false, model: true },
+      ])(
+        'agent $agent over model $model resolves to $expected',
+        async ({ agent, expected, model }) => {
+          const facts = await resolveModelParams(
+            request({ agent: { chatConfig: { preserveThinking: agent }, id: 'agt_1' } }),
+            saved(model),
+          );
+          expect(facts.shouldReplayAssistantReasoning).toBe(expected === true);
+          expect(facts.preserveThinkingForPayload).toBe(expected);
+          expect(facts.resolvedExtendParams?.preserveThinking).toBe(expected);
+        },
+      );
+
+      it('applies to a model whose only control is preserveThinking', async () => {
+        const facts = await resolveModelParams(
+          request(),
+          saved(true, { listModelCards: () => [replayOnlyCard] }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(true);
+      });
+
+      it('is ignored for a model that does not declare the param', async () => {
+        const facts = await resolveModelParams(
+          request(),
+          saved(true, { listModelCards: () => cards }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+        expect(facts.preserveThinkingForPayload).toBeUndefined();
+      });
+
+      it('reaches a topic that pinned its effort, and never comes from the pin', async () => {
+        const pin = (reasoningConfig: object): Partial<ModelParamsProviders> => ({
+          findTopicReasoningPin: async () => ({
+            model: 'gpt-4',
+            provider: 'openai',
+            reasoningConfig,
+          }),
+        });
+
+        const on = await resolveModelParams(
+          request(),
+          saved(true, pin({ reasoningEffort: 'low' })),
+        );
+        expect(on.shouldReplayAssistantReasoning).toBe(true);
+        expect(on.resolvedExtendParams).toMatchObject({ reasoning_effort: 'low' });
+
+        const stray = await resolveModelParams(
+          request(),
+          saved(undefined, pin({ preserveThinking: true })),
+        );
+        expect(stray.shouldReplayAssistantReasoning).toBe(false);
+      });
+
+      it('is frozen with the run, next to the topic pin', async () => {
+        const source = saved(true, {
+          findTopicReasoningPin: async () => ({
+            model: 'gpt-4',
+            provider: 'openai',
+            reasoningConfig: { reasoningEffort: 'low' },
+          }),
+        });
+        const facts = await readFrozenModelFacts(request(), source);
+        expect(facts.reasoningConfig).toEqual({ preserveThinking: true, reasoningEffort: 'low' });
+
+        const frozen = await resolveModelParams(request(), createFrozenModelParamsProviders(facts));
+        expect(frozen.shouldReplayAssistantReasoning).toBe(true);
+      });
+    });
+
     it('forces replay for DeepSeek thinking models unless V4 thinking is disabled', async () => {
       const forced = await resolveModelParams(
         request({ model: 'deepseek-v4-pro', provider: 'deepseek' }),
