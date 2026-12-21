@@ -657,24 +657,34 @@ export class ConversationControlActionImpl {
     }
   };
 
+  #approveToolGuarded = async (
+    toolMessageId: string,
+    context?: ConversationContext,
+    options?: ToolApprovalOptions,
+  ): Promise<'cancelled' | void> => {
+    if (this.#approvingTools.has(toolMessageId)) return;
+    this.#approvingTools.add(toolMessageId);
+    try {
+      return await this.#approveTool(toolMessageId, context, options);
+    } finally {
+      this.#approvingTools.delete(toolMessageId);
+    }
+  };
+
   approveToolCalling = async (
     toolMessageId: string,
     _assistantGroupId: string,
     context?: ConversationContext,
     options?: ToolApprovalOptions,
   ): Promise<void> => {
-    if (this.#approvingTools.has(toolMessageId)) return;
-    this.#approvingTools.add(toolMessageId);
-    return this.#approveTool(toolMessageId, context, options).finally(() => {
-      this.#approvingTools.delete(toolMessageId);
-    });
+    await this.#approveToolGuarded(toolMessageId, context, options);
   };
 
   #approveTool = async (
     toolMessageId: string,
     context?: ConversationContext,
     options?: ToolApprovalOptions,
-  ): Promise<void> => {
+  ): Promise<'cancelled' | void> => {
     const { executeClientAgent, startOperation, completeOperation } = this.#get();
     const getTool = dbMessageSelectors.getDbMessageById(toolMessageId);
     const toolMessage = getTool(this.#get());
@@ -690,7 +700,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
     const { agentId, topicId, threadId, scope } = effectiveContext;
-    const { operationId } = startOperation({
+    const { abortController, operationId } = startOperation({
       type: 'approveToolCalling',
       // Keep the full context so Stop and input loading find the same group or page.
       context: { ...effectiveContext, messageId: toolMessageId },
@@ -757,11 +767,15 @@ export class ConversationControlActionImpl {
           toolMessageIds: [toolMessageId],
         })
       )
-        return;
+        // Losing a source claim also cancels the interim op. Only Stop ends the batch.
+        return abortController.signal.reason === MESSAGE_CANCEL_FLAT ? 'cancelled' : undefined;
     }
 
     // Stop can still undo the projection here. Once the write starts, finish the approved tool.
-    if (this.#wasInterimOpStopped(operationId)) return rollbackLocalDecision();
+    if (this.#wasInterimOpStopped(operationId)) {
+      rollbackLocalDecision();
+      return 'cancelled';
+    }
     const current = getTool(this.#get())?.pluginIntervention;
     if (current?.resolving || current?.status === 'aborted' || current?.status === 'rejected') {
       rollbackLocalDecision();
@@ -831,6 +845,18 @@ export class ConversationControlActionImpl {
         message: err.message || 'Unknown error',
       });
     }
+
+    // A stopped runtime resolves normally. Only this approval and its own
+    // runtime count, never a cancelled operation from a previous attempt.
+    const { operations } = this.#get();
+    if (
+      abortController.signal.aborted ||
+      operations[operationId]?.childOperationIds?.some(
+        (id) =>
+          operations[id]?.type === 'execAgentRuntime' && operations[id].status === 'cancelled',
+      )
+    )
+      return 'cancelled';
   };
 
   /** Stop the authoritative sealed batch; a parked run no longer has an active client operation. */
@@ -915,12 +941,13 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    if (!(await resolveGatewayResume(effectiveContext, toolMessageIds, this.#get))) {
-      for (const toolMessageId of toolMessageIds) {
-        await this.approveToolCalling(toolMessageId, '', effectiveContext);
+    const approveSequentially = async () => {
+      for (const id of toolMessageIds) {
+        if ((await this.#approveToolGuarded(id, effectiveContext)) === 'cancelled') break;
       }
-      return;
-    }
+    };
+    if (!(await resolveGatewayResume(effectiveContext, toolMessageIds, this.#get)))
+      return approveSequentially();
 
     const { startOperation } = this.#get();
 
@@ -969,12 +996,10 @@ export class ConversationControlActionImpl {
       toolMessageIds: approvedIds,
     });
     if (!resumed) {
-      // Release the batch projection before claiming each pending card locally.
+      // Only project decisions as each tool starts, leaving unstarted siblings pending on Stop.
       rollbackLocalDecision();
       this.#get().completeOperation(operationId);
-      for (const toolMessageId of toolMessageIds) {
-        await this.approveToolCalling(toolMessageId, '', effectiveContext);
-      }
+      return approveSequentially();
     }
   };
 

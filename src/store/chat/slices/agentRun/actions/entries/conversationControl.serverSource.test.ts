@@ -1,9 +1,11 @@
+import { MESSAGE_CANCEL_FLAT } from '@lobechat/const';
 import type { ConversationContext } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
+import { INPUT_LOADING_OPERATION_TYPES } from '@/store/chat/slices/operation/types';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
@@ -161,7 +163,7 @@ describe('client tool approval', () => {
 
   it('preserves a remote abort received during source lookup', async () => {
     const store = seed();
-    sourceMutation().mockImplementationOnce(async () => {
+    sourceMutation().mockImplementationOnce((async () => {
       store.internal_dispatchMessage(
         {
           id: toolMessageId,
@@ -170,8 +172,8 @@ describe('client tool approval', () => {
         },
         { context },
       );
-      return { success: false } as never;
-    });
+      return { success: false };
+    }) as never);
 
     await actions.approve();
 
@@ -394,6 +396,113 @@ describe('server-origin intervention with client-configured agent after reload',
       expect(sourceMutation()).not.toHaveBeenCalled();
       expect(store.executeClientAgent).toHaveBeenCalledOnce();
       expect(store.optimisticUpdateMessagePlugin).toHaveBeenCalled();
+    },
+  );
+});
+
+const seedBatch = (serverSource: boolean) => {
+  const store = seed(serverSource);
+  sourceMutation().mockResolvedValue({ success: false } as never);
+  const key = messageMapKey(context);
+  const ids = ['tool-a', 'tool-b', 'tool-c'];
+  const [tool] = useChatStore.getState().dbMessagesMap[key];
+  const messages = ids.map((id) => ({
+    ...tool,
+    content: '',
+    id,
+    plugin: { apiName: 'write', arguments: '{}', identifier: 'fs', type: 'default' as const },
+    tool_call_id: `call-${id}`,
+  }));
+  useChatStore.setState({
+    dbMessagesMap: { [key]: messages },
+    messagesMap: { [key]: messages },
+  });
+
+  return { ids, key, store };
+};
+
+it.each(['Stop', 'already_resolved'] as const)(
+  'handles %s during the first per-card source check after batch fallback',
+  async (outcome) => {
+    const { ids, store } = seedBatch(true);
+    sourceMutation()
+      .mockResolvedValueOnce({ success: false } as never)
+      .mockImplementationOnce((async () => {
+        if (outcome === 'already_resolved')
+          return { state: 'already_resolved', status: 'resolved', success: true };
+
+        store.cancelOperations(
+          { ...context, type: INPUT_LOADING_OPERATION_TYPES },
+          MESSAGE_CANCEL_FLAT,
+        );
+        return { success: false };
+      }) as never);
+
+    await store.approveAllToolCalls(ids, context);
+
+    expect(
+      vi.mocked(store.executeClientAgent).mock.calls.map(([run]) => run.parentMessageId),
+    ).toEqual(outcome === 'Stop' ? [] : ids.slice(1));
+    expect(sourceMutation()).toHaveBeenCalledTimes(outcome === 'Stop' ? 2 : 4);
+  },
+);
+
+describe.each([false, true])('sequential approve-all (server source: %s)', (serverSource) => {
+  it.each(['completion', 'Stop', 'runtime cancellation'] as const)(
+    'handles a first runtime that resolves after %s',
+    async (outcome) => {
+      const { ids, key, store } = seedBatch(serverSource);
+
+      // An older cancellation on this same card must not stop a new batch.
+      const previous = store.startOperation({
+        type: 'execAgentRuntime',
+        context: { ...context, messageId: ids[0] },
+      });
+      await store.cancelOperation(previous.operationId);
+
+      vi.mocked(store.executeClientAgent).mockImplementation(
+        async ({ parentMessageId, parentOperationId }) => {
+          const { operationId } = store.startOperation({
+            type: 'execAgentRuntime',
+            context: { ...context, messageId: parentMessageId },
+            parentOperationId,
+          });
+          if (parentMessageId === ids[0]) {
+            if (outcome === 'Stop') {
+              store.cancelOperations(
+                {
+                  ...context,
+                  status: 'running',
+                  type: INPUT_LOADING_OPERATION_TYPES,
+                },
+                MESSAGE_CANCEL_FLAT,
+              );
+            } else if (outcome === 'runtime cancellation') {
+              await store.cancelOperation(operationId);
+            }
+          }
+          // The client runtime completes normally even on cancellation.
+          store.completeOperation(operationId);
+        },
+      );
+
+      await store.approveAllToolCalls(ids, context);
+
+      const expected = outcome === 'completion' ? ids : ids.slice(0, 1);
+      expect(
+        vi.mocked(store.executeClientAgent).mock.calls.map(([run]) => run.parentMessageId),
+      ).toEqual(expected);
+      expect(vi.mocked(store.optimisticUpdateMessagePlugin).mock.calls.map(([id]) => id)).toEqual(
+        expected,
+      );
+      if (outcome !== 'completion') {
+        expect(
+          useChatStore
+            .getState()
+            .dbMessagesMap[key].slice(1)
+            .map((m) => m.pluginIntervention?.status),
+        ).toEqual(['pending', 'pending']);
+      }
     },
   );
 });
