@@ -28,9 +28,9 @@ const InteractionDetailsSkeleton = memo(() => (
         </Flexbox>
       ))}
     </Flexbox>
-    <Flexbox horizontal gap={12} style={{ paddingBlock: 8 }}>
-      <Skeleton height={40} radius={8} style={{ flex: 1 }} />
-      <Skeleton height={40} radius={8} style={{ flex: 1 }} />
+    <Flexbox gap={8} style={{ paddingBlock: 8 }}>
+      <Skeleton height={40} radius={8} width={'100%'} />
+      <Skeleton height={40} radius={8} width={'100%'} />
     </Flexbox>
   </Flexbox>
 ));

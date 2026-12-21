@@ -47,20 +47,7 @@ const DesktopConsent = memo<DesktopConsentProps>(({ clientId, clientMetadata, ui
         <form action="/oidc/consent" method="post" style={{ width: '100%' }}>
           <input name="uid" type="hidden" value={uid} />
           <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
-          <Flexbox horizontal gap={12}>
-            <Button
-              block
-              data-testid="oauth-consent-deny"
-              disabled={isLoading || isSwitching}
-              htmlType="submit"
-              size={'large'}
-              style={{ flex: 1 }}
-              onClick={() => {
-                if (consentInputRef.current) consentInputRef.current.value = 'deny';
-              }}
-            >
-              {t('desktop.cancel')}
-            </Button>
+          <Flexbox gap={8}>
             <Button
               block
               data-testid="oauth-consent-accept"
@@ -68,7 +55,6 @@ const DesktopConsent = memo<DesktopConsentProps>(({ clientId, clientMetadata, ui
               htmlType="submit"
               loading={isLoading}
               size={'large'}
-              style={{ flex: 1 }}
               variant="primary"
               onClick={() => {
                 if (consentInputRef.current) consentInputRef.current.value = 'accept';
@@ -76,6 +62,18 @@ const DesktopConsent = memo<DesktopConsentProps>(({ clientId, clientMetadata, ui
               }}
             >
               {t('login.button')}
+            </Button>
+            <Button
+              block
+              data-testid="oauth-consent-deny"
+              disabled={isLoading || isSwitching}
+              htmlType="submit"
+              size={'large'}
+              onClick={() => {
+                if (consentInputRef.current) consentInputRef.current.value = 'deny';
+              }}
+            >
+              {t('desktop.cancel')}
             </Button>
           </Flexbox>
         </form>
