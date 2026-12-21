@@ -153,6 +153,17 @@ describe('getPasskeyOrigins', () => {
     ]);
   });
 
+  it('should add other sites that serve the deployment, without repeating the web app', async () => {
+    const { getPasskeyOrigins } = await import('./config');
+
+    const origins = getPasskeyOrigins(['https://example.com', 'https://app.example.com']);
+
+    expect(origins?.filter((origin) => origin.startsWith('https:'))).toEqual([
+      'https://app.example.com',
+      'https://example.com',
+    ]);
+  });
+
   it('should preserve inferred origins when the web app URL is unavailable', async () => {
     mocks.appEnv.APP_URL = '';
     const { getPasskeyOrigins } = await import('./config');
