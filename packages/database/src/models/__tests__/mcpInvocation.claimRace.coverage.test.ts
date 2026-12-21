@@ -64,66 +64,73 @@ const raceRecoveryWorker = async (
   return result.clients.filter((row) => row.operationId === operationId);
 };
 
-beforeEach(async () => {
-  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
-  await db.delete(users).where(eq(users.id, userId));
-  await db.insert(users).values({ id: userId });
-});
+// Holding a row lock on one backend while another backend waits for it needs a real
+// multi-connection Postgres pool. The default client-db PGlite engine serves a single
+// connection, so the worker's queries only run after the holder's transaction commits and the
+// wait never happens. Run these against node-postgres (`TEST_SERVER_DB=1`).
+describe.skipIf(process.env.TEST_SERVER_DB !== '1')(
+  'McpInvocationModel.recoveryWork locked re-check',
+  () => {
+    beforeEach(async () => {
+      await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+      await db.delete(users).where(eq(users.id, userId));
+      await db.insert(users).values({ id: userId });
+    });
 
-afterEach(async () => {
-  await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
-  await db.delete(users).where(eq(users.id, userId));
-});
+    afterEach(async () => {
+      await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+      await db.delete(users).where(eq(users.id, userId));
+    });
 
-describe('McpInvocationModel.recoveryWork locked re-check', () => {
-  it('skips an operation that finished while the worker waited for its row lock', async () => {
-    const now = Date.now();
-    const id = 'mcp-claim-race-cov-a-finished';
-    await seedClientStep(id, now);
+    it('skips an operation that finished while the worker waited for its row lock', async () => {
+      const now = Date.now();
+      const id = 'mcp-claim-race-cov-a-finished';
+      await seedClientStep(id, now);
 
-    const claimed = await raceRecoveryWorker(id, now, (tx) =>
-      tx.update(agentOperations).set({ status: 'done' }).where(eq(agentOperations.id, id)),
-    );
+      const claimed = await raceRecoveryWorker(id, now, (tx) =>
+        tx.update(agentOperations).set({ status: 'done' }).where(eq(agentOperations.id, id)),
+      );
 
-    expect(claimed).toEqual([]);
-    const op = await readOperation(id);
-    expect(op.status).toBe('done');
-    expect(op.metadata?.mcpClientRecoveryUntil).toBeUndefined();
-  });
+      expect(claimed).toEqual([]);
+      const op = await readOperation(id);
+      expect(op.status).toBe('done');
+      expect(op.metadata?.mcpClientRecoveryUntil).toBeUndefined();
+    });
 
-  it('skips an operation another worker claimed while this one waited for its row lock', async () => {
-    const now = Date.now();
-    const id = 'mcp-claim-race-cov-a-claimed';
-    await seedClientStep(id, now);
-    const otherWorkerLease = now + 15_000;
+    it('skips an operation another worker claimed while this one waited for its row lock', async () => {
+      const now = Date.now();
+      const id = 'mcp-claim-race-cov-a-claimed';
+      await seedClientStep(id, now);
+      const otherWorkerLease = now + 15_000;
 
-    const claimed = await raceRecoveryWorker(id, now, (tx) =>
-      tx
-        .update(agentOperations)
-        .set({
-          metadata: sql`${agentOperations.metadata} || ${JSON.stringify({ mcpClientRecoveryUntil: otherWorkerLease })}::jsonb`,
-        })
-        .where(eq(agentOperations.id, id)),
-    );
+      const claimed = await raceRecoveryWorker(id, now, (tx) =>
+        tx
+          .update(agentOperations)
+          .set({
+            metadata: sql`${agentOperations.metadata} || ${JSON.stringify({ mcpClientRecoveryUntil: otherWorkerLease })}::jsonb`,
+          })
+          .where(eq(agentOperations.id, id)),
+      );
 
-    expect(claimed).toEqual([]);
-    const op = await readOperation(id);
-    // The other worker's lease is kept, not overwritten with this worker's own claim.
-    expect(op.metadata?.mcpClientRecoveryUntil).toBe(otherWorkerLease);
-    expect(op.status).toBe('waiting_for_client');
-  });
+      expect(claimed).toEqual([]);
+      const op = await readOperation(id);
+      // The other worker's lease is kept, not overwritten with this worker's own claim.
+      expect(op.metadata?.mcpClientRecoveryUntil).toBe(otherWorkerLease);
+      expect(op.status).toBe('waiting_for_client');
+    });
 
-  it('claims the same operation when nothing changed concurrently', async () => {
-    const now = Date.now();
-    const id = 'mcp-claim-race-cov-a-control';
-    await seedClientStep(id, now);
+    it('claims the same operation when nothing changed concurrently', async () => {
+      const now = Date.now();
+      const id = 'mcp-claim-race-cov-a-control';
+      await seedClientStep(id, now);
 
-    const claimed = await raceRecoveryWorker(id, now, (tx) =>
-      // Lock only, no change: the worker re-reads the same row and claims it.
-      tx.execute(sql`SELECT id FROM agent_operations WHERE id = ${id} FOR UPDATE`),
-    );
+      const claimed = await raceRecoveryWorker(id, now, (tx) =>
+        // Lock only, no change: the worker re-reads the same row and claims it.
+        tx.execute(sql`SELECT id FROM agent_operations WHERE id = ${id} FOR UPDATE`),
+      );
 
-    expect(claimed.map((row) => row.operationId)).toEqual([id]);
-    expect((await readOperation(id)).metadata?.mcpClientRecoveryUntil).toBe(now + 15_000);
-  });
-});
+      expect(claimed.map((row) => row.operationId)).toEqual([id]);
+      expect((await readOperation(id)).metadata?.mcpClientRecoveryUntil).toBe(now + 15_000);
+    });
+  },
+);
