@@ -129,9 +129,10 @@ export default defineConfig({
           // Mobile/auth have no Canvas consumer, so the plugin emits no runtime entries.
           ...(!isAuth && !isMobile && canvasRuntimeEntries),
         },
+        inlineChunks: { maxSize: 24 * 1024 },
         strictExecutionOrder: true,
       }),
-      preserveEntrySignatures: 'allow-extension',
+      preserveEntrySignatures: false,
     },
   },
   define: {
