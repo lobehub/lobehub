@@ -46,7 +46,8 @@ export const getChainSegmentKey = (view: GroupChainView, segment: GroupRenderSeg
 
 /**
  * Whether a workflow segment renders behind its own "N calls" summary row
- * (`WorkflowCollapse`). Standalone breakouts (e.g. image reads) and single-tool
+ * (`WorkflowCollapse`). Standalone breakouts (e.g. image reads), tool-less
+ * segments (e.g. trailing reasoning after a breakout tool), and single-tool
  * segments render inline instead, so they never add a summary row.
  */
 export const isCollapsibleWorkflowSegment = (segment: GroupRenderSegment): boolean =>
