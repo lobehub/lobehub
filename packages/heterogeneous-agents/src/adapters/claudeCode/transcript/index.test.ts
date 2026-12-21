@@ -95,6 +95,30 @@ describe('parseClaudeCodeSession', () => {
     expect(assistant.parentClientId).toBe(`claude-code-u1`);
   });
 
+  it('imports a progress update as text and a reasoning summary as reasoning', () => {
+    const importOne = (thinkingDisplay?: string) =>
+      parseClaudeCodeSession(
+        [
+          userRecord('u1', null, 'hi'),
+          assistantRecord(
+            'a1',
+            'u1',
+            'msg_1',
+            { signature: 'sig==', thinking: 'Reading the file.\n\n', type: 'thinking' },
+            { thinkingDisplay },
+          ),
+          assistantRecord('a2', 'a1', 'msg_1', { text: 'Done.', type: 'text' }),
+        ].join('\n'),
+      )!.messages.find((message) => message.role === 'assistant')!;
+
+    expect(importOne('updates').content).toBe('Reading the file.\n\nDone.');
+    expect(importOne('updates').reasoning).toBeUndefined();
+    for (const display of ['summarized', undefined]) {
+      expect(importOne(display).content).toBe('Done.');
+      expect(importOne(display).reasoning).toEqual({ content: 'Reading the file.\n\n' });
+    }
+  });
+
   it('skips signature-only empty thinking blocks instead of writing empty reasoning', () => {
     const transcript = [
       userRecord('u1', null, 'hello'),
