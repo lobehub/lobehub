@@ -9,6 +9,8 @@ import {
   PostMessageTransport,
 } from '@modelcontextprotocol/ext-apps/app-bridge';
 
+import type { McpAppLink } from '@/store/mcpApp/store';
+
 export interface AppDisplayContext {
   availableDisplayModes: McpAppDisplayMode[];
   containerDimensions?: McpUiHostContext['containerDimensions'];
@@ -18,6 +20,7 @@ export interface AppDisplayContext {
 export const buildHostContext = (
   isDark: boolean,
   display?: AppDisplayContext,
+  link?: McpAppLink,
 ): McpUiHostContext => ({
   availableDisplayModes: display?.availableDisplayModes ?? ['inline'],
   displayMode: display?.displayMode ?? 'inline',
@@ -26,6 +29,7 @@ export const buildHostContext = (
   platform: 'web',
   theme: isDark ? 'dark' : 'light',
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  ...(link && { 'lobehub/link': link }),
 });
 
 export interface McpAppBridgeHost {

@@ -337,6 +337,21 @@ describe('feature-enabled MCP App lifecycle', () => {
     expect(callbacks.onTeardown).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
   });
+  it('tells an open view about each link the user chooses, the same one again included', async () => {
+    const url = 'https://docs.example.com/a/one';
+    const { connection, fromView, sent } = setup();
+    await initialize(fromView, ['fullscreen']);
+    connection.bridge.setHostContext(buildHostContext(false, undefined, { id: 1, url }));
+    connection.bridge.setHostContext(buildHostContext(false, undefined, { id: 2, url }));
+    const links = sent()
+      .filter((m) => m.method === 'ui/notifications/host-context-changed')
+      .flatMap((m) => m.params['lobehub/link'] ?? []);
+    expect(links).toEqual([
+      { id: 1, url },
+      { id: 2, url },
+    ]);
+    expect(buildHostContext(false)).not.toHaveProperty('lobehub/link');
+  });
   it('uses fixed panel dimensions and inline maximum height', () => {
     expect(
       buildHostContext(false, {
