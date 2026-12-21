@@ -213,6 +213,8 @@ export interface GlobalServerConfig {
    * Whether Gateway mode is available for app-level agent execution.
    */
   enableGatewayMode?: boolean;
+  /** Passkeys bound to a former RP ID still work, so the sign-in page offers them separately. */
+  enableLegacyPasskey?: boolean;
   enableLobehubSkill?: boolean;
   enableMagicLink?: boolean;
   enableMarketTrustedClient?: boolean;

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getServerAuthConfig: vi.fn(() => ({
     disableEmailPassword: false,
     enableEmailVerification: true,
+    enableLegacyPasskey: true,
     enableMagicLink: false,
     oAuthSSOProviders: ['github'],
   })),
@@ -45,5 +46,11 @@ describe('GET /webapi/auth/spa-config', () => {
 
     expect(mocks.getServerFeatureFlagsValue).toHaveBeenCalled();
     expect(body.featureFlags).toEqual({ auth_captcha: true });
+  });
+
+  it('tells the sign-in page whether legacy passkeys still work', async () => {
+    const body = await (await GET()).json();
+
+    expect(body.config.enableLegacyPasskey).toBe(true);
   });
 });

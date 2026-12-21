@@ -1,0 +1,106 @@
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { usePasskeys } from './usePasskeys';
+
+const mocks = vi.hoisted(() => ({
+  addPasskey: vi.fn(),
+  confirmModal: vi.fn(),
+  deletePasskey: vi.fn(),
+  openLogin: vi.fn(),
+  saveToast: vi.fn(),
+  toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
+  updatePasskey: vi.fn(),
+  useListPasskeys: vi.fn(),
+}));
+
+vi.mock('@lobehub/ui', () => ({ confirmModal: mocks.confirmModal, toast: mocks.toast }));
+vi.mock('@/libs/better-auth/auth-client', () => ({
+  passkey: {
+    addPasskey: mocks.addPasskey,
+    deletePasskey: mocks.deletePasskey,
+    updatePasskey: mocks.updatePasskey,
+  },
+  useListPasskeys: mocks.useListPasskeys,
+}));
+vi.mock('@/store/user', () => ({
+  useUserStore: (selector: (s: unknown) => unknown) => selector({ openLogin: mocks.openLogin }),
+}));
+vi.mock('@/store/utils/saveToast', () => ({ saveToast: mocks.saveToast }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.useListPasskeys.mockReturnValue({ data: [], error: null, isPending: false });
+});
+
+const add = async () => {
+  const { result } = renderHook(() => usePasskeys());
+  await act(() => result.current.addPasskey());
+  return result;
+};
+
+describe('usePasskeys', () => {
+  it('names a new passkey, so several can be told apart', async () => {
+    mocks.addPasskey.mockResolvedValue({ data: { id: 'a' }, error: null });
+
+    await add();
+
+    expect(mocks.addPasskey).toHaveBeenCalledWith({ name: expect.any(String) });
+    expect(mocks.toast.success).toHaveBeenCalledWith('profile.passkey.add.success');
+  });
+
+  it('asks to sign in again when the session is too old to add a passkey', async () => {
+    mocks.addPasskey.mockResolvedValue({ data: null, error: { code: 'SESSION_NOT_FRESH' } });
+
+    await add();
+
+    expect(mocks.saveToast).not.toHaveBeenCalled();
+    expect(mocks.openLogin).not.toHaveBeenCalled();
+    mocks.confirmModal.mock.calls[0][0].onOk();
+    expect(mocks.openLogin).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED', 'profile.passkey.add.alreadyRegistered'],
+    ['ERROR_CEREMONY_ABORTED', 'profile.passkey.add.incomplete'],
+  ])('explains %s without calling it a failure', async (code, message) => {
+    mocks.addPasskey.mockResolvedValue({ data: null, error: { code } });
+
+    const result = await add();
+
+    expect(mocks.toast.info).toHaveBeenCalledWith(message);
+    expect(mocks.saveToast).not.toHaveBeenCalled();
+    expect(result.current.adding).toBe(false);
+  });
+
+  it('reports a server failure with a retry', async () => {
+    const error = { status: 500 };
+    mocks.addPasskey.mockResolvedValue({ data: null, error });
+
+    await add();
+
+    expect(mocks.saveToast).toHaveBeenCalledWith(
+      error,
+      expect.objectContaining({
+        retry: expect.any(Function),
+        title: 'profile.passkey.add.failed',
+      }),
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  // The dialogs stay open on a rejected promise, so the failure must propagate.
+  it('rejects when a passkey was not deleted or renamed', async () => {
+    const error = { status: 500 };
+    mocks.deletePasskey.mockResolvedValue({ data: null, error });
+    mocks.updatePasskey.mockResolvedValue({ data: null, error });
+    const { result } = renderHook(() => usePasskeys());
+
+    await expect(result.current.deletePasskey('a')).rejects.toBe(error);
+    await expect(result.current.renamePasskey('a', 'Mac')).rejects.toBe(error);
+
+    expect(mocks.saveToast).toHaveBeenCalledTimes(2);
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+});

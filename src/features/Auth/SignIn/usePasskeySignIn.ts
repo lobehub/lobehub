@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
+
+import { useAuthServerConfigStore } from '@/features/AuthShell/AuthServerConfigProvider';
+import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
+import { passkey, signIn, signInWithLegacyPasskey } from '@/libs/better-auth/auth-client';
+import {
+  getDefaultPasskeyName,
+  isPasskeyPromptEnded,
+  isPasskeySupported,
+  PASSKEY_ALREADY_REGISTERED_CODE,
+} from '@/libs/better-auth/utils/passkey';
+import { sanitizeRedirectPath } from '@/utils/onboardingRedirect';
+
+import { type AuthErrorLike, translateAuthError } from '../utils/translateAuthError';
+
+/** `legacy` passkeys were created before the deployment changed the domain they are bound to. */
+export type PasskeyKind = 'current' | 'legacy';
+
+/** Stored as the last used provider, next to the SSO provider ids. */
+export const PASSKEY_PROVIDER = 'passkey';
+
+interface UsePasskeySignInOptions {
+  /** Signed in with a legacy passkey: offer a new one before leaving the page. */
+  onLegacySignIn: () => void;
+  onSignedIn: () => void;
+}
+
+export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignInOptions) => {
+  const { t } = useTranslation(['auth', 'authError']);
+  const [searchParams] = useSearchParams();
+  const disableEmailPassword = useAuthServerConfigStore(
+    (s) => s.serverConfig.disableEmailPassword || false,
+  );
+  const enableLegacyPasskey = useAuthServerConfigStore(
+    (s) => s.serverConfig.enableLegacyPasskey || false,
+  );
+  // This page is prerendered, so assume support and correct it after mount.
+  const [supported, setSupported] = useState(true);
+  const [passkeyLoading, setPasskeyLoading] = useState<PasskeyKind | null>(null);
+  const [passkeyError, setPasskeyError] = useState('');
+  const [hasFailed, setHasFailed] = useState(false);
+  const [creatingPasskey, setCreatingPasskey] = useState(false);
+  const [createPasskeyError, setCreatePasskeyError] = useState('');
+
+  useEffect(() => {
+    setSupported(isPasskeySupported());
+  }, []);
+
+  const continueToApp = () => {
+    // callbackUrl targets the main app, outside this auth SPA: full page load required
+    window.location.href = sanitizeRedirectPath(searchParams.get('callbackUrl') || '/');
+  };
+
+  const failSignIn = (message: string) => {
+    setPasskeyError(message);
+    setHasFailed(true);
+    setPasskeyLoading(null);
+  };
+
+  const handlePasskeySignIn = async (kind: PasskeyKind) => {
+    if (passkeyLoading) return;
+    setPasskeyLoading(kind);
+    setPasskeyError('');
+    // Not awaited: browsers only open the passkey prompt shortly after the click.
+    void trackLoginOrSignupClicked({
+      provider: PASSKEY_PROVIDER,
+      spm: kind === 'legacy' ? 'signin.legacy_passkey.click' : 'signin.passkey.click',
+    });
+
+    try {
+      const result = await (kind === 'legacy' ? signInWithLegacyPasskey() : signIn.passkey());
+      if (result.error) {
+        const error = result.error as AuthErrorLike;
+        const promptEnded = isPasskeyPromptEnded(error.code);
+        if (!promptEnded) console.error('Passkey sign in error:', error);
+        failSignIn(
+          (!promptEnded && translateAuthError(error, t)) || t('betterAuth.signin.passkey.failed'),
+        );
+        return;
+      }
+    } catch (error) {
+      console.error('Passkey sign in error:', error);
+      failSignIn(t('betterAuth.signin.passkey.failed'));
+      return;
+    }
+
+    onSignedIn();
+    if (kind === 'legacy') onLegacySignIn();
+    // The button keeps loading until the browser leaves the page.
+    else continueToApp();
+  };
+
+  const handleCreatePasskey = async () => {
+    if (creatingPasskey) return;
+    setCreatingPasskey(true);
+    setCreatePasskeyError('');
+
+    try {
+      const { error } = await passkey.addPasskey({ name: getDefaultPasskeyName() });
+      // A new passkey is already on this device, which is what this step is for.
+      if (error && (error as AuthErrorLike).code !== PASSKEY_ALREADY_REGISTERED_CODE) throw error;
+      continueToApp();
+    } catch (error) {
+      if (!isPasskeyPromptEnded((error as AuthErrorLike).code))
+        console.error('Failed to create passkey:', error);
+      setCreatePasskeyError(t('betterAuth.signin.passkey.upgrade.failed'));
+      setCreatingPasskey(false);
+    }
+  };
+
+  return {
+    createPasskeyError,
+    creatingPasskey,
+    handleCreatePasskey,
+    handlePasskeySignIn,
+    handleSkipCreatePasskey: continueToApp,
+    passkeyError,
+    passkeyLoading,
+    // SSO-only deployments keep every sign-in under the identity provider.
+    showPasskey: supported && !disableEmailPassword,
+    /** Offered only after a failed attempt, because most people have no legacy passkey. */
+    showLegacyPasskey: enableLegacyPasskey && hasFailed,
+  };
+};
