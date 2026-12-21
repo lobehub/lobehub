@@ -18,7 +18,7 @@ import {
   type EmojiImage,
   fitEmoji,
   loadSharp,
-  SHARP_INSTALL_HINT,
+  sharpUnavailableHint,
 } from './fit';
 import { fstikNameStem, importFstikSet, parseFstikSetName } from './fstik';
 import { drawSticker, parseStickerSpec, resolveReference, stickerPrompt } from './make';
@@ -106,7 +106,7 @@ const PACK_OPTION = [
 /** Every upload is made small first, so without sharp nothing is added: stop before any work. */
 const ensureSharp = async () => {
   if (await loadSharp()) return true;
-  fail(SHARP_INSTALL_HINT);
+  fail(sharpUnavailableHint());
   return false;
 };
 
@@ -273,7 +273,7 @@ export const registerEmojiCommand = (program: Command) => {
   emoji
     .command('add [files...]')
     .description(
-      'Add local images to your emojis (PNG, JPEG, GIF or WebP), or a whole set from a manifest. Each is made small before upload: an animation to a 240 px GIF, a still image to 480 px, at most 1 MB. Needs sharp: `npm install -g sharp` once',
+      'Add local images to your emojis (PNG, JPEG, GIF or WebP), or a whole set from a manifest. Each is made small before upload: an animation to a 240 px GIF, a still image to 480 px, at most 1 MB. Needs sharp: `npm install -g sharp @img/sharp-wasm32` once',
     )
     .option('--name <name>', 'Name for a single image (default: its file name)')
     .option('--keywords <list>', 'What a single image shows, comma-separated, e.g. "收到,敬礼"')
@@ -395,7 +395,7 @@ export const registerEmojiCommand = (program: Command) => {
   emoji
     .command('make <descriptions...>')
     .description(
-      'Draw stickers with an image model and add them to your emojis; several descriptions make a set. Write "name=description" to name one. Each is made small (480 px) before upload, which needs sharp: `npm install -g sharp` once',
+      'Draw stickers with an image model and add them to your emojis; several descriptions make a set. Write "name=description" to name one. Each is made small (480 px) before upload, which needs sharp: `npm install -g sharp @img/sharp-wasm32` once',
     )
     .option(...PACK_OPTION)
     .option('-s, --style <text>', 'Character and art style shared by the whole set')
