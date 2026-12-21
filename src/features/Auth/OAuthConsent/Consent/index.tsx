@@ -11,6 +11,7 @@ import type { OidcClientMetadata, OidcInteractionDetailsResponse } from '@/types
 import AccessCodeConsent from './AccessCodeConsent';
 import BuiltinConsent from './BuiltinConsent';
 import ConsentAccount from './ConsentAccount';
+import ConsentActions from './ConsentActions';
 import ConsentHeader from './ConsentHeader';
 import { consentViewFor } from './consentView';
 import DesktopConsent from './DesktopConsent';
@@ -66,7 +67,7 @@ const ConsentClient = memo<ClientProps>(
     const isThirdParty = clientMetadata.isFirstParty === false;
 
     return (
-      <Flexbox gap={24} style={{ paddingBlock: 8 }} width={'min(100%,400px)'}>
+      <Flexbox gap={20} style={{ paddingBlockStart: 8 }} width={'min(100%,400px)'}>
         <ConsentHeader
           clientDisplayName={clientDisplayName}
           host={redirectHostOf(redirectUri)}
@@ -115,43 +116,45 @@ const ConsentClient = memo<ClientProps>(
           )}
         </Flexbox>
 
-        <form action="/oidc/consent" method="post" style={{ width: '100%' }}>
-          <input name="uid" type="hidden" value={uid} />
-          <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
-          <Flexbox horizontal gap={12}>
-            <Button
-              block
-              data-testid="oauth-consent-deny"
-              disabled={isLoading || isSwitching}
-              htmlType="submit"
-              size={'large'}
-              style={{ flex: 1 }}
-              onClick={() => {
-                if (consentInputRef.current) consentInputRef.current.value = 'deny';
-              }}
-            >
-              {t('consent.buttons.cancel')}
-            </Button>
-            {!reviewDenied && (
+        <ConsentActions>
+          <form action="/oidc/consent" method="post" style={{ width: '100%' }}>
+            <input name="uid" type="hidden" value={uid} />
+            <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
+            <Flexbox horizontal gap={12}>
               <Button
                 block
-                data-testid="oauth-consent-accept"
-                disabled={isSwitching}
+                data-testid="oauth-consent-deny"
+                disabled={isLoading || isSwitching}
                 htmlType="submit"
-                loading={isLoading}
                 size={'large'}
                 style={{ flex: 1 }}
-                variant="primary"
                 onClick={() => {
-                  if (consentInputRef.current) consentInputRef.current.value = 'accept';
-                  setIsLoading(true);
+                  if (consentInputRef.current) consentInputRef.current.value = 'deny';
                 }}
               >
-                {t('consent.buttons.accept')}
+                {t('consent.buttons.cancel')}
               </Button>
-            )}
-          </Flexbox>
-        </form>
+              {!reviewDenied && (
+                <Button
+                  block
+                  data-testid="oauth-consent-accept"
+                  disabled={isSwitching}
+                  htmlType="submit"
+                  loading={isLoading}
+                  size={'large'}
+                  style={{ flex: 1 }}
+                  variant="primary"
+                  onClick={() => {
+                    if (consentInputRef.current) consentInputRef.current.value = 'accept';
+                    setIsLoading(true);
+                  }}
+                >
+                  {t('consent.buttons.accept')}
+                </Button>
+              )}
+            </Flexbox>
+          </form>
+        </ConsentActions>
       </Flexbox>
     );
   },

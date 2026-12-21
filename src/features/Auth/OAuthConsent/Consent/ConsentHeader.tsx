@@ -5,7 +5,7 @@ import { Avatar, Center, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { KeyRoundIcon } from 'lucide-react';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 
 import { ProductLogo } from '@/components/Branding';
 
@@ -36,6 +36,8 @@ const styles = stylex.create({
 
 interface ConsentHeaderProps {
   clientDisplayName: string;
+  /** A line under the title saying what the page asks; shown above the host. */
+  description?: ReactNode;
   /** Where the app sends the user back, e.g. `sheafing.com`. */
   host?: string;
   isFirstParty?: boolean;
@@ -45,7 +47,7 @@ interface ConsentHeaderProps {
 
 /** The two apps being connected, what is asked, and where it comes from. */
 const ConsentHeader = memo<ConsentHeaderProps>(
-  ({ clientDisplayName, host, isFirstParty, logoUrl, title }) => (
+  ({ clientDisplayName, description, host, isFirstParty, logoUrl, title }) => (
     <Flexbox align={'center'} gap={16}>
       <Flexbox horizontal align={'center'} gap={10}>
         <Center {...stylex.props(styles.tile)}>
@@ -75,6 +77,15 @@ const ConsentHeader = memo<ConsentHeaderProps>(
         <Text as={'h1'} fontSize={20} style={{ margin: 0, textAlign: 'center' }} weight={600}>
           {title}
         </Text>
+        {description && (
+          <Text
+            fontSize={14}
+            style={{ lineHeight: 1.6, maxWidth: 360, textAlign: 'center' }}
+            type={'secondary'}
+          >
+            {description}
+          </Text>
+        )}
         {host && (
           <Text fontSize={13} type={'secondary'}>
             {host}
