@@ -29,6 +29,8 @@ export const updateRouter = router({
     .input(
       z.object({
         id: z.string(),
+        clientRunId: z.string().min(1).max(128).optional(),
+        previousClientRunId: z.string().min(1).max(128).optional(),
         /** The run writing this status; the write is dropped once that run settled the topic. */
         runOperationId: z.string().optional(),
         value: z.object({
@@ -63,7 +65,11 @@ export const updateRouter = router({
         ctx.workspaceId ?? undefined,
       );
       const { agentId, sessionId, ...restValue } = input.value;
-      const options = { runOperationId: input.runOperationId };
+      const options = {
+        clientRunId: input.clientRunId,
+        previousClientRunId: input.previousClientRunId,
+        runOperationId: input.runOperationId,
+      };
       if (!agentId && !sessionId) return archive.updateTopic(input.id, restValue, options);
       const resolved = await resolveContext(
         { agentId, sessionId },
@@ -196,6 +202,22 @@ export const updateRouter = router({
         });
       if (result.status === 'unchanged') return null;
       return { metadata: result.metadata };
+    }),
+  heartbeatClientRun: topicProcedure
+    .use(withScopedPermission('topic:update'))
+    .input(z.object({ id: z.string(), runId: z.string().min(1).max(128) }))
+    .mutation(async ({ input, ctx }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
+      await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
+      return ctx.topicModel.heartbeatClientRun(input.id, input.runId);
+    }),
+  recoverStaleRun: topicProcedure
+    .use(withScopedPermission('topic:update'))
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.id]);
+      await assertCreatorTopicTargets(guardCtx(ctx), [input.id]);
+      return ctx.topicModel.recoverStaleRun(input.id);
     }),
   settleRunningOperation: topicProcedure
     .use(withScopedPermission('topic:update'))

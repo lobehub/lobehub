@@ -19,6 +19,7 @@ import { toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { t } from 'i18next';
 import type { AiModelReasoningConfig } from 'model-bank';
+import pMap from 'p-map';
 import useSWR from 'swr';
 import { type SWRResponse } from 'swr';
 
@@ -78,7 +79,7 @@ import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
-const STALE_RUNNING_TOPIC_TIMEOUT = 2 * 60 * 60 * 1000;
+const RUN_RECOVERY_MIN_AGE = 5 * 60_000;
 const STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE = 500;
 
 /**
@@ -104,18 +105,6 @@ type CronTopicsGroupWithJobInfo = {
   cronJob: unknown;
   cronJobId: string;
   topics: ChatTopic[];
-};
-
-type RunningTopicForWatchdog = Omit<ChatTopic, 'updatedAt'> & {
-  agentId?: string | null;
-  groupId?: string | null;
-  updatedAt: Date | number | string;
-};
-
-type TopicPatchScope = {
-  agentId?: string;
-  groupId?: string;
-  scope?: TopicMapScope;
 };
 
 /**
@@ -843,6 +832,7 @@ export class ChatTopicActionImpl {
   };
 
   /** Optimistic status writes a refetch must not clobber — see {@link PendingTopicStatusWrites}. */
+  #clientStarts = new Map<string, Promise<unknown>>();
   #pendingTopicStatusWrites = new PendingTopicStatusWrites();
 
   #reconcileFetchedTopics = (
@@ -931,6 +921,7 @@ export class ChatTopicActionImpl {
    */
   updateTopicStatus = async (params: {
     agentId?: string;
+    clientRunId?: string;
     /** Write even when the local row already reads `status`; the server's may differ. */
     force?: boolean;
     groupId?: string;
@@ -940,7 +931,7 @@ export class ChatTopicActionImpl {
     status: ChatTopicStatus;
     topicId: string;
   }): Promise<void> => {
-    const { agentId, force, groupId, runOperationId, scope, status, topicId } = params;
+    const { agentId, clientRunId, force, groupId, runOperationId, scope, status, topicId } = params;
     const state = this.#get();
     const scopedAgentId = scope ? agentId : (agentId ?? state.activeAgentId);
     const scopedGroupId = scope ? groupId : (groupId ?? state.activeGroupId);
@@ -948,7 +939,7 @@ export class ChatTopicActionImpl {
     const topic = state.topicDataMap[key]?.items?.find((t) => t.id === topicId);
 
     // Already at the target status — both the in-memory and DB writes are no-ops.
-    if (!force && topic?.status === status) return;
+    if (!force && !clientRunId && topic?.status === status) return;
 
     this.internal_pinTopicStatus(params);
 
@@ -959,14 +950,34 @@ export class ChatTopicActionImpl {
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    const persisted = runOperationId
-      ? topicService.updateTopic(topicId, patch, { runOperationId })
-      : topicService.updateTopic(topicId, patch);
-    await persisted.catch((err) => {
+    // A fast terminal event must not reach the server before its own claim.
+    if (clientRunId && status !== 'running')
+      await this.#clientStarts.get(clientRunId)?.catch(() => {});
+    const previousClientRunId =
+      clientRunId && status === 'running' ? topic?.metadata?.clientRun?.id : undefined;
+    const persisted =
+      runOperationId || clientRunId
+        ? topicService.updateTopic(topicId, patch, {
+            clientRunId,
+            previousClientRunId,
+            runOperationId,
+          })
+        : topicService.updateTopic(topicId, patch);
+    if (clientRunId && status === 'running') this.#clientStarts.set(clientRunId, persisted);
+    try {
+      const updated = await persisted;
+      if (clientRunId && updated?.length === 0) {
+        this.#pendingTopicStatusWrites.settle(topicId, status);
+        await this.#get().refreshTopic(key);
+      }
+    } catch (err) {
       console.error('[updateTopicStatus] persist failed:', err);
       // The DB never got the write — stop pinning it over fetched rows.
       this.#pendingTopicStatusWrites.drop(topicId);
-    });
+    } finally {
+      if (clientRunId && this.#clientStarts.get(clientRunId) === persisted)
+        this.#clientStarts.delete(clientRunId);
+    }
   };
 
   /**
@@ -1044,13 +1055,6 @@ export class ChatTopicActionImpl {
     );
   };
 
-  #getTopicUpdatedAt = (topic: RunningTopicForWatchdog): number | undefined => {
-    const timestamp =
-      typeof topic.updatedAt === 'number' ? topic.updatedAt : new Date(topic.updatedAt).getTime();
-
-    return Number.isFinite(timestamp) ? timestamp : undefined;
-  };
-
   #hasAliveOperationForTopic = (topicId: string): boolean => {
     const operations = Object.values(this.#get().operations);
 
@@ -1063,98 +1067,65 @@ export class ChatTopicActionImpl {
     });
   };
 
-  #getStaleRunningTopicPatchScope = (topic: RunningTopicForWatchdog): TopicPatchScope => {
-    const groupId = topic.groupId ?? undefined;
-
-    // Group main topic rows are persisted with the supervisor agentId, but the
-    // sidebar topic bucket is `group_${groupId}`. Patch that bucket explicitly
-    // instead of falling into `group_agent_${groupId}_${agentId}`.
-    if (groupId) return { groupId, scope: 'group' };
-
-    return { agentId: topic.agentId ?? undefined };
-  };
-
-  #clearStaleRunningOperationMetadata = async (
-    topic: RunningTopicForWatchdog,
-    patchScope: TopicPatchScope,
-  ): Promise<void> => {
-    if (!topic.metadata?.runningOperation) return;
-
-    const key = topicMapKey(patchScope);
-    const currentTopic = this.#get().topicDataMap[key]?.items.find((item) => item.id === topic.id);
-    const metadata = currentTopic?.metadata ?? topic.metadata;
-
-    await topicService.updateTopicMetadata(topic.id, { runningOperation: null });
-
-    this.#get().internal_dispatchTopic({
-      ...patchScope,
-      id: topic.id,
-      type: 'updateTopic',
-      value: { metadata: { ...metadata, runningOperation: null } },
-    });
-  };
-
-  cleanupStaleRunningTopics = async (): Promise<number> => {
+  cleanupStaleRunningTopics = async (options?: { loadedOnly?: boolean }): Promise<number> => {
     if (this.#staleRunningTopicCleanupInFlight) return 0;
-
     this.#staleRunningTopicCleanupInFlight = true;
 
     try {
-      const runningTopics = (await topicService.queryTopics({
-        pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
-        statuses: ['running'],
-      })) as RunningTopicForWatchdog[];
-
+      const scope = getCacheScope();
       const now = Date.now();
-      const staleTopics = runningTopics.filter((topic) => {
-        const updatedAt = this.#getTopicUpdatedAt(topic);
-        if (!updatedAt) return false;
-        if (now - updatedAt <= STALE_RUNNING_TOPIC_TIMEOUT) return false;
+      const candidates = new Set<string>();
+      const consider = (topic: Pick<ChatTopic, 'id' | 'status' | 'updatedAt'>) => {
+        if (topic.status !== 'running') return;
+        const at = new Date(topic.updatedAt).getTime();
+        if (Number.isFinite(at) && now - at >= RUN_RECOVERY_MIN_AGE) candidates.add(topic.id);
+      };
 
-        return !this.#hasAliveOperationForTopic(topic.id);
-      });
-
-      const cleanedResults = await Promise.all(
-        staleTopics.map(async (topic) => {
+      // One global scan on expand. Periodic checks only revisit loaded rows,
+      // including a cached spinner already settled by another tab.
+      if (!options?.loadedOnly) {
+        const rows = await topicService.queryTopics({
+          pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
+          statuses: ['running'],
+        });
+        rows.forEach(consider);
+      }
+      topicSelectors.currentTopics(this.#get())?.forEach(consider);
+      const results = await pMap(
+        candidates,
+        async (id) => {
+          if (scope !== getCacheScope() || this.#hasAliveOperationForTopic(id)) return false;
+          const snapshot = topicSelectors.getTopicById(id)(this.#get());
           try {
-            const patchScope = this.#getStaleRunningTopicPatchScope(topic);
-
-            await this.#clearStaleRunningOperationMetadata(topic, patchScope);
-
-            await this.updateTopicStatus({
-              ...patchScope,
-              status: 'active',
-              topicId: topic.id,
+            const result = await topicService.recoverStaleRun(id);
+            if (!result || scope !== getCacheScope() || this.#hasAliveOperationForTopic(id))
+              return false;
+            // A new turn, a local pin or a refetch can win while the server is
+            // checking the old run. Never issue a second, unconditional write.
+            if (snapshot !== topicSelectors.getTopicById(id)(this.#get())) return false;
+            if (!this.#pendingTopicStatusWrites.settle(id, 'running')) return false;
+            this.#topicEntity.update(id, (topic) => {
+              if (topic.status !== 'running') return topic;
+              const { clientRun: _lease, ...metadata } = topic.metadata ?? {};
+              return {
+                ...topic,
+                metadata: { ...metadata, runningOperation: null },
+                runStartedAt: null,
+                status: result.status,
+              };
             });
-
-            return true;
-          } catch (err) {
-            console.error('[cleanupStaleRunningTopics] retire stale topic failed:', err);
+            return result.recovered;
+          } catch (error) {
+            console.error('[cleanupStaleRunningTopics] recovery failed:', error);
             return false;
           }
-        }),
+        },
+        { concurrency: 4 },
       );
 
-      // Mirror sweep: a run the SERVER has already retired can still leave this
-      // tab holding a `running` local op — its terminal frame never landed (a
-      // lost socket, a hibernated DO buffer, or an intervention continuation
-      // dispatched on a new operation). Such a topic is idle on the server, so it
-      // never appears in the `statuses: ['running']` query above; derive the
-      // candidates from the local op map instead. Fire-and-forget: the sidebar
-      // should not wait on a per-topic server read.
-      void this.#get()
-        .settleAllUnbackedTopicRuns()
-        .catch((err) =>
-          console.error('[cleanupStaleRunningTopics] unbacked local run sweep failed:', err),
-        );
-
-      const cleanedCount = cleanedResults.filter(Boolean).length;
-
-      if (cleanedCount > 0) {
-        void getHomeStoreState().refreshAgentList?.();
-      }
-
-      return cleanedCount;
+      const cleaned = results.filter(Boolean).length;
+      if (cleaned > 0) void getHomeStoreState().refreshAgentList?.();
+      return cleaned + (await this.#get().settleAllUnbackedTopicRuns());
     } catch (err) {
       console.error('[cleanupStaleRunningTopics] failed:', err);
       return 0;

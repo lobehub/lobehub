@@ -120,7 +120,7 @@ describe('buildRunLifecycle.completeRun — transport-driven disposition', () =>
 
     expect(store.completeOperation).toHaveBeenCalledWith(OP);
     expect(store.markTopicUnread).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: 'a1', topicId: 't1' }),
+      expect.objectContaining({ agentId: 'a1', clientRunId: OP, topicId: 't1' }),
     );
     expect(store.failOperation).not.toHaveBeenCalled();
     expect(agentSignalBridgeMock.emitClientAgentSignalSourceEvent).toHaveBeenCalledWith(
@@ -220,7 +220,7 @@ describe('buildRunLifecycle.completeRun — client resets a viewed topic out of 
     await lifecycle('client', get).completeRun(completeEvent('client', { runtimeStatus: 'done' }));
 
     expect(store.updateTopicStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: 'a1', status: 'active', topicId: 't1' }),
+      expect.objectContaining({ agentId: 'a1', clientRunId: OP, status: 'active', topicId: 't1' }),
     );
   });
 

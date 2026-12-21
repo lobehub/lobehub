@@ -34,6 +34,10 @@ export interface SettleRunningOperationOptions {
 }
 
 export interface TopicUpdateOptions {
+  /** Client-executed turns have no agent_operations row. */
+  clientRunId?: string;
+  /** A new client turn may replace only the lease it observed. */
+  previousClientRunId?: string;
   /**
    * The run this write belongs to. The write is dropped once that run has
    * settled the topic (`metadata.lastSettledOperationId`), so a run-status
