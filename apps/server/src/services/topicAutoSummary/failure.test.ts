@@ -78,6 +78,17 @@ describe('classifyTopicSummaryFailure', () => {
     },
   );
 
+  it('settles a provider Request blocked refusal that carries no status or known error type', () => {
+    expect(
+      classifyTopicSummaryFailure({ errorType: 'UnknownError', message: 'Request blocked.' }),
+    ).toEqual({
+      errorType: 'RequestBlocked',
+      message: 'Request blocked.',
+      retryable: false,
+      status: undefined,
+    });
+  });
+
   it.each([408, 409, 429, 500, 502, 503])('retries a raw provider %i', (status) => {
     expect(classifyTopicSummaryFailure(apiError(status))).toMatchObject({
       errorType: `HTTP_${status}`,
