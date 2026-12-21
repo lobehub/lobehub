@@ -179,6 +179,54 @@ const hashResultContent = (content: unknown) =>
 export const buildStaleToolCallContent = (toolCalling: ChatToolPayload, limit: number) =>
   `Tool call not executed: ${toolCalling.apiName} was already called with these exact arguments ${limit} times in a row that returned the same result, and nothing else changed in between. Its result is in the conversation above. Do not call it again with these arguments: use that result, try a different approach, or answer now with what you have.`;
 
+interface VisibleToolResult {
+  content: unknown;
+  plugin: Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'>;
+  toolCallId: string;
+}
+
+/**
+ * Tool results the model can still read, in conversation order.
+ *
+ * Two shapes reach the runtime: flat `role: 'tool'` rows (client runtime, and
+ * results pushed within a step), and the server's step-entry rehydration
+ * through conversation-flow `parse()`, which folds an assistant and its tool
+ * rows into one `assistantGroup` / `supervisor` node with each result on
+ * `children[].tools[].result`. `compressedGroup` members are not read: the
+ * model only sees their summary. A body the read left in the database
+ * (`contentLength` set, content empty) is skipped rather than hashed as empty.
+ */
+const collectVisibleToolResults = (messages: unknown[] | undefined): VisibleToolResult[] => {
+  const results: VisibleToolResult[] = [];
+  for (const message of (messages ?? []) as any[]) {
+    if (message?.role === 'tool') {
+      if (!message.tool_call_id || !message.plugin) continue;
+      if (typeof message.contentLength === 'number' && !message.content) continue;
+      results.push({
+        content: message.content,
+        plugin: message.plugin,
+        toolCallId: message.tool_call_id,
+      });
+      continue;
+    }
+
+    if (message?.role !== 'assistantGroup' && message?.role !== 'supervisor') continue;
+    for (const child of Array.isArray(message.children) ? message.children : []) {
+      for (const tool of Array.isArray(child?.tools) ? child.tools : []) {
+        const result = tool?.result;
+        if (!tool?.id || !result) continue;
+        if (typeof result.contentLength === 'number' && !result.content) continue;
+        results.push({
+          content: result.content,
+          plugin: { apiName: tool.apiName, arguments: tool.arguments, identifier: tool.identifier },
+          toolCallId: tool.id,
+        });
+      }
+    }
+  }
+  return results;
+};
+
 /**
  * Catch a call the model keeps repeating although it learns nothing new.
  *
@@ -191,7 +239,7 @@ export const buildStaleToolCallContent = (toolCalling: ChatToolPayload, limit: n
  * reading the same two unchanged documents in turn does not.
  *
  * Results of the previous turn's calls are read back from `state.messages`
- * (tool rows carry `tool_call_id` and `plugin`); a call whose row is gone, e.g.
+ * (see {@link collectVisibleToolResults}); a call whose result is gone, e.g.
  * folded by compression, is just not counted.
  */
 export const updateStaleToolCallGuard = (
@@ -206,28 +254,25 @@ export const updateStaleToolCallGuard = (
   // Results the model can still read. Compression folds tool rows into a
   // summary, so a result that left the context must not count: re-reading it
   // is how the model gets the exact content back.
-  const visibleResultIds = new Set<string>();
-  for (const message of state.messages ?? [])
-    if (message?.role === 'tool' && message.tool_call_id)
-      visibleResultIds.add(message.tool_call_id);
+  const visibleResults = collectVisibleToolResults(state.messages);
+  const visibleResultIds = new Set(visibleResults.map(({ toolCallId }) => toolCallId));
   const isVisible = (entry: { callId?: string } | undefined) =>
     !!entry?.callId && visibleResultIds.has(entry.callId);
 
   const pending = new Set(previousGuard?.pendingCallIds ?? []);
   if (pending.size > 0) {
-    for (const message of state.messages ?? []) {
-      if (message?.role !== 'tool' || !pending.has(message.tool_call_id) || !message.plugin)
-        continue;
+    for (const { content, plugin, toolCallId } of visibleResults) {
+      if (!pending.has(toolCallId)) continue;
 
-      const signature = hashCallSignature(message.plugin);
-      const hash = hashResultContent(message.content);
+      const signature = hashCallSignature(plugin);
+      const hash = hashResultContent(content);
       const previous = staleResults[signature];
       // A repeat only adds nothing when the earlier result is still in view.
       const unchanged = previous?.hash === hash && isVisible(previous);
       const stale = unchanged && previous.novel === novelResults ? previous.stale + 1 : 0;
       if (previous?.hash !== hash) novelResults += 1;
 
-      staleResults[signature] = { callId: message.tool_call_id, hash, novel: novelResults, stale };
+      staleResults[signature] = { callId: toolCallId, hash, novel: novelResults, stale };
     }
   }
 

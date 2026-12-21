@@ -145,10 +145,46 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
     ],
   });
 
+  /**
+   * Same results in the shape the server runtime rehydrates at every step
+   * entry: conversation-flow `parse()` folds an assistant and its tool rows
+   * into one `assistantGroup` node, results on `children[].tools[].result`,
+   * with no top-level `role: 'tool'` row (see FlatListBuilder).
+   */
+  const settleGrouped = (
+    state: AgentState,
+    calls: ChatToolPayload[],
+    resultOf: (call: ChatToolPayload) => string,
+  ): AgentState => ({
+    ...state,
+    messages: [
+      ...state.messages,
+      ...calls.map((tool) => ({
+        children: [
+          {
+            content: '',
+            id: `assistant-of-${tool.id}`,
+            tools: [
+              {
+                ...tool,
+                result: { content: resultOf(tool), id: `tool-msg-${tool.id}` },
+                result_msg_id: `tool-msg-${tool.id}`,
+              },
+            ],
+          },
+        ],
+        content: '',
+        id: `group-of-${tool.id}`,
+        role: 'assistantGroup',
+      })),
+    ],
+  });
+
   const loop = async (
     nextCalls: (turn: number) => ChatToolPayload[],
     resultOf: (call: ChatToolPayload, turn: number) => string,
     maxTurns = 200,
+    settleResults = settle,
   ) => {
     let state = createState();
     let dispatched = 0;
@@ -161,7 +197,7 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
       dispatched += calls.length;
       if (rejectedInstructions(result.instructions).length > 0) rejectedTurns += 1;
       finished = result.instructions.some((instruction) => instruction.type === 'finish');
-      state = settle(result.state, calls, (tool) => resultOf(tool, turn));
+      state = settleResults(result.state, calls, (tool) => resultOf(tool, turn));
     }
     return { dispatched, finished, rejectedTurns, state, turns: turn };
   };
@@ -187,6 +223,35 @@ describe('GeneralChatAgent stale tool calls (llm_result phase)', () => {
       content:
         'Stopped after readDocument kept being called with the same arguments although it returned the same result each time.',
     });
+  });
+
+  it('stops the same loop when the server rehydrates results into assistantGroup nodes', async () => {
+    const run = await loop(
+      (turn) => [call('docs', 'readDocument', { id: turn % 2 === 0 ? 'doc-a' : 'doc-b' })],
+      (tool) => `content of ${tool.arguments}`,
+      200,
+      settleGrouped,
+    );
+
+    expect(run.finished).toBe(true);
+    expect(run.rejectedTurns).toBe(TOOL_CALL_BUDGET_FEEDBACK_LIMIT);
+    expect(run.dispatched).toBeLessThanOrEqual(2 * TOOL_CALL_STALE_LIMIT + 2);
+  });
+
+  it('never rejects edit-and-retest loops in the rehydrated shape either', async () => {
+    const run = await loop(
+      (turn) =>
+        turn % 2 === 0
+          ? [call('shell', 'editFile', { path: 'a.ts', replace: `v${turn}` })]
+          : [call('shell', 'runCommand', { command: 'pnpm test a.test.ts' })],
+      (tool, turn) =>
+        tool.apiName === 'editFile' ? 'replaced 1 occurrence' : `1 failed (run ${turn})`,
+      120,
+      settleGrouped,
+    );
+
+    expect(run.rejectedTurns).toBe(0);
+    expect(run.dispatched).toBe(120);
   });
 
   it('answers the stale call with guidance to use the earlier result, without ending the run', async () => {
