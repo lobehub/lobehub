@@ -12,7 +12,6 @@ import type {
 import { type PartialDeep } from 'type-fest';
 
 import { takeSpaBootstrap } from '@/libs/spaBootstrap';
-import { getCacheScope } from '@/libs/swr/useCacheScope';
 import { lambdaClient } from '@/libs/trpc/client';
 import {
   type SSOProvider,
@@ -52,17 +51,16 @@ export class UserService {
   #userStateRequest?: { promise: Promise<UserInitializationState>; scope: string };
 
   /**
-   * Concurrent callers share one request: the user bootstrap sync and the
-   * builtin-tool replica both read it when the app mounts. Keyed by the cache
-   * scope (identity and workspace): the request carries the workspace header,
-   * and an account switch must not receive the previous identity's answer. The
-   * first call of the page answers from the server-rendered bootstrap when
-   * there is one.
+   * Concurrent callers that pass the same cache scope (identity and workspace)
+   * share one request: the user bootstrap sync and the builtin-tool replica both
+   * read it when the app mounts. The request carries the workspace header, and
+   * an account switch must not receive the previous identity's answer, so a
+   * different scope, or none, sends its own. The first call of the page answers
+   * from the server-rendered bootstrap when there is one.
    */
-  getUserState = async (): Promise<UserInitializationState> => {
-    const scope = getCacheScope();
+  getUserState = async (scope?: string): Promise<UserInitializationState> => {
     const inFlight = this.#userStateRequest;
-    if (inFlight && inFlight.scope === scope) return inFlight.promise;
+    if (scope !== undefined && inFlight?.scope === scope) return inFlight.promise;
 
     const bootstrap = takeSpaBootstrap('userState');
     const promise = (
@@ -70,7 +68,7 @@ export class UserService {
     ).finally(() => {
       if (this.#userStateRequest?.promise === promise) this.#userStateRequest = undefined;
     });
-    this.#userStateRequest = { promise, scope };
+    if (scope !== undefined) this.#userStateRequest = { promise, scope };
 
     return promise;
   };

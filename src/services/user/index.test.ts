@@ -28,12 +28,6 @@ vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: mockLambdaClient,
 }));
 
-const mockCacheScope = vi.hoisted(() => ({ current: 'user-1:personal' }));
-
-vi.mock('@/libs/swr/useCacheScope', () => ({
-  getCacheScope: () => mockCacheScope.current,
-}));
-
 describe('UserService', () => {
   testService(UserService);
 
@@ -129,8 +123,8 @@ describe('UserService', () => {
       const { promise, resolve } = Promise.withResolvers<typeof mockState>();
       query.mockReturnValueOnce(promise);
 
-      const first = userService.getUserState();
-      const second = userService.getUserState();
+      const first = userService.getUserState('user-1:personal');
+      const second = userService.getUserState('user-1:personal');
       resolve(mockState);
 
       await expect(Promise.all([first, second])).resolves.toEqual([mockState, mockState]);
@@ -138,7 +132,7 @@ describe('UserService', () => {
 
       // Once settled, the next read goes back to the server.
       query.mockResolvedValueOnce(mockState);
-      await userService.getUserState();
+      await userService.getUserState('user-1:personal');
       expect(query).toHaveBeenCalledTimes(2);
     });
 
@@ -149,15 +143,13 @@ describe('UserService', () => {
       query.mockReturnValueOnce(previous.promise);
       query.mockResolvedValueOnce({ userId: 'user-2' });
 
-      const first = userService.getUserState();
-      mockCacheScope.current = 'user-2:personal';
-      const second = userService.getUserState();
+      const first = userService.getUserState('user-1:personal');
+      const second = userService.getUserState('user-2:personal');
       previous.resolve({ userId: 'user-1' });
 
       await expect(first).resolves.toEqual({ userId: 'user-1' });
       await expect(second).resolves.toEqual({ userId: 'user-2' });
       expect(query).toHaveBeenCalledTimes(2);
-      mockCacheScope.current = 'user-1:personal';
     });
 
     it('answers the first call from the server-rendered bootstrap', async () => {

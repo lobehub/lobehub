@@ -143,7 +143,7 @@ export class CommonActionImpl {
 
       this.#userState = createReplicaSlice(createUserStateResource(), {
         actionPrefix: n('userState'),
-        fetcher: () => userService.getUserState(),
+        fetcher: () => userService.getUserState(cacheScope.get()),
         get: this.#get,
         // An unchanged payload must not re-render every `user` / `settings`
         // consumer on a refresh.
