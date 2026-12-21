@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
+import { index, jsonb, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 
 import { timestamps, timestamptz } from './_helpers';
 import { users } from './user';
@@ -74,6 +74,10 @@ export const deviceExecGrants = pgTable(
     index('device_exec_grants_lookup_idx')
       .on(t.workspaceId, t.deviceId, t.granteeId)
       .where(sql`${t.revokedAt} IS NULL`),
+    // At most one open request per member and device, so concurrent asks share one row.
+    uniqueIndex('device_exec_grants_pending_unique')
+      .on(t.workspaceId, t.deviceId, t.granteeId)
+      .where(sql`${t.status} = 'pending' AND ${t.revokedAt} IS NULL`),
   ],
 );
 

@@ -172,4 +172,39 @@ describe('DeviceExecGrantModel', () => {
       expect(request.requestedCommand).toHaveLength(500);
     });
   });
+
+  describe('concurrency', () => {
+    it('shares one row between concurrent requests from the same member', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => model.request({ deviceId: 'dev-1', granteeId: member })),
+      );
+      expect(new Set(results.map((r) => r.request.id)).size).toBe(1);
+      expect(results.filter((r) => r.created)).toHaveLength(1);
+      expect(await model.listOpen('dev-1')).toHaveLength(1);
+    });
+
+    it('lets only the first of two decisions win', async () => {
+      const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
+      const [first, second] = await Promise.all([
+        model.decide({ decidedBy: owner, decision: 'approve', id: request.id }),
+        model.decide({ decidedBy: owner, decision: 'reject', id: request.id }),
+      ]);
+      expect([first, second].filter(Boolean)).toHaveLength(1);
+      const [row] = await serverDB
+        .select()
+        .from(deviceExecGrants)
+        .where(eq(deviceExecGrants.id, request.id));
+      expect(row.status === 'approved' ? row.revokedAt : row.status).toEqual(
+        row.status === 'approved' ? null : 'rejected',
+      );
+    });
+
+    it('turns a pending request into the grant when a manager grants directly', async () => {
+      const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
+      const granted = await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member });
+      expect(granted.id).toBe(request.id);
+      expect(granted.status).toBe('approved');
+      expect(await model.listOpen('dev-1')).toHaveLength(1);
+    });
+  });
 });

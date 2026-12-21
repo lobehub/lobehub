@@ -52,9 +52,9 @@ async function awaitExecApproval(
   workspaceId: string,
   deviceId: string,
   { command, onStatus = writeStatus }: ApprovalOptions,
-): Promise<void> {
+): Promise<{ recheck?: string }> {
   const asked = await requestDeviceExec(auth, workspaceId, deviceId, command);
-  if (asked.status === 'approved') return;
+  if (asked.status === 'approved') return {};
 
   const approver = asked.approver?.name || 'the device owner';
   onStatus(
@@ -69,10 +69,12 @@ async function awaitExecApproval(
     const { status } = await getDeviceExecRequest(auth, workspaceId, deviceId, asked.requestId);
     if (status === 'approved') {
       onStatus(`${approver} approved. Running the command.`);
-      return;
+      return {};
     }
     if (status === 'rejected') throw new Error(`${approver} turned down the request.`);
-    if (status !== 'pending') throw new Error(`The request was ${status} before it was approved.`);
+    // Withdrawn or ended: a manager may have granted access another way meanwhile, so let the
+    // caller mint again and fail only if that is refused too.
+    if (status !== 'pending') return { recheck: status };
   }
   throw new Error(
     `No decision from ${approver} within ${
@@ -106,8 +108,22 @@ export async function resolveExecToken(
     return (await mintDeviceExecToken(auth, target.workspaceId, target.deviceId)).token;
   } catch (error) {
     if (needsExecApproval(error) && options.wait !== false) {
-      await awaitExecApproval(auth, target.workspaceId, target.deviceId, options);
-      return (await mintDeviceExecToken(auth, target.workspaceId, target.deviceId)).token;
+      const { recheck } = await awaitExecApproval(
+        auth,
+        target.workspaceId,
+        target.deviceId,
+        options,
+      );
+      try {
+        return (await mintDeviceExecToken(auth, target.workspaceId, target.deviceId)).token;
+      } catch (retryError) {
+        if (recheck && needsExecApproval(retryError)) {
+          throw new Error(`The request was ${recheck} before it was approved.`, {
+            cause: retryError,
+          });
+        }
+        throw retryError;
+      }
     }
     if (!isMissingProcedure(error)) throw error;
   }

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type {
@@ -98,44 +98,41 @@ export class DeviceExecGrantModel {
     params: RequestDeviceExecParams,
   ): Promise<{ created: boolean; request: DeviceExecGrantItem }> {
     const command = params.command?.slice(0, DEVICE_EXEC_REQUEST_COMMAND_MAX) || null;
-    return this.db.transaction(async (tx) => {
-      const [pending] = await tx
-        .select()
-        .from(deviceExecGrants)
-        .where(
-          and(
-            eq(deviceExecGrants.workspaceId, this.workspaceId),
-            eq(deviceExecGrants.deviceId, params.deviceId),
-            eq(deviceExecGrants.granteeId, params.granteeId),
-            eq(deviceExecGrants.status, 'pending'),
-            isNull(deviceExecGrants.revokedAt),
-          ),
-        )
-        .limit(1);
-      if (pending) {
-        const [row] = await tx
-          .update(deviceExecGrants)
-          .set({
-            requestContext: params.context ?? pending.requestContext,
-            requestedCommand: command ?? pending.requestedCommand,
-          })
-          .where(eq(deviceExecGrants.id, pending.id))
-          .returning();
-        return { created: false, request: row };
-      }
-      const [row] = await tx
-        .insert(deviceExecGrants)
-        .values({
-          deviceId: params.deviceId,
-          granteeId: params.granteeId,
-          requestContext: params.context ?? null,
-          requestedCommand: command,
-          status: 'pending',
-          workspaceId: this.workspaceId,
-        })
-        .returning();
-      return { created: true, request: row };
-    });
+    // The partial unique index on open pending requests makes a concurrent second insert wait
+    // for the first and then do nothing, so both callers end up on the same row.
+    const [inserted] = await this.db
+      .insert(deviceExecGrants)
+      .values({
+        deviceId: params.deviceId,
+        granteeId: params.granteeId,
+        requestContext: params.context ?? null,
+        requestedCommand: command,
+        status: 'pending',
+        workspaceId: this.workspaceId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (inserted) return { created: true, request: inserted };
+
+    const pendingOf = and(
+      eq(deviceExecGrants.workspaceId, this.workspaceId),
+      eq(deviceExecGrants.deviceId, params.deviceId),
+      eq(deviceExecGrants.granteeId, params.granteeId),
+      eq(deviceExecGrants.status, 'pending'),
+      isNull(deviceExecGrants.revokedAt),
+    );
+    const [refreshed] = await this.db
+      .update(deviceExecGrants)
+      .set({
+        ...(params.context ? { requestContext: params.context } : {}),
+        ...(command ? { requestedCommand: command } : {}),
+        updatedAt: new Date(),
+      })
+      .where(pendingOf)
+      .returning();
+    if (refreshed) return { created: false, request: refreshed };
+    // Decided between the insert and the update: ask again.
+    return this.request(params);
   }
 
   /** One row of this workspace by id. */
@@ -163,29 +160,35 @@ export class DeviceExecGrantModel {
     note?: string | null;
   }): Promise<DeviceExecGrantItem | undefined> {
     return this.db.transaction(async (tx) => {
-      const [pending] = await tx
-        .select()
-        .from(deviceExecGrants)
-        .where(
-          and(
-            eq(deviceExecGrants.id, params.id),
-            eq(deviceExecGrants.workspaceId, this.workspaceId),
-            eq(deviceExecGrants.status, 'pending'),
-            isNull(deviceExecGrants.revokedAt),
-          ),
-        )
-        .limit(1);
-      if (!pending) return undefined;
-
+      // Conditional on the row still being pending: a concurrent decision waits on the row lock,
+      // then matches nothing, so only the first one wins.
+      const stillPending = and(
+        eq(deviceExecGrants.id, params.id),
+        eq(deviceExecGrants.workspaceId, this.workspaceId),
+        eq(deviceExecGrants.status, 'pending'),
+        isNull(deviceExecGrants.revokedAt),
+      );
       const now = new Date();
       if (params.decision === 'reject') {
         const [row] = await tx
           .update(deviceExecGrants)
           .set({ revokedAt: now, revokedBy: params.decidedBy, status: 'rejected' })
-          .where(eq(deviceExecGrants.id, pending.id))
+          .where(stillPending)
           .returning();
         return row;
       }
+
+      const [row] = await tx
+        .update(deviceExecGrants)
+        .set({
+          expiresAt: params.expiresAt ?? null,
+          grantedBy: params.decidedBy,
+          note: sql`coalesce(${params.note?.trim() || null}, ${deviceExecGrants.note})`,
+          status: 'approved',
+        })
+        .where(stillPending)
+        .returning();
+      if (!row) return undefined;
 
       // The approved request becomes the member's one active grant on the device.
       await tx
@@ -194,22 +197,13 @@ export class DeviceExecGrantModel {
         .where(
           and(
             eq(deviceExecGrants.workspaceId, this.workspaceId),
-            eq(deviceExecGrants.deviceId, pending.deviceId),
-            eq(deviceExecGrants.granteeId, pending.granteeId),
+            eq(deviceExecGrants.deviceId, row.deviceId),
+            eq(deviceExecGrants.granteeId, row.granteeId),
             eq(deviceExecGrants.status, 'approved'),
             isNull(deviceExecGrants.revokedAt),
+            ne(deviceExecGrants.id, row.id),
           ),
         );
-      const [row] = await tx
-        .update(deviceExecGrants)
-        .set({
-          expiresAt: params.expiresAt ?? null,
-          grantedBy: params.decidedBy,
-          note: params.note?.trim() || pending.note,
-          status: 'approved',
-        })
-        .where(eq(deviceExecGrants.id, pending.id))
-        .returning();
       return row;
     });
   }
@@ -220,25 +214,42 @@ export class DeviceExecGrantModel {
    */
   async grant(params: GrantDeviceExecParams): Promise<DeviceExecGrantItem> {
     return this.db.transaction(async (tx) => {
+      const member = and(
+        eq(deviceExecGrants.workspaceId, this.workspaceId),
+        eq(deviceExecGrants.deviceId, params.deviceId),
+        eq(deviceExecGrants.granteeId, params.granteeId),
+        isNull(deviceExecGrants.revokedAt),
+      );
+      const values = {
+        expiresAt: params.expiresAt ?? null,
+        grantedBy: params.grantedBy,
+        note: params.note?.trim() || null,
+        status: 'approved' as const,
+      };
+      // A pending request from the member becomes the grant, so whoever waits on it sees it
+      // approved instead of withdrawn.
+      const [approved] = await tx
+        .update(deviceExecGrants)
+        .set(values)
+        .where(and(member, eq(deviceExecGrants.status, 'pending')))
+        .returning();
       await tx
         .update(deviceExecGrants)
         .set({ revokedAt: new Date(), revokedBy: params.grantedBy })
         .where(
           and(
-            eq(deviceExecGrants.workspaceId, this.workspaceId),
-            eq(deviceExecGrants.deviceId, params.deviceId),
-            eq(deviceExecGrants.granteeId, params.granteeId),
-            isNull(deviceExecGrants.revokedAt),
+            member,
+            eq(deviceExecGrants.status, 'approved'),
+            approved ? ne(deviceExecGrants.id, approved.id) : undefined,
           ),
         );
+      if (approved) return approved;
       const [row] = await tx
         .insert(deviceExecGrants)
         .values({
+          ...values,
           deviceId: params.deviceId,
-          expiresAt: params.expiresAt ?? null,
-          grantedBy: params.grantedBy,
           granteeId: params.granteeId,
-          note: params.note?.trim() || null,
           workspaceId: this.workspaceId,
         })
         .returning();

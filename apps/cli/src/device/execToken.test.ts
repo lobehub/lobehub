@@ -66,6 +66,22 @@ describe('resolveExecToken', () => {
     await expect(resolveExecToken(auth, target, { onStatus })).rejects.toThrow('turned down');
   });
 
+  it('runs when a withdrawn request was replaced by a grant, and fails when it was not', async () => {
+    register.mintDeviceExecToken
+      .mockImplementationOnce(refuse(NEEDS_APPROVAL))
+      .mockResolvedValueOnce({ token: 'exec' });
+    register.requestDeviceExec.mockResolvedValue({
+      approver: null,
+      requestId: 'r',
+      status: 'pending',
+    });
+    register.getDeviceExecRequest.mockResolvedValue({ status: 'withdrawn' });
+    expect(await resolveExecToken(auth, target, { onStatus })).toBe('exec');
+
+    register.mintDeviceExecToken.mockImplementation(refuse(NEEDS_APPROVAL));
+    await expect(resolveExecToken(auth, target, { onStatus })).rejects.toThrow('withdrawn');
+  });
+
   it('mints right away when the server says no request is needed any more', async () => {
     register.mintDeviceExecToken
       .mockImplementationOnce(refuse(NEEDS_APPROVAL))
