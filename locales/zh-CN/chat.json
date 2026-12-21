@@ -594,7 +594,6 @@
   "extendParams.enableReasoning.title": "开启深度思考",
   "extendParams.imageAspectRatio.title": "图片宽高比",
   "extendParams.imageResolution.title": "图片分辨率",
-  "extendParams.preserveThinking.desc": "启用后，助手的历史推理将作为上下文发送给模型。这可能会增加令牌使用量。",
   "extendParams.preserveThinking.title": "传递历史思考过程",
   "extendParams.reasoningBudgetToken.title": "思考 Token 预算",
   "extendParams.reasoningEffort.title": "推理强度",
