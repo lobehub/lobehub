@@ -35,6 +35,8 @@ interface ApprovalOptions {
   command?: string;
   /** Status lines; they go to stderr so a command's own output stays clean. */
   onStatus?: (line: string) => void;
+  /** Stops waiting for a decision (the bridged session it was for has ended). */
+  signal?: AbortSignal;
   /** `false` fails right away instead of asking and waiting. */
   wait?: boolean;
 }
@@ -51,10 +53,11 @@ async function awaitExecApproval(
   auth: Auth,
   workspaceId: string,
   deviceId: string,
-  { command, onStatus = writeStatus }: ApprovalOptions,
+  { command, onStatus = writeStatus, signal }: ApprovalOptions,
 ): Promise<{ recheck?: string }> {
   const asked = await requestDeviceExec(auth, workspaceId, deviceId, command);
   if (asked.status === 'approved') return {};
+  signal?.throwIfAborted();
 
   const approver = asked.approver?.name || 'the device owner';
   onStatus(
@@ -65,8 +68,9 @@ async function awaitExecApproval(
 
   const deadline = Date.now() + EXEC_APPROVAL_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    await delay(EXEC_APPROVAL_POLL_MS);
+    await delay(EXEC_APPROVAL_POLL_MS, { signal });
     const { status } = await getDeviceExecRequest(auth, workspaceId, deviceId, asked.requestId);
+    signal?.throwIfAborted();
     if (status === 'approved') {
       onStatus(`${approver} approved. Running the command.`);
       return {};
@@ -91,7 +95,8 @@ async function awaitExecApproval(
  * caller and `deviceId`, which the server mints only when the caller may
  * operate that device and, on a device they do not manage, holds an exec
  * grant. Without one the caller asks the device's managers and waits for the
- * decision (`options.wait: false` fails instead).
+ * decision (`options.wait: false` fails instead; aborting `options.signal`
+ * stops the wait).
  *
  * A server older than that endpoint has no procedure for it; then the workspace
  * token of earlier CLIs is used, so exec keeps working against that server.

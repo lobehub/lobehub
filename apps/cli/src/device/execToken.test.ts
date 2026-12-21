@@ -8,7 +8,10 @@ const register = vi.hoisted(() => ({
 }));
 
 vi.mock('./register', () => register);
-vi.mock('es-toolkit', () => ({ delay: async () => {} }));
+vi.mock('es-toolkit', () => ({
+  delay: async (_ms: number, options?: { signal?: AbortSignal }) =>
+    options?.signal?.throwIfAborted(),
+}));
 
 const { resolveExecToken } = await import('./execToken');
 
@@ -99,5 +102,28 @@ describe('resolveExecToken', () => {
     register.mintDeviceExecToken.mockImplementation(refuse('Only the enrolling member…'));
     await expect(resolveExecToken(auth, target, { onStatus })).rejects.toThrow('enrolling member');
     expect(register.requestDeviceExec).not.toHaveBeenCalled();
+  });
+
+  it('stops waiting for approval once its signal aborts', async () => {
+    register.mintDeviceExecToken.mockImplementation(refuse(NEEDS_APPROVAL));
+    register.requestDeviceExec.mockResolvedValue({
+      approver: null,
+      requestId: 'req-1',
+      status: 'pending',
+    });
+    const controller = new AbortController();
+    register.getDeviceExecRequest
+      .mockImplementationOnce(async () => {
+        controller.abort();
+        return { status: 'pending' };
+      })
+      // Reached only when the abort is ignored; ends the loop instead of hanging the test.
+      .mockResolvedValue({ status: 'rejected' });
+
+    await expect(
+      resolveExecToken(auth, target, { onStatus, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(register.getDeviceExecRequest).toHaveBeenCalledTimes(1);
+    expect(register.mintDeviceExecToken).toHaveBeenCalledTimes(1);
   });
 });
