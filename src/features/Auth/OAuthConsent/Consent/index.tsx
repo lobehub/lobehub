@@ -1,22 +1,22 @@
 'use client';
 
-import { isOAuthApiScope } from '@lobechat/const';
-import { Block, Button, Flexbox, Tag, Text } from '@lobehub/ui';
+import { BRANDING_NAME } from '@lobechat/business-const';
+import { Button, cssVar, Flexbox, Text } from '@lobehub/ui';
 import React, { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import BusinessClientAccessPage from '@/business/client/BusinessClientAccessPage';
-import AuthCard from '@/features/AuthCard';
 import type { OidcClientMetadata, OidcInteractionDetailsResponse } from '@/types/oidc';
 
-import OAuthApplicationLogo from '../OAuthApplicationLogo';
-import ThirdPartyNotice from '../ThirdPartyNotice';
 import AccessCodeConsent from './AccessCodeConsent';
 import BuiltinConsent from './BuiltinConsent';
+import ConsentAccount from './ConsentAccount';
+import ConsentHeader from './ConsentHeader';
 import { consentViewFor } from './consentView';
 import DesktopConsent from './DesktopConsent';
 import ReviewTarget from './ReviewTarget';
-import { scopeDescriptionKey } from './scopeDescription';
+import ScopeList from './ScopeList';
+import { redirectHostOf, scopeItemsFor } from './scopeItems';
 
 interface ClientProps {
   acceptanceReview?: OidcInteractionDetailsResponse['acceptanceReview'];
@@ -29,18 +29,21 @@ interface ClientProps {
   uid: string;
 }
 
-/**
- * Get the description for a scope
- */
-function getScopeDescription(scope: string, t: any, reviewKind?: 'acceptance' | 'site'): string {
-  return t(scopeDescriptionKey(scope, reviewKind), scope);
-}
-
 const ConsentClient = memo<ClientProps>(
-  ({ acceptanceReview, clientAccess, uid, clientId, scopes, clientMetadata, signInConfirmed }) => {
+  ({
+    acceptanceReview,
+    clientAccess,
+    uid,
+    clientId,
+    redirectUri,
+    scopes,
+    clientMetadata,
+    signInConfirmed,
+  }) => {
     const { t } = useTranslation('oauth');
 
     const [isLoading, setIsLoading] = useState(false);
+    const [isSwitching, setIsSwitching] = useState(false);
     const consentInputRef = useRef<HTMLInputElement>(null);
 
     const clientDisplayName = clientMetadata?.clientName || clientId;
@@ -60,82 +63,95 @@ const ConsentClient = memo<ClientProps>(
       return <DesktopConsent clientId={clientId} clientMetadata={clientMetadata} uid={uid} />;
     }
 
+    const isThirdParty = clientMetadata.isFirstParty === false;
+
     return (
-      <Flexbox gap={16} width={'min(100%,400px)'}>
-        <OAuthApplicationLogo
+      <Flexbox gap={24} style={{ paddingBlock: 8 }} width={'min(100%,400px)'}>
+        <ConsentHeader
           clientDisplayName={clientDisplayName}
+          host={redirectHostOf(redirectUri)}
           isFirstParty={clientMetadata.isFirstParty}
           logoUrl={clientMetadata.logo}
+          title={t('consent.connectTitle', {
+            clientName: clientDisplayName,
+            productName: BRANDING_NAME,
+          })}
         />
-        <AuthCard
-          centered
-          subtitle={t('consent.description', { clientName: clientDisplayName })}
-          title={t('consent.title', { clientName: clientDisplayName })}
-          footer={
-            <form action="/oidc/consent" method="post" style={{ width: '100%' }}>
-              <input name="uid" type="hidden" value={uid} />
-              <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
-              <Flexbox gap={12}>
-                {!reviewDenied && (
-                  <Button
-                    data-testid="oauth-consent-accept"
-                    htmlType="submit"
-                    loading={isLoading}
-                    size={'large'}
-                    variant="primary"
-                    onClick={() => {
-                      if (consentInputRef.current) consentInputRef.current.value = 'accept';
-                      setIsLoading(true);
-                    }}
-                  >
-                    {t('consent.buttons.accept')}
-                  </Button>
-                )}
-                <Button
-                  data-testid="oauth-consent-deny"
-                  htmlType="submit"
-                  size={'large'}
-                  onClick={() => {
-                    if (consentInputRef.current) consentInputRef.current.value = 'deny';
-                  }}
-                >
-                  {t('consent.buttons.deny')}
-                </Button>
-              </Flexbox>
-            </form>
-          }
-        >
-          {clientMetadata.isFirstParty === false && (
-            <Flexbox style={{ marginBottom: 16 }}>
-              <ThirdPartyNotice
-                developerName={clientMetadata.developerName}
-                policyUri={clientMetadata.policyUri}
-              />
-            </Flexbox>
-          )}
+
+        <Flexbox gap={16}>
+          <ConsentAccount
+            disabled={isLoading}
+            switching={isSwitching}
+            uid={uid}
+            onSwitch={() => setIsSwitching(true)}
+          />
           {acceptanceReview && <ReviewTarget review={acceptanceReview} />}
-          <Text fontSize={16} type={'secondary'}>
-            {t('consent.permissionsTitle')}
-          </Text>
-          <Flexbox gap={4} style={{ marginTop: 8 }} width={'100%'}>
-            {scopes.map((scope) => (
-              <Block
-                horizontal
-                align={'center'}
-                gap={8}
-                justify={'space-between'}
-                key={scope}
-                padding={16}
-                variant={'filled'}
+          <ScopeList
+            clientDisplayName={clientDisplayName}
+            items={scopeItemsFor(scopes, acceptanceReview?.kind)}
+          />
+          {isThirdParty && (
+            <Text fontSize={12} style={{ lineHeight: 1.6 }} type={'secondary'}>
+              {t('consent.thirdParty.footnote', {
+                clientName: clientDisplayName,
+                developerName:
+                  clientMetadata.developerName || t('consent.thirdParty.unknownDeveloper'),
+                productName: BRANDING_NAME,
+              })}
+              {clientMetadata.policyUri && (
+                <>
+                  {' '}
+                  <a
+                    href={clientMetadata.policyUri}
+                    rel={'noreferrer'}
+                    style={{ color: cssVar.colorTextSecondary, textDecoration: 'underline' }}
+                    target={'_blank'}
+                  >
+                    {t('consent.thirdParty.privacyPolicy')}
+                  </a>
+                </>
+              )}
+            </Text>
+          )}
+        </Flexbox>
+
+        <form action="/oidc/consent" method="post" style={{ width: '100%' }}>
+          <input name="uid" type="hidden" value={uid} />
+          <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
+          <Flexbox horizontal gap={12}>
+            <Button
+              block
+              data-testid="oauth-consent-deny"
+              disabled={isLoading || isSwitching}
+              htmlType="submit"
+              size={'large'}
+              style={{ flex: 1 }}
+              onClick={() => {
+                if (consentInputRef.current) consentInputRef.current.value = 'deny';
+              }}
+            >
+              {t('consent.buttons.cancel')}
+            </Button>
+            {!reviewDenied && (
+              <Button
+                block
+                data-testid="oauth-consent-accept"
+                disabled={isSwitching}
+                htmlType="submit"
+                loading={isLoading}
+                size={'large'}
+                style={{ flex: 1 }}
+                variant="primary"
+                onClick={() => {
+                  if (consentInputRef.current) consentInputRef.current.value = 'accept';
+                  setIsLoading(true);
+                }}
               >
-                <Text>{getScopeDescription(scope, t, acceptanceReview?.kind)}</Text>
-                {isOAuthApiScope(scope) && (
-                  <Tag style={{ flex: 'none', fontFamily: 'monospace' }}>{scope}</Tag>
-                )}
-              </Block>
-            ))}
+                {t('consent.buttons.accept')}
+              </Button>
+            )}
           </Flexbox>
-        </AuthCard>
+        </form>
       </Flexbox>
     );
   },
