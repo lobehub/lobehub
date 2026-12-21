@@ -17,6 +17,22 @@ export type ViewerInput = InputMessage extends infer T
     : never
   : never;
 
+export type FileTransferFailure =
+  | 'cancelled'
+  | 'downloads_denied'
+  | 'ended'
+  | 'folder'
+  | 'not_allowed'
+  | 'outdated'
+  | 'unreadable'
+  | 'write_failed';
+
+/** Where one dropped file is; `savedAs` is its name on the streamed Mac. */
+export type FileTransferUpdate =
+  | { id: number; savedAs: string; state: 'done' }
+  | { id: number; message?: string; reason: FileTransferFailure; state: 'failed' }
+  | { id: number; sent: number; size: number; state: 'sending' };
+
 export type HostToViewerMessage =
   | {
       codec: 'h264' | 'h265';
@@ -58,6 +74,7 @@ export type HostToViewerMessage =
       rttMs: number;
       type: 'stats';
     }
+  | { type: 'file'; update: FileTransferUpdate }
   /** A control message from the publisher: sources, selected, error, boot progress, consent. */
   | { message: ControlMessage; type: 'control' }
   /** The PeerConnection state (`connecting`, `connected`, `disconnected`, `failed`, `closed`). */
@@ -87,6 +104,10 @@ export type ViewerToHostMessage =
   | { data: ArrayBuffer; mime: ClipboardMime; type: 'clipboard-send' }
   /** Bring back the clipboard of what is streamed. */
   | { type: 'clipboard-fetch' }
+  /** Send the file at `path` on this device to the streamed Mac. */
+  | { id: number; path: string; type: 'file-send' }
+  | { id: number; type: 'file-cancel' }
+  | { id: number; type: 'file-reveal' }
   | { input: ViewerInput; type: 'input' }
   | { password: string; type: 'unlock' }
   | { type: 'keyframe' }

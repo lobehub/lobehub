@@ -52,6 +52,7 @@ export interface PublisherSessionOptions {
   /** A message on the clipboard channel (see clipboard/transfer). */
   onClipboard?: (raw: ArrayBuffer | Buffer | string) => void;
   onControl: (message: ControlMessage) => void;
+  onFiles?: (raw: ArrayBuffer | Buffer | string) => void;
   onInput: (message: InputMessage) => void;
   onKeyframeRequest: () => void;
   onStateChange?: (state: string) => void;
@@ -141,6 +142,7 @@ export class PublisherSession {
       if (message && isMove && this.pointerOrder.acceptMove(message.s)) options.onInput(message);
     });
     this.channels.clipboard.onMessage((raw) => options.onClipboard?.(raw));
+    this.channels.files.onMessage((raw) => options.onFiles?.(raw));
     this.channels.stats.onMessage((raw) => {
       const report = typeof raw === 'string' ? parseStatsReport(raw) : undefined;
       if (report) options.onStats(report);
@@ -252,6 +254,11 @@ export class PublisherSession {
     if (this.closed || !channel.isOpen()) return;
     if (typeof wire === 'string') channel.sendMessage(wire);
     else channel.sendMessageBinary(wire);
+  }
+
+  sendFiles(wire: string) {
+    const channel = this.channels.files;
+    if (!this.closed && channel.isOpen()) channel.sendMessage(wire);
   }
 
   close() {

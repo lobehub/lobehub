@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
+import FileTransfers from './FileTransfers';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
@@ -132,6 +133,14 @@ const StreamViewer = memo<StreamViewerProps>(
             }}
           />
           <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
+          {!simulatorsOnly && (
+            <FileTransfers
+              deviceName={name}
+              snapshot={snapshot}
+              viewer={viewer}
+              onDropped={() => canvasRef.current?.focus()}
+            />
+          )}
           {statsOpen && <StatsPanel stats={snapshot.stats} />}
         </div>
       </Flexbox>

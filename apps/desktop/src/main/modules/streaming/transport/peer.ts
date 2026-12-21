@@ -16,6 +16,7 @@ export const RTP_MAX_FRAGMENT = 1200;
 export const CHANNELS = {
   clipboard: { label: 'clipboard', init: {} },
   control: { label: 'control', init: {} },
+  files: { label: 'files', init: {} },
   input: { label: 'input', init: {} },
   // A late pointer move is worthless; an `up` that never arrives strands a finger, so only moves
   // ride this channel.
