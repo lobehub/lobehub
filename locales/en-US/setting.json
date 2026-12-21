@@ -1901,6 +1901,7 @@
   "settingAgent.artwork.studio.title": "Agent appearance",
   "settingAgent.artwork.styleMenu": "Generation style",
   "settingAgent.artwork.uploadFailed": "Could not upload the image. Try again.",
+  "settingAgent.avatar.persona": "Illustration",
   "settingAgent.avatar.sizeExceeded": "Image size exceeds 1MB limit, please choose a smaller image",
   "settingAgent.avatar.title": "Avatar",
   "settingAgent.avatar.uploadFailed": "Couldn't upload the image. Check your network and choose it again.",
