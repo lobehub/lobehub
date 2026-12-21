@@ -5,8 +5,8 @@ import type {
   UserMemoryIdentityWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
-import type { SQL } from 'drizzle-orm';
-import { and, cosineDistance, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
+import { and, cosineDistance, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import {
   userMemories,
@@ -18,6 +18,12 @@ import {
 import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryQueryContext } from './context';
 
+/**
+ * Postgres sorts NULL first under `ORDER BY … DESC`, so a memory without an embedding outranks
+ * every real match. Enough of them fill the whole candidate window and hide new memories.
+ */
+const hasEmbedding = (column: AnyColumn) => isNotNull(column);
+
 export async function searchActivitiesSemantic(
   ctx: UserMemoryQueryContext,
   embedding: number[],
@@ -25,6 +31,7 @@ export async function searchActivitiesSemantic(
   params: SearchMemoryParams,
 ) {
   const conditions = [
+    hasEmbedding(userMemoriesActivities.narrativeVector),
     ctx.memoryWhere(userMemoriesActivities),
     ctx.memoryWhere(userMemories),
     params.categories?.length ? inArray(userMemories.memoryCategory, params.categories) : undefined,
@@ -84,6 +91,7 @@ export async function searchContextsSemantic(
   params: SearchMemoryParams,
 ) {
   const conditions = [
+    hasEmbedding(userMemoriesContexts.descriptionVector),
     ctx.memoryWhere(userMemoriesContexts),
     ctx.memoryWhere(userMemories),
     params.categories?.length ? inArray(userMemories.memoryCategory, params.categories) : undefined,
@@ -195,6 +203,7 @@ export async function searchPreferencesSemantic(
   params: SearchMemoryParams,
 ) {
   const conditions = [
+    hasEmbedding(userMemoriesPreferences.conclusionDirectivesVector),
     ctx.memoryWhere(userMemoriesPreferences),
     ctx.memoryWhere(userMemories),
     params.categories?.length ? inArray(userMemories.memoryCategory, params.categories) : undefined,
@@ -252,6 +261,7 @@ export async function searchIdentitiesSemantic(
   params: SearchMemoryParams,
 ): Promise<UserMemoryIdentityWithoutVectors[]> {
   const conditions = [
+    hasEmbedding(userMemoriesIdentities.descriptionVector),
     ctx.memoryWhere(userMemoriesIdentities),
     ctx.memoryWhere(userMemories),
     params.categories?.length ? inArray(userMemories.memoryCategory, params.categories) : undefined,
