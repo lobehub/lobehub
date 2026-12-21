@@ -22,11 +22,18 @@ import { registerNativeContextMenuInterceptor } from '@/libs/contextMenu';
 import PrePaintSignal from '@/libs/replica/PrePaintSignal';
 import { usePostRenderReady } from '@/spa/atoms/app';
 import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
+import { useUserStore } from '@/store/user';
 import type { SPAServerConfig } from '@/types/spaServerConfig';
 
 import Locale from './Locale';
 
 registerNativeContextMenuInterceptor();
+
+// Read before the first render: the server already verified this session, so
+// the user-state request starts on mount instead of after the session check.
+const spaBootstrap = window.__SPA_BOOTSTRAP__;
+if (spaBootstrap) useUserStore.getState().adoptBootstrapIdentity(spaBootstrap.userState.userId);
+
 const DevDock = lazy(() => import('@/features/DevDock'));
 const ImperativeMountHost = lazy(() => import('@/components/ImperativeMount'));
 const DynamicFavicon = lazy(() => import('@/layout/GlobalProvider/DynamicFavicon'));
@@ -128,6 +135,7 @@ const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
         <ServerConfigStoreProvider
           featureFlags={serverConfig?.featureFlags}
           isMobile={isMobile}
+          runtimeConfig={spaBootstrap?.globalConfig}
           serverConfig={serverConfig?.config}
         >
           <QueryProvider>{content}</QueryProvider>

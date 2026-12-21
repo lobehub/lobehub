@@ -119,6 +119,24 @@ describe('user bootstrap replica', () => {
     expect(useUserStore.getState().userState).toBeUndefined();
   });
 
+  it('keeps the bootstrap when the same identity enters a workspace', async () => {
+    const getUserState = vi
+      .spyOn(userService, 'getUserState')
+      .mockResolvedValue(payload({ userId: 'user-a' }));
+    const { rerender } = renderSync();
+    await waitFor(() => expect(useUserStore.getState().isUserStateInit).toBe(true));
+    const before = useUserStore.getState().userState;
+
+    // Same user, now inside a workspace: the payload is the user's own, so the
+    // app must not be held behind a fresh request for it.
+    useScope('user-a:ws-1');
+    getUserState.mockImplementation(pending);
+    rerender();
+
+    expect(useUserStore.getState().isUserStateInit).toBe(true);
+    expect(useUserStore.getState().userState).toBe(before);
+  });
+
   it('fetches once: focus and reconnect never re-run the bootstrap', async () => {
     const getUserState = vi.spyOn(userService, 'getUserState').mockResolvedValue(payload());
     renderSync();

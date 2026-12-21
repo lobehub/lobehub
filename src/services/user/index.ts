@@ -11,6 +11,8 @@ import type {
 } from '@lobechat/types';
 import { type PartialDeep } from 'type-fest';
 
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { takeSpaBootstrap } from '@/libs/spaBootstrap';
 import { lambdaClient } from '@/libs/trpc/client';
 import {
   type SSOProvider,
@@ -47,8 +49,28 @@ export class UserService {
     return lambdaClient.user.getUserRegistrationDuration.query();
   };
 
+  #userStateRequest?: { promise: Promise<UserInitializationState>; workspaceId: string | null };
+
+  /**
+   * Concurrent callers share one request: the user bootstrap sync and the
+   * builtin-tool replica both read it when the app mounts. Keyed by workspace
+   * because the request carries the active workspace header. The first call of
+   * the page answers from the server-rendered bootstrap when there is one.
+   */
   getUserState = async (): Promise<UserInitializationState> => {
-    return lambdaClient.user.getUserState.query();
+    const workspaceId = getActiveWorkspaceId();
+    const inFlight = this.#userStateRequest;
+    if (inFlight && inFlight.workspaceId === workspaceId) return inFlight.promise;
+
+    const bootstrap = takeSpaBootstrap('userState');
+    const promise = (
+      bootstrap ? Promise.resolve(bootstrap) : lambdaClient.user.getUserState.query()
+    ).finally(() => {
+      if (this.#userStateRequest?.promise === promise) this.#userStateRequest = undefined;
+    });
+    this.#userStateRequest = { promise, workspaceId };
+
+    return promise;
   };
 
   getUserSSOProviders = async (): Promise<SSOProvider[]> => {

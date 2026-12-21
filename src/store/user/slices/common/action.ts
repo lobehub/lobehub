@@ -35,8 +35,8 @@ const n = setNamespace('common');
 
 /**
  * The fields the bootstrap projection owns. Resetting drops the replica view
- * (so a scope switch re-gates on the new identity's response) without touching
- * `user` / `settings` / `preference`, which other slices also write.
+ * (so an identity switch re-gates on the new identity's response) without
+ * touching `user` / `settings` / `preference`, which other slices also write.
  */
 const EMPTY_BOOTSTRAP: Partial<CommonState> = {
   isUserStateInit: false,
@@ -155,6 +155,25 @@ export class CommonActionImpl {
     }
 
     return this.#userState;
+  };
+
+  /**
+   * Resolve the identity from the server-rendered bootstrap, whose session the
+   * server already verified, so the cache scope and the user-state sync do not
+   * wait for the client's session check. The bootstrap payload itself still
+   * arrives through the sync (`userService.getUserState`).
+   */
+  adoptBootstrapIdentity = (userId: string): void => {
+    const { user } = this.#get();
+    this.#set(
+      {
+        isLoaded: true,
+        isSignedIn: true,
+        user: user?.id === userId ? user : ({ id: userId } as LobeUser),
+      },
+      false,
+      n('adoptBootstrapIdentity'),
+    );
   };
 
   /**

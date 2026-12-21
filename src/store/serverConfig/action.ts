@@ -16,6 +16,23 @@ const setDesktopBusinessFeaturesFlag = (enableBusinessFeatures: boolean | undefi
   ] = Boolean(enableBusinessFeatures);
 };
 
+/**
+ * The store fields a runtime config answers (also the initial state when the
+ * server rendered it into the page); records the desktop business flag too.
+ */
+export const applyRuntimeConfig = (data: GlobalRuntimeConfig): Partial<ServerConfigStore> => {
+  setDesktopBusinessFeaturesFlag(data.serverConfig.enableBusinessFeatures);
+
+  return {
+    billboard: data.billboard ?? null,
+    canAccessDevDock: data.serverFeatureFlags.enableDevDock === true,
+    featureFlags: data.serverFeatureFlags,
+    serverConfig: data.serverConfig,
+    serverConfigInit: true,
+    serverConfigLoaded: true,
+  };
+};
+
 type Setter = StoreSetter<ServerConfigStore>;
 export const createServerConfigSlice = (
   set: Setter,
@@ -42,19 +59,7 @@ export class ServerConfigActionImpl {
           this.#set({ serverConfigInit: true }, false, 'initServerConfigFallback');
         },
         onSuccess: (data) => {
-          setDesktopBusinessFeaturesFlag(data.serverConfig.enableBusinessFeatures);
-          this.#set(
-            {
-              billboard: data.billboard ?? null,
-              canAccessDevDock: data.serverFeatureFlags.enableDevDock === true,
-              featureFlags: data.serverFeatureFlags,
-              serverConfig: data.serverConfig,
-              serverConfigInit: true,
-              serverConfigLoaded: true,
-            },
-            false,
-            'initServerConfig',
-          );
+          this.#set(applyRuntimeConfig(data), false, 'initServerConfig');
         },
       },
     );

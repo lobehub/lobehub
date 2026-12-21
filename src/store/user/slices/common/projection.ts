@@ -1,13 +1,17 @@
 import type { UserInitializationState } from '@lobechat/types';
 
-import { defineReplica } from '@/libs/replica';
+import { defineReplica, identityOnlyScope } from '@/libs/replica';
 
-/** The bootstrap payload is one entry per identity scope. */
+/** The bootstrap payload is one entry per identity. */
 export const USER_STATE_KEY = 'current';
 
 /**
  * The user bootstrap payload (`userService.getUserState()`), one entry per
- * identity scope (`${userId}:${workspaceId}`).
+ * identity (`${userId}:*`). The payload is the user's own (profile, settings,
+ * plan, onboarding), so entering a workspace keeps it: re-gating on a fresh
+ * fetch there held the whole app shell behind a second `getUserState()` on
+ * every `/{slug}` load. The workspace-scoped sync key still refreshes it in the
+ * background on a switch.
  *
  * Memory-only on purpose. `@/store/user/displaySnapshot` persists *only* the
  * display fields (avatar + preference) for the cold-boot bridge precisely
@@ -28,6 +32,7 @@ export const createUserStateResource = () =>
   defineReplica<Record<string, never>, UserInitializationState>({
     key: () => USER_STATE_KEY,
     name: 'userState',
+    scope: identityOnlyScope,
     storage: 'memory',
     version: 1,
   });
