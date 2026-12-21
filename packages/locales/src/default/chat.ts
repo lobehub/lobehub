@@ -1013,6 +1013,7 @@ export default {
   'heteroAgent.modelSelector.reasoning.low': 'Low',
   'heteroAgent.modelSelector.reasoning.max': 'Max',
   'heteroAgent.modelSelector.reasoning.medium': 'Medium',
+  'heteroAgent.modelSelector.reasoning.none': 'None',
   'heteroAgent.modelSelector.reasoning.ultra': 'Ultra',
   'heteroAgent.modelSelector.reasoning.xhigh': 'Extra high',
   'heteroAgent.modelSelector.source.agent': 'Agent default',
@@ -1559,7 +1560,7 @@ export default {
   'antigravityInstallGuide.afterInstall':
     'After installing, run `agy` and sign in with your Google account, then retry your message or click Re-detect in System tools.',
   'antigravityInstallGuide.desc':
-    'Antigravity needs the native agy CLI with stream-json support. Follow the install guide for your operating system and make sure the `agy` command is available.',
+    'Install or update the Antigravity CLI for your operating system. Run `agy acp --help` to check for ACP support.',
   'antigravityInstallGuide.menuNotification.title': 'Antigravity CLI not found',
   'antigravityInstallGuide.reason': 'LobeHub could not start Antigravity: {{message}}',
   'antigravityInstallGuide.title': 'Install Antigravity CLI',
