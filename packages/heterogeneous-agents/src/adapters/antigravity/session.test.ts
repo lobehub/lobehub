@@ -892,11 +892,27 @@ describe('AntigravityAcpSession', () => {
       loadError: { code: -32_002, message: 'Session not found: gone' },
       resumeError: { code: -32_603, message: 'Failed to read session gone' },
     });
-    const { session } = createSession(agy, { resumeSessionId: 'gone' });
+    const { events, session } = createSession(agy, { resumeSessionId: 'gone' });
 
     const error = await session.run().catch((cause) => cause);
     expect(isAntigravityAcpSessionNotFoundError(error)).toBe(true);
     expect(String(error.message)).toMatch(/session not found/i);
+    const errorEvent = events.at(-1);
+    expect(errorEvent).toMatchObject({
+      data: { details: { kind: 'resume_thread_not_found', method: 'session/load' } },
+      type: 'error',
+    });
+    const { normalizeHeterogeneousMessageError } = await import('../../errors/messageError');
+    expect(
+      normalizeHeterogeneousMessageError({
+        body: errorEvent?.data as Record<string, unknown>,
+        message: String(error.message),
+        type: 'AgentRuntimeError',
+      }),
+    ).toMatchObject({
+      body: { code: 'resume_thread_not_found' },
+      errorRef: 'H7001',
+    });
   });
 
   it('turns a signed-out agy into the Antigravity sign-in guide', async () => {
