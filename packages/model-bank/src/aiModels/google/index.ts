@@ -166,6 +166,54 @@ const googleChatModels: AIChatModelCard[] = [
       video: true,
       vision: true,
     },
+    // Unified 1M window shared by input, thinking and output: 64K output per synchronous request,
+    // up to 1M with long decode.
+    // https://ai.google.dev/gemini-api/docs/models/gemini-helium
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini Helium succeeds Gemini 4 Hydrogen, delivering high intelligence with speed and efficiency for high-volume workloads, parallel subagents, coding, and complex everyday tasks.',
+    displayName: 'Gemini Helium',
+    enabled: true,
+    family: 'gemini',
+    id: 'gemini-helium',
+    isOfficial: true,
+    knowledgeCutoff: '2026-03',
+    maxOutput: 65_536,
+    /** One rate for every input modality. Implicit caching only; explicit caching is not supported.
+     * @see https://ai.google.dev/gemini-api/docs/models/gemini-helium#pricing
+     */
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-18',
+    // Thinking levels are minimal / low / medium / high (default) / xhigh; sampling parameters
+    // are ignored or rejected. https://ai.google.dev/gemini-api/docs/whats-new-gemini-helium
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['minimal', 'low', 'medium', 'high', 'xhigh'] },
+      searchImpl: 'params',
+      searchProvider: 'google',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      audio: true,
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
+      video: true,
+      vision: true,
+    },
     // Same unified 1M window as Argon: 64K output by default, up to 1M with long decode.
     // https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon
     contextWindowTokens: 1_048_576,

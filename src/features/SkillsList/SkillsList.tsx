@@ -1,15 +1,28 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
-import { createStaticStyles, cx, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import {
+  ActionIcon,
+  createStaticStyles,
+  cx,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
+import { ChevronRightIcon, EyeIcon, FileIcon, FolderIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
 export interface SkillListItem {
+  /** A short tag after the name, e.g. the version; shown with the row actions on hover. */
+  badge?: string;
   description?: string;
   /**
    * Optional file tree for skills that bundle markdown/script assets. When
@@ -43,21 +56,54 @@ interface SkillsListProps {
 
 const COMPACT_CHEVRON_SLOT = 16;
 
+interface SkillRowActionsProps {
+  /** The row's "more" menu; the button is left out when there is nothing to put in it. */
+  menuItems?: DropdownItem[];
+  /** Opens the skill's preview. */
+  onPreview?: () => void;
+}
+
 /**
- * Trailing row buttons (preview, delete, a menu) for `renderSkillExtra`: shown
- * while the row is hovered or focused on pointer devices, always on touch, and
- * their clicks stay off the row so they never select or open the skill.
+ * The trailing buttons every skill row shares, for `renderSkillExtra`: a
+ * preview eye and a "more" menu holding the row's other actions (delete and
+ * the like). Shown while the row is hovered or focused on pointer devices,
+ * always on touch; clicks stay off the row so they never select or open it.
  */
-export const SkillRowActions = ({ children }: { children: React.ReactNode }) => (
-  // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
-  <span
-    data-skill-row-actions
-    style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
-    onClick={(event) => event.stopPropagation()}
-  >
-    {children}
-  </span>
-);
+export const SkillRowActions = memo<SkillRowActionsProps>(({ menuItems, onPreview }) => {
+  const { t } = useTranslation('chat');
+  if (!onPreview && !menuItems?.length) return null;
+
+  return (
+    // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
+    <span
+      data-skill-row-reveal
+      style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {onPreview && (
+        <ActionIcon
+          aria-label={t('agentOwnedSkill.action.preview')}
+          icon={EyeIcon}
+          size={'small'}
+          title={t('agentOwnedSkill.action.preview')}
+          onClick={onPreview}
+        />
+      )}
+      {!!menuItems?.length && (
+        <DropdownMenu items={menuItems} placement={'bottomRight'}>
+          <ActionIcon
+            aria-label={t('agentOwnedSkill.action.more')}
+            icon={MoreHorizontalIcon}
+            size={'small'}
+            title={t('agentOwnedSkill.action.more')}
+          />
+        </DropdownMenu>
+      )}
+    </span>
+  );
+});
+
+SkillRowActions.displayName = 'SkillRowActions';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chevron: css`
@@ -108,18 +154,30 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       background: ${cssVar.colorFillTertiary};
     }
 
+    /*
+     * The badge and row actions only show on hover or keyboard focus, and stay
+     * while the row's menu is open. Keyboard focus only (:focus-visible): the
+     * menu hands focus back to its trigger on close, which must not pin a row
+     * the pointer has left.
+     */
     @media (hover: hover) {
-      & [data-skill-row-actions] {
+      & [data-skill-row-reveal] {
         opacity: 0;
         transition: opacity ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
       }
 
-      &:hover [data-skill-row-actions],
-      &:focus-within [data-skill-row-actions],
-      & [data-skill-row-actions]:has([aria-expanded='true']) {
+      &:hover [data-skill-row-reveal],
+      &:focus-visible [data-skill-row-reveal],
+      &:has(:focus-visible) [data-skill-row-reveal],
+      &:has([aria-expanded='true']) [data-skill-row-reveal] {
         opacity: 1;
       }
     }
+  `,
+  badge: css`
+    flex: none;
+    font-size: 12px;
+    color: ${cssVar.colorTextTertiary};
   `,
   itemIcon: css`
     flex-shrink: 0;
@@ -368,7 +426,7 @@ const SkillRow = memo<SkillRowProps>(
     );
 
     const nameNode = (
-      <Text ellipsis style={{ color: 'inherit', flex: 1, minWidth: 0 }}>
+      <Text ellipsis style={{ color: 'inherit', minWidth: 0 }}>
         {item.name}
       </Text>
     );
@@ -418,16 +476,23 @@ const SkillRow = memo<SkillRowProps>(
         ) : (
           <Icon className={styles.itemIcon} icon={SkillsIcon} />
         )}
-        {item.description ? (
-          <Tooltip
-            placement={'left'}
-            title={<span className={styles.description}>{item.description}</span>}
-          >
-            {nameNode}
-          </Tooltip>
-        ) : (
-          nameNode
-        )}
+        <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
+          {item.description ? (
+            <Tooltip
+              placement={'left'}
+              title={<span className={styles.description}>{item.description}</span>}
+            >
+              {nameNode}
+            </Tooltip>
+          ) : (
+            nameNode
+          )}
+          {item.badge && (
+            <span data-skill-row-reveal className={styles.badge}>
+              {item.badge}
+            </span>
+          )}
+        </Flexbox>
         {renderSkillExtra?.(item)}
       </Flexbox>
     );

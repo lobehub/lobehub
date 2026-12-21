@@ -497,7 +497,7 @@ export class ExpertiseIngestionService {
       if (gate.incidents.length > 0 && !incidentsLogged) {
         incidentsLogged = true;
         log(
-          'topic %s: %d correction(s) follow a failed provider/tool turn, not learned: %o',
+          'topic %s: %d turn(s) ended in a provider/tool failure, not learned: %o',
           input.topicId,
           gate.incidents.length,
           gate.incidents,

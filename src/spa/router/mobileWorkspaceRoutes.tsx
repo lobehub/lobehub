@@ -10,6 +10,7 @@ import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
 import { dashboardRouteMeta, dashboardsRouteMeta } from '@/features/Dashboard/routeMeta';
 import { pagePermissionRouteMeta, pageRouteMeta } from '@/features/Pages/routeMeta';
 import { projectsRouteMeta } from '@/features/Projects/routeMeta';
+import { topicConversationRouteMeta } from '@/features/TopicConversation/routeMeta';
 import { memoryChildren } from '@/spa/router/memoryRoutes';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
@@ -298,8 +299,19 @@ const dashboardRoute: RouteObject = {
   path: 'dashboard',
 };
 
+/** Desktop keeps the Home sidebar beside `/topic/:topicId`; mobile opens the owning chat. */
+const topicRoute: RouteObject = {
+  element: dynamicElement(
+    () => import('@/features/TopicConversation/Mobile'),
+    'Mobile > Topic Redirect',
+  ),
+  handle: { meta: topicConversationRouteMeta },
+  path: 'topic/:topicId',
+};
+
 export const mobileWorkspaceRoutes: RouteObject[] = [
   taskWorkspaceRoute,
+  topicRoute,
   ...projectRoutes,
   resourceRoute,
   artboardRoute,

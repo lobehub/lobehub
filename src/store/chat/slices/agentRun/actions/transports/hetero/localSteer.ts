@@ -20,7 +20,7 @@ const STARTUP_RETRY_MS = 500;
 /**
  * Whether a local heterogeneous run can take a message mid-run: Claude Code
  * (SDK input stream, or a CLI whose input stays open), Codex over app-server
- * (`turn/steer`) and Pi (`steer`). The others — ACP agents, one-shot CLIs,
+ * (`turn/steer`), Pi (`steer`), and Antigravity or Devin over ACP. Other ACP agents, one-shot CLIs,
  * Codex `exec` — send it once the run ends.
  */
 export const supportsLocalSteer = (
@@ -29,6 +29,7 @@ export const supportsLocalSteer = (
 ): boolean =>
   agentType === 'antigravity' ||
   agentType === 'claude-code' ||
+  agentType === 'devin' ||
   agentType === 'pi' ||
   (agentType === 'codex' && !!options.codexAppServer);
 

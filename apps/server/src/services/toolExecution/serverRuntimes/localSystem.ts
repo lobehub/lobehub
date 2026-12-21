@@ -12,7 +12,10 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
-import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
+import {
+  buildDeviceLhEnv,
+  signDeviceRunToken,
+} from '@/server/services/toolExecution/preprocessLhCommand';
 
 import {
   buildAgentFileScanRequest,
@@ -166,14 +169,23 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             topicId: context.topicId,
             agentId: context.agentId,
           };
+          const contentWorkspaceId = await getContentWorkspaceId();
           const lhEnv = buildDeviceLhEnv({
             agentId: context.agentId,
             deviceId: context.activeDeviceId,
             model: context.model,
             operationId: context.operationId,
             provider: context.provider,
+            // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+            runToken: await signDeviceRunToken({
+              deviceId: context.activeDeviceId,
+              operationId: context.operationId,
+              shareVisitor: !!context.agentShareVisitor,
+              userId: context.userId,
+              workspaceId: contentWorkspaceId,
+            }),
             topicId: context.topicId,
-            workspaceId: await getContentWorkspaceId(),
+            workspaceId: contentWorkspaceId,
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };
 

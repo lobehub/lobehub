@@ -54,6 +54,7 @@ export type HeteroOperationCapability =
    * who made the Agent without reaching anyone else.
    */
   | 'channel:owner'
+  | 'channel:post'
   | 'channel:read'
   | 'goal:manage'
   | 'hetero:finish'
@@ -197,10 +198,14 @@ export const signInternalJWT = async (): Promise<string> => {
 export const signUserJWT = async (
   userId: string,
   expiration: string | number = '5m',
+  options?: { channelPostOperationId: string },
 ): Promise<string> => {
   const { key, kid } = await getSigningKey();
 
-  return new SignJWT({ purpose: 'cli-sandbox' })
+  return new SignJWT({
+    purpose: 'cli-sandbox',
+    ...(options && { channel_post_operation_id: options.channelPostOperationId }),
+  })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setSubject(userId)
     .setIssuedAt()
@@ -281,6 +286,7 @@ export const validateHeteroOperationClaims = (
         'agent:notify',
         'caller:act',
         'channel:message',
+        'channel:post',
         'channel:read',
         'goal:manage',
         'model:invoke',

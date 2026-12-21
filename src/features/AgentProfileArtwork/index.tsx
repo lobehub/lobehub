@@ -32,6 +32,7 @@ import {
   openAgentArtworkStudio,
   styleReferencesForArtworkStyle,
 } from '@/features/AgentArtworkStudio';
+import { useTransparentArtwork } from '@/features/AgentArtworkStudio/useTransparentArtwork';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
@@ -223,6 +224,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const { t } = useTranslation('setting');
     const appOrigin = useAppOrigin();
     const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
+    const { toTransparentAvatar } = useTransparentArtwork();
     const canGenerate = useAiInfraStore(
       (state) => aiProviderSelectors.enabledImageModelList(state).length > 0,
     );
@@ -284,6 +286,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             avatarIdentity: avatarSource.text,
             backgroundIdentity: backgroundSource.text,
             description,
+            finalize: kind === 'avatar' ? toTransparentAvatar : undefined,
             id: agentId,
             kind,
             name,
@@ -310,6 +313,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
         storedAvatar,
         systemRole,
         title,
+        toTransparentAvatar,
       ],
     );
 

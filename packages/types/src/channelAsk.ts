@@ -17,6 +17,7 @@ export const CHANNEL_MESSAGE_KINDS = [
   'agentAccess',
   'voice',
   'digest',
+  'decision',
 ] as const;
 
 /**
@@ -31,6 +32,8 @@ export const CHANNEL_MESSAGE_KINDS = [
  *   audio is its one attachment and `content` its transcript, empty when nothing was said.
  * - `digest`: what a person missed while away (`metadata.digest`, see `ChannelDigest`). Only its
  *   author reads it: every other read of the timeline leaves it out.
+ * - `decision`: a round of calls and work an Agent puts to its requester (`metadata.decision`, see
+ *   `ChannelDecision`); each item lives on a Brief or a Task.
  */
 export type ChannelMessageKind = (typeof CHANNEL_MESSAGE_KINDS)[number];
 

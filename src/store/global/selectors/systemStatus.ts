@@ -316,6 +316,14 @@ const sidebarExpandedKeys =
  * determines where the sidebar pushes items to the bottom. */
 export const SIDEBAR_SPACER_ID = '__spacer__';
 
+/**
+ * Renders nothing. A saved order carrying it was written after Recents moved to
+ * the bottom of the sections, so it is never re-sorted by
+ * `moveRecentsLastFromFormerDefault` again — a later choice to put Recents back
+ * up stays put.
+ */
+export const SIDEBAR_RECENTS_LAST_MARKER = '__recents_last__';
+
 export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'tasks',
   'goals',
@@ -325,18 +333,22 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'favorites',
   'project',
   'agent',
-  'recents',
   'channels',
+  'recents',
   SIDEBAR_SPACER_ID,
+  SIDEBAR_RECENTS_LAST_MARKER,
 ];
+
+/** Sentinels kept in the saved order that never render as a row. */
+export const SIDEBAR_SENTINEL_IDS = new Set([SIDEBAR_SPACER_ID, SIDEBAR_RECENTS_LAST_MARKER]);
 
 /** Items that must stay contiguous in the sidebar list (accordion block). */
 export const SIDEBAR_ACCORDION_KEYS = new Set([
   'favorites',
   'project',
   'agent',
-  'recents',
   'channels',
+  'recents',
 ]);
 
 /**
@@ -346,6 +358,7 @@ export const SIDEBAR_ACCORDION_KEYS = new Set([
 export const LEGACY_PRIVATE_SECTION_KEY = 'private';
 const AGENT_SECTION_KEY = 'agent';
 const PROJECT_SECTION_KEY = 'project';
+const RECENTS_SECTION_KEY = 'recents';
 
 /**
  * Map a saved section order onto the merged Agents section: `private` is
@@ -472,11 +485,43 @@ const withChannelsAfterAgent = (order: string[]): string[] => {
   return [...order.slice(0, agentIndex + 1), CHANNELS_SECTION_KEY, ...order.slice(agentIndex + 1)];
 };
 
-const withAllKnownKeys = (order: string[]): string[] => {
+// Section orders earlier defaults saved (Projects and Channels already placed
+// by the steps above). Recents now sits below every other section.
+const FORMER_DEFAULT_SECTION_ORDERS = [
+  ['favorites', 'recents', 'project', 'agent', 'channels'],
+  ['favorites', 'project', 'agent', 'recents', 'channels'],
+];
+
+// A saved order whose sections still follow an earlier default takes Recents to
+// the bottom of the block. An order arranged any other way was chosen by hand and
+// stays. The marker is appended either way, so this runs once per layout: the
+// next save carries the marker and a later move of Recents is never undone.
+const moveRecentsLastFromFormerDefault = (order: string[]): string[] => {
+  if (order.includes(SIDEBAR_RECENTS_LAST_MARKER)) return order;
+
+  const sections = order.filter((k) => SIDEBAR_ACCORDION_KEYS.has(k));
+  const isFormerDefault = FORMER_DEFAULT_SECTION_ORDERS.some((former) =>
+    arraysEqual(former, sections),
+  );
+  if (!isFormerDefault) return [...order, SIDEBAR_RECENTS_LAST_MARKER];
+
+  const without = order.filter((k) => k !== RECENTS_SECTION_KEY);
+  const lastSection = without.findLastIndex((k) => SIDEBAR_ACCORDION_KEYS.has(k));
+  return [
+    ...without.slice(0, lastSection + 1),
+    RECENTS_SECTION_KEY,
+    ...without.slice(lastSection + 1),
+    SIDEBAR_RECENTS_LAST_MARKER,
+  ];
+};
+
+const backfillKnownKeys = (order: string[]): string[] => {
   const nextOrder = withChannelsAfterAgent(placeProjectInAccordion(order));
   const withSpacer = dropFormerDefaultBottom(normalizeSpacerPosition(nextOrder));
   const present = new Set(withSpacer);
-  const missing = DEFAULT_SIDEBAR_ITEMS.filter((k) => k !== SIDEBAR_SPACER_ID && !present.has(k));
+  const missing = DEFAULT_SIDEBAR_ITEMS.filter(
+    (k) => !SIDEBAR_SENTINEL_IDS.has(k) && !present.has(k),
+  );
 
   if (missing.length === 0) return withSpacer;
 
@@ -495,6 +540,9 @@ const withAllKnownKeys = (order: string[]): string[] => {
     ...withSpacer.slice(accordionStartIdx),
   ];
 };
+
+const withAllKnownKeys = (order: string[]): string[] =>
+  moveRecentsLastFromFormerDefault(backfillKnownKeys(order));
 
 const accordionIndices = (items: string[]): number[] => {
   const out: number[] = [];

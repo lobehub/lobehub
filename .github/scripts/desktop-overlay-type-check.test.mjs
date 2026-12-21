@@ -107,7 +107,7 @@ for (const path of [
 ]) {
   test(`${path} installs from a cached pnpm store`, async () => {
     const { runs } = await load(path);
-    const cache = stepUsing(runs, 'actions/cache@v4');
+    const cache = stepUsing(runs, 'actions/cache@v6');
     const install = runs.steps.find((step) =>
       /pnpm install --node-linker=hoisted/.test(step.run ?? ''),
     );

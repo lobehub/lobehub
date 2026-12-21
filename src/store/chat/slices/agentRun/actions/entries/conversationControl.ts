@@ -114,6 +114,8 @@ export class ConversationControlActionImpl {
   readonly #interventionResolutionRequestIds = new Map<string, string>();
   /** Stable per-intervention idempotency key reused by transport retries. */
   readonly #heteroResolutionRequestIds = new Map<string, string>();
+  // Stop can cancel the interim operation while its approval write still has to finish.
+  readonly #approvingTools = new Set<string>();
   readonly #interventions = createInterventionProjection(() => this.#get());
 
   constructor(set: Setter, get: () => ChatStore, _api?: unknown) {
@@ -554,15 +556,8 @@ export class ConversationControlActionImpl {
     });
   };
 
-  /**
-   * Honor a Stop pressed during the optimistic-write window. Interim ops
-   * (approve / submit / skip) are created synchronously, but their optimistic
-   * updates await, so a Stop landing in that gap cancels the op via
-   * `stopGenerating` → `cancelOperations`. Detect the cancelled/terminal op and
-   * bail before starting the run instead of resurrecting a stopped conversation.
-   * `cancelOperation` flips status but keeps the record, so a real Stop always
-   * leaves the op present here. Mirrors regenerateUserMessage's preflight guard.
-   */
+  // stopGenerating cancels interim ops synchronously and keeps the record.
+  // Check before starting an irreversible write or launching a new run.
   #wasInterimOpStopped = (operationId: string): boolean => {
     const op = this.#get().operations[operationId];
     return !!op && op.status !== 'running';
@@ -662,13 +657,27 @@ export class ConversationControlActionImpl {
     }
   };
 
+  #approveToolGuarded = async (
+    toolMessageId: string,
+    context?: ConversationContext,
+    options?: ToolApprovalOptions,
+  ): Promise<'cancelled' | void> => {
+    if (this.#approvingTools.has(toolMessageId)) return;
+    this.#approvingTools.add(toolMessageId);
+    try {
+      return await this.#approveTool(toolMessageId, context, options);
+    } finally {
+      this.#approvingTools.delete(toolMessageId);
+    }
+  };
+
   approveToolCalling = async (
     toolMessageId: string,
     _assistantGroupId: string,
     context?: ConversationContext,
     options?: ToolApprovalOptions,
   ): Promise<void> => {
-    await this.#approveTool(toolMessageId, context, options);
+    await this.#approveToolGuarded(toolMessageId, context, options);
   };
 
   #approveTool = async (
@@ -677,16 +686,20 @@ export class ConversationControlActionImpl {
     options?: ToolApprovalOptions,
   ): Promise<'cancelled' | void> => {
     const { executeClientAgent, startOperation, completeOperation } = this.#get();
+    const getTool = dbMessageSelectors.getDbMessageById(toolMessageId);
+    const toolMessage = getTool(this.#get());
+    if (!toolMessage) return;
+    // Legacy cards can lack a status.
+    const intervention = toolMessage.pluginIntervention ?? toolMessage.plugin?.intervention;
+    if (intervention?.resolving || (intervention?.status && intervention.status !== 'pending'))
+      return;
+    let approvedToolCall = toolMessage.plugin;
     const effectiveContext: ConversationContext = context ?? {
       agentId: this.#get().activeAgentId,
       topicId: this.#get().activeTopicId,
       threadId: this.#get().activeThreadId,
     };
     const { agentId, topicId, threadId, scope } = effectiveContext;
-    const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
-    if (!toolMessage) return;
-    let approvedToolCall = toolMessage.plugin;
-
     const { abortController, operationId } = startOperation({
       type: 'approveToolCalling',
       // Keep the full context so Stop and input loading find the same group or page.
@@ -698,14 +711,17 @@ export class ConversationControlActionImpl {
       { status: 'approved' },
       optimisticContext,
     );
-    const shouldUseGatewayResume = await resolveGatewayResume(
-      effectiveContext,
-      [toolMessageId],
-      this.#get,
-    );
-
-    // Gateway must claim the pending row before any local approval is persisted.
-    if (shouldUseGatewayResume) {
+    const failApproval = (error: unknown): never => {
+      rollbackLocalDecision();
+      this.#get().failOperation(operationId, {
+        type: 'approveToolCalling',
+        message: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    };
+    if (
+      await resolveGatewayResume(effectiveContext, [toolMessageId], this.#get).catch(failApproval)
+    ) {
       const toolCallId = toolMessage.tool_call_id;
       if (!toolCallId) {
         console.warn(
@@ -715,10 +731,8 @@ export class ConversationControlActionImpl {
         completeOperation(operationId);
         return;
       }
-      // A share run belongs to the agent's owner, so a server-side `remember`
-      // would write the OWNER's allow list (the share mirror rejects it). A
-      // visitor's "don't ask again" approves once and lands in their own allow
-      // list instead, which their share runs send as `userInterventionConfig`.
+      // Shared agents use the visitor's local allow list. Server-side remember
+      // would write the owner's allow list, which the share endpoint rejects.
       const remembersOnServer = !!options?.rememberToolKey && !effectiveContext.agentShareId;
       if (
         await this.#resumeGatewayApproval({
@@ -741,9 +755,7 @@ export class ConversationControlActionImpl {
           prepareLegacy: async () => {
             if (!options?.editedArguments) return;
             await options.onLegacyEditFallback?.();
-            approvedToolCall =
-              dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get())?.plugin ??
-              approvedToolCall;
+            approvedToolCall = getTool(this.#get())?.plugin ?? approvedToolCall;
           },
           resumeLegacy: async (params) => {
             await this.#get().executeGatewayAgent({
@@ -759,19 +771,30 @@ export class ConversationControlActionImpl {
         return abortController.signal.reason === MESSAGE_CANCEL_FLAT ? 'cancelled' : undefined;
     }
 
+    // Stop can still undo the projection here. Once the write starts, finish the approved tool.
+    if (this.#wasInterimOpStopped(operationId)) {
+      rollbackLocalDecision();
+      return 'cancelled';
+    }
+    const current = getTool(this.#get())?.pluginIntervention;
+    if (current?.resolving || current?.status === 'aborted' || current?.status === 'rejected') {
+      rollbackLocalDecision();
+      return completeOperation(operationId);
+    }
     this.#writeTopicStatus(effectiveContext, 'active');
     this.#emitRunResumed(effectiveContext, {
       operationId,
       parentMessageId: toolMessageId,
       runtimeType: 'client',
     });
-    await this.#interventions.settleAfter([toolMessageId], () =>
-      this.#get().optimisticUpdateMessagePlugin(
+    await this.#get()
+      .optimisticUpdateMessagePlugin(
         toolMessageId,
         { intervention: { status: 'approved' } },
         optimisticContext,
-      ),
-    );
+      )
+      .catch(failApproval);
+    this.#interventions.settle([toolMessageId]);
 
     const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
     const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
@@ -829,7 +852,8 @@ export class ConversationControlActionImpl {
     if (
       abortController.signal.aborted ||
       operations[operationId]?.childOperationIds?.some(
-        (id) => operations[id]?.type === 'execAgentRuntime' && operations[id].status === 'cancelled',
+        (id) =>
+          operations[id]?.type === 'execAgentRuntime' && operations[id].status === 'cancelled',
       )
     )
       return 'cancelled';
@@ -919,7 +943,7 @@ export class ConversationControlActionImpl {
 
     const approveSequentially = async () => {
       for (const id of toolMessageIds) {
-        if ((await this.#approveTool(id, effectiveContext)) === 'cancelled') break;
+        if ((await this.#approveToolGuarded(id, effectiveContext)) === 'cancelled') break;
       }
     };
     if (!(await resolveGatewayResume(effectiveContext, toolMessageIds, this.#get)))

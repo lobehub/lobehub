@@ -74,15 +74,25 @@ const resolveErrorCode = (error: unknown): AgentSkillErrorCode | undefined => {
     : undefined;
 };
 
+/** A string argument with something in it; models sometimes omit or mistype required ones. */
+const isFilled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
 const escapeAttr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 const describeFiles = (files: string[]) =>
   files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
 
-/** Lets the agent hand the user a link that opens the skill, not just its name. */
-const describeLink = (url?: string) =>
-  url ? ` Its page is ${url}; include this link when you tell the user about the skill.` : '';
+/**
+ * Lets the agent hand the user a link that opens the skill. The skill's name is
+ * the link text: a bare URL, or a generic word like "link", renders as a chip
+ * that says nothing about which skill it opens.
+ */
+const describeLink = (name: string, url?: string) =>
+  url
+    ? ` When you tell the user about the skill, write its name as a Markdown link to its page, [${name}](${url}), not the name followed by the URL or a separate "link".`
+    : '';
 
 /**
  * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
@@ -137,7 +147,7 @@ export class SkillAuthoringRuntime {
   }
 
   private hasTarget(target: AgentSkillTarget) {
-    return Boolean(target.id?.trim() || target.name?.trim());
+    return isFilled(target.id) || isFilled(target.name);
   }
 
   listSkills = async (
@@ -231,7 +241,15 @@ export class SkillAuthoringRuntime {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
 
-    const note = args.note?.trim();
+    const missing = (['name', 'description', 'body'] as const).filter(
+      (key) => !isFilled(args?.[key]),
+    );
+    if (missing.length > 0)
+      return this.invalidResult(
+        `Pass ${missing.join(', ')}: createSkill needs name, description and body (the SKILL.md instructions) in the same call.`,
+      );
+
+    const note = isFilled(args.note) ? args.note.trim() : undefined;
     if (!note)
       return this.invalidResult(
         'Pass note: one line on why this version exists (required; it is what the version history shows).',
@@ -253,7 +271,7 @@ export class SkillAuthoringRuntime {
       };
 
       return {
-        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
+        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };
@@ -271,7 +289,7 @@ export class SkillAuthoringRuntime {
     if (!this.hasTarget(args ?? {}))
       return this.invalidResult('Pass the name or id of the skill to update.');
 
-    const note = args.note?.trim();
+    const note = isFilled(args.note) ? args.note.trim() : undefined;
     if (!note)
       return this.invalidResult(
         'Pass note: one line on why this version exists (required; it is what the version history shows).',
@@ -293,7 +311,7 @@ export class SkillAuthoringRuntime {
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };

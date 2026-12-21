@@ -20,6 +20,7 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
   private steps: Map<string, any[]> = new Map();
   private metadata: Map<string, AgentOperationMetadata> = new Map();
   private stepLocks: Map<string, { expiresAt: number; ownerId: string }> = new Map();
+  private deferredShellMisses = new Map<string, { expiresAt: number; firstAt: number }>();
   private inlineResumes: Map<string, string> = new Map();
   private interrupted: Set<string> = new Set();
   private queuedMessages = new Map<string, FollowUpBehavior | undefined>();
@@ -303,6 +304,20 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
     return !!existing && existing.expiresAt > Date.now();
   }
 
+  async noteDeferredShellMiss(
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ): Promise<number> {
+    const key = `${operationId}:${toolCallId}`;
+    const now = Date.now();
+    const existing = this.deferredShellMisses.get(key);
+    if (existing && existing.expiresAt > now) return existing.firstAt;
+
+    this.deferredShellMisses.set(key, { expiresAt: now + ttlSeconds * 1000, firstAt: now });
+    return now;
+  }
+
   async refreshStepLock(
     operationId: string,
     _stepIndex: number,
@@ -344,6 +359,7 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
     this.steps.clear();
     this.metadata.clear();
     this.stepLocks.clear();
+    this.deferredShellMisses.clear();
     log('All data cleared');
   }
 }

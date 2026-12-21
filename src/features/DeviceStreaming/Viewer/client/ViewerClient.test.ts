@@ -140,7 +140,7 @@ describe('ViewerClient source selection', () => {
       type: 'selected',
       width: 3840,
     });
-    expect(keyframes()).toBe(before + 1);
+    await vi.waitFor(() => expect(keyframes()).toBe(before + 1));
     await fromHost({
       codec: 'hevc',
       height: 1080,
@@ -148,6 +148,8 @@ describe('ViewerClient source selection', () => {
       type: 'selected',
       width: 1920,
     });
+    await vi.waitFor(() => expect(sourceSizes).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(keyframes()).toBe(before + 1);
   });
 

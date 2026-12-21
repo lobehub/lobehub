@@ -313,6 +313,18 @@ export class AgentRuntimeCoordinator {
   }
 
   /**
+   * Record a device completion that found no placeholder for its call; returns
+   * when the first such miss happened (epoch ms).
+   */
+  async noteDeferredShellMiss(
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ): Promise<number> {
+    return this.stateManager.noteDeferredShellMiss(operationId, toolCallId, ttlSeconds);
+  }
+
+  /**
    * Record whether the client holds user messages queued behind the operation.
    */
   async setQueuedMessages(

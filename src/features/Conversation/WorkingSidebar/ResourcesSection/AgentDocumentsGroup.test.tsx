@@ -43,6 +43,8 @@ const deleteOwnedSkillMock = vi.hoisted(() => vi.fn());
 const openOwnedSkillModalMock = vi.hoisted(() => vi.fn());
 const openPromoteModalMock = vi.hoisted(() => vi.fn());
 const createAgentSkillModalMock = vi.hoisted(() => vi.fn());
+const openAgentSkillDetailModalMock = vi.hoisted(() => vi.fn());
+const deleteLibrarySkillMock = vi.hoisted(() => vi.fn());
 const userSkillInventory = vi.hoisted(() => ({
   canManage: true,
   // Creator / workspace owner of the agent: may promote its own skills.
@@ -178,18 +180,23 @@ vi.mock('@/features/AgentSkillModal', () => ({
   createAgentSkillModal: createAgentSkillModalMock,
 }));
 
+vi.mock('@/features/AgentSkillDetail/openAgentSkillDetailModal', () => ({
+  openAgentSkillDetailModal: openAgentSkillDetailModalMock,
+}));
+
 vi.mock('./useCanManageUserSkills', () => ({
   useCanManageUserSkills: () => userSkillInventory.canManage,
 }));
 // Keep the real user-skill section and accordion so header interactions are covered.
 vi.mock('@/store/tool', () => ({
   useToolStore: (selector: (state: object) => unknown) =>
-    selector({ useFetchAgentSkills: () => undefined }),
+    selector({ deleteAgentSkill: deleteLibrarySkillMock, useFetchAgentSkills: () => undefined }),
 }));
 vi.mock('@/store/tool/selectors', () => ({
   agentSkillsSelectors: {
     getAgentSkills: () =>
       userSkillInventory.items.map((item) => ({
+        id: `library-${item.id}`,
         identifier: item.id,
         name: item.name,
       })),
@@ -352,6 +359,8 @@ describe('AgentDocumentsGroup', () => {
     });
     modalConfirm.mockReset();
     createAgentSkillModalMock.mockReset();
+    openAgentSkillDetailModalMock.mockReset();
+    deleteLibrarySkillMock.mockReset();
     showContextMenuMock.mockClear();
     removeDocumentViews.mockClear();
     messageError.mockReset();
@@ -396,6 +405,26 @@ describe('AgentDocumentsGroup', () => {
     expect(within(lists[0]).getByText('weekly-report')).toBeInTheDocument();
     expect(within(lists[0]).getByText('v3')).toBeInTheDocument();
     expect(screen.queryByText('Agent only')).not.toBeInTheDocument();
+  });
+
+  it('previews a user skill and uninstalls it from its row menu after confirmation', async () => {
+    documentListMock.mockReturnValue(skillDocumentListState());
+    userSkillInventory.items = [{ id: 'user-skill', name: 'User Skill' }];
+    userSkillInventory.enabledIds = ['user-skill'];
+    render(<AgentDocumentsGroup />);
+
+    const section = screen.getByTestId('skill-section-User skills');
+    fireEvent.click(
+      within(section).getByRole('button', { name: 'agentOwnedSkill.action.preview' }),
+    );
+    expect(openAgentSkillDetailModalMock).toHaveBeenCalledExactlyOnceWith('library-user-skill');
+    expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
+
+    fireEvent.click(within(section).getByRole('button', { name: 'agentOwnedSkill.action.more' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'store.actions.uninstall' }));
+    expect(deleteLibrarySkillMock).not.toHaveBeenCalled();
+    await modalConfirm.mock.calls[0][0].onOk();
+    expect(deleteLibrarySkillMock).toHaveBeenCalledExactlyOnceWith('library-user-skill');
   });
 
   it('lists every source at once, with no scope switch', () => {
@@ -602,11 +631,12 @@ describe('AgentDocumentsGroup', () => {
     expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
   });
 
-  it('deletes a document skill from its row button only after confirmation', async () => {
+  it('deletes a document skill from its row menu only after confirmation', async () => {
     documentListMock.mockReturnValue(skillDocumentListState());
     render(<AgentDocumentsGroup />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'agentOwnedSkill.action.more' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'delete' }));
     expect(removeDocumentMock).not.toHaveBeenCalled();
     expect(editorMock.dispatchCommand).not.toHaveBeenCalled();
 
@@ -619,7 +649,7 @@ describe('AgentDocumentsGroup', () => {
     });
   });
 
-  it('keeps the preview button but hides delete from a read-only viewer', () => {
+  it('keeps the preview button but drops the row menu for a read-only viewer', () => {
     documentListMock.mockReturnValue(skillDocumentListState());
     userSkillInventory.canManage = false;
     render(<AgentDocumentsGroup />);
@@ -627,7 +657,9 @@ describe('AgentDocumentsGroup', () => {
     expect(
       screen.getByRole('button', { name: 'agentOwnedSkill.action.preview' }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'delete' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'agentOwnedSkill.action.more' }),
+    ).not.toBeInTheDocument();
   });
 
   it('does not offer skill deletion to a read-only viewer', () => {
@@ -723,7 +755,7 @@ describe('AgentDocumentsGroup', () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
-  it('shows only the preview and delete actions, without file counts, on hover or right-click', () => {
+  it('shows only the preview and more actions, without file counts, on hover or right-click', () => {
     documentListMock.mockReturnValue(skillDocumentListState());
 
     render(<AgentDocumentsGroup />);
@@ -738,7 +770,7 @@ describe('AgentDocumentsGroup', () => {
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label'))
         .filter(Boolean),
-    ).toEqual(['agentOwnedSkill.action.preview', 'delete']);
+    ).toEqual(['agentOwnedSkill.action.preview', 'agentOwnedSkill.action.more']);
     expect(within(list).queryByText('1')).not.toBeInTheDocument();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(editorMock.dispatchCommand).not.toHaveBeenCalled();

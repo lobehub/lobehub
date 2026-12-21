@@ -2,6 +2,7 @@ import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
 import { GITHUB_PUBLISHER_PROVIDER_ID } from '@lobechat/types/discover/mcpPublish';
 import {
+  MarketAPIError,
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
@@ -548,7 +549,28 @@ export class MarketService {
   async listOwnPlugins() {
     log('listOwnPlugins');
 
-    return this.market.userPublish.listPlugins();
+    return this.market.userPublish.listPlugins() as Promise<{
+      data: Array<
+        Awaited<ReturnType<MarketSDK['userPublish']['listPlugins']>>['data'][number] & {
+          enrichment?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'degraded' | 'failed' | 'processing' | 'skipped' | 'succeeded';
+            updatedAt: string;
+            workflowRunId?: string;
+          } | null;
+          hasReadme?: boolean;
+          license?: string | null;
+          metadataRefresh?: {
+            error?: string | null;
+            reason?: string | null;
+            status: 'failed' | 'succeeded';
+            updatedAt: string;
+          } | null;
+          repositoryUrl?: string | null;
+        }
+      >;
+    }>;
   }
 
   /**
@@ -597,6 +619,43 @@ export class MarketService {
     log('deletePlugin: %s', identifier);
 
     return this.market.userPublish.deletePlugin(identifier);
+  }
+
+  /**
+   * Refresh README and repository metadata (language, license, stars) for an owned plugin
+   */
+  async refreshPlugin(identifier: string): Promise<{
+    hasReadme: boolean;
+    identifier: string;
+    license: string | null;
+    licenseStatus?: 'found' | 'not_found';
+    readmeStatus?: 'found' | 'not_found';
+    repositoryUrl: string;
+    stars: number | null;
+    status: 'succeeded';
+    updated: boolean;
+    version: string;
+  }> {
+    log('refreshPlugin: %s', identifier);
+
+    const url = new URL(
+      `/api/v1/user/plugins/${encodeURIComponent(identifier)}/refresh`,
+      getMarketServerBaseUrl(),
+    );
+    const response = await fetch(url, {
+      headers: {
+        ...this.oauthProxyHeaders,
+        Accept: 'application/json',
+      },
+      method: 'POST',
+    });
+
+    const body = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      throw new MarketAPIError(response.status, response.statusText, body);
+    }
+
+    return body;
   }
 
   /**

@@ -62,6 +62,7 @@ export default defineConfig({
       input: {
         index: entry('index.ts'),
         standalone: entry('standalone.ts'),
+        vercel: entry('vercel.ts'),
       },
       output: {
         chunkFileNames: 'chunks/[name]-[hash].js',
