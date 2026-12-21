@@ -47,11 +47,8 @@ import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
 import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
-import {
-  type AgentNotifyParams,
-  postAgentNotify,
-  postDeviceRegistration,
-} from './gatewayDeviceServerCalls';
+import { createDesktopDeviceRegistrar } from './gatewayDeviceRegistrar';
+import { type AgentNotifyParams, postAgentNotify } from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import { GatewayRunSettlement } from './gatewayRunSettlement';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
@@ -239,7 +236,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     srv.setRpcHandler((method, params) => this.executeDeviceRpc(method, params));
 
     // Wire up device registrar (persists this device to the server registry)
-    srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
+    srv.setDeviceRegistrar(createDesktopDeviceRegistrar(this.app));
 
     // Back online: drain the worktree cleanups that waited for this device and
     // report its Codex and Claude logins.

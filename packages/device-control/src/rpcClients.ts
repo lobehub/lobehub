@@ -22,6 +22,11 @@ const DESKTOP_ONLY_RPC_METHODS: ReadonlySet<string> = new Set<DeviceRpcMethod>([
   'checkAppUpdate',
   'installAppUpdate',
   'restartApp',
+  'createDeviceSecretRequest',
+  'deliverDeviceSecret',
+  'typeDeviceSecret',
+  'cancelDeviceSecretRequest',
+  'pairDeviceSecretClient',
 ]);
 
 /**

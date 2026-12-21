@@ -1,0 +1,19 @@
+{
+  "name": "@lobechat/device-secret",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "bunx vitest run --silent='passed-only'",
+    "test:coverage": "bunx vitest run --coverage"
+  },
+  "dependencies": {
+    "@lobechat/secret-channel": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

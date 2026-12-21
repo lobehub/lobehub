@@ -22,6 +22,8 @@ packages:
   - '../../packages/device-sandbox'
   - '../../packages/device-gateway-client'
   - '../../packages/device-mcp'
+  - '../../packages/device-secret'
+  - '../../packages/secret-channel'
   - '../../packages/device-identity'
   - '../../packages/local-file-shell'
   - '../../packages/tool-runtime'
