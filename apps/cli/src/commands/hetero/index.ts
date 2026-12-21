@@ -16,7 +16,10 @@ import {
   type PiRpcStartupControl,
   preparePiRpcInput,
 } from '@lobechat/heterogeneous-agents/rpc';
-import type { UploadHeterogeneousImage } from '@lobechat/heterogeneous-agents/spawn';
+import type {
+  AgentStreamEvent,
+  UploadHeterogeneousImage,
+} from '@lobechat/heterogeneous-agents/spawn';
 import {
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
@@ -720,10 +723,16 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // and pushed into the ingester. A resume `error` is withheld and flags a retry instead.
     let resumeNotFound = false;
     let canRetry = interceptResumeErrors;
+    let deferredVisibleOutputEnd: AgentStreamEvent | undefined;
     let endedInterrupted = false;
     let sawTerminalError = false;
     let terminalErrorMessage: string | undefined;
     let terminalErrorData: Record<string, unknown> | undefined;
+    const flushDeferredVisibleOutputEnd = () => {
+      if (!deferredVisibleOutputEnd) return;
+      serverIngester?.push(deferredVisibleOutputEnd);
+      deferredVisibleOutputEnd = undefined;
+    };
     try {
       const steerContext = !!sink && {
         getTrpcClient,
@@ -767,6 +776,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
         if (emitJsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
         operationHeartbeat?.observe(event);
         traceRecorder.observe(event);
+        if (canRetry && event.type === 'visible_output_end') {
+          // Hold `visible_output_end` (emitted by `AcpSessionAdapter.fail()` right
+          // before `error`) until we know Attempt 1 won't retry, so a retried
+          // load failure does not prematurely end the UI's loading indicator.
+          deferredVisibleOutputEnd = event;
+          continue;
+        }
+        flushDeferredVisibleOutputEnd();
         serverIngester?.push(event);
       }
     } catch (err) {
@@ -784,6 +801,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       });
       if (serverIngester && sink) {
         try {
+          flushDeferredVisibleOutputEnd();
           await serverIngester.drain();
           // A spawn failure (missing CLI binary / cwd) surfaces HERE, not via
           // `exit`: `spawnAgent` fails the event stream on the child's `error`
@@ -824,6 +842,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     const retry =
       canRetry &&
       (resumeNotFound || (code !== 0 && shouldRetryWithoutResume(agentType, stderrContent)));
+    if (!retry) flushDeferredVisibleOutputEnd();
 
     return {
       cancelled: interrupted,

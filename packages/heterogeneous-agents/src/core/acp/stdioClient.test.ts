@@ -131,6 +131,33 @@ describe('AcpStdioClient', () => {
     expect(onStderr.mock.calls.flat().join('')).toBe(text);
   });
 
+  it('frames records on LF only so U+2028/U+2029 inside JSON strings and trailing EOF lines stay intact', async () => {
+    const { child, stdout } = createProcess();
+    spawnMock.mockReturnValue(child);
+    const onMessage = vi.fn();
+    const client = new AcpStdioClient({
+      args: [],
+      commandPath: 'agent',
+      cwd: '/workspace',
+      env: process.env,
+      onMessage,
+      onRawMessage: vi.fn(),
+      onStderr: vi.fn(),
+    });
+    await client.start();
+
+    const first = { method: 'session/update', params: { text: 'line1\u2028line2\u2029line3' } };
+    const final = { method: 'session/update', params: { text: 'tail-without-lf' } };
+    stdout.write(`${JSON.stringify(first)}\r\n`);
+    stdout.end(JSON.stringify(final));
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledTimes(2));
+    await client.drain();
+    client.close(null);
+
+    expect(onMessage).toHaveBeenNthCalledWith(1, first);
+    expect(onMessage).toHaveBeenNthCalledWith(2, final);
+  });
+
   it('drains a final structured RPC error before applying the process-exit fallback', async () => {
     const { child, stdout, writes } = createProcess();
     spawnMock.mockReturnValue(child);

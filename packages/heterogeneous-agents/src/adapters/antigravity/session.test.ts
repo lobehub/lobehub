@@ -809,9 +809,21 @@ describe('AntigravityAcpSession', () => {
     const error = await session.run().catch((cause) => cause);
     expect(isAntigravityAcpSessionNotFoundError(error)).toBe(true);
     expect(String(error.message)).toMatch(/session not found/i);
-    expect(events.at(-1)).toMatchObject({
-      data: { details: { kind: 'session_not_found', method: 'session/load' } },
+    const errorEvent = events.at(-1);
+    expect(errorEvent).toMatchObject({
+      data: { details: { kind: 'resume_thread_not_found', method: 'session/load' } },
       type: 'error',
+    });
+    const { normalizeHeterogeneousMessageError } = await import('../../errors/messageError');
+    expect(
+      normalizeHeterogeneousMessageError({
+        body: errorEvent?.data as Record<string, unknown>,
+        message: String(error.message),
+        type: 'AgentRuntimeError',
+      }),
+    ).toMatchObject({
+      body: { code: 'resume_thread_not_found' },
+      errorRef: 'H7001',
     });
   });
 

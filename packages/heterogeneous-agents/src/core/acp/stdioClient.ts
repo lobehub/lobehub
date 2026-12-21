@@ -193,6 +193,12 @@ export class AcpStdioClient {
     if (signal !== null) this.shutdownProcess(signal);
   }
 
+  /**
+   * Frame newline-delimited JSON-RPC records on `\n` only (`trim()` strips any
+   * trailing `\r`). Do not replace with `node:readline`: `readline` also splits
+   * on bare `\r` and Unicode line separators U+2028/U+2029, which are valid
+   * unescaped characters inside JSON strings and would corrupt a single message.
+   */
   private consumeStdout(chunk: string): void {
     if (this.closed) return;
     this.stdoutBuffer += chunk;

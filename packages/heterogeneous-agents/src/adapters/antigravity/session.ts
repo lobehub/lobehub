@@ -5,6 +5,7 @@ import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import {
   ACP_PROTOCOL_VERSION,
   AcpAgentSession,
+  buildAcpFailureDetails,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
 import type { TraeAcpPromptBlock } from '../../core/acp/prompt';
@@ -300,10 +301,9 @@ export class AntigravityAcpSession extends AcpAgentSession<
 
   protected async onRunFailure(error: Error): Promise<void> {
     this.steerable = false;
+    const details = buildAcpFailureDetails(error, isAntigravityAcpSessionNotFoundError(error));
     await this.pushToPipeline({
-      ...(isAntigravityAcpSessionNotFoundError(error) && {
-        details: { kind: 'session_not_found', method: error.method },
-      }),
+      ...(details && { details }),
       message: error.message,
       type: 'antigravity_error',
     });
