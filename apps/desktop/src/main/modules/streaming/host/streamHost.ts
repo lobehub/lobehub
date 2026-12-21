@@ -34,7 +34,14 @@ const localNetwork = createLocalNetworkWatch(() => {
   console.warn('[streamHost] macOS refused local network traffic (EHOSTUNREACH)');
   emit({ type: 'local-network-blocked' });
 });
-nodeDataChannel.initLogger('Warning', localNetwork.onLog);
+let relayOnly = false;
+nodeDataChannel.initLogger('Warning', (level, message) => {
+  if (relayOnly) {
+    if (/TURN/.test(message)) console.warn(`[streamHost] ${message}`);
+    return;
+  }
+  localNetwork.onLog(level, message);
+});
 
 /** Signaling through the main process, which relays it over Device Gateway. */
 const parentSignaling: SignalingChannel = {
@@ -89,6 +96,7 @@ const startPublisher = (
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
     onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
+    relayOnly,
     requestConsent,
     signaling,
   });
@@ -171,6 +179,8 @@ process.parentPort.on('message', (event) => {
       case 'start': {
         stop();
         localNetwork.reset();
+        relayOnly = command.relayOnly === true;
+        if (relayOnly) console.info('[streamHost] relay only');
         if (command.role === 'publisher') {
           startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
         } else {

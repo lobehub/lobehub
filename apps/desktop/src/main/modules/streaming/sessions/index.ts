@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
 import {
@@ -34,6 +35,8 @@ import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
 import { openViewerWindow } from './viewerWindow';
 
 const logger = createLogger('streaming:sessions');
+
+const forceRelay = () => existsSync(path.join(app.getPath('userData'), 'stream-force-relay'));
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -218,6 +221,7 @@ export class StreamingRuntime {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
       onPublishingChanged: (sessions) => presence.update(sessions),
+      relayOnly: forceRelay,
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
         save: (publisherDeviceId, credential) => {

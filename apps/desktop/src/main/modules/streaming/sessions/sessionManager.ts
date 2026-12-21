@@ -63,6 +63,8 @@ export interface StreamingSessionDeps {
   onLocalNetworkDenied?: (role: Session['role']) => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
+  /** Publisher role: stream through TURN only. */
+  relayOnly?: () => boolean;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
   viewerCredentials?: {
     get: (publisherDeviceId: string) => string | undefined;
@@ -144,6 +146,7 @@ export class StreamingSessionManager {
   private start(session: Session, iceServers: StreamIceServer[]) {
     session.host.send({
       iceServers,
+      relayOnly: (session.role === 'publisher' && this.deps.relayOnly?.()) || undefined,
       role: session.role,
       type: 'start',
       unattendedCredential:

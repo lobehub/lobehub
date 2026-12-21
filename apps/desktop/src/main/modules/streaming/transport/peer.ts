@@ -30,9 +30,11 @@ export const createPeer = (
   name: string,
   iceServers: IceServerInput[],
   signaling: SignalingChannel,
+  relayOnly = false,
 ) => {
   const pc: PeerConnection = new nodeDataChannel.PeerConnection(name, {
     iceServers: toRtcIceServers(iceServers),
+    iceTransportPolicy: relayOnly ? 'relay' : 'all',
   });
   pc.onLocalDescription((sdp, type) => signaling.send({ kind: 'description', sdp, type }));
   pc.onLocalCandidate((candidate, mid) => signaling.send({ candidate, kind: 'candidate', mid }));
