@@ -41,7 +41,8 @@ vi.mock('@/server/services/connector/identity', () => ({
   resolveLinkIdentity: async () => undefined,
 }));
 vi.mock('@/database/server', () => ({ serverDB: {} }));
-vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
+const appEnv = vi.hoisted(() => ({ APP_URL: 'https://app.example.com' }));
+vi.mock('@/envs/app', () => ({ appEnv }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: vi.fn().mockResolvedValue({}) },
 }));
@@ -319,6 +320,36 @@ describe('connector OAuth callback', () => {
       expect(openerPostMessage.mock.calls).toEqual(
         hasOpener ? [[expected, 'https://app.example.com']] : [],
       );
+    },
+  );
+
+  it.each(['https://app.lobehub.com', 'https://lobehub.com'])(
+    'reports to an opener on either official origin when APP_URL is %s',
+    async (appUrl) => {
+      const previous = appEnv.APP_URL;
+      appEnv.APP_URL = appUrl;
+      try {
+        const body = await (await GET(makeReq())).text();
+        const openerPostMessage = vi.fn();
+        const script = new DOMParser().parseFromString(body, 'text/html').querySelector('script');
+        if (!script?.textContent) throw new Error('Missing callback status script');
+
+        runInNewContext(script.textContent, {
+          setTimeout: vi.fn(),
+          window: {
+            location: { origin: appUrl },
+            opener: { postMessage: openerPostMessage },
+            postMessage: vi.fn(),
+          },
+        });
+
+        expect(openerPostMessage.mock.calls.map(([, origin]) => origin).sort()).toEqual([
+          'https://app.lobehub.com',
+          'https://lobehub.com',
+        ]);
+      } finally {
+        appEnv.APP_URL = previous;
+      }
     },
   );
 
