@@ -1987,6 +1987,8 @@
   "settingAgent.envPage.modes.sandbox.badge": "Free for now",
   "settingAgent.envPage.modes.sandbox.desc": "Temporary cloud workspace. Files clear when the session ends.",
   "settingAgent.envPage.modes.sandbox.title": "Cloud sandbox",
+  "settingAgent.envPage.workingDirectory.desc": "Folder where new conversations start on this device. Each conversation can still switch folders on its own.",
+  "settingAgent.envPage.workingDirectory.title": "Default working directory",
   "settingAgent.envScope.banner.managerFixed": "Fixed for everyone: members can’t change it, and nobody can pick their own.",
   "settingAgent.envScope.banner.memberFixed": "Admins fixed this agent’s environment for everyone.",
   "settingAgent.envScope.banner.self": "Only your runs change. Everyone else stays on the workspace default ({{name}}).",

@@ -1987,6 +1987,8 @@
   "settingAgent.envPage.modes.sandbox.badge": "限时免费",
   "settingAgent.envPage.modes.sandbox.desc": "临时云端环境，会话结束后自动回收。",
   "settingAgent.envPage.modes.sandbox.title": "云端沙箱",
+  "settingAgent.envPage.workingDirectory.desc": "新对话在此设备上默认从这里开始，每个对话仍可单独切换目录。",
+  "settingAgent.envPage.workingDirectory.title": "默认工作目录",
   "settingAgent.envScope.banner.managerFixed": "已为所有人固定：成员不能修改，也不能选「仅我」。",
   "settingAgent.envScope.banner.memberFixed": "管理员已为所有人固定此助理的执行环境。",
   "settingAgent.envScope.banner.self": "只影响你自己的运行，其他成员仍使用工作区默认（{{name}}）。",

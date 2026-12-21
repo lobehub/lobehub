@@ -1717,6 +1717,9 @@ export default {
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
+  'settingAgent.envPage.workingDirectory.desc':
+    'Folder where new conversations start on this device. Each conversation can still switch folders on its own.',
+  'settingAgent.envPage.workingDirectory.title': 'Default working directory',
   'settingAgent.envScope.banner.managerFixed':
     'Fixed for everyone: members can’t change it, and nobody can pick their own.',
   'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
