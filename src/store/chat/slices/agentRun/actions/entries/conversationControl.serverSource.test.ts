@@ -161,7 +161,8 @@ describe('client tool approval', () => {
 
   it('preserves a remote abort received during source lookup', async () => {
     const store = seed();
-    sourceMutation().mockImplementationOnce(async () => {
+    // The procedure returns a tagged tRPC promise; the mock only needs to resolve.
+    sourceMutation().mockImplementationOnce((async () => {
       store.internal_dispatchMessage(
         {
           id: toolMessageId,
@@ -170,8 +171,8 @@ describe('client tool approval', () => {
         },
         { context },
       );
-      return { success: false } as never;
-    });
+      return { success: false };
+    }) as never);
 
     await actions.approve();
 
