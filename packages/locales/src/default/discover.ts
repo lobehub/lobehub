@@ -129,6 +129,7 @@ export default {
   'apps.summary.tool.clickup': 'Create tasks and track project progress',
   'apps.summary.tool.confluence': 'Search and organize team documentation',
   'apps.summary.tool.dropbox': 'Share files and manage versions',
+  'apps.summary.tool.feishu': 'Work with Base, Docs, Sheets and Wiki',
   'apps.summary.tool.figma': 'Browse components and export design assets',
   'apps.summary.tool.github': 'Review pull requests and track issues',
   'apps.summary.tool.gmail': 'Search, draft, and send email',
@@ -157,6 +158,7 @@ export default {
   'marketplaceAgents.add': 'Add',
   'marketplaceAgents.addFailed': "Couldn't add it. Please try again.",
   'marketplaceAgents.added': 'Added',
+  'marketplaceAgents.platform.title': 'From the platform',
   'marketplaceAgents.by': 'by {{name}}',
   'marketplaceAgents.community': 'Community',
   'marketplaceAgents.detail.add': 'Add agent',
@@ -434,6 +436,17 @@ export default {
     'This server is hosted remotely because it mainly depends on remote services and does not rely on the local environment.',
 
   'mcp.details.connectionType.remote.title': 'Cloud service',
+
+  'mcp.details.localOnly.connectCli': 'Connect a computer with lh CLI',
+
+  'mcp.details.localOnly.desc':
+    'This server runs as a program on your own computer, so the web app can’t install it. Install it in the LobeHub desktop app, or connect a computer with the lh CLI and add it there as a custom connector using the config below.',
+
+  'mcp.details.localOnly.downloadDesktop': 'Download desktop app',
+
+  'mcp.details.localOnly.title': 'Runs on your computer',
+
+  'mcp.details.useInChat': 'Use in chat',
 
   'mcp.details.deployment.args': 'Arguments',
 

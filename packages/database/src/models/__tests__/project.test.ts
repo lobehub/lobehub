@@ -33,11 +33,16 @@ const userId = 'project-model-user';
 const otherUserId = 'project-model-other-user';
 let projectIdentifierSequence = 0;
 
-const createProject = (repo: ProjectRepository, input: Omit<CreateProjectInput, 'identifier'>) =>
-  repo.create({
+const createProject = async (
+  repo: ProjectRepository,
+  input: Omit<CreateProjectInput, 'identifier'>,
+) => {
+  const project = await repo.create({
     ...input,
     identifier: `P${String(++projectIdentifierSequence).padStart(5, '0')}`,
   });
+  return { ...project, coordinatorAgentId: project.coordinatorAgentId! };
+};
 
 describe('ProjectModel', () => {
   const model = new ProjectModel(serverDB, userId);
@@ -200,7 +205,9 @@ describe('ProjectModel', () => {
       .set({ coordinatorAgentId: inbox.id })
       .where(eq(projects.id, project.id));
 
-    expect(await repo.delete(project.id)).toEqual(expect.objectContaining({ id: project.id }));
+    expect((await repo.delete(project.id))?.project).toEqual(
+      expect.objectContaining({ id: project.id }),
+    );
     expect(await serverDB.select().from(agents).where(eq(agents.id, inbox.id))).toHaveLength(1);
   });
 
@@ -221,7 +228,9 @@ describe('ProjectModel', () => {
     expect(await model.resolveCoordinatorAgents([cleared])).toEqual([
       expect.objectContaining({ coordinatorAgentId: inbox?.id, id: project.id }),
     ]);
-    expect(await repo.delete(project.id)).toEqual(expect.objectContaining({ id: project.id }));
+    expect((await repo.delete(project.id))?.project).toEqual(
+      expect.objectContaining({ id: project.id }),
+    );
   });
 
   it('tells whether replacing a main agent retires it', async () => {
@@ -332,7 +341,9 @@ describe('ProjectModel', () => {
 
     const updated = await model.update(project.id, { name: 'Apollo 2' });
     expect(updated?.name).toBe('Apollo 2');
-    expect(await repo.delete(project.id)).toEqual(expect.objectContaining({ id: project.id }));
+    expect((await repo.delete(project.id))?.project).toEqual(
+      expect.objectContaining({ id: project.id }),
+    );
     expect(await model.findById(project.id)).toBeNull();
     // The main agent is an ordinary agent and stays with the user.
     expect(
@@ -1160,5 +1171,13 @@ describe('ProjectModel', () => {
     expect(byId['t-op'].runStartedAt).toEqual(new Date('2026-01-02T00:00:00Z'));
     expect(byId['t-stamp'].runStartedAt).toEqual(new Date('2026-01-05T00:00:00Z'));
     expect(byId['t-done'].runStartedAt).toBeNull();
+  });
+});
+
+describe('ProjectModel.transferOwner', () => {
+  it('does nothing outside a workspace', async () => {
+    const model = new ProjectModel(serverDB, userId);
+
+    await expect(model.transferOwner('missing-project', otherUserId)).resolves.toBeNull();
   });
 });

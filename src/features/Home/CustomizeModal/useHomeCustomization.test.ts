@@ -89,7 +89,7 @@ describe('resolveHomePreset', () => {
     const legacyMinimal = HOME_WIDGET_KEYS.filter((key) => key !== 'usage');
 
     it('keeps a pre-usage minimal selection minimal where the slot is empty', () => {
-      expect(resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: false })).toBe(
+      expect(resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: true })).toBe(
         'minimal',
       );
     });
@@ -100,10 +100,10 @@ describe('resolveHomePreset', () => {
 
     it('requires the usage switch too once the slot is active', () => {
       expect(
-        resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: false }, true),
+        resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: true }, true),
       ).toBeUndefined();
       expect(
-        resolveHomePreset({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: false }, true),
+        resolveHomePreset({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: true }, true),
       ).toBe('minimal');
     });
 
@@ -114,36 +114,19 @@ describe('resolveHomePreset', () => {
 });
 
 describe('isHomeMinimalLayout', () => {
-  it('centers the page once every section and the portrait are off', () => {
-    expect(isHomeMinimalLayout({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: false })).toBe(
-      true,
-    );
-  });
-
-  it('keeps the dashboard while the portrait still has a lane to sit in', () => {
-    expect(isHomeMinimalLayout({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: true })).toBe(
-      false,
-    );
+  it('centers the page once every section is off', () => {
+    expect(isHomeMinimalLayout([...HOME_WIDGET_KEYS])).toBe(true);
   });
 
   it('ignores the usage key where its slot is empty, but demands it where active', () => {
     const legacyAllHidden = HOME_WIDGET_KEYS.filter((key) => key !== 'usage');
 
-    expect(isHomeMinimalLayout({ hiddenWidgets: [...legacyAllHidden], showPortrait: false })).toBe(
-      true,
-    );
-    expect(
-      isHomeMinimalLayout({ hiddenWidgets: [...legacyAllHidden], showPortrait: false }, true),
-    ).toBe(false);
+    expect(isHomeMinimalLayout([...legacyAllHidden])).toBe(true);
+    expect(isHomeMinimalLayout([...legacyAllHidden], true)).toBe(false);
   });
 
   it('keeps the dashboard while one section still has something to stack', () => {
-    expect(
-      isHomeMinimalLayout({
-        hiddenWidgets: HOME_WIDGET_KEYS.filter((key) => key !== 'recents'),
-        showPortrait: false,
-      }),
-    ).toBe(false);
+    expect(isHomeMinimalLayout(HOME_WIDGET_KEYS.filter((key) => key !== 'recents'))).toBe(false);
   });
 });
 
@@ -178,12 +161,10 @@ describe('isHomeWidgetHidden', () => {
   });
 
   it('keeps a stored preset after the task blocks left Home', () => {
-    expect(resolveHomePreset({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
+    expect(resolveHomePreset({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: true })).toBe(
       'minimal',
     );
-    expect(isHomeMinimalLayout({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
-      true,
-    );
+    expect(isHomeMinimalLayout(STORED_WITH_TASK_KEYS)).toBe(true);
   });
 });
 
@@ -282,13 +263,13 @@ describe('isUntouchedHomeDefault', () => {
     ).toBe(true);
   });
 
-  it('reads a version 1 status by the Minimal defaults, in any stored order', () => {
+  it('reads a version 1 status by the portrait-less Minimal defaults, in any stored order', () => {
     expect(
       isUntouchedHomeDefault({
-        hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets].reverse(),
+        hiddenHomeWidgets: [...HOME_WIDGET_KEYS].reverse(),
         homeDefaultsVersion: 1,
-        homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
-        showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
+        homeRecentsCount: 5,
+        showHomePortrait: false,
       }),
     ).toBe(true);
   });

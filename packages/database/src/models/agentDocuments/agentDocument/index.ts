@@ -534,6 +534,16 @@ export class AgentDocumentModel {
     return this.repository.permanentlyDeleteSubtree(agentId, rootDocumentId);
   }
 
+  /**
+   * Trashed bindings of every owner deleted before `deletedBefore`, oldest first.
+   *
+   * Use when:
+   * - The recycle-bin sweep purges agent documents past the trash retention window.
+   */
+  static listExpiredTrash(db: LobeChatDatabase, options: { deletedBefore: Date; limit: number }) {
+    return queries.listExpiredTrash(db, options);
+  }
+
   async deleteByAgent(agentId: string, deleteReason?: string): Promise<void> {
     return lifecycle.deleteByAgent(this.ctx, agentId, deleteReason);
   }

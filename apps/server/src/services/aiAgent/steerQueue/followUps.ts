@@ -15,6 +15,7 @@ import {
   SteerQueueWriteUnknownError,
 } from '@/server/services/redis/steerQueue';
 
+import { cancelHeteroDelivery } from './heteroCancelSteer';
 import type { QueuedFollowUp, QueuedFollowUpRequest } from './index';
 import { findOwnLiveRuns, isRunAlive } from './liveRuns';
 
@@ -176,7 +177,8 @@ export interface ListedFollowUp {
 /**
  * The caller's follow-ups on a conversation that are not delivered yet, oldest
  * first. `delivering` ones were taken by a run that has not confirmed them:
- * they cannot be withdrawn, and come back as waiting should the delivery fail.
+ * they are withdrawn only by taking them back from the agent ({@link withdrawFollowUp}),
+ * and come back as waiting should the delivery fail.
  */
 export const listFollowUps = async (scope: SteerQueueScope): Promise<ListedFollowUp[]> => {
   let snapshot: { delivering: QueuedFollowUp[]; waiting: QueuedFollowUp[] };
@@ -228,4 +230,16 @@ export const removeFollowUp = async (scope: SteerQueueScope, id: string) => {
   // neither read as withdrawn nor be resent.
   if (!state) throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Queue unavailable' });
   return { removed: state === 'removed', state };
+};
+
+export const withdrawFollowUp = async (
+  ctx: Pick<FollowUpQueueContext, 'db' | 'workspaceId'>,
+  scope: SteerQueueScope,
+  id: string,
+  options: { cancelDelivery?: boolean } = {},
+) => {
+  const result = await removeFollowUp(scope, id);
+  if (result.state !== 'delivering' || !options.cancelDelivery) return result;
+  if (!(await cancelHeteroDelivery(ctx, scope, id))) return result;
+  return { removed: true, state: 'removed' as const };
 };

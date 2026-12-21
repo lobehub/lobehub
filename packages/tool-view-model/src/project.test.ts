@@ -64,6 +64,16 @@ describe('projectToolViewModels', () => {
     expect(projected.payloadOmitted).toBe('detail');
   });
 
+  it('keeps a length the database pinned when it already left the body out', () => {
+    const [projected] = projectToolViewModels(
+      [toolMessage({ content: '', contentLength: 70_000, payloadOmitted: 'render' })],
+      resolveWith(() => ({ content: null })),
+    );
+
+    expect(projected.content).toBe('');
+    expect(projected.contentLength).toBe(70_000);
+  });
+
   it('replaces pluginState while leaving content alone', () => {
     const [projected] = projectToolViewModels(
       [toolMessage()],
@@ -196,13 +206,12 @@ describe('searchUserMemoryProjector', () => {
       pluginState,
     } as Partial<UIChatMessage>);
 
-  it('reduces the five buckets to the one number the chip shows', () => {
+  it('reduces the buckets to the one number the chip shows', () => {
     const [projected] = projectToolViewModels(
       [
         memoryMessage({
           activities: [{ content: 'x'.repeat(400) }, { content: 'y' }],
           contexts: [{ content: 'z' }],
-          experiences: [],
           identities: [{ content: 'a' }],
           preferences: [],
         }),

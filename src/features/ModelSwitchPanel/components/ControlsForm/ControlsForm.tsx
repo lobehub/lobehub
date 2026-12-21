@@ -99,6 +99,10 @@ const ControlsForm = memo<ControlsFormProps>(
     const config = chatConfigProp ?? storeConfig;
 
     const modelExtendParams = useAiInfraStore(aiModelSelectors.modelExtendParams(model, provider));
+    const imageResolutions = useAiInfraStore(
+      aiModelSelectors.modelChatImageResolutions(model, provider),
+      isEqual,
+    );
     const reasoningEffortSettings = useAiInfraStore(
       aiModelSelectors.modelReasoningEffortSettings(model, provider),
       isEqual,
@@ -305,7 +309,7 @@ const ControlsForm = memo<ControlsFormProps>(
         },
       },
       {
-        children: <ImageResolutionSlider />,
+        children: <ImageResolutionSlider levels={imageResolutions} />,
         label: t('extendParams.imageResolution.title'),
         layout: 'horizontal',
         minWidth: undefined,

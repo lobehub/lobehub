@@ -58,6 +58,7 @@ import type {
   MoveKnowledgeBaseFilesRequest,
   MoveKnowledgeBaseFilesResponse,
 } from '../types/knowledge-base.type';
+import { assertKnowledgeBaseAcceptsUpload } from './file-upload-knowledge-base';
 
 /**
  * File upload service class
@@ -711,6 +712,8 @@ export class FileUploadService extends BaseService {
         type: file.type,
       });
 
+      await assertKnowledgeBaseAcceptsUpload(this.db, this.userId, this.workspaceId, options);
+
       // 1. Validate file
       await this.validateFile(file, options.skipCheckFileType);
 
@@ -919,7 +922,7 @@ export class FileUploadService extends BaseService {
         this.log('info', 'File parsed successfully', {
           contentLength: document.content?.length || 0,
           fileId,
-          pages: document.pages,
+          pageCount: document.pages?.length ?? 0,
           totalCharCount: document.totalCharCount,
         });
 

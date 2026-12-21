@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import UnreadDot from '@/components/UnreadDot';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { useEntityMarkdown } from '@/features/EntityLink';
 import { homeType } from '@/features/Home/components/homeType';
@@ -212,7 +213,7 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
         <Icon
           color={cssVar.colorTextQuaternary}
           icon={expanded ? ChevronDownIcon : ChevronRightIcon}
-          size={14}
+          size={ICON_SIZE.sm}
         />
       </Flexbox>
 

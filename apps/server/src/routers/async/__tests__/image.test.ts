@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
+import {
+  buildMappedBusinessModelFields,
+  resolveBusinessModelMapping,
+} from '@lobechat/business-model-runtime';
 import { AsyncTaskStatus } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -88,9 +91,11 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
     generationBatchModelMock = { findById: vi.fn() };
     generationModelMock = { createAssetAndFile: vi.fn() };
     generationServiceMock = {
+      discardUploadedImages: vi.fn(),
       ensureTopicCover: vi.fn(),
       transformImageForGeneration: vi.fn(),
       uploadImageForGeneration: vi.fn(),
+      uploadLayersForGeneration: vi.fn(),
     };
 
     vi.mocked(AsyncTaskModel).mockImplementation(function () {
@@ -261,6 +266,164 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
     );
     expect(generationServiceMock.ensureTopicCover.mock.invocationCallOrder[0]).toBeLessThan(
       asyncTaskModelMock.update.mock.invocationCallOrder[successCall],
+    );
+  });
+
+  const mockLayeredRun = () => {
+    asyncTaskModelMock.findById.mockResolvedValue({ metadata: undefined });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'some-model',
+      resolvedModelId: 'some-model',
+    } as any);
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockResolvedValue({
+        imageUrl: 'data:image/png;base64,AAAA',
+        layers: [
+          { imageUrl: 'data:image/jpeg;base64,AA' },
+          { imageUrl: 'data:image/png;base64,BB' },
+        ],
+      }),
+    } as any);
+    const image = {
+      extension: 'png',
+      hash: 'hash',
+      height: 4,
+      mime: 'image/png',
+      size: 1,
+      width: 4,
+    };
+    generationServiceMock.uploadLayersForGeneration.mockResolvedValue({
+      composite: { image, thumbnailImage: image },
+      layers: [
+        {
+          image: { ...image, extension: 'jpg', hash: 'hash-0', mime: 'image/jpeg' },
+          layer: { height: 4, thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg', width: 4 },
+        },
+        {
+          image: { ...image, hash: 'hash-1' },
+          layer: { height: 4, thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png', width: 4 },
+        },
+      ],
+    });
+    generationServiceMock.uploadImageForGeneration.mockResolvedValue({
+      imageUrl: 'generations/composite.png',
+      thumbnailImageUrl: 'generations/composite_thumb.webp',
+    });
+  };
+
+  it('gives every layer its own file next to the composite', async () => {
+    mockLayeredRun();
+
+    const caller = imageRouter.createCaller(mockCtx);
+    await caller.createImage(createInput({ params: { imageTask: 'layers', prompt: 'split' } }));
+
+    const [, asset, file, source, layers] = generationModelMock.createAssetAndFile.mock.calls[0];
+    expect(asset).not.toHaveProperty('layers');
+    expect(file).toMatchObject({
+      name: expect.stringMatching(/\.png$/),
+      url: 'generations/composite.png',
+    });
+    expect(source).toBeUndefined();
+    expect(layers).toEqual([
+      {
+        file: expect.objectContaining({
+          fileHash: 'hash-0',
+          fileType: 'image/jpeg',
+          metadata: expect.objectContaining({ layerIndex: 0, path: 'layer-0.jpg' }),
+          name: expect.stringMatching(/_layer-0\.jpg$/),
+          url: 'layer-0.jpg',
+        }),
+        layer: { height: 4, thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg', width: 4 },
+      },
+      {
+        file: expect.objectContaining({
+          fileHash: 'hash-1',
+          metadata: expect.objectContaining({ layerIndex: 1, path: 'layer-1.png' }),
+          name: expect.stringMatching(/_layer-1\.png$/),
+          url: 'layer-1.png',
+        }),
+        layer: { height: 4, thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png', width: 4 },
+      },
+    ]);
+    expect(layers[0].file.metadata.generationId).toBe(file.metadata.generationId);
+  });
+
+  it('removes the stored layers and main image when the asset write fails', async () => {
+    mockLayeredRun();
+    generationModelMock.createAssetAndFile.mockRejectedValue(new Error('db down'));
+
+    const caller = imageRouter.createCaller(mockCtx);
+    const result = await caller.createImage(
+      createInput({ params: { imageTask: 'layers', prompt: 'split' } }),
+    );
+
+    expect(result).toMatchObject({ success: false });
+    expect(generationServiceMock.discardUploadedImages).toHaveBeenCalledWith([
+      'layer-0.jpg',
+      'layer-0_thumb.webp',
+      'layer-1.png',
+      'layer-1_thumb.webp',
+      'generations/composite.png',
+      'generations/composite_thumb.webp',
+    ]);
+  });
+
+  it('prefers persisted task requestedModelId over model alias mapping at async settlement', async () => {
+    asyncTaskModelMock.findById.mockResolvedValue({
+      metadata: { requestedModelId: 'virtual-model' },
+    });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'alias-model',
+      resolvedModelId: 'target-model',
+    });
+    vi.mocked(buildMappedBusinessModelFields).mockImplementation(
+      ({ provider, requestedModelId, resolvedModelId }) => ({
+        modelId: resolvedModelId,
+        providerId: provider,
+        ...(requestedModelId ? { requestedModelId } : {}),
+      }),
+    );
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockResolvedValue({
+        imageUrl: 'https://example.com/out.png',
+        modelUsage: { cost: 0.02 },
+      }),
+    } as any);
+    generationServiceMock.transformImageForGeneration.mockResolvedValue({
+      image: { extension: 'png', hash: 'h', height: 512, mime: 'image/png', size: 10, width: 512 },
+      thumbnailImage: {
+        extension: 'webp',
+        hash: 'ht',
+        height: 512,
+        mime: 'image/webp',
+        size: 5,
+        width: 512,
+      },
+    });
+    generationServiceMock.uploadImageForGeneration.mockResolvedValue({
+      imageUrl: 'generations/out.png',
+      thumbnailImageUrl: 'generations/out_thumb.webp',
+    });
+
+    const caller = imageRouter.createCaller(mockCtx);
+    const result = await caller.createImage(
+      createInput({
+        model: 'alias-model',
+        provider: 'lobehub',
+        workspaceId: 'ws-1',
+      }),
+    );
+
+    expect(result).toMatchObject({ success: true });
+    expect(chargeAfterGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          modelId: 'target-model',
+          providerId: 'lobehub',
+          requestedModelId: 'virtual-model',
+        }),
+        workspaceId: 'ws-1',
+      }),
     );
   });
 });

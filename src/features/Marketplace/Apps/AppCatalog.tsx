@@ -112,7 +112,7 @@ export default function AppCatalog() {
                   label={label}
                   onClick={() =>
                     navigate(
-                      inlineTool
+                      inlineTool || app.cliConnector
                         ? appUrl(home, {
                             [CONNECT_ON_OPEN_PARAM]: '1',
                           })

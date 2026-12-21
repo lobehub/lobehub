@@ -19,7 +19,7 @@ interface PointProps {
 
 const Point = memo<PointProps>(({ desc, icon, title }) => (
   <Flexbox horizontal align={'flex-start'} gap={12}>
-    <Icon icon={icon} size={18} style={{ flex: 'none', marginBlockStart: 2 }} />
+    <Icon icon={icon} style={{ flex: 'none', marginBlockStart: 2 }} />
     <Flexbox gap={2}>
       <Text weight={500}>{title}</Text>
       <Text fontSize={13} type={'secondary'}>

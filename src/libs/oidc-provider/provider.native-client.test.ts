@@ -106,6 +106,7 @@ const discovery = async () =>
 /** Ends a code + PKCE sign-in the way the consent flow does: a grant, a code, an exchange. */
 const signIn = async () => {
   const client = await provider.Client.find(NATIVE_CLIENT_ID);
+  if (!client) throw new Error(`Expected client ${NATIVE_CLIENT_ID} to be registered`);
   const grant = new provider.Grant({ accountId: USER_ID, clientId: NATIVE_CLIENT_ID });
   grant.addOIDCScope('openid profile offline_access');
   grant.addResourceScope('urn:lobehub:chat', 'openid profile offline_access');
@@ -118,6 +119,7 @@ const signIn = async () => {
     codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
     codeChallengeMethod: 'S256',
     grantId,
+    gty: 'authorization_code',
     redirectUri: REDIRECT_URI,
     resource: 'urn:lobehub:chat',
     scope: 'openid profile offline_access',
@@ -219,5 +221,42 @@ describe('native client endpoints', () => {
     });
     expect(refresh.status).toBe(400);
     expect(await refresh.json()).toMatchObject({ error: 'invalid_grant' });
+  });
+});
+
+describe('device code form', () => {
+  const post = (body: Record<string, string>, cookie?: string) =>
+    fetch(`${origin}/oidc/device`, {
+      body: new URLSearchParams(body),
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        ...(cookie ? { cookie } : {}),
+      },
+      method: 'POST',
+      redirect: 'manual',
+    });
+  const sessionCookie = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .filter((line) => line.startsWith('_session'))
+      .map((line) => line.split(';')[0])
+      .join('; ');
+
+  it('re-renders the form for a browser without a provider session instead of failing', async () => {
+    const first = await post({ confirm: 'yes', user_code: 'BCDF-GHJK', xsrf: 'stale' });
+
+    expect(first.status).toBe(302);
+    const retry = new URL(first.headers.get('location')!, origin);
+    expect(retry.pathname).toBe('/oauth/device');
+    const xsrf = retry.searchParams.get('xsrf');
+    expect(xsrf).toBeTruthy();
+    const cookie = sessionCookie(first);
+    expect(cookie).toMatch(/^_session=[^;]+; _session\.sig=/);
+
+    // The re-rendered form's xsrf now matches a stored session: the code itself is what fails.
+    const second = await post({ user_code: 'BCDF-GHJK', xsrf: xsrf! }, cookie);
+    expect(second.status).toBe(302);
+    const next = new URL(second.headers.get('location')!, origin);
+    expect(next.searchParams.get('error')).not.toMatch(/form details|xsrf/);
   });
 });

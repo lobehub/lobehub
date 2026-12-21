@@ -37,7 +37,7 @@ export const WORKSPACE_ERROR_CODES: Record<number, TRPCError['code']> = {
 export const mapStorageError = (error: unknown): never => {
   if (error instanceof SandboxStorageFilesError) {
     throw new TRPCError({
-      code: WORKSPACE_ERROR_CODES[error.status] ?? 'BAD_GATEWAY',
+      code: WORKSPACE_ERROR_CODES[error.status] ?? 'INTERNAL_SERVER_ERROR',
       // The machine code when the market sent one, the way this router's own
       // refusals travel (`ENVIRONMENT_HAS_INSTANCES`): the client turns a code
       // into a sentence in the reader's language. The description beside it

@@ -4,7 +4,6 @@ import type {
   ActivityMemoryItemSchema,
   AddIdentityActionSchema,
   ContextMemoryItemSchema,
-  ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
   UpdateIdentityToolInputSchema,
@@ -12,7 +11,6 @@ import type {
 import type {
   AddActivityMemoryResult,
   AddContextMemoryResult,
-  AddExperienceMemoryResult,
   AddIdentityMemoryResult,
   AddPreferenceMemoryResult,
   AgentEvalMemoryItem,
@@ -220,22 +218,6 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
       const row = await this.save(draftOf('activity', input, 'withActivity'));
       return {
         activityId: row.id,
-        memoryId: row.id,
-        message: 'Memory saved successfully',
-        success: true,
-      };
-    } catch (error) {
-      return this.failure(error);
-    }
-  };
-
-  addExperienceMemory = async (
-    input: z.infer<typeof ExperienceMemoryItemSchema>,
-  ): Promise<AddExperienceMemoryResult> => {
-    try {
-      const row = await this.save(draftOf('experience', input, 'withExperience'));
-      return {
-        experienceId: row.id,
         memoryId: row.id,
         message: 'Memory saved successfully',
         success: true,

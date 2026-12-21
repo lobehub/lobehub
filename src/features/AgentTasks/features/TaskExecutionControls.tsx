@@ -100,6 +100,7 @@ const TaskExecutionControlsInner = memo<
       {!following &&
         (target.directoryKind === 'device' && target.deviceId ? (
           <TaskWorkingDirectoryChip
+            className={chipClassName}
             deviceId={target.deviceId}
             disabled={disabled || target.isPending}
             fallback={target.inheritedDirectory}
@@ -109,6 +110,7 @@ const TaskExecutionControlsInner = memo<
         ) : target.directoryKind === 'repo' ? (
           <TaskRepoChip
             agentId={assigneeAgentId}
+            className={chipClassName}
             disabled={disabled}
             value={value?.repos}
             onChange={changeRepos}

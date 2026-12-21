@@ -12,7 +12,8 @@ export interface ActivationResultEntry {
   toolCallId: string;
 }
 
-const SKILLS_IDENTIFIER = 'lobe-skills';
+/** Literal copy of `SkillsIdentifier` (@lobechat/builtin-tool-skills). */
+const SKILLS_IDENTIFIER = 'builtin-skills';
 const SKILL_STORE_IDENTIFIER = 'lobe-skill-store';
 const ACTIVATOR_IDENTIFIER = 'lobe-activator';
 const SKILL_STORE_IMPORT_APIS = new Set(['importFromMarket', 'importSkill']);
@@ -64,7 +65,7 @@ export const persistActivatedTools = ({
       (result.data.state?.activatedTools as Array<{ identifier: string }> | undefined) ?? []
     ).map((tool) => tool.identifier);
 
-    // A run that starts without skills defers the skill APIs of `lobe-skills`
+    // A run that starts without skills defers the skill APIs of `builtin-skills`
     // (`operationToolSet.deferredManifestMap`). Once this operation installs a
     // skill, or activates one through the activator's skill fallback, promote
     // the tool so the next LLM call can invoke `activateSkill` /

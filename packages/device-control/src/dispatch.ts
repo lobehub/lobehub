@@ -163,6 +163,7 @@ export const DEVICE_RPC_METHODS = [
   'getAppUpdateState',
   'checkAppUpdate',
   'installAppUpdate',
+  'restartApp',
   // Interactive terminal (PTY). One session, drained by cursor — see
   // `CreateTerminalSessionParams` for why this is polling and not a stream.
   'createTerminalSession',
@@ -655,6 +656,11 @@ export const executeDeviceRpc = async (
     case 'installAppUpdate': {
       if (!deps.installAppUpdate) throw new Error(APP_UPDATE_UNSUPPORTED_MESSAGE);
       return deps.installAppUpdate();
+    }
+
+    case 'restartApp': {
+      if (!deps.restartApp) throw new Error(APP_UPDATE_UNSUPPORTED_MESSAGE);
+      return deps.restartApp();
     }
 
     // Interactive terminal. All five handlers are host-injected together, so a

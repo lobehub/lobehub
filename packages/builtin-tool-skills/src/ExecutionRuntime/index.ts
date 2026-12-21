@@ -15,13 +15,39 @@ import type {
 import type {
   ActivateSkillParams,
   CommandResult,
+  CreateSkillArgs,
   ExecScriptActivatedSkill,
   ExecScriptParams,
   ExportFileParams,
+  GetCommandOutputParams,
+  GetSkillArgs,
+  ListSkillsArgs,
   ReadReferenceParams,
   RunCommandOptions,
   RunCommandParams,
+  UpdateSkillArgs,
 } from '../types';
+import {
+  type SkillAuthoringContext,
+  SkillAuthoringRuntime,
+  type SkillAuthoringService,
+} from './authoring';
+
+export {
+  hasSelfUpdateSection,
+  LEARNING_LOG_PATH,
+  LEARNING_LOG_TEMPLATE,
+  SELF_UPDATE_HEADING,
+  withLearningLog,
+} from '../learningLog';
+export {
+  type AgentSkillDetail,
+  type AgentSkillSummary,
+  type AgentSkillWriteResult,
+  type SkillAuthoringContext,
+  SkillAuthoringRuntime,
+  type SkillAuthoringService,
+} from './authoring';
 
 /**
  * Unified skill service interface for dependency injection.
@@ -77,6 +103,8 @@ export interface SkillRuntimeService {
   findAll: () => Promise<{ data: SkillListItem[]; total: number }>;
   findById: (id: string) => Promise<SkillItem | undefined>;
   findByName: (name: string) => Promise<SkillItem | undefined>;
+  /** Read a still-running `runCommand`'s output by the shell handle its result reported. */
+  getCommandOutput?: (options: { commandId: string }) => Promise<CommandResult>;
   readResource: (id: string, path: string) => Promise<SkillResourceContent>;
   runCommand?: (options: RunCommandOptions) => Promise<CommandResult>;
 }
@@ -113,6 +141,15 @@ export interface DeviceFileAccess {
   readFile: (path: string) => Promise<string>;
 }
 
+/**
+ * What the authoring APIs write through, resolved by the caller that owns the
+ * run. Absent where the run must not author skills (an Agent Share visitor's
+ * run, or a host with no skill registry): every authoring call is then refused.
+ */
+export interface SkillAuthoringOptions extends SkillAuthoringContext {
+  service: SkillAuthoringService;
+}
+
 export interface SkillsExecutionRuntimeOptions {
   /**
    * Activated skills resolved by the caller from the conversation history.
@@ -122,6 +159,8 @@ export interface SkillsExecutionRuntimeOptions {
    * instead.
    */
   activatedSkills?: ExecScriptActivatedSkill[];
+  /** The skill registry the authoring APIs write to, for the run's own agent. */
+  authoring?: SkillAuthoringOptions;
   builtinSkills?: BuiltinSkill[];
   /** Reads project skill files from the device (local-system over the gateway). */
   deviceFileAccess?: DeviceFileAccess;
@@ -228,6 +267,7 @@ This filesystem skill lives in \`${skillDir}\`. Use the Local System \`globFiles
 
 export class SkillsExecutionRuntime {
   private activatedSkills?: ExecScriptActivatedSkill[];
+  private authoring?: { context: SkillAuthoringContext; runtime: SkillAuthoringRuntime };
   private builtinSkills: BuiltinSkill[];
   private projectSkills: ProjectSkillRuntimeItem[];
   private deviceFileAccess?: DeviceFileAccess;
@@ -238,6 +278,10 @@ export class SkillsExecutionRuntime {
   constructor(options: SkillsExecutionRuntimeOptions) {
     this.service = options.service;
     this.activatedSkills = options.activatedSkills;
+    if (options.authoring) {
+      const { service, ...context } = options.authoring;
+      this.authoring = { context, runtime: new SkillAuthoringRuntime(service) };
+    }
     this.builtinSkills = options.builtinSkills || [];
     this.projectSkills = options.projectSkills || [];
     this.deviceFileAccess = options.deviceFileAccess;
@@ -256,6 +300,35 @@ export class SkillsExecutionRuntime {
     if (resolved) this.builtinSkills = [...this.builtinSkills, resolved];
     return resolved;
   };
+
+  private authoringUnavailable(): BuiltinServerRuntimeOutput {
+    const message = 'Creating or changing skills is not available in this conversation.';
+    return {
+      content: message,
+      error: { message, type: 'SKILL_AUTHORING_UNAVAILABLE' },
+      success: false,
+    };
+  }
+
+  listSkills = async (args?: ListSkillsArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.listSkills(args, this.authoring.context)
+      : this.authoringUnavailable();
+
+  getSkill = async (args: GetSkillArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.getSkill(args, this.authoring.context)
+      : this.authoringUnavailable();
+
+  createSkill = async (args: CreateSkillArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.createSkill(args, this.authoring.context)
+      : this.authoringUnavailable();
+
+  updateSkill = async (args: UpdateSkillArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.updateSkill(args, this.authoring.context)
+      : this.authoringUnavailable();
 
   async execScript(
     args: ExecScriptParams,
@@ -304,7 +377,7 @@ export class SkillsExecutionRuntime {
   }
 
   async runCommand(args: RunCommandParams): Promise<BuiltinServerRuntimeOutput> {
-    const { command } = args;
+    const { command, timeout } = args;
 
     if (!this.service.runCommand) {
       return {
@@ -314,7 +387,7 @@ export class SkillsExecutionRuntime {
     }
 
     try {
-      const result = await this.service.runCommand({ command });
+      const result = await this.service.runCommand({ command, timeout });
       return this.formatCommandOutput(command, result);
     } catch (e) {
       return {
@@ -324,8 +397,37 @@ export class SkillsExecutionRuntime {
     }
   }
 
+  async getCommandOutput(args: GetCommandOutputParams): Promise<BuiltinServerRuntimeOutput> {
+    const commandId = args?.shell_id;
+    if (typeof commandId !== 'string' || !commandId) {
+      return { content: 'shell_id is required.', success: false };
+    }
+    if (!this.service.getCommandOutput) {
+      return {
+        content: 'Reading command output is not available in this environment.',
+        success: false,
+      };
+    }
+
+    try {
+      const result = await this.service.getCommandOutput({ commandId });
+      return this.formatCommandOutput(`(output of ${commandId})`, result);
+    } catch (e) {
+      return {
+        content: `Failed to read command output: ${(e as Error).message}`,
+        success: false,
+      };
+    }
+  }
+
   async exportFile(args: ExportFileParams): Promise<BuiltinServerRuntimeOutput> {
-    const { path, filename } = args;
+    const { path } = args;
+    // `filename` is required in the manifest, but a model can still leave it out;
+    // the exported file's own name is what it would have chosen anyway.
+    const filename =
+      typeof args.filename === 'string' && args.filename.trim()
+        ? args.filename
+        : (path?.split(/[/\\]/).findLast(Boolean) ?? '');
 
     if (!this.service.exportFile) {
       return {
@@ -573,6 +675,11 @@ export class SkillsExecutionRuntime {
         content += '\n\n' + resourcesTreePrompt(skill.name, skill.resources);
       }
 
+      // A registry skill one agent owns is that agent's skill, not the user's
+      // library: label it like an agent-document skill.
+      const isAgentSkill =
+        !!skill.ownerAgentId || skill.identifier?.startsWith(AGENT_SKILLS_IDENTIFIER_PREFIX);
+
       return {
         content,
         state: {
@@ -580,7 +687,7 @@ export class SkillsExecutionRuntime {
           hasResources,
           id: skill.id,
           name: skill.name,
-          source: 'user',
+          source: isAgentSkill ? 'agent' : 'user',
         },
         success: true,
       };

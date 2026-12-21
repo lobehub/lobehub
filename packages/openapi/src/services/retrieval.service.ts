@@ -82,7 +82,7 @@ export class RetrievalRestService extends BaseService {
   /**
    * The vector path failed and nothing else matched: an embedding-provider
    * failure must not read as "no results". A provider rejection keeps its
-   * actionable status (invalid key → 401, quota → 429, else 502), classified
+   * actionable status (invalid key → 401, quota → 429, else 500 `upstream_error`), classified
    * the same way the model relays do; anything else (e.g. the database) is
    * logged and answered without internal detail.
    */
@@ -92,10 +92,11 @@ export class RetrievalRestService extends BaseService {
     const rejection = result.rejections?.vector;
     if (rejection && typeof rejection === 'object' && 'errorType' in rejection) {
       const failure = describeRelayFailure(rejection);
-      // The error catalogue infers the code (unauthorized / rate_limited / upstream_error) from the status.
-      throw new HTTPException(failure.status, {
-        message: `Embedding provider failed: ${failure.message}`,
-      });
+      const message = `Embedding provider failed: ${failure.message}`;
+      // A provider outage is a 500 that says so; 4xx keep the code the error
+      // catalogue infers from the status (unauthorized / rate_limited / …).
+      if (failure.status === 500) throw new ApiException(500, 'upstream_error', message);
+      throw new HTTPException(failure.status, { message });
     }
     this.log('error', 'Semantic search failed', { error: rejection ?? result.errors.vector });
     throw new ApiException(500, 'internal_error', 'Semantic search failed');

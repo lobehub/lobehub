@@ -4,6 +4,7 @@ import { Accordion, Block, Button, Flexbox, FluentEmoji } from '@lobehub/ui';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { MAX_WIDTH } from '@/const/layoutTokens';
 
 const Highlighter = lazy(() => import('@lobehub/ui/es/Highlighter/index'));
@@ -38,7 +39,7 @@ const ErrorCapture = ({ error, resetPath = '/' }: ErrorCaptureProps) => {
       >
         ERROR
       </h1>
-      <FluentEmoji emoji={'🤧'} size={64} />
+      <FluentEmoji emoji={'🤧'} size={ICON_DISPLAY_SIZE.xl} />
       <h2 style={{ fontWeight: 'bold', marginTop: '1em', textAlign: 'center' }}>
         {t('error.title')}
       </h2>

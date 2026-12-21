@@ -10,6 +10,7 @@ export * from './agentHookResponse';
 export * from './agentMail';
 export * from './agentOperation';
 export * from './agentQuota';
+export * from './agentRunAccount';
 export * from './agentRunBoard';
 export * from './aiChat';
 export * from './aiProvider';
@@ -22,10 +23,12 @@ export * from './channel';
 export * from './channelAsk';
 export * from './channelCli';
 export * from './channelCredential';
+export * from './channelDecision';
 export * from './channelDigest';
 export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
+export * from './channelPin';
 export * from './channelReaction';
 export * from './channelReport';
 export * from './channelRun';
@@ -54,6 +57,7 @@ export * from './eval';
 export * from './expertise';
 export * from './export';
 export * from './favorite';
+export * from './favoriteModel';
 export * from './fetch';
 export * from './files';
 export * from './fileShare';
@@ -73,6 +77,7 @@ export * from './hotkey';
 export * from './importer';
 export * from './knowledgeBase';
 export * from './linear';
+export * from './liveSurface';
 export * from './llm';
 export * from './managedDevice';
 export * from './mcpElicitation';
@@ -132,6 +137,8 @@ export * from './subscription';
 export * from './trace';
 export * from './understanding';
 export type {
+  AgentProfileStats,
+  AgentProfileStatsDay,
   AgentUsageBilling,
   AgentUsageSourceStats,
   AgentUsageStats,

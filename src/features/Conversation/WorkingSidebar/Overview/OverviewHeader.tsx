@@ -6,8 +6,11 @@ import { ChevronRightIcon, FolderGit2Icon, FolderIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
+
+import { overviewLayout } from './layout.stylex';
 
 const styles = stylex.create({
   dot: {
@@ -22,7 +25,6 @@ const styles = stylex.create({
     display: 'grid',
     flexShrink: 0,
     placeItems: 'center',
-    width: sidebarRow.iconBox,
     height: sidebarRow.iconBox,
     color: cssVar.colorTextTertiary,
   },
@@ -34,7 +36,7 @@ const styles = stylex.create({
     marginBlockStart: '4px',
     marginBlockEnd: '8px',
     paddingBlock: densityTokens['--lobe-density-space-xs'],
-    paddingInline: '6px',
+    paddingInline: overviewLayout.inline,
     borderRadius: sidebarRow.radius,
     transition: 'background-color 0.12s ease',
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
@@ -134,7 +136,7 @@ const OverviewHeader = memo<OverviewHeaderProps>(
           </span>
         </span>
         <span {...stylex.props(styles.chevron)}>
-          <Icon icon={ChevronRightIcon} size={14} />
+          <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} />
         </span>
       </Flexbox>
     );

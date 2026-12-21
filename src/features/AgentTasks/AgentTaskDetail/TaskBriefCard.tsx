@@ -14,8 +14,10 @@ import { Check, ChevronDownIcon, ChevronUpIcon, MoreHorizontal, Trash } from 'lu
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import BriefCardActions from '@/features/DailyBrief/BriefCardActions';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
+import BriefCardDecision from '@/features/DailyBrief/BriefCardDecision';
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
 import BriefIcon from '@/features/DailyBrief/BriefIcon';
 import { styles as briefStyles } from '@/features/DailyBrief/style';
@@ -37,6 +39,7 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
     const isResolved = Boolean(brief.resolvedAction);
     const [expanded, setExpanded] = useState(false);
     const showFull = !isResolved || expanded;
+    const decision = brief.type === 'decision' ? brief.metadata?.decision : undefined;
 
     const handleDelete = useCallback(() => {
       confirmModal({
@@ -89,13 +92,13 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
         variant={'outlined'}
       >
         <Flexbox horizontal align={'center'} gap={8} style={{ overflow: 'hidden' }}>
-          <BriefIcon muted={isResolved} size={24} type={brief.type} />
+          <BriefIcon muted={isResolved} size={ICON_SIZE.xxl} type={brief.type} />
           <Text ellipsis style={{ flex: 1 }} weight={500}>
             {brief.title}
           </Text>
           {isResolved && !expanded && (
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon color={cssVar.colorTextQuaternary} icon={Check} size={14} />
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 13 }}>
+              <Icon color={cssVar.colorTextQuaternary} icon={Check} />
               <Text className={briefStyles.resolvedTag}>{t('brief.resolved')}</Text>
             </Flexbox>
           )}
@@ -109,12 +112,17 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
             />
           )}
           <DropdownMenu items={menuItems}>
-            <ActionIcon icon={MoreHorizontal} size={'small'} />
+            <ActionIcon
+              aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+              icon={MoreHorizontal}
+              size={'small'}
+            />
           </DropdownMenu>
         </Flexbox>
         {showFull && (
           <>
             <BriefCardSummary summary={brief.summary} />
+            {decision && <BriefCardDecision decision={decision} />}
             <BriefCardArtifacts
               agentId={brief.agentId ?? brief.agent?.id}
               artifacts={brief.artifacts}
@@ -124,6 +132,7 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
               agentId={brief.agentId ?? brief.agent?.id}
               briefId={brief.id}
               briefType={brief.type}
+              recommendedActionKey={decision?.recommendedAction}
               resolvedAction={brief.resolvedAction}
               taskId={brief.taskId}
               taskStatus={brief.taskStatus}

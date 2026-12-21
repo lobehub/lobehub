@@ -6,6 +6,8 @@ import {
 import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
+import type { MessageRowCache } from '@/database/models/message';
+import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -45,6 +47,8 @@ export async function queryUiMessages(
      * rendered works when applying a skipped snapshot (`preserveWorks`).
      */
     skipWorks?: boolean;
+    /** See `AgentExecutionParams.messageRowCache`. */
+    rowCache?: MessageRowCache;
     /** See `QueryMessageParams.skipCompressedMembers`. */
     skipCompressedMembers?: boolean;
     /**
@@ -103,7 +107,11 @@ export async function queryUiMessages(
       // terminal Source of Truth — wiping the conversation the run just
       // produced. Visitor-facing redaction of the pushed snapshot happens in
       // `GatewayStreamNotifier`.
-      { allowShareVisitor: true, ...(workAccessScope && { workAccessScope }) },
+      {
+        allowShareVisitor: true,
+        rowCache: options?.rowCache,
+        ...(workAccessScope && { workAccessScope }),
+      },
     );
     return messages.map(omitToolWorkRegistration);
   } catch (error) {
@@ -133,10 +141,14 @@ export function usesGatewayMessagePatch(agentState: AgentState): boolean {
 }
 
 export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState) {
-  let postProcessUrl: ((path: string | null) => Promise<string>) | undefined;
+  let postProcessUrl:
+    ((path: string | null, file: { id?: string | null }) => Promise<string>) | undefined;
   try {
     const fileService = new FileService(deps.serverDB, deps.userId);
-    postProcessUrl = (path: string | null) => fileService.getFullFileUrl(path);
+    // The file access URL (the `/f/:id` proxy in production) depends only on the file id. A
+    // signed storage URL is re-signed once its cache entry lapses, which rewrites the message's
+    // `<files_info>` mid-operation and busts the provider prompt cache from there on.
+    postProcessUrl = (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path });
   } catch {
     postProcessUrl = undefined;
   }
@@ -148,6 +160,7 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
   // model is supposed to remember.
   const messages = await deps.messageModel.query(
     {
+      ...RUNTIME_HISTORY_WINDOW,
       agentId: state.origin?.agentId,
       // Group runs must pass groupId, else the query filters `groupId IS NULL`
       // and returns no group messages — the next LLM step then gets an empty
@@ -249,6 +262,7 @@ export async function resolveLastAssistantContentFromThread(
 export async function queryStepEntryMessages(
   deps: MessagesDeps,
   state: AgentState,
+  rowCache?: MessageRowCache,
 ): Promise<{
   messages?: UIChatMessage[];
   uiMessages?: UIChatMessage[];
@@ -276,6 +290,7 @@ export async function queryStepEntryMessages(
     const messagePatch = usesGatewayMessagePatch(state);
     messages = await deps.messageModel.query(
       {
+        ...RUNTIME_HISTORY_WINDOW,
         agentId: state.origin.agentId,
         groupId: state.origin.groupId,
         skipCompressedMembers: messagePatch,
@@ -284,7 +299,7 @@ export async function queryStepEntryMessages(
         topicId: state.origin.topicId,
         viewModelPluginState: messagePatch,
       },
-      { allowShareVisitor: true },
+      { allowShareVisitor: true, rowCache },
     );
     messages = messages.map(omitToolWorkRegistration);
   } catch (error) {
@@ -313,7 +328,7 @@ export async function queryStepEntryMessages(
           console.error('[queryStepEntryMessages] File service unavailable: %O', error);
         }
         const resolved = fileService
-          ? await resolveMessageFileUrls(messages, (file) => fileService!.getFullFileUrl(file.url))
+          ? await resolveMessageFileUrls(messages, (file) => fileService!.getFileAccessUrl(file))
           : messages;
         const { flatList } = parse(resolved, undefined, { threadId: state.origin?.threadId });
         if (flatList.length > 0) {

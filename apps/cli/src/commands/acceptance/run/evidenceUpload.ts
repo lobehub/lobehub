@@ -5,7 +5,7 @@ import type { CoverageEvidence } from '@lobechat/utils/verify/evidenceCoverage';
 
 import type { TrpcClient } from '../../../api/client';
 import { resolveWorkspaceId } from '../../../api/workspace';
-import { resolveServerUrl } from '../../../settings';
+import { resolveWebUrl } from '../../../settings/webUrl';
 import { outputJson } from '../../../utils/format';
 import { log } from '../../../utils/logger';
 import { terminalBundleDir } from '../../../utils/terminalEvidence/bundle';
@@ -20,11 +20,9 @@ import {
 import { publishTerminalBundle } from './terminal';
 
 export async function storageQuotaRecovery(client: TrpcClient) {
-  const serverUrl = new URL(resolveServerUrl());
+  const serverUrl = new URL(resolveWebUrl());
   serverUrl.username = '';
   serverUrl.password = '';
-  // Cloud's API still uses app.lobehub.com; user-facing pages use lobehub.com.
-  if (serverUrl.origin === 'https://app.lobehub.com') serverUrl.hostname = 'lobehub.com';
   const workspaceId = resolveWorkspaceId();
   let cleanupUrl: string | undefined;
   let upgradeUrl: string | undefined;

@@ -25,12 +25,14 @@ import {
   GaugeIcon,
   HardDriveIcon,
   HeartPulseIcon,
+  KeyRoundIcon,
   LayersIcon,
   type LucideIcon,
   MemoryStickIcon,
   MonitorIcon,
   PlayIcon,
   PowerIcon,
+  ScreenShareIcon,
   ServerCogIcon,
   ServerIcon,
   Share2Icon,
@@ -42,10 +44,12 @@ import { useTranslation } from 'react-i18next';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
+import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
+import { isMacOS } from '@/utils/platform';
 
 import Connections from './Connections';
 import { refreshDeviceList } from './const';
@@ -60,6 +64,7 @@ import {
 import { usageTextColor, useDeviceMetricSeries } from './DeviceHealth/shared';
 import { UsageBar } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
+import { ExecGrantList, GrantExecButton, showsExecGrants } from './ExecGrants';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
 import {
   getManagedDeviceStatus,
@@ -154,8 +159,8 @@ const DetailCard = ({ children, extra, icon, padded = true, title }: DetailCardP
       distribution={'space-between'}
       gap={8}
     >
-      <Flexbox horizontal align={'center'} gap={8}>
-        <Icon icon={icon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+      <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+        <Icon icon={icon} style={{ color: cssVar.colorTextTertiary }} />
         <Text fontSize={13} weight={500}>
           {title}
         </Text>
@@ -182,8 +187,8 @@ const InfoRow = ({
     distribution={'space-between'}
     gap={16}
   >
-    <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
-      <Icon icon={icon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+    <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none', fontSize: 13 }}>
+      <Icon icon={icon} style={{ color: cssVar.colorTextTertiary }} />
       <Text fontSize={13} type={'secondary'}>
         {label}
       </Text>
@@ -245,6 +250,8 @@ const StatCard = ({ detail, icon, loading, thresholds, title, value }: StatCardP
 );
 
 interface DeviceOverviewProps {
+  /** Editing the registration: the enroller, workspace owners, admins on a public device. */
+  canEdit?: boolean;
   /** Operating the device (client updates); public workspace devices allow any non-viewer member. */
   canOperate: boolean;
   device: DeviceListItem;
@@ -279,8 +286,14 @@ const KeepAwakeCard = () => {
  * Overview tab of the device detail page: runtime + spec cards, the current
  * CPU / memory / load readings, the health history, and the live connections.
  */
-const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) => {
+const DeviceOverview = ({
+  canEdit = false,
+  canOperate,
+  device,
+  isCurrent,
+}: DeviceOverviewProps) => {
   const { t } = useTranslation('setting');
+  const { t: tDevice } = useTranslation('device');
   const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope);
   const usage = latestUsageView({ data, error });
   const latest = usage.loading ? null : usage.latest;
@@ -371,7 +384,7 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
             {platformLabel ? (
               <>
                 <span style={{ color: cssVar.colorTextSecondary, display: 'flex' }}>
-                  {getDeviceIcon(device.platform, 14)}
+                  {getDeviceIcon(device.platform, '1em')}
                 </span>
                 <Text>{platformLabel}</Text>
               </>
@@ -440,7 +453,7 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
           <RunningTopicList deviceId={device.deviceId} />
         </DetailCard>
         <DetailCard icon={BotIcon} padded={false} title={t('devices.activity.boundAgents.title')}>
-          <BoundAgentList deviceId={device.deviceId} />
+          <BoundAgentList canOperate={canOperate} device={device} deviceId={device.deviceId} />
         </DetailCard>
       </div>
 
@@ -497,7 +510,29 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
         <Connections canEdit={canOperate} device={device} />
       </DetailCard>
 
+      {showsExecGrants(device, canEdit) && (
+        <DetailCard
+          extra={<GrantExecButton device={device} />}
+          icon={KeyRoundIcon}
+          padded={false}
+          title={t('devices.execGrants.title')}
+        >
+          <ExecGrantList deviceId={device.deviceId} />
+        </DetailCard>
+      )}
+
       {isDesktop && isCurrent && <KeepAwakeCard />}
+
+      {/* This Mac's "Always allow" viewers for desktop streaming; only a Mac publishes. */}
+      {isDesktop && isCurrent && isMacOS() && (
+        <DetailCard
+          icon={ScreenShareIcon}
+          padded={false}
+          title={tDevice('streaming.unattended.title')}
+        >
+          <UnattendedViewers rowClassName={styles.row} />
+        </DetailCard>
+      )}
 
       {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (
         <DetailCard icon={Share2Icon} padded={false} title={t('devices.share.detailLabel')}>

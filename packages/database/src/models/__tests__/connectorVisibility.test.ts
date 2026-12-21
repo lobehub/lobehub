@@ -307,6 +307,7 @@ describe('connector visibility — agent configuration', () => {
     const model = new ConnectorModel(serverDB, owner, workspaceId);
     const configurable = (row: typeof sharedRow) => ({
       agentId: null,
+      createdAt: row.createdAt,
       id: row.id,
       identifier: 'notion',
       sourceType: row.sourceType,

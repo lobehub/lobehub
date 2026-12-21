@@ -37,6 +37,7 @@ import {
   hasAppConnection,
   type MarketplaceApp,
 } from './catalog';
+import { CliConnectorConnectButton, CliConnectorConnectionCard } from './CliConnectorActions';
 import { CardSection } from './MarketCard';
 import { useAppSummary } from './useAppSummary';
 import { useMarketplaceApps } from './useMarketplaceApps';
@@ -173,7 +174,7 @@ const InfoCard = memo<{ app: MarketplaceApp }>(({ app }) => {
             <Text type={'secondary'}>{t('apps.detail.website')}</Text>
             <a href={vendorUrl} rel={'noreferrer'} target={'_blank'} {...stylex.props(styles.link)}>
               {hostOf(vendorUrl)}
-              <Icon icon={ExternalLink} size={14} />
+              <Icon icon={ExternalLink} />
             </a>
           </>
         )}
@@ -266,7 +267,14 @@ export default function AppDetail() {
                   </Text>
                 </Flexbox>
                 {inlineTool && <ConnectButton app={{ ...app, tool: inlineTool }} />}
+                {app.cliConnector && <CliConnectorConnectButton />}
               </Flexbox>
+              {app.cliConnector && (
+                <>
+                  <CliConnectorConnectionCard app={app} />
+                  <InfoCard app={app} />
+                </>
+              )}
               {channel && tool && (
                 <Segmented<'channel' | 'tools'>
                   style={{ alignSelf: 'flex-start' }}

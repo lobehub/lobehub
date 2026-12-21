@@ -24,6 +24,7 @@ const styles = createStaticStyles(({ css }) => ({
     margin-block-start: 4px;
     padding-block-start: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+    font-size: 12px;
   `,
   index: css`
     display: flex;
@@ -268,7 +269,7 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
           )}
 
           <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-            <Icon icon={ShieldCheckIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+            <Icon icon={ShieldCheckIcon} style={{ color: cssVar.colorTextTertiary }} />
             <Text color={cssVar.colorTextTertiary} fontSize={12}>
               {t('devices.connectWizard.footer')}
             </Text>

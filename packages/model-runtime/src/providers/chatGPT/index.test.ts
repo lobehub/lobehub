@@ -291,7 +291,7 @@ describe('LobeChatGPTAI', () => {
   // `400 reasoning.mode is not supported with this model` (unsupported_value),
   // leaving callSubAgent with no recovery path. The provider now strips
   // `reasoning.mode` for models outside the gpt-5.6 family.
-  it.each(['gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol'])(
+  it.each(['gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
     'strips unsupported reasoning.mode for %s',
     async (model) => {
       await instance.chat({

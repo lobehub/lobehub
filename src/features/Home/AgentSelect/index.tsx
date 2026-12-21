@@ -136,7 +136,7 @@ const AgentSelect = memo(() => {
           <Text ellipsis className={styles.name} style={{ minWidth: 0 }} weight={600}>
             {displayTitle}
           </Text>
-          <ChevronsUpDownIcon className={`${styles.chevron} agent-select-chevron`} size={12} />
+          <ChevronsUpDownIcon className={`${styles.chevron} agent-select-chevron`} size="1em" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuPortal>

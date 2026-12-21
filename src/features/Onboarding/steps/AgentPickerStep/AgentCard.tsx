@@ -3,6 +3,7 @@ import { CheckIcon } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { memo, useCallback } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { AgentTemplate } from '@/types/agentTemplate';
 
 import { styles } from './style';
@@ -45,7 +46,7 @@ const AgentCard = memo<AgentCardProps>(({ onToggle, selected, template }) => {
       <Icon
         className={cx(styles.cardCheck, !selected && styles.cardCheckHidden)}
         icon={CheckIcon}
-        size={16}
+        size={ICON_SIZE.md}
       />
     </div>
   );

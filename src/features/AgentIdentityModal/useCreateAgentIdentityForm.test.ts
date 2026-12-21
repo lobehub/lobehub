@@ -6,6 +6,7 @@ import { useUserStore } from '@/store/user';
 import {
   MAX_AVATAR_SIZE,
   useCreateAgentIdentityForm,
+  type UseCreateAgentIdentityFormOptions,
   useCreateRuntimeMode,
 } from './useCreateAgentIdentityForm';
 
@@ -99,7 +100,7 @@ vi.mock('@/store/agent', () => ({
     }),
 }));
 
-const setup = (options: { groupId?: string; visibility?: 'private' | 'public' } = {}) => {
+const setup = (options: Omit<UseCreateAgentIdentityFormOptions, 'onCreated'> = {}) => {
   const onCreated = vi.fn();
   const view = renderHook(() => useCreateAgentIdentityForm({ ...options, onCreated }));
   return { onCreated, ...view };
@@ -157,10 +158,10 @@ describe('useCreateAgentIdentityForm', () => {
     expect(result.current.avatar).toBe(initial);
   });
 
-  it('starts chat-only, so an untouched form puts no agent in a sandbox', () => {
+  it('starts on auto, so an untouched form never saves an agent without a device', () => {
     const { result } = setup();
 
-    expect(result.current.device).toBe('none');
+    expect(result.current.device).toBe('auto');
   });
 
   it('only carries explicit identity choices into a third-party runtime', () => {
@@ -197,7 +198,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(mocks.createAgent).toHaveBeenCalledExactlyOnceWith({
       config: {
-        agencyConfig: { executionTarget: 'none' },
+        agencyConfig: { executionTarget: 'auto' },
         avatar: '🦊',
         description: 'Tracks sleep',
         name: '小朵',
@@ -209,7 +210,7 @@ describe('useCreateAgentIdentityForm', () => {
     // An empty slug is left to the server to generate.
     expect(mocks.updateAgentSlug).not.toHaveBeenCalled();
     expect(mocks.refreshAgentList).toHaveBeenCalled();
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'auto' });
   });
 
   it('creates a sandbox agent with that execution target and says so to the caller', async () => {
@@ -312,7 +313,7 @@ describe('useCreateAgentIdentityForm', () => {
       scope: expect.any(String),
     });
     expect(mocks.refreshAgentConfig).toHaveBeenCalledWith('agent-new');
-    expect(onCreated).toHaveBeenCalledWith('agent-new', { device: 'none' });
+    expect(onCreated).toHaveBeenCalledWith('agent-new', { device: 'auto' });
   });
 
   it('keeps the form open on a rejected slug and does not create a second agent on retry', async () => {
@@ -344,7 +345,7 @@ describe('useCreateAgentIdentityForm', () => {
       title: '',
     });
     expect(mocks.updateAgentSlug).toHaveBeenLastCalledWith('agent-new', 'free');
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'auto' });
   });
 
   it('applies a visibility changed while the form stayed open for a rejected slug', async () => {
@@ -374,7 +375,7 @@ describe('useCreateAgentIdentityForm', () => {
 
     expect(mocks.createAgent).toHaveBeenCalledTimes(1);
     expect(mocks.setAgentVisibility).toHaveBeenCalledWith('agent-new', 'private');
-    expect(onCreated).toHaveBeenCalledWith('agent-new', { device: 'none' });
+    expect(onCreated).toHaveBeenCalledWith('agent-new', { device: 'auto' });
   });
 
   it('shows a reason instead of closing when the create fails', async () => {
@@ -436,7 +437,7 @@ describe('useCreateAgentIdentityForm', () => {
 });
 
 describe('useCreateAgentIdentityForm cloud host', () => {
-  it('creates the agent chat-only, then binds the host the deployment provisions for it', async () => {
+  it('creates the agent on auto, then binds the host the deployment provisions for it', async () => {
     const provision = vi.fn().mockResolvedValue('dev-cloud');
     mocks.cloudHost = { provision, state: 'available' };
     const { result, onCreated } = setup({ visibility: 'public' });
@@ -448,7 +449,7 @@ describe('useCreateAgentIdentityForm cloud host', () => {
 
     // Chat-only until the host exists: an unset target would fall back to a machine.
     const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
-    expect(created.config.agencyConfig).toEqual({ executionTarget: 'none' });
+    expect(created.config.agencyConfig).toEqual({ executionTarget: 'auto' });
     expect(provision).toHaveBeenCalledExactlyOnceWith({
       agentId: 'agent-new',
       name: result.current.name,
@@ -485,7 +486,7 @@ describe('useCreateAgentIdentityForm cloud host', () => {
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'cloudHost' });
   });
 
-  it('leaves the agent chat-only when the user leaves the provisioning without a host', async () => {
+  it('leaves the agent on auto when the user leaves the provisioning without a host', async () => {
     mocks.cloudHost = { provision: vi.fn().mockResolvedValue(undefined), state: 'available' };
     const { result, onCreated } = setup();
 
@@ -495,7 +496,59 @@ describe('useCreateAgentIdentityForm cloud host', () => {
     });
 
     expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'auto' });
+  });
+
+  it('binds a pre-existing device directly on create without provisioning a second cloud host', async () => {
+    const provision = vi.fn();
+    mocks.cloudHost = { provision, state: 'available' };
+    const { result, onCreated } = setup({
+      boundDevice: {
+        deviceId: 'dev-existing-cloud',
+        displayName: 'My Cloud Box',
+        isCloud: true,
+      },
+    });
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
+    expect(created.config.agencyConfig).toEqual({
+      boundDeviceId: 'dev-existing-cloud',
+      executionTarget: 'device',
+    });
+    expect(provision).not.toHaveBeenCalled();
+    expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'device' });
+  });
+
+  it('keeps a private prebound workspace device out of a public workspace agent shared config', async () => {
+    mocks.workspaceId = 'ws-1';
+    const { result, onCreated } = setup({
+      boundDevice: {
+        deviceId: 'dev-private-cloud',
+        displayName: 'Private Box',
+        isCloud: true,
+        visibility: 'private',
+      },
+      visibility: 'public',
+    });
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
+    expect(created.config).not.toHaveProperty('agencyConfig');
+    expect(mocks.updateWorkspaceUserPreference).toHaveBeenCalledExactlyOnceWith({
+      agentDeviceOverrides: {
+        'agent-new': { boundDeviceId: 'dev-private-cloud', executionTarget: 'device' },
+        'agent-other': { executionTarget: 'sandbox' },
+      },
+    });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'device' });
   });
 });
 

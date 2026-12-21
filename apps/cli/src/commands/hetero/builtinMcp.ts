@@ -5,8 +5,11 @@ import path from 'node:path';
 import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
 import {
   buildLobeHubMcpTools,
+  CallerToolBridge,
   LobeBuiltinMcpServer,
 } from '@lobechat/heterogeneous-agents/builtinMcp';
+import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
+import type { HeteroBuiltinTools, HeteroCallerTool } from '@lobechat/types';
 
 import { getTrpcClient } from '../../api/client';
 
@@ -18,6 +21,11 @@ import { getTrpcClient } from '../../api/client';
 export const startLobeCcMcpServer = async (
   operationId: string,
   provider: 'claude-code' | 'qoder',
+  callerToolOptions?: {
+    builtinTools?: HeteroBuiltinTools;
+    callerTools?: HeteroCallerTool[];
+    emit: (event: AgentStreamEvent) => void;
+  },
 ) => {
   const server = new LobeBuiltinMcpServer({
     extraTools: buildLobeHubMcpTools({
@@ -28,9 +36,17 @@ export const startLobeCcMcpServer = async (
     }),
   });
   await server.start();
+  const callerToolBridge = callerToolOptions?.callerTools?.length
+    ? new CallerToolBridge(operationId, { emit: callerToolOptions.emit })
+    : undefined;
   const bridge = server.registerOperation(
     operationId,
     new AskUserBridge(operationId, { identifier: provider, provider }),
+    {
+      builtinTools: callerToolOptions?.builtinTools,
+      callerToolBridge,
+      callerTools: callerToolOptions?.callerTools,
+    },
   );
   const configPath = path.join(os.tmpdir(), `lobe-cc-mcp-${operationId}.json`);
   await writeFile(
@@ -42,5 +58,5 @@ export const startLobeCcMcpServer = async (
     }),
     'utf8',
   );
-  return { bridge, configPath, server };
+  return { bridge, callerToolBridge, configPath, server };
 };

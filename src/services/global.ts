@@ -1,26 +1,35 @@
 import { isDesktop } from '@lobechat/const';
 import { type PartialDeep } from 'type-fest';
 
-import { type VersionResponseData } from '@/app/(backend)/api/version/route';
 import { BusinessGlobalService } from '@/business/client/services/BusinessGlobalService';
 import { lambdaClient } from '@/libs/trpc/client';
+import { type VersionResponseData } from '@/server/routeHandlers/api/version/route';
 import { getElectronStoreState } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
 import { type LobeAgentConfig } from '@/types/agent';
 import { type GlobalRuntimeConfig } from '@/types/serverConfig';
 
-const VERSION_URL = 'https://registry.npmmirror.com/@lobehub/chat/latest';
+// The app is no longer published to npm (`@lobehub/chat` stopped at 1.x), so the
+// latest stable GitHub release is the source of truth. `releases/latest` skips
+// prereleases (canary / nightly builds).
+const VERSION_URL = 'https://api.github.com/repos/lobehub/lobehub/releases/latest';
 const SERVER_VERSION_URL = '/api/version';
 
 class GlobalService extends BusinessGlobalService {
   /**
-   * get latest version from npm
+   * get latest stable version from GitHub releases
+   * @throws Error when the request fails (e.g. rate limited) or the response has no tag,
+   * so the UI can offer a retry instead of reading as "up to date"
    */
   getLatestVersion = async (): Promise<string> => {
     const res = await fetch(VERSION_URL);
-    const data = await res.json();
+    if (!res.ok) throw new Error(`Failed to fetch latest version: ${res.status}`);
 
-    return data['version'];
+    const data = await res.json();
+    const tag: unknown = data?.['tag_name'];
+    if (typeof tag !== 'string') throw new Error('Latest release has no tag name');
+
+    return tag.replace(/^v/, '');
   };
 
   /**

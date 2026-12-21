@@ -65,7 +65,7 @@ const Section = ({ children, title }: { children: ReactNode; title: string }) =>
 const ExternalLinkText = ({ href, label }: { href: string; label: string }) => (
   <a href={href} rel={'noreferrer'} target={'_blank'} {...stylex.props(styles.link)}>
     <Text ellipsis>{label}</Text>
-    <Icon icon={ExternalLink} size={14} />
+    <Icon icon={ExternalLink} />
   </a>
 );
 

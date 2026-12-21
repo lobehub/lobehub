@@ -24,7 +24,6 @@ describe('MessagesEngine', () => {
   ];
 
   const createBasicParams = (overrides?: Partial<MessagesEngineParams>): MessagesEngineParams => ({
-    enableSystemDate: false,
     messages: createBasicMessages(),
     model: 'gpt-4',
     provider: 'openai',
@@ -412,6 +411,61 @@ describe('MessagesEngine', () => {
       expect(hasHistorySummary).toBe(true);
     });
 
+    it('names a call persisted under the legacy skills id after the current one', async () => {
+      const now = Date.now();
+      const messages: UIChatMessage[] = [
+        { content: 'run it', createdAt: now, id: 'u-1', role: 'user', updatedAt: now },
+        {
+          content: '',
+          createdAt: now,
+          id: 'a-1',
+          role: 'assistant',
+          tools: [
+            {
+              apiName: 'runCommand',
+              arguments: '{"command":"ls"}',
+              id: 'call-1',
+              identifier: 'lobe-skills',
+              type: 'builtin',
+            },
+          ],
+          updatedAt: now,
+        },
+        {
+          content: 'ok',
+          createdAt: now,
+          id: 't-1',
+          plugin: {
+            apiName: 'runCommand',
+            arguments: '{"command":"ls"}',
+            identifier: 'lobe-skills',
+            type: 'builtin',
+          },
+          role: 'tool',
+          tool_call_id: 'call-1',
+          updatedAt: now,
+        },
+      ] as UIChatMessage[];
+
+      const engine = new MessagesEngine(
+        createBasicParams({
+          capabilities: {
+            isCanUseFC: () => true,
+            isCanUseVideo: () => false,
+            isCanUseVision: () => false,
+          },
+          messages,
+        }),
+      );
+
+      const result = await engine.process();
+      const assistant = result.messages.find((m) => m.role === 'assistant') as any;
+      const tool = result.messages.find((m) => m.role === 'tool') as any;
+
+      expect(assistant.tool_calls[0].function.name).toBe('builtin-skills____runCommand');
+      expect(tool.name).toBe('builtin-skills____runCommand');
+    });
+
     it('should replay local-system tool snapshots as tool results', async () => {
       const now = Date.now();
       const messages: UIChatMessage[] = [
@@ -602,33 +656,6 @@ describe('MessagesEngine', () => {
       // Should not throw
       const result = await engine.process();
       expect(result).toBeDefined();
-    });
-  });
-
-  describe('variable generators', () => {
-    it('should replace placeholders with generated values', async () => {
-      const messages: UIChatMessage[] = [
-        {
-          content: 'Today is {{date}}',
-          createdAt: Date.now(),
-          id: 'msg-1',
-          role: 'user',
-          updatedAt: Date.now(),
-        } as UIChatMessage,
-      ];
-
-      const params = createBasicParams({
-        messages,
-        variableGenerators: {
-          date: () => '2024-01-01',
-        },
-      });
-      const engine = new MessagesEngine(params);
-
-      const result = await engine.process();
-
-      const userMessage = result.messages.find((m) => m.role === 'user');
-      expect(userMessage?.content).toBe('Today is 2024-01-01');
     });
   });
 

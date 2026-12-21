@@ -159,6 +159,13 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 - 默认值：-
 - 示例：`https://device-gateway.example.com` 或 `http://your_server_ip:8788`
 
+### `LOBEHUB_URL`
+
+- 类型：可选
+- 描述：文件链接（`/f/:id`）使用的公开地址。如果另有一个域名同样指向本应用，并且它的 `/f/:id` 直接返回文件本身（例如前面套了一层会缓存文件的 CDN），就设置这个变量。不设置时文件链接使用 `APP_URL`，它的 `/f/:id` 会 302 跳到签名后的存储地址，有些模型服务商拉取图片时不跟随这个跳转。
+- 默认值：`APP_URL`
+- 示例：`https://lobehub.example.com`
+
 ### `PROXY_URL`
 
 - 类型：可选
@@ -236,27 +243,6 @@ SSRF_ALLOW_IP_ADDRESS_LIST=192.168.1.100,10.0.0.50
 - 允许访问内网 API 网关：`10.0.0.50`
 - 允许访问内网文档服务器：`172.16.0.10`
 
-### `ASSET_BASE_URL`
-
-- 类型：可选
-- 描述：构建产物（Next.js 静态资源与 SPA 包）的基础 URL。设置为 CDN 或对象存储的域名，即可让构建产物不再由应用自身分发。它对应 Next.js 的 [assetPrefix](https://nextjs.org/docs/app/api-reference/config/next-config-js/assetPrefix)。不设置时，所有资源仍由应用同源提供。
-- 默认值：-
-- 示例：`https://cdn.example.com`
-
-<Callout type={'warning'}>
-  当它指向与应用不同的域名时，该资源域名**必须**返回覆盖应用域名的 `Access-Control-Allow-Origin`
-  响应头。一旦配置了资源基础 URL，LobeHub 会在生成的 `<script>` 与 `<link>` 标签上带出
-  `crossorigin`；缺少该响应头会让浏览器拒绝执行这些资源，页面直接白屏。它同时也让这些文件的脚本报错能带着真实堆栈进入错误监控，而不是一条无信息的
-  `Script error.`。
-</Callout>
-
-### `NEXT_PUBLIC_ASSET_PREFIX`
-
-- 类型：可选，**已废弃** —— 请改用 `ASSET_BASE_URL`
-- 描述：`ASSET_BASE_URL` 的旧名称。在未设置 `ASSET_BASE_URL` 时仍会作为回退生效，并且同样受上述跨域要求约束。
-- 默认值：-
-- 示例：`https://cdn.example.com`
-
 ## 多模态理解
 
 ### `MULTIMODAL_UNDERSTANDING_PROVIDER`
@@ -303,6 +289,17 @@ MULTIMODAL_UNDERSTANDING_IMAGE_FORMATS=png,jpeg,webp
 - 范围：`1-20`
 
 此环境变量允许管理员为其部署自定义默认图片生成数量。值必须在 1 到 20 之间。如果未设置，默认为 2。用户仍可在个人设置中调整此值。
+
+## AI 视频
+
+### `FFMPEG_PATH`
+
+- 类型：可选
+- 描述：处理生成视频（读取尺寸和帧数、截取封面）所用的 ffmpeg 可执行文件路径。未设置时从 `PATH` 中查找 `ffmpeg`。
+- 默认值：`ffmpeg`（Docker 镜像中为 `/usr/local/bin/ffmpeg`）
+- 示例：`/usr/bin/ffmpeg`
+
+Docker 镜像自带 ffmpeg 并已设置此变量。自行运行服务端的其他部署方式需要自行安装 ffmpeg。
 
 ## 插件服务
 

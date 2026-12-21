@@ -28,6 +28,12 @@ export const useAgentSignalReceipts = (input: {
   agentId?: string | null;
   displayMessages: UIChatMessage[];
   enabled?: boolean;
+  /**
+   * Hold back receipts anchored to the in-flight turn (the last user message and
+   * everything after it) until the agent run finishes, so a card never lands
+   * between tool calls of a run that is still going.
+   */
+  holdLatestTurn?: boolean;
   pollingSignal?: string | null;
   topicId?: string | null;
 }) => {
@@ -83,9 +89,10 @@ export const useAgentSignalReceipts = (input: {
     () =>
       groupAgentSignalReceiptsByEffectiveAnchor({
         displayMessages: input.displayMessages,
+        holdLatestTurn: input.holdLatestTurn,
         receipts,
       }),
-    [input.displayMessages, receipts],
+    [input.displayMessages, input.holdLatestTurn, receipts],
   );
 
   return { receiptsByAnchor };
@@ -93,6 +100,7 @@ export const useAgentSignalReceipts = (input: {
 
 interface GroupAgentSignalReceiptsByEffectiveAnchorInput {
   displayMessages: UIChatMessage[];
+  holdLatestTurn?: boolean;
   receipts: AgentSignalReceiptView[];
 }
 
@@ -150,15 +158,34 @@ const resolveEffectiveAnchorMessageId = (
   return receipt.triggerMessageId;
 };
 
+/**
+ * Ids of the last non-steer user message and every row after it: the turn a running agent is
+ * still writing. Steer messages sent mid-run belong to that same turn, so the walk passes them.
+ */
+const collectLatestTurnMessageIds = (displayMessages: UIChatMessage[]) => {
+  const ids = new Set<string>();
+
+  for (let index = displayMessages.length - 1; index >= 0; index--) {
+    const message = displayMessages[index];
+    ids.add(message.id);
+    if (message.role === 'user' && !message.metadata?.steer) break;
+  }
+
+  return ids;
+};
+
 const groupAgentSignalReceiptsByEffectiveAnchor = ({
   displayMessages,
+  holdLatestTurn,
   receipts,
 }: GroupAgentSignalReceiptsByEffectiveAnchorInput) => {
   const receiptsByAnchor = new Map<string, AgentSignalReceiptView[]>();
+  const heldAnchorIds = holdLatestTurn ? collectLatestTurnMessageIds(displayMessages) : undefined;
 
   for (const receipt of receipts) {
     const anchorMessageId = resolveEffectiveAnchorMessageId(receipt, displayMessages);
     if (!anchorMessageId) continue;
+    if (heldAnchorIds?.has(anchorMessageId)) continue;
 
     receiptsByAnchor.set(anchorMessageId, [
       ...(receiptsByAnchor.get(anchorMessageId) ?? []),

@@ -199,11 +199,7 @@ export const TodoPanelHeader = memo<TodoSummaryContentProps>(({ label, summary }
 
   return (
     <div {...stylex.props(styles.header)}>
-      <Icon
-        icon={STATE_ICONS[state]}
-        size={16}
-        style={{ color: stateColor(state), flexShrink: 0 }}
-      />
+      <Icon icon={STATE_ICONS[state]} style={{ color: stateColor(state), flexShrink: 0 }} />
       <div {...stylex.props(styles.headerLabel)}>
         <span>{label}</span>
         {detail && (

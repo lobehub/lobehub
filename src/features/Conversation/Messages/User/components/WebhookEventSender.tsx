@@ -5,6 +5,7 @@ import { WebhookIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { WebhookEventAttributes } from '@/features/Conversation/Markdown/plugins/WebhookEvent/parseWebhookEvent';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
@@ -33,7 +34,7 @@ const styles = stylex.create({
 /** The webhook mark standing in for the avatar of a webhook-woken message. */
 export const WebhookEventAvatar = memo(() => (
   <span {...stylex.props(styles.mark)}>
-    <Icon icon={WebhookIcon} size={20} />
+    <Icon icon={WebhookIcon} size={ICON_SIZE.xl} />
   </span>
 ));
 

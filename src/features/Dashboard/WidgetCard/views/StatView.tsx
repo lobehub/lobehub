@@ -118,7 +118,7 @@ const StatView = memo<StatViewProps>(({ output, trend }) => {
               data-widget-delta={output.trend ?? 'flat'}
               style={{ background: tone.background, color: tone.color }}
             >
-              <Icon icon={tone.icon} size={12} />
+              <Icon icon={tone.icon} />
               {delta}
             </span>
           )}

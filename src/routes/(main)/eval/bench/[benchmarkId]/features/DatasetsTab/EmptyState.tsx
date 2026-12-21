@@ -3,6 +3,8 @@ import { Database, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   emptyCard: css`
     align-items: center;
@@ -36,7 +38,7 @@ const EmptyState = memo<EmptyStateProps>(({ onAddDataset }) => {
   return (
     <Block className={styles.emptyCard} variant={'outlined'}>
       <div className={styles.iconBox}>
-        <Icon icon={Database} size={24} style={{ color: cssVar.colorPrimary }} />
+        <Icon icon={Database} size={ICON_SIZE.xxl} style={{ color: cssVar.colorPrimary }} />
       </div>
       <Flexbox align="center" gap={4}>
         <Text weight={600}>{t('dataset.empty.title')}</Text>

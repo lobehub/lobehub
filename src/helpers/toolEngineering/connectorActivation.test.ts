@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolStoreState } from '@/store/tool/initialState';
+import type { LobeAgentChatConfig } from '@/types/agent';
 
 import {
   applyAgentConnectorActivation,
@@ -42,6 +43,18 @@ describe('getConnectorIdentifiers', () => {
       'gmail',
       'linear',
     ]);
+  });
+
+  it('leaves a CLI connector out: its switch lives in the agent plugins alone', () => {
+    const withFeishu = {
+      ...toolState,
+      connectors: [
+        ...(toolState.connectors ?? []),
+        { identifier: 'feishu', isEnabled: true, sourceType: 'builtin', status: 'connected' },
+      ],
+    } as unknown as ToolStoreState;
+
+    expect(getConnectorIdentifiers(withFeishu)).not.toContain('feishu');
   });
 });
 
@@ -86,6 +99,57 @@ describe('resolveAgentConnectorActivation', () => {
     expect(
       resolveAgentConnectorActivation({ plugins: ['legacy-custom'] }, [], state).offIds,
     ).not.toContain('legacy-custom');
+  });
+
+  it('keeps pre-cutoff user-defined MCPs and legacy custom plugins on for pre-cutoff agents', () => {
+    const state = {
+      ...toolState,
+      connectors: [
+        {
+          createdAt: '2026-11-20T00:00:00Z',
+          identifier: 'legacy-mcp',
+          isEnabled: true,
+          sourceType: 'custom',
+          status: 'connected',
+        },
+        {
+          createdAt: '2026-12-07T00:00:00Z',
+          identifier: 'new-mcp',
+          isEnabled: true,
+          sourceType: 'custom',
+          status: 'connected',
+        },
+      ],
+      installedPlugins: [{ identifier: 'legacy-custom', type: 'customPlugin' }],
+    } as unknown as ToolStoreState;
+
+    const legacyAgent = resolveAgentConnectorActivation(
+      { createdAt: '2026-11-25T00:00:00Z', plugins: [] },
+      [],
+      state,
+    );
+    expect(legacyAgent.activation.isAllowed('legacy-mcp')).toBe(true);
+    expect(legacyAgent.activation.isAllowed('legacy-custom')).toBe(true);
+    expect(legacyAgent.activation.isAllowed('new-mcp')).toBe(false);
+    expect(legacyAgent.offIds).toEqual(['new-mcp', 'agent-only-mcp']);
+
+    const disabledOnLegacyAgent = resolveAgentConnectorActivation(
+      {
+        createdAt: '2026-11-25T00:00:00Z',
+        plugins: [{ identifier: 'legacy-mcp', mode: 'disabled' }],
+      },
+      [],
+      state,
+    );
+    expect(disabledOnLegacyAgent.activation.isAllowed('legacy-mcp')).toBe(false);
+
+    const newAgent = resolveAgentConnectorActivation(
+      { createdAt: '2026-12-07T00:00:00Z', plugins: [] },
+      [],
+      state,
+    );
+    expect(newAgent.activation.isAllowed('legacy-mcp')).toBe(false);
+    expect(newAgent.activation.isAllowed('legacy-custom')).toBe(false);
   });
 
   it('leaves the connector an agent owns on by default', () => {
@@ -149,9 +213,10 @@ describe('applyAgentConnectorActivation', () => {
   });
 
   it('keeps an opted-in connector discoverable despite a legacy manual preference', () => {
+    const chatConfig: LobeAgentChatConfig = { skillActivateMode: 'manual' };
     const connectors = resolveAgentConnectorActivation(
       {
-        chatConfig: { skillActivateMode: 'manual' },
+        chatConfig,
         plugins: [{ identifier: 'linear', mode: 'auto' }],
       },
       [],

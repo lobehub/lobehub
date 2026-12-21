@@ -10,7 +10,6 @@ import { getTestDB } from '../../core/getTestDB';
 import {
   userMemories,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   users,
@@ -19,7 +18,6 @@ import type { LobeChatDatabase } from '../../type';
 import type {
   BaseCreateUserMemoryParams,
   CreateUserMemoryContextParams,
-  CreateUserMemoryExperienceParams,
   CreateUserMemoryIdentityParams,
   CreateUserMemoryPreferenceParams,
 } from '../userMemory';
@@ -86,27 +84,6 @@ function generateRandomCreateUserMemoryParams(
     memoryLayer,
     details: 'details ' + nanoid(),
   } satisfies BaseCreateUserMemoryParams;
-}
-
-function generateRandomCreateUserMemoryExperienceParams() {
-  return {
-    ...generateRandomCreateUserMemoryParams(LayersEnum.Experience),
-    experience: {
-      action: 'action ' + nanoid(),
-      actionVector: generateRandomEmbedding(),
-      keyLearning: 'keyLearning ' + nanoid(),
-      keyLearningVector: generateRandomEmbedding(),
-      metadata: {},
-      possibleOutcome: 'possibleOutcome ' + nanoid(),
-      reasoning: 'reasoning ' + nanoid(),
-      scoreConfidence: 0.5,
-      situation: 'situation ' + nanoid(),
-      situationVector: generateRandomEmbedding(),
-      tags: [],
-      type: 'learning',
-      capturedAt: new Date(),
-    },
-  } as CreateUserMemoryExperienceParams;
 }
 
 function generateRandomCreateUserMemoryIdentityParams() {
@@ -234,32 +211,6 @@ describe('UserMemoryModel', () => {
       expect(persistedContext?.tags).toEqual(['context-tag']);
     });
 
-    it('creates an experience memory and stores vectors and fallbacks', async () => {
-      const params = generateRandomCreateUserMemoryExperienceParams();
-      params.experience.metadata = { expMeta: 1 };
-      params.experience.tags = ['exp-tag'];
-      params.experience.type = null;
-
-      const { experience, memory } = await userMemoryModel.createExperienceMemory(params);
-
-      const persistedMemory = await serverDB.query.userMemories.findFirst({
-        where: eq(userMemories.id, memory.id),
-      });
-      const persistedExperience = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experience.id),
-      });
-
-      expect(persistedMemory?.metadata).toEqual({ expMeta: 1 });
-      expect(persistedMemory?.tags).toEqual(['exp-tag']);
-      expect(persistedExperience?.userMemoryId).toBe(memory.id);
-      expect(persistedExperience?.type).toBe(params.memoryType);
-      expectVectorToBeClose(persistedExperience?.actionVector, params.experience.actionVector!);
-      expectVectorToBeClose(
-        persistedExperience?.situationVector,
-        params.experience.situationVector!,
-      );
-    });
-
     it('creates a preference memory and links to the base record', async () => {
       const params = generateRandomCreateUserMemoryPreferenceParams();
       params.preference.metadata = { prefMeta: 'yes' };
@@ -289,7 +240,7 @@ describe('UserMemoryModel', () => {
   describe('delete', () => {
     it('should delete a memory by id', async () => {
       const created = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       await userMemoryModel.delete(created.id);
@@ -304,7 +255,7 @@ describe('UserMemoryModel', () => {
     it('should only delete own user memories', async () => {
       const anotherUserModel = new UserMemoryModel(serverDB, userId2);
       const created = await anotherUserModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       await userMemoryModel.delete(created.id);
@@ -319,7 +270,7 @@ describe('UserMemoryModel', () => {
 
   describe('deleteAll', () => {
     it('should delete all memories for the user', async () => {
-      await userMemoryModel.create(generateRandomCreateUserMemoryExperienceParams());
+      await userMemoryModel.create(generateRandomCreateUserMemoryPreferenceParams());
       await userMemoryModel.create(generateRandomCreateUserMemoryIdentityParams());
       await userMemoryModel.create(generateRandomCreateUserMemoryContextParams());
       await userMemoryModel.create(generateRandomCreateUserMemoryPreferenceParams());
@@ -335,7 +286,7 @@ describe('UserMemoryModel', () => {
     it('should only delete memories for the user, not others', async () => {
       // user 2
       const user2Memory = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
       await serverDB
         .update(userMemories)
@@ -361,8 +312,8 @@ describe('UserMemoryModel', () => {
 
   describe('remove layered entries', () => {
     it('removes context entry and linked base memories only for current user', async () => {
-      const experienceMemory = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+      const firstMemory = await userMemoryModel.create(
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
       const preferenceMemory = await userMemoryModel.create(
         generateRandomCreateUserMemoryPreferenceParams(),
@@ -370,7 +321,7 @@ describe('UserMemoryModel', () => {
 
       const anotherUserModel = new UserMemoryModel(serverDB, userId2);
       const otherMemory = await anotherUserModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       const contextId = idGenerator('memory');
@@ -378,7 +329,7 @@ describe('UserMemoryModel', () => {
         description: 'context to remove',
         id: contextId,
         userId,
-        userMemoryIds: [experienceMemory.id, preferenceMemory.id, otherMemory.id],
+        userMemoryIds: [firstMemory.id, preferenceMemory.id, otherMemory.id],
       });
 
       const removed = await userMemoryModel.removeContextEntry(contextId);
@@ -387,8 +338,8 @@ describe('UserMemoryModel', () => {
       const deletedContext = await serverDB.query.userMemoriesContexts.findFirst({
         where: eq(userMemoriesContexts.id, contextId),
       });
-      const deletedExperience = await serverDB.query.userMemories.findFirst({
-        where: eq(userMemories.id, experienceMemory.id),
+      const deletedFirst = await serverDB.query.userMemories.findFirst({
+        where: eq(userMemories.id, firstMemory.id),
       });
       const deletedPreference = await serverDB.query.userMemories.findFirst({
         where: eq(userMemories.id, preferenceMemory.id),
@@ -398,7 +349,7 @@ describe('UserMemoryModel', () => {
       });
 
       expect(deletedContext).toBeUndefined();
-      expect(deletedExperience).toBeUndefined();
+      expect(deletedFirst).toBeUndefined();
       expect(deletedPreference).toBeUndefined();
       expect(otherUserMemory).toBeDefined();
     });
@@ -416,32 +367,6 @@ describe('UserMemoryModel', () => {
         where: eq(userMemoriesContexts.id, context.id),
       });
       expect(persisted).toBeDefined();
-    });
-
-    it('removes experience entry together with its base memory', async () => {
-      const baseMemory = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
-      );
-      const experienceId = idGenerator('memory');
-      await serverDB.insert(userMemoriesExperiences).values({
-        ...generateRandomCreateUserMemoryExperienceParams().experience,
-        id: experienceId,
-        userId,
-        userMemoryId: baseMemory.id,
-      });
-
-      const removed = await userMemoryModel.removeExperienceEntry(experienceId);
-
-      expect(removed).toBe(true);
-      const persistedExperience = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experienceId),
-      });
-      const persistedBase = await serverDB.query.userMemories.findFirst({
-        where: eq(userMemories.id, baseMemory.id),
-      });
-
-      expect(persistedExperience).toBeUndefined();
-      expect(persistedBase).toBeUndefined();
     });
 
     it('removes preference entry and keeps other users data intact', async () => {
@@ -482,24 +407,6 @@ describe('UserMemoryModel', () => {
 
   describe('search', () => {
     it('should return layered results with split limits', async () => {
-      const experienceMemoryOne = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
-      );
-      await serverDB.insert(userMemoriesExperiences).values({
-        ...generateRandomCreateUserMemoryExperienceParams().experience,
-        userId,
-        userMemoryId: experienceMemoryOne.id,
-      });
-
-      const experienceMemoryTwo = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
-      );
-      await serverDB.insert(userMemoriesExperiences).values({
-        ...generateRandomCreateUserMemoryExperienceParams().experience,
-        userId,
-        userMemoryId: experienceMemoryTwo.id,
-      });
-
       const preferenceMemoryOne = await userMemoryModel.create(
         generateRandomCreateUserMemoryPreferenceParams(),
       );
@@ -521,29 +428,27 @@ describe('UserMemoryModel', () => {
       await serverDB.insert(userMemoriesContexts).values({
         ...generateRandomCreateUserMemoryContextParams().context,
         userId,
-        userMemoryIds: [experienceMemoryOne.id, preferenceMemoryOne.id],
+        userMemoryIds: [preferenceMemoryOne.id],
       });
       await serverDB.insert(userMemoriesContexts).values({
         ...generateRandomCreateUserMemoryContextParams().context,
         userId,
-        userMemoryIds: [experienceMemoryTwo.id, preferenceMemoryTwo.id],
+        userMemoryIds: [preferenceMemoryTwo.id],
       });
 
       const result = await userMemoryModel.search({
         limit: 5,
         limits: {
           contexts: 1,
-          experiences: 1,
           preferences: 1,
         },
       });
 
-      expect(result.experiences).toHaveLength(1);
       expect(result.preferences).toHaveLength(1);
       expect(result.contexts).toHaveLength(1);
     });
 
-    it('ranks contexts, experiences, and preferences by embedding similarity', async () => {
+    it('ranks contexts and preferences by embedding similarity', async () => {
       const now = new Date('2024-01-01T00:00:00.000Z');
       const axis0 = createAxisVector();
       const axis1 = createAxisVector(1024, 1);
@@ -568,60 +473,6 @@ describe('UserMemoryModel', () => {
           id: farContextId,
           updatedAt: now,
           userId,
-        },
-      ]);
-
-      const closeExperienceMemoryId = idGenerator('memory');
-      const farExperienceMemoryId = idGenerator('memory');
-      await serverDB.insert(userMemories).values([
-        {
-          accessedAt: now,
-          createdAt: now,
-          id: closeExperienceMemoryId,
-          lastAccessedAt: now,
-          memoryLayer: 'experience',
-          summary: 'close experience base',
-          updatedAt: now,
-          userId,
-        },
-        {
-          accessedAt: now,
-          createdAt: now,
-          id: farExperienceMemoryId,
-          lastAccessedAt: now,
-          memoryLayer: 'experience',
-          summary: 'far experience base',
-          updatedAt: now,
-          userId,
-        },
-      ]);
-
-      const closeExperienceId = idGenerator('memory');
-      const farExperienceId = idGenerator('memory');
-      await serverDB.insert(userMemoriesExperiences).values([
-        {
-          accessedAt: now,
-          action: 'close action',
-          actionVector: axis0,
-          createdAt: now,
-          id: closeExperienceId,
-          situation: 'close situation',
-          situationVector: axis0,
-          updatedAt: now,
-          userId,
-          userMemoryId: closeExperienceMemoryId,
-        },
-        {
-          accessedAt: now,
-          action: 'far action',
-          actionVector: axis1,
-          createdAt: now,
-          id: farExperienceId,
-          situation: 'far situation',
-          situationVector: axis1,
-          updatedAt: now,
-          userId,
-          userMemoryId: farExperienceMemoryId,
         },
       ]);
 
@@ -679,13 +530,11 @@ describe('UserMemoryModel', () => {
         embedding: axis0,
         limits: {
           contexts: 2,
-          experiences: 2,
           preferences: 2,
         },
       });
 
       expect(result.contexts[0]?.id).toBe(closeContextId);
-      expect(result.experiences[0]?.id).toBe(closeExperienceId);
       expect(result.preferences[0]?.id).toBe(closePreferenceId);
     });
   });
@@ -693,11 +542,9 @@ describe('UserMemoryModel', () => {
   describe('search helpers', () => {
     it('returns empty arrays when limit is zero or negative', async () => {
       const contexts = await userMemoryModel.searchContexts({ limit: 0 });
-      const experiences = await userMemoryModel.searchExperiences({ limit: -1 });
       const preferences = await userMemoryModel.searchPreferences({ limit: 0 });
 
       expect(contexts).toEqual([]);
-      expect(experiences).toEqual([]);
       expect(preferences).toEqual([]);
     });
 
@@ -806,7 +653,7 @@ describe('UserMemoryModel', () => {
         {
           id: idGenerator('memory'),
           lastAccessedAt: now,
-          memoryLayer: 'experience',
+          memoryLayer: 'preference',
           tags: ['beta'],
           userId,
         },
@@ -989,14 +836,11 @@ describe('UserMemoryModel', () => {
 
     it('returns newly inserted layered memories when querying without filters', async () => {
       const contextInput = generateRandomCreateUserMemoryContextParams();
-      const experienceInput = generateRandomCreateUserMemoryExperienceParams();
       const preferenceInput = generateRandomCreateUserMemoryPreferenceParams();
       const identityDescription = 'identity ' + nanoid();
 
       const { context, memory: contextMemory } =
         await userMemoryModel.createContextMemory(contextInput);
-      const { experience, memory: experienceMemory } =
-        await userMemoryModel.createExperienceMemory(experienceInput);
       const { preference, memory: preferenceMemory } =
         await userMemoryModel.createPreferenceMemory(preferenceInput);
       const { identityId, userMemoryId: identityMemoryId } = await userMemoryModel.addIdentityEntry(
@@ -1026,18 +870,6 @@ describe('UserMemoryModel', () => {
       expect(contextItem.layer).toBe(LayersEnum.Context);
       expect(contextItem.context.description).toBe(context.description);
       expect(contextItem.context.userMemoryIds).toEqual([contextMemory.id]);
-
-      const experienceResult = await userMemoryModel.queryMemories({
-        layer: LayersEnum.Experience,
-        sort: 'scoreConfidence',
-      });
-
-      expect(experienceResult.total).toBe(1);
-      expect(experienceResult.items).toHaveLength(1);
-      const experienceItem = experienceResult.items[0] as any;
-      expect(experienceItem.layer).toBe(LayersEnum.Experience);
-      expect(experienceItem.experience.situation).toBe(experience.situation);
-      expect(experienceItem.experience.userMemoryId).toBe(experienceMemory.id);
 
       const preferenceResult = await userMemoryModel.queryMemories({
         layer: LayersEnum.Preference,
@@ -1118,7 +950,7 @@ describe('UserMemoryModel', () => {
   describe('findById', () => {
     it('returns own memories and updates access metrics', async () => {
       const created = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       const before = await serverDB.query.userMemories.findFirst({
@@ -1146,7 +978,7 @@ describe('UserMemoryModel', () => {
     it('does not expose or mutate memories belonging to other users', async () => {
       const anotherUserModel = new UserMemoryModel(serverDB, userId2);
       const otherMemory = await anotherUserModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       const found = await userMemoryModel.findById(otherMemory.id);
@@ -1222,13 +1054,13 @@ describe('UserMemoryModel', () => {
 
     it('returns undefined for memories owned by another user', async () => {
       const otherModel = new UserMemoryModel(serverDB, userId2);
-      const { experience, memory } = await otherModel.createExperienceMemory(
-        generateRandomCreateUserMemoryExperienceParams(),
+      const { preference, memory } = await otherModel.createPreferenceMemory(
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       const detail = await userMemoryModel.getMemoryDetail({
-        id: experience.id,
-        layer: LayersEnum.Experience,
+        id: preference.id,
+        layer: LayersEnum.Preference,
       });
 
       expect(detail).toBeUndefined();
@@ -1244,7 +1076,7 @@ describe('UserMemoryModel', () => {
   describe('update', () => {
     it('updates mutable fields for own memories only', async () => {
       const created = await userMemoryModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
       // Backdate both stamps: create (DB now()) and update (JS clock) can share a millisecond.
       await serverDB.execute(
@@ -1269,7 +1101,7 @@ describe('UserMemoryModel', () => {
     it('ignores updates for memories owned by other users', async () => {
       const anotherUserModel = new UserMemoryModel(serverDB, userId2);
       const otherMemory = await anotherUserModel.create(
-        generateRandomCreateUserMemoryExperienceParams(),
+        generateRandomCreateUserMemoryPreferenceParams(),
       );
 
       await userMemoryModel.update(otherMemory.id, {
@@ -1425,71 +1257,6 @@ describe('UserMemoryModel', () => {
 
       expect(persisted?.updatedAt.getTime()).toBe(timestamp.getTime());
       expectVectorToBeClose(persisted?.descriptionVector, descriptionVector);
-    });
-
-    it('updates experience vectors without touching unspecified fields', async () => {
-      const experienceId = idGenerator('memory');
-      const originalSituationVector = generateRandomEmbedding();
-      const originalKeyLearningVector = generateRandomEmbedding();
-      const originalActionVector = generateRandomEmbedding();
-
-      await serverDB.insert(userMemoriesExperiences).values({
-        action: 'action',
-        actionVector: originalActionVector,
-        id: experienceId,
-        keyLearning: 'key learning',
-        keyLearningVector: originalKeyLearningVector,
-        situation: 'situation',
-        situationVector: originalSituationVector,
-        userId,
-      });
-
-      const updatedActionVector = generateRandomEmbedding();
-
-      await userMemoryModel.updateExperienceVectors(experienceId, {
-        actionVector: updatedActionVector,
-      });
-
-      const updated = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experienceId),
-      });
-
-      expectVectorToBeClose(updated?.actionVector, updatedActionVector);
-      expectVectorToBeClose(updated?.situationVector, originalSituationVector);
-      expectVectorToBeClose(updated?.keyLearningVector, originalKeyLearningVector);
-    });
-
-    it('updates multiple experience vector fields and supports null assignments', async () => {
-      const experienceId = idGenerator('memory');
-      const originalSituationVector = generateRandomEmbedding();
-      const originalKeyLearningVector = generateRandomEmbedding();
-      const originalActionVector = generateRandomEmbedding();
-
-      await serverDB.insert(userMemoriesExperiences).values({
-        action: 'action',
-        actionVector: originalActionVector,
-        id: experienceId,
-        keyLearning: 'key learning',
-        keyLearningVector: originalKeyLearningVector,
-        situation: 'situation',
-        situationVector: originalSituationVector,
-        userId,
-      });
-
-      const newSituationVector = generateRandomEmbedding();
-
-      await userMemoryModel.updateExperienceVectors(experienceId, {
-        keyLearningVector: null,
-        situationVector: newSituationVector,
-      });
-
-      const updated = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.id, experienceId),
-      });
-
-      expectVectorToBeClose(updated?.situationVector, newSituationVector);
-      expect(updated?.keyLearningVector).toBeNull();
-      expectVectorToBeClose(updated?.actionVector, originalActionVector);
     });
   });
 
@@ -1923,14 +1690,6 @@ describe('UserMemoryModel', () => {
 
   describe('access metrics', () => {
     it('should update accessedAt for each layer table', async () => {
-      const experienceParams = generateRandomCreateUserMemoryExperienceParams();
-      const experienceMemory = await userMemoryModel.create(experienceParams);
-      await serverDB.insert(userMemoriesExperiences).values({
-        ...experienceParams.experience,
-        userId,
-        userMemoryId: experienceMemory.id,
-      });
-
       const preferenceParams = generateRandomCreateUserMemoryPreferenceParams();
       const preferenceMemory = await userMemoryModel.create(preferenceParams);
       await serverDB.insert(userMemoriesPreferences).values({
@@ -1943,16 +1702,13 @@ describe('UserMemoryModel', () => {
       await serverDB.insert(userMemoriesContexts).values({
         ...contextParams.context,
         userId,
-        userMemoryIds: [experienceMemory.id, preferenceMemory.id],
+        userMemoryIds: [preferenceMemory.id],
       });
 
       const beforeContexts = await serverDB.query.userMemoriesContexts.findMany({
         where: eq(userMemoriesContexts.userId, userId),
       });
 
-      const beforeExperience = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.userMemoryId, experienceMemory.id),
-      });
       const beforePreference = await serverDB.query.userMemoriesPreferences.findFirst({
         where: eq(userMemoriesPreferences.userMemoryId, preferenceMemory.id),
       });
@@ -1963,9 +1719,6 @@ describe('UserMemoryModel', () => {
 
       await userMemoryModel.search({ limit: 10 });
 
-      const afterExperience = await serverDB.query.userMemoriesExperiences.findFirst({
-        where: eq(userMemoriesExperiences.userMemoryId, experienceMemory.id),
-      });
       const afterPreference = await serverDB.query.userMemoriesPreferences.findFirst({
         where: eq(userMemoriesPreferences.userMemoryId, preferenceMemory.id),
       });
@@ -1978,12 +1731,6 @@ describe('UserMemoryModel', () => {
             where: eq(userMemories.userId, userId),
           })
         ).map((memory) => [memory.id, memory]),
-      );
-
-      expect(beforeExperience?.accessedAt?.getTime()).toBeDefined();
-      expect(afterExperience?.accessedAt?.getTime()).toBeDefined();
-      expect(afterExperience!.accessedAt.getTime()).toBeGreaterThanOrEqual(
-        beforeExperience!.accessedAt.getTime(),
       );
 
       expect(beforePreference?.accessedAt?.getTime()).toBeDefined();
@@ -2000,7 +1747,7 @@ describe('UserMemoryModel', () => {
         );
       });
 
-      const updatedIds = new Set([experienceMemory.id, preferenceMemory.id]);
+      const updatedIds = new Set([preferenceMemory.id]);
 
       for (const before of beforeBaseMemories) {
         const after = afterBaseMemoryMap.get(before.id);

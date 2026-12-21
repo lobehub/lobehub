@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
+import { ordinaryDocumentAccessScope } from '@lobechat/types';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import {
   AGENT_SKILL_TEMPLATE_ID,
@@ -6,7 +20,11 @@ import {
   DOCUMENT_FOLDER_TYPE,
   documents,
   knowledgeBaseFiles,
+  knowledgeBases,
 } from '../../../schemas';
+import type { LobeChatDatabase, Transaction } from '../../../type';
+import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
+import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { isUuid } from '../../../utils/uuid';
 import { deriveAgentDocumentFields } from '../deriveFields';
 import { canReadDocument, parseLoadRules } from '../policy';
@@ -345,8 +363,11 @@ export async function listExistingDocumentIds(
 }
 
 /**
- * Which backing documents are knowledge-base items: filed directly under a knowledge base or
+ * Which backing documents are knowledge-base items: filed directly under a user library or
  * backed by a file added to one.
+ *
+ * An agent's or project's dedicated space does not count: it only stores what its owner
+ * wrote, so a document there has no life apart from its bindings.
  *
  * Use when:
  * - Removing a document from an agent must not revoke the same document where it is still a
@@ -366,11 +387,15 @@ export async function listKnowledgeBaseMemberIds(
     .selectDistinct({ id: documents.id })
     .from(documents)
     .leftJoin(knowledgeBaseFiles, eq(documents.fileId, knowledgeBaseFiles.fileId))
+    .leftJoin(knowledgeBases, eq(documents.knowledgeBaseId, knowledgeBases.id))
     .where(
       and(
         documentOwnership(ctx),
         inArray(documents.id, ids),
-        or(isNotNull(documents.knowledgeBaseId), isNotNull(knowledgeBaseFiles.fileId)),
+        or(
+          and(isNotNull(documents.knowledgeBaseId), isUserKnowledgeBase()),
+          isNotNull(knowledgeBaseFiles.fileId),
+        ),
       ),
     );
 
@@ -562,4 +587,49 @@ export async function listDeletedByAgent(
     .orderBy(desc(agentDocuments.deletedAt), desc(agentDocuments.updatedAt));
 
   return results.map(({ settings, doc }) => toAgentDocument(settings, doc));
+}
+
+/**
+ * Bindings of these agents, trashed ones included, with the documents they bind.
+ *
+ * Expects:
+ * - `trx` is the caller-owned transaction about to delete them.
+ */
+export async function listBindingsByAgents(
+  ctx: AgentDocumentContext,
+  trx: Transaction,
+  agentIds: string[],
+): Promise<{ documentId: string; id: string }[]> {
+  return trx
+    .select({ documentId: agentDocuments.documentId, id: agentDocuments.id })
+    .from(agentDocuments)
+    .where(and(agentDocOwnership(ctx), inArray(agentDocuments.agentId, agentIds)));
+}
+
+/**
+ * Trashed bindings, across every owner, whose deletion predates `deletedBefore`
+ * — oldest first, so a bounded sweep drains the backlog in order. Visitor-owned
+ * share documents are excluded: an owner-scoped purge cannot reach them.
+ */
+export async function listExpiredTrash(
+  db: LobeChatDatabase,
+  options: { deletedBefore: Date; limit: number },
+): Promise<{ agentId: string; id: string; userId: string; workspaceId: string | null }[]> {
+  return db
+    .select({
+      agentId: agentDocuments.agentId,
+      id: agentDocuments.id,
+      userId: agentDocuments.userId,
+      workspaceId: agentDocuments.workspaceId,
+    })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(documents.id, agentDocuments.documentId))
+    .where(
+      and(
+        lte(agentDocuments.deletedAt, options.deletedBefore),
+        documentMatchesAccessScope(documents.metadata, ordinaryDocumentAccessScope),
+      ),
+    )
+    .orderBy(asc(agentDocuments.deletedAt), asc(agentDocuments.id))
+    .limit(options.limit);
 }

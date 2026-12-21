@@ -10,10 +10,12 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { marketSDK, marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { generateTrustedClientToken } from '@/libs/trusted-client';
+import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
 
 import { mapMarketError } from './marketError';
 
-const MARKET_BASE_URL = process.env.MARKET_BASE_URL || 'https://market.lobehub.com';
+/** Public origin, kept for the Market OIDC userinfo request, which belongs to sign-in. */
+const MARKET_BASE_URL = getMarketPublicBaseUrl();
 
 interface MarketUserInfo {
   accountId: number;
@@ -270,7 +272,7 @@ export const agentGroupRouter = router({
 
       try {
         // Call Market API directly to fork agent group
-        const forkUrl = `${MARKET_BASE_URL}/api/v1/agent-groups/${input.sourceIdentifier}/fork`;
+        const forkUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/${input.sourceIdentifier}/fork`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -363,7 +365,7 @@ export const agentGroupRouter = router({
       log('getAgentGroupForkSource input: %O', input);
 
       try {
-        const forkSourceUrl = `${MARKET_BASE_URL}/api/v1/agent-groups/${input.identifier}/fork-source`;
+        const forkSourceUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/${input.identifier}/fork-source`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -421,7 +423,7 @@ export const agentGroupRouter = router({
       log('getAgentGroupForks input: %O', input);
 
       try {
-        const forksUrl = `${MARKET_BASE_URL}/api/v1/agent-groups/${input.identifier}/forks`;
+        const forksUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/${input.identifier}/forks`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -504,7 +506,7 @@ export const agentGroupRouter = router({
         if (input.status) params.append('status', input.status);
         if (input.visibility) params.append('visibility', input.visibility);
 
-        const listUrl = `${MARKET_BASE_URL}/api/v1/agent-groups/list?${params.toString()}`;
+        const listUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/list?${params.toString()}`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',

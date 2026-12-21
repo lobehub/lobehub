@@ -4,7 +4,7 @@ import type {
   TaskActivityLogPayload,
   TaskActivityLogType,
 } from '@lobechat/types';
-import { isNotNull, isNull } from 'drizzle-orm';
+import { isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   foreignKey,
   index,
@@ -128,6 +128,8 @@ export const tasks = pgTable(
     index('tasks_assignee_user_id_idx').on(t.assigneeUserId),
     index('tasks_assignee_agent_id_idx').on(t.assigneeAgentId),
     index('tasks_parent_task_id_idx').on(t.parentTaskId),
+    // Lookup for the ON DELETE action when a topic is hard-deleted (recycle-bin purge).
+    index('tasks_current_topic_id_idx').on(t.currentTopicId).where(isNotNull(t.currentTopicId)),
     index('tasks_status_idx').on(t.status),
     index('tasks_priority_idx').on(t.priority),
     index('tasks_automation_mode_idx').on(t.automationMode),
@@ -281,6 +283,10 @@ export const taskTopics = pgTable(
     index('task_topics_topic_id_idx').on(t.topicId),
     index('task_topics_user_id_idx').on(t.userId),
     index('task_topics_status_idx').on(t.taskId, t.status),
+    // The sweeps look for runs still marked running across all users; only a few are at a time.
+    index('task_topics_running_operation_id_idx')
+      .on(t.operationId)
+      .where(sql`${t.status} = 'running'`),
     index('task_topics_workspace_id_idx').on(t.workspaceId),
     index('task_topics_workspace_visibility_idx').on(t.workspaceId, t.visibility, t.userId),
   ],
@@ -448,6 +454,8 @@ export const taskActivities = pgTable(
   },
   (t) => [
     index('task_activities_task_id_idx').on(t.taskId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('task_activities_actor_agent_id_idx').on(t.actorAgentId).where(isNotNull(t.actorAgentId)),
     index('task_activities_user_id_idx').on(t.userId),
     index('task_activities_workspace_id_idx').on(t.workspaceId),
     index('task_activities_workspace_visibility_idx').on(t.workspaceId, t.visibility, t.userId),

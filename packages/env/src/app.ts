@@ -1,33 +1,20 @@
 import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 
-const isInVercel = process.env.VERCEL === '1';
-
-// Vercel URL fallback order (by stability):
-// 1. VERCEL_PROJECT_PRODUCTION_URL - project level, most stable
-// 2. VERCEL_URL - deployment level, changes every deployment
-// 3. VERCEL_BRANCH_URL - branch level, stable across deployments on same branch
-const getVercelUrl = () => {
-  if (process.env.VERCEL_ENV === 'production' && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
-  return `https://${process.env.VERCEL_BRANCH_URL}`;
-};
-
 const APP_URL =
   process.env.APP_URL ||
-  (isInVercel
-    ? getVercelUrl()
-    : process.env.NODE_ENV === 'development'
-      ? `http://localhost:${process.env.PORT || 3010}`
-      : `http://localhost:${process.env.PORT || 3210}`);
+  (process.env.NODE_ENV === 'development'
+    ? `http://localhost:${process.env.PORT || 3010}`
+    : `http://localhost:${process.env.PORT || 3210}`);
 
 // INTERNAL_APP_URL is used for server-to-server calls to bypass CDN/proxy
 // Falls back to APP_URL if not set
 const INTERNAL_APP_URL = process.env.INTERNAL_APP_URL || APP_URL;
+
+// LOBEHUB_URL is the public origin used for `/f/:id` file links. Set it when another
+// host serves the same app and answers `/f/:id` with the file itself (e.g. a CDN in
+// front that caches it), instead of APP_URL's 302 to signed storage. Falls back to APP_URL.
+const LOBEHUB_URL = process.env.LOBEHUB_URL?.trim() || undefined;
 
 const ASSISTANT_INDEX_URL = 'https://registry.npmmirror.com/@lobehub/agents-index/v1/files/public';
 
@@ -50,10 +37,9 @@ export const getAppConfig = () => {
 
       APP_URL: z.string(),
       INTERNAL_APP_URL: z.string().optional(),
+      LOBEHUB_URL: z.string().url().optional(),
       VIDEO_GENERATION_PREFER_WEBHOOK: z.boolean().optional(),
       WEBHOOK_PROXY_URL: z.string().url().optional(),
-      VERCEL_EDGE_CONFIG: z.string().optional(),
-      MIDDLEWARE_REWRITE_THROUGH_LOCAL: z.boolean().optional(),
 
       CDN_USE_GLOBAL: z.boolean().optional(),
       CUSTOM_FONT_FAMILY: z.string().optional(),
@@ -63,6 +49,12 @@ export const getAppConfig = () => {
       SSRF_ALLOW_IP_ADDRESS_LIST: z.string().optional(),
 
       MARKET_BASE_URL: z.string().optional(),
+      /**
+       * Server-to-server Market endpoint, e.g. a private network address the
+       * browser cannot reach. Only server-side API requests use it; sign-in and
+       * URLs returned to clients keep MARKET_BASE_URL. Falls back to MARKET_BASE_URL.
+       */
+      MARKET_INTERNAL_URL: z.string().url().optional(),
       MARKET_SKILL_INSTALL_BASE_URL: z.string().url().optional(),
       /**
        * Trusted Client Secret for Market API authentication
@@ -131,13 +123,11 @@ export const getAppConfig = () => {
 
       PLUGIN_SETTINGS: process.env.PLUGIN_SETTINGS,
 
-      VERCEL_EDGE_CONFIG: process.env.VERCEL_EDGE_CONFIG,
-
       APP_URL,
       INTERNAL_APP_URL,
+      LOBEHUB_URL,
       VIDEO_GENERATION_PREFER_WEBHOOK: process.env.VIDEO_GENERATION_PREFER_WEBHOOK === '1',
       WEBHOOK_PROXY_URL: process.env.WEBHOOK_PROXY_URL,
-      MIDDLEWARE_REWRITE_THROUGH_LOCAL: process.env.MIDDLEWARE_REWRITE_THROUGH_LOCAL === '1',
 
       CUSTOM_FONT_FAMILY: process.env.CUSTOM_FONT_FAMILY,
       CUSTOM_FONT_URL: process.env.CUSTOM_FONT_URL,
@@ -146,6 +136,7 @@ export const getAppConfig = () => {
       SSRF_ALLOW_PRIVATE_IP_ADDRESS: process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS === '1',
       SSRF_ALLOW_IP_ADDRESS_LIST: process.env.SSRF_ALLOW_IP_ADDRESS_LIST,
       MARKET_BASE_URL: process.env.MARKET_BASE_URL,
+      MARKET_INTERNAL_URL: process.env.MARKET_INTERNAL_URL?.trim() || undefined,
       MARKET_SKILL_INSTALL_BASE_URL: process.env.MARKET_SKILL_INSTALL_BASE_URL || undefined,
 
       MARKET_TRUSTED_CLIENT_SECRET: process.env.MARKET_TRUSTED_CLIENT_SECRET,

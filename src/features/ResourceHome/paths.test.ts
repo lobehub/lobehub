@@ -23,6 +23,12 @@ describe('resolveResourceRoute', () => {
     expect(route('/resource/drive')).toEqual({ category: FilesTabs.All, kind: 'drive' });
   });
 
+  it('opens the unlinked files view, with or without a workspace prefix', () => {
+    expect(route('/resource/drive/unlinked')).toEqual({ kind: 'driveUnlinked' });
+    expect(route('/team/resource/drive/unlinked/')).toEqual({ kind: 'driveUnlinked' });
+    expect(resolveDocsSection('/resource/drive/unlinked')).toBe('drive');
+  });
+
   it.each([
     ['documents', FilesTabs.Documents],
     ['images', FilesTabs.Images],

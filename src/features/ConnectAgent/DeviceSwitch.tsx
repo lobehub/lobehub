@@ -51,7 +51,7 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
         disabled: option.disabled,
         label: (
           <Flexbox horizontal align={'center'} gap={8}>
-            {isCloud ? <Icon icon={CloudIcon} size={14} /> : getDeviceIcon(device.platform, 14)}
+            {isCloud ? <Icon icon={CloudIcon} /> : getDeviceIcon(device.platform, '1em')}
             <span>{deviceLabel(device)}</span>
             {!device.online && (
               <Text fontSize={12} type={'secondary'}>
@@ -75,11 +75,7 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
             {
               label: (
                 <Flexbox horizontal align={'center'} gap={8}>
-                  {localRow ? (
-                    getDeviceIcon(localRow.platform, 14)
-                  ) : (
-                    <Icon icon={LaptopIcon} size={14} />
-                  )}
+                  {localRow ? getDeviceIcon(localRow.platform, '1em') : <Icon icon={LaptopIcon} />}
                   <span>{localLabel}</span>
                   <Tag size={'small'} style={{ flex: 'none' }}>
                     {t('picker.thisDevice', { ns: 'device' })}

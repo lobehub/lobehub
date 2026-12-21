@@ -158,7 +158,7 @@ const DiscoverCatalogHeader = ({
       <Flexbox gap={4}>
         {group && (
           <WorkspaceLink replace to={group.backTo} {...stylex.props(styles.back)}>
-            <ChevronLeft aria-hidden size={16} />
+            <ChevronLeft aria-hidden size="1em" />
             {title}
           </WorkspaceLink>
         )}

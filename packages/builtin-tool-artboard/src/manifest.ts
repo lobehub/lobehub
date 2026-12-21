@@ -133,7 +133,7 @@ export const ArtboardManifest: BuiltinToolManifest = {
   api: [
     {
       description:
-        "Create the artboard for a requirement task: the HTML pages and images it shows (files), groups of boards, edges for the user journey, and rounds of options for the user to choose from. Without taskId it uses this run's task, or creates a task titled `title` in the current project. One task has at most one artboard.",
+        'Create an artboard for a requirement: the HTML pages and images it shows (files), groups of boards, edges for the user journey, and rounds of options for the user to choose from. It belongs to this conversation, and to the current project when there is one. Pass taskId only to link an existing task (one task has at most one artboard); otherwise no task is created until the artboard is finalized.',
       name: ArtboardApiName.createArtboard,
       parameters: {
         additionalProperties: false,
@@ -145,7 +145,10 @@ export const ArtboardManifest: BuiltinToolManifest = {
             items: opSchema,
             type: 'array',
           },
-          taskId: { description: 'Task id or identifier such as PRJ-12.', type: 'string' },
+          taskId: {
+            description: 'Existing task to link, by id or identifier such as PRJ-12.',
+            type: 'string',
+          },
           title: { description: 'Board title, usually the requirement.', type: 'string' },
         },
         required: ['title'],
@@ -206,7 +209,8 @@ export const ArtboardManifest: BuiltinToolManifest = {
       },
     },
     {
-      description: 'List the artboards in the current project.',
+      description:
+        'List the artboards of the current project, or of this conversation outside a project.',
       name: ArtboardApiName.listArtboards,
       parameters: { additionalProperties: false, properties: {}, type: 'object' },
     },

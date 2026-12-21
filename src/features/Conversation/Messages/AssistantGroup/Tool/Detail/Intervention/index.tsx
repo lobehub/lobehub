@@ -34,11 +34,22 @@ interface InterventionProps {
   id: string;
   identifier: string;
   requestArgs: string;
+  /** See `BuiltinInterventionProps.showsConversation`. */
+  showsConversation?: boolean;
   toolCallId: string;
 }
 
 const Intervention = memo<InterventionProps>(
-  ({ requestArgs, id, identifier, apiName, toolCallId, assistantGroupId, actionsPortalTarget }) => {
+  ({
+    requestArgs,
+    id,
+    identifier,
+    apiName,
+    toolCallId,
+    assistantGroupId,
+    actionsPortalTarget,
+    showsConversation,
+  }) => {
     const approvalMode = useUserStore(toolInterventionSelectors.approvalMode);
     const { canUseResource } = useConversationResourceAccess();
     const [isEditing, setIsEditing] = useState(false);
@@ -253,6 +264,7 @@ const Intervention = memo<InterventionProps>(
               interactionMode="custom"
               messageId={id}
               registerBeforeApprove={registerBeforeApprove}
+              showsConversation={showsConversation}
               onArgsChange={handleArgsChange}
               onInteractionAction={handleInteractionAction}
             />

@@ -101,10 +101,38 @@ enum HarmCategory {
 }
 
 enum HarmBlockThreshold {
+  BLOCK_LOW_AND_ABOVE = 'BLOCK_LOW_AND_ABOVE',
+  BLOCK_MEDIUM_AND_ABOVE = 'BLOCK_MEDIUM_AND_ABOVE',
   BLOCK_NONE = 'BLOCK_NONE',
+  BLOCK_ONLY_HIGH = 'BLOCK_ONLY_HIGH',
 }
 
-function getThreshold(model: string): HarmBlockThreshold {
+export type GoogleSafetyBlockThreshold =
+  'BLOCK_LOW_AND_ABOVE' | 'BLOCK_MEDIUM_AND_ABOVE' | 'BLOCK_NONE' | 'BLOCK_ONLY_HIGH' | 'OFF';
+
+const VALID_GOOGLE_SAFETY_BLOCK_THRESHOLDS = new Set<string>([
+  'BLOCK_LOW_AND_ABOVE',
+  'BLOCK_MEDIUM_AND_ABOVE',
+  'BLOCK_NONE',
+  'BLOCK_ONLY_HIGH',
+  'OFF',
+]);
+
+function normalizeSafetyBlockThreshold(threshold?: string): GoogleSafetyBlockThreshold | undefined {
+  if (!threshold) return undefined;
+  const normalized = threshold.trim().toUpperCase();
+  return VALID_GOOGLE_SAFETY_BLOCK_THRESHOLDS.has(normalized)
+    ? (normalized as GoogleSafetyBlockThreshold)
+    : undefined;
+}
+
+function getThreshold(
+  model: string,
+  safetyBlockThreshold?: GoogleSafetyBlockThreshold,
+): HarmBlockThreshold {
+  if (safetyBlockThreshold) {
+    return safetyBlockThreshold as HarmBlockThreshold;
+  }
   if (isGoogleSafetyOffModel(model)) {
     return 'OFF' as HarmBlockThreshold; // https://discuss.ai.google.dev/t/59352
   }
@@ -118,8 +146,14 @@ interface LobeGoogleAIParams extends ModelIdMappingOptions {
   baseURL?: string;
   client?: GoogleGenAI;
   defaultHeaders?: Record<string, any>;
+  fetch?: HttpOptions['fetch'];
   id?: string;
   isVertexAi?: boolean;
+  /**
+   * Optional Google HarmBlockThreshold override applied to the standard safety categories.
+   * Unset keeps the OSS default (`BLOCK_NONE`, or `OFF` for legacy safety-off models).
+   */
+  safetyBlockThreshold?: string;
 }
 
 const isAbortError = (error: Error): boolean => {
@@ -135,11 +169,14 @@ const isAbortError = (error: Error): boolean => {
 
 export class LobeGoogleAI implements LobeRuntimeAI {
   private client: GoogleGenAI;
+  private readonly requestFetch?: HttpOptions['fetch'];
+  private readonly requestHeaders?: HttpOptions['headers'];
   private isVertexAi: boolean;
   baseURL?: string;
   apiKey?: string;
   provider: string;
   private readonly modelIdMappingOptions: ModelIdMappingOptions;
+  private readonly safetyBlockThreshold?: GoogleSafetyBlockThreshold;
 
   constructor({
     apiKey,
@@ -148,19 +185,25 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     isVertexAi,
     id,
     defaultHeaders,
+    fetch,
     modelIdMapping,
+    safetyBlockThreshold,
   }: LobeGoogleAIParams = {}) {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
-    const httpOptions = baseURL
-      ? ({ baseUrl: baseURL, headers: defaultHeaders } as HttpOptions)
-      : undefined;
+    const httpOptions: HttpOptions | undefined =
+      baseURL || fetch || defaultHeaders
+        ? { ...(baseURL && { baseUrl: baseURL }), headers: defaultHeaders, ...(fetch && { fetch }) }
+        : undefined;
 
+    this.requestFetch = fetch;
+    this.requestHeaders = defaultHeaders;
     this.apiKey = apiKey;
     this.client = client ?? new GoogleGenAI({ apiKey, httpOptions });
     this.baseURL = client ? undefined : baseURL || DEFAULT_BASE_URL;
     this.isVertexAi = isVertexAi || false;
     this.modelIdMappingOptions = { modelIdMapping };
+    this.safetyBlockThreshold = normalizeSafetyBlockThreshold(safetyBlockThreshold);
 
     this.provider = id || (isVertexAi ? 'vertexai' : 'google');
   }
@@ -233,19 +276,19 @@ export class LobeGoogleAI implements LobeRuntimeAI {
         safetySettings: [
           {
             category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
           {
             category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
           {
             category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
           {
             category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-            threshold: getThreshold(model),
+            threshold: getThreshold(model, this.safetyBlockThreshold),
           },
         ],
         systemInstruction: shouldDisableGoogleSystemInstruction(model)
@@ -462,7 +505,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     if (payload.tools && payload.tools.length > 0) {
       return createGoogleGenerateObjectWithTools(
         this.client,
-        { contents, model: requestPayload.model, tools: payload.tools },
+        {
+          contents,
+          model: requestPayload.model,
+          safetyBlockThreshold: this.safetyBlockThreshold,
+          tools: payload.tools,
+        },
         options,
         pricing,
       );
@@ -472,7 +520,12 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     if (payload.schema) {
       return createGoogleGenerateObject(
         this.client,
-        { contents, model: requestPayload.model, schema: payload.schema },
+        {
+          contents,
+          model: requestPayload.model,
+          safetyBlockThreshold: this.safetyBlockThreshold,
+          schema: payload.schema,
+        },
         options,
         pricing,
       );
@@ -612,10 +665,11 @@ export class LobeGoogleAI implements LobeRuntimeAI {
   async models(options?: { signal?: AbortSignal }) {
     try {
       const url = `${this.baseURL}/v1beta/models`;
-      const response = await fetch(url, {
-        headers: {
-          'x-goog-api-key': this.apiKey!,
-        },
+      const request = this.requestFetch ?? globalThis.fetch;
+      const headers = new Headers(this.requestHeaders);
+      headers.set('x-goog-api-key', this.apiKey!);
+      const response = await request(url, {
+        headers: Object.fromEntries(headers),
         method: 'GET',
         signal: options?.signal,
       });

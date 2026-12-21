@@ -51,6 +51,8 @@ const styles = stylex.create({
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
 
+    fontSize: 12,
+
     backgroundColor: cssVar.colorFillQuaternary,
   },
   title: {
@@ -160,7 +162,7 @@ const TerminalWindow = memo<TerminalWindowProps>(
     return (
       <div ref={frameRef} {...stylex.props(styles.frame, fullscreen && styles.fullscreen)}>
         <Flexbox horizontal {...stylex.props(styles.titleBar)}>
-          <Icon icon={SquareTerminalIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+          <Icon icon={SquareTerminalIcon} style={{ color: cssVar.colorTextTertiary }} />
           <span title={title} {...stylex.props(styles.title)}>
             {title}
           </span>

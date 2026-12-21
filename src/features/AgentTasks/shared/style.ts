@@ -42,6 +42,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 
   subtaskTreeTitle: css`
+    font-size: ${densityVars.fontSize};
     color: ${cssVar.colorTextSecondary};
   `,
 
@@ -54,19 +55,19 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     position: relative;
 
     /*
-     * Inset so the 16px mark is centred under the 24px avatar inside a comment
-     * card (8px card padding + 12px to the avatar's centre): the rail and the
-     * faces in the cards sit on one vertical line, the cards just run wider.
+     * Fixed 16px start padding puts the 16px mark's centre at 24px (matching
+     * the 24px avatar inside 12px-padded cards across both density modes) and
+     * keeps the hairline rail at 23.5px dead-centre on every mark.
      */
-    padding-block: 5px;
-    padding-inline-start: ${densityVars.contentGap};
+    padding-block: 4px;
+    padding-inline-start: 16px;
 
     &::before {
       content: '';
 
       position: absolute;
       inset-block: 0;
-      inset-inline-start: 19.5px;
+      inset-inline-start: 23.5px;
 
       width: 1px;
 
@@ -153,24 +154,25 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 
   commentInputCard: css`
-    padding-block: 4px;
-    padding-inline: 8px;
-    border: 1px solid transparent;
+    padding-block: 6px;
+    padding-inline: 12px;
+    border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
-    background: ${cssVar.colorFillTertiary};
+    background: ${cssVar.colorBgContainerSecondary};
 
     transition:
-      background 0.15s ease,
+      background-color 0.15s ease,
       border-color 0.15s ease;
 
     &:hover {
-      background: ${cssVar.colorFillSecondary};
+      border-color: ${cssVar.colorBorder};
+      background: ${cssVar.colorBgContainer};
     }
 
     &:focus-within {
       border-color: ${cssVar.colorBorder};
-      background: ${cssVar.colorFillTertiary};
+      background: ${cssVar.colorBgContainer};
     }
   `,
 }));

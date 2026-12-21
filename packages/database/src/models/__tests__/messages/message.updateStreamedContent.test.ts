@@ -62,6 +62,20 @@ describe('MessageModel.updateStreamedContent', () => {
     expect(row.metadata).toEqual({ heteroTextSnapshotSeq: 3, keep: 'me', operationId: 'op-1' });
   });
 
+  it('writes and stamps a zero seq without a staleness guard', async () => {
+    await seed({ keep: 'me' });
+
+    const result = await messageModel.updateStreamedContent('m1', {
+      content: 'first delta',
+      textSeq: 0,
+    });
+
+    const row = await read();
+    expect(result).toEqual({ applied: true });
+    expect(row.content).toBe('first delta');
+    expect(row.metadata).toEqual({ heteroTextSnapshotSeq: 0, keep: 'me' });
+  });
+
   it('writes when the seq is equal (a redelivery)', async () => {
     await seed({ heteroTextSnapshotSeq: 3 });
 
@@ -164,6 +178,19 @@ describe('MessageModel.updateStreamedContent', () => {
     const row = await read();
     expect(row.content).toBe('raw delta text');
     expect(row.metadata).toEqual({ heteroTextSnapshotSeq: 99, operationId: 'op-1' });
+  });
+
+  it('flushes metadata alone without touching the stored content', async () => {
+    await seed({ keep: 'me' }, 'unchanged');
+
+    const result = await messageModel.updateStreamedContent('m1', {
+      metadata: { operationId: 'op-2' },
+    });
+
+    const row = await read();
+    expect(result).toEqual({ applied: true });
+    expect(row.content).toBe('unchanged');
+    expect(row.metadata).toEqual({ keep: 'me', operationId: 'op-2' });
   });
 
   it('moves usage to its column and leaves other users rows alone', async () => {

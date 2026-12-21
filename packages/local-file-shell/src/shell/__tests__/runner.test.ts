@@ -60,7 +60,7 @@ describe('runCommand', () => {
       const first = await runCommand({ command: 'echo first' }, { processManager: localManager });
       const second = await runCommand({ command: 'echo second' }, { processManager: localManager });
 
-      expect(first.shell_id).toMatch(/^sh-[\da-f]{6}-1$/);
+      expect(first.shell_id).toMatch(/^sh-[\da-f]{6}-[\da-z]+-1$/);
       expect(second.shell_id).toBe(first.shell_id!.replace(/-1$/, '-2'));
       localManager.cleanupAll();
     });
@@ -412,7 +412,7 @@ describe('runCommand', () => {
       expect(result.success).toBe(true);
       expect(result.shell_id).toBeDefined();
       expect(result.exit_code).toBeUndefined();
-      expect(result.output_files?.stdout.path).toMatch(/sh-[\da-f]{6}-\d+\/stdout\.log$/);
+      expect(result.output_files?.stdout.path).toMatch(/sh-[\da-f]{6}-[\da-z]+-\d+\/stdout\.log$/);
       expect(result.stdout).toBeUndefined();
     });
 

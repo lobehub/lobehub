@@ -10,6 +10,13 @@ import { getIdFromIdentifier, standardizeIdentifier } from '@/utils/identifier';
  */
 export const RESOURCE_HOME_PATH = '/resource';
 export const DRIVE_PATH = '/resource/drive';
+/**
+ * The drive's unlinked files: uploads whose generation, agent document, share
+ * or tool call is gone, so no other view lists them, yet they still count
+ * toward storage.
+ */
+export const DRIVE_UNLINKED_SEGMENT = 'unlinked';
+export const DRIVE_UNLINKED_PATH = `${DRIVE_PATH}/${DRIVE_UNLINKED_SEGMENT}`;
 /** The cloud sandbox's drives (public / personal) and their usage. */
 export const SANDBOX_STORAGE_PATH = '/resource/sandbox-storage';
 export const sandboxDrivePath = (drive?: 'personal' | 'public') =>
@@ -21,6 +28,7 @@ export const sandboxDrivePath = (drive?: 'personal' | 'public') =>
 export const SANDBOX_STORAGE_CLEANUP_PATH = `${SANDBOX_STORAGE_PATH}?view=cleanup`;
 export const LIBRARY_INDEX_PATH = '/resource/library';
 export const WORKS_PATH = '/resource/works';
+export { ARTBOARD_LIST_PATH as ARTBOARDS_PATH } from '@lobechat/types';
 
 /** Path segment → drive category: /resource/drive/documents, /resource/drive/images, … */
 export const DRIVE_CATEGORY_BY_SEGMENT: Record<string, FilesTabs> = {
@@ -56,6 +64,7 @@ export const docsFilePath = (fileId: string): string =>
 export type ResourceRouteView =
   | { kind: 'home' }
   | { category: FilesTabs; kind: 'drive' }
+  | { kind: 'driveUnlinked' }
   | { galleryKey: WorkGalleryKey; kind: 'works' }
   /** A page or file opened over the Docs home; `id` is the full row id. */
   | { id: string; kind: 'file' | 'page' }
@@ -119,6 +128,7 @@ export const resolveResourceRoute = (
 
   if (section === 'drive' && rest.length === 0) {
     if (!sub) return { category: FilesTabs.All, kind: 'drive' };
+    if (sub === DRIVE_UNLINKED_SEGMENT) return { kind: 'driveUnlinked' };
     const category = DRIVE_CATEGORY_BY_SEGMENT[sub];
     return category ? { category, kind: 'drive' } : { kind: 'redirect', to: DRIVE_PATH };
   }
@@ -126,7 +136,7 @@ export const resolveResourceRoute = (
   return { kind: 'redirect', to: RESOURCE_HOME_PATH };
 };
 
-export type DocsSection = 'drive' | 'home' | 'library' | 'sandboxStorage' | 'works';
+export type DocsSection = 'artboards' | 'drive' | 'home' | 'library' | 'sandboxStorage' | 'works';
 
 /**
  * Which top-level Docs section a pathname belongs to. Business routes under
@@ -143,6 +153,7 @@ export const resolveDocsSection = (
   if (section === 'drive') return 'drive';
   if (section === 'sandbox-storage') return 'sandboxStorage';
   if (section === 'library') return 'library';
+  if (section === 'artboards') return 'artboards';
   if (section === 'works') return 'works';
   if (worksPaths.includes(`${RESOURCE_HOME_PATH}/${section}`)) return 'works';
   return null;

@@ -1,10 +1,17 @@
 'use client';
 
 import type { InboundWebhookItem } from '@lobechat/types';
+import { Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useWorkspaceMemberProfiles } from '@/business/client/hooks/useWorkspaceMemberProfiles';
 import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
+import { EmptyValue } from '@/features/Automations/cells';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 
 import {
   WebhookDeliveryCell,
@@ -13,15 +20,17 @@ import {
   WebhookStatusCell,
   WebhookTargetCell,
 } from './cells';
+import { hasWebhookDetails } from './hasWebhookDetails';
 import RowActions from './RowActions';
 import { type WebhookRowCallbacks } from './useWebhookRowActions';
-import { hasWebhookDetails, openWebhookDetailsModal } from './WebhookDetails';
+import { openWebhookDetailsModal } from './WebhookDetails';
 
 /** Widths for every column but the name, which takes the rest; shared with the loading rows. */
 const COLUMN_WIDTH = {
-  actions: 96,
+  actions: 60,
+  creator: '13%',
   lastCall: '14%',
-  status: '22%',
+  status: '20%',
   target: '24%',
 } as const;
 
@@ -43,6 +52,10 @@ interface WebhookListProps extends WebhookRowCallbacks {
 const WebhookList = memo<WebhookListProps>(
   ({ agentId, dataSource, loading, onChange, onRemoved }) => {
     const { t } = useTranslation('agent');
+    const channelsEnabled = useChannelsEnabled();
+    const workspaceId = useActiveWorkspaceId();
+    const profiles = useWorkspaceMemberProfiles();
+    const userId = useUserStore(userProfileSelectors.userId);
 
     const columns: LiteTableColumn<InboundWebhookItem>[] = [
       {
@@ -51,6 +64,29 @@ const WebhookList = memo<WebhookListProps>(
         render: (item) => <WebhookNameCell item={item} />,
         title: t('webhook.columns.name'),
       },
+      ...(workspaceId
+        ? [
+            {
+              key: 'creator',
+              render: ({ creatorId }: InboundWebhookItem) => {
+                const profile = profiles.get(creatorId);
+                const name =
+                  creatorId === userId
+                    ? t('webhook.creator.me')
+                    : profile?.fullName || profile?.username;
+                return name ? (
+                  <Text ellipsis title={name}>
+                    {name}
+                  </Text>
+                ) : (
+                  <EmptyValue />
+                );
+              },
+              title: t('webhook.columns.creator'),
+              width: COLUMN_WIDTH.creator,
+            },
+          ]
+        : []),
       {
         key: 'status',
         render: (item) => <WebhookStatusCell item={item} />,
@@ -88,8 +124,9 @@ const WebhookList = memo<WebhookListProps>(
     ];
 
     const openDetails = (item: InboundWebhookItem) => {
-      if (!hasWebhookDetails(item)) return;
+      if (!hasWebhookDetails(item, { agentId, channelsEnabled })) return;
       openWebhookDetailsModal({
+        agentId,
         item,
         onChange,
         title: item.name?.trim() || t('webhook.defaultName'),

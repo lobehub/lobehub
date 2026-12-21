@@ -54,7 +54,7 @@ const cookies = (headers: Headers) =>
     .join('; ');
 
 const completeOAuth = async (
-  auth: ReturnType<typeof createAuth>['auth'],
+  auth: Pick<ReturnType<typeof createAuth>['auth'], 'handler'>,
   endpoint: '/sign-in/social' | '/link-social',
   sessionCookie = '',
 ) => {

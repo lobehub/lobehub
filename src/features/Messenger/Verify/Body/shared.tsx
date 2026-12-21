@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
 import InlineErrorText from '@/components/InlineErrorText';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { marketplaceAppPath } from '@/features/Marketplace/paths';
 import { messengerService } from '@/services/messenger';
 import { messengerActions, messengerSelectors, useMessengerStore } from '@/store/messenger';
@@ -99,20 +100,20 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
 const ChainBubble = () => (
   <div className={styles.chainBubble}>
-    <Icon icon={LinkIcon} size={16} />
+    <Icon icon={LinkIcon} size={ICON_SIZE.md} />
   </div>
 );
 
 const PlatformBubble = ({ platform }: { platform: MessengerPlatform }) => (
   <div className={styles.bubble}>
-    <PlatformBrandIcon platform={platform} size={platform === 'telegram' ? 36 : 32} />
+    <PlatformBrandIcon platform={platform} size={ICON_DISPLAY_SIZE.sm} />
   </div>
 );
 
 export const IconRow = memo<{ platform: MessengerPlatform }>(({ platform }) => (
   <div className={styles.iconRow}>
     <div className={styles.bubble}>
-      <ProductLogo size={36} type="3d" />
+      <ProductLogo size={ICON_DISPLAY_SIZE.sm} type="3d" />
     </div>
     <ChainBubble />
     <PlatformBubble platform={platform} />
@@ -263,7 +264,7 @@ export const ConfirmCard = memo<ConfirmCardProps>(
         {blockingNotice && (
           <Block className={styles.warningBlock} style={{ width: '100%' }} variant={'outlined'}>
             <Flexbox horizontal gap={12}>
-              <Icon className={styles.warningIcon} icon={AlertTriangleIcon} size={20} />
+              <Icon className={styles.warningIcon} icon={AlertTriangleIcon} />
               <Flexbox gap={8} style={{ flex: 1 }}>
                 <Text strong>{blockingNotice.title}</Text>
                 <Text style={{ fontSize: 13 }} type="secondary">
@@ -351,7 +352,7 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
     <Flexbox align="center" className={styles.card} gap={24}>
       <div className={styles.iconRow}>
         <div className={`${styles.bubble} ${styles.successBubble}`}>
-          <Icon icon={CheckCircle2Icon} size={32} />
+          <Icon icon={CheckCircle2Icon} size={ICON_DISPLAY_SIZE.sm} />
         </div>
       </div>
       <Heading

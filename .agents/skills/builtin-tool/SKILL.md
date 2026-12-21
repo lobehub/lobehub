@@ -39,7 +39,7 @@ A builtin tool is a package the agent runtime can call. It ships **five faces**:
 
 ## Top-Level Design Principles
 
-1. **`lobe-<domain>` identifier is permanent.** It's stored in message history. Renames need legacy aliases kept alongside the new name (see the `// Legacy aliases` entries in `packages/builtin-tool-local-system/src/client/Inspector/index.ts`, kept after `listLocalFiles`/`searchLocalFiles` were renamed to `listFiles`/`searchFiles`). Get it right the first time.
+1. **`builtin-<domain>` identifier is permanent.** New tools use the `builtin-` prefix; existing `lobe-*` tools are migrated over time. The identifier is stored in message history and saved agent configs, so a rename keeps a `Legacy<Name>Identifier` alias registered everywhere the old id can still arrive — the skills tool (`lobe-skills` → `builtin-skills`) is the example, see [tool-design.md → Identifier rules](references/tool-design.md#identifier-rules). API renames likewise keep legacy keys (the `// Legacy aliases` entries in `packages/builtin-tool-local-system/src/client/Inspector/index.ts`). Get it right the first time.
 2. **ApiName is an `as const` object**, not a TS enum. It doubles as the runtime list `BaseExecutor` iterates over.
 3. **Three result fields, three audiences:**
    - `content: string` → the LLM reads it
@@ -49,7 +49,7 @@ A builtin tool is a package the agent runtime can call. It ships **five faces**:
    - `src/ExecutionRuntime/` — pure runtime, no React, no Zustand, accepts services via constructor. **The default place for new logic.**
    - `src/client/executor/` — `BaseExecutor` subclass that calls `ExecutionRuntime` (or stores/services directly when frontend-only).
 5. **UI defaults to "do nothing".** Inspector is required (the header strip). Render/Placeholder/Streaming/Intervention/Portal are added **only when there's something specific to show** — empty registries are fine.
-6. **Style with `createStaticStyles + cssVar.*`** (zero-runtime). Fall back to `createStyles + token` only when you genuinely need runtime values. Use `@lobehub/ui` components, not raw antd.
+6. **Use `@lobehub/ui` components and StyleX for new tool UI.** Follow [react](../react/SKILL.md#styling) for theme tokens, dynamic values and legacy files.
 7. **i18n keys live in `packages/locales/src/default/plugin.ts`.** Inspector titles must come from `t('builtins.<identifier>.apiName.<api>')` so something renders while args stream.
 8. **A failed long-running call should be continuable, not just inspectable.** Example: when `callSubAgent` stops halfway, the user says "keep going". So the fix was an optional `subAgentId` on `callSubAgent` that appends a new instruction to the same sub-agent thread — not a new "look up that run" API the model has to remember to call before retrying from scratch. Add a new API only when a user would ask for it on its own.
 
@@ -99,7 +99,7 @@ packages/builtin-tool-<name>/
 
 Before opening the PR:
 
-- [ ] Identifier follows `lobe-<domain>` and is **stable** (lives in message history).
+- [ ] Identifier follows `builtin-<domain>` and is **stable** (lives in message history). A rename keeps a `Legacy<Name>Identifier` alias (see the skills tool).
 - [ ] Every `<Name>ApiName` value has: a manifest `api[]` entry, an executor method, an Inspector, an i18n `apiName.*` key.
 - [ ] `Params` interfaces match the JSON Schema; `State` interfaces match what the executor returns and what the UI surfaces read.
 - [ ] System prompt disambiguates confusable APIs and points to batch variants.

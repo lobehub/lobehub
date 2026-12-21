@@ -130,13 +130,17 @@ describe('settings search index', () => {
 });
 
 describe('settings search after the Marketplace migration', () => {
-  // Skills and connectors moved to the Marketplace; searching settings for them
-  // must not offer a result that opens a settings tab that no longer exists.
-  it('indexes no skill or connector tab', () => {
-    for (const tab of [SettingsTabs.Skill, SettingsTabs.Connector]) {
-      expect(TAB_SEARCH_EN_KEYWORDS[tab]).toBeUndefined();
-      expect(TAB_SEARCH_KEYWORDS_KEYS[tab]).toBeUndefined();
+  // Skills and MCP stay searchable as tab-level shortcuts into Plugins, without
+  // item-level anchors inside Settings. Connectors remain unindexed here.
+  it('indexes tab-level keywords for Skill and MCP shortcuts without item anchors', () => {
+    for (const tab of [SettingsTabs.Skill, SettingsTabs.Mcp]) {
+      expect(TAB_SEARCH_EN_KEYWORDS[tab]?.length).toBeGreaterThan(0);
+      expect(TAB_SEARCH_KEYWORDS_KEYS[tab]).toBeTruthy();
       expect(SETTINGS_SEARCH_ITEMS.some((item) => item.tab === tab)).toBe(false);
     }
+
+    expect(TAB_SEARCH_EN_KEYWORDS[SettingsTabs.Connector]).toBeUndefined();
+    expect(TAB_SEARCH_KEYWORDS_KEYS[SettingsTabs.Connector]).toBeUndefined();
+    expect(SETTINGS_SEARCH_ITEMS.some((item) => item.tab === SettingsTabs.Connector)).toBe(false);
   });
 });

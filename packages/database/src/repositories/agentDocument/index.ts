@@ -1,3 +1,4 @@
+import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import type { DocumentAccessScope } from '@lobechat/types';
 import { ordinaryDocumentAccessScope } from '@lobechat/types';
 
@@ -23,6 +24,7 @@ import {
   findByFilename,
   findById,
   findByIdWithOptions,
+  listBindingsByAgents,
 } from '../../models/agentDocuments/agentDocument/queries';
 import { listSubtreeByDocumentId } from '../../models/agentDocuments/agentDocument/tree';
 import type {
@@ -41,6 +43,7 @@ import type {
   PolicyLoad,
 } from '../../models/agentDocuments/types';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { AgentSpaceRepository } from '../agentSpace';
 
 export interface AgentDocumentUpsertParams {
   createdAt?: Date;
@@ -114,9 +117,41 @@ export class AgentDocumentRepository {
     content: string,
     params?: AgentDocumentCreateParams,
   ): Promise<AgentDocument> {
-    const document = await insertBackingDocument(this.ctx, trx, agentId, filename, content, params);
+    const knowledgeBaseId = await this.resolveSpaceWithTx(trx, agentId, params);
+    const document = await insertBackingDocument(
+      this.ctx,
+      trx,
+      agentId,
+      filename,
+      content,
+      params,
+      knowledgeBaseId,
+    );
 
     return insertBinding(this.ctx, trx, agentId, document, params);
+  }
+
+  /**
+   * The agent's dedicated space for a new document, created on first write.
+   *
+   * Only ordinary agent documents (default `agent` source type and
+   * `agent-document://` source) belong there. Skill files and documents from
+   * flows that stamp their own source stay out, matching what the runtime
+   * migration in `AgentSpaceRepository.migrateBatch` moves.
+   *
+   * The lock-free lookup covers every write after the first, so concurrent
+   * writes to the same agent only serialize while its space is created.
+   */
+  private async resolveSpaceWithTx(
+    trx: Transaction,
+    agentId: string,
+    params?: AgentDocumentCreateParams,
+  ): Promise<string | undefined> {
+    const sourceType = params?.sourceType ?? AGENT_DOCUMENT_SOURCE_TYPE;
+    if (sourceType !== AGENT_DOCUMENT_SOURCE_TYPE || params?.source) return undefined;
+
+    const spaces = new AgentSpaceRepository(this.ctx.db, this.ctx.userId, this.ctx.workspaceId);
+    return (await spaces.findId(agentId, trx)) ?? spaces.ensureWithTx(trx, agentId);
   }
 
   /**
@@ -293,6 +328,33 @@ export class AgentDocumentRepository {
       await deleteBindings(this.ctx, trx, agentDocumentIds);
 
       return deleteUnboundDocuments(this.ctx, trx, documentIds);
+    });
+  }
+
+  /**
+   * Permanently removes every binding of these agents, trashed ones included,
+   * and the documents no other agent still binds. Run before the agents are
+   * deleted: their FK cascade drops the bindings but strands the documents.
+   *
+   * Returns:
+   * - Backing file IDs requiring reference-safe storage cleanup.
+   */
+  async permanentlyDeleteByAgents(agentIds: string[]): Promise<string[]> {
+    if (agentIds.length === 0) return [];
+
+    return this.ctx.db.transaction(async (trx) => {
+      const bindings = await listBindingsByAgents(this.ctx, trx, agentIds);
+      if (bindings.length === 0) return [];
+
+      await deleteBindings(
+        this.ctx,
+        trx,
+        bindings.map((binding) => binding.id),
+      );
+
+      return deleteUnboundDocuments(this.ctx, trx, [
+        ...new Set(bindings.map((binding) => binding.documentId)),
+      ]);
     });
   }
 }

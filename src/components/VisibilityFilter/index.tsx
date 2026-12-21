@@ -43,7 +43,7 @@ const VisibilityFilter = memo<VisibilityFilterProps>(({ onChange, value }) => {
       options={VISIBILITY_FILTER_VALUES.map((option) => ({
         label: (
           <Flexbox horizontal align={'center'} gap={6}>
-            <Icon icon={ICONS[option]} size={14} />
+            <Icon icon={ICONS[option]} />
             {t(`visibilityFilter.${option}`)}
           </Flexbox>
         ),

@@ -1,7 +1,13 @@
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import type { ChatTopicMetadata, ExecAgentResult, TaskItem, TaskRunTrigger } from '@lobechat/types';
+import type {
+  ChatTopicMetadata,
+  ExecAgentResult,
+  TaskContext,
+  TaskItem,
+  TaskRunTrigger,
+} from '@lobechat/types';
 import {
   getHeterogeneousTaskModelProvider,
   readTaskExecutionConfig,
@@ -231,11 +237,16 @@ export class TaskRunnerService {
       const blockingRuns = existingTopics.filter(
         (t) => t.status === 'running' && (!continueTopicId || t.topicId === continueTopicId),
       );
+      // A run that reported its automation tick had nothing to do settles
+      // `skipped` here too, as its lost completion hook would have.
+      const skippedOperationId = task.automationMode
+        ? ((task.context as TaskContext | null)?.skip?.requestedByOperationId ?? undefined)
+        : undefined;
       for (const row of blockingRuns) {
         await clearBlockingRun(
           { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
           row,
-          { continuing: !!continueTopicId },
+          { continuing: !!continueTopicId, skippedOperationId },
         );
       }
 
@@ -319,7 +330,11 @@ export class TaskRunnerService {
       const agentRef = task.assigneeAgentId!;
       const isSlug = !agentRef.startsWith('agt_');
 
+      // A Task run executes server-side and nobody streams it from the result,
+      // so no caller (`task.run`, the REST runs route, ticks, goals) needs the
+      // gateway token `execAgent` would otherwise sign and hand back.
       const aiAgentService = new AiAgentService(this.db, this.userId, {
+        withholdGatewayToken: true,
         workspaceId: this.workspaceId,
       });
       const taskIdentifier = task.identifier;
@@ -571,8 +586,10 @@ export class TaskRunnerService {
 
       await this.taskModel.updateHeartbeat(task.id);
 
+      // Never echo a gateway token, whichever dispatch path produced the result.
+      const { token: _token, ...started } = result;
       return {
-        ...result,
+        ...started,
         taskId: task.id,
         taskIdentifier: task.identifier,
       };

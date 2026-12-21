@@ -152,3 +152,38 @@ describe('POST /agent/inbox/runs/:id/decline', () => {
     expect(holder.notify).not.toHaveBeenCalled();
   });
 });
+
+describe('/agent/inbox/webhook', () => {
+  it('reads no webhook where the server does not push', async () => {
+    const res = await call('/agent/inbox/webhook', { key: KEY });
+
+    expect(res.status).toBe(200);
+    expect((await json(res)).data).toEqual({ webhook: null });
+  });
+
+  it('answers 501 to registering one where the server does not push', async () => {
+    const res = await call('/agent/inbox/webhook', {
+      body: { secret: 'a-webhook-key-of-enough-length', url: 'https://grok.example/hook' },
+      key: KEY,
+      method: 'PUT',
+    });
+
+    expect(res.status).toBe(501);
+  });
+
+  it('refuses a body without a key', async () => {
+    const res = await call('/agent/inbox/webhook', {
+      body: { url: 'https://grok.example/hook' },
+      key: KEY,
+      method: 'PUT',
+    });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('removes idempotently', async () => {
+    const res = await call('/agent/inbox/webhook', { key: KEY, method: 'DELETE' });
+
+    expect(res.status).toBe(200);
+  });
+});

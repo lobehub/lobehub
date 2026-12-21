@@ -1,5 +1,4 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
-import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { type AgentDeleteImpact, CreateAgentSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
@@ -12,14 +11,12 @@ import { AGENT_TRANSFER_IN_PROGRESS } from '@/database/models/agentTransferJob';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS, users } from '@/database/schemas';
-import { takesPlatformDefaultTarget } from '@/helpers/executionTarget';
 import { router } from '@/libs/trpc/lambda';
 import {
   assertCanPerformResourceAction,
   canPerformResourceAction,
   getResourceMeta,
 } from '@/server/services/resourcePermission';
-import { isSandboxAvailableForUser } from '@/server/services/sandbox';
 import { TrashService } from '@/server/services/trash';
 import { TransferErrorCode } from '@/types/transferError';
 
@@ -132,9 +129,8 @@ export const lifecycleRouter = router({
       z.object({
         config: CreateAgentSchema.optional(),
         /**
-         * Run a plain agent with no execution target in the cloud sandbox when
-         * this user can use one. Web clients set it; desktop leaves it off so
-         * the agent runs on that machine.
+         * @deprecated Ignored: a new agent defaults to `auto`
+         * (`AgentService.createAgent`). Accepted so older clients still validate.
          */
         defaultToSandbox: z.boolean().optional(),
         groupId: z.string().optional(),
@@ -142,20 +138,7 @@ export const lifecycleRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { defaultToSandbox, ...params } = input;
-      if (
-        defaultToSandbox &&
-        takesPlatformDefaultTarget(
-          params.config?.agencyConfig,
-          isHeterogeneousAgentModelId(params.config?.model),
-        ) &&
-        (await isSandboxAvailableForUser(ctx.serverDB, ctx.userId))
-      ) {
-        params.config = {
-          ...params.config,
-          agencyConfig: { ...params.config?.agencyConfig, executionTarget: 'sandbox' },
-        };
-      }
+      const { defaultToSandbox: _deprecated, ...params } = input;
       const result = await ctx.agentService.createAgent(params);
       // A hidden (virtual) copy, such as a Market agent run from an @ mention, is
       // never a conversation of its own, so it gets no direct Channel.
@@ -228,7 +211,8 @@ export const lifecycleRouter = router({
     .mutation(async ({ input, ctx }) => {
       // Forking creates a caller-owned Agent and is governed by `agent:fork`,
       // independently of the source Agent's collaborative-edit permission.
-      const result = await ctx.agentModel.duplicate(input.agentId, input.newTitle);
+      // A platform agent's copy is detached: an ordinary agent from its resolved config.
+      const result = await ctx.agentService.duplicateAgent(input.agentId, input.newTitle);
       if (ctx.workspaceId && result) {
         await new ResourcePermissionModel(ctx.serverDB, ctx.workspaceId).setAccessLevel(
           'agent',
@@ -239,6 +223,29 @@ export const lifecycleRouter = router({
       }
       return result;
     }),
+  /**
+   * Add a platform agent (see `@/business/server/platformAgents`) to the current
+   * scope. Idempotent: returns the existing agent when it was already added.
+   */
+  addPlatformAgent: agentProcedure
+    .use(withScopedPermission('agent:create'))
+    .input(z.object({ id: z.string().min(1).max(64) }))
+    .mutation(async ({ input, ctx }) => {
+      const result = await ctx.agentService.addPlatformAgent(input.id);
+      if (result.created) {
+        await createAgentDirectChannel({
+          agentId: result.agentId,
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+      }
+      return result;
+    }),
+  /** The platform agents this deployment offers; empty in the open-source build. */
+  listPlatformAgents: agentProcedure.query(async ({ ctx }) =>
+    ctx.agentService.listPlatformAgents(),
+  ),
   /**
    * Get an agent by forkedFromIdentifier stored in params
    * @returns agent id if exists, null otherwise

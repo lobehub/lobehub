@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -47,6 +48,13 @@ export type HeteroOperationCapability =
   | 'agent:notify'
   | 'caller:act'
   | 'channel:message'
+  /**
+   * Only `channel.postMessage` to the run's Agent's owner (`userId: 'owner'`): what a share
+   * visitor's Channel run gets in place of `channel:message`, so it can pass word to the person
+   * who made the Agent without reaching anyone else.
+   */
+  | 'channel:owner'
+  | 'channel:post'
   | 'channel:read'
   | 'goal:manage'
   | 'hetero:finish'
@@ -55,6 +63,11 @@ export type HeteroOperationCapability =
   | 'model:invoke'
   | 'model:relay'
   | 'tools:exec'
+  /**
+   * Post a credential card in the run's own conversation (`vault.requestCredential`, a normal
+   * topic's `lh vault request`). The keys reach the agent's next run there, never this token.
+   */
+  | 'vault:request'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
@@ -185,10 +198,14 @@ export const signInternalJWT = async (): Promise<string> => {
 export const signUserJWT = async (
   userId: string,
   expiration: string | number = '5m',
+  options?: { channelPostOperationId: string },
 ): Promise<string> => {
   const { key, kid } = await getSigningKey();
 
-  return new SignJWT({ purpose: 'cli-sandbox' })
+  return new SignJWT({
+    purpose: 'cli-sandbox',
+    ...(options && { channel_post_operation_id: options.channelPostOperationId }),
+  })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setSubject(userId)
     .setIssuedAt()
@@ -269,6 +286,7 @@ export const validateHeteroOperationClaims = (
         'agent:notify',
         'caller:act',
         'channel:message',
+        'channel:post',
         'channel:read',
         'goal:manage',
         'model:invoke',
@@ -277,6 +295,7 @@ export const validateHeteroOperationClaims = (
         'hetero:finish',
         'hetero:intervention:read',
         'tools:exec',
+        'vault:request',
         'work:write',
       ].includes(capability as string),
     ) ||
@@ -358,6 +377,40 @@ export const signManagedDeviceToken = async (params: {
   })
     .setProtectedHeader({ alg: 'RS256', kid })
     .setSubject(params.sub)
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(expiresAt)
+    .sign(key);
+
+  return { expiresAt: new Date(expiresAt * 1000).toISOString(), token };
+};
+
+/** Lifetime of a device exec token: it only has to reach `POST /api/exec/open`. */
+export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
+
+/**
+ * Sign the ticket a caller presents to the device gateway's `POST
+ * /api/exec/open`. Unlike {@link signWorkspaceDeviceToken}, whose principal is
+ * the whole workspace, it names the caller (`sub`) and is bound to one
+ * `device_id`: the gateway opens a session only on that device. Mint it ONLY
+ * after the caller passed the device's operate check (`assertDeviceOperable`),
+ * since the gateway cannot tell a private device from a public one.
+ */
+export const signDeviceExecToken = async (params: {
+  deviceId: string;
+  userId: string;
+  workspaceId?: string;
+}): Promise<{ expiresAt: string; token: string }> => {
+  const { key, kid } = await getSigningKey();
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + DEVICE_EXEC_TOKEN_TTL_SECONDS;
+
+  const token = await new SignJWT({
+    device_id: params.deviceId,
+    purpose: DEVICE_EXEC_JWT_PURPOSE,
+    ...(params.workspaceId ? { workspace_id: params.workspaceId } : {}),
+  })
+    .setProtectedHeader({ alg: 'RS256', kid })
+    .setSubject(params.userId)
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAt)
     .sign(key);

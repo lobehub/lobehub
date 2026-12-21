@@ -1,14 +1,22 @@
 import type { ChatTopicMetadata, ExecGroupAgentResult } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { and, asc, desc, eq, inArray, isNull, lte, type SQL, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
+import { registerAgentInterventionLiveActivity } from '@/business/server/notification/liveActivity';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { FileModel } from '@/database/models/file';
 import { PushLiveActivityModel, PushTokenModel } from '@/database/models/pushToken';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, messages, messagesFiles, pushTokens, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import type { TopicAccessRow } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import {
+  assertCanUseTopicTargets,
+  assertCanViewTopicTargets,
+  decideTopicVisibility,
+} from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { ForeignLiveRunError } from '@/server/services/aiAgent/topicStartReservation';
@@ -24,6 +32,8 @@ import type {
   ImSendResult,
   ImSyncQuery,
   ImSyncResult,
+  LiveActivityRegisterRequest,
+  LiveActivityRegistration,
   PushTokenRegisterRequest,
   PushTokenRegistration,
 } from '../types/im.type';
@@ -188,8 +198,9 @@ export class ImRestService extends BaseService {
       ? await this.resolveGroupSupervisor(input.groupId, input.agentId)
       : undefined;
 
+    const runAgentId = supervisorId ?? input.agentId;
     await assertCanUseWorkspaceAgent({
-      agentId: supervisorId ?? input.agentId,
+      agentId: runAgentId,
       db: this.db,
       groupId: input.groupId,
       userId: this.userId,
@@ -201,6 +212,7 @@ export class ImRestService extends BaseService {
       if (input.groupId && topic.groupId !== input.groupId) {
         throw this.createConflictError('The conversation does not belong to this group');
       }
+      await this.assertCanPostInto(topic, { agentId: runAgentId, groupId: input.groupId });
     }
 
     // Idempotent retry: the client minted this id and already got through once.
@@ -283,7 +295,7 @@ export class ImRestService extends BaseService {
   }
 
   async sync(topicId: string, query: ImSyncQuery): ServiceResult<ImSyncResult> {
-    await this.requireTopic(topicId);
+    await this.requireViewableTopic(topicId);
 
     const deadline = Date.now() + Math.min(query.waitMs ?? 0, IM_SYNC_MAX_WAIT_MS);
 
@@ -302,7 +314,8 @@ export class ImRestService extends BaseService {
   }
 
   async markRead(topicId: string, input: ImReadRequest): ServiceResult<ImReadResult> {
-    await this.requireTopic(topicId);
+    // The read cursor is the caller's own; reading the conversation is enough.
+    await this.requireViewableTopic(topicId);
 
     const message = await this.findOwnMessage(input.messageId);
     if (!message || message.topicId !== topicId) {
@@ -345,6 +358,41 @@ export class ImRestService extends BaseService {
       platform: input.platform,
     });
     return { deviceId: row.deviceId, platform: row.platform };
+  }
+
+  /**
+   * Register or rotate the ActivityKit update token of one intervention Live
+   * Activity. Unlike device registration this follows the run's scope, so a
+   * workspace credential may register for a workspace run. The device must be
+   * one the caller registered, and the run must be visible in the request's
+   * scope; the token store (Cloud) re-checks ownership by `activityKey`.
+   */
+  async registerLiveActivity(
+    deviceId: string,
+    input: LiveActivityRegisterRequest,
+  ): ServiceResult<LiveActivityRegistration> {
+    const [device] = await this.db
+      .select({ id: pushTokens.id })
+      .from(pushTokens)
+      .where(and(eq(pushTokens.userId, this.userId), eq(pushTokens.deviceId, deviceId)))
+      .limit(1);
+    if (!device) throw this.createNotFoundError('Device is not registered for push');
+
+    const [operation] = await this.db
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(
+        and(eq(agentOperations.id, input.operationId), this.buildWorkspaceWhere(agentOperations)),
+      )
+      .limit(1);
+    if (!operation) throw this.createNotFoundError('Run not found');
+
+    return registerAgentInterventionLiveActivity({
+      ...input,
+      deviceId,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
   }
 
   /**
@@ -456,6 +504,52 @@ export class ImRestService extends BaseService {
     const topic = await this.topicModel.findById(topicId);
     if (!topic) throw this.createNotFoundError('Conversation not found');
     return topic;
+  }
+
+  /**
+   * The topic, once the caller may `view` it: workspace ownership matches every
+   * member's topics, so it is not authorization. The guard reads the row just
+   * loaded instead of the topic again.
+   */
+  private async requireViewableTopic(topicId: string) {
+    const topic = await this.requireTopic(topicId);
+    await assertCanViewTopicTargets(this.guardCtx, [topic]);
+    return topic;
+  }
+
+  /**
+   * `use` on the conversation a message is posted into. The agent / group the
+   * run uses was asserted just before; when the topic belongs to that same
+   * conversation, only its own visibility is left to decide — a pure check on
+   * the loaded row — so the guard does not repeat those resource reads.
+   */
+  private async assertCanPostInto(
+    topic: TopicAccessRow,
+    checked: { agentId?: string; groupId?: string },
+  ) {
+    const workspaceId = this.workspaceId;
+    if (!workspaceId) return;
+
+    const sameConversation =
+      !!checked.agentId &&
+      (!!topic.agentId || !!topic.groupId) &&
+      (!topic.agentId || topic.agentId === checked.agentId) &&
+      (!topic.groupId || topic.groupId === checked.groupId);
+    if (!sameConversation) {
+      await assertCanUseTopicTargets(this.guardCtx, [topic]);
+      return;
+    }
+
+    if (decideTopicVisibility(topic, { userId: this.userId, workspaceId }, 'use') === 'deny') {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'You do not have permission to use this topic',
+      });
+    }
+  }
+
+  private get guardCtx() {
+    return { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
   }
 
   /**

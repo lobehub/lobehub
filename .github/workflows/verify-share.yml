@@ -85,10 +85,48 @@ jobs:
           private-key: ${{ secrets.LOBEHUB_BOT_APP_PRIVATE_KEY }}
           repository: ${{ vars.OVERLAY_REPOSITORY }}
 
+      # Cross-repository dependency or API changes can need a matching overlay
+      # branch before either side can merge. Pin that branch with an HTML
+      # comment in the pull request body: `<!-- overlay-ref: branch/name -->`.
+      - name: Resolve pinned overlay branch
+        id: overlay-ref
+        if: steps.detect.outputs.should_build == 'true' && env.USE_OVERLAY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERLAY_REPOSITORY: ${{ vars.OVERLAY_REPOSITORY }}
+          OVERLAY_TOKEN: ${{ steps.overlay-token.outputs.token }}
+        run: |
+          set -euo pipefail
+
+          # Read the live body rather than the event payload: the pin is often
+          # added after the cross-repository sibling branch exists.
+          body="$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""')"
+          overlay_ref="$(PR_BODY="$body" node .github/scripts/resolveOverlayRef.mjs)"
+          ref=""
+          if [ -n "$overlay_ref" ]; then
+            remote="https://x-access-token:${OVERLAY_TOKEN}@github.com/${OVERLAY_REPOSITORY}.git"
+            set +e
+            # Use the overlay token without the checkout action’s repository-scoped auth header.
+            git -c http.https://github.com/.extraheader= ls-remote --exit-code "$remote" "refs/heads/${overlay_ref}" >/dev/null 2>&1
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              ref="$overlay_ref"
+              echo "Using overlay branch '$ref' pinned by the pull request body"
+            elif [ "$status" -eq 2 ]; then
+              echo "::warning::Pull request body pins missing overlay branch '$overlay_ref'; using its default branch"
+            else
+              echo "::error::Could not query overlay branch '$overlay_ref'"
+              exit 1
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Overlay business repository
         if: steps.detect.outputs.should_build == 'true' && env.USE_OVERLAY == 'true'
         uses: ./.github/actions/business-overlay
         with:
+          overlay-ref: ${{ steps.overlay-ref.outputs.ref }}
           overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
           overlay-token: ${{ steps.overlay-token.outputs.token }}
 

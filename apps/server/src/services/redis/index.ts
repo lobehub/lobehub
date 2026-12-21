@@ -4,6 +4,7 @@ import { agentIdentity } from './agentIdentity';
 import { agentRunContext } from './agentRunContext';
 import { agentRunSlots } from './agentRunSlots';
 import { agentSignal } from './agentSignal';
+import { agentStats } from './agentStats';
 import { agentToolResults } from './agentToolResults';
 import { botDeferred } from './botDeferred';
 import { botReply } from './botReply';
@@ -12,8 +13,10 @@ import { channelWatch } from './channelWatch';
 import { connectorOAuth } from './connectorOAuth';
 import { contextReplay } from './contextReplay';
 import { deviceSystemInfo } from './deviceSystemInfo';
+import { edgeConfig } from './edgeConfig';
 import { ephemeralSandbox } from './ephemeralSandbox';
 import { gitHubRefs } from './gitHubRefs';
+import { heteroCallerTools } from './heteroCallerTools';
 import { heteroControl } from './heteroControl';
 import { heteroTraceLog } from './heteroTraceLog';
 import { inboundWebhook } from './inboundWebhook';
@@ -41,6 +44,7 @@ export const redisService = {
   agentRunSlots,
   agentToolResults,
   agentSignal,
+  agentStats,
   botDeferred,
   botReply,
   botWake,
@@ -48,8 +52,10 @@ export const redisService = {
   connectorOAuth,
   contextReplay,
   deviceSystemInfo,
+  edgeConfig,
   ephemeralSandbox,
   gitHubRefs,
+  heteroCallerTools,
   heteroControl,
   heteroTraceLog,
   inboundWebhook,

@@ -2,6 +2,7 @@ import os from 'node:os';
 
 import type { DeviceIdentity } from '@lobechat/device-identity';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
+import { delay } from 'es-toolkit';
 
 import { createLambdaClient } from '../api/client';
 import { cliVersion } from '../pkg';
@@ -15,9 +16,9 @@ async function withWorkspaceTokenRetry<T>(operation: () => Promise<T>): Promise<
     try {
       return await operation();
     } catch (error) {
-      const delay = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined || !isTransientNetworkError(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      const retryDelayMs = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
+      if (retryDelayMs === undefined || !isTransientNetworkError(error)) throw error;
+      await delay(retryDelayMs);
     }
   }
 }
@@ -110,6 +111,21 @@ export async function mintWorkspaceConnectToken(
 ): Promise<{ token: string; workspaceId: string }> {
   const trpc = createLambdaClient(auth, workspaceId);
   return withWorkspaceTokenRetry(() => trpc.device.mintWorkspaceConnectToken.mutate());
+}
+
+/**
+ * Mint the ticket for one remote exec session on a workspace device. The
+ * server answers only when the caller may operate that device (a private one
+ * is limited to its enrolling member and workspace owners), and the token is
+ * bound to `deviceId` for a few minutes.
+ */
+export async function mintDeviceExecToken(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+): Promise<{ deviceId: string; expiresAt: string; token: string; workspaceId: string }> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() => trpc.device.mintDeviceExecToken.mutate({ deviceId }));
 }
 
 /**

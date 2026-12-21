@@ -36,6 +36,22 @@ describe('renderSpaHtml', () => {
 
     expect(await res.text()).not.toContain('</script>');
   });
+
+  it('inserts values that contain replacement patterns verbatim', async () => {
+    const template = [
+      '<head><!--SEO_META-->',
+      '<script>window.__SERVER_CONFIG__ = undefined; /* SERVER_CONFIG */</script></head>',
+    ].join('\n');
+    const res = renderSpaHtml(template, {
+      seoMeta: "<title>Price $& $' $`</title>",
+      serverConfig: { note: "$& $' $`" },
+    });
+    const html = await res.text();
+
+    expect(html).toContain("<title>Price $& $' $`</title>");
+    const config = /window\.__SERVER_CONFIG__ = (\{.*?\});/.exec(html)?.[1];
+    expect(JSON.parse(config!)).toEqual({ note: "$& $' $`" });
+  });
 });
 
 describe('fetchViteDevTemplate', () => {

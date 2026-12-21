@@ -58,11 +58,18 @@ export type ListItem =
 export type DropdownPlacement = DropdownMenuPlacement;
 
 export interface ModelSwitchPanelProps {
+  /** Muted text shown after the active model's name, e.g. its reasoning effort */
+  activeSecondaryText?: string;
   children?: React.ReactNode;
   /**
    * When set (e.g. image/video generation), uses this list instead of enabled chat models.
    */
   enabledList?: EnabledProviderWithModels[];
+  /**
+   * Pinned below the list across the full panel width, e.g. the selected model's reasoning
+   * effort. The panel stays generic: the host owns what the footer controls.
+   */
+  footer?: React.ReactNode;
   /**
    * Current model ID. If not provided, uses currentAgentModel from store.
    */

@@ -47,7 +47,7 @@ run commands.
 | Module | Description | Reference |
 |--------|-------------|-----------|
 | \`lh workspace\` | Team workspaces, members and the scope every command runs under | \`references/workspace\` |
-| \`lh agent\` | Agent management (create, configure, run) | \`references/agent\` |
+| \`lh agent\` | Agent management (create, configure, run), and the agent's own \`@lobe.id\` mail address: open one with \`lh agent account provision\`, read it with \`lh agent inbox\` | \`references/agent\` |
 | \`lh agent-group\` / \`lh session-group\` | Multi-agent group chats / sidebar folders | \`references/agent-group\` |
 | \`lh topic\` / \`lh thread\` | Conversation topics and their threads | \`references/topic\` |
 | \`lh message\` / \`lh notify\` | Message search and stats / post into a conversation | \`references/message\` |
@@ -73,6 +73,7 @@ run commands.
 | \`lh legacy-plugin\` | Legacy 1.0 plugins (read-only list/search/uninstall) | \`references/plugin\` |
 | \`lh bot\` | Bot integration management (Discord, Slack, Telegram, etc.) | \`references/bot\` |
 | \`lh quota\` | Subscription quota (5h / weekly windows) of the Claude Code / Codex / Kimi Code accounts agents run on | \`references/quota\` |
+| \`lh device\` | The user's connected machines: list them, run commands on one (\`lh device exec\`) | \`references/device\` |
 | \`lh widget\` / \`lh dashboard\` | Monitoring widgets (sandboxed scripts) and the dashboards they sit on | \`references/dashboard\` |
 | \`lh eval\` | Evaluation workflow management | \`references/eval\` |
 | \`lh whoami\` / \`lh usage\` / \`lh user\` / \`lh notification\` / \`lh migrate\` | Account, usage, settings, notification settings and imports (top-level commands, not a \`config\` module) | \`references/config\` |

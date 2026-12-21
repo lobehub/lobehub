@@ -45,7 +45,7 @@ const ctx = {
   connectorModel: model,
   connectorLinkModel: linkModel,
   connectorToolModel: toolModel,
-  agentModel: { existsById: async () => true },
+  agentModel: { existsById: async () => true, getAgentConfigById: async () => null },
   serverDB: undefined,
   userId: 'account-e2e',
 };

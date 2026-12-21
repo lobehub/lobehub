@@ -45,10 +45,23 @@ export interface ChannelPublicMember {
   /** An Agent that answers only when @mentioned; see `ChannelMemberConfig.muted`. */
   muted?: boolean;
   name: string | null;
+  /**
+   * A person's own nickname in this Channel as they set it, null when none. `userName` already
+   * prefers it; this is the raw value, for the person to edit. A change resends the member list on
+   * sync but not the messages already loaded, so name authors from `userName` by user id.
+   */
+  nickname?: string | null;
   role: ChannelMemberRole | null;
   status: ChannelMemberStatus;
+  /** Timed out until this ISO time, or `'permanent'`; see `ChannelMemberMetadata.timeoutUntil`. */
+  timeoutUntil?: string | null;
   userAvatar: string | null;
   userId: string | null;
   userName: string | null;
   username: string | null;
+  /**
+   * Agent members only: the Agent's own word for working (`chatConfig.workingStatusText`), shown
+   * in place of the default working state; null when it sets none.
+   */
+  workingStatusText?: string | null;
 }

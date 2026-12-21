@@ -3,6 +3,8 @@ import { Database, FileUp, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   emptyIcon: css`
     display: flex;
@@ -29,7 +31,7 @@ const TestCaseEmptyState = memo<TestCaseEmptyStateProps>(({ onAddCase, onImport 
   return (
     <Flexbox align="center" gap={8} justify="center" style={{ padding: '48px 24px' }}>
       <div className={styles.emptyIcon}>
-        <Database size={20} style={{ color: cssVar.colorPrimary }} />
+        <Database size={ICON_SIZE.xl} style={{ color: cssVar.colorPrimary }} />
       </div>
       <Text weight={600}>{t('testCase.empty.title')}</Text>
       <Text color={cssVar.colorTextTertiary} fontSize={12}>

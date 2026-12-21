@@ -1,4 +1,4 @@
-import type { ExecAgentResult } from '@lobechat/types';
+import type { ExecAgentResult, LobeAgentChatConfig } from '@lobechat/types';
 import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
@@ -42,6 +42,8 @@ export interface StartOperationInput {
   acceptsArtboardWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsFileWorks}. */
   acceptsFileWorks?: boolean;
+  /** See {@link InternalExecAgentParams.acceptsImageToolErrorCard}. */
+  acceptsImageToolErrorCard?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
   additionalContexts?: InternalExecAgentParams['additionalContexts'];
@@ -90,6 +92,7 @@ export interface StartOperationInput {
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
   runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
+  shareGrantChatConfig?: LobeAgentChatConfig;
   signal?: AbortSignal;
   stream?: boolean;
   timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
@@ -135,6 +138,7 @@ export const startOperation = async (
   const {
     acceptsArtboardWorks,
     acceptsFileWorks,
+    acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd,
     apiKeyId,
     oauthClientId,
@@ -167,6 +171,7 @@ export const startOperation = async (
     queueRetries,
     queueRetryDelay,
     reservedOperation,
+    shareGrantChatConfig,
     signal,
     stream,
     topicStartOwnerOperationId,
@@ -238,6 +243,11 @@ export const startOperation = async (
       (approvalSourceOperationId
         ? await deps.agentRuntimeService.acceptsFileWorks(approvalSourceOperationId)
         : undefined);
+    const imageToolErrorCardAccepted =
+      acceptsImageToolErrorCard ??
+      (approvalSourceOperationId
+        ? await deps.agentRuntimeService.acceptsImageToolErrorCard(approvalSourceOperationId)
+        : undefined);
     // The Group Agent Builder target is server state captured on the parked
     // operation row. A continuation is the SAME builder conversation: it must
     // re-bind to the edited group instead of relying on the resumed topic's
@@ -260,6 +270,7 @@ export const startOperation = async (
       acceptsArtboardWorks: artboardWorksAccepted,
       pendingInitRequest,
       acceptsFileWorks: fileWorksAccepted,
+      acceptsImageToolErrorCard: imageToolErrorCardAccepted,
       acceptsMemberRuntimeEnd: memberRuntimeEndAccepted,
       clientProtocol: input.clientProtocol,
       includeFinalState: input.includeFinalState,
@@ -308,6 +319,7 @@ export const startOperation = async (
         : undefined,
       autoSkillIds,
       disabledPluginIds,
+      shareGrantChatConfig,
       userTimezone,
       appContext: {
         // Background self-iteration runs execute under a builtin slug (so they

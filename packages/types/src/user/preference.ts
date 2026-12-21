@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { DeviceExecutionTarget } from '../agent/agencyConfig';
 import type { AgentModelOverride } from '../agent/modelSelection';
+import type { FavoriteModel } from '../favoriteModel';
 import type { HeteroPermissionModeDir } from '../heteroPermissionMode';
 import type { Plans } from '../subscription';
 import type { TopicGroupMode, TopicSortBy } from '../topic';
@@ -32,6 +33,12 @@ export interface AgentDeviceOverride {
   executionTarget?: DeviceExecutionTarget;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  /**
+   * Set only by an explicit "Only me" pick. On a public Workspace Agent an
+   * override without it predates that choice and stays dormant, so members do
+   * not silently drift off the shared environment again.
+   */
+  scope?: 'self';
 }
 
 /**
@@ -238,7 +245,8 @@ export const UserLabSchema = z.object({
    */
   enableDesktopSplitView: z.boolean().optional(),
   /**
-   * one-click import of local Claude Code / Codex CLI sessions as topics (desktop only)
+   * @deprecated the local session import is now always available (desktop only); kept so
+   * stored preferences still parse
    */
   enableHeteroSessionImport: z.boolean().optional(),
   /**
@@ -299,6 +307,7 @@ export const UserLabSchema = z.object({
    * running there can be opened from this UI
    */
   enableDeviceTunnel: z.boolean().optional(),
+  enableDeviceStreaming: z.boolean().optional(),
 });
 
 export type UserLab = z.infer<typeof UserLabSchema>;
@@ -356,6 +365,21 @@ export interface UserPreference {
    * @deprecated Use lab.enableInputMarkdown instead
    */
   disableInputMarkdownRender?: boolean;
+  /**
+   * Keys of the cards this user closed for good (a delivered Coding Plan's sidebar card, say),
+   * shared by every client of the account. Written only through
+   * `UserModel.addDismissedCards`; deliberately absent from {@link UserPreferenceSchema} for the
+   * same reason as `islandDismissals`.
+   */
+  dismissedCards?: string[];
+  /**
+   * Models starred in the model switch panel, newest first. One list per account, shared by the
+   * personal space and every workspace: starring is the user's habit, and the panel lists only the
+   * favorites the current space can use. Written only through `user.setFavoriteModel`;
+   * deliberately absent from {@link UserPreferenceSchema} for the same reason as
+   * `islandDismissals`.
+   */
+  favoriteModels?: FavoriteModel[];
   /**
    * CSS font-family value used as the global default UI font.
    * Empty or whitespace-only values fall back to the application font stack.
@@ -468,6 +492,8 @@ export interface UserInitializationState {
   avatar?: string;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
+  /** Account creation time in ms since epoch. */
+  createdAt?: number;
   email?: string;
   firstName?: string;
   fullName?: string;

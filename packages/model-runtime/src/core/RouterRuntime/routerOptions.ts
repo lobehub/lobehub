@@ -34,8 +34,17 @@ export interface ProviderIniOptions extends Record<string, any> {
   dangerouslyAllowBrowser?: boolean;
   modelIdMapping?: Record<string, string>;
   region?: string;
+  /** Optional Google HarmBlockThreshold override applied to Google / Vertex AI channels. */
+  safetyBlockThreshold?: string;
   sdkType?: string;
   sessionToken?: string;
+  /**
+   * Declare mid-run tool activations in the activating tool result (`on`) or keep them in the
+   * top-level `tools` list (`off`), whichever runtime serves the channel. Set `on` only for an
+   * upstream verified to accept calls to tools declared that way; unset keeps the runtime's
+   * own default.
+   */
+  toolResultAnchoring?: string;
 }
 
 /**

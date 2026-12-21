@@ -151,7 +151,7 @@ const TodoProgress = memo<TodoProgressProps>(({ className, topAttached }) => {
       onClick={toggleExpanded}
     >
       {/* Header */}
-      <Flexbox horizontal align="center" gap={8} justify="space-between">
+      <Flexbox horizontal align="center" gap={8} justify="space-between" style={{ fontSize: 13 }}>
         <Flexbox horizontal align="center" gap={8} style={{ flex: 1, minWidth: 0 }}>
           <svg {...stylex.props(styles.ring)} height={RING_SIZE} width={RING_SIZE}>
             <circle
@@ -193,7 +193,6 @@ const TodoProgress = memo<TodoProgressProps>(({ className, topAttached }) => {
         </Flexbox>
         <Icon
           icon={expanded ? ChevronUp : ChevronDown}
-          size={16}
           style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }}
         />
       </Flexbox>
@@ -208,11 +207,7 @@ const TodoProgress = memo<TodoProgressProps>(({ className, topAttached }) => {
           if (isProcessing) {
             return (
               <div {...stylex.props(styles.itemRow, styles.processingRow)} key={index}>
-                <Icon
-                  icon={CircleArrowRight}
-                  size={17}
-                  style={{ color: cssVar.colorTextSecondary }}
-                />
+                <Icon icon={CircleArrowRight} style={{ color: cssVar.colorTextSecondary }} />
                 <span {...stylex.props(styles.textProcessing)}>{item.text}</span>
               </div>
             );

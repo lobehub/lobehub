@@ -326,9 +326,10 @@ describe('shareRouter', () => {
           featuredWorkIds: [work.id],
           maxFileStorage: 512 * 1024 * 1024,
           monthlySpendLimit: 10,
+          tipsEnabled: true,
         },
         agentSlug: 'agent-profile',
-      });
+      } as any);
       listFeaturedWorks.mockResolvedValue([work]);
       getDeliveryStats.mockResolvedValue({
         averageOperationDurationSeconds: 15,
@@ -817,8 +818,20 @@ describe('shareRouter', () => {
         groupCreatedAt: new Date('2024-01-01'),
         groupId: 'group-1',
         groupMembers: [
-          { avatar: 'member1.png', backgroundColor: '#111', id: 'member-1', title: 'Member 1' },
-          { avatar: 'member2.png', backgroundColor: '#222', id: 'member-2', title: 'Member 2' },
+          {
+            avatar: 'member1.png',
+            backgroundColor: '#111',
+            id: 'member-1',
+            name: null,
+            title: 'Member 1',
+          },
+          {
+            avatar: 'member2.png',
+            backgroundColor: '#222',
+            id: 'member-2',
+            name: null,
+            title: 'Member 2',
+          },
         ],
         groupTitle: 'Test Group',
         groupUpdatedAt: new Date('2024-01-02'),

@@ -6,6 +6,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 
 import { isLocalAvatarPreview } from './pickedAvatar';
 import ProjectAvatar from './ProjectAvatar';
@@ -114,7 +115,7 @@ const ProjectAvatarField = memo<ProjectAvatarFieldProps>(
                   >
                     <Icon
                       icon={uploading ? LoaderCircleIcon : ImagePlusIcon}
-                      size={16}
+                      size={ICON_SIZE.md}
                       spin={uploading}
                     />
                   </div>

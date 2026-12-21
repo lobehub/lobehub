@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { DeviceTunnelLink } from '@/store/device';
 
 import { OverviewRow, PickerGlyph } from './OverviewRow';
@@ -114,7 +115,7 @@ const styles = stylex.create({
     fontWeight: 500,
     color: cssVar.colorTextTertiary,
   },
-  item: { display: 'flex', gap: '8px', alignItems: 'center' },
+  item: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px' },
   othersList: {
     overflowY: 'auto',
     display: 'flex',
@@ -158,20 +159,22 @@ interface PortSwitcherProps {
   /** Whether the working panel is showing; detection only runs while it is. */
   active: boolean;
   deviceId: string;
+  topicId?: string;
   /** Project directory, so the device can say which ports belong to it. */
   workingDirectory?: string;
 }
 
 /**
  * The ports of the working device, as one list: ports that already have a link
- * sit on top (open, copy, stop), the project's running servers follow with one
- * click to expose, and everything else listening on the machine is folded away.
+ * sit on top (open, copy, stop), the servers this topic or project runs follow
+ * with one click to expose, and everything else listening on the machine is
+ * folded away.
  *
  * Opening is two-step by design: the stored link is clean, and the token that
  * opens it is minted per click, so nothing long-lived sits in the UI or the
  * clipboard.
  */
-const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirectory }) => {
+const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, topicId, workingDirectory }) => {
   const { t } = useTranslation('chat');
   const { t: tCommon } = useTranslation('common');
   const [open, setOpen] = useState(false);
@@ -196,11 +199,19 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
     refreshFailed,
     revokeLink,
     tunnels,
-  } = usePortTunnels({ active, cwd: workingDirectory, deviceId, onOpened: close, open });
+  } = usePortTunnels({
+    active,
+    cwd: workingDirectory,
+    deviceId,
+    onOpened: close,
+    open,
+    topicId,
+  });
 
   /**
    * Port, then process. No "this project" tag: the main list only holds the
-   * project's own ports, and the rest are already folded under "Other ports".
+   * topic's and project's own ports, and the rest are already folded under
+   * "Other ports".
    */
   const renderLabel = (port: number, info?: DeviceListeningPort) => (
     <>
@@ -242,7 +253,6 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
     >
       <Icon
         icon={busySlug === link.slug ? LoaderCircleIcon : GlobeIcon}
-        size={14}
         spin={busySlug === link.slug}
       />
       {/* The link itself, so the row says where the port is reachable; copy sits
@@ -267,7 +277,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
             type={'button'}
             {...ownPress(() => void copyLink(link))}
           >
-            <Icon icon={CopyIcon} size={13} />
+            <Icon icon={CopyIcon} size={ICON_SIZE.xs} />
           </button>
         </Tooltip>
         <Tooltip title={t('workingPanel.overview.ports.revoke')}>
@@ -277,7 +287,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
             type={'button'}
             {...ownPress(() => void revokeLink(link))}
           >
-            <Icon icon={XIcon} size={13} />
+            <Icon icon={XIcon} size={ICON_SIZE.xs} />
           </button>
         </Tooltip>
       </span>
@@ -298,7 +308,6 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
     >
       <Icon
         icon={creatingPort === item.port ? LoaderCircleIcon : ServerIcon}
-        size={14}
         spin={creatingPort === item.port}
       />
       {renderLabel(item.port, item)}
@@ -310,7 +319,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
 
   const checkingState = (
     <div {...stylex.props(styles.state)}>
-      <Icon spin icon={LoaderCircleIcon} size={13} />
+      <Icon spin icon={LoaderCircleIcon} />
       {t('workingPanel.overview.ports.detected.checking')}
     </div>
   );
@@ -328,7 +337,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
   if (isLoading) {
     body = (
       <div {...stylex.props(styles.state)}>
-        <Icon spin icon={LoaderCircleIcon} size={13} />
+        <Icon spin icon={LoaderCircleIcon} />
         {t('workingPanel.overview.ports.loading')}
       </div>
     );
@@ -397,7 +406,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, workingDirecto
                     type={'button'}
                     {...ownPress(() => void refreshDetected())}
                   >
-                    <Icon icon={RefreshCwIcon} size={12} spin={detectionLoading} />
+                    <Icon icon={RefreshCwIcon} size={ICON_SIZE.xs} spin={detectionLoading} />
                   </button>
                 </Tooltip>
               </div>

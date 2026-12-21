@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ModelItemRender, ProviderItemRender, TAG_CLASSNAME } from '@/components/ModelSelect';
+import { ICON_SIZE } from '@/const/iconSize';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { densityVars } from '@/styles/densityVars';
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
@@ -301,7 +302,7 @@ const ModelSelect = memo<ModelSelectProps>(
       const renderStaleLabel = (withPopupExtras: boolean) => (
         <Flexbox gap={4} style={{ width: '100%' }}>
           <Flexbox horizontal align={'center'} gap={8}>
-            <ModelIcon model={value.model} size={20} />
+            <ModelIcon model={value.model} size={ICON_SIZE.xl} />
             <Text ellipsis style={{ fontSize: 14 }}>
               {meta?.displayName || value.model}
             </Text>

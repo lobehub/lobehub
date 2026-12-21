@@ -106,7 +106,7 @@ const ArtifactCard = memo<{ divided: boolean; node: TaskDetailWorkspaceNode }>(
         <Icon
           color={cssVar.colorTextSecondary}
           icon={inaccessible ? FileLock2Icon : FileTextIcon}
-          size={{ size: 18, strokeWidth: 1.5 }}
+          size={{ size: '1em', strokeWidth: 1.5 }}
           style={{ flexShrink: 0 }}
         />
         <Text
@@ -129,6 +129,7 @@ const ArtifactCard = memo<{ divided: boolean; node: TaskDetailWorkspaceNode }>(
         {node.createdAt && <Time date={node.createdAt} />}
         <DropdownMenu items={menuItems}>
           <ActionIcon
+            aria-label={t('taskDetail.artifactMenu.delete')}
             icon={MoreHorizontal}
             size="small"
             onClick={(e) => {

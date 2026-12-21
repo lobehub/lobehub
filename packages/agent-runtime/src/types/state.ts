@@ -213,6 +213,13 @@ export interface AgentRunHostEnvelope {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client that started this run renders structured recovery cards inside
+   * failed image-generation tool results (`image_tool_error_card`), so server
+   * image tools may stop execution on terminal account/workspace errors without
+   * stranding older clients that rely on a follow-up step for recovery UI.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * Wire protocol the client that started this run asked for. `2` means that
    * client reconciles its message list from `message_patch` revisions, so the
    * host may stop pushing whole `uiMessages` snapshots with the step and
@@ -362,6 +369,13 @@ export interface AgentWorldSnapshot {
   runtimePrompt?: 'none';
   /** Search route resolved before the run started. */
   searchDecision?: SearchDecisionSnapshot;
+  /**
+   * Unnormalized stored `chatConfig` of a shared Agent, kept separate from
+   * `agent.chatConfig` (which is normalized to Agent mode for execution) so
+   * deferred share auto-grant resolution respects legacy explicit Chat-mode
+   * share boundaries.
+   */
+  shareGrantChatConfig?: LobeAgentChatConfig;
   /** User memory the model may recall from. */
   userMemory?: UserMemoryConfig;
   /** IANA timezone used to render "now" for the model. */

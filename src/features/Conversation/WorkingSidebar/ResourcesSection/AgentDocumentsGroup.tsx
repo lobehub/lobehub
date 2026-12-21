@@ -4,7 +4,17 @@ import {
   buildAgentSkillIdentifier,
   EMPTY_ARRAY,
 } from '@lobechat/const';
-import { ActionIcon, Center, confirmModal, Empty, Flexbox, Spin, Text, toast } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Center,
+  confirmModal,
+  Empty,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -20,17 +30,20 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
 import {
   type AgentDocumentListMutator,
   DocumentExplorerTree,
 } from '@/features/AgentDocumentsExplorer';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { createAgentSkillModal } from '@/features/AgentSkillModal';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { startDocumentDrag } from '@/features/ChatInput/InputEditor/ReferDocument/documentDragData';
 import {
   filterSkillItems,
   type SkillListItem,
+  SkillRowActions,
   SkillSection,
   SkillsList,
   SkillsSearchBar,
@@ -51,6 +64,7 @@ import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { standardizeIdentifier } from '@/utils/identifier';
 
+import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills';
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
@@ -387,6 +401,14 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     // Both hooks are SWR-deduped against their respective child fetches.
     // Include disabled inventory so the management entry survives disabling every skill.
     const userSkillItems = useUserSkills(enabled, canManageSkills);
+    // The agent's own registry skills: they belong to this agent alone, so they
+    // share one list with its document skills under "This agent".
+    const {
+      error: ownedSkillsError,
+      isLoading: isOwnedSkillsLoading,
+      items: ownedSkillItems,
+      revalidate: revalidateOwnedSkills,
+    } = useAgentOwnedSkills(agentId || undefined, enabled);
     const {
       deviceItems: deviceSkillItems,
       error: projectSkillsError,
@@ -433,10 +455,22 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [skillBundleViews],
     );
 
-    const matchedSkillItems = useMemo(
-      () => filterSkillItems(skillItems, skillSearchQuery),
-      [skillItems, skillSearchQuery],
+    // One list of everything that belongs to this agent: its registry skills,
+    // then its document skills. The row handlers below dispatch by source.
+    const agentSkillItems = useMemo(
+      () => [...ownedSkillItems, ...skillItems],
+      [ownedSkillItems, skillItems],
     );
+
+    const matchedAgentSkillItems = useMemo(
+      () => filterSkillItems(agentSkillItems, skillSearchQuery),
+      [agentSkillItems, skillSearchQuery],
+    );
+
+    const ownedRows = useAgentOwnedSkillRows({
+      agentId: agentId || '',
+      canManage: canManageSkills,
+    });
 
     const openAgentDocument = useCallback(
       (documentId: string, agentDocumentId?: string) => {
@@ -484,11 +518,24 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [openAgentDocument, skillBundleViews],
     );
 
-    const handleAgentSkillContextMenu = useCallback(
-      (item: SkillListItem, event: MouseEvent) => {
-        const view = skillBundleViews.find(({ bundle }) => bundle.documentId === item.id);
+    const findSkillBundleView = useCallback(
+      (item: SkillListItem) => skillBundleViews.find(({ bundle }) => bundle.documentId === item.id),
+      [skillBundleViews],
+    );
+
+    const previewAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
         if (!agentId || !view) return;
-        event.preventDefault();
+        createAgentSkillModal({ agentDocumentId: view.bundle.id, agentId, title: item.name });
+      },
+      [agentId, findSkillBundleView],
+    );
+
+    const confirmDeleteAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
+        if (!agentId || !view) return;
         const { bundle, pathToDocumentId } = view;
         const deleteSkill = async () => {
           try {
@@ -513,27 +560,34 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
           }
         };
 
+        confirmModal({
+          cancelText: t('cancel', { ns: 'common' }),
+          content: t('workingPanel.skills.delete.content'),
+          okButtonProps: { danger: true },
+          okText: t('delete', { ns: 'common' }),
+          onOk: deleteSkill,
+          title: t('workingPanel.skills.delete.title', { name: item.name }),
+        });
+      },
+      [agentId, findSkillBundleView, t],
+    );
+
+    const handleAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (!agentId || !findSkillBundleView(item)) return;
+        event.preventDefault();
         showContextMenu([
           {
             danger: true,
-            icon: <Trash2Icon size={14} />,
+            icon: <Trash2Icon size={ICON_SIZE.sm} />,
             key: 'delete',
             label: t('delete', { ns: 'common' }),
-            onClick: () => {
-              confirmModal({
-                cancelText: t('cancel', { ns: 'common' }),
-                content: t('workingPanel.skills.delete.content'),
-                okButtonProps: { danger: true },
-                okText: t('delete', { ns: 'common' }),
-                onOk: deleteSkill,
-                title: t('workingPanel.skills.delete.title', { name: item.name }),
-              });
-            },
+            onClick: () => confirmDeleteAgentSkill(item),
             sfSymbol: 'trash',
           },
         ]);
       },
-      [agentId, skillBundleViews, t],
+      [agentId, confirmDeleteAgentSkill, findSkillBundleView, t],
     );
 
     const getAgentSkillIdentifier = useCallback(
@@ -560,6 +614,82 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         });
       },
       [getAgentSkillIdentifier],
+    );
+
+    // The merged agent list: registry rows go to the owned-skill handlers,
+    // document rows to the document-skill ones.
+    const {
+      handleContextMenu: handleOwnedSkillContextMenu,
+      handleDragStart: handleOwnedSkillDragStart,
+      isOwned,
+      openDetail: openOwnedSkill,
+      renderExtra: renderOwnedSkillExtra,
+      selectSkill: selectOwnedSkill,
+    } = ownedRows;
+
+    const openMergedAgentSkill = useCallback(
+      (item: SkillListItem) => (isOwned(item) ? openOwnedSkill(item) : openAgentSkill(item)),
+      [isOwned, openAgentSkill, openOwnedSkill],
+    );
+
+    // Both pickers exist only while a composer is mounted; otherwise a click opens the skill.
+    const selectMergedAgentSkill = useMemo(
+      () =>
+        isDocumentMode || !selectAgentSkill || !selectOwnedSkill
+          ? undefined
+          : (item: SkillListItem) =>
+              isOwned(item) ? selectOwnedSkill(item) : selectAgentSkill(item),
+      [isDocumentMode, isOwned, selectAgentSkill, selectOwnedSkill],
+    );
+
+    const handleMergedAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (isOwned(item)) return handleOwnedSkillContextMenu(item, event);
+        if (canManageUserSkills) handleAgentSkillContextMenu(item, event);
+      },
+      [canManageUserSkills, handleAgentSkillContextMenu, handleOwnedSkillContextMenu, isOwned],
+    );
+
+    const handleMergedAgentSkillDragStart = useCallback(
+      (item: SkillListItem, event: DragEvent) =>
+        isOwned(item)
+          ? handleOwnedSkillDragStart(item, event)
+          : handleAgentSkillDragStart(item, event),
+      [handleAgentSkillDragStart, handleOwnedSkillDragStart, isOwned],
+    );
+
+    // Document skills get the same hover actions as registry ones: preview in a
+    // modal, and delete when the viewer may manage this agent's skills.
+    const renderMergedAgentSkillExtra = useCallback(
+      (item: SkillListItem) => {
+        if (isOwned(item)) return renderOwnedSkillExtra(item);
+        return (
+          <SkillRowActions
+            menuItems={
+              canManageUserSkills
+                ? [
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash2Icon} />,
+                      key: 'delete',
+                      label: t('delete', { ns: 'common' }),
+                      onClick: () => confirmDeleteAgentSkill(item),
+                    },
+                  ]
+                : undefined
+            }
+            onPreview={() => previewAgentSkill(item)}
+          />
+        );
+      },
+      [
+        canManageUserSkills,
+        confirmDeleteAgentSkill,
+        isOwned,
+        previewAgentSkill,
+        renderOwnedSkillExtra,
+        t,
+      ],
     );
 
     if (!agentId) return null;
@@ -604,32 +734,57 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     };
 
     const renderAgentSkillsList = () => (
-      <SkillsList
-        compact
-        items={matchedSkillItems}
-        onOpenFile={openAgentSkillFile}
-        onOpenSkill={openAgentSkill}
-        onSelectSkill={isDocumentMode ? undefined : selectAgentSkill}
-        onSkillContextMenu={canManageUserSkills ? handleAgentSkillContextMenu : undefined}
-        onSkillDragStart={handleAgentSkillDragStart}
-      />
+      <Flexbox gap={1}>
+        {matchedAgentSkillItems.length > 0 && (
+          <SkillsList
+            compact
+            items={matchedAgentSkillItems}
+            renderSkillExtra={renderMergedAgentSkillExtra}
+            onOpenFile={openAgentSkillFile}
+            onOpenSkill={openMergedAgentSkill}
+            onSelectSkill={selectMergedAgentSkill}
+            onSkillContextMenu={handleMergedAgentSkillContextMenu}
+            onSkillDragStart={handleMergedAgentSkillDragStart}
+          />
+        )}
+        {!!ownedSkillsError && (
+          <AsyncError
+            align={'start'}
+            error={ownedSkillsError}
+            variant={'inline'}
+            onRetry={() => {
+              void revalidateOwnedSkills();
+            }}
+          />
+        )}
+      </Flexbox>
     );
 
     const renderSkills = () => {
       // This is an invocation picker for agent/project/device/user skills, not a
       // full capability inventory. Builtin bundles intentionally keep their existing
       // slash/profile entry points instead of being copied into this sidebar.
-      // Sections render in fixed order — agent → project → device → user — and each one
-      // hides itself when it has nothing to show. When exactly one source has
-      // items we drop the group header and render the list flat (no redundant
-      // "User skills 1" label above a single row). When everything is empty we
-      // fall back to a single placeholder.
-      const hasAgent = skillItems.length > 0;
+      // The agent's registry and document skills come first as one list, then the
+      // project, device and user sections. Each section hides itself when it has nothing to show, and a
+      // single remaining source renders flat (no redundant header).
+      // A failed own-skill fetch keeps the agent section up, carrying its retry.
+      const hasAgent = agentSkillItems.length > 0 || !!ownedSkillsError;
       const hasProject = showProjectSkills && projectSkillItems.length > 0;
       const hasDevice = showProjectSkills && deviceSkillItems.length > 0;
       const hasUser = userSkillItems.length > 0;
-      const activeCount =
-        (hasAgent ? 1 : 0) + (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
+      const otherCount = (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
+      const activeCount = (hasAgent ? 1 : 0) + otherCount;
+      const isAgentLoading = isOwnedSkillsLoading;
+      const isOtherLoading = showProjectSkills && isProjectSkillsLoading;
+
+      const loadingOrEmpty = (loading: boolean, emptyText: string) => {
+        if (loading) return <SkeletonList compact rows={6} />;
+        return (
+          <Center flex={1} paddingBlock={24}>
+            <Empty description={emptyText} icon={SkillsIcon} />
+          </Center>
+        );
+      };
 
       if (activeCount === 0) {
         if (showProjectSkills && projectSkillsError) {
@@ -639,30 +794,25 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         // Project skills refetch on a working-directory switch (new SWR key →
         // empty items while in flight). Show the loader instead of flashing the
         // empty placeholder when there's nothing else to render yet.
-        if (showProjectSkills && isProjectSkillsLoading) {
-          return <SkeletonList compact rows={6} />;
-        }
-        return (
-          <Center flex={1} paddingBlock={24}>
-            <Empty description={t('workingPanel.skills.empty')} icon={SkillsIcon} />
-          </Center>
-        );
+        return loadingOrEmpty(isOtherLoading || isAgentLoading, t('workingPanel.skills.empty'));
       }
 
       // `flat` keys off the unfiltered sources so typing doesn't make headers jump.
       const flat = activeCount === 1;
-      const hasMatchedAgent = matchedSkillItems.length > 0;
+
+      const hasMatchedAgent = matchedAgentSkillItems.length > 0 || !!ownedSkillsError;
       const hasMatchedProject =
         hasProject && filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
       const hasMatchedDevice =
         hasDevice && filterSkillItems(deviceSkillItems, skillSearchQuery).length > 0;
       const hasMatchedUser = filterSkillItems(userSkillItems, skillSearchQuery).length > 0;
       const hasMatch = hasMatchedAgent || hasMatchedProject || hasMatchedDevice || hasMatchedUser;
+      const showUser = hasUser;
 
       return (
         <Flexbox gap={12}>
           <SkillsSearchBar onSearch={setSkillSearchQuery} />
-          {!hasMatch && !(hasUser && canManageSkills) && (
+          {!hasMatch && !(showUser && canManageSkills) && (
             <Center flex={1} paddingBlock={24}>
               <Empty description={t('workingPanel.skills.noSearchResults')} icon={SkillsIcon} />
             </Center>
@@ -674,7 +824,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
               <SkillSection
                 compact
                 sectionHeader={{
-                  count: matchedSkillItems.length,
+                  count: matchedAgentSkillItems.length,
                   title: t('workingPanel.skills.section.agent'),
                 }}
               >
@@ -697,7 +847,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
               workingDirectory={workingDirectory!}
             />
           )}
-          {hasUser && (
+          {showUser && (
             <UserLevelSkills
               hideHeader={flat}
               searchQuery={skillSearchQuery}

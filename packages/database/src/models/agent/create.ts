@@ -1,5 +1,6 @@
 import { getAgentPersistConfig } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID } from '@lobechat/const';
+import { isPlatformAgentSlug } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
@@ -13,8 +14,13 @@ import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
 import { translateSubAgentLegacyEffort } from './subAgentEffort';
 
+/**
+ * Drop a slug user input must not set: a builtin agent's, or a platform
+ * agent's (`platform:<id>`, written only by {@link createPlatformAgent}).
+ */
 export const stripReservedSlug = <T extends { slug?: string | null }>(config: T): T => {
-  if (!config.slug || !RESERVED_AGENT_SLUGS.has(config.slug)) return config;
+  if (!config.slug) return config;
+  if (!RESERVED_AGENT_SLUGS.has(config.slug) && !isPlatformAgentSlug(config.slug)) return config;
   return { ...config, slug: undefined };
 };
 
@@ -110,6 +116,11 @@ export const duplicate = async (
   ctx: AgentModelContext,
   agentId: string,
   newTitle?: string,
+  /**
+   * Values that replace the source row's in the copy, e.g. a platform agent's
+   * resolved definition. The copy never carries the source's slug.
+   */
+  overrides?: Partial<AgentItem>,
 ): Promise<{ agentId: string } | null> => {
   // Get the source agent
   const sourceAgent = await ctx.db.query.agents.findFirst({
@@ -175,12 +186,43 @@ export const duplicate = async (
           // Metadata
           title: newTitle || (sourceAgent.title ? `${sourceAgent.title} (Copy)` : 'Copy'),
           tts: sourceAgent.tts,
+          ...overrides,
         },
       ),
     )
     .returning();
 
   return { agentId: newAgent.id };
+};
+
+/**
+ * Create the caller's row for a platform agent (`slug` is `platform:<id>`).
+ * Returns `null` when a row with that slug already exists in scope, including
+ * one the caller cannot see; the caller re-reads or reports the conflict.
+ */
+export const createPlatformAgent = async (
+  ctx: AgentModelContext,
+  slug: string,
+  values: Partial<AgentItem>,
+): Promise<AgentItem | null> => {
+  if (!isPlatformAgentSlug(slug)) throw new Error(`Not a platform agent slug: ${slug}`);
+
+  const [result] = await ctx.db
+    .insert(agents)
+    .values(
+      buildWorkspacePayload(
+        { userId: ctx.userId, workspaceId: ctx.workspaceId },
+        {
+          ...values,
+          agencyConfig: ctx.withWorkspaceSelectionPolicyDefaults(undefined),
+          slug,
+        },
+      ),
+    )
+    .onConflictDoNothing()
+    .returning();
+
+  return result ?? null;
 };
 
 /**

@@ -86,9 +86,9 @@ export const shareRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Share not found' });
       }
 
-      // A public procedure skips `oidcAuth`, which confines a sandbox
-      // `hetero-operation` token to its own routes. Read such a caller as
-      // signed out so the token cannot unlock the owner's private shares.
+      // `publicOidcAuth` already reads an agent run's operation token as
+      // signed out unless it acts as the run's caller; a run token never
+      // previews the owner's private shares either way.
       const viewerId = ctx.oidcAuth?.purpose === 'hetero-operation' ? null : ctx.userId;
 
       AgentShareModel.assertShareAccess(share, viewerId);

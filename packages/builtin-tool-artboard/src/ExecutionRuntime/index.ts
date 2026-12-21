@@ -133,9 +133,7 @@ export class ArtboardExecutionRuntime {
       type: 'artboard',
     });
 
-    const taskNote = task
-      ? ` for task ${task.identifier}${task.createdTask ? ' (new task)' : ''}`
-      : '';
+    const taskNote = task ? ` for task ${task.identifier}` : '';
     return {
       content: `Created artboard ${artboard.id} "${artboard.title}"${taskNote} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. The user sees it as a card under your reply; use ${ArtboardApiName.updateArtboard} with this id and revision for changes.`,
       state: toState(artboard, changedIds),

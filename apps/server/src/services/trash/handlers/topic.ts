@@ -5,7 +5,9 @@ import { AgentModel } from '@/database/models/agent';
 import { FileModel } from '@/database/models/file';
 import { TopicModel } from '@/database/models/topic';
 import type { TrashRegisterEntry } from '@/database/models/trash';
-import type { TopicItem } from '@/database/schemas';
+import { FileDeletionRepository } from '@/database/repositories/fileDeletion';
+import type { FileItem, TopicItem } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 
 import {
   type TrashCascade,
@@ -71,24 +73,39 @@ export const topicHandler: TrashHandler = {
     const topicModel = new TopicModel(ctx.db, ctx.userId, ctx.workspaceId);
     await assertNoPendingWorktreeCleanup(topicModel, root.resourceId);
 
-    // `removeFiles` was requested at delete time: collect the attachments only
-    // this topic still references (same reference-safe set the hard delete
-    // used). Computed now, not at trash time, so a file that got attached
-    // elsewhere meanwhile is kept — and before the delete, because the lookup
-    // joins the messages the delete cascades away.
-    const fileModel = new FileModel(ctx.db, ctx.userId, ctx.workspaceId);
-    const fileIds = root.meta?.removeFiles
-      ? await fileModel.findDeletableFilesByTopicId(root.resourceId)
-      : [];
+    const removedFiles = await ctx.db.transaction(async (tx): Promise<FileItem[]> => {
+      const db = tx as unknown as LobeChatDatabase;
+      const fileModel = new FileModel(db, ctx.userId, ctx.workspaceId);
+      const fileDeletion = new FileDeletionRepository(db, ctx.userId, ctx.workspaceId);
 
-    const purged = await topicModel.purge([root.resourceId]);
-    // Nothing deleted means the topic was restored in the meantime: leave its
-    // attachments alone too.
-    if (purged.length === 0 || fileIds.length === 0) return;
+      // `removeFiles` was requested at delete time: collect the attachments only
+      // this topic still references (same reference-safe set the hard delete
+      // used). Computed now, not at trash time, so a file that got attached
+      // elsewhere meanwhile is kept — and before the delete, because the lookup
+      // joins the messages the delete cascades away. Tool-result images belong
+      // to their messages, so they are collected regardless.
+      const fileIds = root.meta?.removeFiles
+        ? await fileModel.findDeletableFilesByTopicId(root.resourceId)
+        : [];
+      const toolResultFileIds = await fileDeletion.findToolResultImageFileIds({
+        topicIds: [root.resourceId],
+      });
 
-    const removed = await fileModel.deleteMany(fileIds, serverDBEnv.REMOVE_GLOBAL_FILE);
-    if (removed && removed.length > 0) {
-      await ctx.fileService.deleteFiles(removed.map((file) => file.url!));
+      const purged = await new TopicModel(db, ctx.userId, ctx.workspaceId).purge([root.resourceId]);
+      // Nothing deleted means the topic was restored in the meantime: leave its
+      // attachments alone too.
+      if (purged.length === 0) return [];
+
+      const attachments = await fileDeletion.deleteMany(fileIds, serverDBEnv.REMOVE_GLOBAL_FILE);
+      const toolResultFiles = await fileDeletion.deleteUnreferencedToolResultFiles(
+        toolResultFileIds,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
+      return [...attachments, ...toolResultFiles];
+    });
+
+    if (removedFiles.length > 0) {
+      await ctx.fileService.deleteFiles(removedFiles.map((file) => file.url));
     }
   },
   restore: async (ctx: TrashHandlerContext, root) => {

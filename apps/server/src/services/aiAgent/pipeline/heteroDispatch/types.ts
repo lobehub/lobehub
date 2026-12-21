@@ -1,10 +1,13 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type {
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
   LobeAgentAgencyConfig,
   RequestTrigger,
+  RuntimeAdditionalContextFragment,
 } from '@lobechat/types';
 
 import type { MessageModel } from '@/database/models/message';
@@ -14,7 +17,7 @@ import type { MarketService } from '@/server/services/market';
 import type { SandboxSessionConfig } from '@/server/services/sandbox/session';
 
 import type { BindTopicWorkingDirectoryParams, InternalExecAgentParams } from '../../types';
-import type { RunAttachments } from '../turnSetup';
+import type { RunAttachments } from '../runAttachments';
 
 export interface HeteroDispatchDeps {
   bindTopicWorkingDirectory: (params: BindTopicWorkingDirectoryParams) => Promise<void>;
@@ -41,6 +44,10 @@ export interface HeteroDispatchDeps {
 }
 
 export interface HeteroDispatchInput {
+  apiKeyId?: string;
+  builtinTools?: HeteroBuiltinTools;
+  callerContexts?: RuntimeAdditionalContextFragment[];
+  callerTools?: HeteroCallerTool[];
   canManageAgent: boolean;
   effectiveRequestedDeviceId?: string;
   /** Not a plain composer send; see `shouldDeferHeteroDispatch`. */
@@ -54,6 +61,7 @@ export interface HeteroDispatchInput {
   markTopicRunning?: boolean;
   maxSteps?: number;
   memberDeviceOverride?: Pick<LobeAgentAgencyConfig, 'boundDeviceId' | 'executionTarget'>;
+  oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   operationTaskId?: string;
   parentOperationId?: string;
@@ -64,6 +72,7 @@ export interface HeteroDispatchInput {
   requestTrigger?: RequestTrigger;
   reservedOperationId?: string;
   runAttachments: Pick<RunAttachments, 'audioList' | 'fileList' | 'imageList' | 'videoList'>;
+  runtimePrompt?: 'none';
   /** Ids of the rows THIS turn just persisted (excluded from recovery history). */
   selfMessageIds: Set<string>;
   topicStartOwnerOperationId?: string;

@@ -7,7 +7,12 @@ import { DiscoverService } from '@/server/services/discover';
 import { agentManagementRuntime } from '../agentManagement';
 
 const {
+  mockCanPerformResourceAction,
+  mockDeleteAgent,
+  mockGetResourceConfigAccess,
+  mockGetResourceMeta,
   mockCountAgents,
+  mockCreateAgent,
   mockGetAssistantList,
   mockGetAssistantDetail,
   mockQueryAgents,
@@ -26,7 +31,12 @@ const {
   mockResolveConnectors,
   mockUpdatePlugin,
 } = vi.hoisted(() => ({
+  mockCanPerformResourceAction: vi.fn(),
+  mockDeleteAgent: vi.fn(),
+  mockGetResourceConfigAccess: vi.fn(),
+  mockGetResourceMeta: vi.fn(),
   mockCountAgents: vi.fn(),
+  mockCreateAgent: vi.fn(),
   mockCreatePlugin: vi.fn(),
   mockFindById: vi.fn(),
   mockGetMcpList: vi.fn(),
@@ -56,6 +66,8 @@ vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn(function () {
     return {
       countAgents: mockCountAgents,
+      create: mockCreateAgent,
+      delete: mockDeleteAgent,
       existsById: mockExistsById,
       getAgentConfigById: mockGetAgentConfigById,
       queryAgents: mockQueryAgents,
@@ -63,6 +75,15 @@ vi.mock('@/database/models/agent', () => ({
       updateConfig: mockUpdateConfig,
     };
   }),
+}));
+
+vi.mock('@/server/routers/lambda/_helpers/resourceConfigGuard', () => ({
+  getResourceConfigAccess: mockGetResourceConfigAccess,
+}));
+
+vi.mock('@/server/services/resourcePermission', () => ({
+  canPerformResourceAction: mockCanPerformResourceAction,
+  getResourceMeta: mockGetResourceMeta,
 }));
 
 vi.mock('@/database/models/plugin', () => ({
@@ -131,6 +152,8 @@ describe('agentManagementRuntime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockExistsById.mockResolvedValue(true);
+    mockGetResourceConfigAccess.mockResolvedValue('full');
+    mockDeleteAgent.mockResolvedValue({ releasedFiles: [] });
     mockServiceUpdateConfig.mockImplementation((...args) => mockUpdateConfig(...args));
     mockResolveConnectors.mockResolvedValue([]);
     mockQueryConnectorsByIdentifiers.mockResolvedValue([]);
@@ -166,6 +189,25 @@ describe('agentManagementRuntime', () => {
 
     expect(AgentModel).toHaveBeenCalledWith(expect.anything(), 'user-1', 'workspace-1');
     expect(PluginModel).toHaveBeenCalledWith(expect.anything(), 'user-1', 'workspace-1');
+  });
+
+  describe('createAgent', () => {
+    beforeEach(() => mockCreateAgent.mockResolvedValue({ id: 'agt_new' }));
+
+    it('defaults the new agent to auto device selection', async () => {
+      const result = await createRuntime().createAgent({ title: 'Env test' } as any);
+
+      expect(result.success).toBe(true);
+      expect(mockCreateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ agencyConfig: { executionTarget: 'auto' }, title: 'Env test' }),
+      );
+    });
+
+    it('leaves a heterogeneous agent to its own runtime', async () => {
+      await createRuntime().createAgent({ model: 'claude-code', title: 'CC' } as any);
+
+      expect(mockCreateAgent.mock.calls[0][0]).not.toHaveProperty('agencyConfig');
+    });
   });
 
   describe('existence guard (0-row silent no-op)', () => {
@@ -221,6 +263,134 @@ describe('agentManagementRuntime', () => {
         editorData: null,
         systemRole: 'new prompt',
       });
+    });
+  });
+
+  describe('resource access levels', () => {
+    it('does not update an agent the member may only use', async () => {
+      mockGetResourceConfigAccess.mockResolvedValue('profile');
+
+      const result = await createWorkspaceRuntime().updateAgent({
+        agentId: 'agent-shared',
+        config: { model: 'gpt-4o' },
+        meta: { title: 'Renamed' },
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('No permission to edit');
+      expect(mockGetResourceConfigAccess).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'user-1', workspaceId: 'workspace-1' }),
+        'agent',
+        'agent-shared',
+      );
+      expect(mockServiceUpdateConfig).not.toHaveBeenCalled();
+      expect(mockUpdateAgent).not.toHaveBeenCalled();
+    });
+
+    it('does not rewrite the prompt of an agent the member may only use', async () => {
+      mockGetResourceConfigAccess.mockResolvedValue('profile');
+
+      const result = await createWorkspaceRuntime().updatePrompt({
+        agentId: 'agent-shared',
+        prompt: 'new prompt',
+      });
+
+      expect(result.success).toBe(false);
+      expect(mockUpdateAgent).not.toHaveBeenCalled();
+    });
+
+    it('does not enable tools on an agent the member may only use', async () => {
+      mockGetResourceConfigAccess.mockResolvedValue('profile');
+      mockGetAgentConfigById.mockResolvedValueOnce({ id: 'agent-shared', plugins: [] });
+
+      const result = await createWorkspaceRuntime().installPlugin({
+        agentId: 'agent-shared',
+        identifier: 'lobe-web-browsing',
+        source: 'official',
+      });
+
+      expect(result.success).toBe(false);
+      expect(mockUpdateConfig).not.toHaveBeenCalled();
+      expect(mockInstallMarketplaceConnector).not.toHaveBeenCalled();
+    });
+
+    it('shows only the profile of an agent the member may only use', async () => {
+      mockGetResourceConfigAccess.mockResolvedValue('profile');
+      mockGetAgentConfigById.mockResolvedValueOnce({
+        description: 'Shared helper',
+        model: 'gpt-4o',
+        plugins: ['lobe-web-browsing'],
+        provider: 'openai',
+        systemRole: 'Secret instructions',
+        title: 'Helper',
+      });
+
+      const result = await createWorkspaceRuntime().getAgentDetail({ agentId: 'agent-shared' });
+
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('Helper');
+      expect(result.content).not.toContain('Secret instructions');
+      expect(result.content).not.toContain('lobe-web-browsing');
+      expect(result.state.config.systemRole).toBeUndefined();
+      expect(result.state.config.plugins).toBeUndefined();
+    });
+
+    it('keeps the full detail for members who may edit the agent', async () => {
+      mockGetAgentConfigById.mockResolvedValueOnce({ systemRole: 'Instructions', title: 'Helper' });
+
+      const result = await createWorkspaceRuntime().getAgentDetail({ agentId: 'agent-1' });
+
+      expect(result.content).toContain('Instructions');
+    });
+
+    it("does not delete another member's agent", async () => {
+      mockGetResourceMeta.mockResolvedValue({
+        userId: 'user-2',
+        visibility: 'public',
+        workspaceId: 'workspace-1',
+      });
+      mockCanPerformResourceAction.mockResolvedValue(false);
+
+      const result = await createWorkspaceRuntime().deleteAgent({ agentId: 'agent-shared' });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('No permission to delete');
+      expect(mockCanPerformResourceAction).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'delete', resourceId: 'agent-shared' }),
+      );
+      expect(mockDeleteAgent).not.toHaveBeenCalled();
+    });
+
+    it('deletes an agent the member may delete', async () => {
+      mockGetResourceMeta.mockResolvedValue({
+        userId: 'user-1',
+        visibility: 'public',
+        workspaceId: 'workspace-1',
+      });
+      mockCanPerformResourceAction.mockResolvedValue(true);
+
+      const result = await createWorkspaceRuntime().deleteAgent({ agentId: 'agent-1' });
+
+      expect(result.success).toBe(true);
+      expect(mockDeleteAgent).toHaveBeenCalledWith('agent-1', expect.anything());
+    });
+
+    it('reports an agent outside the workspace as not found', async () => {
+      mockGetResourceMeta.mockResolvedValue(null);
+
+      const result = await createWorkspaceRuntime().deleteAgent({ agentId: 'agent-gone' });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('not found');
+      expect(mockDeleteAgent).not.toHaveBeenCalled();
+    });
+
+    it('deletes without a workspace check outside a workspace', async () => {
+      const result = await createRuntime().deleteAgent({ agentId: 'agent-1' });
+
+      expect(result.success).toBe(true);
+      expect(mockGetResourceMeta).not.toHaveBeenCalled();
+      expect(mockDeleteAgent).toHaveBeenCalled();
     });
   });
 

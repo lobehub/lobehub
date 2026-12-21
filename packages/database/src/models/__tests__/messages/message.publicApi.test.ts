@@ -51,6 +51,7 @@ const PUBLIC_INSTANCE_METHODS = [
   'findLatestAssistantMessageByThread',
   'findLatestPluginStateInTopic',
   'findMessagePlugin',
+  'findMessagePluginByToolCallId',
   'findMessageQueriesById',
   'findShareVisitorMessageIds',
   'findToolMessageIdByToolCallId',
@@ -114,8 +115,10 @@ describe('MessageModel public API', () => {
   it('keeps the runtime exports of the module entry', () => {
     expect(Object.keys(messageModule).sort()).toEqual([
       'HumanApprovalAlreadyResolvedError',
+      'HumanApprovalTargetNotFoundError',
       'MESSAGE_KEYWORD_SEARCH_MAX_LIMIT',
       'MessageModel',
+      'MessageRowCache',
       'redactCreatorPrivateBlob',
       'sanitizeVisitorError',
       'toVisitorMessage',

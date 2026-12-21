@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -467,6 +467,9 @@ export const agentQuotaUsageLedger = pgTable(
       t.occurredAt,
     ),
     index('agent_quota_usage_ledger_message_id_idx').on(t.messageId),
+    // Lookup for the ON DELETE action when a topic or agent is hard-deleted (recycle-bin purge).
+    index('agent_quota_usage_ledger_topic_id_idx').on(t.topicId).where(isNotNull(t.topicId)),
+    index('agent_quota_usage_ledger_agent_id_idx').on(t.agentId).where(isNotNull(t.agentId)),
     index('agent_quota_usage_ledger_operation_id_idx').on(t.operationId),
     index('agent_quota_usage_ledger_workspace_id_idx').on(t.workspaceId),
     index('agent_quota_usage_ledger_user_id_idx').on(t.userId),

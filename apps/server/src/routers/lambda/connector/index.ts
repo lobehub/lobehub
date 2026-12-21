@@ -25,12 +25,14 @@ import {
   ConnectorToolPermission,
 } from '@/database/schemas';
 import { getComposioClient } from '@/libs/composio';
-import { inferCrudType } from '@/libs/mcp/utils';
+import { getMCPConnectionErrorType, inferCrudType } from '@/libs/mcp/utils';
 import { mergeRouters, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getConnectorRedirectUri } from '@/server/services/connector/oauth';
 import { loadConnectorPresentation } from '@/server/services/connector/presentation';
 import {
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
   syncConnectorToolsById,
   writeConnectorToolSyncInputs,
 } from '@/server/services/connector/sync';
@@ -73,6 +75,7 @@ import { resolveVisibilityChange, resolveWriteVisibility } from '../_helpers/con
 import { upsertConnectorEntry } from '../_helpers/upsertConnectorEntry';
 import { connectorAccountProcedures } from './accounts';
 import { connectorAgentScopeRouter } from './agentScope';
+import { connectorFeishuCliRouter } from './feishuCli';
 import { legacyMigrationRouter } from './legacyMigrationRouter';
 import { connectorProcedure, connectorWriteProcedure } from './procedures';
 import { connectorRunRouter } from './run';
@@ -602,6 +605,23 @@ const connectorCoreRouter = router({
           ),
         };
       }
+      if (
+        changesUrl &&
+        target.oidcConfig?.scheme === 'pre_registration' &&
+        patch.oidcConfig !== null
+      ) {
+        // The authorization server saved with a pre-registered client was found
+        // through the old URL. The new URL discovers its own, unless one is given.
+        const next = patch.oidcConfig ?? target.oidcConfig;
+        if (next.issuer && !input.patch.oidcConfig?.issuer)
+          patch.oidcConfig = {
+            ...next,
+            authorizationEndpoint: undefined,
+            issuer: undefined,
+            registrationEndpoint: undefined,
+            tokenEndpoint: undefined,
+          };
+      }
       // Checked against who will run the connector after this write
       await assertConnectorDeviceBindingAllowed(ctx, {
         connector: { userId: target.userId, visibility: visibility ?? target.visibility },
@@ -761,6 +781,17 @@ const connectorCoreRouter = router({
         if (
           err instanceof McpBoundDeviceUnavailableError ||
           err instanceof McpDeviceUnavailableError
+        )
+          throw new TRPCError({ cause: err, code: 'PRECONDITION_FAILED', message: err.message });
+        // Nothing to list from: a marketplace-hosted or client-synced connector
+        if (err instanceof ConnectorNoMcpEndpointError)
+          throw new TRPCError({ cause: err, code: 'BAD_REQUEST', message: err.message });
+        // Only the member who set it up can list it, or its credentials need
+        // reconnecting. Not a 403: clients read that as "you may not manage this
+        // connector" and drop the reason; not a 401, which reads as a sign-out.
+        if (
+          err instanceof ConnectorDeviceOwnerOnlyError ||
+          getMCPConnectionErrorType(err) === 'AUTHORIZATION_ERROR'
         )
           throw new TRPCError({ cause: err, code: 'PRECONDITION_FAILED', message: err.message });
         throw new TRPCError({
@@ -1049,6 +1080,7 @@ const connectorCoreRouter = router({
 export const connectorRouter = mergeRouters(
   connectorCoreRouter,
   connectorAgentScopeRouter,
+  connectorFeishuCliRouter,
   legacyMigrationRouter,
   connectorRunRouter,
 );

@@ -284,4 +284,43 @@ describe('imageGenerationRuntime', () => {
     });
     expect(getAiProviderModelList).not.toHaveBeenCalled();
   });
+
+  it('gates terminal account error stop on acceptsImageToolErrorCard for client compatibility', async () => {
+    const errorStatus = {
+      error: {
+        body: { detail: 'Insufficient budget' },
+        name: 'SubscriptionPlanLimit',
+      },
+      generation: null,
+      status: 'error',
+    };
+    callerMocks.generation.mockReturnValue({
+      getGenerationStatus: vi.fn().mockResolvedValue(errorStatus),
+    });
+
+    // Older released client without `image_tool_error_card`: must not set `stop: true`.
+    const legacyRuntime = imageGenerationRuntime.factory({
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+    const legacyResult = await legacyRuntime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'gen-1',
+    });
+    expect(legacyResult.success).toBe(false);
+    expect(legacyResult.stop).toBeUndefined();
+
+    // New client declaring `image_tool_error_card`: stops after Step 1 so recovery card isn't duplicated.
+    const modernRuntime = imageGenerationRuntime.factory({
+      acceptsImageToolErrorCard: true,
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+    const modernResult = await modernRuntime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'gen-1',
+    });
+    expect(modernResult.success).toBe(false);
+    expect(modernResult.stop).toBe(true);
+  });
 });

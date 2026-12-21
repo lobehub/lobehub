@@ -8,6 +8,7 @@ import { createContext, lazy, memo, Suspense, use, useEffect, useRef, useState }
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useTreeStore } from '@/store/tree';
 
@@ -317,15 +318,15 @@ export const DndContextWrapper = memo<PropsWithChildren>(({ children }) => {
                     }}
                   >
                     {currentDrag.data.fileType === CUSTOM_FOLDER_FILE_TYPE ? (
-                      <Icon icon={FolderIcon} size={20} />
+                      <Icon icon={FolderIcon} size={ICON_SIZE.xl} />
                     ) : currentDrag.data.fileType === CUSTOM_DOCUMENT_FILE_TYPE ? (
-                      <Icon icon={FileText} size={20} />
+                      <Icon icon={FileText} size={ICON_SIZE.xl} />
                     ) : (
                       <Suspense fallback={null}>
                         <FileIcon
                           fileName={currentDrag.data.name}
                           fileType={currentDrag.data.fileType}
-                          size={20}
+                          size={ICON_SIZE.xl}
                         />
                       </Suspense>
                     )}

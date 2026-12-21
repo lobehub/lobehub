@@ -27,7 +27,7 @@ const AcceptanceScopeSwitcher = memo(() => {
 
   const items = useMemo<DropdownItem[]>(() => {
     const check = (selected: boolean) =>
-      selected ? <Icon icon={Check} size={14} /> : <span style={{ width: 14 }} />;
+      selected ? <Icon icon={Check} /> : <span style={{ width: 14 }} />;
     return [
       {
         extra: check(!active),
@@ -56,7 +56,7 @@ const AcceptanceScopeSwitcher = memo(() => {
         variant={'ghost'}
       >
         {active?.name ?? t('acceptance.workspace.scope.personal')}
-        <Icon icon={ChevronsUpDown} size={12} />
+        <Icon icon={ChevronsUpDown} />
       </Button>
     </DropdownMenu>
   );

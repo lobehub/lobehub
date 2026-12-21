@@ -7,6 +7,7 @@ import {
   siteReviewFromResource,
 } from '@lobechat/const';
 import {
+  DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -23,11 +24,18 @@ import {
   isAcceptanceReviewClient,
   isAcceptanceReviewIssued,
 } from './acceptanceReview';
+import { isAudienceAllowedOn } from './businessResources';
+import {
+  CLIENT_CREDENTIALS_OWNER_CLAIM,
+  CLIENT_CREDENTIALS_WORKSPACE_CLAIM,
+  oauthTokenApiScopes,
+} from './openPlatform';
 
 const log = debug('oidc-jwt');
 
 /** See `@lobechat/types` `deviceGatewayToken`: these tokens are not logins. */
 const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
+  DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -162,12 +170,30 @@ const verifyJwt = async (token: string, publicKeys: JWK_RSA_Public[]) => {
   throw signatureError ?? new Error('No RSA key available for JWT verification');
 };
 
+export interface ValidateOIDCJWTOptions {
+  /**
+   * Accept `client_credentials` tokens, which act as the user that owns their
+   * client. Only the public REST API opts in, and only while the grant is
+   * switched on: it narrows every such token to its registered scopes.
+   */
+  allowClientCredentials?: boolean;
+  /**
+   * Accept tokens limited to API scopes — any token carrying one, and every
+   * token of a dynamically registered client. Only a caller that enforces
+   * those scopes may opt in; elsewhere such a token would reach the whole
+   * account the user consented only a slice of.
+   */
+  allowScopedTokens?: boolean;
+  /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
+  pathname?: string;
+}
+
 /**
  * Validate OIDC JWT Access Token
  * @param token - JWT access token
  * @returns Parsed token payload and user information
  */
-export const validateOIDCJWT = async (token: string) => {
+export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOptions = {}) => {
   log('Starting OIDC JWT token validation');
 
   // JWKS / signing key retrieval is an infrastructure concern (misconfigured
@@ -188,9 +214,43 @@ export const validateOIDCJWT = async (token: string) => {
         message: 'MCP device callback tickets cannot authenticate a user',
       });
 
-    const userId = payload.sub;
     const clientId = payload.client_id;
     const aud = payload.aud;
+
+    // A client_credentials token has the client, not a person, as its subject;
+    // it acts as the owner the provider signed into it.
+    const owner = payload[CLIENT_CREDENTIALS_OWNER_CLAIM];
+    const clientCredentials = typeof owner === 'string' && owner.length > 0;
+    if (!clientCredentials && payload.sub && payload.sub === clientId) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Client tokens without an owner are not accepted',
+      });
+    }
+    if (clientCredentials && !options.allowClientCredentials) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Client credentials tokens are only accepted by the public API',
+      });
+    }
+
+    if (
+      !clientCredentials &&
+      !options.allowScopedTokens &&
+      oauthTokenApiScopes({
+        clientCredentials: false,
+        clientId: clientId as string | undefined,
+        scope: payload.scope as string | undefined,
+      }) !== undefined
+    ) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Scoped OAuth tokens are only accepted by the public API',
+      });
+    }
+
+    const userId = clientCredentials ? (owner as string) : payload.sub;
+    const workspaceClaim = payload[CLIENT_CREDENTIALS_WORKSPACE_CLAIM];
 
     if (!userId) {
       throw new TRPCError({
@@ -207,6 +267,13 @@ export const validateOIDCJWT = async (token: string) => {
       });
     }
 
+    if (!isAudienceAllowedOn(payload.aud, options.pathname)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'This token is issued for another resource',
+      });
+    }
+
     if (DEVICE_GATEWAY_ONLY_PURPOSES.has(payload.purpose)) {
       throw new TRPCError({
         code: 'UNAUTHORIZED',
@@ -220,12 +287,15 @@ export const validateOIDCJWT = async (token: string) => {
       tokenData: {
         aud,
         client_id: clientId,
+        clientCredentials,
         exp: payload.exp,
         iat: payload.iat,
         jti: payload.jti,
         purpose: payload.purpose as string | undefined,
         scope: payload.scope,
         sub: userId,
+        workspaceId:
+          clientCredentials && typeof workspaceClaim === 'string' ? workspaceClaim : undefined,
       },
       userId,
     };

@@ -41,6 +41,7 @@ const styles = stylex.create({
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
     color: cssVar.colorTextTertiary,
   },
   codeMeta: {
@@ -130,7 +131,7 @@ const getCodeSelectionMeta = (selection: ContextSelection): string => {
 const CodeSelection = memo<{ selection: ContextSelection }>(({ selection }) => (
   <Flexbox className={stylex.props(styles.codeContainer).className}>
     <Flexbox horizontal className={stylex.props(styles.codeHeader).className} gap={6}>
-      <Code2Icon size={14} />
+      <Code2Icon size="1em" />
       <div {...stylex.props(styles.codeMeta)}>{getCodeSelectionMeta(selection)}</div>
     </Flexbox>
     <pre {...stylex.props(styles.codeContent)}>{selection.content}</pre>
@@ -143,7 +144,7 @@ CodeSelection.displayName = 'UserMessageCodeSelection';
 const ElementSelection = memo<{ selection: ElementContextSelection }>(({ selection }) => (
   <Flexbox className={stylex.props(styles.codeContainer).className}>
     <Flexbox horizontal className={stylex.props(styles.codeHeader).className} gap={6}>
-      <SquareDashedMousePointer size={14} />
+      <SquareDashedMousePointer size="1em" />
       <div {...stylex.props(styles.codeMeta)}>
         {selection.element.selector || `<${selection.element.tag}>`}
       </div>

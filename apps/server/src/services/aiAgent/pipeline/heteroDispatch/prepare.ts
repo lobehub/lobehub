@@ -8,11 +8,14 @@ import {
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
+  shareVisitorContextPrompt,
+  usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import {
-  CHANNEL_INSTRUCTIONS,
+  CHANNEL_CLI_INSTRUCTIONS,
   formatContextSelections,
   formatPageSelections,
+  formatSentAtTag,
 } from '@lobechat/prompts';
 import {
   applyTopicModelToHeterogeneousProvider,
@@ -22,6 +25,7 @@ import {
 import debug from 'debug';
 import pMap from 'p-map';
 
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { FileService } from '@/server/services/file';
 import { resolveInlineImages } from '@/server/services/file/inlineImages';
@@ -32,6 +36,7 @@ import { expectPermissionModeReport } from '@/server/services/heterogeneousAgent
 import type { UnansweredUserTurn } from '@/server/services/heterogeneousAgent/unansweredUserTurns';
 import { collectUnansweredUserTurns } from '@/server/services/heterogeneousAgent/unansweredUserTurns';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox/session';
+import { recordTopicRunCredentials } from '@/server/services/topicCredential';
 
 import { supportsCloudHeterogeneousSandbox } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
@@ -40,8 +45,11 @@ import { buildHeteroProjectContext } from '../projectContext';
 import { traceHeteroStage } from '../sendTracing';
 import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
+import { planHeteroCallerTools } from './callerTools';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
+import { buildHeteroExpertiseContext } from './expertiseContext';
 import { resolveDispatchPermissionMode } from './permissionMode';
+import { formatSourceDeviceContext } from './sourceDeviceContext';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 import { settleInOrder } from './utils';
 
@@ -73,8 +81,12 @@ export const prepareHeteroRun = async (
   >,
   input: Pick<
     HeteroDispatchInput,
+    | 'builtinTools'
+    | 'callerContexts'
+    | 'callerTools'
     | 'heterogeneousProvider'
     | 'heteroType'
+    | 'runtimePrompt'
     | 'operationTaskId'
     | 'pinnedHeterogeneousTopicModel'
     | 'runAttachments'
@@ -112,21 +124,35 @@ export const prepareHeteroRun = async (
     (ctx.trigger === RequestTrigger.Chat && !!ctx.userMessageId) ||
     ctx.trigger === RequestTrigger.Scheduled;
 
+  // A run the user sent also gets `goal:manage` so it can create the goal the
+  // agent supervises, and `vault:request` to ask for keys on a card; the server
+  // still derives the agent and topic from this operation, never from the CLI.
+  // A Task run also gets `acceptance:evidence` for its own verification round.
+  const capabilities = heteroOperationCapabilities(prompt, {
+    // Words another agent, a bot user or a provider event put in the owner's topic.
+    agentSent: !!(
+      userMessageMetadata?.agentSender ||
+      userMessageMetadata?.agentDispatch ||
+      userMessageMetadata?.botSender ||
+      userMessageMetadata?.externalOrigin
+    ),
+    channel: isChannelOperation,
+    channelsEnabled:
+      isUserTurn &&
+      !operationTaskId &&
+      !shareGate &&
+      (await isChannelEnabled(deps.userId).catch(() => false)),
+    shareVisitor: !!shareGate,
+    taskId: operationTaskId,
+    userTurn: isUserTurn,
+  });
+
   // Sign an operation-scoped JWT so the CLI can authenticate against
   // heteroIngest / heteroFinish without full user credentials.
   const signOperationJwt = async () => {
     try {
       return await signHeteroOperationJWT({
-        // A run the user sent also gets `goal:manage` so it can create
-        // the goal the agent supervises; the server still derives the agent and
-        // topic from this operation, never from the CLI. A Task run also gets
-        // `acceptance:evidence` for its own verification round.
-        capabilities: heteroOperationCapabilities(prompt, {
-          channel: isChannelOperation,
-          shareVisitor: !!shareGate,
-          taskId: operationTaskId,
-          userTurn: isUserTurn,
-        }),
+        capabilities,
         operationId,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
@@ -146,7 +172,8 @@ export const prepareHeteroRun = async (
   const resolveGithubToken = async (): Promise<string | undefined> => {
     // The creator's (or workspace's) GitHub credential is never handed to a
     // run a share visitor drives.
-    if (shareGate) return;
+    if (shareGate || agentConfig.chatConfig?.disabledCredentialKeys?.includes(githubCredKey))
+      return;
     // Only the cloud sandbox receives it: a device run strips it before the
     // dispatch (`device.ts`). Reading it takes two market requests, ~0.5 s and
     // the slowest read here, so every device send waited for a credential it
@@ -209,6 +236,20 @@ export const prepareHeteroRun = async (
     traceHeteroStage('topic', () => deps.topicModel.findById(topicId)),
   ]);
   const topicRepos: string[] = topic?.metadata?.repos ?? [];
+  // The keys the person allowed this agent on a credential card here go into this run's
+  // environment: recorded on the operation before a device dispatch issues its credential
+  // ticket. Only a run that may ask for keys carries them, and nothing is read for a topic
+  // without allowances.
+  if (capabilities.includes('vault:request') && topic?.metadata?.credentialAllowances)
+    await traceHeteroStage('topic_credentials', () =>
+      recordTopicRunCredentials(deps.db, {
+        disabledKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+        operationId,
+        topic,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      }),
+    );
   const permissionMode = resolveDispatchPermissionMode({
     heteroType,
     topicMetadata: topic?.metadata,
@@ -298,7 +339,7 @@ export const prepareHeteroRun = async (
     githubToken,
     { conversationHistory, unansweredUserTurns },
     sandbox,
-    [viewedTaskContext, viewedGoalContext, projectContext],
+    [viewedTaskContext, viewedGoalContext, projectContext, expertiseContext],
     inlineImages,
   ] = await settleInOrder([
     githubTokenPromise,
@@ -320,6 +361,16 @@ export const prepareHeteroRun = async (
         // A share visitor must not read the owner's goal graph.
         ctx.shareGate ? undefined : buildViewedGoalContextPrompt(deps, appContext),
         buildHeteroProjectContext(deps, appContext?.projectId, agentConfig.id),
+        // The agent's learned expertise, which an in-app run gets from the
+        // context engine; a hetero run is dispatched before that is built.
+        // Learned expertise is the agent's memory, which `runtimePrompt: 'none'` leaves out.
+        input.runtimePrompt === 'none'
+          ? undefined
+          : buildHeteroExpertiseContext(deps, {
+              agentId: appContext?.agentSignal?.agentId ?? agentConfig.id,
+              shareGate,
+              trigger: ctx.trigger,
+            }),
       ]),
     ),
     // Images pasted into the message body ride in the markdown as file links,
@@ -339,6 +390,16 @@ export const prepareHeteroRun = async (
   const sandboxPlacement = sandbox && { cwd: sandbox.cwd, mode: sandbox.mode };
 
   const providerContext = agentConfig.agencyConfig?.heterogeneousProvider?.systemContext;
+  // `runtimePrompt: 'none'` callers bring their own instructions: the agent keeps
+  // its own context and role, and nothing LobeHub would add about the conversation.
+  const bareRuntime = input.runtimePrompt === 'none';
+  const appendsSystemPrompt = usesHeterogeneousAgentSystemRole(heteroType);
+  const callerToolPlan = planHeteroCallerTools({
+    appendsSystemPrompt,
+    builtinTools: input.builtinTools,
+    callerContexts: input.callerContexts,
+    callerTools: input.callerTools,
+  });
   const contextSelections = userMessageMetadata?.contextSelections;
   const pageSelections = userMessageMetadata?.pageSelections;
   const selectionContext = contextSelections?.length
@@ -346,34 +407,56 @@ export const prepareHeteroRun = async (
     : pageSelections?.length
       ? formatPageSelections(pageSelections)
       : undefined;
-  const baseSystemContext = joinSystemContext(
-    providerContext,
-    projectContext,
-    viewedTaskContext,
-    viewedGoalContext,
-    selectionContext,
-    isChannelOperation ? CHANNEL_INSTRUCTIONS : undefined,
-  );
+  // A share visitor's turn opens by saying who is writing, so the agent stops
+  // treating the visitor as the machine's owner and delivers files as Works.
+  const baseSystemContext = bareRuntime
+    ? joinSystemContext(providerContext, callerToolPlan.turnContext)
+    : joinSystemContext(
+        shareGate ? shareVisitorContextPrompt : undefined,
+        providerContext,
+        projectContext,
+        viewedTaskContext,
+        viewedGoalContext,
+        selectionContext,
+        // When the user sent this turn, in their timezone: the CLI's own clock is
+        // the machine's, which need not be where the user is.
+        formatSentAtTag(userMessageMetadata?.sentAt),
+        formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
+        isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
+        capabilities.includes('channel:post')
+          ? 'When asked to send a message, use `lh channel list --json` to find destinations and `lh channel post --user <userId> -c "…"` or `--channel <channelId>` to post as yourself. Confirm ambiguous recipients. Private replies go to direct Channel conversations with you and never wake this Topic.'
+          : undefined,
+        callerToolPlan.turnContext,
+      );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
   // so a `/goal` prompt must not add goal instructions either.
-  const agentSystemContext = shareGate
-    ? baseSystemContext
-    : withConversationGoalPrompt(baseSystemContext, prompt);
+  const agentSystemContext =
+    shareGate || bareRuntime || callerToolPlan.builtinTools === 'none'
+      ? baseSystemContext
+      : withConversationGoalPrompt(baseSystemContext, prompt);
+  // Learned expertise opens only a session that starts fresh (like the
+  // recovery history): a resumed CLI session keeps the copy its first turn
+  // received, so sending it every turn would stack one copy per turn in the
+  // session and send it twice in a resumed run's payload.
+  // The topic's repositories are LobeHub's context about the conversation.
+  const contextRepos = bareRuntime ? [] : topicRepos;
   const systemContext = buildCloudHeteroContext({
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
+    expertiseContext: resumeSessionId ? undefined : expertiseContext,
     githubToken,
-    repos: topicRepos,
+    repos: contextRepos,
     sandbox: sandboxPlacement,
     unansweredUserTurns,
   });
   const resumeFallbackSystemContext =
-    resumeSessionId && conversationHistory
+    resumeSessionId && (conversationHistory || expertiseContext)
       ? buildCloudHeteroContext({
           agentSystemContext,
           conversationHistory,
+          expertiseContext,
           githubToken,
-          repos: topicRepos,
+          repos: contextRepos,
           sandbox: sandboxPlacement,
         })
       : undefined;
@@ -415,6 +498,12 @@ export const prepareHeteroRun = async (
               : undefined,
           )
         : undefined,
+    // A share visitor's run executes on the agent owner's machine: the visitor
+    // must not approve actions there and the owner is not watching, so Claude
+    // Code's permission requests are denied with a reason instead of carded.
+    // Only the device path reads it: a share run never takes the sandbox path
+    // (refused in `index.ts`).
+    denyToolPermissions: shareGate ? true : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
     // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
     collaborationMode: await collaborationModePromise,
@@ -436,19 +525,33 @@ export const prepareHeteroRun = async (
     resumeSessionId,
     systemContext,
     // The agent's core instruction reaches the CLI's system prompt, where
-    // `systemContext` above opens the user's turn. Only a share visitor's run
-    // also gets the `lh work` rule: their deliverables cannot reach them as files.
-    systemPrompt: buildHeterogeneousSystemPrompt(heteroType, {
-      shareVisitor: !!shareGate,
-      systemRole: agentConfig.systemRole,
-    }),
+    // `systemContext` above opens the user's turn.
+    systemPrompt: joinSystemContext(
+      bareRuntime
+        ? appendsSystemPrompt
+          ? (agentConfig.systemRole ?? undefined)
+          : undefined
+        : buildHeterogeneousSystemPrompt(heteroType, {
+            builtinTools: callerToolPlan.builtinTools,
+            credentialRequests: capabilities.includes('vault:request'),
+            systemRole: agentConfig.systemRole,
+          }),
+      callerToolPlan.systemPromptContext,
+    ),
+    ...(callerToolPlan.builtinTools && { builtinTools: callerToolPlan.builtinTools }),
+    ...(callerToolPlan.callerTools && { callerTools: callerToolPlan.callerTools }),
+    ...(bareRuntime && { runtimePrompt: 'none' as const }),
     topicId,
     userId: deps.userId,
   };
 
   return {
     agentSystemContext,
+    bareRuntime,
+    callerToolConflict: callerToolPlan.conflict,
+    channelPost: capabilities.includes('channel:post'),
     conversationHistory,
+    expertiseContext,
     heteroExecArgs,
     heteroParams,
     resumeSessionId,

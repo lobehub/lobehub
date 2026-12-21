@@ -3,6 +3,7 @@ import { Block, cssVar, Text, Tooltip } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import HeterogeneousTag from '@/features/HeterogeneousTag';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
@@ -50,15 +51,15 @@ const TaskDetailAssignee = memo(() => {
           {assigneeAgentId ? (
             <>
               <AssigneeAvatar agentId={assigneeAgentId} size={16} />
-              <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+              <Text ellipsis style={{ fontSize: 'inherit', minWidth: 0 }} weight={500}>
                 {assigneeMeta?.title}
               </Text>
               <HeterogeneousTag type={assigneeHeterogeneousType} />
             </>
           ) : (
             <>
-              <UnassignedAssigneeIcon kind={'agent'} size={16} />
-              <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+              <UnassignedAssigneeIcon kind={'agent'} size={ICON_SIZE.md} />
+              <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                 {t('createTask.assignee')}
               </Text>
             </>

@@ -297,7 +297,11 @@ const TaskDetailHeaderActions = memo(() => {
         onClick={() => void toggleArchive()}
       />
       <DropdownMenu items={menuItems}>
-        <ActionIcon icon={MoreHorizontal} size={headerActionSmallSize} />
+        <ActionIcon
+          aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+          icon={MoreHorizontal}
+          size={headerActionSmallSize}
+        />
       </DropdownMenu>
     </>
   );

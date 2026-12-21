@@ -363,7 +363,9 @@ export const getCaseIndex = (testCase: CaseLike) => {
 export const getCaseConnectors = (testCase: CaseLike): string[] => {
   const environment = testCase.content?.environment;
   const services = environment?.mock?.services ?? Object.keys(environment?.toolForwarding ?? {});
-  return services.filter((id) => !['lobe-creds', 'lobe-skill-store', 'lobe-skills'].includes(id));
+  return services.filter(
+    (id) => !['lobe-creds', 'lobe-skill-store', 'builtin-skills', 'lobe-skills'].includes(id),
+  );
 };
 
 export const getCaseRules = (testCase: CaseLike): string[] =>

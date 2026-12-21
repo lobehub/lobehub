@@ -182,6 +182,9 @@ export default {
   'channel.home.title': 'Chat with <avatar/>{{name}} on your favorite chat app',
   'channel.platform.default.description':
     'Let people reach this agent from {{name}} without switching apps—ideal for anyone who wants help close at hand.',
+  'channel.platform.dingtalk.name': 'DingTalk',
+  'channel.platform.feishu.name': 'Feishu',
+  'channel.platform.wecom.name': 'WeCom',
   'channel.platform.dingtalk.description':
     'Answer questions and assist work in single chats and group @-mentions—ideal for teams that collaborate in DingTalk.',
   'channel.platform.discord.description':
@@ -196,6 +199,8 @@ export default {
     'Provide help in direct and group chats—ideal for customer service, communities, and official accounts.',
   'channel.platform.qq.description':
     'Serve users in private, group, and guild chats—ideal for Chinese communities, support, and fan groups.',
+  'channel.platform.webhook.description':
+    "Connect any chat platform you run: it POSTs signed messages in, and the agent's replies are POSTed to your callback URL—ideal for in-house IM, custom apps and platforms without a built-in channel.",
   'channel.platform.wecom.description':
     'Answer colleagues in WeCom direct chats and in internal group chats when they @-mention the bot—ideal for teams that already work in WeCom.',
   'channel.platform.slack.description':
@@ -359,6 +364,27 @@ export default {
   'channel.qq.webhookMigrationTitle': 'Consider migrating to WebSocket mode',
   'channel.qq.webhookMigrationDesc':
     'WebSocket mode provides real-time event delivery and automatic reconnection without needing a callback URL. To migrate, create a new bot on QQ Open Platform without configuring a callback URL, then switch the Connection Mode to WebSocket under Connection options on the Connect tab.',
+  'channel.webhook.botId': 'Bot ID',
+  'channel.webhook.botIdHint':
+    'A name for this bot, unique across LobeHub. It is part of the inbound URL and is sent back as `botId` in every callback.',
+  'channel.webhook.botIdPlaceholder': 'e.g. support-bot',
+  'channel.webhook.botIdInvalid':
+    'Use 3–64 letters, digits, "-" or "_", starting with a letter or digit (not a UUID).',
+  'channel.webhook.callbackUrl': 'Callback URL',
+  'channel.webhook.callbackUrlHint':
+    "Where LobeHub POSTs the agent's replies. It must be publicly reachable; private and internal addresses are refused.",
+  'channel.webhook.callbackUrlInvalid': 'Enter an http:// or https:// URL.',
+  'channel.webhook.signingSecret': 'Signing Secret',
+  'channel.webhook.signingSecretHint':
+    'Shared by both directions: sign inbound requests with it, and verify the X-LobeHub-Signature on callbacks. At least 32 characters; stored encrypted.',
+  'channel.webhook.signingSecretInvalid':
+    'The secret must be at least 32 characters with no spaces.',
+  'channel.webhook.generateSecret': 'Generate secret',
+  'channel.webhook.generateSecretSuccess':
+    'Secret generated. Copy it to your platform before saving.',
+  'channel.webhook.inboundUrl': 'Inbound URL',
+  'channel.webhook.inboundUrlHint':
+    'Have your platform POST each message to this URL, signed with the signing secret. See the setup guide for the message format.',
   'channel.wecom.botId': 'BotID',
   'channel.wecom.botIdHint': 'The BotID of your WeCom AI bot (API mode).',
   'channel.wecom.secret': 'Secret',
@@ -417,7 +443,8 @@ export default {
   'channel.updateFailed': 'Failed to update status',
   'channel.validationError': 'Please fill in Application ID and Token',
   'channel.verificationToken': 'Verification Token',
-  'channel.verificationTokenHint': 'Optional. Used to verify webhook event source.',
+  'channel.verificationTokenHint':
+    'Required in Webhook mode, optional in WebSocket mode. Copy it from Encryption Strategy on the event subscription page; events without it are rejected.',
   'channel.verificationTokenPlaceholder': 'Paste your verification token here',
 
   'channel.appSecretHint':
@@ -1469,6 +1496,7 @@ export default {
   'share.visitor.profile.works.type.collection': 'Gallery',
   'share.visitor.profile.works.viewImages': 'View images',
   'share.visitor.profile.works.type.external': 'Linked work',
+  'share.visitor.profile.works.type.live_report': 'Live report',
   'share.settings.profile.title': 'Public profile',
   'share.settings.profile.desc':
     'Choose what visitors see before starting a topic. Changes are published when you save.',
@@ -1531,6 +1559,7 @@ export default {
   'share.settings.profile.preview.unsaved': 'Unsaved changes',
   'webhook.actions.delete': 'Delete',
   'webhook.actions.details': 'Details',
+  'webhook.columns.creator': 'Creator',
   'webhook.columns.delivery': 'Delivery',
   'webhook.columns.lastCall': 'Last call',
   'webhook.columns.name': 'Webhook',
@@ -1576,6 +1605,7 @@ export default {
   'webhook.created.done': 'Done',
   'webhook.created.title': 'Webhook created',
   'webhook.created.tryIt': 'Try it now',
+  'webhook.creator.me': 'Me',
   'webhook.defaultName': 'Webhook',
   'webhook.delete.content':
     'The URL of "{{name}}" stops working at once, and its calls no longer wake this agent. This cannot be undone.',
@@ -1647,6 +1677,56 @@ export default {
     'The current key stops working right away. Give every system that calls the webhook the new key. The URL stays the same, but a caller that has the key in it (?key=) needs the new key there.',
   'webhook.rotate.ok': 'Generate new key',
   'webhook.rotate.title': 'Generate a new key?',
+  'webhook.route.actions.pause': 'Pause route',
+  'webhook.route.actions.resume': 'Resume route',
+  'webhook.route.add': 'Add Channel route',
+  'webhook.route.delete.content':
+    "Calls to this webhook will no longer be posted to {{target}}. The route's instructions are deleted with it.",
+  'webhook.route.delete.done': 'Route deleted',
+  'webhook.route.delete.failed': "Couldn't delete the route. Try again",
+  'webhook.route.delete.ok': 'Delete route',
+  'webhook.route.delete.title': 'Delete this route?',
+  'webhook.route.emptyHint':
+    'Route matching calls to different Channels, each with its own instructions. Enabled routes take over delivery above.',
+  'webhook.route.form.add': 'Add route',
+  'webhook.route.form.addTitle': 'Add Channel route',
+  'webhook.route.form.added': 'Route added',
+  'webhook.route.form.channel.allTaken':
+    'This webhook already posts to every Channel this agent is in. Add the agent to another Channel to route there.',
+  'webhook.route.form.channel.hint': 'Only Channels this agent is a member of are listed.',
+  'webhook.route.form.channel.label': 'Channel',
+  'webhook.route.form.channel.loadFailed': "Couldn't load your Channels",
+  'webhook.route.form.channel.noMatch': 'No Channels match',
+  'webhook.route.form.channel.none':
+    "This agent isn't in any Channel yet. Add it to a Channel, then come back to add a route.",
+  'webhook.route.form.channel.placeholder': 'Choose a Channel',
+  'webhook.route.form.channel.required': 'Choose a Channel',
+  'webhook.route.form.channel.retry': 'Retry',
+  'webhook.route.form.channel.search': 'Search Channels',
+  'webhook.route.form.editTitle': 'Edit Channel route',
+  'webhook.route.form.instructions.hint':
+    'On each call the agent reads every route and posts only where the call matches. Say what belongs here and how to write it.',
+  'webhook.route.form.instructions.label': 'What should be posted here?',
+  'webhook.route.form.instructions.placeholder':
+    'e.g. Post only failed production deploys. Start with the service name and link the run.',
+  'webhook.route.form.instructions.required': 'Say what should be posted here',
+  'webhook.route.form.saveFailed': "Couldn't save the route. Try again",
+  'webhook.route.form.saved': 'Route saved',
+  'webhook.route.form.taken.route': 'Already has a route',
+  'webhook.route.form.thread.hint':
+    'This route posts to the thread "{{thread}}". If you choose another Channel, it posts to that Channel itself.',
+  'webhook.route.limit': 'Limit of {{count}} routes reached',
+  'webhook.route.paused': 'Route paused',
+  'webhook.route.pausedTag': 'Paused',
+  'webhook.route.resumed': 'Route resumed',
+  'webhook.route.showAll': 'Show all {{count}}',
+  'webhook.route.showLess': 'Show fewer',
+  'webhook.route.target.hidden': "A Channel you're not in",
+  'webhook.route.target.thread': '{{channel}} › {{thread}}',
+  'webhook.route.target.untitledChannel': 'Untitled Channel',
+  'webhook.route.target.untitledThread': 'Untitled thread',
+  'webhook.route.title': 'Posts to Channels',
+  'webhook.route.updateFailed': "Couldn't update the route",
   'webhook.test.failed': "Couldn't send the test. Try again",
   'webhook.test.paused': 'Resume the webhook before sending a test',
   'webhook.test.sent': 'Test sent. The agent will run shortly',

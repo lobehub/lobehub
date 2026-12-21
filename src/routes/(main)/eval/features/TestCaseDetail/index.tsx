@@ -15,6 +15,7 @@ import { FileText, Pencil } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useEvalStore } from '@/store/eval';
 import { useDensity } from '@/styles/density';
@@ -169,7 +170,7 @@ const TestCaseDetail = memo<TestCaseDetailProps>(({ datasetName, testCase }) => 
       <Flexbox horizontal align="center" gap={12} justify="space-between">
         <Flexbox horizontal align="center" gap={12}>
           <div className={styles.icon}>
-            <FileText size={18} style={{ color: cssVar.colorTextSecondary }} />
+            <FileText size={ICON_SIZE.lg} style={{ color: cssVar.colorTextSecondary }} />
           </div>
           <Flexbox gap={6}>
             <Text as="h4" style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>

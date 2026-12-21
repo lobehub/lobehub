@@ -28,6 +28,11 @@ import { RemoteDeviceApiName, RemoteDeviceIdentifier } from '@lobechat/builtin-t
 import { SkillStoreApiName, SkillStoreIdentifier } from '@lobechat/builtin-tool-skill-store';
 import { SkillStoreInspectors, SkillStoreRenders } from '@lobechat/builtin-tool-skill-store/client';
 import {
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
+import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
@@ -55,6 +60,25 @@ describe('builtin tool registry', () => {
 
   it('includes skill store in builtin identifiers', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
+  });
+
+  it('renders skills calls persisted under the pre-rename identifier like current ones', () => {
+    expect(builtinToolIdentifiers).toContain(SkillsIdentifier);
+    expect(builtinToolIdentifiers).not.toContain(LegacySkillsIdentifier);
+
+    for (const apiName of [
+      SkillsApiName.activateSkill,
+      SkillsApiName.execScript,
+      SkillsApiName.createSkill,
+      SkillsApiName.updateSkill,
+    ]) {
+      const inspector = getBuiltinInspector(SkillsIdentifier, apiName);
+      expect(inspector, apiName).toBeDefined();
+      expect(getBuiltinInspector(LegacySkillsIdentifier, apiName)).toBe(inspector);
+    }
+    const render = getBuiltinRender(SkillsIdentifier, SkillsApiName.activateSkill);
+    expect(render).toBeDefined();
+    expect(getBuiltinRender(LegacySkillsIdentifier, SkillsApiName.activateSkill)).toBe(render);
   });
 
   it('shows the exact device credential reference and blocks approval without a scope', () => {
@@ -284,6 +308,7 @@ describe('builtin tool registry', () => {
         identifier: AuvIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-capture',
         toolCallId: 'computer-use-capture',
       }),
     );
@@ -299,6 +324,7 @@ describe('builtin tool registry', () => {
         identifier: LocalSystemIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-image',
         toolCallId: 'computer-use-image',
       }),
     );
@@ -316,6 +342,7 @@ describe('builtin tool registry', () => {
         arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
         identifier: 'lobe-auv',
         isExpanded: false,
+        messageId: 'msg-historical-auv',
         result: { content: null, error: { message: 'Input failed' } },
         toolCallId: 'historical-auv',
       }),

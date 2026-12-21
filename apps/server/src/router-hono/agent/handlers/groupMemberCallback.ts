@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime';
+import { GroupMemberAnchorNotFoundError } from '@/server/services/agentRuntime/AgentRuntimeService/groupMember';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 const log = debug('lobe-server:agent:group-member-callback');
@@ -99,6 +100,20 @@ export async function groupMemberCallback(c: Context): Promise<Response> {
 
     return c.json({ operationId, parentOperationId, resumed, success: true });
   } catch (error) {
+    if (error instanceof GroupMemberAnchorNotFoundError) {
+      // The supervisor's message is gone (deleted, or in the recycle bin with
+      // its topic). A redelivery cannot bring it back, so ack the report
+      // instead of letting QStash retry it.
+      console.warn('group-member-callback: %s; dropping the report', error.message);
+      return c.json({
+        operationId,
+        parentOperationId,
+        resumed: false,
+        skipped: 'anchor_not_found',
+        success: true,
+      });
+    }
+
     console.error('group-member-callback error:', error);
     // Non-2xx → QStash redelivers, covering transient DB/Redis failures.
     return c.json({ error: error instanceof Error ? error.message : 'Internal error' }, 500);

@@ -330,7 +330,7 @@ const TabBar = () => {
                 style={{ width: OVERFLOW_CONTROL_WIDTH }}
                 title={t('tab.overflow', { count: hiddenCount })}
               >
-                <ChevronDown size={12} />
+                <ChevronDown size="1em" />
                 {hiddenCount}
               </Flexbox>
             </DropdownMenu>

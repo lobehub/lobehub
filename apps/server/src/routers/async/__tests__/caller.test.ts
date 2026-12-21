@@ -170,37 +170,6 @@ describe('createAsyncServerClient - INTERNAL_APP_URL Tests', () => {
       expect(Object.keys(httpLinkOptions.headers)).toContain('X-lobe-chat-auth');
       expect(httpLinkOptions.headers['X-lobe-chat-auth']).toBe('test-encrypted-auth-data');
     });
-
-    it('should include Vercel bypass secret when available', async () => {
-      const originalEnv = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-      process.env.VERCEL_AUTOMATION_BYPASS_SECRET = 'test-bypass-value';
-
-      await createAsyncServerClient('user-vercel');
-
-      const config = vi.mocked(createTRPCClient).mock.calls[0][0];
-      const httpLinkOptions = config.links[0] as any;
-
-      expect(httpLinkOptions.headers).toHaveProperty('x-vercel-protection-bypass');
-      expect(httpLinkOptions.headers['x-vercel-protection-bypass']).toBe('test-bypass-value');
-
-      // Restore original env
-      if (originalEnv) {
-        process.env.VERCEL_AUTOMATION_BYPASS_SECRET = originalEnv;
-      } else {
-        delete process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-      }
-    });
-
-    it('should not include Vercel bypass secret when not available', async () => {
-      delete process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-
-      await createAsyncServerClient('user-no-vercel');
-
-      const config = vi.mocked(createTRPCClient).mock.calls[0][0];
-      const httpLinkOptions = config.links[0] as any;
-
-      expect(httpLinkOptions.headers).not.toHaveProperty('x-vercel-protection-bypass');
-    });
   });
 
   describe('error handling', () => {

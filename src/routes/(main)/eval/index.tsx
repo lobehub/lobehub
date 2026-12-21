@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import {
   benchmarkSelectors,
@@ -263,7 +264,7 @@ const EvalOverview = memo(() => {
                   to={`/eval/datasets/${dataset.id}`}
                 >
                   <div className={styles.datasetIcon}>
-                    <Database size={16} style={{ color: cssVar.colorTextSecondary }} />
+                    <Database size={ICON_SIZE.md} style={{ color: cssVar.colorTextSecondary }} />
                   </div>
                   <Flexbox gap={2} style={{ minWidth: 0 }}>
                     <Text ellipsis weight={500}>

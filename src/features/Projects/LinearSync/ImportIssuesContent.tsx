@@ -267,9 +267,15 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
         {step === 'run' ? null : (
           <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
             {step === 'scope' ? (
-              <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
-                <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} size={14} />
-                <Text ellipsis fontSize={12} type={'secondary'}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                flex={1}
+                gap={6}
+                style={{ fontSize: 12, minWidth: 0 }}
+              >
+                <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} />
+                <Text ellipsis type={'secondary'}>
                   {t('linear.sync.modal.oneWayHint')}
                 </Text>
               </Flexbox>

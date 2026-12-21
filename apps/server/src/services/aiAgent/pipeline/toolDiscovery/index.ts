@@ -1,3 +1,4 @@
+import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
@@ -15,6 +16,7 @@ import {
   runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
 import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
+import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
   LobeToolManifest,
@@ -38,6 +40,7 @@ import {
   getActivePluginIds,
   getOptedInPluginIds,
   manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -226,8 +229,10 @@ export const discoverTools = async (
     toolMode === 'agent'
       ? getActivePluginIds(agentConfig?.plugins)
       : getOptedInPluginIds(agentConfig?.plugins);
+  // Skills ids saved before the rename (`lobe-skills`) resolve to the current
+  // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds)]
+    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
@@ -241,9 +246,11 @@ export const discoverTools = async (
                   ? DashboardIdentifier
                   : id,
             ),
-            ...(additionalPluginIds || []),
-            ...effectiveSelectedToolIds,
-            ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ...[
+              ...(additionalPluginIds || []),
+              ...effectiveSelectedToolIds,
+              ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ].map(normalizeBuiltinToolIdentifier),
           ]),
         ];
 
@@ -347,6 +354,7 @@ export const discoverTools = async (
         resolvedAgentId,
         shareGate,
         shareGrantedExtensionIds,
+        sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
         topicId: ctx.topicId,
       });
 
@@ -383,7 +391,7 @@ export const discoverTools = async (
         !boundConnectorIds.has(p.identifier) &&
         !disabledPluginIdSet.has(p.identifier) &&
         isConnectorOn(p.identifier) &&
-        (p.type !== 'customPlugin' || isOptInConnectorOn(p.identifier)) &&
+        (!isOptInCustomPlugin(p, agentConfig.createdAt) || isOptInConnectorOn(p.identifier)) &&
         (!shareGrantedExtensionIds || shareGrantedExtensionIds.has(p.identifier)),
     );
     log(
@@ -510,7 +518,7 @@ export const discoverTools = async (
 
     hasAgentDocuments = await toolReads.agentDocuments;
     const hasOversizedFiles = await toolReads.oversizedFiles;
-    const hasIdentityAccount = await toolReads.hasIdentityAccount;
+    const hasMailAccount = await toolReads.hasMailAccount;
 
     log('execAgent: isBotConversation=%s', isBotConversation);
 
@@ -714,7 +722,7 @@ export const discoverTools = async (
       executionPlan,
       globalMemoryEnabled,
       hasEnabledKnowledgeBases,
-      hasIdentityAccount,
+      hasMailAccount,
       hasEventConnector,
       hasOversizedFiles,
       isBotConversation,
@@ -752,17 +760,6 @@ export const discoverTools = async (
 
     tools = toolsResult.tools;
     log('execAgent: enabled tool ids: %O', toolsResult.enabledToolIds);
-
-    // Only a run that can inject credentials renders {{CREDS_LIST}}. Kick the
-    // read off here and await it at the end: it is one Market round trip, and
-    // every step of the run reads the answer back off the operation instead of
-    // asking again.
-    if (
-      toolsResult.enabledToolIds?.includes(CredsIdentifier) &&
-      !boundConnectorIds.has(CredsIdentifier)
-    ) {
-      credentialFactsPromise = readCredentialFacts(deps);
-    }
 
     // Start with the scoped manifest map (pluginIds + defaultToolIds)
     const manifestMap = toolsEngine.getEnabledPluginManifests(pluginIds);
@@ -807,6 +804,20 @@ export const discoverTools = async (
       manifestContext,
       pageScope: manifestContext?.scope === 'page' && pluginIds.includes(PageAgentIdentifier),
     });
+    // Fetch metadata once for both the initial discovery hints and subsequent
+    // activation. Use the filtered pool so a disabled tool cannot trigger a read.
+    const enabled = toolsResult.enabledToolIds ?? [];
+    if (
+      !shareGate &&
+      !boundConnectorIds.has(CredsIdentifier) &&
+      (enabled.includes(CredsIdentifier) ||
+        (!evalConnectorSnapshots &&
+          enabled.includes(LobeActivatorIdentifier) &&
+          discovery.manifestMap[CredsIdentifier]?.type === 'builtin'))
+    ) {
+      credentialFactsPromise = readCredentialFacts(deps);
+    }
+
     Object.assign(toolManifestMap, discovery.manifestMap);
     Object.assign(toolSourceMap, discovery.sourceMap);
     Object.assign(

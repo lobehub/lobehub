@@ -8,6 +8,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ChatItem } from '@/features/Conversation/ChatItem';
 import { getMcpEventSource } from '@/features/Conversation/Markdown/plugins/McpEvent/parseMcpEvent';
 import { getScmEventSource } from '@/features/Conversation/Markdown/plugins/ScmEvent/parseScmEvent';
@@ -209,7 +210,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
               color={cssVar.colorTextTertiary}
               icon={CornerDownRight}
               role={'img'}
-              size={16}
+              size={ICON_SIZE.md}
             />
           </Tooltip>
         ) : undefined

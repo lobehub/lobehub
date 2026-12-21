@@ -670,7 +670,7 @@ const SkillList = memo<SkillListProps>(
               toggleSection(key);
             }}
           >
-            {isCollapsed ? <ChevronRightIcon size={10} /> : <ChevronDownIcon size={10} />}
+            {isCollapsed ? <ChevronRightIcon size="1em" /> : <ChevronDownIcon size="1em" />}
             {label}
           </div>
           {!isCollapsed && children}

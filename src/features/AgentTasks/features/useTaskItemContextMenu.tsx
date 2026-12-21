@@ -37,7 +37,7 @@ import { taskDetailPath } from '../shared/taskDetailPath';
 import { getArchiveErrorKey } from './archiveErrorKey';
 import { renderMenuExtra } from './menuExtra';
 import { PRIORITY_META } from './TaskPriorityTag';
-import { STATUS_META, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
+import { getTaskStatusMeta, isScheduledTask, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
 import { useTaskArchiveGate } from './useTaskArchiveGate';
 import { useTaskStatusChange } from './useTaskStatusChange';
 
@@ -114,15 +114,16 @@ export const useTaskContextMenuActions = (
     const buildItems = (task: TaskContextMenuTarget): NativeContextMenuItem[] => {
       const currentStatus = task.status as TaskStatus;
       const currentPriority = task.priority ?? 0;
+      const scheduled = isScheduledTask(task);
 
       const statusChildren = USER_SELECTABLE_STATUSES.map((status, index) => {
-        const meta = STATUS_META[status];
+        const meta = getTaskStatusMeta(status, scheduled);
         const isCurrent = status === currentStatus;
         return {
           extra: renderMenuExtra(String(index + 1), isCurrent),
           icon: <Icon color={meta.color} icon={meta.icon} />,
           key: `status-${status}`,
-          label: t(`taskDetail.status.${status}`, { defaultValue: meta.label }),
+          label: t(`taskDetail.${meta.labelKey}` as never, { defaultValue: meta.label }),
           disabled: !canEditTask,
           onClick: ({ domEvent }: MenuInfo) => {
             domEvent.stopPropagation();
@@ -141,7 +142,7 @@ export const useTaskContextMenuActions = (
         return {
           extra: renderMenuExtra(String(index + 1), isCurrent),
           icon: (
-            <PriorityIcon color={isUrgent ? cssVar.orange : cssVar.colorTextSecondary} size={16} />
+            <PriorityIcon color={isUrgent ? cssVar.orange : cssVar.colorTextSecondary} size="1em" />
           ),
           key: `priority-${level}`,
           label: t(`taskDetail.${meta.labelKey}` as never, { defaultValue: meta.label }),

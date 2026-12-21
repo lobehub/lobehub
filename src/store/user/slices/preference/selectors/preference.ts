@@ -1,4 +1,5 @@
 import { DEFAULT_PREFERENCE } from '@lobechat/const';
+import type { FavoriteModel } from '@lobechat/types';
 
 import { type UserStore } from '@/store/user';
 
@@ -36,9 +37,15 @@ const fontFamily = (s: UserStore): string | undefined =>
 const terminalFontFamily = (s: UserStore): string | undefined =>
   s.preference.terminalFontFamily?.trim() || undefined;
 
+const NO_FAVORITE_MODELS: FavoriteModel[] = [];
+/** Models starred in the model switch panel, newest first. */
+const favoriteModels = (s: UserStore): FavoriteModel[] =>
+  s.preference.favoriteModels ?? NO_FAVORITE_MODELS;
+
 export const preferenceSelectors = {
   defaultOpenInApp,
   docsMergedNoticeSeen,
+  favoriteModels,
   fontFamily,
   hideSettingsMoveGuide,
   hideSyncAlert,

@@ -3,6 +3,7 @@ import {
   LocalSystemIdentifier,
   LocalSystemManifest,
 } from '@lobechat/builtin-tool-local-system';
+import { withShellBackgroundTask } from '@lobechat/tool-runtime';
 
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import {
@@ -11,7 +12,10 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
-import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
+import {
+  buildDeviceLhEnv,
+  signDeviceRunToken,
+} from '@/server/services/toolExecution/preprocessLhCommand';
 
 import {
   buildAgentFileScanRequest,
@@ -165,9 +169,23 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             topicId: context.topicId,
             agentId: context.agentId,
           };
+          const contentWorkspaceId = await getContentWorkspaceId();
           const lhEnv = buildDeviceLhEnv({
+            agentId: context.agentId,
+            deviceId: context.activeDeviceId,
+            model: context.model,
             operationId: context.operationId,
-            workspaceId: await getContentWorkspaceId(),
+            provider: context.provider,
+            // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+            runToken: await signDeviceRunToken({
+              deviceId: context.activeDeviceId,
+              operationId: context.operationId,
+              shareVisitor: !!context.agentShareVisitor,
+              userId: context.userId,
+              workspaceId: contentWorkspaceId,
+            }),
+            topicId: context.topicId,
+            workspaceId: contentWorkspaceId,
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };
 
@@ -248,6 +266,20 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           requested: !!scanRequest,
           run: context.agentFiles ?? { instructionPaths: [], knownDirs: [], skillNames: [] },
         });
+
+        if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string')
+          result = {
+            ...result,
+            state: withShellBackgroundTask(result.state, {
+              command: finalArgs.command,
+              description: finalArgs.description,
+              host: {
+                deviceId: context.activeDeviceId!,
+                kind: 'device',
+                ...(deviceWorkspaceId && { workspaceId: deviceWorkspaceId }),
+              },
+            }),
+          };
 
         if (api.name === LocalSystemApiName.readFile)
           result = await uploadDeviceImageRead(result, {

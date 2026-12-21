@@ -76,8 +76,15 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 
 vi.mock('@/database/models/topic', () => ({
-  TopicModel: vi.fn().mockImplementation(function () {
+  TopicModel: vi.fn().mockImplementation(function (
+    _db: unknown,
+    _userId: string,
+    _workspaceId?: string,
+    _fts?: unknown,
+    options?: { includeShareVisitor?: boolean },
+  ) {
     return {
+      includesShareVisitors: options?.includeShareVisitor ?? false,
       resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
@@ -147,6 +154,7 @@ vi.mock('@/server/modules/Mecha', () => ({
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      getFileAccessUrl: async (file: { url?: string | null }) => `https://signed/${file.url}`,
       uploadFromUrl: vi.fn(),
     };
   }),
@@ -208,8 +216,18 @@ describe('AiAgentService.execAgent - topic history loading', () => {
     it('should load history messages from the topic and include them in initialMessages', async () => {
       // Simulate existing conversation history in the topic
       const existingMessages = [
-        { content: '你看得见这个引用吗', id: 'msg-prev-1', role: 'user' },
-        { content: '你好！是的，我可以看到你的消息。', id: 'msg-prev-2', role: 'assistant' },
+        {
+          content: '你看得见这个引用吗',
+          id: 'msg-prev-1',
+          imageList: [{ alt: 'a.png', id: 'file-1', url: 'files/a.png' }],
+          role: 'user',
+        },
+        {
+          content: '你好！是的，我可以看到你的消息。',
+          id: 'msg-prev-2',
+          parentId: 'msg-prev-1',
+          role: 'assistant',
+        },
       ];
       mockMessageQuery.mockResolvedValue(existingMessages);
 
@@ -219,15 +237,13 @@ describe('AiAgentService.execAgent - topic history loading', () => {
         prompt: '你能复述我说的第一句话吗',
       });
 
-      // Verify messageModel.query was called to load history for the topic.
-      // `allowShareVisitor` must be false for a non-share run — the history
-      // loader must not opt out of the creator-facing agent-share exclusion.
+      // The topic is read once, to place the new turn, and that read is the history.
+      // `allowShareVisitor` must be false for a non-share run: it must not opt out of the
+      // creator-facing agent-share exclusion.
+      expect(mockMessageQuery).toHaveBeenCalledTimes(1);
       expect(mockMessageQuery).toHaveBeenCalledWith(
         expect.objectContaining({ topicId: 'topic-existing' }),
-        expect.objectContaining({
-          allowShareVisitor: false,
-          postProcessUrl: expect.any(Function),
-        }),
+        expect.objectContaining({ allowShareVisitor: false }),
       );
 
       // Verify createOperation received all history messages + the new user message
@@ -237,7 +253,11 @@ describe('AiAgentService.execAgent - topic history loading', () => {
 
       // Should contain the 2 history messages + 1 new user message = 3 total
       expect(initialMessages.length).toBe(3);
-      expect(initialMessages[0]).toMatchObject({ content: '你看得见这个引用吗', role: 'user' });
+      expect(initialMessages[0]).toMatchObject({
+        content: '你看得见这个引用吗',
+        imageList: [{ url: 'https://signed/files/a.png' }],
+        role: 'user',
+      });
       expect(initialMessages[1]).toMatchObject({
         content: '你好！是的，我可以看到你的消息。',
         role: 'assistant',
@@ -299,6 +319,7 @@ describe('AiAgentService.execAgent - topic history loading', () => {
         prompt: 'hi',
         shareGate: {
           agentId: 'agent-1',
+          canUseDevice: false,
           shareConfig: { toolGrants: [] },
           shareId: 'share-1',
           visitorUserId: 'visitor-1',
@@ -308,6 +329,27 @@ describe('AiAgentService.execAgent - topic history loading', () => {
       expect(mockCreateOperation).toHaveBeenCalled();
       // Authorized share run must opt into `allowShareVisitor` so it keeps
       // seeing its own transcript.
+      expect(mockMessageQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ topicId: 'topic-visitor' }),
+        expect.objectContaining({ allowShareVisitor: true }),
+      );
+    });
+
+    it('allows a server entry point that opted its models in to visitor topics', async () => {
+      // A Channel run of a personal Agent connected to a workspace group runs as
+      // the Agent's owner with the requester as `senderId`, and constructs the
+      // service with `includeShareVisitor`; the tRPC `execAgent` route never does.
+      const connectedService = new AiAgentService(mockDb, userId, { includeShareVisitor: true });
+      mockTopicFindById.mockResolvedValue(visitorTopic);
+      mockMessageQuery.mockResolvedValue([]);
+
+      await connectedService.execAgent({
+        agentId: 'agent-1',
+        appContext: { topicId: 'topic-visitor' },
+        prompt: 'hi',
+      });
+
+      expect(mockCreateOperation).toHaveBeenCalled();
       expect(mockMessageQuery).toHaveBeenCalledWith(
         expect.objectContaining({ topicId: 'topic-visitor' }),
         expect.objectContaining({ allowShareVisitor: true }),

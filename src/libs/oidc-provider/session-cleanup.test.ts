@@ -14,7 +14,7 @@ vi.mock('@/config/db', () => ({
 const signSessionCookie = (sessionId: string) =>
   new Keygrip([TEST_COOKIE_KEY]).sign(`_session=${sessionId}`);
 
-const createDb = (sessions: Array<{ userId: string }>) => {
+const createDb = (sessions: Array<{ userId: string | null }>) => {
   const limit = vi.fn().mockResolvedValue(sessions);
   const selectWhere = vi.fn(() => ({ limit }));
   const from = vi.fn(() => ({ where: selectWhere }));
@@ -78,6 +78,21 @@ describe('clearMismatchedOIDCSession', () => {
     const cleared = await clearMismatchedOIDCSession(
       db as unknown as Parameters<typeof clearMismatchedOIDCSession>[0],
       'user-a',
+      context,
+    );
+
+    expect(cleared).toBe(false);
+    expect(delete_).not.toHaveBeenCalled();
+    expect(context.setCookie).not.toHaveBeenCalled();
+  });
+
+  it('keeps a session that no account has signed in through yet', async () => {
+    const { db, delete_ } = createDb([{ userId: null }]);
+    const context = createCookieContext('oidc-device-form-session');
+
+    const cleared = await clearMismatchedOIDCSession(
+      db as unknown as Parameters<typeof clearMismatchedOIDCSession>[0],
+      'user-b',
       context,
     );
 

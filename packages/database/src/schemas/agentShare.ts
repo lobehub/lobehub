@@ -122,7 +122,7 @@ export interface AgentShareConfig {
   /**
    * Skills visitors may load, by skill identifier. Deliberately separate from
    * {@link toolGrants}: a skill grant governs BOTH the tool path
-   * (`lobe-skills.activateSkill` / `readReference`) and the no-tool path (a
+   * (`builtin-skills.activateSkill` / `readReference`) and the no-tool path (a
    * pinned skill's body is injected straight into context, see
    * `operationPrep`'s pinned-content branch), so it cannot hang off a tool
    * entry that may legitimately be absent.

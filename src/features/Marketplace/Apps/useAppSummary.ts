@@ -10,10 +10,11 @@ export const useAppSummary = () => {
   return useCallback(
     ({
       channel,
+      cliConnector,
       id,
       officialMcp,
       tool,
-    }: Pick<MarketplaceApp, 'channel' | 'id' | 'officialMcp' | 'tool'>) =>
+    }: Pick<MarketplaceApp, 'channel' | 'cliConnector' | 'id' | 'officialMcp' | 'tool'>) =>
       channel
         ? t(`apps.summary.channel.${channel.id}`, {
             defaultValue: tm(`messenger.list.${channel.id}.description`),
@@ -22,7 +23,9 @@ export const useAppSummary = () => {
             defaultValue:
               (tool?.type === 'lobehub'
                 ? tool.provider.description
-                : (tool?.serverType.description ?? officialMcp?.description)) ?? '',
+                : (tool?.serverType.description ??
+                  officialMcp?.description ??
+                  cliConnector?.description)) ?? '',
           }),
     [t, tm],
   );

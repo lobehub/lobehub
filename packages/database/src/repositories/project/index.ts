@@ -10,8 +10,10 @@ import {
   ProjectModel,
 } from '../../models/project';
 import { createProjectMainAgent } from '../../models/projectMainAgent';
+import type { FileItem } from '../../schemas';
 import { projectAgents, projectCompletionReviews } from '../../schemas/project';
 import type { LobeChatDatabase } from '../../type';
+import type { AgentStorageReleaseOptions } from '../agentStorageRelease';
 import { ProjectEnvironmentRepository } from '../projectEnvironment';
 
 /**
@@ -110,8 +112,11 @@ export class ProjectRepository {
    * non-builtin agent no other project still uses. Reusable agents (user agents,
    * LobeAI) stay with their sessions intact. Its Channels stay as standalone
    * ones (`channels.project_id` is `set null`).
+   *
+   * Returns the deleted project and the files only the retired coordinator
+   * held, whose stored objects the caller removes after commit.
    */
-  async delete(id: string) {
+  async delete(id: string, options?: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'>) {
     return this.db.transaction(async (tx) => {
       const db = tx as LobeChatDatabase;
       const projectModel = this.model(db);
@@ -120,12 +125,18 @@ export class ProjectRepository {
 
       // Also releases the project's environment (see `ProjectModel.delete`).
       const deleted = await projectModel.delete(id);
+      // A concurrent delete won the row; that delete retires the coordinator.
+      if (!deleted) return null;
       // Asked after the delete, so this project no longer counts as one still using it.
       const agentId = project.coordinatorAgentId;
+      let releasedFiles: FileItem[] = [];
       if (agentId && (await projectModel.isDedicatedCoordinator(agentId, { db }))) {
-        await new AgentModel(db, this.userId, this.workspaceId).delete(agentId);
+        ({ releasedFiles } = await new AgentModel(db, this.userId, this.workspaceId).delete(
+          agentId,
+          options,
+        ));
       }
-      return deleted;
+      return { project: deleted, releasedFiles };
     });
   }
 

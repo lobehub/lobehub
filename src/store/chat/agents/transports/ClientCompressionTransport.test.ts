@@ -1,7 +1,9 @@
+import { DEFAULT_MINI_SYSTEM_AGENT_ITEM } from '@lobechat/const';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { messageService } from '@/services/message';
 import type { ChatStore } from '@/store/chat/store';
+import { useUserStore } from '@/store/user/store';
 
 import { ClientCompressionTransport } from './ClientCompressionTransport';
 
@@ -221,17 +223,92 @@ describe('ClientCompressionTransport', () => {
     expect(store.failOperation).not.toHaveBeenCalled();
   });
 
-  it('includes the existing summary in the compression prompt', async () => {
+  it('asks to update the existing summary and notes the kept recent history', async () => {
     const { store } = createStore();
     const transport = new ClientCompressionTransport(() => store, 'message-key', 'root-operation');
 
     const result = await transport.buildPrompt({
       existingSummary: 'Earlier decisions',
+      hasKeptRecentHistory: true,
       messages: [{ content: 'New question', id: 'user-message', role: 'user' }] as any,
     });
 
-    expect(result.messages[1].content).toContain('Existing conversation summary:');
-    expect(result.messages[1].content).toContain('Earlier decisions');
-    expect(result.messages[1].content).toContain('New conversation history:');
+    const content = result.messages[1].content as string;
+    expect(content).toContain('<existing_summary>\nEarlier decisions\n</existing_summary>');
+    expect(content).toContain('Write one updated snapshot');
+    expect(content).toContain('word for word right after the snapshot');
+  });
+  it('summarizes a cold cache with the Flash model, not the run model', async () => {
+    const { store } = createStore();
+    const transport = new ClientCompressionTransport(() => store, 'message-key', 'root-operation');
+    const previous = useUserStore.getState().settings;
+
+    try {
+      useUserStore.setState({
+        settings: {
+          systemAgent: { tiers: { flash: { model: 'flash-pick', provider: 'google' } } },
+        },
+      } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'flash-pick',
+        provider: 'google',
+      });
+
+      useUserStore.setState({ settings: {} } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+        provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
+      });
+    } finally {
+      useUserStore.setState({ settings: previous });
+    }
+  });
+
+  it('summarizes a cold cache with the context compression pick, else the deployment default', async () => {
+    const { store } = createStore();
+    const transport = new ClientCompressionTransport(() => store, 'message-key', 'root-operation');
+    const { defaultSettings, settings } = useUserStore.getState();
+
+    try {
+      useUserStore.setState({
+        settings: {
+          systemAgent: {
+            contextCompression: { model: 'compress-pick', provider: 'openai' },
+            tiers: { flash: { model: 'flash-pick', provider: 'google' } },
+          },
+        },
+      } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'compress-pick',
+        provider: 'openai',
+      });
+
+      // The merged defaults always fill the slot; the deployment default must
+      // not hide a Flash tier picked before the slot existed.
+      useUserStore.setState({
+        defaultSettings: {
+          ...defaultSettings,
+          systemAgent: {
+            ...defaultSettings.systemAgent,
+            contextCompression: { model: 'deploy-default', provider: 'lobehub' },
+          },
+        },
+        settings: {
+          systemAgent: { tiers: { flash: { model: 'flash-pick', provider: 'google' } } },
+        },
+      } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'flash-pick',
+        provider: 'google',
+      });
+
+      useUserStore.setState({ settings: {} } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'deploy-default',
+        provider: 'lobehub',
+      });
+    } finally {
+      useUserStore.setState({ defaultSettings, settings });
+    }
   });
 });

@@ -3,6 +3,7 @@ import { Button, Flexbox, Text } from '@lobehub/ui';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { taskService } from '@/services/task';
 import { useTaskStore } from '@/store/task';
@@ -76,14 +77,14 @@ const TaskParentBar = memo(() => {
       : parent.agentId;
 
   return (
-    <Flexbox horizontal align="center" gap={8} style={{ maxWidth: '100%', minWidth: 0 }}>
+    <Flexbox horizontal align="center" gap={4} style={{ maxWidth: '100%', minWidth: 0 }}>
       <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
         {t('taskDetail.subIssueOf')}
       </Text>
       <Button
-        icon={<TaskStatusIcon size={16} status={parentStatus} />}
+        icon={<TaskStatusIcon size={ICON_SIZE.sm} status={parentStatus} />}
         size={'small'}
-        style={{ maxWidth: '100%', minWidth: 0 }}
+        style={{ maxWidth: '100%', minWidth: 0, paddingInline: 6 }}
         variant={'ghost'}
         onClick={() =>
           navigate(taskDetailPath(parent.identifier, parentAgentId ?? undefined, parent.name), {

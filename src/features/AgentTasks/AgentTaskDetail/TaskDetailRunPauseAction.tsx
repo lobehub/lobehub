@@ -250,7 +250,7 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
       disabled={!canEditTask}
       icon={runIcon}
       title={canEditTask ? undefined : reason}
-      variant={emphasis === 'primary' ? 'primary' : 'outline'}
+      variant={emphasis === 'primary' && !isRerun ? 'primary' : 'outline'}
       onClick={handleRunOrPause}
     >
       {runLabel}

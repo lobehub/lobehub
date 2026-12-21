@@ -27,10 +27,12 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   openAgentArtworkStudio,
   styleReferencesForArtworkStyle,
 } from '@/features/AgentArtworkStudio';
+import { useTransparentArtwork } from '@/features/AgentArtworkStudio/useTransparentArtwork';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
@@ -222,6 +224,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const { t } = useTranslation('setting');
     const appOrigin = useAppOrigin();
     const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
+    const { toTransparentAvatar } = useTransparentArtwork();
     const canGenerate = useAiInfraStore(
       (state) => aiProviderSelectors.enabledImageModelList(state).length > 0,
     );
@@ -283,6 +286,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             avatarIdentity: avatarSource.text,
             backgroundIdentity: backgroundSource.text,
             description,
+            finalize: kind === 'avatar' ? toTransparentAvatar : undefined,
             id: agentId,
             kind,
             name,
@@ -309,6 +313,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
         storedAvatar,
         systemRole,
         title,
+        toTransparentAvatar,
       ],
     );
 
@@ -511,7 +516,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
               {
                 label: (
                   <Tooltip title={t('settingAgent.artwork.avatar.image')}>
-                    <Icon icon={ImageIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                    <Icon icon={ImageIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
                   </Tooltip>
                 ),
                 render: () => (

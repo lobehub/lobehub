@@ -1,15 +1,16 @@
 import { isDesktop } from '@lobechat/const';
 import { Avatar } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   AppWindowIcon,
   BellIcon,
   Brain,
   BrainCircuit,
   Building2,
+  Cable,
   ChartColumnBigIcon,
   ChartPieIcon,
   CodeXmlIcon,
-  Coins,
   ContainerIcon,
   CreditCard,
   Database,
@@ -39,7 +40,12 @@ import {
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { type SettingsScope } from '@/features/SettingsSwitch/settingsScope';
 import { usePermission } from '@/hooks/usePermission';
 import { useElectronStore } from '@/store/electron';
@@ -79,11 +85,18 @@ export type PersonalOnlyAccountTab =
   | SettingsTabs.SystemTools;
 
 export interface WorkspaceSettingCategoryItem {
-  /** Set for a personal-only account tab: the personal page it opens. */
+  /** Marks a link that leaves settings (e.g. Plugins); renders an outbound cue. */
+  external?: boolean;
+  /** Set for a personal-only account tab or outbound shortcut: the full path it opens. */
   href?: string;
   icon: any;
   key: WorkspaceSettingsTabs | PersonalOnlyAccountTab;
   label: string;
+  /**
+   * Tabs whose content this page now holds, so settings search sends their
+   * keywords here (Usage holding the balance for billing viewers).
+   */
+  mergedTabs?: readonly WorkspaceSettingsTabs[];
 }
 
 export interface WorkspaceSettingCategoryGroup {
@@ -97,8 +110,10 @@ export interface WorkspaceSettingCategoryGroup {
 export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] => {
   const { t } = useTranslation('setting');
   const { t: tAuth } = useTranslation('auth');
+  const { t: tDiscover } = useTranslation('discover');
   const { t: tLabs } = useTranslation('labs');
   const { t: tSubscription } = useTranslation('subscription');
+  const slug = useActiveWorkspaceSlug();
   const { allowed: canManageWorkspace } = usePermission('manage_settings');
   const { allowed: canViewBilling } = usePermission('view_billing');
   // API keys act as the member who issued them, so the tab follows the same
@@ -232,19 +247,23 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.CodingPlans,
               label: codingPlansTab.label,
             },
-            {
-              icon: ChartPieIcon,
-              key: WorkspaceSettingsTabs.Usage,
-              label: t('tab.usage'),
-            },
-            // Credits / Billing are readable by Admin-or-higher; the pages
-            // themselves keep the money-moving controls (top-up, payment
-            // methods, plan changes) behind the narrower subscription gate.
-            canViewBilling && {
-              icon: Coins,
-              key: WorkspaceSettingsTabs.Credits,
-              label: tSubscription('tab.credits'),
-            },
+            // One entry for usage and balance, like personal settings:
+            // `/:slug/settings/credits` redirects into it. The balance is
+            // readable by Admin-or-higher, so members see plain usage; the
+            // page keeps the money-moving controls (top-up, auto top-up)
+            // behind the narrower subscription gate.
+            canViewBilling
+              ? {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: tSubscription('tab.usage'),
+                  mergedTabs: [WorkspaceSettingsTabs.Credits],
+                }
+              : {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: t('tab.usage'),
+                },
             // Spend governance (budget pools + member caps) — admin task,
             // same visibility gate as the other money pages.
             canViewBilling && {
@@ -277,6 +296,16 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: Sparkles,
               key: WorkspaceSettingsTabs.ServiceModel,
               label: t('tab.serviceModel'),
+            },
+            // Shortcut into Plugins > Installed Skills for users used to finding it in Settings.
+            {
+              external: true,
+              href: slug
+                ? `/${slug}${MARKETPLACE_INSTALLED_SKILLS_PATH}`
+                : MARKETPLACE_INSTALLED_SKILLS_PATH,
+              icon: SkillsIcon,
+              key: WorkspaceSettingsTabs.Skill,
+              label: t('workspaceSetting.tab.skill'),
             },
             // Label registry is readable by everyone; the page itself keeps
             // management actions behind the admin gate (disabled, not hidden).
@@ -320,22 +349,32 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           scope: 'space',
           title: t('group.resource'),
         },
-        enableWebhook && {
+        {
           items: [
+            // Shortcut into Plugins > Installed MCP servers for users used to finding it in Settings.
+            {
+              external: true,
+              href: slug
+                ? `/${slug}${MARKETPLACE_INSTALLED_MCP_PATH}`
+                : MARKETPLACE_INSTALLED_MCP_PATH,
+              icon: Cable,
+              key: WorkspaceSettingsTabs.Mcp,
+              label: tDiscover('tab.mcp'),
+            },
             // Every member sees the workspace's event subscriptions, so it is
             // clear what fires the shared agents; managing one is per row.
-            {
+            enableWebhook && {
               icon: ZapIcon,
               key: WorkspaceSettingsTabs.Automations,
               label: t('tab.automations'),
             },
             // The workspace's agents' webhooks; made on each agent's page, managed here too.
-            {
+            enableWebhook && {
               icon: WebhookIcon,
               key: WorkspaceSettingsTabs.Webhooks,
               label: t('tab.webhooks'),
             },
-          ] as WorkspaceSettingCategoryItem[],
+          ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Connection,
           scope: 'space',
           title: t('group.connection'),
@@ -424,8 +463,10 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
     [
       t,
       tAuth,
+      tDiscover,
       tLabs,
       tSubscription,
+      slug,
       enableOAuthApps,
       canManageWorkspace,
       canViewBilling,

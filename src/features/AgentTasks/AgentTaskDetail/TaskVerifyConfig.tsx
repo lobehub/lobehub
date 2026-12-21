@@ -94,6 +94,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     gap: 4px 6px;
     align-items: center;
 
+    padding-inline-start: 24px;
+
     font-size: 12px;
     line-height: 20px;
     color: ${cssVar.colorTextTertiary};
@@ -632,7 +634,7 @@ const TaskVerifyConfig = memo(() => {
         <Flexbox gap={12}>
           <Flexbox horizontal align={'center'} justify={'space-between'}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <Icon color={cssVar.colorTextDescription} icon={ShieldCheck} size={16} />
+              <Icon color={cssVar.colorTextDescription} icon={ShieldCheck} />
               <Text weight={500}>{t('verifyConfig.empty.title')}</Text>
             </Flexbox>
             {/* Actions live top-right, de-emphasized, so they never outweigh the
@@ -647,9 +649,18 @@ const TaskVerifyConfig = memo(() => {
                 {t('verifyConfig.generate')}
               </Button>
               <DropdownMenu items={addMenuItems} placement={'bottomRight'}>
-                <ActionIcon icon={MoreHorizontal} size={'small'} />
+                <ActionIcon
+                  aria-label={t('verifyConfig.moreActions')}
+                  icon={MoreHorizontal}
+                  size={'small'}
+                />
               </DropdownMenu>
-              <ActionIcon icon={ChevronUp} size={'small'} onClick={() => setExpanded(false)} />
+              <ActionIcon
+                aria-label={t('taskDetail.runCollapse')}
+                icon={ChevronUp}
+                size={'small'}
+                onClick={() => setExpanded(false)}
+              />
             </Flexbox>
           </Flexbox>
           <Text className={styles.subtitle}>
@@ -796,7 +807,6 @@ const TaskVerifyConfig = memo(() => {
                 <Icon
                   color={cssVar.colorTextQuaternary}
                   icon={CircleDashed}
-                  size={16}
                   style={{ flex: 'none' }}
                 />
               }

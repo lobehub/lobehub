@@ -1,12 +1,14 @@
 import type { ExecAgentResult } from '@lobechat/types';
 import debug from 'debug';
 
+import { onAgentInboxRunQueued } from '@/business/server/agentInboxQueued';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import {
   EXTERNAL_INBOX_METADATA_KEY,
   type ExternalInboxEntry,
 } from '@/server/services/agentInbox/entry';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { HeteroDispatchDeps, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
@@ -77,6 +79,17 @@ export const queueToExternalInbox = async (
       { error: 'Agent inbox unavailable', message: 'Hosted external agent queue failed' },
     );
   }
+
+  // Let the deployment tell the agent's platform there is work, after the response. Unscoped: a
+  // wake may retry for seconds and must not hold a step's settlement flush.
+  afterUnscoped(() =>
+    onAgentInboxRunQueued({
+      agentId,
+      channel: !!channel,
+      queuedAt: entry.queuedAt,
+      runId: operationId,
+    }),
+  );
 
   return undefined;
 };

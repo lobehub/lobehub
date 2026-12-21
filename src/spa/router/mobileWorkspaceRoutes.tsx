@@ -8,12 +8,17 @@ import GenerationSkeleton from '@/components/Skeleton/Generation';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
 import { dashboardRouteMeta, dashboardsRouteMeta } from '@/features/Dashboard/routeMeta';
-import { pageRouteMeta } from '@/features/Pages/routeMeta';
+import { pagePermissionRouteMeta, pageRouteMeta } from '@/features/Pages/routeMeta';
 import { projectsRouteMeta } from '@/features/Projects/routeMeta';
+import { topicConversationRouteMeta } from '@/features/TopicConversation/routeMeta';
 import { memoryChildren } from '@/spa/router/memoryRoutes';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
-import { resourceRoute as desktopResourceRoute } from '@/spa/router/resourceRoutes';
+import {
+  artboardRoute as desktopArtboardRoute,
+  resourceRoute as desktopResourceRoute,
+  skillPageRoute as desktopSkillPageRoute,
+} from '@/spa/router/resourceRoutes';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { overlayRoutes, withHandle } from '@/spa/router/routeOverlay';
 import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
@@ -140,6 +145,22 @@ const resourceRoute: RouteObject = {
   path: 'resource',
 };
 
+// An artboard's own page, reused from desktop inside the mobile page layout.
+const artboardRoute: RouteObject = {
+  children: [{ ...desktopArtboardRoute, path: undefined }],
+  element: pageLayout('Mobile > Artboard > Page Layout'),
+  errorElement: <ErrorBoundary />,
+  path: 'artboards',
+};
+
+// An agent-owned skill's own page, reused from desktop inside the mobile page layout.
+const skillPageRoute: RouteObject = {
+  children: [{ ...desktopSkillPageRoute, path: undefined }],
+  element: pageLayout('Mobile > Skill > Page Layout'),
+  errorElement: <ErrorBoundary />,
+  path: 'skills',
+};
+
 const memoryRoute: RouteObject = {
   children: [
     {
@@ -183,7 +204,7 @@ const pageRoute: RouteObject = {
         () => import('@/routes/(main)/page/[id]/permission'),
         'Mobile > Page > Permission',
       ),
-      handle: { meta: pageRouteMeta },
+      handle: { meta: pagePermissionRouteMeta },
       path: ':id/permission',
     },
   ],
@@ -278,10 +299,23 @@ const dashboardRoute: RouteObject = {
   path: 'dashboard',
 };
 
+/** Desktop keeps the Home sidebar beside `/topic/:topicId`; mobile opens the owning chat. */
+const topicRoute: RouteObject = {
+  element: dynamicElement(
+    () => import('@/features/TopicConversation/Mobile'),
+    'Mobile > Topic Redirect',
+  ),
+  handle: { meta: topicConversationRouteMeta },
+  path: 'topic/:topicId',
+};
+
 export const mobileWorkspaceRoutes: RouteObject[] = [
   taskWorkspaceRoute,
+  topicRoute,
   ...projectRoutes,
   resourceRoute,
+  artboardRoute,
+  skillPageRoute,
   memoryRoute,
   pageRoute,
   generationRoute('image'),

@@ -5,6 +5,8 @@ import { LinkIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
 import { buildTelegramDeepLink, PlatformAvatar } from '../constants';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -46,7 +48,7 @@ const TelegramLinkBody = memo<TelegramLinkBodyProps>(({ botUsername, disabled, n
   if (!botUsername) {
     return (
       <>
-        <Icon icon={LinkIcon} size={36} />
+        <Icon icon={LinkIcon} size={ICON_DISPLAY_SIZE.sm} />
         <Text strong>{t('messenger.linkModal.continueIn', { platform: name })}</Text>
         <Text type="warning">{t('messenger.linkModal.notConfigured')}</Text>
       </>

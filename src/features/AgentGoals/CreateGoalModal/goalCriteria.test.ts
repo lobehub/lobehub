@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { verifyService } from '@/services/verify';
 
-import { createFallbackGoalCriterion, generateGoalCriteria } from './goalCriteria';
+import {
+  createFallbackGoalCriterion,
+  generateGoalCriteria,
+  isNotOnboardedError,
+} from './goalCriteria';
 
 describe('generateGoalCriteria', () => {
   beforeEach(() => {
@@ -86,5 +90,35 @@ describe('generateGoalCriteria', () => {
       title: 'Ship the project',
       verifierType: 'agent',
     });
+  });
+});
+
+describe('isNotOnboardedError', () => {
+  it('recognizes the official provider block for a user who has not finished onboarding', () => {
+    // The shape `verify.generateGoalPlan` answers with: a 403 whose errorData is the runtime payload.
+    const error = {
+      data: {
+        code: 'FORBIDDEN',
+        errorData: {
+          _responseBody: { provider: 'lobehub', reason: 'not_onboarded' },
+          errorType: 403,
+          message: 'Request blocked.',
+        },
+        httpStatus: 403,
+      },
+      message: 'Request blocked.',
+    };
+
+    expect(isNotOnboardedError(error)).toBe(true);
+  });
+
+  it('leaves other blocks and failures to the generic hint', () => {
+    expect(
+      isNotOnboardedError({
+        data: { errorData: { _responseBody: { provider: 'lobehub' }, errorType: 403 } },
+      }),
+    ).toBe(false);
+    expect(isNotOnboardedError(new Error('No goal plan was generated.'))).toBe(false);
+    expect(isNotOnboardedError(undefined)).toBe(false);
   });
 });

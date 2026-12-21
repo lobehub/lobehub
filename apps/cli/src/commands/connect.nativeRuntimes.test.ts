@@ -214,6 +214,7 @@ describe('connect native agent runtimes', () => {
           'codex-app-server-v1',
           'codex-collaboration-mode-v1',
           'codex-account-routing-v1',
+          'deny-tool-permissions-v1',
         ],
       }),
     );
@@ -247,6 +248,7 @@ describe('connect native agent runtimes', () => {
       'codex-app-server-v1',
       'codex-collaboration-mode-v1',
       'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
     ]);
   });
 
@@ -266,6 +268,7 @@ describe('connect native agent runtimes', () => {
     /** @example A later unsupported binary revokes the previous capability. */
     expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
       'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
     ]);
     expect(codexProbe.connect).toHaveBeenCalledTimes(2);
   });

@@ -9,6 +9,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import LibraryCover, { libraryCoverOf } from '@/features/LibraryCover';
 import { useDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
@@ -100,7 +101,7 @@ export const LibraryCard = memo<LibraryCardProps>(({ library, onOpen }) => {
         <Flexbox horizontal align={'center'} gap={6}>
           <LibraryStatusIcon
             memberRestricted={(library as { memberRestricted?: boolean }).memberRestricted}
-            size={16}
+            size={ICON_SIZE.sm}
             visibility={library.visibility}
           />
           <span {...stylex.props(styles.name)}>{library.name}</span>
@@ -133,7 +134,7 @@ export const CreateLibraryCard = memo<CreateLibraryCardProps>(({ disabled, onCre
       {...stylex.props(styles.createCard)}
       onClick={onCreate}
     >
-      <Icon icon={PlusIcon} size={20} />
+      <Icon icon={PlusIcon} size={ICON_SIZE.xl} />
       {t('library.new')}
     </button>
   );

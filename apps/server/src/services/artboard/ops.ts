@@ -51,13 +51,18 @@ class Draft {
   private groups: ArtboardGroupRow[];
   private boards: DraftBoard[];
   private edges: ArtboardEdgeRow[];
+  /** The page a new artboard starts with, which the first addPage takes over while it is empty. */
+  private placeholderPageId: string | undefined;
 
   constructor(
     private model: ArtboardStructureModel,
     private artboard: ArtboardOpTarget,
     structure: ArtboardStructure,
+    options: ApplyArtboardOpsOptions = {},
   ) {
     this.pages = [...structure.pages];
+    if (options.adoptPlaceholderPage && structure.pages.length === 1)
+      this.placeholderPageId = structure.pages[0].id;
     this.rounds = [...structure.rounds];
     this.groups = [...structure.groups];
     this.edges = [...structure.edges];
@@ -133,6 +138,23 @@ class Draft {
       failArtboard('invalid', `Group ${group.id} already holds the options of another round`);
   }
 
+  /**
+   * A new artboard starts with a default page so content without a pageId has somewhere to
+   * land. When the creating call names its own pages, the first one takes that page over
+   * instead of leaving it empty in front of them.
+   */
+  private takePlaceholderPage(name: string) {
+    const id = this.placeholderPageId;
+    if (!id) return;
+    this.placeholderPageId = undefined;
+    const used =
+      this.rounds.some((r) => r.pageId === id) ||
+      this.groups.some((g) => g.pageId === id) ||
+      this.boards.some((b) => b.pageId === id);
+    if (used) return;
+    return this.model.updatePage(id, { name });
+  }
+
   private replaceRound(row: ArtboardRoundRow) {
     this.rounds = this.rounds.map((r) => (r.id === row.id ? row : r));
   }
@@ -153,6 +175,12 @@ class Draft {
   private async run(op: ArtboardOp): Promise<string | void> {
     switch (op.type) {
       case 'addPage': {
+        const taken = await this.takePlaceholderPage(op.page.name);
+        if (taken) {
+          this.pages = this.pages.map((p) => (p.id === taken.id ? taken : p));
+          this.touch(taken.id);
+          return taken.id;
+        }
         const sortOrder = Math.max(...this.pages.map((p) => p.sortOrder)) + 1;
         const row = await this.model.createPage(this.artboard.id, {
           name: op.page.name,
@@ -516,15 +544,21 @@ export const assertJourneyFilesKept = (
   }
 };
 
+export interface ApplyArtboardOpsOptions {
+  /** Set when the ops build a new artboard: its first addPage renames the empty default page. */
+  adoptPlaceholderPage?: boolean;
+}
+
 export const applyArtboardOps = async (
   model: ArtboardStructureModel,
   artboard: ArtboardOpTarget,
   ops: ArtboardOp[],
+  options?: ApplyArtboardOpsOptions,
 ): Promise<string[]> => {
   const structure = await model.getStructure(artboard.id);
   if (!structure) return failArtboard('not_found', `Artboard "${artboard.id}" was not found.`);
 
-  const draft = new Draft(model, artboard, structure);
+  const draft = new Draft(model, artboard, structure, options);
   for (const [index, op] of ops.entries()) {
     try {
       await draft.apply(op);

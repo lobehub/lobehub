@@ -1,5 +1,6 @@
 import type {
   GenericWebhookTopicMode,
+  InboundWebhookChannelRouteInput,
   InboundWebhookDeliverySelection,
   InboundWebhookKind,
 } from '@lobechat/types';
@@ -46,9 +47,6 @@ class InboundWebhookService {
   getDeliveryTargets = async (agentId: string) =>
     lambdaClient.inboundWebhook.deliveryTargets.query({ agentId });
 
-  removeRoute = async (id: string, routeId: string) =>
-    lambdaClient.inboundWebhook.removeRoute.mutate({ id, routeId });
-
   /** A generic webhook for the agent, with its key: the one time the key is returned. */
   create = async (agentId: string, settings: GenericWebhookSettings) =>
     lambdaClient.inboundWebhook.create.mutate({ agentId, ...settings });
@@ -67,6 +65,14 @@ class InboundWebhookService {
 
   listDeliveries = async (id: string, cursor?: { createdAt: string; id: string }) =>
     lambdaClient.inboundWebhook.listDeliveries.query({ cursor, id });
+
+  /** Add a Channel route to a webhook, or change one (`route.id`). */
+  upsertRoute = async (id: string, route: InboundWebhookChannelRouteInput) =>
+    lambdaClient.inboundWebhook.upsertRoute.mutate({ id, route });
+
+  /** Remove one Channel route; returns the webhook without it. */
+  removeRoute = async (id: string, routeId: string) =>
+    lambdaClient.inboundWebhook.removeRoute.mutate({ id, routeId });
 }
 
 export const inboundWebhookService = new InboundWebhookService();

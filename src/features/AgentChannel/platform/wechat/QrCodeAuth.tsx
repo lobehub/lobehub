@@ -163,7 +163,7 @@ const QrCodeAuth = memo<QrCodeAuthProps>(
           {state.stage === 'idle' && (
             <Button
               disabled={disabled}
-              icon={<QrCode size={16} />}
+              icon={<QrCode size="1em" />}
               variant={buttonVariant}
               onClick={startQrFlow}
             >
@@ -177,7 +177,7 @@ const QrCodeAuth = memo<QrCodeAuthProps>(
               <Alert showIcon message={state.message} type="warning" />
               <Button
                 disabled={disabled}
-                icon={<RefreshCw size={14} />}
+                icon={<RefreshCw size="1em" />}
                 variant={buttonVariant}
                 onClick={startQrFlow}
               >

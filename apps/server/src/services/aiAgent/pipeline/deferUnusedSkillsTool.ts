@@ -1,4 +1,8 @@
-import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import {
+  isSkillsIdentifier,
+  LegacySkillsIdentifier,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
 import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
 import type { LobeToolManifest, OperationSkillSet } from '@lobechat/context-engine';
 import {
@@ -31,19 +35,21 @@ export interface DeferUnusedSkillsToolParams {
   };
 }
 
+// Eval cases saved before the rename name the tool `lobe-skills`.
 const isExplicitlyAllowedByEval = (evalAllowedTools?: readonly string[]): boolean =>
-  !!evalAllowedTools?.some(
-    (entry) =>
-      entry === SkillsIdentifier ||
-      entry.startsWith(`${SkillsIdentifier}${PLUGIN_SCHEMA_SEPARATOR}`),
+  !!evalAllowedTools?.some((entry) =>
+    [SkillsIdentifier, LegacySkillsIdentifier].some(
+      (identifier) =>
+        entry === identifier || entry.startsWith(`${identifier}${PLUGIN_SCHEMA_SEPARATOR}`),
+    ),
   );
 
 /**
- * Start an Agent-mode run without the skill APIs of `lobe-skills` when it has
+ * Start an Agent-mode run without the skill APIs of `builtin-skills` when it has
  * no skill to offer and the conversation never used one.
  *
- * The sandbox shell and `exportFile` stay enabled: they are the run's always-on
- * shell and do not depend on skills. Only `activateSkill` / `readReference` /
+ * The sandbox shell, `exportFile` and the authoring APIs stay enabled: they do
+ * not depend on the run having a skill. Only `activateSkill` / `readReference` /
  * `execScript` leave, and the full manifest moves to `deferredManifestMap` so
  * installing a skill mid-run (`lobe-skill-store`) restores them on the next
  * step. Remote device runs retain file export without the sandbox shell.
@@ -67,7 +73,7 @@ export const deferUnusedSkillsTool = (params: DeferUnusedSkillsToolParams): bool
 
   if (!enabledToolIds?.includes(SkillsIdentifier)) return false;
   if (isGoalTurn) return false;
-  if (exclusivePluginIds?.includes(SkillsIdentifier)) return false;
+  if (exclusivePluginIds?.some(isSkillsIdentifier)) return false;
   if (isExplicitlyAllowedByEval(evalAllowedTools)) return false;
   if (toolSet.activatableToolIds.includes(SkillsIdentifier)) return false;
   if (

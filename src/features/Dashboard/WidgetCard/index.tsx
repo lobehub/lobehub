@@ -17,6 +17,7 @@ import { CircleDashedIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { DashboardTrendSeries, DashboardWidgetItem } from '@/services/dashboard';
 import { densityVars } from '@/styles/densityVars';
 
@@ -173,7 +174,7 @@ const WidgetCard = memo<WidgetCardProps>(
     } else {
       body = (
         <Center gap={6} height={'100%'} padding={8}>
-          <Icon color={cssVar.colorTextQuaternary} icon={CircleDashedIcon} size={20} />
+          <Icon color={cssVar.colorTextQuaternary} icon={CircleDashedIcon} size={ICON_SIZE.xl} />
           <Text fontSize={12} type={'secondary'}>
             {t(`widget.state.${bodyState === 'unpublished' ? 'unpublished' : 'noRun'}`)}
           </Text>

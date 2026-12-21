@@ -26,7 +26,7 @@ import { authSelectors } from '@/store/user/slices/auth/selectors';
 import { densityVars } from '@/styles/densityVars';
 
 import { HOME_ENTITY_PORTAL_SCOPE, isAcceptancePortalView } from './acceptancePortalView';
-import { isHomeMinimalLayout } from './CustomizeModal/config';
+import { useHomeMinimalLayout } from './CustomizeModal/useHomeCustomization';
 import { useHomeSpacing } from './homeDensity';
 import HomeHeader from './HomeHeader';
 import HomeModeContent from './HomeModeContent';
@@ -95,6 +95,19 @@ const MINIMAL_HEADER_HEIGHT = MINIMAL_SWITCHER_ROW + MINIMAL_HEADER_GAP + MINIMA
 const MINIMAL_LIFT = MINIMAL_HEADER_HEIGHT + MINIMAL_STACK_GAP;
 /** The same stack in compact density: 20px greeting, 20px avatar switcher, 16px gap. */
 const DENSE_MINIMAL_LIFT = Math.round(20 * 1.4) + MINIMAL_HEADER_GAP + 24 + 16;
+const DENSE_MINIMAL_STACK_GAP = 16;
+/**
+ * With the portrait, the row above the composer is as tall as the artwork's
+ * visible part (the rest hangs behind the composer), so the lift grows to that
+ * row's height and the composer keeps the center of the lane.
+ */
+const MINIMAL_PORTRAIT_OVERLAP = getHomePortraitOverlap(HOME_PORTRAIT_HEIGHT, MINIMAL_STACK_GAP);
+const MINIMAL_PORTRAIT_ROW = HOME_PORTRAIT_HEIGHT - MINIMAL_PORTRAIT_OVERLAP;
+const DENSE_MINIMAL_PORTRAIT_OVERLAP = getHomePortraitOverlap(
+  COMPACT_PORTRAIT_HEIGHT,
+  DENSE_MINIMAL_STACK_GAP,
+);
+const DENSE_MINIMAL_PORTRAIT_ROW = COMPACT_PORTRAIT_HEIGHT - DENSE_MINIMAL_PORTRAIT_OVERLAP;
 
 const styles = createStaticStyles(({ css }) => ({
   // Both rows size to their content and the page scrolls around the whole grid
@@ -290,6 +303,49 @@ const styles = createStaticStyles(({ css }) => ({
       padding-block-end: ${DENSE_MINIMAL_LIFT}px;
     }
   `,
+  // Wide enough for the greeting, the agent's line and its artwork to share one
+  // row at desktop widths; narrower lanes wrap the artwork under the greeting.
+  // The lift assumes the single row, so a wrapped header leaves the composer a
+  // little below center — the block as a whole still sits mid-page.
+  minimalWithPortrait: css`
+    max-inline-size: 880px;
+    padding-block-end: ${Math.max(MINIMAL_HEADER_HEIGHT, MINIMAL_PORTRAIT_ROW) + MINIMAL_STACK_GAP}px;
+
+    html[data-density='compact'] & {
+      padding-block-end: ${Math.max(DENSE_MINIMAL_LIFT - DENSE_MINIMAL_STACK_GAP, DENSE_MINIMAL_PORTRAIT_ROW) + DENSE_MINIMAL_STACK_GAP}px;
+    }
+  `,
+  // The greeting keeps the start edge; the agent stands at the end edge with
+  // its line beside it, as in the dashboard hero. Wraps under the greeting when
+  // the block is too narrow for both.
+  minimalHero: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-end;
+    justify-content: space-between;
+  `,
+  minimalSpeech: css`
+    --home-portrait-width: ${HOME_PORTRAIT_WIDTH}px;
+    --home-portrait-height: ${HOME_PORTRAIT_HEIGHT}px;
+    --home-portrait-overlap: -${MINIMAL_PORTRAIT_OVERLAP}px;
+
+    display: flex;
+    gap: ${densityVars.sectionGap};
+    align-items: flex-end;
+
+    min-width: 0;
+    min-height: ${MINIMAL_PORTRAIT_ROW}px;
+    margin-inline-start: auto;
+
+    html[data-density='compact'] & {
+      --home-portrait-width: ${COMPACT_PORTRAIT_WIDTH}px;
+      --home-portrait-height: ${COMPACT_PORTRAIT_HEIGHT}px;
+      --home-portrait-overlap: -${DENSE_MINIMAL_PORTRAIT_OVERLAP}px;
+
+      min-height: ${DENSE_MINIMAL_PORTRAIT_ROW}px;
+    }
+  `,
   railSurface: css`
     transform: translateX(0);
     visibility: visible;
@@ -354,10 +410,7 @@ const Home = memo(() => {
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
   const promo = useHomePromoLine();
   const usageActive = useHomeUsageWidgetActive();
-  const minimal = isHomeMinimalLayout(
-    { hiddenWidgets, showPortrait: showHomePortrait },
-    usageActive,
-  );
+  const minimal = useHomeMinimalLayout();
   const [inputValue, setInputValue] = useState('');
 
   const drawerTopicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
@@ -435,8 +488,23 @@ const Home = memo(() => {
 
   if (minimal)
     return (
-      <Flexbox className={styles.minimal} gap={minimalStackGap}>
-        <HomeHeader centered />
+      <Flexbox
+        className={cx(styles.minimal, portraitVisible && styles.minimalWithPortrait)}
+        gap={minimalStackGap}
+      >
+        <div className={styles.minimalHero}>
+          <HomeHeader centered />
+          {portraitVisible && (
+            <div className={styles.minimalSpeech} data-testid={'home-minimal-speech'}>
+              <div className={styles.bubbleSlot}>
+                <PortraitBubble promo={promo} />
+              </div>
+              <div className={styles.portrait}>
+                <HomePortrait />
+              </div>
+            </div>
+          )}
+        </div>
         <div className={styles.inputArea}>
           <InputArea inputValue={inputValue} onInputValueChange={handleInputValueChange} />
         </div>
@@ -473,11 +541,7 @@ const Home = memo(() => {
         gap={mainGap}
       >
         <Flexbox className={styles.inputArea} gap={12}>
-          <InputArea
-            showNewModelShortcuts
-            inputValue={inputValue}
-            onInputValueChange={handleInputValueChange}
-          />
+          <InputArea inputValue={inputValue} onInputValueChange={handleInputValueChange} />
         </Flexbox>
         <HomeModeContent
           inlineRail={railCollapsed && isLogin}

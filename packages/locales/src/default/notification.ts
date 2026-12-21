@@ -80,7 +80,7 @@ export default {
   'category.generation': 'Generation',
   'category.mention': 'Mentions',
   'category.pending': 'Pending',
-  'category.schedule': 'Scheduled tasks',
+  'category.schedule': 'Scheduled',
   'category.system': 'System notifications',
   'category.workspace': 'Workspace updates',
   'checkout_abandoned_subscription':
@@ -175,6 +175,13 @@ export default {
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
   'channel_agent_message_title': 'Agent message',
+  'channel_authorization_requested_connector':
+    'Connect {{name}} so {{agentName}} can go on in "{{place}}".',
+  'channel_authorization_requested_credential':
+    '{{agentName}} asks you to allow {{keys}} in "{{place}}".',
+  'channel_authorization_requested_deviceSecret':
+    '{{agentName}} needs you to enter "{{label}}" on your device in "{{place}}".',
+  'channel_authorization_requested_title': '{{agentName}} needs your authorization',
   'channel_direct_message': '{{actorLabel}} sent you a message.',
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
@@ -192,6 +199,14 @@ export default {
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
   'document_liked_title': 'Someone liked your document',
+  'subscription_cancelled':
+    'Your {{plan}} subscription has ended and your account is now on the Free plan. You can subscribe again anytime from the plans page.',
+  'subscription_cancelled_action': 'View plans',
+  'subscription_cancelled_payment_failed':
+    "We couldn't charge your payment method for your {{plan}} renewal, so the subscription was cancelled and your account is now on the Free plan. Subscribe again with another payment method to get your benefits back.",
+  'subscription_cancelled_payment_failed_action': 'View plans',
+  'subscription_cancelled_payment_failed_title': 'Your {{plan}} subscription was cancelled',
+  'subscription_cancelled_title': 'Your {{plan}} subscription has ended',
   'subscription_one_time_expired_action': 'Renew {{plan}}',
   'subscription_one_time_expired_detail':
     'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} to get your benefits back, including its monthly cloud machine runtime.',

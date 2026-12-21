@@ -5,6 +5,8 @@ import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
+
 import { hookDispatcher } from '../../hooks';
 import { type AgentExecutionParams } from '../../types';
 import { AgentRuntimeService } from '..';
@@ -187,6 +189,52 @@ describe('AgentRuntimeService', () => {
       expect(mockCoordinator.tryClaimStep).not.toHaveBeenCalled();
     });
 
+    describe('when the run owner is banned', () => {
+      const stubOwner = (owner: { banExpires: Date | null; banned: boolean | null }) => {
+        const limit = vi.fn().mockResolvedValue([owner]);
+        mockDb.select.mockReturnValue({
+          from: () => ({ where: () => ({ limit }) }),
+        });
+      };
+
+      it('interrupts the run before calling the model or tools', async () => {
+        stubOwner({ banExpires: null, banned: true });
+        const mockRuntime = { step: vi.fn() };
+        vi.spyOn(service as any, 'createAgentRuntime').mockReturnValue({ runtime: mockRuntime });
+
+        const result = await service.executeStep(mockParams);
+
+        expect(result).toEqual({
+          nextStepScheduled: false,
+          state: { status: 'interrupted' },
+          stepResult: null,
+          success: false,
+        });
+        expect(mockRuntime.step).not.toHaveBeenCalled();
+        expect(mockCoordinator.saveAgentState).toHaveBeenCalledWith(
+          'test-operation-1',
+          expect.objectContaining({ status: 'interrupted' }),
+        );
+        expect(mockQueueService.scheduleMessage).not.toHaveBeenCalled();
+      });
+
+      it('keeps running once the ban has expired', async () => {
+        stubOwner({ banExpires: new Date(Date.now() - 60_000), banned: true });
+        const mockStepResult = {
+          newState: { ...mockState, stepCount: 2, status: 'running' },
+          nextContext: mockParams.context,
+          events: [],
+        };
+        const mockRuntime = { step: vi.fn().mockResolvedValue(mockStepResult) };
+        vi.spyOn(service as any, 'createAgentRuntime').mockReturnValue({ runtime: mockRuntime });
+
+        const result = await service.executeStep(mockParams);
+
+        expect(result.success).toBe(true);
+        expect(mockRuntime.step).toHaveBeenCalled();
+      });
+    });
+
     it('should pass resolved contextWindowTokens into compressionConfig', async () => {
       vi.mocked(getModelPropertyWithFallback).mockResolvedValueOnce(200_000);
 
@@ -283,8 +331,13 @@ describe('AgentRuntimeService', () => {
 
         expect(result.success).toBe(true);
         expect(query).toHaveBeenCalledTimes(1);
+        // The model context window keeps its oldest row while the topic grows.
+        expect(query).toHaveBeenCalledWith(
+          expect.objectContaining({ ...RUNTIME_HISTORY_WINDOW, topicId: 'topic-1' }),
+          expect.anything(),
+        );
         expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('full model answer');
-        expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('model:raw/image');
+        expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('ui:file-1');
         expect(dbMessages[0].imageList?.[0].url).toBe('raw/image');
         expect(step.mock.calls[0][0].binding?.device?.id).toBe(withDevice ? 'device-1' : undefined);
       },

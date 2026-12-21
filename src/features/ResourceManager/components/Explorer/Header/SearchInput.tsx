@@ -6,6 +6,7 @@ import { SearchIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useHeaderActionSize } from '@/styles/density';
 
@@ -71,14 +72,14 @@ const SearchInput = memo(() => {
       >
         <Input
           placeholder={t('FileManager.search.placeholder')}
-          prefix={<SearchIcon size={14} />}
+          prefix={<SearchIcon size={ICON_SIZE.sm} />}
           ref={inputRef}
           size="small"
           style={{ width: 200 }}
           value={localQuery}
           suffix={
             localQuery ? (
-              <XIcon size={14} style={{ cursor: 'pointer' }} onClick={handleCollapse} />
+              <XIcon size={ICON_SIZE.sm} style={{ cursor: 'pointer' }} onClick={handleCollapse} />
             ) : undefined
           }
           onBlur={handleBlur}

@@ -7,8 +7,16 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   device presence per principal pool (30 seconds) and each agent's quota verdict per caller, agent
   and device (a minute, or until a spent agent's reset, at most ten minutes). Batched reads; a miss or no Redis reads
   as unknown and the caller does the live read.
+- `agentStats.rememberProfile`: an agent's lifetime profile figures (tokens, delivered tasks,
+  mean task time and tokens, daily tokens over the last year) per user, data scope and agent, five
+  minutes. A miss or no Redis runs the aggregate over `agent_operations` directly.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
+- `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
+  `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
+  key or invalid JSON reads as not set; a failed read throws, and the
+  store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
+  `@/server/services/edgeConfig`.
 - `ephemeralSandbox`: per user and topic, when the conversation's temporary cloud sandbox was last
   used by the agent, last reached alive, and found recycled — kept 30 days, so the Files panel can say
   a sandbox is gone without starting a new one to find out. Reads answer `undefined` without Redis.
@@ -60,15 +68,33 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `agentIdentity`: replay claims on agent-account provider webhooks, one per provider event
   id, in the `agent-identity` namespace. `releaseWebhookEvent` gives a claim back when the
   delivery failed after it was claimed. Without Redis the claim falls back to a process-local one.
+- `contextReplay`: the context-replay snapshot of each agent step, per user and message, for an
+  hour (renewed on read), which every later step of the conversation replays its context blocks
+  from. Its keys stay in the `agentRun` namespace, but it is a scope of its own, so only its own
+  failures open its circuit: a failed run-lease or task-delivery command must not hide the
+  snapshots, because a step that misses them re-anchors every replayed block and loses the
+  provider prompt cache. Its own outage fails fast like any send-path domain. Without Redis it
+  falls back to process memory; when an enabled Redis cannot be used (circuit open included) that
+  fallback reports `storeFailed`, which the step trace records as `contextReplayStoreFailed`.
 
 `client.ts` is the connection seam. `getRedisServiceClient(scope)` takes the `RedisKeys` scope a
 domain reads its keys from; `RedisKeyScopeNamespace` maps every scope to the namespace that becomes
 the client's key prefix under `REDIS_PREFIX`. A domain therefore names the scope it uses
 (`sendPathCache`, `agentSignal`, ...) and can never write a scope's keys under another scope's
 prefix. The send-path domains keep `sendPathCache`, preserving deployed cache/claim compatibility;
-`agentSignal` maps to `agent-signal`. Each scope has its own cooldown, so one domain's Redis
-failures do not switch off another's. Add a separate connection only for a
-transport requirement such as pub/sub or blocking commands. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
+`agentSignal` maps to `agent-signal`. Each scope has its own circuit, so one domain's Redis
+failures do not switch off another's. A circuit opens on a run of failed commands (by default 5
+within 10s with no success in between; a reply error counts as an answer), not on one: a single
+1s timeout is as often this process's event loop stalling as Redis being out. It stays open 5s,
+then half-opens — the first success closes it, the first failure reopens it for twice as long, up
+to 30s — and each open logs one `redis.circuit_open` warn line (scope, command, duration, error,
+count), never key data. `RedisCircuitPolicy` in `client.ts` documents the defaults and takes
+per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown) uses
+`getRedisServiceReadClient(scope)`: the 4s patient connection, `null` while the circuit is open.
+A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
+which reads through an open circuit. Add a separate connection only for a
+transport requirement such as pub/sub or blocking commands, or for another Redis instance:
+`getInternalRedisClient()` is the `INTERNAL_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
 `cache.ts` holds the generic cache/claim policy (read-through caching, the atomic claim with its
 process-local fallback) internal to this directory: it is not re-exported, so callers cannot reach

@@ -1,28 +1,18 @@
 'use client';
 
 import type { InboundWebhookItem } from '@lobechat/types';
-import {
-  ActionIcon,
-  confirmModal,
-  createModal,
-  Flexbox,
-  type ModalInstance,
-  Tag,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { createModal, Flexbox, type ModalInstance, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { Trash2Icon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import CopyableLabel from '@/components/CopyableLabel';
-import { ChannelTargetLink } from '@/features/Automations/ChannelTarget';
-import { inboundWebhookService } from '@/services/inboundWebhook';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { densityTokens } from '@/styles/density.stylex';
 
 import CloseOnNavigate from './CloseOnNavigate';
+import RouteList from './RouteList';
 import UsageGuide from './UsageGuide';
 
 const styles = stylex.create({
@@ -55,8 +45,9 @@ const Section = ({ children, label }: { children: ReactNode; label: string }) =>
 );
 
 interface WebhookDetailsProps {
+  agentId?: string;
   item: InboundWebhookItem;
-  /** The webhook after a change made here (a route removed), for the list to patch its row. */
+  /** The webhook after a route change made here, for the list to patch its row. */
   onChange: (item: InboundWebhookItem) => void;
 }
 
@@ -65,28 +56,19 @@ interface WebhookDetailsProps {
  * call carries, the Channel routes it fans out to, and how to call it. Off the list so the list
  * stays one line per webhook.
  */
-const WebhookDetails = ({ item: initial, onChange }: WebhookDetailsProps) => {
+const WebhookDetails = ({ agentId, item: initial, onChange }: WebhookDetailsProps) => {
   const { t } = useTranslation('agent');
-  // Route removal updates the list's row; the open modal follows it here.
+  const channelsEnabled = useChannelsEnabled();
+  // Route changes update the list's row; the open modal follows them here.
   const [item, setItem] = useState(initial);
+  const resolvedAgentId = agentId || item.agent?.id || '';
+  const canAddRoute =
+    channelsEnabled && item.source.kind === 'generic' && item.canConfigure && !!resolvedAgentId;
 
-  const removeRoute = (routeId: string) =>
-    confirmModal({
-      cancelText: t('webhook.cancel'),
-      content: t('webhook.routes.removeContent'),
-      okButtonProps: { danger: true },
-      okText: t('webhook.routes.remove'),
-      onOk: async () => {
-        try {
-          const next = await inboundWebhookService.removeRoute(item.id, routeId);
-          setItem(next);
-          onChange(next);
-        } catch {
-          toast.error(t('webhook.updateFailed'));
-        }
-      },
-      title: t('webhook.routes.removeTitle'),
-    });
+  const handleRouteChange = (next: InboundWebhookItem) => {
+    setItem(next);
+    onChange(next);
+  };
 
   return (
     <Flexbox gap={20}>
@@ -104,43 +86,14 @@ const WebhookDetails = ({ item: initial, onChange }: WebhookDetailsProps) => {
           <span {...stylex.props(styles.instructions)}>{item.instructions}</span>
         </Section>
       )}
-      {item.routes && item.routes.length > 0 && (
-        <Section label={t('webhook.details.routes')}>
-          <Flexbox gap={6}>
-            {item.routes.map((route) => (
-              <Flexbox
-                horizontal
-                align={'center'}
-                gap={8}
-                key={route.id}
-                title={route.instructions}
-              >
-                <ChannelTargetLink
-                  visible={
-                    route.channelTitle === null
-                      ? null
-                      : {
-                          id: route.channelId,
-                          projectId: route.projectId,
-                          threadId: route.threadId,
-                          threadTitle: route.threadTitle,
-                          title: route.channelTitle,
-                        }
-                  }
-                />
-                <Tag>{t(route.enabled ? 'webhook.routes.active' : 'webhook.routes.inactive')}</Tag>
-                {item.canConfigure && (
-                  <ActionIcon
-                    icon={Trash2Icon}
-                    size={'small'}
-                    title={t('webhook.routes.remove')}
-                    onClick={() => removeRoute(route.id)}
-                  />
-                )}
-              </Flexbox>
-            ))}
-          </Flexbox>
-        </Section>
+      {channelsEnabled && (
+        <RouteList
+          showEmpty
+          agentId={resolvedAgentId}
+          canAdd={canAddRoute}
+          item={item}
+          onChange={handleRouteChange}
+        />
       )}
       {item.endpoint && (
         <Section label={t('webhook.actions.usage')}>
@@ -151,17 +104,13 @@ const WebhookDetails = ({ item: initial, onChange }: WebhookDetailsProps) => {
   );
 };
 
-/** Whether a webhook has anything for the details modal to show. */
-export const hasWebhookDetails = (item: InboundWebhookItem) =>
-  !!item.endpoint || !!item.instructions || (item.routes?.length ?? 0) > 0;
-
 export const openWebhookDetailsModal = (
   props: WebhookDetailsProps & { title: string },
 ): ModalInstance =>
   createModal({
     content: (
       <CloseOnNavigate>
-        <WebhookDetails item={props.item} onChange={props.onChange} />
+        <WebhookDetails agentId={props.agentId} item={props.item} onChange={props.onChange} />
       </CloseOnNavigate>
     ),
     footer: null,

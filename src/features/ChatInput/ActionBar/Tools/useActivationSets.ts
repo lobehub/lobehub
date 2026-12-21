@@ -1,4 +1,5 @@
 import { getLegacyDisabledBuiltinToolIds, onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
+import { CLI_CONNECTORS } from '@lobechat/const';
 import { type AgentPluginEntry, getBuiltinOverrides } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { useMemo } from 'react';
@@ -8,6 +9,7 @@ import {
   getConnectorIdentifiers,
   getOptInConnectorIds,
 } from '@/helpers/toolEngineering/connectorActivation';
+import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
 
 import { resolveDisabledIds } from './librarySkillPolicy';
@@ -38,6 +40,7 @@ export const resolveActivationSets = ({
   uninstalled?: readonly string[];
 }) => {
   const connectorIds = new Set(connectorIdList);
+  const cliConnectorIds = CLI_CONNECTORS.map((connector) => connector.identifier);
   const connected = new Set(connectedConnectorIds);
   const optInIds = new Set(discoverBuiltins ? optInConnectorIds : connectorIdList);
 
@@ -49,7 +52,9 @@ export const resolveActivationSets = ({
       ...connectorIdList.filter((id) => !connected.has(id)),
       ...resolveDisabledIds(
         rawPlugins,
-        discoverBuiltins ? optInIds : [...optInIds, ...onDemandBuiltinToolIds],
+        // A CLI connector (Feishu) is a connector like GitHub: on by default in
+        // Agent mode, off without an entry in Chat / Custom modes (`getConnectorMode`).
+        discoverBuiltins ? optInIds : [...optInIds, ...onDemandBuiltinToolIds, ...cliConnectorIds],
       ),
     ]),
     /** Identifiers that are off without an entry, so Auto must be written explicitly. */
@@ -63,12 +68,15 @@ export const useActivationSets = (
   rawPlugins: AgentPluginEntry[] | undefined,
   discoverBuiltins: boolean,
 ) => {
+  const agentCreatedAt = useAgentStore((s) =>
+    agentId ? s.agentMap?.[agentId]?.createdAt : undefined,
+  );
   const { connectorIds, connectedConnectorIds, optInConnectorIds } = useToolStore((state) => {
     const connectorIds = getConnectorIdentifiers(state);
     return {
       connectorIds,
       connectedConnectorIds: getConnectedConnectorIds(state, agentId, connectorIds),
-      optInConnectorIds: getOptInConnectorIds(state, agentId).filter((id) =>
+      optInConnectorIds: getOptInConnectorIds(state, agentId, agentCreatedAt).filter((id) =>
         connectorIds.includes(id),
       ),
     };

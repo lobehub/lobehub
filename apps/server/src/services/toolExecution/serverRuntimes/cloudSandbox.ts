@@ -3,8 +3,10 @@ import { CloudSandboxExecutionRuntime } from '@lobechat/builtin-tool-cloud-sandb
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
+import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { FileService } from '@/server/services/file';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   isDirectLhInvocation,
   isLhCommand,
@@ -49,6 +51,8 @@ const withLhPreprocessing = (
     workspaceIdHint: string | undefined;
     workspaceId: () => Promise<string | undefined>;
     isShareVisitor: boolean;
+    /** The caller's Feishu CLI credentials, for commands that call `lark-cli`. */
+    feishuAuth: Parameters<typeof preprocessLarkCliCommand>[1]['resolveAuth'];
   },
 ): ISandboxService => ({
   // Delegated explicitly rather than spread: `createSandboxService` returns a
@@ -83,9 +87,23 @@ const withLhPreprocessing = (
       };
     }
 
+    // `lark-cli` gets its own credentialed wrapper first; the `lh` prelude, if
+    // any, then wraps the result.
+    const lark = await preprocessLarkCliCommand(command, {
+      resolveAuth: resolve.feishuAuth,
+      shareVisitorBlocked: resolve.isShareVisitor,
+    });
+    if (lark.error) {
+      return {
+        error: { message: lark.error, name: 'AuthError' },
+        result: null,
+        success: false,
+      };
+    }
+
     const workspaceId = isLhCommand(command) ? await resolve.workspaceId() : undefined;
     const result = await preprocessLhCommand(
-      command,
+      lark.command,
       resolve.userId,
       workspaceId,
       resolve.isShareVisitor,
@@ -181,7 +199,15 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
     });
 
     const wrapPage = pageSandboxWrapper(context, workspaceId);
+    const serverDB = context.serverDB;
+    const userId = context.userId;
     const preprocessed = withLhPreprocessing(sandboxService, {
+      feishuAuth: () =>
+        resolveFeishuCliAuth(serverDB, userId, {
+          agentId: context.agentId,
+          topicId: context.topicId,
+          workspaceId,
+        }),
       isShareVisitor: Boolean(context.agentShareVisitor),
       operationId: context.operationId,
       userId: context.userId,

@@ -16,7 +16,10 @@ vi.mock('@/features/ResourcePermission/useAgentManagementAccess', () => ({
 }));
 
 // `useEffectiveAgencyConfig` reads the gate; the stores here are hand-mocked.
-vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => true }));
+vi.mock('@/helpers/gatewayMode', () => ({
+  getGatewayServerConfig: () => undefined,
+  useIsGatewayModeEnabled: () => true,
+}));
 
 const topicState = vi.hoisted(() => ({
   activeTopicId: 'topic-1' as string | undefined,

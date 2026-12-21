@@ -6,6 +6,7 @@ import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
@@ -200,7 +201,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
           title={option.kind === 'project' ? option.project.name : noneLabel}
           extra={
             option.key === selectedKey ? (
-              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} />
+              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={ICON_SIZE.xs} />
             ) : null
           }
           icon={
@@ -212,7 +213,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
                 size={tokens.iconSize}
               />
             ) : (
-              <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={16} />
+              <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={ICON_SIZE.md} />
             )
           }
           onClick={() => handleSelect(option)}

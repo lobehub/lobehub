@@ -1,4 +1,5 @@
 import { type AgentState, selectToolSourceMap } from '@lobechat/agent-runtime';
+import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import {
   resolveUninstalledBuiltinTools,
   type UninstalledBuiltinToolsScope,
@@ -18,6 +19,7 @@ import {
   getOptedInPluginIds,
   isLiveAgentAccount,
   ordinaryDocumentAccessScope,
+  type ProviderConfig,
 } from '@lobechat/types';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
@@ -25,7 +27,6 @@ import { composioEnv } from '@/config/composio';
 import { AgentModel } from '@/database/models/agent';
 import { AgentAccountModel } from '@/database/models/agentAccount';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { AiModelModel } from '@/database/models/aiModel';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { ConnectorModel } from '@/database/models/connector';
 import { FileModel } from '@/database/models/file';
@@ -35,14 +36,20 @@ import { TopicModel } from '@/database/models/topic';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { UserModel } from '@/database/models/user';
 import { WorkspaceModel } from '@/database/models/workspace';
+import { AiInfraRepos } from '@/database/repositories/aiInfra';
+import type { TopicItem, UserSettingsItem } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
+import { getServerGlobalConfig } from '@/server/globalConfig';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
+import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
+import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { MarketService } from '@/server/services/market';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
@@ -79,6 +86,14 @@ const getAppUrl = (): string | undefined => {
 };
 
 /**
+ * Server fact providers plus the request's shared run-topic read, which the
+ * context builder also hands to execution-binding resolution.
+ */
+export interface ServerContextFactProviders extends ContextFactProviders {
+  readRunTopic?: () => Promise<TopicItem | undefined>;
+}
+
+/**
  * How the server fetches the facts the shared context rules ask for. Every
  * method is a plain lookup against the database, the market service or the
  * run's own tool set; which facts a turn needs, and what a share visitor may
@@ -88,11 +103,27 @@ export const createServerContextFactProviders = ({
   ctx,
   documentIndexTurn,
   state,
-}: ServerContextFactSource): ContextFactProviders => {
+}: ServerContextFactSource): ServerContextFactProviders => {
   const { serverDB, userId } = ctx;
   if (!serverDB || !userId) return {};
   const db = serverDB;
   const workspaceId = state.origin?.workspaceId ?? ctx.workspaceId;
+  const runTopicId = state.origin?.topicId ?? ctx.topicId;
+  let runTopicPromise: Promise<TopicItem | undefined> | undefined;
+  const readRunTopic = () => {
+    if (!runTopicPromise) {
+      runTopicPromise = runTopicId
+        ? new TopicModel(db, userId, ctx.workspaceId).findById(runTopicId)
+        : Promise.resolve(undefined);
+    }
+    return runTopicPromise;
+  };
+
+  let userSettingsPromise: Promise<UserSettingsItem | undefined> | undefined;
+  const readUserSettings = () => {
+    userSettingsPromise ??= new UserModel(db, userId).getUserSettings();
+    return userSettingsPromise;
+  };
   const documentAccessScope = ctx.agentShareVisitor
     ? agentShareDocumentAccessScope({
         shareId: ctx.agentShareVisitor.shareId,
@@ -171,8 +202,21 @@ export const createServerContextFactProviders = ({
       ),
 
     findTopic: async (topicId) => {
-      const topic = await new TopicModel(db, userId, ctx.workspaceId).findById(topicId);
+      const isRunTopic = topicId === runTopicId;
+      const topic = isRunTopic
+        ? await readRunTopic()
+        : await new TopicModel(db, userId, ctx.workspaceId).findById(topicId);
       if (!topic) return null;
+      // The run's own conversation was authorized when the run started. Any
+      // other topic is one a message names (`<refer_topic>`), and workspace
+      // ownership matches every member's topics — so it must be one this user
+      // may view.
+      if (
+        !isRunTopic &&
+        !(await canViewTopic({ db, userId, workspaceId: ctx.workspaceId }, topic))
+      ) {
+        return null;
+      }
       return {
         agentId: topic.agentId,
         groupId: topic.groupId,
@@ -184,9 +228,8 @@ export const createServerContextFactProviders = ({
     },
 
     getAgentDefinition: async (agentId) => {
-      const config = (await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(
-        agentId,
-      )) as Record<string, any> | null;
+      const row = await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(agentId);
+      const config = (row && (await applyPlatformAgentOverlay(row))) as Record<string, any> | null;
       if (!config) return null;
       return {
         ...config,
@@ -314,6 +357,11 @@ export const createServerContextFactProviders = ({
     },
 
     listCredentials: async ({ workspaceId: scopeWorkspaceId }) => {
+      // A bound eval connector can stand in for the builtin under the same id.
+      // Neither discovery nor activation should consult the live vault for it.
+      const source = selectToolSourceMap(state)[CredsIdentifier];
+      if (source && source !== 'builtin') return undefined;
+
       // Frozen when the operation was created, so a run renders {{CREDS_LIST}}
       // without a Market round trip per step. The scope must match: inside a
       // workspace the agent only sees that workspace's shared credentials.
@@ -325,7 +373,7 @@ export const createServerContextFactProviders = ({
       // anonymous trustedClientToken (which 401s on creds endpoints).
       let marketAccessToken: string | undefined;
       try {
-        const settings = await new UserModel(db, userId).getUserSettings();
+        const settings = await readUserSettings();
         marketAccessToken = (settings?.market as any)?.accessToken;
       } catch {
         // non-fatal — MarketService will fall back to trustedClientToken
@@ -372,50 +420,57 @@ export const createServerContextFactProviders = ({
       return [...plugins.values()];
     },
 
+    // Same source as the chat model picker: providers the workspace has enabled
+    // (builtin defaults included, so LobeHub's own models are listed even with no
+    // saved row), their enabled chat models, and the user's model access policy.
+    // Reading saved `ai_models` rows alone listed models of disabled providers and
+    // years-old rows, and left out the default models nobody had toggled.
     listEnabledProviders: async () => {
-      const [allUserModels, builtinModels] = await Promise.all([
-        new AiModelModel(db, userId).getAllModels(),
+      const [{ aiProvider }, builtinModels] = await Promise.all([
+        getServerGlobalConfig(),
         loadModels(),
       ]);
-      const providerMap = new Map<
-        string,
-        {
-          id: string;
-          models: { abilities?: any; description?: string; id: string; name: string }[];
-          name: string;
-        }
-      >();
-      for (const userModel of allUserModels) {
-        if (!userModel.enabled || userModel.type !== 'chat') continue;
-        const modelInfo = builtinModels.find(
-          (m) => m.id === userModel.id && m.providerId === userModel.providerId,
-        );
-        if (!providerMap.has(userModel.providerId)) {
-          providerMap.set(userModel.providerId, {
-            id: userModel.providerId,
-            models: [],
-            name: userModel.providerId,
-          });
-        }
-        providerMap.get(userModel.providerId)!.models.push({
-          // Same resolution as the run itself, so the list can't promise media
-          // the run would drop: an empty row falls back to the card, a non-empty
-          // one replaces it.
-          abilities: {
-            ...userModel.abilities,
-            ...resolveModelMediaCapabilities({
-              builtinModels,
-              model: userModel.id,
-              provider: userModel.providerId,
-              userAbilities: userModel.abilities,
+      const repos = new AiInfraRepos(
+        db,
+        userId,
+        aiProvider as Record<string, ProviderConfig>,
+        workspaceId,
+      );
+      const { enabledAiModels, enabledChatAiProviders } = await getUserScopedAiProviderRuntimeState(
+        userId,
+        () => repos.getAiProviderRuntimeState(),
+      );
+
+      return enabledChatAiProviders
+        .map((provider) => ({
+          id: provider.id,
+          models: enabledAiModels
+            .filter((model) => model.providerId === provider.id && model.type === 'chat')
+            .map((model) => {
+              const modelInfo = builtinModels.find(
+                (m) => m.id === model.id && m.providerId === model.providerId,
+              );
+              return {
+                // Same resolution as the run itself, so the list can't promise media
+                // the run would drop: an empty row falls back to the card, a non-empty
+                // one replaces it.
+                abilities: {
+                  ...model.abilities,
+                  ...resolveModelMediaCapabilities({
+                    builtinModels,
+                    model: model.id,
+                    provider: model.providerId,
+                    userAbilities: model.abilities,
+                  }),
+                },
+                description: modelInfo?.description,
+                id: model.id,
+                name: model.displayName || modelInfo?.displayName || model.id,
+              };
             }),
-          },
-          description: modelInfo?.description,
-          id: userModel.id,
-          name: userModel.displayName || modelInfo?.displayName || userModel.id,
-        });
-      }
-      return [...providerMap.values()];
+          name: provider.name || provider.id,
+        }))
+        .filter((provider) => provider.models.length > 0);
     },
 
     listRecentAgents: async (limit) =>
@@ -429,7 +484,7 @@ export const createServerContextFactProviders = ({
     // The uninstalled list lives on the user's tool settings, one slot per
     // workspace plus the personal one — the same slot the tool store reads.
     listUninstalledBuiltinIds: async () => {
-      const settings = await new UserModel(db, userId).getUserSettings();
+      const settings = await readUserSettings();
       return resolveUninstalledBuiltinTools(
         settings?.tool as UninstalledBuiltinToolsScope | undefined,
         workspaceId,
@@ -445,10 +500,17 @@ export const createServerContextFactProviders = ({
     // the runtime is: that is the workspace the trust token carries, and the
     // entitlement has to agree with the token that presents it.
     resolveSandboxPersistence: async () => {
+      const sandboxTopicId = ctx.topicId ?? state.origin?.topicId;
+      // The sandbox resolves the topic in the run workspace and excludes share
+      // visitor topics; the shared run-topic read uses the same TopicModel
+      // scope only when both ids and workspaces agree.
+      const shareRunTopic =
+        !!sandboxTopicId && sandboxTopicId === runTopicId && workspaceId === ctx.workspaceId;
       const { mode, cwd, claim, initialization, workingDir } = await resolveSandboxSessionConfig({
         isShareVisitorRun: Boolean(ctx.agentShareVisitor),
         serverDB: db,
-        topicId: ctx.topicId ?? state.origin?.topicId,
+        ...(shareRunTopic && { topic: readRunTopic }),
+        topicId: sandboxTopicId,
         userId,
         // The run's workspace, the same one every other fact here is scoped to.
         // Reading the raw context instead looked the topic up in the personal
@@ -489,5 +551,7 @@ export const createServerContextFactProviders = ({
         role: message.role,
       }));
     },
+
+    readRunTopic,
   };
 };

@@ -63,14 +63,15 @@ describe('fileChatSelectors', () => {
 
   describe('chatRawFileList', () => {
     it('should return a list of raw files', () => {
-      const state = {
+      const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: {
           [CONTEXT_KEY]: [
             { file: { name: 'test1.jpg' } },
             { file: { name: 'test2.jpg' } },
           ] as UploadFileItem[],
         },
-      } as FilesStoreState;
+      };
 
       expect(fileChatSelectors.chatRawFileList(CONTEXT_KEY)(state)).toEqual([
         { name: 'test1.jpg' },
@@ -81,63 +82,69 @@ describe('fileChatSelectors', () => {
 
   describe('chatUploadFileList', () => {
     it('should return the chatUploadFileList from state', () => {
-      const state = {
+      const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: { [CONTEXT_KEY]: [{ id: '1' }] as UploadFileItem[] },
-      } as FilesStoreState;
+      };
       expect(fileChatSelectors.chatUploadFileList(CONTEXT_KEY)(state)).toEqual([{ id: '1' }]);
     });
   });
 
   describe('chatUploadFileListHasItem', () => {
     it('should return true if chatUploadFileList has items', () => {
-      const state = {
+      const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: { [CONTEXT_KEY]: [{ id: '1' }] as UploadFileItem[] },
-      } as FilesStoreState;
+      };
       expect(fileChatSelectors.chatUploadFileListHasItem(CONTEXT_KEY)(state)).toBe(true);
     });
 
     it('should return false if chatUploadFileList is empty', () => {
-      const state = {
+      const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: { [CONTEXT_KEY]: [] as UploadFileItem[] },
-      } as FilesStoreState;
+      };
       expect(fileChatSelectors.chatUploadFileListHasItem(CONTEXT_KEY)(state)).toBe(false);
     });
   });
 
   describe('isUploadingFiles', () => {
     it('should return true if any file is in uploading status', () => {
-      const state = {
+      const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: {
           [CONTEXT_KEY]: [
             { status: Array.from(UPLOAD_STATUS_SET)[0] },
             { status: 'completed' },
           ] as UploadFileItem[],
         },
-      } as FilesStoreState;
+      };
       expect(fileChatSelectors.isUploadingFiles(CONTEXT_KEY)(state)).toBe(true);
     });
 
     it('should return true if any file has unfinished embedding tasks', () => {
-      const state = {
+      const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: {
           [CONTEXT_KEY]: [
             { status: 'success', tasks: { finishEmbedding: false } },
             { status: 'success', tasks: { finishEmbedding: true } },
           ] as UploadFileItem[],
         },
-      } as FilesStoreState;
+      };
       expect(fileChatSelectors.isUploadingFiles(CONTEXT_KEY)(state)).toBe(true);
     });
 
     it('should return false if no files are uploading or have unfinished tasks', () => {
       const state: FilesStoreState = {
+        ...initialState,
         chatUploadFileListByContext: {
           [CONTEXT_KEY]: [
             { status: 'success', tasks: { finishEmbedding: true } },
             { status: 'success' },
           ] as UploadFileItem[],
         },
-      } as FilesStoreState;
+      };
       expect(fileChatSelectors.isUploadingFiles(CONTEXT_KEY)(state)).toBe(false);
     });
   });

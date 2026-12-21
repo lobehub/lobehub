@@ -20,6 +20,7 @@ import type { DecryptedConnector } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import { ConnectorMcpConnectionType, ConnectorToolPermission } from '@/database/schemas';
 import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveMcpDeviceFeatures } from '@/server/services/deviceGateway/deviceChannels';
 import type { FileService } from '@/server/services/file';
@@ -51,6 +52,7 @@ import {
   connectorSyncContextForRow,
   scheduleStaleConnectorToolsRefresh,
 } from './refresh';
+import { connectorSessionOwner } from './sessionOwner';
 import { buildConnectorMcpParams, type ConnectorToolSyncContext } from './sync';
 import { ensureFreshConnectorToken } from './tokens';
 
@@ -411,7 +413,11 @@ export const callConnectorToolById = async (
     params.fromEntrypoint &&
     params.agentId &&
     getDisabledPluginIds(
-      (await ctx.agentModel.getAgentConfigById(params.agentId))?.plugins ?? undefined,
+      (
+        await ctx.agentModel
+          .getAgentConfigById(params.agentId)
+          .then((row) => row && applyPlatformAgentOverlay(row))
+      )?.plugins ?? undefined,
     ).includes(connector?.identifier ?? params.identifier)
   )
     throw new ConnectorToolCallError('FORBIDDEN', 'This app is disabled for the agent');
@@ -693,7 +699,6 @@ const runConnectorTool = async (
             host,
             interactive: true,
             timeoutMs: Math.max(1, deadline - Date.now()),
-            scope: JSON.stringify([service?.userId, service?.workspaceId]),
           },
         }),
       argsStr: account.argsStr,
@@ -701,6 +706,7 @@ const runConnectorTool = async (
       fromApp: params.fromApp,
       fromEntrypoint: params.fromEntrypoint,
       mcpApps: params.mcpApps,
+      owner: connectorSessionOwner(account.fresh, ctx),
       processContentBlocks: fileService
         ? (blocks) => processContentBlocks(blocks, fileService)
         : undefined,
@@ -935,7 +941,9 @@ export const readConnectorUiResourceById = async (
     : await ensureFreshConnectorToken(connector, ctx.connectorModel);
   const connection = buildConnectorMcpParams(fresh);
 
-  if (!target) return mcpService.readUiResource(connection, params.uri);
+  if (!target) {
+    return mcpService.readUiResource(connection, params.uri, connectorSessionOwner(fresh, ctx));
+  }
   if (connection.type !== 'http' && connection.type !== 'stdio') {
     throw new ConnectorToolCallError(
       'BAD_REQUEST',

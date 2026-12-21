@@ -10,12 +10,16 @@
   "discover.mcp.title": "MCP 伺服器市場",
   "discover.models.description": "探索主流 AI 模型 OpenAI / GPT / Claude 3 / Gemini / Ollama / Azure / DeepSeek",
   "discover.models.title": "模型市場",
+  "discover.plugins.description": "探索圖表、學術工具、圖像/影片/語音生成與工作流程——為你的代理新增連接器。",
+  "discover.plugins.title": "連接器市場",
   "discover.providers.description": "探索主流模型供應商 OpenAI / Qwen / Ollama / Anthropic / DeepSeek / Google Gemini / OpenRouter",
   "discover.providers.title": "供應商市場",
   "discover.search": "搜尋",
   "discover.title": "市場",
   "image.description": "{{appName}} 帶給你最好的 GPT Image、Flux、Midjourney、Stable Diffusion 使用體驗",
   "image.title": "AI 繪畫",
+  "plugins.description": "搜尋、圖表、學術工具、圖像/影片/語音生成、工作流程——為你的代理新增連接器。",
+  "plugins.title": "連接器市場",
   "welcome.description": "{{appName}} 帶給你最好的 ChatGPT, Claude, Gemini, OLLaMA WebUI 使用體驗",
   "welcome.title": "歡迎使用 {{appName}} · 協作代理的理想平台"
 }

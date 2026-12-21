@@ -17,7 +17,6 @@ import { TaskModel } from '@/database/models/task';
 import { TopicModel } from '@/database/models/topic';
 import { UserMemoryActivityModel } from '@/database/models/userMemory/activity';
 import { UserMemoryContextModel } from '@/database/models/userMemory/context';
-import { UserMemoryExperienceModel } from '@/database/models/userMemory/experience';
 import { UserMemoryIdentityModel } from '@/database/models/userMemory/identity';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { UserMemoryPreferenceModel } from '@/database/models/userMemory/preference';
@@ -91,7 +90,11 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
   if (ctx.agentId && documentRefs.length > 0) {
     const bindings = await agentDocuments.listBindingStatesByRefs(ctx.agentId, documentRefs);
     for (const binding of bindings) {
-      if (binding.deletedAt || !canReadDocument(binding)) continue;
+      // A soft-deleted binding is not a lost permission: it simply stops loading, and an
+      // earlier read of it is withheld through its `document-read:` source. Treating it as
+      // revoked reset the whole history, so an agent that removed its own BOOTSTRAP.md
+      // mid-run lost every message of that run and repeated one tool call until stopped.
+      if (!canReadDocument(binding)) continue;
       readableDocumentRefs.add(binding.id);
       readableDocumentRefs.add(binding.documentId);
     }
@@ -156,7 +159,6 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
             const models = {
               activities: UserMemoryActivityModel,
               contexts: UserMemoryContextModel,
-              experiences: UserMemoryExperienceModel,
               identities: UserMemoryIdentityModel,
               preferences: UserMemoryPreferenceModel,
             };
@@ -229,11 +231,68 @@ export const redactRevokedSnapshots = (
 
 export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]) => {
   const { snapshots, storeFailed } = await redisService.contextReplay.getMany(ctx.userId, ids);
-  if (!Object.keys(snapshots).length) return { snapshots, storeFailed };
+  if (!Object.keys(snapshots).length)
+    return { invalidatedBy: [] as string[], snapshots, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(snapshots));
   const revoked = await revokedContextSources(
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),
   );
-  return { snapshots: redactRevokedSnapshots(snapshots, revoked), storeFailed };
+  return {
+    // Every source checked came from a snapshot, so each of these invalidated at least one.
+    invalidatedBy: [...new Set(revoked.filter((source) => !isWithholdableContextSource(source)))],
+    snapshots: redactRevokedSnapshots(snapshots, revoked),
+    storeFailed,
+  };
+};
+
+/**
+ * A source's type and whether it named anything, never the id itself:
+ * `file:f1` → `file:`, `file:` → `file:(empty)`.
+ */
+export const maskContextSource = (source: string) => {
+  const separator = source.indexOf(':');
+  if (separator < 0) return '(unknown)';
+  return separator === source.length - 1 ? `${source}(empty)` : source.slice(0, separator + 1);
+};
+
+interface ContextLossEvent {
+  agentId?: string;
+  /** `history_reset`: the model lost the turns before the latest user message.
+   *  `compression_blocked`: compressing the history was refused. */
+  event: 'compression_blocked' | 'history_reset';
+  /** Snapshots (one per message) whose sources lost access. */
+  invalidatedSnapshots: number;
+  keptMessages?: number;
+  operationId?: string;
+  requested?: boolean;
+  sources: string[];
+  stepIndex?: number;
+  topicId?: string;
+  totalMessages?: number;
+  userId: string;
+  workspaceId?: string;
+}
+
+/**
+ * Logged once where lost source access is judged to drop or freeze a conversation's history.
+ * The request often still succeeds with less context, so nothing else records it.
+ */
+export const logContextLoss = ({
+  operationId,
+  sources,
+  stepIndex,
+  ...fields
+}: ContextLossEvent) => {
+  const counts: Record<string, number> = {};
+  for (const source of new Set(sources)) {
+    const masked = maskContextSource(source);
+    counts[masked] = (counts[masked] ?? 0) + 1;
+  }
+  console.warn(
+    '[%s][%s] context replay invalidated: %s',
+    operationId ?? '-',
+    stepIndex ?? '-',
+    JSON.stringify({ ...fields, sources: counts }),
+  );
 };

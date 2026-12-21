@@ -10,6 +10,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   AutomationStatusReason,
   AutomationStatusTag,
@@ -20,6 +21,7 @@ import ChannelTarget, {
   channelTargetOf,
 } from '@/features/Automations/ChannelTarget';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 
 const styles = stylex.create({
   agentLink: {
@@ -81,7 +83,7 @@ export const WebhookNameCell = memo<{ item: InboundWebhookItem }>(({ item }) => 
   return (
     <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0, overflow: 'hidden' }}>
       <Center {...stylex.props(styles.iconTile)}>
-        <Icon icon={WebhookIcon} size={18} />
+        <Icon icon={WebhookIcon} size={ICON_SIZE.lg} />
       </Center>
       <Flexbox gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis weight={500}>
@@ -121,7 +123,8 @@ WebhookStatusCell.displayName = 'AgentWebhookStatusCell';
  */
 export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item }) => {
   const { t } = useTranslation('agent');
-  const routes = item.routes?.filter((route) => route.enabled) ?? [];
+  const channelsEnabled = useChannelsEnabled();
+  const routes = channelsEnabled ? (item.routes?.filter((route) => route.enabled) ?? []) : [];
 
   if (routes.length > 0) {
     const [first] = routes;
@@ -144,7 +147,7 @@ export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item })
       </Flexbox>
     );
   }
-  if (channelTargetOf(item)) return <ChannelTarget item={item} />;
+  if (channelsEnabled && channelTargetOf(item)) return <ChannelTarget item={item} />;
   if (item.agent && item.topic) {
     const title = item.topic.title?.trim() || t('webhook.topic.untitled');
     return (

@@ -96,7 +96,7 @@ const setup = async (
       userId: options.threadOwner ?? owner,
       workspaceId: options.threadWorkspace ?? null,
     })
-    .returning();
+    .returning({ id: threads.id });
   return { run, testCase, thread, topic };
 };
 

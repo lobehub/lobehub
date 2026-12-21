@@ -26,6 +26,11 @@ export const RedisKeyNamespace = {
    */
   AGENT_SIGNAL: 'agent-signal',
   /**
+   * An agent's lifetime profile figures (tokens, delivered tasks, mean task time),
+   * cached so opening the profile does not re-aggregate every run of the agent.
+   */
+  AGENT_STATS: 'agentStats',
+  /**
    * Leases on the agent runs a user has in flight, used to cap how many run at once.
    */
   AGENT_RUN: 'agentRun',
@@ -236,14 +241,22 @@ export const RedisKeys = {
      */
     heteroLog: (operationId: string): string => `hetero_log:v1:${operationId}`,
   },
+  /** Agent profile figures scope — see {@link RedisKeyNamespace.AGENT_STATS}. */
+  agentStats: {
+    /**
+     * One agent's profile figures as one caller's data scope sees them. `{scope}` is the
+     * workspace id, or `personal` outside one.
+     * Full key: agentStats:profile:v1:{userId}:{scope}:{agentId}
+     */
+    profile: (userId: string, scope: string, agentId: string): string =>
+      `profile:v1:${userId}:${scope}:${agentId}`,
+  },
   /**
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
-    contextReplay: (userId: string, messageId: string): string =>
-      `context_replay:v1:${userId}:${messageId}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -253,6 +266,13 @@ export const RedisKeys = {
      * Full key: agentRun:run_context:v1:{operationId}
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
+    /**
+     * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
+     * Full key: agentRun:hetero_caller_tools:v1:{operationId}
+     */
+    heteroCallerTools: (operationId: string): string => `hetero_caller_tools:v1:${operationId}`,
+    heteroCallerToolsSettled: (operationId: string): string =>
+      `hetero_caller_tools:v1:${operationId}:settled`,
     runSlots: (userId: string): string => `run_slots:v1:${userId}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
@@ -260,6 +280,19 @@ export const RedisKeys = {
      * Full key: agentRun:task_run_delivery:v1:{operationId}
      */
     taskRunDelivery: (operationId: string): string => `task_run_delivery:v1:${operationId}`,
+  },
+  /**
+   * Context-replay snapshots, kept in the `agentRun` namespace. A scope of its own so its
+   * circuit opens only on its own failures: a failed run-lease or task-delivery command must
+   * not hide the snapshots every later step replays its context from.
+   */
+  contextReplay: {
+    /**
+     * The replay snapshot one agent step committed.
+     * Full key: agentRun:context_replay:v1:{userId}:{messageId}
+     */
+    snapshot: (userId: string, messageId: string): string =>
+      `context_replay:v1:${userId}:${messageId}`,
   },
   /**
    * Steer queue scope — see {@link RedisKeyNamespace.AGENT_STEER}.
@@ -502,7 +535,9 @@ export const RedisKeyScopeNamespace = {
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,
+  contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
+  agentStats: RedisKeyNamespace.AGENT_STATS,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
   agentTrace: RedisKeyNamespace.AGENT_TRACE,
   aiGeneration: RedisKeyNamespace.AI_GENERATION,

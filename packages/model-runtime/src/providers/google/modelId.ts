@@ -27,6 +27,15 @@ const NANO_BANANA_MODEL_PATTERN = /^nano-banana[-.:]?([a-z0-9]+(?:[-.:][a-z0-9]+
 const GEMINI_NANO_BANANA_MODEL_PATTERN =
   /^gemini-nano-banana(?:[-.:](\d+)(?:\.(\d+))?)?(?:[-.:]([a-z][a-z0-9]*(?:[-.:][a-z0-9]+)*))?/;
 
+// Post-Gemini-4 models dropped the numeric generation prefix (e.g. `gemini-helium`).
+// Treat them as Gemini 4+ for version-gated API behavior (thinkingLevel, combined tools,
+// deprecated generation params, function call IDs, and external URL fileData).
+// @see https://ai.google.dev/gemini-api/docs/models/gemini-helium
+const UNVERSIONED_GEMINI_4_MODEL_PATTERN = /^gemini-helium(?:[-.:]|$)/;
+
+const isUnversionedGemini4Model = (normalizedModelId: string): boolean =>
+  UNVERSIONED_GEMINI_4_MODEL_PATTERN.test(normalizedModelId);
+
 const SAFETY_OFF_MODELS = new Set(['gemini-2.0-flash-exp']);
 
 // Gemini 3.5 Flash-Lite and Gemini 3.6+ deprecate sampling controls and thinking budgets.
@@ -221,9 +230,12 @@ export const isGeminiVersionAtLeast = (
   if (!model) return false;
 
   const parsed = parseGoogleModelId(model);
-  return (
-    !!parsed && parsed.family === 'gemini' && hasVersionAtLeast(parsed, majorVersion, minorVersion)
-  );
+  if (!parsed || parsed.family !== 'gemini') return false;
+  if (isUnversionedGemini4Model(parsed.normalizedModelId)) {
+    return majorVersion < 4 || (majorVersion === 4 && minorVersion === 0);
+  }
+
+  return hasVersionAtLeast(parsed, majorVersion, minorVersion);
 };
 
 export const isGemini3OrAbove = (model?: string): boolean => isGeminiVersionAtLeast(model, 3);

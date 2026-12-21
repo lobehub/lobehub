@@ -1,12 +1,12 @@
 import { A2uiManifest } from '@lobechat/builtin-tool-a2ui';
 import { AcceptanceEvidenceManifest } from '@lobechat/builtin-tool-acceptance-evidence';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
-import { AgentAccountManifest } from '@lobechat/builtin-tool-agent-account';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import {
   AgentManagementManifest,
   resolveAgentManagementManifest,
@@ -25,7 +25,7 @@ import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
-import { CredsManifest } from '@lobechat/builtin-tool-creds';
+import { CredsManifest, resolveCredsRestrictedManifest } from '@lobechat/builtin-tool-creds';
 import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
 import {
   GoalManifest,
@@ -94,9 +94,10 @@ export const defaultToolIds = [
 
 /**
  * Builtins enabled by default in Agent mode. The activator loads other tools
- * on demand, and Skills loads skill instructions and carries the sandbox
- * shell. A run with no skill to offer keeps only that shell until a skill
- * arrives (`planSkillsToolDeferral` in `@lobechat/mecha`).
+ * on demand, and Skills loads skill instructions, writes the agent's own
+ * skills and carries the sandbox shell. A run with no skill to offer keeps
+ * only that shell and the authoring APIs until a skill arrives
+ * (`planSkillsToolDeferral` in `@lobechat/mecha`).
  */
 export const alwaysOnToolIds = [LobeActivatorManifest.identifier, SkillsManifest.identifier];
 
@@ -173,10 +174,10 @@ export const groupSupervisorToolIds = [GroupManagementManifest.identifier];
 export const runtimeManagedToolIds = [
   McpEventsManifest.identifier,
   AttachmentsManifest.identifier,
-  // Enabled by a runtime rule (`hasIdentityAccount`) rather than by user
+  // Enabled by a runtime rule (`hasMailAccount`) rather than by user
   // selection: the identity/inbox state reaches the model as context, so this
   // tool only exists for an agent that actually owns an account.
-  AgentAccountManifest.identifier,
+  AgentEmailManifest.identifier,
   BrowserManifest.identifier,
   CloudSandboxManifest.identifier,
   KnowledgeBaseManifest.identifier,
@@ -263,13 +264,13 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // `shareConfig.skillGrants`. See the allowed-builtins section of
   // `shareGate/README.md`.
   LobeActivatorManifest.identifier,
-  // `lobe-skills`: a skill-driven agent is broken the moment it is shared
+  // `builtin-skills`: a skill-driven agent is broken the moment it is shared
   // without this, since skills are loaded on demand through this tool. It is
   // allowed only in the narrow shape `DATA_TOOL_ACCESS_RULES` gives it —
   // `activateSkill` / `readReference` on skills the creator explicitly listed
   // in `shareConfig.skillGrants`, enforced again at load time in the server
   // runtime so the model cannot name a skill outside that list. Every other
-  // API of the tool is blocked. See the allowed-builtins section of
+  // API of the tool is blocked, the skill authoring APIs included. See the allowed-builtins section of
   // `shareGate/README.md`.
   SkillsManifest.identifier,
   // `lobe-work`: on in every visitor run without a creator grant (see
@@ -450,14 +451,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: CredsManifest.identifier,
     manifest: CredsManifest,
+    resolveRestrictedManifest: resolveCredsRestrictedManifest,
     type: 'builtin',
   },
   {
     // Runtime-managed: enabled only when the agent owns an account, so it is
     // not a user-facing row and not an always-on tool.
     hidden: true,
-    identifier: AgentAccountManifest.identifier,
-    manifest: AgentAccountManifest,
+    identifier: AgentEmailManifest.identifier,
+    manifest: AgentEmailManifest,
     type: 'builtin',
   },
   {

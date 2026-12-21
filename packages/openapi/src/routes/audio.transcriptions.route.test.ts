@@ -237,7 +237,7 @@ describe('transcription', () => {
 });
 
 describe('provider failures', () => {
-  it('answers 502 with the provider reason instead of an empty 500', async () => {
+  it('answers a 500 upstream_error with the provider reason instead of an empty 500', async () => {
     holder.transcribe = async () => {
       throw new TRPCError({
         cause: {
@@ -250,7 +250,7 @@ describe('provider failures', () => {
 
     const res = await transcribe({ file: clip(), model: 'whisper-1' }, { key: KEYS.write });
 
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(500);
     expect(await json(res)).toMatchObject({
       code: 'upstream_error',
       message: 'Transcription provider error (InvalidProviderAPIKey): Incorrect API key provided',
