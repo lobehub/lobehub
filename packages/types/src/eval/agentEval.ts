@@ -73,7 +73,6 @@ export type EvalRunChatConfig = Pick<
   | 'disableContextCaching'
   | 'enableAdaptiveThinking'
   | 'enableReasoning'
-  | 'preserveThinking'
   | 'reasoningBudgetToken'
   | 'reasoningBudgetToken32k'
   | 'reasoningBudgetToken80k'

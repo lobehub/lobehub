@@ -386,8 +386,8 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     ? resolveSubAgentModel(config.agencyConfig.subagent)
     : undefined;
   const rawSubAgentChatConfig = config.agencyConfig?.subagent?.chatConfig;
-  const subAgentHasChatConfig = useAiInfraStore(
-    aiModelSelectors.isModelHasChatConfig(
+  const subAgentHasReasoningParams = useAiInfraStore(
+    aiModelSelectors.isModelHasReasoningControls(
       subAgentModelValue?.model || '',
       subAgentModelValue?.provider || '',
     ),
@@ -399,12 +399,12 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     ),
     isEqual,
   );
-  // Warm the overridden sub-agent model's saved chat settings —
+  // Warm the overridden sub-agent model's saved reasoning defaults —
   // ReasoningConfigLoader only fetches the main effective model
   const useFetchAiModelReasoningConfig = useAiInfraStore((s) => s.useFetchAiModelReasoningConfig);
   useFetchAiModelReasoningConfig(
-    subAgentHasChatConfig ? subAgentModelValue?.model : undefined,
-    subAgentHasChatConfig ? subAgentModelValue?.provider : undefined,
+    subAgentHasReasoningParams ? subAgentModelValue?.model : undefined,
+    subAgentHasReasoningParams ? subAgentModelValue?.provider : undefined,
   );
   // Effective sub-agent chatConfig, built the same way the run does
   // (resolveModelExtendParams / serverCallLlmContextHints): merged parent
@@ -413,15 +413,12 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
   // legacy parent `chatConfig.reasoningEffort` would show a value the run
   // ignores, so the controls below stay WYSIWYG.
   const subAgentChatConfig = useMemo(
-    () => ({
-      ...resolveEffectiveReasoningChatConfig({
+    () =>
+      resolveEffectiveReasoningChatConfig({
         agentChatConfig: resolveSubAgentChatConfig(config.chatConfig, rawSubAgentChatConfig) ?? {},
         modelReasoningConfig: subAgentModelReasoningConfig,
         subAgentReasoningOverrides: rawSubAgentChatConfig,
       }),
-      // Its control has a "follow" choice, so it needs the sub-agent's own value.
-      preserveThinking: rawSubAgentChatConfig?.preserveThinking,
-    }),
     [config.chatConfig, rawSubAgentChatConfig, subAgentModelReasoningConfig],
   );
   const subAgentHasModelConfig = useAiInfraStore(
@@ -656,7 +653,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                   chatConfig={subAgentChatConfig}
                   disabled={!canCreate}
                   model={subAgentModelValue.model}
-                  parentPreserveThinking={config.chatConfig?.preserveThinking}
                   provider={subAgentModelValue.provider}
                   onChatConfigChange={handleSubAgentChatConfigChange}
                   onUpdatingChange={setUpdating}

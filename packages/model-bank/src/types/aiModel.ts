@@ -430,11 +430,10 @@ export const pickReasoningConfig = (
 
 /**
  * Everything the user saves per model instance (`ai_models.config.chatConfig`):
- * the reasoning picks plus settings that topics do not pin and that an agent's
- * own chat config overrides.
+ * the reasoning picks plus settings that topics do not pin.
  */
 export interface AiModelChatConfig extends AiModelReasoningConfig {
-  /** Replay historical reasoning; an agent's explicit `chatConfig.preserveThinking` wins. */
+  /** Replay historical reasoning. Set per model only: agents and topics have no say. */
   preserveThinking?: boolean;
 }
 

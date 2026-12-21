@@ -376,6 +376,16 @@ describe('aiModelSelectors', () => {
       );
     });
 
+    it('keeps preserveThinking out of the agent params form', () => {
+      const only = withModel(['preserveThinking']);
+      expect(aiModelSelectors.isModelHasExtendParams('m', 'p')(only)).toBe(false);
+      expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(only)).toBe(false);
+
+      const mixed = withModel(['preserveThinking', 'urlContext']);
+      expect(aiModelSelectors.isModelHasExtendParams('m', 'p')(mixed)).toBe(true);
+      expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(mixed)).toBe(true);
+    });
+
     it('pins only the reasoning picks onto a new topic', () => {
       const state = withModel(['preserveThinking'], {
         preserveThinking: true,

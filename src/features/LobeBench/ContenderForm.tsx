@@ -161,8 +161,6 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
                 // The form writes back what it was given; an unchanged value must not re-render it.
                 setSettings((previous) => {
                   const next = { ...previous, ...pickContenderSettings(patch) };
-                  // `null` hands the setting back to the model, i.e. the contender carries none.
-                  if (patch.preserveThinking === null) delete next.preserveThinking;
                   return isEqual(next, previous) ? previous : next;
                 });
               }}

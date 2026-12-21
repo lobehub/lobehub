@@ -327,22 +327,16 @@ export const resolveModelParams = async (
   });
 
   const subAgentChatConfigOverride = request.agent.subAgentChatConfigOverride ?? undefined;
-  // Unlike the reasoning fields, the agent's explicit choice wins here; an agent
-  // that never set it follows the user's setting for this model.
-  const preserveThinkingConfigured =
-    chatConfig?.preserveThinking ?? modelChatConfig?.preserveThinking ?? undefined;
+  const preserveThinkingConfigured = modelChatConfig?.preserveThinking;
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
   const effectiveChatConfig: LobeAgentChatConfig | undefined =
     chatConfig || modelChatConfig || subAgentChatConfigOverride || modelReasoningEffort
-      ? {
-          ...resolveEffectiveReasoningChatConfig({
-            agentChatConfig: chatConfig ?? {},
-            modelReasoningConfig: modelChatConfig,
-            subAgentReasoningOverrides: subAgentChatConfigOverride,
-          }),
-          preserveThinking: preserveThinkingConfigured,
-        }
+      ? resolveEffectiveReasoningChatConfig({
+          agentChatConfig: chatConfig ?? {},
+          modelReasoningConfig: modelChatConfig,
+          subAgentReasoningOverrides: subAgentChatConfigOverride,
+        })
       : undefined;
 
   const modelSupportsPreserveThinkingFromCard =
@@ -370,12 +364,8 @@ export const resolveModelParams = async (
   const metaForcesPreserveThinking = provider === ModelProvider.Meta;
   const modelForcesPreserveThinking =
     kimiForcesPreserveThinking || deepseekForcesPreserveThinking || metaForcesPreserveThinking;
-  const providerSupportsPreserveThinkingFallback =
-    provider === 'qwen' || provider === 'zhipu' || provider === 'moonshot';
   const modelSupportsPreserveThinking =
-    modelForcesPreserveThinking ||
-    modelSupportsPreserveThinkingFromCard ||
-    (!modelCard && providerSupportsPreserveThinkingFallback);
+    modelForcesPreserveThinking || modelSupportsPreserveThinkingFromCard;
 
   const shouldReplayAssistantReasoning =
     (modelForcesPreserveThinking || preserveThinkingConfigured === true) &&
@@ -392,6 +382,7 @@ export const resolveModelParams = async (
         extendParams: modelExtendParams as ExtendParamsType[] | undefined,
         imageResolutions: modelImageResolutions,
         model,
+        preserveThinking: preserveThinkingConfigured,
         reasoningEffort: modelReasoningEffort,
       })
     : undefined;

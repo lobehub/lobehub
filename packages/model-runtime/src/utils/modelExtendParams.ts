@@ -114,6 +114,11 @@ export interface ApplyModelExtendParamsContext {
   imageResolutions?: readonly string[] | null;
   model: string;
   /**
+   * The user's saved choice for this model. Not an agent setting, so it is never
+   * read from `chatConfig`.
+   */
+  preserveThinking?: boolean;
+  /**
    * The model's reasoning effort control with its default resolved
    * (`resolveReasoningEffortSettings`).
    */
@@ -134,6 +139,7 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams: modelExtendParams = [],
     chatConfig,
     imageResolutions,
+    preserveThinking,
     reasoningEffort,
   } = ctx;
   const extendParams: ModelExtendParams = {};
@@ -214,11 +220,8 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
   }
 
   // Preserve historical thinking content (provider support required)
-  if (
-    modelExtendParams.includes('preserveThinking') &&
-    typeof chatConfig.preserveThinking === 'boolean'
-  ) {
-    extendParams.preserveThinking = chatConfig.preserveThinking;
+  if (modelExtendParams.includes('preserveThinking') && typeof preserveThinking === 'boolean') {
+    extendParams.preserveThinking = preserveThinking;
   }
 
   // Text verbosity

@@ -188,6 +188,13 @@ const isModelHasChatConfig = (id: string, provider: string) => (s: AIProviderSto
   isModelHasReasoningControls(id, provider)(s) || isModelHasPreserveThinking(id, provider)(s);
 
 /**
+ * The extend params an agent can set. `preserveThinking` is the user's setting
+ * for the model, edited in the model panel, so a ControlsForm never renders it.
+ */
+const modelAgentExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  (modelExtendParams(id, provider)(s) ?? []).filter((param) => param !== 'preserveThinking');
+
+/**
  * Whether the model exposes extend params beyond the reasoning controls. Those
  * are edited through the ChatInput Effort control (user-level model-instance
  * config), so surfaces rendering a ControlsForm with `hideReasoningParams`
@@ -196,7 +203,7 @@ const isModelHasChatConfig = (id: string, provider: string) => (s: AIProviderSto
  */
 const isModelHasNonReasoningExtendParams =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
-    (modelExtendParams(id, provider)(s) ?? []).some((param) => param !== 'reasoningMode');
+    modelAgentExtendParams(id, provider)(s).some((param) => param !== 'reasoningMode');
 
 /**
  * The user's saved per-model-instance chat settings (personal scope).
@@ -239,11 +246,9 @@ const modelDisabledParams = (id: string, provider: string) => (s: AIProviderStor
  * Whether the model has any control the ControlsForm renders: an extend param
  * or a reasoning effort control.
  */
-const isModelHasExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) => {
-  const controls = modelExtendParams(id, provider)(s);
-
-  return (!!controls && controls.length > 0) || !!modelReasoningEffortSettings(id, provider)(s);
-};
+const isModelHasExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  modelAgentExtendParams(id, provider)(s).length > 0 ||
+  !!modelReasoningEffortSettings(id, provider)(s);
 
 const modelBuiltinSearchImpl = (id: string, provider: string) => (s: AIProviderStoreState) => {
   const model = getEnabledModelById(id, provider)(s);

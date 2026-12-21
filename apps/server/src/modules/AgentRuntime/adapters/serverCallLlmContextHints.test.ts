@@ -425,6 +425,7 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
     'should preserve opaque Meta replay without changing other providers ($provider, preserveThinking=$preserveThinking)',
     async ({ preserveThinking, provider, replay }) => {
       const model = 'muse-spark-1.3';
+      getModelReasoningConfigMock.mockResolvedValue({ preserveThinking });
       loadModelsMock.mockResolvedValue([
         { abilities: { reasoning: true }, id: model, providerId: provider, settings: {} },
       ]);
@@ -446,7 +447,7 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
       ];
       const hints = await resolveServerCallLlmContextHints({
         ctx: createCtx(),
-        world: { agent: { chatConfig: { preserveThinking } } },
+        world: { agent: { chatConfig: {} } },
         llmPayload: { messages } as unknown as CallLLMPayload,
         model,
         provider,

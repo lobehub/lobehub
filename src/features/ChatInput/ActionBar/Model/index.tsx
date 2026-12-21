@@ -123,9 +123,7 @@ const ModelSwitch = memo(() => {
       {effort.hasReasoningParams && (
         <ReasoningEffortBar effort={effort} key={`${provider}/${model}`} />
       )}
-      {hasPreserveThinking && (
-        <PreserveThinkingBar agentId={agentId} model={model} provider={provider} />
-      )}
+      {hasPreserveThinking && <PreserveThinkingBar model={model} provider={provider} />}
     </>
   ) : undefined;
 

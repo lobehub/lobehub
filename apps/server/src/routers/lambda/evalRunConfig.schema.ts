@@ -66,7 +66,6 @@ export const evalRunChatConfigSchema = AgentChatConfigSchema.pick({
   disableContextCaching: true,
   enableAdaptiveThinking: true,
   enableReasoning: true,
-  preserveThinking: true,
   reasoningBudgetToken: true,
   reasoningBudgetToken32k: true,
   reasoningBudgetToken80k: true,

@@ -19,7 +19,6 @@ import ImageAspectRatio2Select from './ImageAspectRatio2Select';
 import ImageAspectRatioSelect from './ImageAspectRatioSelect';
 import ImageResolution2Slider from './ImageResolution2Slider';
 import ImageResolutionSlider from './ImageResolutionSlider';
-import PreserveThinkingSegmented from './PreserveThinkingSegmented';
 import ReasoningEffortSlider from './ReasoningEffortSlider';
 import ReasoningModeSegmented from './ReasoningModeSegmented';
 import ReasoningTokenSlider from './ReasoningTokenSlider';
@@ -51,8 +50,6 @@ interface ControlsFormProps {
    */
   onChatConfigChange?: (patch: Partial<LobeAgentChatConfig>) => Promise<void>;
   onUpdatingChange?: (updating: boolean) => void;
-  /** The main agent's own `preserveThinking`, for a form that edits its sub-agent. */
-  parentPreserveThinking?: boolean | null;
   provider?: string;
 }
 
@@ -84,7 +81,6 @@ const ControlsForm = memo<ControlsFormProps>(
     model: modelProp,
     onChatConfigChange,
     onUpdatingChange,
-    parentPreserveThinking,
     provider: providerProp,
   }) => {
     const { t } = useTranslation('chat');
@@ -187,26 +183,6 @@ const ControlsForm = memo<ControlsFormProps>(
         layout: 'horizontal',
         minWidth: undefined,
         name: 'enableReasoning',
-      },
-      {
-        children: (
-          <PreserveThinkingSegmented
-            disabled={disabled}
-            inheritedFromAgent={parentPreserveThinking}
-            model={model}
-            provider={provider}
-          />
-        ),
-        label: labelWithTooltip(
-          t('extendParams.preserveThinking.title'),
-          t('extendParams.preserveThinking.desc'),
-        ),
-        layout: 'vertical',
-        minWidth: undefined,
-        name: 'preserveThinking',
-        style: {
-          paddingBottom: 0,
-        },
       },
       {
         children: <Switch size={'small'} />,
