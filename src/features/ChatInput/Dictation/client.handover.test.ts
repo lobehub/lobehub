@@ -290,7 +290,68 @@ describe('RealtimeDictationClient session handover', () => {
 
     sockets.at(-1)!.final('z', '最后一句。');
     sockets.at(-1)!.serverEvent({ forwardedAudioMs: 1000, type: 'session.completed' });
-    expect(editor.finalize).toHaveBeenCalledWith('最后一句。');
+    // Sessions relieved along the way still get to confirm their end first.
+    expect(editor.finalize).not.toHaveBeenCalled();
+    for (const socket of sockets.slice(0, -1)) {
+      socket.serverEvent({ forwardedAudioMs: 56_000, type: 'session.completed' });
+    }
+    await vi.waitFor(() => expect(editor.finalize).toHaveBeenCalledWith('最后一句。'));
+  });
+
+  it('does not hand over when the pause arrives after the user stopped', async () => {
+    const { client, editor, emitFrames, sockets } = createFixture();
+    await client.start();
+
+    emitFrames(DICTATION_ROTATION.handoverAfterFrames);
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    await client.stop();
+    expect(sockets[0].controls).toContain('session.end');
+
+    // The final for the last words lands after stop: it must not start a relay.
+    sockets[0].final('a-1', '说完了。');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sockets[1].controls).not.toContain('session.start');
+
+    sockets[0].serverEvent({ forwardedAudioMs: 45_000, type: 'session.completed' });
+    expect(editor.finalize).toHaveBeenCalledWith('说完了。');
+    await vi.waitFor(() => expect(client.getSnapshot().status).toBe('idle'));
+  });
+
+  it('waits for a relieved session’s last final before finishing the dictation', async () => {
+    const { client, editor, emitFrames, sockets } = createFixture();
+    await client.start();
+
+    emitFrames(DICTATION_ROTATION.hardHandoverFrames - 1);
+    sockets[0].partial('a-1', '前半');
+    emitFrames(1);
+    await vi.waitFor(() => expect(sockets[1].controls).toContain('session.start'));
+
+    await client.stop();
+    sockets[1].final('b-1', '后半。');
+    sockets[1].serverEvent({ forwardedAudioMs: 400, type: 'session.completed' });
+    sockets[1].close();
+    expect(editor.finalize).not.toHaveBeenCalled();
+    expect(sockets[0].close).not.toHaveBeenCalled();
+
+    sockets[0].final('a-1', '前半句，');
+    sockets[0].serverEvent({ forwardedAudioMs: 56_000, type: 'session.completed' });
+    await vi.waitFor(() => expect(editor.finalize).toHaveBeenCalledWith('前半句，后半。'));
+    await vi.waitFor(() => expect(client.getSnapshot().status).toBe('idle'));
+  });
+
+  it('counts pre-roll toward the next session’s frame budget', async () => {
+    const { client, emitFrames, sockets } = createFixture();
+    await client.start();
+
+    emitFrames(DICTATION_ROTATION.hardHandoverFrames);
+    // The replacement is still connecting: these buffer as its pre-roll.
+    emitFrames(21);
+    await vi.waitFor(() => expect(sockets[1].controls).toContain('session.start'));
+    expect(sockets[1].frames).toBe(21);
+
+    emitFrames(DICTATION_ROTATION.hardHandoverFrames - 21);
+    await vi.waitFor(() => expect(sockets[2]?.controls).toContain('session.start'));
+    expect(sockets[1].frames).toBe(DICTATION_ROTATION.hardHandoverFrames);
   });
 
   it('stops a legacy single session gracefully instead of hitting the Gateway limit', async () => {
