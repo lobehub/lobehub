@@ -43,17 +43,18 @@ export class ClipboardServer {
   async onMessage(raw: ArrayBuffer | ClipboardWire) {
     const received = this.receiver.push(raw);
     if (!received || received.kind === 'invalid') return;
-    if (received.kind === 'content') await this.write(received.id, received.content, received.sync);
+    if (received.kind === 'content')
+      await this.write(received.id, received.content, received.visit !== undefined);
     else if (received.message.t === 'get') await this.read(received.message.id);
     else if (received.message.t === 'sync')
-      this.switchSync(received.message.id, received.message.active);
+      this.switchSync(received.message.id, received.message.active, received.message.visit);
   }
 
-  private switchSync(id: number, active: boolean) {
+  private switchSync(id: number, active: boolean, visit: number) {
     const { send, sync } = this.deps;
     if (!sync) return;
     try {
-      sync.setActive(active);
+      sync.setActive(active, visit);
       send(encodeMessage({ id, t: 'ok' }));
     } catch (error) {
       send(encodeMessage({ id, message: errorText(error), t: 'error' }));
@@ -66,7 +67,7 @@ export class ClipboardServer {
     return backend;
   }
 
-  private async write(id: number, content: ClipboardContent, bySync?: boolean) {
+  private async write(id: number, content: ClipboardContent, bySync: boolean) {
     try {
       if (bySync && this.deps.sync) this.deps.sync.write(content);
       else await this.currentBackend().write(content);
@@ -95,7 +96,7 @@ export class ClipboardServer {
 
 /** Long enough for 10 MB over a slow relayed link. */
 const DEFAULT_TIMEOUT_MS = 60_000;
-/** The switch is a message each way; a Mac that knows it answers at once. */
+/** Beginning a visit is a message each way; a Mac that knows sync answers at once. */
 const SYNC_TIMEOUT_MS = 10_000;
 
 interface Waiting {
@@ -112,15 +113,15 @@ export class ClipboardClient {
 
   constructor(
     private readonly deps: {
-      /** Something copied on the streamed Mac; undefined when it was too large to send. */
-      onSynced?: (content: ClipboardContent | undefined) => void;
+      /** Something the streamed Mac says was copied there during `visit`; undefined: too large. */
+      onSynced?: (content: ClipboardContent | undefined, visit: number) => void;
       send: (wire: ClipboardWire) => void;
       timeoutMs?: number;
     },
   ) {}
 
   /** Puts `content` on the clipboard of what is streamed; resolves once it is there. */
-  async put(content: ClipboardContent, options?: { sync: boolean }): Promise<void> {
+  async put(content: ClipboardContent, options?: { visit: number }): Promise<void> {
     if (content.bytes.length > CLIPBOARD_MAX_BYTES) {
       throw new Error(
         `Clipboard contents over ${CLIPBOARD_MAX_BYTES / 1024 / 1024} MB cannot be sent.`,
@@ -132,14 +133,20 @@ export class ClipboardClient {
     await done;
   }
 
-  /** Asks the streamed Mac to send what is copied there, or to stop. */
-  async setSync(active: boolean): Promise<void> {
+  /**
+   * Asks the streamed Mac to send what is copied there during `visit`, or to stop. Once stopping
+   * resolves, everything it sent for that visit has arrived.
+   */
+  async setSync(active: boolean, visit: number): Promise<void> {
     const id = this.nextId++;
-    const done = this.wait(id, {
-      error: new ClipboardSyncOutdatedError('The streamed Mac does not sync its clipboard.'),
-      ms: SYNC_TIMEOUT_MS,
-    });
-    this.deps.send(encodeMessage({ active, id, t: 'sync' }));
+    // The answer to stopping comes behind the last contents, which may take a while.
+    const done = active
+      ? this.wait(id, {
+          error: new ClipboardSyncOutdatedError('The streamed Mac does not sync its clipboard.'),
+          ms: SYNC_TIMEOUT_MS,
+        })
+      : this.wait(id);
+    this.deps.send(encodeMessage({ active, id, t: 'sync', visit }));
     await done;
   }
 
@@ -155,7 +162,7 @@ export class ClipboardClient {
     const received = this.receiver.push(raw);
     if (!received || received.kind === 'invalid') return;
     if (received.kind === 'content') {
-      if (received.sync) this.deps.onSynced?.(received.content);
+      if (received.visit !== undefined) this.deps.onSynced?.(received.content, received.visit);
       else this.settle(received.id, (waiting) => waiting.resolve(received.content));
       return;
     }
@@ -165,7 +172,7 @@ export class ClipboardClient {
     } else if (message.t === 'error') {
       this.settle(message.id, (waiting) => waiting.reject(new Error(message.message)));
     } else if (message.t === 'too-large') {
-      this.deps.onSynced?.(undefined);
+      this.deps.onSynced?.(undefined, message.visit);
     }
   }
 

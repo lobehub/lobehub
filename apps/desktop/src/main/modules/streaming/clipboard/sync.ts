@@ -58,6 +58,7 @@ export class PublisherClipboardSync {
   private readonly copies: CopyTracker;
   private nextId = 1;
   private timer?: ReturnType<typeof setInterval>;
+  private visit = 0;
 
   constructor(
     private readonly deps: {
@@ -70,7 +71,7 @@ export class PublisherClipboardSync {
     this.copies = new CopyTracker(deps.pasteboard);
   }
 
-  setActive(active: boolean) {
+  setActive(active: boolean, visit: number) {
     if (!active) {
       // Something copied right before leaving is what the viewer left with.
       if (this.timer) this.check();
@@ -80,6 +81,7 @@ export class PublisherClipboardSync {
     if (!this.deps.pasteboard.readsSilently()) {
       throw new Error('macOS does not let LobeHub read the clipboard of the streamed Mac.');
     }
+    this.visit = visit;
     if (this.timer) return;
     this.copies.skipCurrent();
     this.timer = setInterval(() => this.check(), POLL_MS);
@@ -105,10 +107,10 @@ export class PublisherClipboardSync {
     if (!content) return;
     const id = this.nextId++;
     if (isTooLarge(content)) {
-      this.deps.send(encodeMessage({ id, t: 'too-large' }));
+      this.deps.send(encodeMessage({ id, t: 'too-large', visit: this.visit }));
       return;
     }
-    for (const wire of encodeContent(id, content, { sync: true })) this.deps.send(wire);
+    for (const wire of encodeContent(id, content, { visit: this.visit })) this.deps.send(wire);
   }
 }
 
@@ -120,6 +122,9 @@ export class ClipboardSyncOutdatedError extends Error {}
 /**
  * The viewer's half of clipboard sync. Entering the stream brings along what was copied on this Mac;
  * while in it, what is copied there arrives here.
+ *
+ * The streamed Mac decides what it sends, so each time in the stream is a numbered visit, and only
+ * contents of a visit that began here, with nothing newer copied here since, are written.
  */
 export class ViewerClipboardSync {
   /** The delivery under way, for a paste that must not overtake it. */
@@ -127,15 +132,19 @@ export class ViewerClipboardSync {
 
   private active = false;
   private readonly copies: CopyTracker;
-  /** This Mac's change count when the viewer left the stream; undefined while in it. */
+  /** This Mac's change count when the viewer last left the stream. */
   private countOnLeaving?: number;
+  /** The earliest visit whose contents may still arrive; past `visit` when none may. */
+  private oldestExpected = 1;
   private readonly reported = new Set<ClipboardSyncFailure>();
+  /** The current or latest visit; 0 before the first. */
+  private visit = 0;
 
   constructor(
     private readonly deps: {
       client: {
-        put: (content: ClipboardContent, options: { sync: boolean }) => Promise<void>;
-        setSync: (active: boolean) => Promise<void>;
+        put: (content: ClipboardContent, options: { visit: number }) => Promise<void>;
+        setSync: (active: boolean, visit: number) => Promise<void>;
       };
       onFailed: (reason: ClipboardSyncFailure, message?: string) => void;
       pasteboard: SyncPasteboard;
@@ -150,33 +159,41 @@ export class ViewerClipboardSync {
     this.active = active;
     if (!active) {
       this.countOnLeaving = this.deps.pasteboard.changeCount();
-      this.deps.client.setSync(false).catch(() => {});
+      const { visit } = this;
+      const finish = () => {
+        if (visit === this.visit) this.oldestExpected = visit + 1;
+      };
+      this.deps.client.setSync(false, visit).then(finish, finish);
       return;
     }
-    this.countOnLeaving = undefined;
-    this.deps.client.setSync(true).catch((error: Error) => {
+    this.visit++;
+    // Copied here while away: newer than anything still on its way from an earlier visit.
+    if (this.copiedSinceLeaving()) this.oldestExpected = this.visit;
+    this.deps.client.setSync(true, this.visit).catch((error: Error) => {
       if (error instanceof ClipboardSyncOutdatedError) this.reportOnce('outdated');
       else this.reportOnce('failed', error.message);
     });
     this.deliverCopied();
   }
 
-  /** Something copied on the streamed Mac. */
-  receive(content: ClipboardContent) {
-    // It may land after the viewer left; what was copied here since then is newer.
-    const { countOnLeaving } = this;
-    if (countOnLeaving !== undefined && countOnLeaving !== this.deps.pasteboard.changeCount())
+  /** Something copied on the streamed Mac during `visit`; undefined: it was too large to send. */
+  receive(content: ClipboardContent | undefined, visit: number) {
+    if (visit < this.oldestExpected || visit > this.visit) return;
+    if (!this.active && this.copiedSinceLeaving()) return;
+    if (!content) {
+      this.deps.onFailed('too-large');
       return;
+    }
     try {
       this.copies.write(content);
     } catch (error) {
       this.deps.onFailed('failed', (error as Error).message);
     }
-    if (countOnLeaving !== undefined) this.countOnLeaving = this.deps.pasteboard.changeCount();
+    if (!this.active) this.countOnLeaving = this.deps.pasteboard.changeCount();
   }
 
-  receiveTooLarge() {
-    this.deps.onFailed('too-large');
+  private copiedSinceLeaving() {
+    return this.countOnLeaving !== this.deps.pasteboard.changeCount();
   }
 
   private deliverCopied() {
@@ -191,7 +208,7 @@ export class ViewerClipboardSync {
       return;
     }
     const delivery = this.deps.client
-      .put(content, { sync: true })
+      .put(content, { visit: this.visit })
       .catch((error: Error) => {
         this.copies.forget();
         this.reportOnce('failed', error.message);

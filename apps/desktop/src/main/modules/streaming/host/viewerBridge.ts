@@ -27,10 +27,7 @@ export class ViewerBridge {
   /** The last keyframe's parameter sets, to tell the window when a new stream starts. */
   private lastParamSets?: string;
   private readonly clipboard = new ClipboardClient({
-    onSynced: (content) => {
-      if (content) this.clipboardSync.receive(content);
-      else this.clipboardSync.receiveTooLarge();
-    },
+    onSynced: (content, visit) => this.clipboardSync.receive(content, visit),
     send: (wire) => this.session.sendClipboard(wire),
   });
 

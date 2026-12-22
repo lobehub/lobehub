@@ -20,19 +20,22 @@ const id = z.number().int().nonnegative();
 const messageSchema = z.discriminatedUnion('t', [
   /** viewer → publisher: send me your clipboard. */
   z.object({ id, t: z.literal('get') }),
-  /** viewer → publisher: from now on (or no longer) send me what is copied there. */
-  z.object({ active: z.boolean(), id, t: z.literal('sync') }),
+  /**
+   * viewer → publisher: visit number `visit` to the stream begins (or ends); send me what is copied
+   * there during it.
+   */
+  z.object({ active: z.boolean(), id, t: z.literal('sync'), visit: id }),
   /** Either way: clipboard contents follow. Viewer → publisher means "put this on yours". */
   z.object({
     id,
     mime: clipboardMimeSchema,
     size: z.number().int().nonnegative().max(CLIPBOARD_MAX_BYTES),
-    /** Sent by sync, not by a request; a peer that predates sync ignores this. */
-    sync: z.boolean().optional(),
     t: z.literal('data'),
+    /** Sent by sync during this visit, not by a request; a peer that predates sync ignores it. */
+    visit: id.optional(),
   }),
   /** publisher → viewer: something was copied there that is too large to sync. */
-  z.object({ id, t: z.literal('too-large') }),
+  z.object({ id, t: z.literal('too-large'), visit: id }),
   /** publisher → viewer: written to the clipboard, or sync switched. */
   z.object({ id, t: z.literal('ok') }),
   /** publisher → viewer: its clipboard holds nothing that can be sent. */
@@ -47,7 +50,7 @@ export type ClipboardWire = Buffer | string;
 export const encodeContent = (
   transferId: number,
   content: ClipboardContent,
-  { sync }: { sync?: boolean } = {},
+  { visit }: { visit?: number } = {},
 ): ClipboardWire[] => {
   if (content.bytes.length > CLIPBOARD_MAX_BYTES) {
     throw new Error(
@@ -59,8 +62,8 @@ export const encodeContent = (
       id: transferId,
       mime: content.mime,
       size: content.bytes.length,
-      sync,
       t: 'data',
+      visit,
     }),
   ];
   for (let offset = 0; offset < content.bytes.length; offset += CLIPBOARD_CHUNK_BYTES) {
@@ -74,7 +77,7 @@ export const encodeMessage = (message: Exclude<ClipboardMessage, { t: 'data' }>)
 
 export type ReceivedClipboard =
   | { kind: 'message'; message: Exclude<ClipboardMessage, { t: 'data' }> }
-  | { content: ClipboardContent; id: number; kind: 'content'; sync?: boolean }
+  | { content: ClipboardContent; id: number; kind: 'content'; visit?: number }
   /** Something the peer sent does not follow the protocol; whatever was in progress is dropped. */
   | { kind: 'invalid'; reason: string };
 
@@ -89,7 +92,7 @@ export class ClipboardReceiver {
     id: number;
     mime: ClipboardMime;
     received: number;
-    sync?: boolean;
+    visit?: number;
   };
 
   push(raw: ArrayBuffer | ClipboardWire): ReceivedClipboard | undefined {
@@ -126,7 +129,7 @@ export class ClipboardReceiver {
       id: message.id,
       mime: message.mime,
       received: 0,
-      sync: message.sync,
+      visit: message.visit,
     };
     return this.completeIfDone();
   }
@@ -139,7 +142,7 @@ export class ClipboardReceiver {
       content: { bytes: pending.buffer, mime: pending.mime },
       id: pending.id,
       kind: 'content',
-      sync: pending.sync,
+      visit: pending.visit,
     };
   }
 }

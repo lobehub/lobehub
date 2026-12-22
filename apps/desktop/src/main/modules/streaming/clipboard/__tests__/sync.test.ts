@@ -57,7 +57,7 @@ const connect = ({ outdated = false } = {}) => {
         }),
   });
   const client = new ClipboardClient({
-    onSynced: (content) => (content ? viewer.receive(content) : viewer.receiveTooLarge()),
+    onSynced: (content, visit) => viewer.receive(content, visit),
     send: (wire) => toThere.push(wire),
   });
   const viewer = new ViewerClipboardSync({
@@ -66,15 +66,20 @@ const connect = ({ outdated = false } = {}) => {
     pasteboard: here.pasteboard,
   });
 
+  const deliverThere = async () => {
+    for (const wire of toThere.splice(0)) await server.onMessage(wire);
+  };
   const settle = async () => {
     while (toThere.length > 0 || toHere.length > 0) {
-      for (const wire of toThere.splice(0)) await server.onMessage(wire);
+      await deliverThere();
       for (const wire of toHere.splice(0)) client.onMessage(wire);
     }
     await vi.advanceTimersByTimeAsync(0);
   };
   return {
     client,
+    /** Hands the streamed Mac what was sent to it, keeping its answers on their way. */
+    deliverThere,
     enter: async () => {
       viewer.setActive(true);
       await settle();
@@ -162,15 +167,62 @@ describe('clipboard sync', () => {
   });
 
   it('keeps something copied here after leaving over a late arrival', async () => {
-    const { enter, here, server, there, toHere, settle, viewer } = connect();
+    const { deliverThere, enter, here, settle, there, viewer } = connect();
     await enter();
     there.copy('slow');
     viewer.setActive(false);
+    await deliverThere();
     here.copy('copied since');
-    await server.onMessage(JSON.stringify({ active: false, id: 99, t: 'sync' }));
-    expect(toHere.length).toBeGreaterThan(0);
     await settle();
     expect(here.text()).toBe('copied since');
+  });
+
+  it('keeps something copied here while away over a late arrival after coming back', async () => {
+    const { deliverThere, enter, here, settle, there, viewer } = connect();
+    await enter();
+    there.copy('slow');
+    viewer.setActive(false);
+    await deliverThere();
+    here.copy('copied while away');
+    viewer.setActive(true);
+    await settle();
+    expect(here.text()).toBe('copied while away');
+    expect(there.text()).toBe('copied while away');
+  });
+
+  it('still takes a late arrival after coming back when nothing was copied here', async () => {
+    const { deliverThere, enter, here, settle, there, viewer } = connect();
+    await enter();
+    there.copy('slow');
+    viewer.setActive(false);
+    await deliverThere();
+    viewer.setActive(true);
+    await settle();
+    expect(here.text()).toBe('slow');
+  });
+
+  it('refuses what the streamed Mac sends on its own account', async () => {
+    const { client, enter, failures, here, leave } = connect();
+    const push = (visit: number) => {
+      const header = { id: 1, mime: 'text/plain', size: 7, t: 'data', visit };
+      client.onMessage(JSON.stringify(header));
+      client.onMessage(Buffer.from('planted'));
+      client.onMessage(JSON.stringify({ id: 2, t: 'too-large', visit }));
+    };
+    here.copy('mine');
+    // Sync was never switched on here.
+    push(0);
+    push(1);
+    expect(here.text()).toBe('mine');
+
+    // It was, but the visit is over and the streamed Mac has said so.
+    await enter();
+    await leave();
+    push(1);
+    // A visit that has not happened.
+    push(2);
+    expect(here.text()).toBe('mine');
+    expect(failures).toEqual([]);
   });
 
   it('touches the clipboard of the streamed Mac only while its desktop is shown', async () => {
