@@ -7,6 +7,7 @@ import type {
   ControlMessage,
   InputMessage,
   StreamLink,
+  StreamQuality,
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
 import {
@@ -62,10 +63,11 @@ import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
 import { applyAndroidInput } from './androidInputBridge';
-import { bitrateProfile, pacingFor } from './bitrate';
+import { bitrateProfile, limitBitrate, pacingFor } from './bitrate';
 import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
+import { qualityChange } from './quality';
 import { ScreenLockGuard } from './screenLock';
 import { applySimulatorInput, type SimulatorPanel } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
@@ -130,6 +132,8 @@ export class PublisherController {
   private readonly sources: SourceManager;
   private aimd = new AimdController(bitrateProfile('simulator', undefined));
   private link?: StreamLink;
+  /** The viewer's limits on resolution and bitrate; they hold for every source it opens. */
+  private quality: StreamQuality = {};
   private lastEncoderReportMs = -Infinity;
   private hello?: Extract<ControlMessage, { type: 'hello' }>;
   private stream?: VideoStream;
@@ -277,11 +281,39 @@ export class PublisherController {
     } else if (message.type === 'audio') {
       this.audioChoice = message.enabled;
       this.applyAudio();
+    } else if (message.type === 'quality') {
+      this.setQuality(message);
     } else if (message.type === 'hinge') {
       this.hinge?.(message.angle);
     } else if (message.type === 'unlock') {
       this.unlockScreen(message.password);
     }
+  }
+
+  private setQuality({ maxBitrate, maxShortSide }: StreamQuality) {
+    const previous = this.quality;
+    this.quality = { maxBitrate, maxShortSide };
+    if (!this.current) return;
+    const change = qualityChange(this.current.kind, previous, this.quality);
+    if (change === 'reopen') {
+      void this.sources.select(this.current);
+    } else if (change === 'retune') {
+      this.aimd.setLimits(this.bitrateLimits(this.current.kind));
+      this.stream?.setBitrate(this.aimd.current);
+    }
+  }
+
+  /** The bitrate range for a source on this path, which also sets how fast packets may leave. */
+  private bitrateLimits(kind: StreamSource['kind']) {
+    const limits = limitBitrate(
+      bitrateProfile(
+        kind === 'simulator' || kind === 'android' ? 'simulator' : 'display',
+        this.link,
+      ),
+      this.quality.maxBitrate,
+    );
+    this.session.setPacing(pacingFor(this.link, limits.max));
+    return limits;
   }
 
   // The password is the desktop's key: it is typed only for a viewer already shown the desktop.
@@ -403,13 +435,7 @@ export class PublisherController {
     const codec = source.kind !== 'android' && this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
     this.link = this.session.link;
-    this.session.setPacing(pacingFor(this.link));
-    this.aimd = new AimdController(
-      bitrateProfile(
-        source.kind === 'simulator' || source.kind === 'android' ? 'simulator' : 'display',
-        this.link,
-      ),
-    );
+    this.aimd = new AimdController(this.bitrateLimits(source.kind));
     let size: { height: number; width: number } | undefined;
     let active: ActiveSource | undefined;
     const handlers = {
@@ -651,7 +677,7 @@ export class PublisherController {
         codec,
         frameRate: 60,
         windowId,
-        ...fitWindowSize(frame, display, this.hello?.viewport),
+        ...fitWindowSize(frame, display, this.hello?.viewport, this.quality.maxShortSide),
       },
       {
         ...handlers,
@@ -698,7 +724,7 @@ export class PublisherController {
         bitrate: this.aimd.current,
         codec,
         frameRate: 60,
-        ...fitDisplaySize(display, this.hello?.viewport),
+        ...fitDisplaySize(display, this.hello?.viewport, this.quality.maxShortSide),
       },
       {
         ...handlers,
