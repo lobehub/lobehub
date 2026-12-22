@@ -7,7 +7,8 @@ import { rendererTreeSchema } from '../coreOta/manifest';
  * What this desktop build offers a CLI bundle: the env and files it passes to the CLI
  * (`LOBEHUB_CLI_EMBEDDED`, the app sign-in file, the ota root). Bump it, and `HOST_API` in
  * scripts/buildCliOta.mjs, when the desktop provides something new to the CLI. Each desktop polls
- * the feed of its own host API, so an older one keeps the last CLI that runs on it.
+ * the feed of its own host API, so an older one keeps the last CLI that runs on it. When to raise
+ * which number: the `desktop-cli-compat` skill.
  */
 export const CLI_HOST_API = 1;
 
