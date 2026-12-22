@@ -30,6 +30,7 @@ import { useGatewayKeepAwake } from './useGatewayKeepAwake';
 const ERROR_MESSAGE_KEYS = {
   auth_failed: 'gateway.error.authRejected',
   config_unavailable: 'gateway.error.configUnavailable',
+  device_limit_reached: 'gateway.error.deviceLimitReached',
   invalid_gateway_url: 'gateway.error.invalidAddress',
   not_signed_in: 'gateway.error.notSignedIn',
 } as const satisfies Record<GatewayConnectionErrorCode, string>;

@@ -31,6 +31,7 @@ import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAg
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { clientIdentitySourceSchema, toRegistrationError } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { assertOwnDeviceSlot } from './ownDeviceLimit';
 import { deviceProcedure } from './procedures';
 
 const log = debug('lobe-server:device-registry');
@@ -459,6 +460,7 @@ export const registryRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await assertOwnDeviceSlot(ctx.deviceModel, input.deviceId, { userId: ctx.userId });
       try {
         return await ctx.deviceModel.register(input);
       } catch (error) {

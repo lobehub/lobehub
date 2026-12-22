@@ -27,6 +27,7 @@ import {
   toRegistrationError,
 } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { assertOwnDeviceSlot } from './ownDeviceLimit';
 
 /**
  * Fixed workspace agents promise every member the same execution device. Keep
@@ -116,6 +117,10 @@ export const workspaceRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const model = new DeviceModel(ctx.serverDB, ctx.userId, ctx.workspaceId);
+      await assertOwnDeviceSlot(model, input.deviceId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       try {
         return await model.registerWorkspaceDevice({ ...input, workspaceId: ctx.workspaceId });
       } catch (error) {
@@ -196,6 +201,13 @@ export const workspaceRouter = router({
         }
         throw error;
       }
+
+      // A machine new to the workspace takes one of its plan's device slots;
+      // refuse it here, before the machine opens a share connection.
+      await assertOwnDeviceSlot(model, probe.identity.deviceId, {
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
 
       // Caller-invisible rows (another member's private enrollment) were
       // rejected above, so an undefined here really means "no row yet".

@@ -1022,6 +1022,10 @@ export default {
   'devices.empty.methodDesktop.title': 'Connect via desktop',
   'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
+  'devices.errors.ownDeviceLimitReached':
+    'Your plan allows {{limit}} devices and all are in use. Remove a device you no longer use, or upgrade your plan.',
+  'devices.errors.workspaceDeviceLimitReached':
+    "This workspace's plan allows {{limit}} devices and all are in use. Remove a device from the workspace, or upgrade the workspace plan.",
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',

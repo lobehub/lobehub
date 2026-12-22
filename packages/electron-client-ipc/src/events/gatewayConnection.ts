@@ -10,6 +10,8 @@ export type GatewayConnectionErrorCode =
   | 'auth_failed'
   /** The current server's configuration could not be loaded. */
   | 'config_unavailable'
+  /** The account already has as many own devices as its plan allows. */
+  | 'device_limit_reached'
   /** The saved, advertised or overridden gateway address is not a usable URL. */
   | 'invalid_gateway_url'
   | 'not_signed_in';
