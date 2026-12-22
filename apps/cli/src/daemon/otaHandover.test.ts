@@ -58,8 +58,10 @@ const setup = (overrides: Partial<OtaHandoverOptions> = {}) => {
     entry,
     executable: process.execPath,
     isConnected: () => state.connected,
+    isDaemonConnected: vi.fn(() => false),
     log: vi.fn(),
     onKept: vi.fn(),
+    onTakenOver: vi.fn(),
     otaRoot: root,
     readVersion: vi.fn(async () => state.next),
     recordDaemon: vi.fn(),
@@ -159,6 +161,38 @@ describe('OtaHandover', () => {
 
     await handover.tick();
     expect(options.startDaemon).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a next daemon alone that has the connection when no close arrived', async () => {
+    const { handover, next, options, work } = setup();
+    options.isDaemonConnected.mockReturnValue(true);
+    await handover.tick();
+
+    expect(options.isDaemonConnected).toHaveBeenCalledWith(next.pid);
+    expect(options.onTakenOver).toHaveBeenCalledTimes(1);
+    expect(next.kill).not.toHaveBeenCalled();
+    expect(work.closed).toBe(true);
+    expect(handover.onReplaced()).toBe('successor');
+  });
+
+  it('opens the queue again even when the status cannot be written', async () => {
+    const { handover, options, work } = setup();
+    options.onKept.mockImplementation(() => {
+      throw new Error('ENOSPC');
+    });
+    await handover.tick();
+    expect(work.closed).toBe(false);
+  });
+
+  it('starts no daemon when it is stopped while the version is read', async () => {
+    const { handover, options, work } = setup();
+    options.readVersion.mockImplementation(async () => {
+      handover.stop();
+      return '1.1.0';
+    });
+    await handover.tick();
+    expect(options.startDaemon).not.toHaveBeenCalled();
+    expect(work.closed).toBe(false);
   });
 
   it('goes on at once when the next daemon dies after its preflight', async () => {

@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { buildDaemonArgs, type DaemonArgOptions } from '../commands/connect/daemonArgs';
 import { cliVersion } from '../pkg';
 import { desktopCliOtaRoot } from '../utils/desktopCliOta';
-import { spawnDaemon, writePid } from './manager';
+import { readStatus, spawnDaemon, writePid } from './manager';
 import type { WorkQueue } from './workQueue';
 
 /** How often the daemon looks at the desktop's cli pointer and entry. */
@@ -40,9 +40,13 @@ export interface OtaHandoverOptions {
   executable: string;
   intervalMs?: number;
   isConnected: () => boolean;
+  /** Whether this daemon is connected to the gateway, by what it last reported itself. */
+  isDaemonConnected: (pid: number) => boolean;
   log: (message: string) => void;
   /** A switch failed and this daemon goes on: writes its status again over the next one's. */
   onKept: () => void;
+  /** The next daemon has the connection and the gateway never said so: does what its close would. */
+  onTakenOver: () => void;
   otaRoot: string;
   /** The version a new call through the entry runs. */
   readVersion?: () => Promise<string | undefined>;
@@ -71,6 +75,7 @@ export class OtaHandover {
   /** The work last logged as holding the switch back. */
   private waitingFor = '';
   private readonly failed = new Set<string>();
+  private stopped = false;
   private switching = false;
   /** Set until the next daemon is known to have failed. */
   private successor?: Successor;
@@ -85,6 +90,7 @@ export class OtaHandover {
 
   /** This daemon is stopping, and a next one it started must not outlive it. */
   stop() {
+    this.stopped = true;
     clearInterval(this.timer);
     this.successor?.kill('SIGKILL');
     this.successor = undefined;
@@ -122,7 +128,8 @@ export class OtaHandover {
             `CLI ${this.pending} is installed; this connection switches to it once nothing is running.`,
           );
       }
-      if (!this.pending || !isConnected()) return;
+      // Stopped while the version was read: starting the next daemon now would leave it behind.
+      if (this.stopped || !this.pending || !isConnected()) return;
       await this.handover(this.pending);
     } catch (error) {
       log(`CLI update check failed: ${(error as Error).message}`);
@@ -130,16 +137,17 @@ export class OtaHandover {
   }
 
   private async handover(version: string) {
-    const { currentVersion, log, onKept, startDaemon, work } = this.options;
+    const { currentVersion, isDaemonConnected, log, onKept, onTakenOver, startDaemon, work } =
+      this.options;
     const waitingFor = work.running().join(', ');
     if (waitingFor && waitingFor !== this.waitingFor)
       log(`CLI ${version} waits for: ${waitingFor}.`);
     this.waitingFor = waitingFor;
     if (!work.tryClose()) return;
     this.switching = true;
-    log(`Switching this connection from CLI ${currentVersion} to ${version}.`);
     let started: Successor | undefined;
     try {
+      log(`Switching this connection from CLI ${currentVersion} to ${version}.`);
       await startDaemon((successor) => {
         started = successor;
         this.successor = successor;
@@ -149,6 +157,11 @@ export class OtaHandover {
         started && exitOf(started),
         delay(this.options.takeoverTimeoutMs ?? TAKEOVER_TIMEOUT_MS, undefined, { ref: false }),
       ]);
+      // A connection that died unnoticed never gets its `replaced` close.
+      if (started?.pid && isRunning(started) && isDaemonConnected(started.pid)) {
+        onTakenOver();
+        return;
+      }
       throw new Error(
         started && isRunning(started)
           ? 'the gateway connection was not taken over in time'
@@ -167,8 +180,9 @@ export class OtaHandover {
         this.keptAt = Date.now();
       }
       this.switching = false;
-      onKept();
+      // First: if writing the status fails, the queue must not stay closed.
       work.open();
+      onKept();
       log(
         `Kept CLI ${currentVersion}; switching to ${version} failed: ${(error as Error).message}`,
       );
@@ -212,12 +226,14 @@ export const createDesktopOtaHandover = ({
   client,
   log,
   onKept,
+  onTakenOver,
   options,
   work,
 }: {
   client: { readonly connectionStatus: string };
   log: (message: string) => void;
   onKept: () => void;
+  onTakenOver: () => void;
   options: DaemonArgOptions & { daemonChild?: boolean; serviceChild?: boolean };
   work: WorkQueue;
 }): OtaHandover | undefined => {
@@ -235,8 +251,13 @@ export const createDesktopOtaHandover = ({
     entry,
     executable: process.execPath,
     isConnected: () => client.connectionStatus === 'connected',
+    isDaemonConnected: (pid) => {
+      const status = readStatus();
+      return status?.pid === pid && status.connectionStatus === 'connected';
+    },
     log,
     onKept,
+    onTakenOver,
     otaRoot,
     recordDaemon: writePid,
     startDaemon: (onSpawn) => spawnDaemon(buildDaemonArgs(options), onSpawn),

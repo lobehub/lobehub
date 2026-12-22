@@ -1084,16 +1084,17 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   });
 
   // A daemon run through the desktop's OTA entry moves onto the CLI it installs, once nothing runs.
+  const onReplaced = (): void =>
+    handleReplaced({ cleanup, client, error, handover: otaHandover, info });
   const otaHandover = createDesktopOtaHandover({
     client,
     log: info,
     onKept: () => updateStatus(connectionStatus),
+    onTakenOver: onReplaced,
     options,
     work,
   });
-  client.on('replaced', () =>
-    handleReplaced({ cleanup, client, error, handover: otaHandover, info }),
-  );
+  client.on('replaced', onReplaced);
 
   // Handle errors
   client.on('error', (err) => {
