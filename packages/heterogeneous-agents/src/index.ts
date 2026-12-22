@@ -82,6 +82,12 @@ export {
   usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from './config';
+export {
+  DEVICE_AGENT_ENV_INTERNAL_KEYS,
+  isBlockedDeviceAgentEnvKey,
+  isSecretEnvKey,
+  sanitizeDeviceAgentEnv,
+} from './deviceAgentEnv';
 export type {
   HeteroErrorAttribution,
   HeteroErrorCategory,
@@ -134,12 +140,6 @@ export type {
   SetErrorIntent,
 } from './mainAgentCoordinator';
 export { createMainAgentRunState, reduceMainAgent } from './mainAgentCoordinator';
-export {
-  DEVICE_AGENT_ENV_INTERNAL_KEYS,
-  isBlockedDeviceAgentEnvKey,
-  isSecretEnvKey,
-  sanitizeDeviceAgentEnv,
-} from './deviceAgentEnv';
 export type {
   EnabledProviderBindingModelRef,
   HeterogeneousProviderBindingCapability,
