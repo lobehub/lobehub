@@ -24,8 +24,12 @@ export default {
   'consent.accessCode.placeholder': 'Enter invite code',
   'consent.accessCode.submit': 'Continue',
   'consent.accessCode.title': 'Invite code required',
+  'consent.account.signedIn': 'Signed in',
+  'consent.account.switch': 'Switch',
   'consent.buttons.accept': 'Authorize',
+  'consent.buttons.cancel': 'Cancel',
   'consent.buttons.deny': 'Deny',
+  'consent.connectTitle': '{{clientName}} wants to connect to your {{productName}}',
   'consent.description':
     'The application {{clientName}} is requesting authorization for your account',
   'consent.error.sessionInvalid.message':
@@ -38,6 +42,13 @@ export default {
   'consent.acceptanceReview.denied':
     'You do not have access to this acceptance, so it cannot be checked from this page.',
   'consent.acceptanceReview.target': 'Acceptance: {{title}}',
+  'consent.item.identity.email': 'Read your email address',
+  'consent.item.identity.profile': 'Read your name and avatar',
+  'consent.item.identity.profileAndEmail': 'Read your name, avatar and email address',
+  'consent.item.identity.title': 'Confirm who you are',
+  'consent.item.keepAlive.detail':
+    '{{clientName}} stays signed in, so you will not be asked to authorize again each time',
+  'consent.item.keepAlive.title': 'Stay connected',
   'consent.permissionsTitle': 'Requesting the following permissions:',
   'consent.redirectUri': 'You will be redirected to after successful authorization',
   'consent.redirecting': 'Authorization successful, redirecting...',
@@ -104,6 +115,8 @@ export default {
   'consent.scope.widget-read': 'View your widgets and their output',
   'consent.scope.widget-write': 'Create, edit and delete your widgets',
   'consent.thirdParty.developedBy': 'By {{developerName}}',
+  'consent.thirdParty.footnote':
+    '{{clientName}} is built by {{developerName}}, not operated by {{productName}}. Once authorized, it can act on your behalf and use your account credits.',
   'consent.thirdParty.notice':
     'This application is created by a third-party developer and is not operated by LobeHub. Once authorized, it can act on your behalf and use your account quota.',
   'consent.thirdParty.privacyPolicy': 'Privacy Policy',
