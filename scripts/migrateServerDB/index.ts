@@ -9,6 +9,8 @@ import { migrate as nodeMigrate } from 'drizzle-orm/node-postgres/migrator';
 // @ts-ignore tsrs handle esm import cjs and compatibility issues
 import { DB_FAIL_INIT_HINT, DUPLICATE_EMAIL_HINT, PGVECTOR_HINT } from './errorHint';
 // @ts-ignore tsrs handle esm import cjs and compatibility issues
+import { assertMigrationJournalApplied, MigrationJournalMismatchError } from './journalGuard';
+// @ts-ignore tsrs handle esm import cjs and compatibility issues
 import { assertPgSearchReady, PgSearchNotReadyError } from './pgSearchGuard';
 import { runWithLockRetry } from './retry';
 
@@ -35,6 +37,12 @@ const runMigrations = async () => {
       await neonMigrate(serverDB, { migrationsFolder });
     }
   });
+  // Warn by default here: this entrypoint also runs in hosted builds whose databases have not been
+  // audited against the journal yet. The Docker image stops on a mismatch.
+  await assertMigrationJournalApplied((text: string) => serverDB.execute(sql.raw(text)), {
+    defaultMode: 'warn',
+    migrationsFolder,
+  });
   await assertPgSearchReady((text: string) => serverDB.execute(sql.raw(text)));
 
   console.log('✅ database migration pass. use: %s ms', Date.now() - time);
@@ -47,7 +55,7 @@ const connectionString = process.env.DATABASE_URL;
 // only migrate database if the connection string is available
 if (connectionString) {
   runMigrations().catch((err) => {
-    if (err instanceof PgSearchNotReadyError) {
+    if (err instanceof PgSearchNotReadyError || err instanceof MigrationJournalMismatchError) {
       console.error(err.message);
       process.exit(1);
     }

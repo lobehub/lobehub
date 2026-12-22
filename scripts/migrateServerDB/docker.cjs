@@ -4,6 +4,7 @@ const { drizzle } = require('drizzle-orm/node-postgres');
 const migrator = require('drizzle-orm/node-postgres/migrator');
 const { PGVECTOR_HINT } = require('./errorHint');
 const { assertPgSearchReady, PgSearchNotReadyError } = require('./pgSearchGuard');
+const { assertMigrationJournalApplied, MigrationJournalMismatchError } = require('./journalGuard');
 
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL is not set, please set it in your environment variables.');
@@ -13,10 +14,14 @@ const client = new Pool({ connectionString: process.env.DATABASE_URL });
 
 const db = drizzle(client);
 
+const migrationsFolder = path.join(__dirname, './migrations');
+
 const runMigrations = async () => {
   console.log('[Database] Start to migration...');
-  await migrator.migrate(db, {
-    migrationsFolder: path.join(__dirname, './migrations'),
+  await migrator.migrate(db, { migrationsFolder });
+  await assertMigrationJournalApplied((text) => client.query(text), {
+    defaultMode: 'error',
+    migrationsFolder,
   });
   await assertPgSearchReady((text) => client.query(text));
 
@@ -26,7 +31,7 @@ const runMigrations = async () => {
 };
 
 runMigrations().catch((err) => {
-  if (err instanceof PgSearchNotReadyError) {
+  if (err instanceof PgSearchNotReadyError || err instanceof MigrationJournalMismatchError) {
     console.error(err.message);
     process.exit(1);
   }
