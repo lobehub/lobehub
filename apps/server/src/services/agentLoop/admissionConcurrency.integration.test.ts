@@ -1,5 +1,6 @@
 import './runtime.testHelper';
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import { RequestTrigger, ThreadType } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +26,7 @@ import { drainAdmissions, hasPriorAdmission } from './admission';
 import { negotiate } from './capabilities';
 import { startTurn } from './delivery';
 import { clearDeliveries, expireReservation, reservations } from './delivery.testHelper';
+import { connection } from './execution';
 import * as materials from './materials';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 
@@ -244,6 +246,37 @@ describe('engine selection through the public service', () => {
       new AiAgentService(db, userId).execAgent({ ...request, prompt: 'changed' }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(negotiate).toHaveBeenCalledTimes(1);
+  });
+  it.each(['offline', 'silent'])(
+    'sends to the legacy engine while the Go service is %s',
+    async (state) => {
+      await new AgentModel(db, userId).updateConfig(agentId, {
+        chatConfig: { newTopicHarness: 'legacy' },
+      });
+      const { dispatch } = connection(db, deployment.LOOP_DEPLOYMENT_ID);
+      const due = vi.spyOn(dispatch, 'due').mockImplementation(async (_request, options) => {
+        if (state === 'silent') {
+          expect(options?.timeoutMs).toBeLessThanOrEqual(1000);
+          throw new ConnectError('timed out', Code.DeadlineExceeded);
+        }
+        throw new ConnectError('connection refused', Code.Unavailable);
+      });
+      const legacy = new Error('legacy engine reached');
+      vi.spyOn(legacySetup, 'setupTurn').mockRejectedValue(legacy);
+      await expect(new AiAgentService(db, userId).execAgent(request)).rejects.toBe(legacy);
+      expect(due).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('never asks the Go service about a topic that already runs on the legacy engine', async () => {
+    await db.insert(topics).values({ id: topicId, userId, agentId });
+    const { dispatch } = connection(db, deployment.LOOP_DEPLOYMENT_ID);
+    const due = vi.spyOn(dispatch, 'due').mockRejectedValue(new Error('must not be called'));
+    const legacy = new Error('legacy engine reached');
+    vi.spyOn(legacySetup, 'setupTurn').mockRejectedValue(legacy);
+    await expect(
+      new AiAgentService(db, userId).execAgent({ ...request, appContext: { topicId } }),
+    ).rejects.toBe(legacy);
+    expect(due).not.toHaveBeenCalled();
   });
   it('does not supersede its own Go turn on a late replacement retry', async () => {
     await db

@@ -417,9 +417,10 @@ export const execAgentTurn = async (
   const selected =
     !existingTopic && opensConversation && agentConfig.chatConfig?.newTopicHarness === 'go-v1';
   // A lost reply must not turn the original Go command into a legacy
-  // send. This check also applies without client-provided topic IDs.
+  // send. This check also applies without client-provided topic IDs. An
+  // existing topic already names its engine, so it needs no lookup.
   const retryKey =
-    existingTopic?.metadata?.harness !== 'go-v1' && !selected && opensConversation
+    !existingTopic && !selected && opensConversation
       ? directCommandId(params, resolvedAgentId, shareGate)
       : undefined;
   const replayOnly = retryKey

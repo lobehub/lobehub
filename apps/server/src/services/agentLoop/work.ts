@@ -106,20 +106,23 @@ export async function claim(
   turnId?: string,
   id?: string,
   inspectOnly = false,
+  timeoutMs?: number,
 ) {
-  const { items } = await connection(db).dispatch.due({
-    queue,
-    limit,
-    leaseMs,
-    turnId,
-    id,
-    inspectOnly,
-  });
+  const { items } = await connection(db).dispatch.due(
+    { queue, limit, leaseMs, turnId, id, inspectOnly },
+    { timeoutMs },
+  );
   return items.map(parse);
 }
 
-export async function peek(db: LobeChatDatabase, queue: Queue, turnId: string, id: string) {
-  return (await claim(db, queue, 1, 0, turnId, id, true))[0] as Pending | undefined;
+export async function peek(
+  db: LobeChatDatabase,
+  queue: Queue,
+  turnId: string,
+  id: string,
+  timeoutMs?: number,
+) {
+  return (await claim(db, queue, 1, 0, turnId, id, true, timeoutMs))[0] as Pending | undefined;
 }
 
 export async function acknowledge(

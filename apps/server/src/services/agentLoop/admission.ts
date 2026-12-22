@@ -67,7 +67,14 @@ export async function hasPriorAdmission(
   if (await exists(scope.db, turnId)) return true;
   if (!deploymentId) return false;
   connection(scope.db, deploymentId);
-  return !!(await peek(scope.db, 'admission', turnId, reservationId(turnId)));
+  try {
+    return !!(await peek(scope.db, 'admission', turnId, reservationId(turnId), 1000));
+  } catch (error) {
+    // Only a command still being admitted is known to Go alone. This runs for
+    // sends to the legacy engine, which must not depend on the Go service.
+    console.error('[agentLoop] prior admission lookup failed', error);
+    return false;
+  }
 }
 
 async function prepare(db: LobeChatDatabase, input: Admission) {
