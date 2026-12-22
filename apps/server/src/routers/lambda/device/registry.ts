@@ -472,9 +472,21 @@ export const registryRouter = router({
       }
     }),
   /** Own devices in the caller's pool against its plan limit, for the device page. */
-  getOwnDeviceQuota: deviceProcedure.query(async ({ ctx }) =>
-    readOwnDeviceQuota(ctx.deviceModel, { userId: ctx.userId, workspaceId: ctx.workspaceId }),
-  ),
+  getOwnDeviceQuota: deviceProcedure
+    .input(
+      z
+        .object({
+          /** `personal` reads the caller's own pool even inside a workspace. */
+          scope: z.enum(['personal', 'workspace']).optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) =>
+      readOwnDeviceQuota(ctx.deviceModel, {
+        userId: ctx.userId,
+        workspaceId: input?.scope === 'personal' ? undefined : ctx.workspaceId,
+      }),
+    ),
   removeDevice: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
     .mutation(async ({ ctx, input }) => {

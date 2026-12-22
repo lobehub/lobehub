@@ -57,6 +57,7 @@ import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanu
 import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
 import {
+  describeRegistrationFailure,
   isOwnDeviceLimitError,
   mintWorkspaceConnectToken,
   registerDevice,
@@ -1166,7 +1167,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       // join the pool as an unregistered transient everyone can see. A full
       // plan stops a personal connect too: the account may not add a device.
       if (workspaceId || isOwnDeviceLimitError(err)) {
-        error(`Device registration failed: ${(err as Error).message}`);
+        error(describeRegistrationFailure(err, auth.serverUrl, workspaceId));
         cleanup();
         process.exit(getWorkspaceFailureExitCode(err));
       }

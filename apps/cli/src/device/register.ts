@@ -47,6 +47,24 @@ export const isOwnDeviceLimitError = (error: unknown): boolean =>
   'OwnDeviceLimitReached';
 
 /**
+ * The line `lh connect` prints when registration stops it. A full plan also
+ * says where to free a slot or upgrade: the personal device page, or the
+ * workspace's device settings.
+ */
+export const describeRegistrationFailure = (
+  error: unknown,
+  serverUrl: string,
+  workspaceId?: string,
+): string => {
+  const message = `Device registration failed: ${(error as Error).message}`;
+  if (!isOwnDeviceLimitError(error)) return message;
+  const where = workspaceId
+    ? "the workspace's device settings"
+    : `${serverUrl.replace(/\/+$/, '')}/settings/devices`;
+  return `${message}\nManage your devices or upgrade your plan at ${where}.`;
+};
+
+/**
  * Register this device in the server registry. Shared by `lh login` (so the
  * device row exists right after auth) and `lh connect` (so the row exists
  * before the WS opens). Best-effort by contract: callers should wrap this in a
