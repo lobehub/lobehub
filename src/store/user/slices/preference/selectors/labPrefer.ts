@@ -19,6 +19,8 @@ export const labPreferSelectors = {
     s.preference.lab?.enableDesktopSplitView ?? false,
   enableEvalCapture: (s: UserState): boolean => s.preference.lab?.enableEvalCapture ?? false,
   enableImessage: (s: UserState): boolean => s.preference.lab?.enableImessage ?? false,
+  /** On by default: only an explicit `false` turns nightly review off (see the server gate). */
+  enableNightlyReview: (s: UserState): boolean => s.preference.lab?.enableNightlyReview ?? true,
   enablePageCollab: (s: UserState): boolean => s.preference.lab?.enablePageCollab ?? false,
   enableOAuthApps: (s: UserState): boolean => s.preference.lab?.enableOAuthApps ?? false,
   enableSelfLearning: (s: UserState): boolean => s.preference.lab?.enableSelfLearning ?? false,

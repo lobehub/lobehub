@@ -8,7 +8,6 @@ import type {
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
-import type { SerializedAgentHook } from '../agentHook';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { HeteroPermissionMode, HeteroPermissionModeFallback } from '../heteroPermissionMode';
@@ -21,6 +20,7 @@ import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
 import type { TopicPullRequestsMeta } from '../work';
 import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
+import type { TopicRunningOperation } from './runningOperation';
 
 export type ShareVisibility = 'private' | 'link';
 
@@ -195,6 +195,29 @@ export type HeteroSessionCarryoverFields = Pick<
 export interface HeteroSessionCarryover extends HeteroSessionCarryoverFields {
   /** Gateway device id of the machine the session lives on. */
   fromDeviceId: string;
+}
+
+/**
+ * State of the conversation's "Save this workflow as a skill" entry, written on
+ * the topic the user acted from. Any matching topic carrying it hides the entry
+ * for that workflow, so one workflow is offered once.
+ */
+export interface TopicSkillCaptureState {
+  /** ISO time of the last state change. */
+  at: string;
+  /** Background run that extracts the workflow, while `status` is `running`. */
+  operationId?: string;
+  /** Managed skill the run created or refined, once `status` is `done`. */
+  skillDocumentId?: string;
+  /** Display title of that skill. */
+  skillTitle?: string;
+  /** The reply the run's thread hangs under, to open the thread from. */
+  sourceMessageId?: string;
+  status: 'dismissed' | 'done' | 'failed' | 'running';
+  /** Thread in this topic the run works in, which the user opens to follow it. */
+  threadId?: string;
+  /** Tool keys (`identifier/apiName`) of the workflow the entry was offered for. */
+  toolKeys: string[];
 }
 
 export interface ChatTopicMetadata {
@@ -486,65 +509,7 @@ export interface ChatTopicMetadata {
    * Set when agent execution starts, cleared when it completes/fails.
    * Used to reconnect WebSocket after page reload.
    */
-  runningOperation?: {
-    assistantMessageId: string;
-    childOperations?: Array<{
-      assistantMessageId: string;
-      deviceId?: string;
-      deviceUserId?: string;
-      deviceWorkspaceId?: string;
-      engine?: AgentHarness;
-      generation?: number;
-      heteroType?: string | null;
-      hooks?: SerializedAgentHook[];
-      operationId: string;
-      orchestrationRole?: 'supervisor' | 'member';
-      scope?: string;
-      threadId?: string | null;
-      turnId?: string;
-    }>;
-    /** Device selected for a notify-based platform task. */
-    deviceId?: string;
-    /** Personal-device owner used to route dispatch and cancellation through the same principal. */
-    deviceUserId?: string;
-    /** Workspace principal used for a workspace-enrolled device. */
-    deviceWorkspaceId?: string;
-    /** Owner of this operation, even after the topic's harness changes. */
-    engine?: AgentHarness;
-    generation?: number;
-    /** Notify-based platform type used to select the cancellation protocol. */
-    heteroType?: string | null;
-    /**
-     * Serialized lifecycle hooks (onComplete / onError) registered for this run.
-     *
-     * Persisted so the heterogeneous-agent terminal path can fire them through
-     * the same `hookDispatcher` the normal LLM runtime uses, instead of a
-     * bespoke single-webhook callback. Read by every hetero terminal site —
-     * the CLI exit (`aiAgent.heteroFinish`), the remote-agent `agentNotify`
-     * done signal, and a synchronous dispatch failure — so the task lifecycle
-     * (`onTopicComplete`) and IM bot completion callbacks fire uniformly.
-     *
-     * Only hooks carrying a webhook config are serializable (handler closures
-     * can't cross a process boundary); queue mode delivers these webhooks while
-     * local mode dispatches the in-memory handlers registered at dispatch time.
-     */
-    hooks?: SerializedAgentHook[];
-    operationId: string;
-    orchestrationRole?: 'supervisor' | 'member';
-    scope?: string;
-    /**
-     * When this run claimed the topic, as an ISO string. This marker gates every
-     * background existing-topic start (`TopicModel.tryReserveTaskCallback`), so
-     * without a liveness stamp a run that dies before clearing it holds the
-     * topic hostage forever.
-     *
-     * Optional for back-compat: markers written before this field existed carry
-     * no stamp and cannot be proven live.
-     */
-    startedAt?: string;
-    threadId?: string | null;
-    turnId?: string;
-  } | null;
+  runningOperation?: TopicRunningOperation | null;
   /**
    * When the current run claimed this topic, as an ISO string. Stamped by the
    * server whenever a status write moves the topic into `running` (see
@@ -634,6 +599,8 @@ export interface ChatTopicMetadata {
    * `runningOperation`); every reader treats a nullish value as "not scheduled".
    */
   scheduledRun?: TopicScheduledRun | null;
+  /** The "Save this workflow as a skill" entry offered at the end of this topic. */
+  skillCapture?: TopicSkillCaptureState;
   /**
    * Short-lived ownership marker used while a task result is being appended
    * and its continuation is being dispatched. Callback deliveries acquire

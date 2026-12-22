@@ -274,6 +274,12 @@ export const UserLabSchema = z.object({
    */
   enableIntegrations: z.boolean().optional(),
   /**
+   * nightly review: once a night, look back at each active agent's day and save the tool
+   * workflows it keeps repeating as skills. On unless explicitly `false` — unlike
+   * `enableSelfLearning`, which stays opt-in because it runs a model on every message.
+   */
+  enableNightlyReview: z.boolean().optional(),
+  /**
    * show OAuth app management in personal and workspace settings
    */
   enableOAuthApps: z.boolean().optional(),
