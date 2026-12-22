@@ -10,6 +10,7 @@ import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/disp
 import {
   CommitRequestSchema,
   ModelResultSchema,
+  RunRecordSchema,
   StreamModelRequestSchema,
   TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
@@ -110,8 +111,7 @@ async function record(
     const tool = workload !== 'plain',
       approval = workload === 'approval';
     // Test-only policy injection is not an invocation or a business write.
-    if (tool)
-      await measure(actions.policy, () => installBrowserTool(db, deployment, turnId, approval));
+    if (tool) await installBrowserTool(db, deployment, turnId, approval);
     const acquired = await measure(phases.acquire, () =>
       store.acquire(acquireRequest(turnId, BigInt(generation ?? 1))),
     );
@@ -120,11 +120,14 @@ async function record(
     const result = create(ModelResultSchema, { finishReason: 'stop', causeId: plan.causeId });
     const usage = create(TokenUsageSchema, { inputTokens: 2n, outputTokens: 3n, totalTokens: 5n });
     const stepMs: number[] = [];
+    const stepBytes: number[] = [];
+    const transferred = () => Object.values(phases).reduce((n, p) => n + p.sent + p.received, 0);
     let seenSeq = 1n;
     for (let iterationNo = 1; iterationNo <= steps; iterationNo++) {
       if (iterationNo === 1) plans?.report({ ...tags, iterationNo: 'start' }, phases);
       const capture = !!plans && [1, 20, 200, 500, steps - 1, steps].includes(iterationNo);
       if (plans) await plans.enabled(capture);
+      const beforeStep = transferred();
       const start = performance.now();
       const attemptId = 'attempt-' + iterationNo;
       const input = create(StreamModelRequestSchema, {
@@ -158,42 +161,37 @@ async function record(
       result.outputText = 'answer-' + iterationNo;
       const calls = tool && iterationNo < steps;
       const call = { id: 'call-' + iterationNo, name: 'read', argumentsJson: '{}' };
-      result.runs.push(
-        create(ModelResultSchema, {
-          runs: [
-            {
-              iterationNo,
-              attemptId,
-              requestKey: input.requestKey,
-              provider,
-              model,
-              inputs:
-                tool && iterationNo > 1
-                  ? [
-                      {
-                        role: 'tool',
-                        toolCallId: 'call-' + (iterationNo - 1),
-                        content: 'read',
-                        id: 'tool-' + (iterationNo - 1),
-                      },
-                    ]
-                  : [],
-              response: {
-                id: 'reply-' + iterationNo,
-                role: 'assistant',
-                content: result.outputText,
-                toolCalls: calls ? [call] : [],
-              },
-            },
-          ],
-        }).runs[0],
-      );
-      const run = result.runs.at(-1)!;
+      const run = create(RunRecordSchema, {
+        iterationNo,
+        attemptId,
+        requestKey: input.requestKey,
+        provider,
+        model,
+        inputs:
+          tool && iterationNo > 1
+            ? [
+                {
+                  role: 'tool',
+                  toolCallId: 'call-' + (iterationNo - 1),
+                  content: 'read',
+                  id: 'tool-' + (iterationNo - 1),
+                },
+              ]
+            : [],
+        response: {
+          id: 'reply-' + iterationNo,
+          role: 'assistant',
+          content: result.outputText,
+          toolCalls: calls ? [call] : [],
+        },
+      });
+      // Match worker.seal. Every earlier response already has a progress
+      // acknowledgement, so only the last record is needed at commit.
+      result.runs = [run];
       if (calls)
         seenSeq = await runBrowserAction({
           db,
           measure,
-          store,
           deployment,
           userId,
           turnId,
@@ -216,6 +214,7 @@ async function record(
           ),
         );
       stepMs.push(performance.now() - start);
+      stepBytes.push(transferred() - beforeStep);
       if (capture) plans?.report({ ...tags, iterationNo }, phases);
     }
     const commit = create(CommitRequestSchema, {
@@ -254,10 +253,10 @@ async function record(
     });
     expect(phases.admit.writesByTable).toEqual({ topics: 1, messages: 2, agent_operations: 1 });
     expect(phases.dispatch.writes + phases.finalize.writes).toBe(0);
-    if (workload === 'tool') {
-      const writes = Object.values(phases).reduce((n, phase) => n + phase.writes, 0);
-      expect(writes).toBe(8 + 9 * (steps - 1));
-    }
+    const writes = Object.values(phases).reduce((n, phase) => n + phase.writes, 0);
+    const cost = { plain: 4, tool: 9, approval: 16 }[workload];
+    expect(writes).toBe(8 + cost * (steps - 1));
+    expect(actions.inbox.sql).toBe(0);
     expect(phases.acquire.spine).toBe(1);
     expect(phases.dispatch.spine + phases.finalize.spine + phases.commit.spine).toBe(0);
     expect(phases.dispatch.received).toBeGreaterThan(0);
@@ -274,6 +273,8 @@ async function record(
           Object.entries(phases).map(([name, b]) => [name, timings(b)]),
         ),
         stepMs: timings(stepMs),
+        stepBytes: timings(stepBytes),
+        commitBytes: toBinary(CommitRequestSchema, commit).byteLength,
         walSync: Number(after.walSync) - Number(before.walSync),
         walSyncMs:
           after.walSyncMs === null ? null : Number(after.walSyncMs) - Number(before.walSyncMs),

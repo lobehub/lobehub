@@ -3,31 +3,28 @@ import { expect } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ClaimRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
-import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import { type RunRecord } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { claim, makeReceipt, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
+import { bindRuntime } from './execution';
 import { saveProgress } from './progress';
 import { empty, type probe } from './sqlProbe.testHelper';
 import { sha256 } from './state';
 import { decide, deliverDecision } from './successor';
 import { withLockedTurn } from './transaction';
-import type { TurnStore } from './turnStore';
 
 export const actionPhases = () => ({
-  policy: empty(),
   register: empty(),
   approve: empty(),
   claim: empty(),
   receipt: empty(),
-  sync: empty(),
+  inbox: empty(),
 });
 
 type Profile = Pick<Awaited<ReturnType<typeof probe>>, 'db' | 'measure'> & {
-  store: TurnStore;
   deployment: LoopDeployment;
   userId: string;
   turnId: string;
@@ -48,7 +45,6 @@ export async function runBrowserAction(input: Profile) {
   const {
     db,
     measure,
-    store,
     deployment,
     userId,
     turnId,
@@ -133,17 +129,10 @@ export async function runBrowserAction(input: Profile) {
       return record(turn, action, receipt);
     }),
   );
-  const synced = await measure(phases.sync, () =>
-    store.sync(
-      create(SyncRequestSchema, {
-        turnId,
-        epoch,
-        lastApplied,
-        historyRev,
-        workerId: 'worker',
-        versions,
-      }),
-    ),
+  // The worker consumes the Redis cursor directly at an ordinary tool
+  // boundary. A host Sync here would add database reads to every iteration.
+  const synced = await measure(phases.inbox, () =>
+    bindRuntime(db, deployment).dispatch.inspect({ turnId, afterSeq: lastApplied, limit: 128 }),
   );
   expect(synced.commands.map((item) => item.kind)).toEqual(
     approval ? ['decision', 'receipt'] : ['receipt'],

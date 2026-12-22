@@ -73,6 +73,7 @@ export async function probe(connectionString: string) {
     const quantile = (q: number) => values[Math.max(0, Math.ceil(q * values.length) - 1)] ?? 0;
     return {
       first: entries[0],
+      mean: entries.length ? entries.reduce((n, value) => n + value, 0) / entries.length : 0,
       last: entries.at(-1),
       p50: quantile(0.5),
       p95: quantile(0.95),
