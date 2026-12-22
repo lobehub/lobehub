@@ -31,7 +31,7 @@ import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAg
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { clientIdentitySourceSchema, toRegistrationError } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
-import { withOwnDeviceSlot } from './ownDeviceLimit';
+import { readOwnDeviceQuota, withOwnDeviceSlot } from './ownDeviceLimit';
 import { deviceProcedure } from './procedures';
 
 const log = debug('lobe-server:device-registry');
@@ -471,6 +471,10 @@ export const registryRouter = router({
         throw toRegistrationError(error);
       }
     }),
+  /** Own devices in the caller's pool against its plan limit, for the device page. */
+  getOwnDeviceQuota: deviceProcedure.query(async ({ ctx }) =>
+    readOwnDeviceQuota(ctx.deviceModel, { userId: ctx.userId, workspaceId: ctx.workspaceId }),
+  ),
   removeDevice: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
     .mutation(async ({ ctx, input }) => {

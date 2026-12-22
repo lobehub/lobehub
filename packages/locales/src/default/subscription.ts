@@ -740,6 +740,10 @@ export default {
   'plans.limits.artifactSiteSize': 'Up to {{value}} per published site',
   'plans.limits.artifactSites': '{{value}} active artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
+  'plans.limits.ownDevices': 'Connect {{value}} of your own computers',
+  'plans.limits.ownDevices.tooltip':
+    'Computers running the desktop app or CLI that agents can work on. Cloud hosts are counted separately.',
+  'plans.limits.ownDevices.unlimited': 'Connect unlimited computers of your own',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
   'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
   'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',

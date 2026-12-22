@@ -81,3 +81,24 @@ export const withOwnDeviceSlot = async <T>(
     return write(model);
   });
 };
+
+/** Own devices in the caller's pool against its plan limit; `limit: null` = no limit. */
+export interface OwnDeviceQuota {
+  count: number;
+  limit: number | null;
+}
+
+/**
+ * The caller's own-device pool for the device page: the personal pool, or the
+ * workspace's when `workspaceId` is set. Without a limit the pool is not
+ * counted, since nothing shows it.
+ */
+export const readOwnDeviceQuota = async (
+  model: DeviceModel,
+  scope: OwnDeviceScope,
+): Promise<OwnDeviceQuota> => {
+  const limit = await getOwnDeviceLimit(scope);
+  if (limit === null) return { count: 0, limit: null };
+  const { count } = await model.countOwnDevices('', scope.workspaceId);
+  return { count, limit };
+};
