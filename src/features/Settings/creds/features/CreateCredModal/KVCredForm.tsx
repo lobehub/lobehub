@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Input, TextArea } from '@lobehub/ui';
+import { Button, Input } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
 import { type FC, useState } from 'react';
@@ -11,6 +11,7 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 
 import { credErrorKey } from '../credError';
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import KVPairsField from '../KVPairsField';
 import { createExtras, type CredsApi } from '../useCredsApi';
 
@@ -117,13 +118,7 @@ const KVCredForm: FC<KVCredFormProps> = ({
 
       <KVPairsField disabled={disabled} type={type} />
 
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={disabled}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={disabled} />
 
       {submitError && (
         <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>

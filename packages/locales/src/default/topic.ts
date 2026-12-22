@@ -9,6 +9,7 @@ export default {
     'Optional · Up to 5 files, 4 MB total. Attachments are sent to the support team.',
   'reportProblem.attachments.add': 'Add attachments',
   'reportProblem.attachments.trigger': 'Paste, drop, or click to add files',
+  'standalone.notFound': 'This topic does not exist, or you do not have access',
   'actions.addNewTopic': 'Start new topic',
   'actions.addNewTopicInProject': 'Start new topic in {{directory}}',
   'actions.autoRename': 'Smart rename',
@@ -70,13 +71,11 @@ export default {
   'actions.removeUnstarred': 'Delete unstarred topics',
   'actions.removeUnstarredOwn': 'Delete my unstarred topics',
   'actions.removeUnpinnedWorkspace': 'Delete all unpinned topics',
-  'channelRunTopics.backToTopics': 'Back to topics',
   'channelRunTopics.empty': 'No channel conversations yet',
   'channelRunTopics.openChannel': 'Open in channel',
   'channelRunTopics.readOnly': 'Read-only',
   'channelRunTopics.readOnlyHint':
     'What the agent did for a channel request. You can read it, but not reply or change it; follow up in the channel.',
-  'channelRunTopics.sidebarTitle': 'Channel conversations',
   'channelRunTopics.unavailable': 'This topic is no longer available',
   'channelRunTopics.unknownRequester': 'Former member',
   'channelRunTopics.untitled': 'Untitled topic',
@@ -174,6 +173,7 @@ export default {
     'Imported before, and the local transcript has grown since — importing again only adds the new part',
   'heteroImport.done.cta': 'Done',
   'heteroImport.done.failed': ', {{count}} failed (retryable)',
+  'heteroImport.done.skipped': ', {{count}} skipped (deleted topics)',
   'heteroImport.done.summary': 'Imported {{sessions}} sessions · {{messages}} messages',
   'heteroImport.empty.desc':
     'No Claude Code (~/.claude/projects) or Codex (~/.codex/sessions) transcripts were found. Use them in a terminal first, then try again.',
@@ -203,6 +203,7 @@ export default {
   'heteroImport.state.inserted': '+{{count}}',
   'heteroImport.state.pending': 'Waiting',
   'heteroImport.state.running': 'Importing',
+  'heteroImport.state.skipped': 'Skipped (deleted)',
   'heteroImport.title': 'Import local agent sessions',
   'heteroImport.watchedGroup': 'Watched',
   'guide.desc':

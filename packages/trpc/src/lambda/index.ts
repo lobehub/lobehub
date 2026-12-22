@@ -16,7 +16,7 @@ import { trpc } from './init';
 import { apiKeyScopeGuard } from './middleware/apiKeyScope';
 import { heteroOperationAuth } from './middleware/heteroOperationAuth';
 import { llmRelayRequest } from './middleware/llmRelayRequest';
-import { oidcAuth } from './middleware/oidcAuth';
+import { oidcAuth, publicOidcAuth } from './middleware/oidcAuth';
 
 /**
  * Create a router
@@ -41,7 +41,9 @@ const baseProcedure = trpc.procedure.use(openTelemetry).use(upstreamError).use(d
 // authenticates an `X-API-Key` before procedure selection, and several public
 // procedures serve authenticated data off `ctx.userId`. The guard is a no-op
 // without API-key auth, so anonymous access is untouched.
-export const publicProcedure = baseProcedure.use(apiKeyScopeGuard);
+// `publicOidcAuth` does the same for an agent run's operation token: it acts as
+// the run's caller within the run's scopes, or reads as signed out.
+export const publicProcedure = baseProcedure.use(publicOidcAuth).use(apiKeyScopeGuard);
 
 // procedure that asserts that the user is logged in
 // `apiKeyScopeGuard` narrows API-key-authenticated calls to the key's scopes;

@@ -7,6 +7,7 @@ import type {
   HeterogeneousProviderConfig,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
+  SentAtMetadata,
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
@@ -17,12 +18,14 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
+import { pickReasoningConfig } from 'model-bank/aiModel';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
+import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -32,11 +35,14 @@ import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { DeviceAccessReason } from '../deviceAccessPolicy';
 import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
+import type { RunFacts } from '../runFacts';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
+import type { ConversationMessage } from './resolveUserMessageParentId';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
 import { resolveRunAttachments, type RunAttachments } from './runAttachments';
 import { createStageTracer, openStageMark } from './sendTracing';
@@ -55,6 +61,8 @@ const openTurnStage = openStageMark('turn_setup');
 export interface TurnSetupDeps {
   db: LobeChatDatabase;
   messageModel: MessageModel;
+  /** The turn's shared facts; the signal enqueue reuses its preference read. */
+  runFacts?: RunFacts;
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
@@ -97,7 +105,7 @@ const resolveTopicReasoningSnapshot = async ({
     if (!modelHasReasoningControls) return undefined;
 
     const reasoningConfig = await aiModelModel.getModelReasoningConfig(model, provider);
-    return { reasoningConfig: reasoningConfig ?? {} };
+    return { reasoningConfig: pickReasoningConfig(reasoningConfig) };
   } catch (error) {
     log('execAgent: failed to snapshot topic reasoning config for %s: %O', model, error);
     return undefined;
@@ -153,6 +161,8 @@ export interface TurnSetupInput {
   conversationAgentId: string;
   createdThreadId?: string;
   cronJobId?: string;
+  /** See `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   externalOrigin?: InternalExecAgentParams['externalOrigin'];
   files?: InternalExecAgentParams['files'];
   /** Whether the turn @-mentions agents in a non-group conversation. */
@@ -179,6 +189,11 @@ export interface TurnSetupInput {
   selectedSkillIds?: string[];
   /** Tools the user selected for this turn; see `ExecAgentParams.selectedToolIds`. */
   selectedToolIds?: string[];
+  /**
+   * When the user sent this turn, stamped on its user message. A promise, so
+   * the sender's timezone is read while the topic is set up.
+   */
+  sentAt?: Promise<SentAtMetadata>;
   /** Shared-agent visitor gate — set only by the shareChat router. */
   shareGate?: AgentShareGate;
   /** See `ExecAgentParams.sourceDeviceId`. */
@@ -213,6 +228,9 @@ export interface TurnSetupResult {
   pinnedHeterogeneousTopicModel?: HeterogeneousTopicPin;
   /** Which layer supplied each pin, for the dispatched configuration receipt. */
   pinnedHeterogeneousTopicSources?: HeterogeneousRuntimePinSources;
+  /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
+  /** The conversation before this turn, when anchoring the turn already read it. */
+  priorMessages?: ConversationMessage[];
   /** Project the turn runs in — see `resolveTurnProjectId`. */
   projectId?: string;
   provider: string;
@@ -221,7 +239,6 @@ export interface TurnSetupResult {
    * is bound to. Use this instead of the raw request value downstream.
    */
   requestedDeviceId?: string;
-  /** Metadata persisted on this turn's user message; see `buildUserTurnMetadata`. */
   requestTriggerMetadata: ReturnType<typeof buildUserTurnMetadata>;
   runAttachments: RunAttachments;
   /** Rows THIS turn persisted — the history loader must exclude them. */
@@ -236,11 +253,19 @@ export interface TurnSetupResult {
   userMessageId?: string;
 }
 
-/** The agent's fixed execution target would drop a device the caller required. */
+/**
+ * A device the caller required would not be used: the agent's fixed execution
+ * target drops it, or the agent is in chat mode, whose runs use no device.
+ */
 export class RequestedDeviceIgnoredError extends Error {
-  constructor(readonly deviceId: string) {
+  constructor(
+    readonly deviceId: string,
+    readonly reason: 'chat-mode' | 'fixed-target' = 'fixed-target',
+  ) {
     super(
-      `This agent always runs on its configured execution target, so device ${deviceId} would be ignored. Drop the device, or have a workspace admin change the agent's execution target.`,
+      reason === 'chat-mode'
+        ? `This agent is in chat mode, which runs on no device, so device ${deviceId} would be ignored. Drop the device, or switch the agent to agent mode.`
+        : `This agent always runs on its configured execution target, so device ${deviceId} would be ignored. Drop the device, or have a workspace admin change the agent's execution target.`,
     );
     this.name = 'RequestedDeviceIgnoredError';
   }
@@ -279,6 +304,7 @@ export const setupTurn = async (
     cronJobId,
     webhookThread,
     openedByTopicId,
+    extensions,
     files,
     hasMentionedAgents,
     modelOverride,
@@ -296,6 +322,7 @@ export const setupTurn = async (
     runFromHistory,
     selectedSkillIds,
     selectedToolIds,
+    sentAt: sentAtPromise,
     shareGate,
     sourceDeviceId,
     steer,
@@ -325,6 +352,15 @@ export const setupTurn = async (
     !(isFixedDeviceTarget && agentConfig.agencyConfig?.boundDeviceId === requestedDeviceId)
   ) {
     throw new RequestedDeviceIgnoredError(requestedDeviceId);
+  }
+  // Nor when the agent is in chat mode: its run resolves to no execution
+  // target, so the device would neither be used nor, asleep, be woken.
+  if (
+    requireDevice &&
+    requestedDeviceId &&
+    resolveToolMode(agentConfig.chatConfig ?? undefined) === 'chat'
+  ) {
+    throw new RequestedDeviceIgnoredError(requestedDeviceId, 'chat-mode');
   }
   // `let`: a reused topic that already ran on a machine supplies the device
   // when the request names none (see the reuse branch below).
@@ -450,6 +486,16 @@ export const setupTurn = async (
         await routeToProjectDirectory(projectDirectory);
       }
 
+      // Deployment parameters of the new topic, asked before it is written: a
+      // refusal leaves nothing behind.
+      const extensionMetadata = await resolveNewTopicExtensions({
+        agentId: resolvedAgentId,
+        deviceId: topicBoundDeviceId ?? undefined,
+        extensions,
+        heterogeneousType: heterogeneousProvider?.type,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      });
       const openedBy = await resolveTopicOpenedBy(deps.topicModel, openedByTopicId);
       const metadata = buildNewTopicMetadata({
         appContext,
@@ -475,7 +521,11 @@ export const setupTurn = async (
       const metadataWithSnapshot = await withProjectSandbox(deps, {
         agentId: resolvedAgentId,
         hasDirectory: !!projectDirectory,
-        metadata: metadata || snapshot.metadata ? { ...metadata, ...snapshot.metadata } : undefined,
+        // The deployment's keys go first: keys the server sets itself win.
+        metadata:
+          metadata || snapshot.metadata || extensionMetadata
+            ? { ...extensionMetadata, ...metadata, ...snapshot.metadata }
+            : undefined,
         projectId: turnProjectId,
       });
       // Second argument: the id the client already rendered this topic under
@@ -742,10 +792,10 @@ export const setupTurn = async (
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
   // Only a person's own send carries the device they typed on: a share visitor
   // acts on someone else's agent, and bot / agent turns have no such device.
-  const sourceDevice =
-    shareGate || botSender || agentSender
-      ? undefined
-      : await resolveSourceDevice(deps, sourceDeviceId);
+  const [sourceDevice, sentAt] = await Promise.all([
+    shareGate || botSender || agentSender ? undefined : resolveSourceDevice(deps, sourceDeviceId),
+    sentAtPromise,
+  ]);
   const requestTriggerMetadata = buildUserTurnMetadata({
     agentSender,
     appContext,
@@ -755,6 +805,7 @@ export const setupTurn = async (
     hasMentionedAgents,
     selectedSkillIds,
     selectedToolIds,
+    sentAt,
     sourceDevice,
     steer,
     trigger,
@@ -782,9 +833,8 @@ export const setupTurn = async (
   // Persist the user turn. `selfMessageIds` lets the normal-path history loader
   // exclude this freshly-created turn — history must be the PRIOR turns only,
   // otherwise the new prompt is double-counted in the LLM context.
-  const { assistantMessageRecord, selfMessageIds, userMessageRecord } = await traceTurnStage(
-    'messages',
-    async () => {
+  const { assistantMessageRecord, priorMessages, selfMessageIds, userMessageRecord } =
+    await traceTurnStage('messages', async () => {
       const selfMessageIds = new Set<string>();
       // Anchor the new user turn on the selected branch's tail (see
       // `createUserTurnAnchor` for why it is never left undefined).
@@ -928,9 +978,13 @@ export const setupTurn = async (
         ));
       selfMessageIds.add(assistantMessageRecord.id);
       log('execAgent: created assistant message %s', assistantMessageRecord.id);
-      return { assistantMessageRecord, selfMessageIds, userMessageRecord };
-    },
-  );
+      return {
+        assistantMessageRecord,
+        priorMessages: anchor.getPriorMessages(),
+        selfMessageIds,
+        userMessageRecord,
+      };
+    });
 
   // Agent Signal is a governance side-channel (feedback / self-iteration). It
   // only applies to the server-side LLM pipeline, so it is intentionally NOT
@@ -978,6 +1032,18 @@ export const setupTurn = async (
         agentId: resolvedAgentId,
         userId: deps.userId,
       },
+      {
+        // The agent row this turn already loaded, and the preference read it
+        // already shares: the enqueue re-checks both against them instead
+        // of reading the rows again.
+        knownAgent: {
+          id: resolvedAgentId,
+          userId: agentConfig.userId,
+          visibility: agentConfig.visibility,
+          workspaceId: agentConfig.workspaceId,
+        },
+        userPreference: deps.runFacts?.userPreference(),
+      },
     ).catch((error) => {
       log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
     });
@@ -1000,6 +1066,7 @@ export const setupTurn = async (
     provider,
     requestedDeviceId: resolvedRequestedDeviceId,
     requestTriggerMetadata: persistedTurnMetadata,
+    priorMessages,
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,

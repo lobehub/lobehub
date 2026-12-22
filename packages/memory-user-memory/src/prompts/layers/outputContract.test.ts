@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { activityPrompt } from './activity';
 import { contextPrompt } from './context';
-import { experiencePrompt } from './experience';
 import { identityPrompt } from './identity';
 import { preferencePrompt } from './preference';
 
@@ -18,7 +17,6 @@ describe('memory layer prompt output contracts', () => {
   it.each([
     ['activity', activityPrompt],
     ['context', contextPrompt],
-    ['experience', experiencePrompt],
     ['preference', preferencePrompt],
   ])('%s prompt matches the memory-list schema', (_layer, prompt) => {
     /**

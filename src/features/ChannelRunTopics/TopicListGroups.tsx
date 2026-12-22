@@ -10,10 +10,11 @@ import { useChannelRunTopicListGroups } from './useChannelRunTopicListGroups';
 
 /**
  * The Agent's Channel run topics as `# channel` groups at the end of the sidebar topic list,
- * shown while the topic filter's 「Channel」 source is picked. They follow the list's own groups
- * and its "View all" entry instead of joining a group mode: they are other members' runs, fit no
- * time, status, or project axis, and are not in the Agent's own topic count or full topic list.
- * Opening a run switches the sidebar to {@link ChannelRunTopicSidebarNav}, so no row is active.
+ * shown while the topic filter's 「Channel」 source is picked in a mode with no time axis
+ * (project, status, agent, device) or a project-scoped list; the time and flat modes place them
+ * among the Agent's own topics instead (`useSidebarChannelRunTopics`). They are other members'
+ * runs, fit no status or project axis, and are not in the Agent's own topic count or full list.
+ * A run opens at the Agent's topic URL with this sidebar kept, its row marked active.
  */
 const ChannelRunTopicListGroups = ({ agentId }: { agentId: string }) => {
   const { t } = useTranslation('topic');
@@ -39,12 +40,7 @@ const ChannelRunTopicListGroups = ({ agentId }: { agentId: string }) => {
       onValueChange={(next) => setExpandedKeys(next as string[])}
     >
       {groups.map((group) => (
-        <ChannelGroup
-          activeTopicId={undefined}
-          agentId={agentId}
-          group={group}
-          key={group.channel.id}
-        />
+        <ChannelGroup agentId={agentId} group={group} key={group.channel.id} />
       ))}
     </AccordionRoot>
   );

@@ -1,11 +1,12 @@
 import { useParams, useSearchParams } from 'react-router';
 
 import { useResolvedAgentRouteId } from '@/features/AgentRoute/useResolvedAgentRouteId';
+import { useStandaloneTopicAgentId } from '@/features/TopicConversation/useTopicOwner';
 import { useProjectIdByRef } from '@/store/project';
 import { useProjectTopics } from '@/store/projectWorkingDirectory';
 
 export const useAgentConversationCoordinate = () => {
-  const params = useParams<{ aid?: string; projectId?: string; topicId?: string }>();
+  const params = useParams<{ aid?: string; gid?: string; projectId?: string; topicId?: string }>();
   const [searchParams] = useSearchParams();
   const { agentId } = useResolvedAgentRouteId(params.aid);
   // Project conversation routes carry :projectId/:topicId instead of :aid, so the
@@ -23,8 +24,14 @@ export const useAgentConversationCoordinate = () => {
       undefined)
     : undefined;
 
+  // `/topic/:topicId` names neither an agent nor a project: the topic's own row
+  // (its detail, or the Recent row it was opened from) says which agent owns it.
+  const standaloneTopicAgentId = useStandaloneTopicAgentId(
+    params.aid || params.gid || params.projectId ? undefined : params.topicId,
+  );
+
   return [
-    agentId ?? projectTopicAgentId,
+    agentId ?? projectTopicAgentId ?? standaloneTopicAgentId,
     params.topicId ?? null,
     searchParams.get('thread'),
   ] as const;

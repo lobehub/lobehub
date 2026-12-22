@@ -110,6 +110,8 @@ drive / probe / capture / publish. Skip a row only when its surface AND runtime 
 | P86 | electron, cli | any             | env, auth      | A session spawned by the desktop hetero runtime inherits `LOBEHUB_JWT` (production) and `ELECTRON_RUN_AS_NODE=1` — strip both before local Electron/CLI work |
 | P90 | any           | gateway         | env, fixture   | Closed loop through a local device-gateway with desktop + `lh connect` on ONE device: gateway worktree + `.dev.vars`, `--device-id`, Responses stub          |
 | P91 | any           | any             | env, probe     | A server-side before/after needs a dev-server restart after the file swap; never install `apps/desktop` / `apps/cli` deps while the server runs              |
+| P92 | any           | any             | env            | Next 16 allows one `next dev` per checkout; a second topology (`dev:hono`) needs its own worktree                                                            |
+| P93 | web           | any             | drive          | `agent-browser cookies set --curl` takes a one-line `Cookie:` header file, not a curl jar                                                                    |
 
 ## Choose the least invasive mechanism
 
@@ -2111,7 +2113,8 @@ for this worktree and assuming the app will follow. The desktop app is a thin
 client — `BackendProxyProtocolManager` proxies `app://renderer/trpc/*` to whatever
 `dataSyncConfig.remoteServerUrl` the seeded login snapshot carries, which is the
 port an _earlier_ run allocated. The mismatch surfaces as `app-probe.sh server-auth`
-returning **502** (proxy reached nothing), not as an auth error. And once the port
+returning **500** with an `X-Proxy-Error` header (proxy reached nothing; 502
+before lobehub#24964), not as an auth error. And once the port
 matches, the snapshot's OAuth tokens are usually expired anyway — the app shows
 「登录已过期」 and `server-auth` returns **401**, while `auth` still reports
 `isSignedIn: true` from renderer state alone.
@@ -2128,7 +2131,7 @@ It must be `SERVER_PORT=`, not `PORT=`. The last line of `cmd_dev_next` is
 `exec pnpm exec next dev -p "$SERVER_PORT"`, and `SERVER_PORT` falls back to the
 ports-file allocation only when it is not passed explicitly. `PORT=` is exported but
 never reaches `-p`, so the server still comes up on the ports-file port: the log
-looks entirely normal and only BackendProxy keeps returning 502.
+looks entirely normal and only BackendProxy keeps returning 500 (`X-Proxy-Error`).
 
 For the expired login, do **not** drive the OAuth flow. The proxy forwards the
 Electron session's cookies alongside its `Oidc-Auth` header, and the server accepts
@@ -2171,7 +2174,8 @@ loading shell once, so reload once before probing (see L-S8). Gate on
 **applies-to:** surface=electron · runtime=any · phase=auth, env
 
 **Situation:** starting the Electron surface inside a worktree to verify a pure
-frontend change; the renderer looks fine, but `app-probe.sh server-auth` returns 502
+frontend change; the renderer looks fine, but `app-probe.sh server-auth` returns 500
+(`X-Proxy-Error`; 502 on older builds)
 and `isUserStateInit` stays false (UI gated on it — the Labs section, for instance —
 silently does not render, so the store state reads as "set but not taking effect").
 
@@ -2235,6 +2239,40 @@ delta. Also: read the feed server's 404 line after boot to learn the exact
 `<channel>/<mainHash>` path the running app expects instead of recomputing it.
 
 ### Dev server, install, and ports
+
+#### P92 · Next 16 allows one `next dev` per checkout — a second topology needs a worktree
+
+**applies-to:** surface=any · runtime=any · phase=env
+
+**Situation:** the user's `dev:next` is already listening (3010) and the run needs a
+second Next instance with different env (for example `bun run dev:hono`, which needs
+`LOBE_DEV_TOPOLOGY=hono` at Next start so its `/trpc` rewrite is registered).
+
+**Doesn't work:** starting the second launcher with other ports from the same
+directory. Next 16 refuses with `Another next dev server is already running`
+(lock under `.next/dev`), the launcher then tears its own children down and exits
+143 — it reads like a port clash but no port was shared.
+
+**Works:** `git worktree add --detach ../<name> HEAD && pnpm install` (\~1 min with
+the shared store) and start the stack from there with absolute paths. Point it at
+the managed acceptance DB (`DB_PORT`/`REDIS_PORT` overrides when 5433/6380 are
+taken) instead of copying the user's `.env`, whose database may be behind the
+branch's migrations. Remove the worktree at teardown.
+
+#### P93 · `agent-browser cookies set --curl` wants a `Cookie:` header file, not a curl jar
+
+**applies-to:** surface=web · runtime=any · phase=drive
+
+**Situation:** a session cookie obtained with `curl -c jar` from the app's sign-in
+endpoint must be injected into an isolated agent-browser session.
+
+**Doesn't work:** `cookies set --curl jar.txt` — the Netscape jar format yields
+`no cookies found in input`.
+
+**Works:** write one line `Cookie: name=value; name2=value2` and pass that file
+(`--domain localhost`); `cookies get` then lists the HttpOnly session cookie and the
+next `open` lands signed in. Use a dedicated `--session` name so the harness's
+`lobehub-dev` session and its saved state are untouched.
 
 #### P70 · A backgrounded `init-dev-env.sh dev` looks dead while the server is alive on a dynamic port
 

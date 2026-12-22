@@ -29,10 +29,6 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             description: 'Agent avatar (emoji like "🤖" or image URL)',
             type: 'string',
           },
-          backgroundColor: {
-            description: 'Background color for the agent card (hex color code)',
-            type: 'string',
-          },
           model: {
             description:
               'The AI model to use (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022")',
@@ -121,10 +117,6 @@ export const AgentManagementManifest: BuiltinToolManifest = {
               },
               avatar: {
                 description: 'Agent avatar',
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color',
                 type: 'string',
               },
               tags: {

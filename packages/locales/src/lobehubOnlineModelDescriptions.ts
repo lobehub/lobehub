@@ -117,6 +117,8 @@ export const lobeHubOnlineModelDescriptions = {
     "Gemini 4 at Flash speed for about a third of Argon's price — Google's new everyday coding and agent model, with over 5× fewer fabricated claims than Gemini 3.8 Flash.",
   'lobehub.gemini-4-neon.description':
     "Close to Gemini 4 Carbon on coding and agent work at Flash-class speed, for 25% less than Carbon's list price.",
+  'lobehub.gemini-helium.description':
+    'Successor to Gemini 4 Hydrogen at the same price — uses over 40% fewer output tokens to outperform it on coding and parallel agent work, with five thinking levels from minimal to xhigh.',
   'lobehub.gemini-nano-banana-2.1:image.description':
     'Successor to Nano Banana 2 at roughly half the per-image price, with sharper text rendering and steadier multi-turn character consistency.',
   'lobehub.gemini-nano-banana-2.1.description':

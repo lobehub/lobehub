@@ -81,6 +81,8 @@ describe('settings useCategory', () => {
       [SettingsGroupKey.Account, 'account'],
       [SettingsGroupKey.Subscription, 'space'],
       [SettingsGroupKey.Agent, 'space'],
+      // Memory follows the account, listed right under the agents that use it.
+      [SettingsGroupKey.Memory, 'account'],
       [SettingsGroupKey.Resource, 'space'],
       [SettingsGroupKey.Connection, 'space'],
       [SettingsGroupKey.Data, 'space'],
@@ -95,9 +97,15 @@ describe('settings useCategory', () => {
       SettingsTabs.Conversation,
       SettingsTabs.Hotkey,
       SettingsTabs.Notification,
-      SettingsTabs.Memory,
       SettingsTabs.Referral,
     ]);
+    // Memory is its own group, right under the Agent group.
+    expect(groupKeys(SettingsGroupKey.Agent)).not.toContain(SettingsTabs.Memory);
+    expect(groupKeys(SettingsGroupKey.Memory)).toEqual([SettingsTabs.Memory]);
+    const groupOrder = result.current.map((group) => group.key);
+    expect(groupOrder.indexOf(SettingsGroupKey.Memory)).toBe(
+      groupOrder.indexOf(SettingsGroupKey.Agent) + 1,
+    );
     // Diagnostics is desktop-only.
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 
@@ -299,7 +307,9 @@ describe('settings useCategory automations', () => {
     const keys = renderHook(() => useCategory(), { wrapper: Wrapper }).result.current.map(
       (group) => group.key,
     );
-    expect(keys.indexOf(SettingsGroupKey.Resource)).toBe(keys.indexOf(SettingsGroupKey.Agent) + 1);
+    // Memory sits between them, right under Agent.
+    expect(keys.indexOf(SettingsGroupKey.Memory)).toBe(keys.indexOf(SettingsGroupKey.Agent) + 1);
+    expect(keys.indexOf(SettingsGroupKey.Resource)).toBe(keys.indexOf(SettingsGroupKey.Memory) + 1);
     expect(keys.indexOf(SettingsGroupKey.Connection)).toBe(
       keys.indexOf(SettingsGroupKey.Resource) + 1,
     );

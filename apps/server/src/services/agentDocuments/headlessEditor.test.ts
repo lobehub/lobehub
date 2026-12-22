@@ -241,6 +241,43 @@ describe('agent document headless editor', () => {
     ).rejects.toBeInstanceOf(AgentDocumentEditRejectedError);
   });
 
+  // #17879: a long single-node write was reported as saved while the stored
+  // text was cut at ~1350 characters. The full text must round-trip, and a
+  // payload cut off before its closing tag must be rejected, not half-saved.
+  describe('a long single-node modify', () => {
+    const spanOf = async () => {
+      const initial = await exportEditorDataSnapshot({
+        fallbackContent: 'old text',
+        litexml: true,
+      });
+      const spanId = initial.litexml!.match(/<span id="([^"]+)">old text<\/span>/)![1];
+      return { initial, spanId };
+    };
+
+    it('saves 5000 characters intact', async () => {
+      const { initial, spanId } = await spanOf();
+      const text = '测'.repeat(5000);
+
+      const result = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [{ action: 'modify', litexml: `<span id="${spanId}">${text}</span>` }],
+      });
+
+      expect(result.content.trim()).toBe(text);
+    });
+
+    it('rejects a payload cut off before its closing tag', async () => {
+      const { initial, spanId } = await spanOf();
+
+      await expect(
+        applyLiteXMLOperations({
+          editorData: initial.editorData,
+          operations: [{ action: 'modify', litexml: `<span id="${spanId}">${'测'.repeat(1500)}` }],
+        }),
+      ).rejects.toThrow('<span> is never closed');
+    });
+  });
+
   describe('LiteXML that is not well-formed', () => {
     // Fragment from a real modifyNodes insert that was reported as
     // "the editor rejected it": the text holds a raw `<model>`.

@@ -74,10 +74,7 @@ export const useReasoningEffortControl = (
   const hasReasoningMode = useAiInfraStore(
     aiModelSelectors.isModelHasReasoningMode(model, provider),
   );
-  const userConfig = useAiInfraStore(
-    aiModelSelectors.modelReasoningConfig(model, provider),
-    isEqual,
-  );
+  const userConfig = useAiInfraStore(aiModelSelectors.modelReasoningPin(model, provider), isEqual);
   const topicConfig = useChatStore(
     (s) =>
       topicId

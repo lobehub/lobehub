@@ -11,7 +11,6 @@ const run = (id: string, messages: UIChatMessage[], options: Partial<MessagesEng
     model: 'gpt-4',
     provider: 'openai',
     systemRole: 'persona',
-    enableSystemDate: false,
     contextReplay: { invocationId: id },
     ...options,
   }).process();
@@ -43,13 +42,23 @@ it('keeps a Goal pair at its original position and appends only a changed overvi
   expect(JSON.stringify(changed.messages.slice(first.messages.length))).toContain('new finding');
 });
 
-it('adds one date update after a complete parallel tool batch without a new user message', async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-11-25T15:59:00Z'));
-  const first = await run('a1', [user('u1')], {
-    enableSystemDate: true,
-    timezone: 'Asia/Singapore',
+it('adds one state update after a complete parallel tool batch without a new user message', async () => {
+  const withDir = (dir: string): Partial<MessagesEngineParams> => ({
+    toolsConfig: {
+      tools: ['test'],
+      manifests: [
+        {
+          identifier: 'test',
+          api: [],
+          meta: {},
+          systemRole: 'directory: {{dir}}',
+          type: 'builtin' as const,
+        },
+      ],
+    },
+    variableGenerators: { dir: () => dir },
   });
+  const first = await run('a1', [user('u1')], withDir('/old'));
   const assistant = {
     ...answer('a1', first.metadata.contextReplaySnapshot!),
     tools: ['c1', 'c2'].map((id) => ({
@@ -63,21 +72,17 @@ it('adds one date update after a complete parallel tool batch without a new user
   const results = ['c1', 'c2'].map(
     (id) => ({ id: `t_${id}`, role: 'tool', content: 'done', tool_call_id: id }) as UIChatMessage,
   );
-  vi.setSystemTime(new Date('2026-11-25T16:01:00Z'));
-  const second = await run('a2', [user('u1'), assistant, ...results], {
-    enableSystemDate: true,
-    timezone: 'Asia/Singapore',
-  });
-  const dateIndex = second.messages.findIndex((message) =>
-    JSON.stringify(message.content).includes('2026-11-26'),
+  const second = await run('a2', [user('u1'), assistant, ...results], withDir('/new'));
+  const updateIndex = second.messages.findIndex((message) =>
+    JSON.stringify(message.content).includes('/new'),
   );
-  expect(dateIndex).toBeGreaterThan(
+  expect(updateIndex).toBeGreaterThan(
     second.messages.findIndex((message) => message.tool_call_id === 'c2'),
   );
   const third = await run(
     'a3',
     [user('u1'), assistant, ...results, answer('a2', second.metadata.contextReplaySnapshot!)],
-    { enableSystemDate: true, timezone: 'Asia/Singapore' },
+    withDir('/new'),
   );
   expect(third.metadata.contextReplaySnapshot!.changes).toHaveLength(0);
 });
@@ -87,7 +92,13 @@ it('resolves tool placeholders before committing them and never rerenders histor
     toolsConfig: {
       tools: ['test'],
       manifests: [
-        { identifier: 'test', api: [], systemRole: 'directory: {{dir}}', type: 'builtin' as const },
+        {
+          identifier: 'test',
+          api: [],
+          meta: {},
+          systemRole: 'directory: {{dir}}',
+          type: 'builtin' as const,
+        },
       ],
     },
   };
@@ -115,7 +126,7 @@ it('keeps invocation ownership when an assistant group is flattened', async () =
       role: 'assistantGroup',
       content: '',
       children: [answer('a1', first.metadata.contextReplaySnapshot!)],
-    } as UIChatMessage,
+    } as unknown as UIChatMessage,
     user('u2'),
   ]);
   expect(next.messages[0]).toEqual(first.messages[0]);

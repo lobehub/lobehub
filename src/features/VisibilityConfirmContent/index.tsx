@@ -140,8 +140,12 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorText};
   `,
   rowIcon: css`
+    display: inline-flex;
     flex: none;
-    margin-block-start: 3px;
+    align-items: center;
+
+    height: 1.55em;
+
     color: ${cssVar.colorTextTertiary};
   `,
   rowIconDanger: css`

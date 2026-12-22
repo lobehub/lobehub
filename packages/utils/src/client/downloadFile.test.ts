@@ -200,5 +200,4 @@ describe('downloadFile', () => {
     await downloadFile('https://cdn.test/lobe/photo.webp', 'sunset_2026-08-12', false, RESOLVE);
     expect(downloadName).toBe('sunset_2026-08-12.webp');
   });
-
 });

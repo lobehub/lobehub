@@ -32,7 +32,11 @@ vi.mock('@lobehub/market-sdk', () => {
         getUserInfo: vi.fn(),
       },
       connect: {
+        authorize: vi.fn(),
+        getHealth: vi.fn(),
+        getStatus: vi.fn(),
         listConnections: vi.fn(),
+        revoke: vi.fn(),
       },
       feedback: {
         submitFeedback: vi.fn(),
@@ -65,9 +69,17 @@ vi.mock('@lobehub/market-sdk', () => {
         getUserInfo: vi.fn(),
         register: vi.fn(),
       },
+      userPublish: {
+        claimAssetByIdentifier: vi.fn(),
+        deletePlugin: vi.fn(),
+        listPlugins: vi.fn(),
+        publishPlugin: vi.fn(),
+        publishPluginVersion: vi.fn(),
+        updatePluginStatus: vi.fn(),
+      },
     };
   });
-  return { MarketSDK };
+  return { MarketAPIError: class extends Error {}, MarketSDK };
 });
 
 vi.mock('@/libs/trusted-client', () => ({
@@ -947,6 +959,113 @@ describe('MarketService', () => {
       expect(manifests).toEqual([]);
       expect(onError).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledWith(lookupError);
+    });
+  });
+
+  describe('MCP owner management & GitHub connect', () => {
+    it('delegates plugin listing, claiming, status updates, and deletion to userPublish', async () => {
+      const service = new MarketService();
+      const listed = { data: [{ identifier: 'ios-sim', status: 'published' }] };
+      const claimed = { success: true };
+      const statusResult = { identifier: 'ios-sim', status: 'unpublished', success: true };
+      const deleted = { success: true };
+
+      vi.mocked(service.market.userPublish.listPlugins).mockResolvedValue(listed as any);
+      vi.mocked(service.market.userPublish.claimAssetByIdentifier).mockResolvedValue(claimed);
+      vi.mocked(service.market.userPublish.updatePluginStatus).mockResolvedValue(statusResult);
+      vi.mocked(service.market.userPublish.deletePlugin).mockResolvedValue(deleted);
+
+      expect(await service.listOwnPlugins()).toEqual(listed);
+      expect(
+        await service.claimPlugin('ios-sim', { repositoryUrl: 'https://github.com/org/ios-sim' }),
+      ).toEqual(claimed);
+      expect(service.market.userPublish.claimAssetByIdentifier).toHaveBeenCalledWith(
+        'ios-sim',
+        'plugin',
+        { repositoryUrl: 'https://github.com/org/ios-sim' },
+      );
+      expect(await service.updatePluginStatus('ios-sim', 'unpublished')).toEqual(statusResult);
+      expect(service.market.userPublish.updatePluginStatus).toHaveBeenCalledWith(
+        'ios-sim',
+        'unpublished',
+      );
+      expect(await service.deletePlugin('ios-sim')).toEqual(deleted);
+      expect(service.market.userPublish.deletePlugin).toHaveBeenCalledWith('ios-sim');
+    });
+
+    it('delegates plugin first publication and version updates to userPublish', async () => {
+      const service = new MarketService();
+      const firstResult = {
+        action: 'created' as const,
+        identifier: 'acme-mcp',
+        message: 'Publication created',
+        parsedUrl: { fullName: 'acme/mcp', owner: 'acme', repo: 'mcp' },
+        status: 'processing' as const,
+        success: true as const,
+        version: '1.0.0',
+        versionId: 10,
+        workflowRunId: 'wfr_123',
+      };
+      const versionResult = {
+        action: 'created' as const,
+        identifier: 'acme-mcp',
+        message: 'Successfully created acme-mcp@1.1.0',
+        version: '1.1.0',
+        versionId: 11,
+      };
+
+      vi.mocked(service.market.userPublish.publishPlugin).mockResolvedValue(firstResult);
+      vi.mocked(service.market.userPublish.publishPluginVersion).mockResolvedValue(versionResult);
+
+      const firstParams = {
+        description: 'Acme MCP server',
+        gitUrl: 'https://github.com/acme/mcp',
+        identifier: 'acme-mcp',
+        name: 'Acme MCP',
+        version: '1.0.0',
+      };
+      expect(await service.publishPlugin(firstParams)).toEqual(firstResult);
+      expect(service.market.userPublish.publishPlugin).toHaveBeenCalledWith(firstParams);
+
+      const versionData = { name: 'Acme MCP', version: '1.1.0' };
+      expect(await service.publishPluginVersion('acme-mcp', versionData)).toEqual(versionResult);
+      expect(service.market.userPublish.publishPluginVersion).toHaveBeenCalledWith(
+        'acme-mcp',
+        versionData,
+      );
+    });
+
+    it('delegates GitHub OAuth authorize, status, health, and revoke to isolated github-publisher provider', async () => {
+      const service = new MarketService();
+      const auth = {
+        authorization_id: 'auth-1234567890abcdef',
+        authorize_url: 'https://market.lobehub.com/connect/github-publisher/start?code=abc',
+        provider: 'github-publisher',
+        scopes: ['read:org', 'read:user', 'user:email'],
+      };
+      const status = { connected: true, username: 'octocat' };
+      const health = { healthy: true, provider: 'github-publisher', tokenStatus: 'unknown' };
+      const revoked = { success: true };
+
+      vi.mocked(service.market.connect.authorize).mockResolvedValue(auth as any);
+      vi.mocked(service.market.connect.getHealth).mockResolvedValue(health as any);
+      vi.mocked(service.market.connect.getStatus).mockResolvedValue(status as any);
+      vi.mocked(service.market.connect.revoke).mockResolvedValue(revoked as any);
+
+      expect(await service.authorizeGithubConnect()).toEqual(auth);
+      expect(service.market.connect.authorize).toHaveBeenCalledWith('github-publisher');
+      expect(
+        await service.authorizeGithubConnect({ scopes: ['read:org', 'read:user', 'user:email'] }),
+      ).toEqual(auth);
+      expect(service.market.connect.authorize).toHaveBeenCalledWith('github-publisher', {
+        scopes: ['read:org', 'read:user', 'user:email'],
+      });
+      expect(await service.getGithubConnectHealth()).toEqual(health);
+      expect(service.market.connect.getHealth).toHaveBeenCalledWith('github-publisher');
+      expect(await service.getGithubConnectStatus()).toEqual(status);
+      expect(service.market.connect.getStatus).toHaveBeenCalledWith('github-publisher');
+      expect(await service.revokeGithubConnect()).toEqual(revoked);
+      expect(service.market.connect.revoke).toHaveBeenCalledWith('github-publisher');
     });
   });
 

@@ -1,0 +1,49 @@
+---
+title: 在 Cline 中使用编程套餐
+description: 通过原生 Anthropic 服务商与自定义 Base URL 将 Cline（VS Code / JetBrains 插件）接入 LobeHub 编程套餐。
+tags:
+  - LobeHub
+  - 编程套餐
+  - Cline
+  - VS Code
+  - API Key
+---
+
+# 在 Cline 中使用编程套餐
+
+在 **Cline** 中使用原生 **Anthropic** 服务商，请求将通过 `POST /v1/messages` 转发，直接消耗你 LobeHub 编程套餐中的 **Claude Code** 额度。
+
+## 前置准备
+
+1. 拥有生效中的 LobeHub 编程套餐，并已创建 API Key（`lhcp_...`）。详见[统一 API Key 接入](/zh/docs/usage/agent/coding-plans/api-key)。
+2. 已在 VS Code（或 JetBrains IDE）中安装 **Cline** 插件。
+
+## 配置步骤
+
+1. 在 IDE 中打开 **Cline** 面板，点击右上角**设置（齿轮图标）**。
+2. 将 **API Provider** 选择为 **Anthropic**。
+3. 在 **Anthropic API Key** 中粘贴你的 `lhcp_...` 密钥。
+4. 勾选 **Use custom base URL**。
+5. 在 Base URL 输入框中填写：
+
+```text
+https://api.lobehub.com/coding
+```
+
+6. 在 **Model** 下拉列表中选择需要使用的 Claude 模型（例如 `claude-sonnet-4-6` 或 `claude-opus-4-6`）。
+7. 点击 **Done** 保存配置。
+
+<Callout type={'warning'}>
+  - **Base URL 请勿包含 `/v1`**：Cline 的原生 Anthropic 服务商会自动拼接 `/v1/messages`，如果填写 `https://api.lobehub.com/coding/v1` 会返回 `404`。
+  - **请勿选择「OpenAI Compatible」**：该选项调用 `/v1/chat/completions`，编程套餐代理不放行该路径。
+</Callout>
+
+## 验证配置
+
+在 Cline 中新建任务并发送一条简单指令（例如「介绍当前项目的目录结构」）。收到正常回复后，可在**设置 → 编程套餐 → 我的套餐 → [套餐] → API 接入**中看到对应 Key 的最近使用时间已更新。
+
+## 常见问题排查
+
+- **`404 CODING_PLAN_ENDPOINT_NOT_FOUND`**：确认 **API Provider** 为 **Anthropic**（而非 OpenAI Compatible），且 Base URL 为 `https://api.lobehub.com/coding`（不含 `/v1`）。
+- **`401 CODING_PLAN_INVALID_KEY` 或 `CODING_PLAN_KEY_DISABLED`**：确认粘贴的是完整 `lhcp_...` 密钥，且该 Key 在**API 接入**中处于启用状态。
+- **`429 CODING_PLAN_QUOTA_EXCEEDED`**：套餐的 Claude Code 5 小时或 7 天额度已用完，可在**用量**页查看重置时间。

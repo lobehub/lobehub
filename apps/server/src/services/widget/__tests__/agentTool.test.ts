@@ -177,7 +177,7 @@ describe('createDashboardToolService', () => {
 
     await expect(service.publish(widgetId, version.id)).rejects.toThrow(/dry-run it/);
 
-    const run = await service.dryRun(widgetId);
+    const run = await service.dryRun(widgetId, version.id);
     expect(run).toMatchObject({
       output: { type: 'stat', value: 7 },
       status: 'succeeded',

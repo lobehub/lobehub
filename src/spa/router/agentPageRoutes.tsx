@@ -7,7 +7,7 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
-  agentChannelRunTopicRouteMeta,
+  agentCredentialsRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
@@ -35,6 +35,8 @@ import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
 import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
+import { LegacyChannelRunTopicRedirect } from '@/spa/router/legacyPathRedirect';
+import { LEGACY_REDIRECT_HANDLE } from '@/spa/router/marketplaceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
 import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
 import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
@@ -43,7 +45,7 @@ import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
- * goals, profile, instruction, knowledge, engine, environment, tools, skills, channels, topics, deliveries, statistics, share, self-evolving,
+ * goals, profile, instruction, knowledge, engine, environment, tools, skills, credentials, channels, topics, deliveries, statistics, share, self-evolving,
  * permission and tasks. Mounted by the desktop router under the agent layout
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
@@ -142,6 +144,14 @@ export const agentPageChildren: RouteObject[] = [
     path: 'skills',
   },
   {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/credentials'),
+      'Desktop > Chat > Credentials',
+    ),
+    handle: { meta: agentCredentialsRouteMeta },
+    path: 'credentials',
+  },
+  {
     element: dynamicElement(() => import('@/routes/(main)/agent/inbox'), 'Desktop > Chat > Inbox'),
     handle: { meta: agentInboxRouteMeta },
     path: 'inbox',
@@ -227,11 +237,8 @@ export const agentPageChildren: RouteObject[] = [
     path: 'visitor/:topicId',
   },
   {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/channel-topic/[topicId]'),
-      'Desktop > Chat > Channel Run Topic',
-    ),
-    handle: { meta: agentChannelRunTopicRouteMeta },
+    element: <LegacyChannelRunTopicRedirect />,
+    handle: LEGACY_REDIRECT_HANDLE,
     path: 'channel-topic/:topicId',
   },
   {

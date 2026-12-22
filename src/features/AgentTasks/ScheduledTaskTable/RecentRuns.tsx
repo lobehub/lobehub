@@ -27,6 +27,13 @@ const outcomeStyles = stylex.create({
   failed: { backgroundColor: cssVar.colorError },
   interrupted: { backgroundColor: cssVar.colorWarning },
   running: { backgroundColor: 'transparent' },
+  // Nothing to do that time: a hollow grey ring, quieter than any outcome.
+  skipped: {
+    backgroundColor: 'transparent',
+    borderColor: cssVar.colorTextQuaternary,
+    borderStyle: 'solid',
+    borderWidth: 2,
+  },
   succeeded: { backgroundColor: cssVar.colorSuccess },
 });
 
@@ -35,6 +42,7 @@ const OUTCOME_LABEL_KEYS = {
   failed: 'taskList.scheduled.runs.outcome.failed',
   interrupted: 'taskList.scheduled.runs.outcome.interrupted',
   running: 'taskList.scheduled.runs.outcome.running',
+  skipped: 'taskList.scheduled.runs.outcome.skipped',
   succeeded: 'taskList.scheduled.runs.outcome.succeeded',
 } as const satisfies Record<RunOutcome, string>;
 

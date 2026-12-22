@@ -14,9 +14,11 @@ export const CHANNEL_MESSAGE_KINDS = [
   'ask',
   'error',
   'deviceGrant',
+  'deviceExecRequest',
   'agentAccess',
   'voice',
   'digest',
+  'decision',
 ] as const;
 
 /**
@@ -26,11 +28,15 @@ export const CHANNEL_MESSAGE_KINDS = [
  * - `error`: a reply that failed, shown as a card in its slot (`metadata.replyError`); the reply
  *   that later succeeds replaces it and its kind.
  * - `deviceGrant`: an Agent's request to use a device (`metadata.deviceGrant`).
+ * - `deviceExecRequest`: a member's request, made through their Agent, to run commands on a
+ *   workspace device the reader manages (`metadata.deviceExecRequest`).
  * - `agentAccess`: an Agent asking its owner to let someone use it (`metadata.agentAccess`).
  * - `voice`: a person's recorded voice note (`metadata.voice`, see `ChannelMessageVoice`); the
  *   audio is its one attachment and `content` its transcript, empty when nothing was said.
  * - `digest`: what a person missed while away (`metadata.digest`, see `ChannelDigest`). Only its
  *   author reads it: every other read of the timeline leaves it out.
+ * - `decision`: a round of calls and work an Agent puts to its requester (`metadata.decision`, see
+ *   `ChannelDecision`); each item lives on a Brief or a Task.
  */
 export type ChannelMessageKind = (typeof CHANNEL_MESSAGE_KINDS)[number];
 

@@ -306,13 +306,14 @@ const openingMessage = (s: AgentStoreState) => currentAgentConfig(s)?.openingMes
 
 /**
  * Get current agent's mode.
- * Agent mode is the default — only an explicit `chatConfig.enableAgentMode === false`
- * collapses the agent to chat mode.
+ * User-facing agents always run in Agent mode; only focused `toolMode: 'custom'`
+ * builtin system agents with explicit `enableAgentMode: false` opt out.
  */
 const currentAgentMode = (s: AgentStoreState): AgentMode | undefined => {
-  const config = currentAgentConfig(s);
-  const chatConfig = config?.chatConfig;
-  return chatConfig?.enableAgentMode === false ? undefined : 'auto';
+  const chatConfig = currentAgentConfig(s)?.chatConfig;
+  return chatConfig?.toolMode === 'custom' && chatConfig.enableAgentMode === false
+    ? undefined
+    : 'auto';
 };
 
 /**

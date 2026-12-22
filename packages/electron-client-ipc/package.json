@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./streaming": "./src/streaming/index.ts",
     "./types": "./src/types/index.ts",
     "./types/heterogeneous-agent": "./src/types/heterogeneousAgent.ts"
   },
@@ -11,7 +12,8 @@
   "types": "src/index.ts",
   "dependencies": {
     "@lobechat/heterogeneous-agents": "workspace:*",
-    "sf-symbols-typescript": "^2.2.0"
+    "sf-symbols-typescript": "^2.2.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "electron": "^43.2.0"

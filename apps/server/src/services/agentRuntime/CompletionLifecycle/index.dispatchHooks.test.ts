@@ -389,7 +389,7 @@ describe('CompletionLifecycle.dispatchHooks — the topic running mark', () => {
   it('treats losing the race to a newer run as a no-op', async () => {
     const lifecycle = buildLifecycle();
     (lifecycle as any).agentOperationModel = acceptingOperationModel();
-    mockSettleRunningOperation.mockResolvedValue({ status: 'conflict' });
+    mockSettleRunningOperation.mockResolvedValue({ status: 'conflict' } as never);
 
     await expect(lifecycle.dispatchHooks('op-1', state(), 'interrupted')).resolves.toBeUndefined();
 

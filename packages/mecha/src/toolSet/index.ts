@@ -7,6 +7,7 @@ export type { ToolDispatchRefusalReason } from './dispatchPolicy';
 export {
   assertToolDispatchPolicy,
   bindingDeviceId,
+  getToolCredentialKeys,
   ToolDispatchRefusedError,
 } from './dispatchPolicy';
 export * from './manifestPool';

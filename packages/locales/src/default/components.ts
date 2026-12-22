@@ -129,6 +129,9 @@ export default {
     'Vector storage is full, so this file was not embedded. Upgrade your plan or delete files you no longer need to free up space, then retry.',
   'FileParsingStatus.chunks.embeddingStatus.success': 'All current text chunks have been embedded',
   'FileParsingStatus.chunks.embeddings': 'Embedding',
+  'FileParsingStatus.chunks.status.empty': '0 chunks',
+  'FileParsingStatus.chunks.status.emptyResult':
+    "Parsing finished but found no text to split into chunks, so this file can't be searched. It may be a scanned or image-only file. Convert it to text and upload it again, or retry.",
   'FileParsingStatus.chunks.status.error': 'Chunking failed',
   'FileParsingStatus.chunks.status.errorResult':
     'Chunking failed, please check and try again. Error detail:',

@@ -132,15 +132,27 @@ describe('buildBotContext', () => {
 
   describe('device channel scope', () => {
     it('marks a restricted channel on the context', () => {
-      const ctx = buildBotContext({ ...baseParams, deviceChannelRestricted: true });
+      const ctx = buildBotContext({
+        ...baseParams,
+        authorUserId: undefined,
+        deviceChannelRestricted: true,
+        operatorUserId: undefined,
+      });
       expect(ctx.isDeviceChannelRestricted).toBe(true);
     });
 
     it('omits the flag when the channel is allowed or no scope is configured', () => {
-      expect(buildBotContext({ ...baseParams, deviceChannelRestricted: false })).not.toHaveProperty(
-        'isDeviceChannelRestricted',
-      );
-      expect(buildBotContext(baseParams)).not.toHaveProperty('isDeviceChannelRestricted');
+      expect(
+        buildBotContext({
+          ...baseParams,
+          authorUserId: undefined,
+          deviceChannelRestricted: false,
+          operatorUserId: undefined,
+        }),
+      ).not.toHaveProperty('isDeviceChannelRestricted');
+      expect(
+        buildBotContext({ ...baseParams, authorUserId: undefined, operatorUserId: undefined }),
+      ).not.toHaveProperty('isDeviceChannelRestricted');
     });
   });
 

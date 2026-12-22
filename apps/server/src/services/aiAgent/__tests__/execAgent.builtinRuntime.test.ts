@@ -33,7 +33,7 @@ const {
   mockCreateOperation,
   mockGetAgentConfig,
   mockGetBuiltinAgent,
-  mockGetInfoForAIGeneration,
+  mockGetUserSettings,
   mockGetModelMetadata,
   mockGetUserPreference,
   mockIsAgentSignalEnabledForUser,
@@ -47,7 +47,7 @@ const {
   mockCreateOperation: vi.fn(),
   mockGetAgentConfig: vi.fn(),
   mockGetBuiltinAgent: vi.fn(),
-  mockGetInfoForAIGeneration: vi.fn(),
+  mockGetUserSettings: vi.fn(),
   mockGetModelMetadata: vi.fn(),
   mockGetUserPreference: vi.fn(),
   mockIsAgentSignalEnabledForUser: vi.fn(),
@@ -177,9 +177,8 @@ vi.mock('@/database/models/thread', () => ({
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
-    static getInfoForAIGeneration = mockGetInfoForAIGeneration;
     getUserPreference = mockGetUserPreference;
-    getUserSettings = vi.fn().mockResolvedValue(undefined);
+    getUserSettings = mockGetUserSettings;
   },
 }));
 
@@ -244,6 +243,7 @@ vi.mock('@/server/services/composio', () => ({
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      getFileAccessUrl: (file: { url?: string | null }) => Promise.resolve(file.url || ''),
       getFullFileUrl: (path: string | null) => Promise.resolve(path || ''),
       uploadFromUrl: vi.fn(),
     };
@@ -311,10 +311,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     mockIsSandboxAvailableForUser.mockResolvedValue(true);
     mockResolveTask.mockResolvedValue(null);
     mockToolState.enabledToolIds = [];
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      preferredReplyLanguage: 'en-US',
-      userName: 'Test User',
-    });
+    mockGetUserSettings.mockResolvedValue({ general: { responseLanguage: 'en-US' } });
     mockGetModelMetadata.mockResolvedValue(undefined);
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_MODEL = 'vision-model';
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER = 'test-provider';
@@ -559,7 +556,11 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     expect(mockMessageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Hello',
-        metadata: { conversationMode: 'agent', trigger: RequestTrigger.Onboarding },
+        metadata: {
+          conversationMode: 'agent',
+          sentAt: { time: expect.any(String), timezone: expect.any(String) },
+          trigger: RequestTrigger.Onboarding,
+        },
         role: 'user',
       }),
       undefined,

@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktopOidcClient } from '@lobechat/const';
 import { Button, Flexbox } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +9,7 @@ import AuthCard from '@/features/AuthCard';
 import { useSession } from '@/libs/better-auth/auth-client';
 import type { OidcClientMetadata } from '@/types/oidc';
 
+import DesktopSignInNotice from './DesktopSignInNotice';
 import OAuthApplicationLogo from './OAuthApplicationLogo';
 import SignedInAccount from './SignedInAccount';
 import SwitchAccountForm from './SwitchAccountForm';
@@ -67,7 +69,6 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetad
               </Button>
             </form>
             <SwitchAccountForm
-              clientId={clientId}
               disabled={!isUserStateInit || isLoading}
               loading={isSwitching}
               uid={uid}
@@ -76,7 +77,12 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetad
           </Flexbox>
         }
       >
-        <SignedInAccount />
+        <Flexbox gap={16}>
+          <SignedInAccount />
+          {isDesktopOidcClient(clientId) && (
+            <DesktopSignInNotice clientDisplayName={clientDisplayName} />
+          )}
+        </Flexbox>
       </AuthCard>
     </Flexbox>
   );

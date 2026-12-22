@@ -100,7 +100,6 @@ describe('memoryRuntime', () => {
     mocks.searchMemory.mockResolvedValueOnce({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       preferences: [],
     });
@@ -135,7 +134,6 @@ describe('memoryRuntime', () => {
     const emptyResult = {
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       preferences: [],
     };
@@ -160,13 +158,13 @@ describe('memoryRuntime', () => {
     it('honours an explicit topK.contexts within the explicit-request cap', async () => {
       const topK = await runSearch({ topK: { contexts: 10 } });
 
-      expect(topK).toMatchObject({ contexts: 2, experiences: 0 });
+      expect(topK).toMatchObject({ contexts: 2 });
     });
 
     it('keeps context memories out of searches that do not ask for them', async () => {
       const topK = await runSearch({ layers: ['preference'] });
 
-      expect(topK).toMatchObject({ activities: 3, contexts: 0, experiences: 0, preferences: 3 });
+      expect(topK).toMatchObject({ activities: 3, contexts: 0, preferences: 3 });
     });
   });
 
@@ -178,7 +176,6 @@ describe('memoryRuntime', () => {
     mocks.searchMemory.mockResolvedValueOnce({
       activities: [],
       contexts: [],
-      experiences: [],
       identities: [],
       preferences: [],
     });
@@ -220,5 +217,27 @@ describe('memoryRuntime', () => {
       mergeStrategy: 'replace',
       preserveOmittedFields: true,
     });
+  });
+
+  // Regression: a thrown non-Error used to read "Failed to update identity memory: undefined".
+  it('reports a thrown non-Error value instead of undefined', async () => {
+    mocks.embeddings.mockResolvedValueOnce([[0.1, 0.2, 0.3]]);
+    // The identity write embeds through the DB runtime, not the user-payload one.
+    mocks.initModelRuntimeFromDB.mockResolvedValueOnce({ embeddings: mocks.embeddings });
+    mocks.updateIdentityEntry.mockRejectedValueOnce({ code: 400, status: 'invalid_request' });
+
+    const runtime = await memoryRuntime.factory(createContext());
+
+    const result = await runtime.updateIdentityMemory({
+      id: 'mem_1',
+      mergeStrategy: MergeStrategyEnum.Replace,
+      set: { withIdentity: { description: 'x' } },
+    });
+
+    expect(result.success).toBe(false);
+    // The tool runtime reports the failure as `content`, mirroring what the model would see.
+    // Regression: the detail rendered as `undefined`, so the thrown payload never reached the model.
+    expect(result.content).toContain('{"code":400,"status":"invalid_request"}');
+    expect(result.content).not.toMatch(/: undefined$/);
   });
 });

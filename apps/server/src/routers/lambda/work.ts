@@ -187,6 +187,8 @@ const createAgentWorkSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...agentWorkTextSchema,
+    coveredPaths: z.array(z.string().trim().min(1).max(1024)).max(20).optional(),
+    linkKind: z.string().trim().min(1).max(40).optional(),
     operationId: z.string().min(1),
     title: agentWorkTextSchema.title.unwrap(),
     type: z.literal('link'),
@@ -240,6 +242,8 @@ export const workRouter = router({
         if (input.type === 'link') {
           return await workModel.createAgentWork(run, {
             ...text,
+            coveredPaths: input.coveredPaths,
+            linkKind: input.linkKind,
             title: input.title,
             type: 'link',
             url: input.url,
@@ -317,6 +321,7 @@ export const workRouter = router({
         // so already-deployed clients whose descriptor table lacks `file` never
         // receive it (see resolveAllowedWorkTypes in the work registry).
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(100).default(50),
         threadId: z.string().nullable().optional(),
         topicId: z.string().nullable().optional(),
@@ -330,11 +335,21 @@ export const workRouter = router({
         cursor: z.string().nullable().optional(),
         includeArtboardWorks: z.boolean().optional(),
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(100).default(30),
         originAgentId: z.string().nullable().optional(),
         provider: z.enum(WORK_SKILL_PROVIDERS).optional(),
         type: z
-          .enum(['task', 'document', 'external', 'file', 'collection', 'canvas', 'artboard'])
+          .enum([
+            'task',
+            'document',
+            'external',
+            'file',
+            'collection',
+            'canvas',
+            'artboard',
+            'live_report',
+          ])
           .nullable()
           .optional(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -347,6 +362,7 @@ export const workRouter = router({
       z.object({
         includeArtboardWorks: z.boolean().optional(),
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(50).default(20),
         rootOperationId: z.string().nullable().optional(),
       }),
@@ -355,6 +371,7 @@ export const workRouter = router({
       ctx.workModel.listByRootOperation({
         includeArtboardWorks: input.includeArtboardWorks,
         includeFileWorks: input.includeFileWorks,
+        includeLiveReportWorks: input.includeLiveReportWorks,
         limit: input.limit,
         rootOperationId: input.rootOperationId,
       }),
@@ -365,6 +382,7 @@ export const workRouter = router({
       z.object({
         includeArtboardWorks: z.boolean().optional(),
         includeFileWorks: z.boolean().optional(),
+        includeLiveReportWorks: z.boolean().optional(),
         limit: z.number().min(1).max(50).default(20),
         rootOperationIds: z.array(z.string()).max(100).nullable().optional(),
       }),
@@ -373,6 +391,7 @@ export const workRouter = router({
       ctx.workModel.listByRootOperations({
         includeArtboardWorks: input.includeArtboardWorks,
         includeFileWorks: input.includeFileWorks,
+        includeLiveReportWorks: input.includeLiveReportWorks,
         limit: input.limit,
         rootOperationIds: input.rootOperationIds,
       }),

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agents, messages, topics, users } from '@/database/schemas';
@@ -34,6 +34,28 @@ it('reads current policy on every call and blocks a previously permitted builtin
     .set({ plugins: [{ identifier: 'lobe-web-browsing', mode: 'disabled' }] })
     .where(eq(agents.id, 'policy-agent'));
   await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/enabled/i);
+});
+
+it('checks the persisted agent opt-out even for calls from an earlier turn', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  const call = {
+    agentId: 'policy-agent',
+    apiName: 'injectCredsToSandbox',
+    credentialKeys: ['infra'],
+    db,
+    identifier: 'lobe-creds',
+    userId,
+  };
+  await expect(assertCurrentToolDispatch(call)).resolves.toBeUndefined();
+  await db
+    .update(agents)
+    .set({ chatConfig: { disabledCredentialKeys: ['infra'] } })
+    .where(eq(agents.id, call.agentId));
+  await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/credential is disabled/i);
+  await expect(
+    assertCurrentToolDispatch({ ...call, credentialKeys: ['new'] }),
+  ).resolves.toBeUndefined();
 });
 
 it('compares explicit live pins with the invocation binding despite a stale running-device marker', async () => {
@@ -102,6 +124,30 @@ const seedPinned = async (metadata: Record<string, unknown>, agencyConfig?: obje
   const expectedBinding = await getCurrentExecutionBinding(base);
   return { ...base, expectedBinding };
 };
+
+it('uses a caller-provided shared topic read instead of querying topics again', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  const readTopic = vi.fn(async () => ({
+    id: 'policy-topic',
+    metadata: { boundDeviceId: 'shared-pc' },
+  }));
+
+  const binding = await getCurrentExecutionBinding({
+    agentId: 'policy-agent',
+    db,
+    topic: readTopic as any,
+    topicId: 'policy-topic',
+    userId,
+  });
+
+  expect(readTopic).toHaveBeenCalledTimes(1);
+  expect(binding).toEqual({
+    agentDeviceId: null,
+    executionTarget: null,
+    topicDeviceId: 'shared-pc',
+  });
+});
 
 it('records the execution target in the run binding snapshot', async () => {
   const run = await seedPinned(

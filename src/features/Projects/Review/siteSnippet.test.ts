@@ -23,16 +23,16 @@ describe('siteSnippet', () => {
 });
 
 describe('reviewLink', () => {
-  it('opens the first exact origin with the activation parameter', () => {
+  it('opens the first exact origin in site mode', () => {
     expect(reviewLink(['https://*.fieldnotes.app', 'https://fieldnotes.app'], 'acc_1')).toBe(
-      'https://fieldnotes.app/?lh-acceptance=acc_1',
+      'https://fieldnotes.app/?lh-site',
     );
   });
 
-  it('escapes the acceptance id instead of appending it raw', () => {
-    expect(reviewLink(['https://fieldnotes.app'], 'acc&next=1')).toBe(
-      'https://fieldnotes.app/?lh-acceptance=acc%26next%3D1',
-    );
+  it('does not bind the toolbar to the acceptance token', () => {
+    const link = reviewLink(['https://fieldnotes.app'], 'acc&next=1');
+    expect(link).toBe('https://fieldnotes.app/?lh-site');
+    expect(new URL(link!).searchParams.has('lh-acceptance')).toBe(false);
   });
 
   it('leaves the site unreachable for review without an acceptance', () => {

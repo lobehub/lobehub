@@ -7,6 +7,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRenderBusinessImageToolError } from '@/business/client/hooks/useRenderBusinessImageToolError';
 import { downloadPreviewImage } from '@/features/Conversation/Messages/components/downloadPreviewImage';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
@@ -97,17 +98,45 @@ const GenerationTile = memo<{
 
 GenerationTile.displayName = 'GenerationTile';
 
+const getPluginErrorMessage = (pluginError: unknown): string | undefined => {
+  if (!pluginError) return undefined;
+  if (typeof pluginError === 'string') return pluginError;
+  if (
+    typeof pluginError === 'object' &&
+    'message' in pluginError &&
+    typeof pluginError.message === 'string'
+  ) {
+    return pluginError.message;
+  }
+  return undefined;
+};
+
 export const GenerateImageRender = memo<
   BuiltinRenderProps<GenerateImageParams, GenerateImageState>
->(({ args, pluginError, pluginState, toolCallId }) => {
+>(({ apiName, args, messageId, pluginError, pluginState, toolCallId }) => {
   const { t } = useTranslation('plugin');
   const generations = pluginState?.generations ?? [];
+  const businessError = useRenderBusinessImageToolError({
+    apiName,
+    args,
+    errors: generations.map((task) => task.error),
+    messageId,
+    pluginError,
+    toolCallId,
+  });
+  const hasSucceededGeneration = generations.some(
+    (task) => task.status === 'success' || Boolean(getTaskAssetUrl(task)),
+  );
+
+  if (businessError && !hasSucceededGeneration) {
+    return <div {...stylex.props(styles.root)}>{businessError}</div>;
+  }
 
   if (pluginError && generations.length === 0) {
     return (
       <Alert
         showIcon
-        description={pluginError.message}
+        description={getPluginErrorMessage(pluginError)}
         title={t('builtins.lobe-image-generation.render.generationFailed')}
         type={'error'}
       />
@@ -140,6 +169,7 @@ export const GenerateImageRender = memo<
           ))}
         </ImageCanvasGrid>
       </PreviewGroup>
+      {businessError}
       {model && (
         <div {...stylex.props(styles.caption)}>{[provider, model].filter(Boolean).join('/')}</div>
       )}

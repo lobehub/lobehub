@@ -71,6 +71,8 @@ const thread = (overrides: Partial<ArtboardCommentThreadView> = {}): ArtboardCom
   pageId: 'abp_1',
   replies: [],
   resolvedAt: null,
+  stale: false,
+  unread: false,
   ...overrides,
 });
 
@@ -292,6 +294,7 @@ describe('ArtboardExecutionRuntime', () => {
           ],
           questions: [
             {
+              answered: false,
               boardId: 'brd-1',
               content: '能跳过吗？',
               groupId: null,

@@ -109,6 +109,8 @@ export const nativeModules = [
   ...(isDarwin ? ['node-mac-permissions'] : []),
   '@lydell/node-pty',
   'get-windows',
+  // Device streaming transport (libdatachannel); prebuilds come as @node-datachannel/<platform>.
+  'node-datachannel',
   'node-screenshots',
 ];
 
@@ -141,6 +143,7 @@ export function getAsarUnpackPatterns() {
     'node_modules/font-list/libs/darwin/fontlist',
     'node_modules/get-windows/main',
     'node_modules/node-mac-permissions/build/Release/permissions.node',
+    'node_modules/@node-datachannel/*/*.node',
     'node_modules/node-screenshots-*/*.node',
   ];
 }

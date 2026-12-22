@@ -54,10 +54,10 @@ Add the generated environment variable to your deployment configuration.
 
 <Callout>`OIDC_JWKS_KEY` has been renamed to `JWKS_KEY`. If your deployment still has `OIDC_JWKS_KEY` set, you need to manually rename it to `JWKS_KEY` — there is no automatic fallback.</Callout>
 
-If you are deploying LobeHub using one-click deployment methods (such as Vercel, Railway, etc.), you need to:
+If you are deploying LobeHub using one-click deployment methods (such as Zeabur, Sealos, or RepoCloud), you need to:
 
 1. Add the above environment variables to the environment variable configuration of your deployment platform.
-2. For Vercel deployments, ensure that the `APP_URL` environment variable is set to your domain URL, which is crucial for correctly handling authentication callbacks.
+2. Ensure that the `APP_URL` environment variable is set to your domain URL, which is crucial for correctly handling authentication callbacks.
 
 ### Connection Steps
 

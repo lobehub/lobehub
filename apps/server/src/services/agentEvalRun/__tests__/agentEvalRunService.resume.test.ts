@@ -336,7 +336,7 @@ describe('AgentEvalRunService', () => {
             ...(thread && { threads: [{ status: 'timeout', threadId: thread.id }] }),
           },
         });
-        const [message] = await serverDB
+        const [message] = (await serverDB
           .insert(messages)
           .values({
             role: 'assistant',
@@ -344,7 +344,7 @@ describe('AgentEvalRunService', () => {
             topicId: topic.id,
             userId,
           })
-          .returning();
+          .returning()) as Array<unknown>;
         const before = await runTopicModel.findByRunAndTestCase(run.id, testCase.id);
         const beforeMetadata = (await serverDB.select().from(topics))[0].metadata;
         const service = new AgentEvalRunService(serverDB, userId);

@@ -16,11 +16,13 @@ let remoteTerminals: TerminalSessionManager | undefined;
  * output to this app's renderer over IPC, while a remote reader polls a
  * buffer with a cursor.
  */
-export const getRemoteTerminalDeps = () => {
+export const getRemoteTerminals = (): TerminalSessionManager => {
   remoteTerminals ??= new TerminalSessionManager({
     client: 'desktop',
     loadPty: () => import('@lydell/node-pty'),
     logger: { warn: (message) => logger.warn(message) },
   });
-  return createTerminalDeps(remoteTerminals);
+  return remoteTerminals;
 };
+
+export const getRemoteTerminalDeps = () => createTerminalDeps(getRemoteTerminals());

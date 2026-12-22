@@ -54,6 +54,11 @@ class DeviceService {
     return client.device.wakeManagedDevice.mutate({ deviceId });
   }
 
+  /** Fixed workspace agents pinning a workspace device (blocks remove / make private). */
+  getFixedAgentBindings(deviceId: string) {
+    return lambdaClient.device.getFixedAgentBindings.query({ deviceId });
+  }
+
   /** Update user-editable fields of a workspace-enrolled device (workspace-scoped write). */
   updateWorkspaceDevice(input: Parameters<DeviceClient['updateWorkspaceDevice']['mutate']>[0]) {
     return lambdaClient.device.updateWorkspaceDevice.mutate(input);
@@ -186,6 +191,10 @@ class DeviceService {
     return lambdaClient.device.installAppUpdate.mutate(input);
   }
 
+  restartApp(input: Parameters<DeviceClient['restartApp']['mutate']>[0]) {
+    return lambdaClient.device.restartApp.mutate(input);
+  }
+
   /** Read CLI maintenance state without checking the release registry. */
   getCliUpdateState(input: Parameters<DeviceClient['getCliUpdateState']['query']>[0]) {
     return lambdaClient.device.getCliUpdateState.query(input);
@@ -270,6 +279,26 @@ class DeviceService {
   }
 
   /** Revoke a link. */
+  /** Members other than the device's managers allowed to run commands on a workspace device. */
+  listExecGrants(deviceId: string) {
+    return lambdaClient.device.listDeviceExecGrants.query({ deviceId });
+  }
+
+  /** Allow a workspace member to run commands on a device; granting again replaces the old grant. */
+  grantExec(input: Parameters<DeviceClient['grantDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.grantDeviceExec.mutate(input);
+  }
+
+  /** Withdraw a member's permission to run commands on a device. */
+  revokeExec(input: Parameters<DeviceClient['revokeDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.revokeDeviceExec.mutate(input);
+  }
+
+  /** Approve or reject a member's pending request to run commands on a device. */
+  decideExec(input: Parameters<DeviceClient['decideDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.decideDeviceExec.mutate(input);
+  }
+
   revokeTunnel(input: Parameters<DeviceClient['revokeTunnel']['mutate']>[0]) {
     return lambdaClient.device.revokeTunnel.mutate(input);
   }

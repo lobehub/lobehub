@@ -45,11 +45,14 @@ import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
 import { type AiModelConfig, ModelProvider } from 'model-bank';
 
 import { AiModelModel } from '@/database/models/aiModel';
+import { AiProviderModel } from '@/database/models/aiProvider';
 import {
   initModelRuntimeFromDB,
+  type ProviderConfigSnapshot,
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
+import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -201,6 +204,8 @@ class ServerLLMTrace implements LLMTrace {
   private readonly chatSpan: ReturnType<typeof agentRuntimeTracer.startSpan>;
   private firstChunkAt?: number;
   private readonly llmStartTime = Date.now();
+  /** TTFT, stream and finalize time, model and tokens for the step's log line. */
+  private readonly observation: ReturnType<typeof startLlmCallObservation>;
   private readonly operationLogId: string;
 
   constructor(
@@ -208,6 +213,7 @@ class ServerLLMTrace implements LLMTrace {
     input: LLMTraceInput,
   ) {
     this.operationLogId = `${ctx.operationId}:${ctx.stepIndex}`;
+    this.observation = startLlmCallObservation({ model: input.model, provider: input.provider });
     log(
       '[%s][call_llm] Starting operation with prepared assistant message: %s',
       this.operationLogId,
@@ -237,15 +243,18 @@ class ServerLLMTrace implements LLMTrace {
       });
     }
     this.chatSpan.end();
+    this.observation?.close();
   }
 
   onFirstChunk() {
+    this.observation?.firstChunk();
     if (this.firstChunkAt === undefined) {
       this.firstChunkAt = Date.now() - this.llmStartTime;
     }
   }
 
   recordResult(output: LLMAttemptOutput) {
+    this.observation?.result(output);
     return this.run(async () => {
       log('[%s] call_llm completed', this.operationLogId);
       this.chatSpan.setAttributes(
@@ -307,6 +316,16 @@ export class ServerLLMTransport implements LLMTransport {
   private readonly modelRuntimePromises = new Map<
     string,
     ReturnType<ServerLLMTransport['createModelRuntime']>
+  >();
+
+  /**
+   * One raw `ai_providers` row read per provider for this request, shared by
+   * runtime initialization and the Responses API preference lookup. The
+   * keyVaults stay encrypted until `initModelRuntimeFromDB` decrypts them.
+   */
+  private readonly providerConfigPromises = new Map<
+    string,
+    Promise<ProviderConfigSnapshot | undefined>
   >();
 
   /**
@@ -717,12 +736,35 @@ export class ServerLLMTransport implements LLMTransport {
     }
   }
 
+  private loadProviderConfig(provider: string): Promise<ProviderConfigSnapshot | undefined> {
+    let promise = this.providerConfigPromises.get(provider);
+    if (!promise) {
+      promise = new AiProviderModel(this.ctx.serverDB, this.ctx.userId!, this.ctx.workspaceId)
+        .getAiProviderById(provider, async (encryptedKeyVaults) => encryptedKeyVaults)
+        .then((providerConfig) =>
+          providerConfig
+            ? {
+                config: providerConfig.config,
+                keyVaults:
+                  typeof providerConfig.keyVaults === 'string' ? providerConfig.keyVaults : null,
+                settings: providerConfig.settings,
+              }
+            : undefined,
+        );
+      this.providerConfigPromises.set(provider, promise);
+      // A retry reads the row again instead of repeating a failed read.
+      promise.catch(() => this.providerConfigPromises.delete(provider));
+    }
+    return promise;
+  }
+
   private createModelRuntime(provider: string) {
     return initModelRuntimeFromDB(
       this.ctx.serverDB,
       this.ctx.userId!,
       provider,
       this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -732,6 +774,7 @@ export class ServerLLMTransport implements LLMTransport {
       this.ctx.userId!,
       provider,
       this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -837,6 +880,7 @@ export class ServerLLMTransport implements LLMTransport {
       // (`fitLlmRelayDeadlines`) and keep their partials themselves.
       enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
+      executionModel: input.context.executionModel,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,
       model: input.model,

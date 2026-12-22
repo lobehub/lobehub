@@ -12,8 +12,10 @@ import {
   TopicMigrationPlaceholder,
   useTopicMigrationPending,
 } from '@/features/AgentTransferMigration';
+import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
+import { VLIST_CLASS_NAME } from '@/features/Conversation/ChatList/constants';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
@@ -42,6 +44,8 @@ import MessageFromUrl from './MainChatInput/MessageFromUrl';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
 
+const FLOATING_HEADER_SPACE = 44;
+
 const styles = createStaticStyles(({ css }) => ({
   // When the chat column is wide enough for the header to float above the
   // full-bleed list (see Conversation/Header), this in-list spacer keeps the
@@ -52,7 +56,41 @@ const styles = createStaticStyles(({ css }) => ({
     height: 0;
 
     @container agent-chat-layout (min-width: 1200px) {
-      height: 44px;
+      height: ${FLOATING_HEADER_SPACE}px;
+    }
+  `,
+  // The standard scrollbar-width / scrollbar-color have no track inset, so the
+  // floating list opts back into the -webkit- scrollbar to start its track at
+  // the first message instead of under the floating header.
+  messageViewport: css`
+    @container agent-chat-layout (min-width: 1200px) {
+      .${VLIST_CLASS_NAME} {
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar {
+        width: 0.75em;
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar-track {
+        margin-block-start: ${FLOATING_HEADER_SPACE}px;
+        background-color: transparent;
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar-thumb {
+        border: 3px solid transparent;
+        border-radius: 10px;
+        background-clip: content-box;
+      }
+
+      .${VLIST_CLASS_NAME}:hover::-webkit-scrollbar-thumb {
+        background-color: ${cssVar.colorFill};
+      }
+
+      .${VLIST_CLASS_NAME}::-webkit-scrollbar-thumb:hover {
+        background-color: ${cssVar.colorFillSecondary};
+      }
     }
   `,
 }));
@@ -148,6 +186,7 @@ const Conversation = memo(() => {
     >
       <SplitDropZone>
         <Flexbox
+          className={styles.messageViewport}
           flex={1}
           width={'100%'}
           style={{
@@ -218,6 +257,7 @@ const Conversation = memo(() => {
           in the URL, so the send fires once the backfill lands. */}
       {!topicPending && (
         <Suspense>
+          <ModelFromUrl />
           <MessageFromUrl />
         </Suspense>
       )}

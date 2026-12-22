@@ -15,12 +15,16 @@ export interface ActiveConversationCoordinate {
   routeAgentId?: string;
   search: string;
   threadId: string | null;
+  /** `/topic` (workspace-prefixed) when the route is a standalone `/topic/:topicId` page. */
+  topicBasePath?: string;
   topicId: string | null;
 }
 
 interface ResolveActiveConversationCoordinateOptions {
   params: { aid?: string; gid?: string; projectId?: string; topicId?: string };
   resolvedAgentId?: string;
+  /** The agent that owns a standalone `/topic/:topicId` route, once known. */
+  topicAgentId?: string;
   url: string;
   workspaceSlug?: string | null;
 }
@@ -28,6 +32,7 @@ interface ResolveActiveConversationCoordinateOptions {
 export const resolveActiveConversationCoordinate = ({
   params,
   resolvedAgentId,
+  topicAgentId,
   url,
   workspaceSlug,
 }: ResolveActiveConversationCoordinateOptions): ActiveConversationCoordinate => {
@@ -65,9 +70,25 @@ export const resolveActiveConversationCoordinate = ({
     segments[projectSegmentIndex + 1] === params.projectId &&
     segments[projectSegmentIndex + 2] === 'topic' &&
     (projectSuffixLength === 0 || (projectSuffixLength === 1 && params.topicId !== undefined));
-  const isConversation = agentConversation || groupConversation || projectConversation;
+  // `/topic/:topicId` (or `/:workspaceSlug/topic/:topicId`): the conversation
+  // beside the Home sidebar. Its agent comes from the topic, not the URL.
+  const topicConversation =
+    !params.aid &&
+    !params.gid &&
+    !params.projectId &&
+    !!params.topicId &&
+    segments.length >= 2 &&
+    segments.at(-2) === 'topic' &&
+    segments.at(-1) === params.topicId;
+  const routePrefix = topicConversation ? segments.slice(0, -2) : [];
+  const isConversation =
+    agentConversation || groupConversation || projectConversation || topicConversation;
   const agentBasePath =
-    agentSegmentIndex >= 0 ? `/${segments.slice(0, agentSegmentIndex + 2).join('/')}` : undefined;
+    agentSegmentIndex >= 0
+      ? `/${segments.slice(0, agentSegmentIndex + 2).join('/')}`
+      : topicConversation && topicAgentId
+        ? `/${[...routePrefix, 'agent', topicAgentId].join('/')}`
+        : undefined;
   const groupBasePath =
     groupSegmentIndex >= 0 ? `/${segments.slice(0, groupSegmentIndex + 2).join('/')}` : undefined;
   const projectBasePath = projectConversation
@@ -76,7 +97,11 @@ export const resolveActiveConversationCoordinate = ({
 
   return {
     agentBasePath,
-    agentId: params.aid ? resolvedAgentId || params.aid : undefined,
+    agentId: params.aid
+      ? resolvedAgentId || params.aid
+      : topicConversation
+        ? topicAgentId
+        : undefined,
     groupBasePath,
     groupId: groupSegmentIndex >= 0 ? params.gid : undefined,
     hash: location.hash,
@@ -88,6 +113,7 @@ export const resolveActiveConversationCoordinate = ({
     routeAgentId: params.aid,
     search: location.search,
     threadId: isConversation ? location.searchParams.get('thread') : null,
+    topicBasePath: topicConversation ? `/${[...routePrefix, 'topic'].join('/')}` : undefined,
     topicId: isConversation ? params.topicId || null : null,
   };
 };
@@ -97,8 +123,12 @@ export const buildActiveConversationUrl = (
   topicId: string | null,
   threadId: string | null,
 ) => {
+  // A standalone topic switches to another `/topic/:id`; a new (unsaved)
+  // conversation has no topic page, so it continues in the agent's chat.
   const basePath =
-    coordinate.groupBasePath || coordinate.agentBasePath || coordinate.projectBasePath;
+    coordinate.topicBasePath && topicId
+      ? coordinate.topicBasePath
+      : coordinate.groupBasePath || coordinate.agentBasePath || coordinate.projectBasePath;
   if (!basePath) {
     return `${coordinate.pathname}${coordinate.search}${coordinate.hash}`;
   }

@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRuntimeService } from '..';
+import { SubAgentBridgeUndeliverableError } from '../subAgentBridgeError';
 import { setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -198,6 +199,26 @@ describe('AgentRuntimeService sub-agent timeout', () => {
         }),
       );
       expect(result.nextStepScheduled).toBe(true);
+    });
+
+    it('acks the watchdog when the parent placeholder is gone', async () => {
+      mockCoordinator.loadAgentStatus.mockResolvedValue('running');
+      mockCoordinator.loadAgentState.mockResolvedValue({ status: 'running' });
+      vi.spyOn(service, 'interruptOperation').mockResolvedValue(true);
+      vi.spyOn(service, 'completeSubAgentBridge').mockRejectedValue(
+        new SubAgentBridgeUndeliverableError('placeholder_gone', {
+          parentOperationId: 'parent-op-1',
+          toolMessageId: 'tool-msg-1',
+        }),
+      );
+
+      const result = await service.executeStep({
+        operationId: 'child-op-1',
+        stepIndex: 0,
+        subAgentTimeout: timeoutParams,
+      } as any);
+
+      expect(result).toMatchObject({ nextStepScheduled: false, success: true });
     });
   });
 

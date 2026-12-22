@@ -68,6 +68,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         labels: {
           'automations': t('tab.automations'),
           'channel': t('tab.integration'),
+          'credentials': t('creds.agent.title', { ns: 'setting' }),
           'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
           'environment': t('tab.environment'),

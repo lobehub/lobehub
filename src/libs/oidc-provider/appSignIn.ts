@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import type { NextResponse } from 'next/server';
-
 import { authEnv } from '@/envs/auth';
+import { appendSetCookie } from '@/server/utils/routeRequest';
 import { findAppSignIn } from '@/utils/oidcAppSignIn';
 
 /**
@@ -66,19 +65,18 @@ const appAuthorization = (authorizationUrl: URL) => {
  * Mark a signed-out app authorization on its way to the sign-in page. Other redirects, and an
  * authorization without `state`, are left unmarked and keep the confirmation page.
  */
-export const markAppSignInStarted = (
-  response: NextResponse,
+export const markAppSignInStarted = <T extends Response>(
+  response: T,
   authorizationUrl: URL,
-  now = Date.now(),
+  { cookieDomain, now = Date.now() }: { cookieDomain?: string; now?: number } = {},
 ) => {
   const authorization = appAuthorization(authorizationUrl);
   if (!authorization) return response;
   const value = encodeStarted({ at: now, ...authorization });
   if (!value) return response;
 
-  // Through `response.cookies`: a raw Set-Cookie header would be dropped the next time anything
-  // else on the way out sets a cookie with that API.
-  response.cookies.set(APP_SIGN_IN_STARTED_COOKIE, value, {
+  appendSetCookie(response, APP_SIGN_IN_STARTED_COOKIE, value, {
+    ...(cookieDomain ? { domain: cookieDomain } : {}),
     httpOnly: true,
     maxAge: STARTED_MAX_AGE_SECONDS,
     path: '/',
@@ -88,8 +86,8 @@ export const markAppSignInStarted = (
   return response;
 };
 
-export const clearAppSignInStarted = (response: NextResponse) => {
-  response.cookies.delete(APP_SIGN_IN_STARTED_COOKIE);
+export const clearAppSignInStarted = <T extends Response>(response: T) => {
+  appendSetCookie(response, APP_SIGN_IN_STARTED_COOKIE, '', { expires: new Date(0) });
   return response;
 };
 

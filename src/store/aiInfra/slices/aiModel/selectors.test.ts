@@ -1,13 +1,12 @@
-import { AiModelSourceEnum } from 'model-bank';
+import { AiModelSourceEnum, type AiProviderModelListItem } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
-import { createReplicaState } from '@/libs/replica';
-import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
+import { type AIProviderStoreState, initialState } from '@/store/aiInfra/initialState';
 
 import { aiModelSelectors } from './selectors';
 
 describe('aiModelSelectors', () => {
-  const models = [
+  const models: AiProviderModelListItem[] = [
     {
       id: 'model1',
       type: 'chat',
@@ -36,11 +35,11 @@ describe('aiModelSelectors', () => {
   ];
 
   const mockState: AIProviderStoreState = {
+    ...initialState,
     // The model list is a replica keyed by provider; the selectors read the
     // active provider's entry.
     activeAiProvider: 'provider1',
     aiModelListMap: { provider1: models },
-    aiModelListReplica: createReplicaState(),
     builtinAiModelList: [],
     modelSearchKeyword: '',
     aiModelLoadingIds: ['model2'],
@@ -357,6 +356,46 @@ describe('aiModelSelectors', () => {
         levels: ['low', 'medium', 'high'],
       });
       expect(aiModelSelectors.isModelHasReasoningControls('gpt-x', 'lobehub')(state)).toBe(true);
+    });
+  });
+
+  describe('saved model chat config', () => {
+    const withModel = (extendParams: string[], saved?: object) =>
+      ({
+        builtinAiModelList: [],
+        enabledAiModels: [{ id: 'm', providerId: 'p', settings: { extendParams } }],
+        modelReasoningConfigMap: saved ? { 'p/m': saved } : {},
+      }) as any;
+
+    it('loads the config for a model whose only control is preserveThinking', () => {
+      const state = withModel(['preserveThinking']);
+      expect(aiModelSelectors.isModelHasReasoningControls('m', 'p')(state)).toBe(false);
+      expect(aiModelSelectors.isModelHasChatConfig('m', 'p')(state)).toBe(true);
+      expect(aiModelSelectors.isModelHasChatConfig('m', 'p')(withModel(['urlContext']))).toBe(
+        false,
+      );
+    });
+
+    it('keeps preserveThinking out of the agent params form', () => {
+      const only = withModel(['preserveThinking']);
+      expect(aiModelSelectors.isModelHasExtendParams('m', 'p')(only)).toBe(false);
+      expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(only)).toBe(false);
+
+      const mixed = withModel(['preserveThinking', 'urlContext']);
+      expect(aiModelSelectors.isModelHasExtendParams('m', 'p')(mixed)).toBe(true);
+      expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(mixed)).toBe(true);
+    });
+
+    it('pins only the reasoning picks onto a new topic', () => {
+      const state = withModel(['preserveThinking'], {
+        preserveThinking: true,
+        reasoningEffort: 'high',
+      });
+      expect(aiModelSelectors.modelReasoningPin('m', 'p')(state)).toEqual({
+        reasoningEffort: 'high',
+      });
+      expect(aiModelSelectors.isModelPreserveThinkingEnabled('m', 'p')(state)).toBe(true);
+      expect(aiModelSelectors.modelReasoningPin('m', 'p')(withModel([]))).toEqual({});
     });
   });
 

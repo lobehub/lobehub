@@ -348,7 +348,7 @@ describe('DocumentExplorerTree', () => {
     render(
       <DocumentExplorerTree
         agentId="agent-1"
-        data={[createDocument({ sourceType: null })]}
+        data={[createDocument({ sourceType: undefined })]}
         mutate={mutate}
       />,
       { wrapper: MemoryRouter },
