@@ -97,7 +97,10 @@ const GroupContent = memo<GroupContentProps>(
 
         setUploading(true);
         try {
-          const result = await uploadWithProgress({ file });
+          const result = await uploadWithProgress({
+            file,
+            owner: { kind: 'chat_group', type: 'avatar' },
+          });
           if (result?.url) {
             setNewAvatar(result.url);
           }

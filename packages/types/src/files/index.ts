@@ -67,15 +67,47 @@ export const FILE_OWNER_TYPES = [
 export type FileOwnerType = (typeof FILE_OWNER_TYPES)[number];
 
 /**
+ * The object behind an `avatar` or `other` owner, kept in `files.metadata.ownerKind`
+ * so the place that uses the file can be named and opened.
+ */
+export const FILE_OWNER_KINDS = [
+  // avatar
+  'agent',
+  'chat_group',
+  'knowledge_base',
+  'oauth_app',
+  'project',
+  'user',
+  'workspace',
+  // other
+  'acceptance',
+  'artboard',
+  'canvas',
+  'feedback',
+  'memory',
+  'sandbox',
+  'skill',
+] as const;
+export type FileOwnerKind = (typeof FILE_OWNER_KINDS)[number];
+
+/**
+ * The owner a client upload names. It never carries the owning object's id: the
+ * server binds that when it saves the object. `kind` names the object behind
+ * `avatar` and `other` (agent, workspace, meeting, …), kept in
+ * `files.metadata.ownerKind`.
+ */
+export interface FileUploadOwner {
+  kind?: FileOwnerKind;
+  type: FileOwnerType;
+}
+
+/**
  * A file's owner. `id` is the owning object's id, empty for `library` and for an
  * owner that does not exist yet at upload time (a message not yet sent); it is
- * bound once that object is created. `kind` names the object behind `avatar`
- * and `other` (agent, workspace, meeting, …), kept in `files.metadata.ownerKind`.
+ * bound once that object is created.
  */
-export interface FileOwner {
+export interface FileOwner extends FileUploadOwner {
   id?: string | null;
-  kind?: string;
-  type: FileOwnerType;
 }
 
 /** The owner of a file the user put in their library. */

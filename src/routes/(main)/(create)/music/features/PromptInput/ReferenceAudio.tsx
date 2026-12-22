@@ -73,6 +73,7 @@ const ReferenceAudio = memo<ReferenceAudioProps>(({ disabled }) => {
       try {
         const result = await uploadWithProgress({
           file,
+          owner: { type: 'generation' },
           onStatusUpdate: () => {},
           skipCheckFileType: true,
         });

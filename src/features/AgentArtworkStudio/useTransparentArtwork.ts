@@ -18,7 +18,7 @@ export const useTransparentArtwork = () => {
       if (!file) return url;
 
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({ file, owner: { kind: 'agent', type: 'avatar' } });
 
         return result?.url || url;
       } catch (error) {

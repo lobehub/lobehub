@@ -236,6 +236,7 @@ export const useDocumentTreeOps = ({
             abortController,
             file,
             onStatusUpdate: dispatchDockFileList,
+            owner: { type: 'document' },
             skipCheckFileType: true,
             source: FileSource.AgentDocument,
             uploadId,

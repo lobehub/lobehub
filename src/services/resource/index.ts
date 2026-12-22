@@ -184,6 +184,7 @@ export class ResourceService {
           fileType: params.fileType,
           hash: params.hash,
           name: params.name,
+          owner: { type: 'library' },
           parentId: params.parentId,
           size: params.size,
           url: params.url,

@@ -7,7 +7,7 @@ import { fileService } from '@/services/file';
 import { hashFile } from '@/services/hashFile';
 import { type SignedUpload, uploadService } from '@/services/upload';
 import type { StoreSetter } from '@/store/types';
-import type { UploadFileItem } from '@/types/files';
+import type { FileUploadOwner, UploadFileItem } from '@/types/files';
 import { getAudioDuration } from '@/utils/client/audioDuration';
 import { getImageDimensions } from '@/utils/client/imageDimensions';
 import { getImageThumbhash } from '@/utils/client/imageThumbhash';
@@ -44,6 +44,8 @@ interface UploadWithProgressParams {
   fileMetadata?: Record<string, unknown>;
   knowledgeBaseId?: string;
   onStatusUpdate?: OnStatusUpdate;
+  /** What the upload belongs to: `library` for material put in the Drive, else the surface it is attached to. */
+  owner: FileUploadOwner;
   parentId?: string;
   /**
    * Optional flag to indicate whether to skip the file type check.
@@ -123,6 +125,7 @@ export class FileUploadActionImpl {
 
   uploadBase64FileWithProgress = async (
     base64: string,
+    owner: FileUploadOwner,
   ): Promise<UploadWithProgressResult | undefined> => {
     let uploadedPathname: string | undefined;
     try {
@@ -140,6 +143,7 @@ export class FileUploadActionImpl {
         hash,
         metadata: { ...metadata, ...dimensions, ...(thumbhash && { thumbhash }) },
         name: metadata.filename,
+        owner,
         size,
         url: metadata.path,
       });
@@ -165,6 +169,7 @@ export class FileUploadActionImpl {
     visibility,
     fileMetadata,
     conversationAgentId,
+    owner,
     workspaceId,
   }: UploadWithProgressParams): Promise<UploadWithProgressResult | undefined> => {
     const statusId = uploadId ?? file.name;
@@ -280,6 +285,7 @@ export class FileUploadActionImpl {
             ...(durationMs === undefined ? {} : { durationMs }),
           },
           name: normalizedFile.name,
+          owner,
           parentId,
           size: normalizedFile.size,
           source,

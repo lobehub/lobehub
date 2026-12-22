@@ -166,6 +166,7 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
             const uploadResult = await useFileStore.getState().uploadWithProgress({
               file,
               knowledgeBaseId,
+              owner: { type: 'library' },
             });
 
             if (!uploadResult) {

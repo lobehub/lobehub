@@ -13,6 +13,7 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
 import {
+  FILE_OWNER_KINDS,
   FILE_OWNER_TYPES,
   type FileOwner,
   FileSource,
@@ -115,7 +116,7 @@ export const uploadRouter = router({
          */
         owner: z
           .strictObject({
-            kind: z.string().max(64).optional(),
+            kind: z.enum(FILE_OWNER_KINDS).optional(),
             type: z.enum(FILE_OWNER_TYPES),
           })
           .optional(),

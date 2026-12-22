@@ -20,6 +20,7 @@ const uploadArchive = async (file: File) => {
       hash: sha256(await file.arrayBuffer()),
       metadata: {},
       name: file.name,
+      owner: { kind: 'skill', type: 'other' },
       size: file.size,
       url: data.path,
     });
