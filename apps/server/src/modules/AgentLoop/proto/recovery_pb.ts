@@ -2,14 +2,8 @@
 // @generated from file lobehub/loop/v1/recovery.proto (package lobehub.loop.v1, syntax proto3)
 
 import type { Message } from '@bufbuild/protobuf';
-import {
-  fileDesc,
-  type GenFile,
-  type GenMessage,
-  type GenService,
-  messageDesc,
-  serviceDesc,
-} from '@bufbuild/protobuf/codegenv2';
+import type { GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
+import { fileDesc, messageDesc, serviceDesc } from '@bufbuild/protobuf/codegenv2';
 
 /**
  * Describes the file lobehub/loop/v1/recovery.proto.

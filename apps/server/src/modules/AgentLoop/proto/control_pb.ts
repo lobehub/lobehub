@@ -2,17 +2,13 @@
 // @generated from file lobehub/loop/v1/control.proto (package lobehub.loop.v1, syntax proto3)
 
 import type { Message } from '@bufbuild/protobuf';
-import {
-  fileDesc,
-  type GenFile,
-  type GenMessage,
-  type GenService,
-  messageDesc,
-  serviceDesc,
-} from '@bufbuild/protobuf/codegenv2';
+import type { GenFile, GenMessage, GenService } from '@bufbuild/protobuf/codegenv2';
+import { fileDesc, messageDesc, serviceDesc } from '@bufbuild/protobuf/codegenv2';
 
-import { type Action, file_lobehub_loop_v1_action } from './action_pb';
-import { file_lobehub_loop_v1_plan, type GatewayRoute, type Plan, type Versions } from './plan_pb';
+import type { Action } from './action_pb';
+import { file_lobehub_loop_v1_action } from './action_pb';
+import type { GatewayRoute, Plan, Versions } from './plan_pb';
+import { file_lobehub_loop_v1_plan } from './plan_pb';
 
 /**
  * Describes the file lobehub/loop/v1/control.proto.
