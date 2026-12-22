@@ -413,14 +413,43 @@ export const MODEL_REASONING_CONFIG_KEYS = Object.keys(
   AiModelReasoningConfigSchema.shape,
 ) as (keyof AiModelReasoningConfig)[];
 
+/** The reasoning fields alone, e.g. what a topic pins out of the user's model settings. */
+export const pickReasoningConfig = (
+  config?: AiModelReasoningConfig | null,
+): AiModelReasoningConfig => {
+  const result: AiModelReasoningConfig = {};
+  if (!config) return result;
+
+  for (const key of MODEL_REASONING_CONFIG_KEYS) {
+    const value = config[key];
+    if (value !== undefined) (result as Record<string, unknown>)[key] = value;
+  }
+
+  return result;
+};
+
+/**
+ * Everything the user saves per model instance (`ai_models.config.chatConfig`):
+ * the reasoning picks plus settings that topics do not pin.
+ */
+export interface AiModelChatConfig extends AiModelReasoningConfig {
+  /** Replay historical reasoning. Set per model: agents and topics have no say. */
+  preserveThinking?: boolean;
+}
+
+export const AiModelChatConfigWriteSchema = z.intersection(
+  AiModelReasoningConfigWriteSchema,
+  z.object({ preserveThinking: z.boolean().optional() }),
+) as z.ZodType<AiModelChatConfig, AiModelChatConfig>;
+
 export const REASONING_MODES = ['standard', 'pro'] as const;
 
 export interface AiModelConfig {
   /**
-   * User-level default reasoning params for this model instance; see
-   * AiModelReasoningConfig. Not synced from remote model lists.
+   * User-level chat settings for this model instance; see
+   * AiModelChatConfig. Not synced from remote model lists.
    */
-  chatConfig?: AiModelReasoningConfig;
+  chatConfig?: AiModelChatConfig;
 
   /**
    * used in azure and volcengine

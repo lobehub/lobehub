@@ -42,6 +42,7 @@ import { normalizeImageGenerationParams } from '@/utils/normalizeImageGeneration
 import { generateUniqueSeeds } from '@/utils/number';
 
 import { buildEnabledImageProviderModels } from './defaultModel';
+import type { DynamicImageParamAdjustment } from './utils';
 import {
   applyLookupPricingParamDefaults,
   findImageTaskViolation,
@@ -49,6 +50,7 @@ import {
   findUnsupportedLookupPricingParam,
   NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS,
   normalizeDynamicImageReferenceParams,
+  sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -267,6 +269,14 @@ export const imageRouter = router({
           }
         }
 
+        if (isDynamicallyRouted) {
+          const adjustments: DynamicImageParamAdjustment[] = [];
+          params = sanitizeDynamicImageParamValues(params, parametersSchema, adjustments);
+          if (adjustments.length > 0) {
+            log('Sanitized dynamic image params for %s/%s: %O', provider, model, adjustments);
+          }
+        }
+
         const imageTaskViolation = findImageTaskViolation(params, imageNum, parametersSchema);
         if (imageTaskViolation) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: imageTaskViolation });
@@ -367,9 +377,50 @@ export const imageRouter = router({
       // when prices are keyed `1K`) before charging, instead of an opaque cost-computation 400.
       // Only where precharge computes a price: without business features nothing is priced, and
       // provider-valid values the table omits (e.g. xAI `quality: "auto"`) must keep working.
-      const unsupportedLookup = ENABLE_BUSINESS_FEATURES
+      let unsupportedLookup = ENABLE_BUSINESS_FEATURES
         ? await findUnsupportedLookupPricingParam(generationParams, resolvedModelId, provider)
         : undefined;
+      if (unsupportedLookup && isDynamicallyRouted) {
+        // On dynamically routed requests, optional param values absent from the target
+        // model's lookup price table (e.g. enum/price-table drift or a card without an enum)
+        // fall back to the target model's defaults instead of failing precharge. Loop until
+        // no further offending keys can be removed because `findUnsupportedLookupPricingParam`
+        // reports one param at a time.
+        const strippedLookupKeys = new Set<string>();
+        while (unsupportedLookup) {
+          const offendingKeys = unsupportedLookup.param
+            .split(' + ')
+            .filter(
+              (key) =>
+                !NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS.has(key) && !strippedLookupKeys.has(key),
+            );
+          if (offendingKeys.length === 0) break;
+
+          for (const key of offendingKeys) strippedLookupKeys.add(key);
+          const strippedParams = Object.fromEntries(
+            Object.entries(generationParams).filter(([key]) => !strippedLookupKeys.has(key)),
+          ) as typeof generationParams;
+          generationParams = await applyLookupPricingParamDefaults(
+            strippedParams,
+            resolvedModelId,
+            provider,
+          );
+          configForDatabase = Object.fromEntries(
+            Object.entries(configForDatabase).filter(([key]) => !strippedLookupKeys.has(key)),
+          ) as typeof configForDatabase;
+          unsupportedLookup = await findUnsupportedLookupPricingParam(
+            generationParams,
+            resolvedModelId,
+            provider,
+          );
+        }
+
+        if (strippedLookupKeys.size > 0) {
+          log('Reset unpriced dynamic lookup params for %s/%s to defaults: %O', provider, model, [
+            ...strippedLookupKeys,
+          ]);
+        }
+      }
       if (unsupportedLookup) {
         throw new TRPCError({
           code: 'BAD_REQUEST',

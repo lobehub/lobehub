@@ -315,6 +315,11 @@ export interface RunAgentSnapshot extends Partial<LobeAgentConfig> {
   /** Agent-row description; surfaces in tracing spans and skill placeholders. */
   description?: string | null;
   id?: string;
+  /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
   slug?: string | null;
   /**
    * Raw callSubAgent chatConfig override, stamped alongside the merged
@@ -784,6 +789,31 @@ export interface AgentState {
      * model has ignored that feedback too many turns in a row.
      */
     overBudgetRounds?: number;
+    /**
+     * Tool call ids dispatched by the latest turn. Their results are read back
+     * from `messages` on the next turn to update {@link staleResults}.
+     */
+    pendingCallIds?: string[];
+    /**
+     * Results that carried something new so far: a call's first result, or one
+     * that differs from that call's previous result. A repeat is only stale
+     * when this has not moved since the call last ran.
+     */
+    novelResults?: number;
+    /**
+     * Per hashed call signature (tool + normalized arguments): the hash of its
+     * latest result, the {@link novelResults} value when it came back, and how
+     * many times in a row it came back unchanged with nothing new in between.
+     * Unlike `counts` it spans the whole operation, so a model alternating
+     * between two reads (which resets `counts` every turn) is still caught.
+     * `resultKey` identifies the result (its tool message id, else the call
+     * id): a repeat only counts while that result is still in `messages`, not
+     * after compression folded it.
+     */
+    staleResults?: Record<
+      string,
+      { hash: string; novel: number; resultKey?: string; stale: number }
+    >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:
      * 'done'` — the turn was finalized without tool calls, which is what

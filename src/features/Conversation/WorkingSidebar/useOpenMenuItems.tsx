@@ -8,6 +8,7 @@ import { useMcpAppEntrypoints } from '@/features/MCPApp/useMcpAppEntrypoints';
 import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
 
 import { BROWSER_TAB_KEY, type SidebarTabDescriptor } from './dynamicTabs';
+import { usePublishLinkApps } from './usePublishLinkApps';
 
 interface OpenMenuOptions {
   agentId?: string;
@@ -41,6 +42,7 @@ export const useOpenMenuItems = ({
 }: OpenMenuOptions) => {
   const { t } = useTranslation(['chat', 'setting', 'plugin']);
   const entries = useMcpAppEntrypoints(agentId, topicId);
+  usePublishLinkApps({ agentId, available: !!mcpAppsAvailable, entries, scope, topicId });
   return useCallback((): DropdownItem[] => {
     const itemOf = (key: string): DropdownItem | undefined => {
       const tab = availableTabs.get(key);

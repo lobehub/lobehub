@@ -344,6 +344,9 @@ interface SharedRolldownOutputOptions {
   // entry modules so the first-screen catch-all is split per entry set instead
   // of merging every entry's static graph into one chunk.
   initialEntries?: Record<string, string>;
+  // Copies small lazy common chunks into their importers to cut route requests.
+  // Rolldown rejects it unless the build sets preserveEntrySignatures: false.
+  inlineChunks?: { maxSize: number };
   // Without initialEntries, multi-entry builds must opt out: a constant-name
   // catch-all would merge every entry's static graph.
   splitInitial?: boolean;
@@ -458,7 +461,7 @@ const splitByInitial = (
 // Recursive dependency capture ignores the $initial tag: a lazy group would
 // drag first-screen modules into its chunk and the entry would then preload it.
 // Groups capture only matched modules; dependencies fall back to automatic
-// entry-set chunking. Requires preserveEntrySignatures: 'allow-extension'.
+// entry-set chunking. Requires preserveEntrySignatures: 'allow-extension' or false.
 export const createSharedRolldownOutput = (options: SharedRolldownOutputOptions = {}) => {
   const groups: Group[] = [
     // The canvas runtime's own modules carry page-level CSS (base.css styles
@@ -487,9 +490,16 @@ export const createSharedRolldownOutput = (options: SharedRolldownOutputOptions 
   return {
     chunkFileNames: sharedChunkFileNames,
     strictExecutionOrder: options.strictExecutionOrder ?? true,
-    codeSplitting: splitInitial
-      ? { groups: splitByInitial(groups, label), includeDependenciesRecursively: false }
-      : { groups },
+    codeSplitting: {
+      ...(splitInitial
+        ? { groups: splitByInitial(groups, label), includeDependenciesRecursively: false }
+        : { groups }),
+      // sharedChunkFileNames files any chunk holding a devtools module under
+      // devtools/, so a copy would drop a product chunk from preload and precache.
+      ...(options.inlineChunks && {
+        inlineChunks: { ...options.inlineChunks, exclude: isDeferredDevtoolsSource },
+      }),
+    },
   };
 };
 

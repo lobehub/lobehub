@@ -12,8 +12,10 @@ import type { LobeAgentChatConfig } from '@lobechat/types';
 import { normalizeAgentChatConfigMode } from '@lobechat/types';
 import debug from 'debug';
 import {
+  type AiModelChatConfig,
   type AiModelReasoningConfig,
   type ExtendParamsType,
+  pickReasoningConfig,
   resolveReasoningEffortLevel,
   resolveReasoningEffortSettings,
 } from 'model-bank';
@@ -119,34 +121,64 @@ export const resolveModelExtendParamList = async (
   };
 };
 
-/**
- * Reasoning fields resolve as: topic pin → user-level model-instance config.
- * The pin only counts when the topic pinned exactly this model (a sub-agent
- * `modelOverride` or a stale snapshot must not leak another model's effort)
- * and, in a group topic, when it belongs to the agent that is answering.
- */
-const resolveReasoningConfig = async (
+/** The topic's reasoning pin, when it applies to this very model and agent. */
+const resolveTopicReasoningPin = async (
   request: ModelParamsRequest,
   providers: ModelParamsProviders,
 ): Promise<AiModelReasoningConfig | undefined> => {
   const { model, provider, topicId } = request;
-  if (topicId && providers.findTopicReasoningPin) {
-    const { findTopicReasoningPin } = providers;
-    const pin = await attempt('topicReasoningPin', () => findTopicReasoningPin(topicId));
-    // An empty pin is a pin (the model defaults); a legacy topic without one
-    // follows the user-level config until the user pins something.
-    if (
-      pin?.model === model &&
-      pin.provider === provider &&
-      (!pin.groupId || pin.agentId === request.agent.id) &&
-      pin.reasoningConfig
-    ) {
-      return pin.reasoningConfig;
-    }
-  }
-  return attempt('modelReasoningConfig', () =>
-    providers.getModelReasoningConfig?.(model, provider),
-  );
+  const { findTopicReasoningPin } = providers;
+  if (!topicId || !findTopicReasoningPin) return;
+
+  const pin = await attempt('topicReasoningPin', () => findTopicReasoningPin(topicId));
+  // An empty pin is a pin (the model defaults); a legacy topic without one
+  // follows the user-level config until the user pins something.
+  if (
+    pin?.model === model &&
+    pin.provider === provider &&
+    (!pin.groupId || pin.agentId === request.agent.id) &&
+    pin.reasoningConfig
+  )
+    return pin.reasoningConfig;
+};
+
+/**
+ * The per-model chat settings that apply to this run, read only for models that
+ * can consume them.
+ *
+ * Reasoning fields resolve as: topic pin → user-level model-instance config.
+ * The pin only counts when the topic pinned exactly this model (a sub-agent
+ * `modelOverride` or a stale snapshot must not leak another model's effort)
+ * and, in a group topic, when it belongs to the agent that is answering.
+ *
+ * `preserveThinking` is never pinned: it always comes from the user-level
+ * config, so a change reaches topics that already exist.
+ */
+const resolveModelChatConfig = async (
+  request: ModelParamsRequest,
+  providers: ModelParamsProviders,
+  {
+    modelExtendParams,
+    modelHasReasoningControls,
+  }: Pick<ResolvedModelExtendParamList, 'modelExtendParams' | 'modelHasReasoningControls'>,
+): Promise<AiModelChatConfig | undefined> => {
+  const declaresPreserveThinking = !!modelExtendParams?.includes('preserveThinking');
+  const pin = modelHasReasoningControls
+    ? await resolveTopicReasoningPin(request, providers)
+    : undefined;
+  const needsUserConfig = declaresPreserveThinking || (modelHasReasoningControls && !pin);
+  const userConfig = needsUserConfig
+    ? await attempt('modelReasoningConfig', () =>
+        providers.getModelReasoningConfig?.(request.model, request.provider),
+      )
+    : undefined;
+  if (!pin) return userConfig;
+
+  const preserveThinking = declaresPreserveThinking ? userConfig?.preserveThinking : undefined;
+  return {
+    ...pickReasoningConfig(pin),
+    ...(preserveThinking === undefined ? {} : { preserveThinking }),
+  };
 };
 
 /**
@@ -165,15 +197,15 @@ export const readFrozenModelFacts = async (
   const {
     canonicalModelCard,
     modelCard,
+    modelExtendParams,
     modelHasReasoningControls,
     modelReasoningEffort,
     userModelRow,
   } = await resolveModelExtendParamList(request, providers);
-  // Read the reasoning sources only for models that can consume them, exactly
-  // as the per-attempt rules do: a non-reasoning model freezes none.
-  const reasoningConfig = modelHasReasoningControls
-    ? await resolveReasoningConfig(request, providers)
-    : undefined;
+  const reasoningConfig = await resolveModelChatConfig(request, providers, {
+    modelExtendParams,
+    modelHasReasoningControls,
+  });
 
   // Deployment-catalog providers (Azure, Volcengine Ark, Spark) address the
   // request model by the card's `config.deploymentName`, and the transport
@@ -289,27 +321,28 @@ export const resolveModelParams = async (
     (provider === ModelProvider.LobeHub ? canonicalModelCard?.displayName : undefined) ??
     undefined;
 
-  // Only read the reasoning sources when the model can actually consume them
-  // (`applyModelExtendParams` ignores them otherwise) — this runs on every
-  // LLM attempt, so non-reasoning models must not pay the extra reads.
-  const modelReasoningConfig = modelHasReasoningControls
-    ? await resolveReasoningConfig(request, providers)
-    : undefined;
+  const modelChatConfig = await resolveModelChatConfig(request, providers, {
+    modelExtendParams,
+    modelHasReasoningControls,
+  });
 
   const subAgentChatConfigOverride = request.agent.subAgentChatConfigOverride ?? undefined;
+  const { preserveThinkingOverride } = request.agent;
+  const preserveThinkingConfigured =
+    preserveThinkingOverride === undefined
+      ? modelChatConfig?.preserveThinking
+      : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
-  const effectiveChatConfig =
-    chatConfig || modelReasoningConfig || subAgentChatConfigOverride || modelReasoningEffort
+  const effectiveChatConfig: LobeAgentChatConfig | undefined =
+    chatConfig || modelChatConfig || subAgentChatConfigOverride || modelReasoningEffort
       ? resolveEffectiveReasoningChatConfig({
           agentChatConfig: chatConfig ?? {},
-          modelReasoningConfig,
+          modelReasoningConfig: modelChatConfig,
           subAgentReasoningOverrides: subAgentChatConfigOverride,
         })
       : undefined;
 
-  const preserveThinkingConfigured =
-    typeof chatConfig?.preserveThinking === 'boolean' ? chatConfig.preserveThinking : undefined;
   const modelSupportsPreserveThinkingFromCard =
     Array.isArray(modelExtendParams) && modelExtendParams.includes('preserveThinking');
   // Kimi K2.7+ Code has preserved thinking always active and cannot opt out.
@@ -335,12 +368,8 @@ export const resolveModelParams = async (
   const metaForcesPreserveThinking = provider === ModelProvider.Meta;
   const modelForcesPreserveThinking =
     kimiForcesPreserveThinking || deepseekForcesPreserveThinking || metaForcesPreserveThinking;
-  const providerSupportsPreserveThinkingFallback =
-    provider === 'qwen' || provider === 'zhipu' || provider === 'moonshot';
   const modelSupportsPreserveThinking =
-    modelForcesPreserveThinking ||
-    modelSupportsPreserveThinkingFromCard ||
-    (!modelCard && providerSupportsPreserveThinkingFallback);
+    modelForcesPreserveThinking || modelSupportsPreserveThinkingFromCard;
 
   const shouldReplayAssistantReasoning =
     (modelForcesPreserveThinking || preserveThinkingConfigured === true) &&
@@ -357,6 +386,7 @@ export const resolveModelParams = async (
         extendParams: modelExtendParams as ExtendParamsType[] | undefined,
         imageResolutions: modelImageResolutions,
         model,
+        preserveThinking: preserveThinkingConfigured,
         reasoningEffort: modelReasoningEffort,
       })
     : undefined;

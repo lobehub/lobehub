@@ -5,7 +5,12 @@ import {
   getActiveWorkspaceId,
   useActiveWorkspaceId,
 } from '@/business/client/hooks/useActiveWorkspaceId';
-import { createReplicaSlice, type ReplicaLens, type ReplicaSyncResult } from '@/libs/replica';
+import {
+  cacheScope,
+  createReplicaSlice,
+  type ReplicaLens,
+  type ReplicaSyncResult,
+} from '@/libs/replica';
 import { userService } from '@/services/user';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
@@ -69,7 +74,7 @@ export class BuiltinToolActionImpl {
     this.#uninstalledBuiltinTools = createReplicaSlice(uninstalledBuiltinToolsResource, {
       actionPrefix: n('uninstalledBuiltinTools'),
       fetcher: async ({ workspaceId }) => {
-        const userState = await userService.getUserState();
+        const userState = await userService.getUserState(cacheScope.get());
         return resolveUninstalledBuiltinTools(userState?.settings?.tool, workspaceId);
       },
       get,
@@ -183,7 +188,7 @@ export class BuiltinToolActionImpl {
     // before the replica is written (see the guard after the read).
     const scope = this.#uninstalledBuiltinTools.resource.scope.get();
 
-    const userState = await userService.getUserState();
+    const userState = await userService.getUserState(cacheScope.get());
     const tool = userState?.settings?.tool;
     const currentUninstalled = resolveUninstalledBuiltinTools(tool, workspaceId);
 

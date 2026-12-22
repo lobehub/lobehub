@@ -166,6 +166,27 @@ describe('resolveSandboxSessionConfig', () => {
     },
   );
 
+  it('falls back to a temporary sandbox without blocking once a retired drive has no quota', async () => {
+    mocks.getSandboxStorageAccess.mockReturnValue({
+      quotaBytes: null,
+      readOnly: true,
+      startsAt: '2026-01-10T00:00:00Z',
+    });
+    findById.mockResolvedValue({
+      createdAt: new Date('2026-01-01'),
+      metadata: { sandboxWorkingDirectory: '.' },
+    });
+    const placement = await resolve({ forExecution: true });
+    expect(placement).toEqual({
+      claim: null,
+      drive: 'personal',
+      mode: 'ephemeral',
+    });
+    expect(placement.executionBlocked).toBeUndefined();
+    expect(resolveSandboxStorageClaim).not.toHaveBeenCalled();
+    expect(mocks.driveFolderExists).not.toHaveBeenCalled();
+  });
+
   it('drops a stale drive binding on a newly created topic during the grace period', async () => {
     mocks.getSandboxStorageAccess.mockReturnValue({
       quotaBytes: 5,

@@ -1,10 +1,11 @@
-import type { SkillItem, SkillListItem } from '@lobechat/types';
+import type { SkillItem, SkillListItem, SkillVersionOrigin } from '@lobechat/types';
 import { merge } from '@lobechat/utils';
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import isEqual from 'fast-deep-equal';
 
 import type { NewAgentSkill } from '../schemas';
-import { agentSkills } from '../schemas';
-import type { LobeChatDatabase } from '../type';
+import { agentSkills, agentSkillVersions } from '../schemas';
+import type { LobeChatDatabase, Transaction } from '../type';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
@@ -50,6 +51,18 @@ const skillListColumns = {
   visibility: agentSkills.visibility,
 };
 
+/** What a library write records on the version it publishes. */
+export interface LibraryVersionMeta {
+  note?: string;
+  origin?: SkillVersionOrigin;
+}
+
+/** The columns a version snapshots: a write that changes none of them is not a new version. */
+const PACKAGE_COLUMNS = ['content', 'manifest', 'resources', 'zipFileHash'] as const;
+
+const packageChanged = (before: Partial<SkillItem>, after: Partial<SkillItem>) =>
+  PACKAGE_COLUMNS.some((key) => !isEqual(before[key] ?? null, after[key] ?? null));
+
 /**
  * The skill registry's `agent_skills` rows, as one library sees them.
  *
@@ -89,13 +102,55 @@ export class AgentSkillModel {
 
   // ========== Create ==========
 
-  create = async (data: Omit<NewAgentSkill, 'userId' | 'workspaceId'>): Promise<SkillItem> => {
-    const [result] = await this.db
-      .insert(agentSkills)
-      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, data))
-      .returning(skillItemColumns);
-    return result;
+  /**
+   * Creates a library skill at version 1. Every write that changes a library
+   * skill's package publishes a version in the same transaction, as the
+   * registry does for an agent's own skills (see `AgentSkillRegistryModel`),
+   * so every skill in `agent_skills` has a history that matches its row.
+   */
+  create = async (
+    data: Omit<NewAgentSkill, 'userId' | 'workspaceId'>,
+    meta: LibraryVersionMeta = {},
+  ): Promise<SkillItem> =>
+    this.db.transaction(async (tx) => {
+      const [result] = await tx
+        .insert(agentSkills)
+        .values(
+          buildWorkspacePayload(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            { ...data, latestVersion: 1 },
+          ),
+        )
+        .returning(skillItemColumns);
+      await this.insertVersion(tx, result, meta);
+      return result;
+    });
+
+  /** Snapshots `row` (already at its new `latestVersion`) as that version. */
+  private insertVersion = async (
+    tx: Transaction,
+    row: SkillItem,
+    { note, origin }: LibraryVersionMeta,
+  ) => {
+    await tx.insert(agentSkillVersions).values(
+      buildWorkspacePayload(
+        { userId: this.userId, workspaceId: this.workspaceId },
+        {
+          content: row.content ?? '',
+          manifest: row.manifest,
+          note: note ?? null,
+          origin: origin ?? { kind: 'editor' as const },
+          resources: row.resources ?? {},
+          skillId: row.id,
+          version: row.latestVersion!,
+          zipFileHash: row.zipFileHash ?? null,
+        },
+      ),
+    );
   };
+
+  /** The next version number, read from the row in the statement that writes it. */
+  private nextVersion = () => sql<number>`coalesce(${agentSkills.latestVersion}, 0) + 1`;
 
   // ========== Read ==========
 
@@ -209,7 +264,16 @@ export class AgentSkillModel {
 
   // ========== Update ==========
 
-  update = async (id: string, data: Partial<NewAgentSkill>): Promise<SkillItem> => {
+  /**
+   * Updates a skill; a change to its package publishes the next version (a
+   * skill written before versions existed starts at 1). A write that leaves
+   * the package as it was — a rename alone — publishes none.
+   */
+  update = async (
+    id: string,
+    data: Partial<NewAgentSkill>,
+    meta: LibraryVersionMeta = {},
+  ): Promise<SkillItem> => {
     // Editors merge partial manifest fields. Read under a row lock so this
     // merge cannot restore a previous package after a concurrent GitHub update.
     return this.db.transaction(async (tx) => {
@@ -219,12 +283,15 @@ export class AgentSkillModel {
         .from(agentSkills)
         .where(where)
         .for('update');
-      const updateData = merge(existing || {}, { ...data, updatedAt: new Date() });
+      const { latestVersion: _ignored, ...changes } = data;
+      const updateData = merge(existing || {}, { ...changes, updatedAt: new Date() });
+      const publishes = !!existing && packageChanged(existing, updateData);
       const [result] = await tx
         .update(agentSkills)
-        .set(updateData)
+        .set({ ...updateData, latestVersion: publishes ? this.nextVersion() : undefined })
         .where(where)
         .returning(skillItemColumns);
+      if (result && publishes) await this.insertVersion(tx, result, meta);
       return result;
     });
   };
@@ -238,20 +305,36 @@ export class AgentSkillModel {
       return write(new AgentSkillModel(tx, this.userId, this.workspaceId, this.agentId));
     });
 
-  replaceImportedSkill = async (existing: SkillItem, data: Partial<NewAgentSkill>) => {
-    const [row] = await this.db
-      .update(agentSkills)
-      .set({ ...data, updatedAt: new Date() })
-      .where(
-        and(
-          this.scopeWhere(),
-          eq(agentSkills.id, existing.id),
-          sql`date_trunc('milliseconds', ${agentSkills.updatedAt}) = ${existing.updatedAt.toISOString()}::timestamptz`,
-        ),
-      )
-      .returning(skillItemColumns);
-    return row;
-  };
+  /**
+   * Replaces an imported skill's package with a fresh import, unless the row
+   * changed since `existing` was read; a changed package publishes a version.
+   */
+  replaceImportedSkill = async (
+    existing: SkillItem,
+    data: Partial<NewAgentSkill>,
+    meta: LibraryVersionMeta = { origin: { kind: 'import' } },
+  ) =>
+    this.db.transaction(async (tx) => {
+      const { latestVersion: _ignored, ...changes } = data;
+      const publishes = packageChanged(existing, { ...existing, ...changes });
+      const [row] = await tx
+        .update(agentSkills)
+        .set({
+          ...changes,
+          latestVersion: publishes ? this.nextVersion() : undefined,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            this.scopeWhere(),
+            eq(agentSkills.id, existing.id),
+            sql`date_trunc('milliseconds', ${agentSkills.updatedAt}) = ${existing.updatedAt.toISOString()}::timestamptz`,
+          ),
+        )
+        .returning(skillItemColumns);
+      if (row && publishes) await this.insertVersion(tx, row, meta);
+      return row;
+    });
 
   // ========== Delete ==========
 

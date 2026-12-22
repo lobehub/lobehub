@@ -128,6 +128,39 @@ export async function mintDeviceExecToken(
   return withWorkspaceTokenRetry(() => trpc.device.mintDeviceExecToken.mutate({ deviceId }));
 }
 
+/** Ask the device's managers to let the caller run commands on it (see `device.requestDeviceExec`). */
+export async function requestDeviceExec(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+  command?: string,
+): Promise<
+  | { status: 'approved' }
+  | {
+      approver: { id: string; name: string | null } | null;
+      requestId: string;
+      status: 'pending';
+    }
+> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() =>
+    trpc.device.requestDeviceExec.mutate({ command: command?.slice(0, 4000), deviceId }),
+  );
+}
+
+/** Where the caller's own exec request stands. */
+export async function getDeviceExecRequest(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+  requestId: string,
+): Promise<{ status: 'approved' | 'expired' | 'pending' | 'rejected' | 'withdrawn' }> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() =>
+    trpc.device.getDeviceExecRequest.query({ deviceId, requestId }),
+  );
+}
+
 /**
  * Register this machine as a device of the given workspace (member+).
  * `visibility: 'public'` enrolls it into the shared pool visible to every

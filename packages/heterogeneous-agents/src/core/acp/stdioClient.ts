@@ -120,13 +120,13 @@ export class AcpStdioClient {
     child.stdin?.once('error', (error) => {
       if (!this.closed) this.fail(error);
     });
-    child.stdout?.on('data', (chunk: Buffer) => this.consumeStdout(chunk));
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => this.consumeStdout(chunk));
     child.stdout?.once('end', () => this.consumeRemainingStdout());
     child.stdout?.once('error', (error) => this.fail(error));
-    child.stderr?.on('data', (chunk: Buffer) => {
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
       void Promise.resolve()
         .then(() => {
-          if (!this.closed) return this.options.onStderr(chunk.toString('utf8'));
+          if (!this.closed) return this.options.onStderr(chunk);
         })
         .catch((error) => this.fail(this.toError(error)));
     });
@@ -193,9 +193,15 @@ export class AcpStdioClient {
     if (signal !== null) this.shutdownProcess(signal);
   }
 
-  private consumeStdout(chunk: Buffer): void {
+  /**
+   * Frame newline-delimited JSON-RPC records on `\n` only (`trim()` strips any
+   * trailing `\r`). Do not replace with `node:readline`: `readline` also splits
+   * on bare `\r` and Unicode line separators U+2028/U+2029, which are valid
+   * unescaped characters inside JSON strings and would corrupt a single message.
+   */
+  private consumeStdout(chunk: string): void {
     if (this.closed) return;
-    this.stdoutBuffer += chunk.toString('utf8');
+    this.stdoutBuffer += chunk;
 
     let newlineIndex: number;
     while ((newlineIndex = this.stdoutBuffer.indexOf('\n')) !== -1) {

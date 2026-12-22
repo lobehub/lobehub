@@ -7,6 +7,7 @@ import {
   CalendarClockIcon,
   HeartPulseIcon,
   ScaleIcon,
+  Settings2Icon,
   SignatureIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +27,8 @@ interface MemorySection {
     | 'tab.identities'
     | 'tab.overview'
     | 'tab.preferences'
-    | 'tab.rules';
+    | 'tab.rules'
+    | 'tab.settings';
 }
 
 const OVERVIEW: MemorySection = {
@@ -41,23 +43,30 @@ const RECORDS: MemorySection[] = [
   { icon: BubblesIcon, key: 'contexts', titleKey: 'tab.contexts' },
   { icon: CalendarClockIcon, key: 'activities', titleKey: 'tab.activities' },
 ];
+/** The memory settings form (on/off, extraction effort), at the bare `/settings/memory`. */
+const SETTINGS: MemorySection = { icon: Settings2Icon, key: 'settings', titleKey: 'tab.settings' };
 
 interface MemorySubNavProps {
   activeSection?: string;
+  /**
+   * Leave the current space: a workspace's settings sidebar lists the member's
+   * personal memory pages, which live only at `/settings/memory/*`.
+   */
+  escape?: boolean;
 }
 
-/** The memory pages, listed under the Memory row of the settings sidebar while it is open. */
-const MemorySubNav = ({ activeSection }: MemorySubNavProps) => {
+/** The memory pages, listed as the items of the Memory group in the settings sidebar. */
+const MemorySubNav = ({ activeSection, escape }: MemorySubNavProps) => {
   const { t } = useTranslation('memory');
   const navigate = useWorkspaceAwareNavigate();
   // Rules are limited to the self-iteration rollout and Labs opt-ins.
   const { enabled: enableSelfLearning } = useSelfLearningSurface();
-  const sections = [OVERVIEW, ...(enableSelfLearning ? [RULES] : []), ...RECORDS];
+  const sections = [OVERVIEW, ...(enableSelfLearning ? [RULES] : []), ...RECORDS, SETTINGS];
 
   return (
-    <Flexbox gap={1} style={{ paddingInlineStart: 16 }}>
+    <Flexbox gap={1} paddingBlock={1}>
       {sections.map(({ icon, key, titleKey }) => {
-        const url = `/settings/memory/${key}`;
+        const url = key === SETTINGS.key ? '/settings/memory' : `/settings/memory/${key}`;
         return (
           <Link
             key={key}
@@ -65,7 +74,7 @@ const MemorySubNav = ({ activeSection }: MemorySubNavProps) => {
             onClick={(e) => {
               if (isModifierClick(e)) return;
               e.preventDefault();
-              navigate(url);
+              navigate(url, escape ? { escape: true } : undefined);
             }}
           >
             <NavItem active={activeSection === key} icon={icon} title={t(titleKey)} />

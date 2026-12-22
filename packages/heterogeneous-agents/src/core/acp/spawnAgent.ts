@@ -141,6 +141,7 @@ interface AcpSpawnSession {
   pid?: number;
   run: () => Promise<void>;
   sessionId?: string;
+  supportsSteerImages?: boolean;
 }
 
 const attachRunJwtCleanup = (
@@ -160,10 +161,7 @@ const createAcpSpawnHandle = (
   bridge: ReturnType<typeof createAcpSpawnBridge>,
   session: AcpSpawnSession,
   getSessionId: () => string | undefined = () => session.sessionId,
-  extra: Pick<
-    SpawnAgentHandle,
-    'sendUserMessage' | 'steerCapabilities' | 'supportsSteerImageAttachments'
-  > = {},
+  extra: Pick<SpawnAgentHandle, 'sendUserMessage' | 'steerCapabilities'> = {},
   jwtFile?: RunJwtFile,
 ): SpawnAgentHandle => {
   const { exit, interrupt, kill } = bridge.attach(session);
@@ -182,6 +180,9 @@ const createAcpSpawnHandle = (
         return getSessionId();
       },
       stderr: bridge.stderr,
+      get supportsSteerImageAttachments() {
+        return session.supportsSteerImages || undefined;
+      },
     },
     jwtFile,
   );
@@ -203,6 +204,7 @@ export const spawnAntigravityAcpAgent = async (
   );
   try {
     const bridge = createAcpSpawnBridge();
+    const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
     const session = new AntigravityAcpSession({
       args: options.extraArgs ?? [],
       askUserBridge: options.askUserBridge,
@@ -213,7 +215,10 @@ export const spawnAntigravityAcpAgent = async (
       env: jwtEnv.env,
       onEvents: bridge.onEvents,
       onRawMessage: teeAcpRawStdout(options.onRawStdout),
-      onRuntimeStatus: () => {},
+      onRuntimeStatus: ({ state }) => {
+        if (state === 'running') ready.resolve({ acceptsImages: session.supportsSteerImages });
+        if (state === 'error' || state === 'closed') ready.resolve(false);
+      },
       onSessionId: () => {},
       onStderr: bridge.onStderr,
       operationId: options.operationId,
@@ -231,8 +236,7 @@ export const spawnAntigravityAcpAgent = async (
           const blocks = await buildAntigravityAcpPrompt(followUp, options.inputOptions);
           return session.steer(blocks, sendOptions.uuid);
         },
-        // Uploaded images go in as image blocks of the steered prompt.
-        supportsSteerImageAttachments: true,
+        steerCapabilities: ready.promise,
       },
       jwtEnv.jwtFile,
     );

@@ -897,7 +897,7 @@ export class ToolExecutionService {
     const mcpApps =
       relaysView &&
       (await isMcpAppsEnabled(context.userId)) &&
-      (await resolveMcpDeviceFeatures(context.userId!, target)).includes('apps');
+      !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
       context.operationId && context.assistantMessageId
