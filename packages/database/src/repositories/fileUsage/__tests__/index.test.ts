@@ -294,7 +294,15 @@ describe('FileUsageRepository.listUsages', () => {
 
     expect(await repo.listUsages('f1')).toEqual({
       hiddenCount: 0,
-      items: [{ id: 'a1', kind: 'agent', referencedAt: importedAt, title: 'Research agent' }],
+      items: [
+        {
+          documentId: 'copy',
+          id: 'a1',
+          kind: 'agentDocument',
+          referencedAt: importedAt,
+          title: 'Research agent',
+        },
+      ],
     });
     expect(await repo.countUsages(['f1'])).toEqual({ f1: 1 });
   });

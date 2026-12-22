@@ -63,6 +63,14 @@ export type FileUsage =
     }
   | { id: string; kind: 'knowledgeBase'; referencedAt: Date | null; title: string }
   | { id: string; kind: 'agent'; referencedAt: Date | null; title: string | null }
+  /** An agent whose documents hold the file; `id` is the agent, `documentId` its document. */
+  | {
+      documentId: string;
+      id: string;
+      kind: 'agentDocument';
+      referencedAt: Date | null;
+      title: string | null;
+    }
   | {
       id: string;
       kind: 'generation';
@@ -349,6 +357,7 @@ export class FileUsageRepository {
       this.db
         .select({
           ...columns,
+          documentId: agentDocuments.documentId,
           fileId: sql<string>`${documents.fileId}`,
           referencedAt: agentDocuments.createdAt,
         })
@@ -377,19 +386,31 @@ export class FileUsageRepository {
     ]);
 
     return [
-      ...knowledge.map((row) => ({ ...row, sessionId: null as string | null })),
-      ...documentCopies.map((row) => ({ ...row, sessionId: null as string | null })),
-      ...sessionFiles,
-    ].map((row) => ({
-      fileId: row.fileId,
-      usage: {
-        id: row.id ?? `session:${row.sessionId}`,
-        kind: 'agent',
-        referencedAt: row.referencedAt,
-        title: row.title,
-      },
-      visible: !!row.id && row.visible,
-    }));
+      ...[
+        ...knowledge.map((row) => ({ ...row, sessionId: null as string | null })),
+        ...sessionFiles,
+      ].map((row): Place => ({
+        fileId: row.fileId,
+        usage: {
+          id: row.id ?? `session:${row.sessionId}`,
+          kind: 'agent',
+          referencedAt: row.referencedAt,
+          title: row.title,
+        },
+        visible: !!row.id && row.visible,
+      })),
+      ...documentCopies.map((row): Place => ({
+        fileId: row.fileId,
+        usage: {
+          documentId: row.documentId,
+          id: row.id,
+          kind: 'agentDocument',
+          referencedAt: row.referencedAt,
+          title: row.title,
+        },
+        visible: row.visible,
+      })),
+    ];
   };
 
   /** Generated media, by the generation topic it was made in. */

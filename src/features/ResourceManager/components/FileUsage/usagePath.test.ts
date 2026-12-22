@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
 import { docsPagePath } from '@/features/ResourceHome/paths';
 
 import { fileUsagePath } from './usagePath';
@@ -44,6 +45,15 @@ describe('fileUsagePath', () => {
         enabled,
       ),
     ).toBe('/video?topic=gt_1');
+  });
+
+  it("opens an agent's document that holds the file, and an agent's knowledge otherwise", () => {
+    const agent = { id: 'agt_1', referencedAt: null, title: 'Research' };
+
+    expect(
+      fileUsagePath({ ...agent, documentId: 'docs_abc', kind: 'agentDocument' }, enabled),
+    ).toBe(buildAgentDocumentPath('agt_1', 'docs_abc'));
+    expect(fileUsagePath({ ...agent, kind: 'agent' }, enabled)).toBe('/agent/agt_1/knowledge');
   });
 
   it("does not link an agent's own document or a meeting", () => {

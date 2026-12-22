@@ -42,6 +42,7 @@
   "detail.usage.meta.referenced": "{{date}}引用",
   "detail.usage.meta.removedFromLibrary": "会同时从知识库移除",
   "detail.usage.place.agent": "Agent「{{title}}」",
+  "detail.usage.place.agentDocument": "Agent「{{title}}」的文档",
   "detail.usage.place.channel": "#{{title}}",
   "detail.usage.place.document": "文稿「{{title}}」",
   "detail.usage.place.generation": "AI 生成「{{title}}」",

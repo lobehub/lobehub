@@ -23,6 +23,7 @@ import { fileUsageMeta } from './usageMeta';
 
 const KIND_ICONS: Record<FileUsageKind, LucideIcon> = {
   agent: BotIcon,
+  agentDocument: BotIcon,
   channel: HashIcon,
   document: FileTextIcon,
   generation: SparklesIcon,
