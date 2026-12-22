@@ -194,9 +194,9 @@ const DiscoverCatalogHeader = ({
         />
         {action !== undefined ? (
           action
-        ) : group || isAgent || isApp ? (
+        ) : group || isAgent ? (
           sortControl
-        ) : isMcp ? (
+        ) : isApp || isMcp ? (
           <ConnectorAddAction />
         ) : (
           <SkillImportAction />
