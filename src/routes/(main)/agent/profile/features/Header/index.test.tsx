@@ -9,6 +9,8 @@ import Header from './index';
 const mocks = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   marketSubmission: { isSubmitting: false, isUnderReview: false, open: vi.fn(), revision: 0 },
+  /** The options the header last passed to the submission hook. */
+  marketSubmissionOptions: undefined as { getPrompt: () => unknown } | undefined,
   agentState: {
     activeAgentId: 'agent-1',
     authorId: undefined as string | undefined,
@@ -160,7 +162,10 @@ vi.mock('@/features/AgentBreadcrumb', () => ({
 }));
 
 vi.mock('@/features/AgentMarketSubmission/useAgentMarketSubmission', () => ({
-  useAgentMarketSubmission: () => mocks.marketSubmission,
+  useAgentMarketSubmission: (options: { getPrompt: () => unknown }) => {
+    mocks.marketSubmissionOptions = options;
+    return mocks.marketSubmission;
+  },
 }));
 
 vi.mock('@/business/client/hooks/useHasActiveWorkspace', () => ({
@@ -322,6 +327,35 @@ describe('Agent profile Header', () => {
       const entry = screen.getByRole('button', { name: 'marketSubmission.entry' });
       expect(screen.getByTestId('agent-profile-menu')).toContainElement(entry);
       expect(entry).toBeVisible();
+    });
+
+    it('submits the prompt from the mounted Instruction editor', () => {
+      const editorData = { root: { children: [] } };
+      mocks.profileState.editor = {
+        getDocument: vi.fn((format: string) => (format === 'json' ? editorData : 'Edited prompt')),
+      } as any;
+      render(<Header />);
+
+      expect(mocks.marketSubmissionOptions!.getPrompt()).toEqual({
+        editorData,
+        systemRole: 'Edited prompt',
+      });
+    });
+
+    // The profile store creates the editor up front, but its data sources exist
+    // only while the Instruction page mounts it — elsewhere the kernel throws.
+    it('submits the saved prompt when the Instruction editor is not mounted', () => {
+      mocks.profileState.editor = {
+        getDocument: vi.fn((format: string) => {
+          throw new Error(`DataSource for type "${format}" is not registered.`);
+        }),
+      };
+      render(<Header />);
+
+      expect(mocks.marketSubmissionOptions!.getPrompt()).toEqual({
+        editorData: undefined,
+        systemRole: 'You are helpful.',
+      });
     });
 
     it('offers submission independently of the share rollout flag', () => {
@@ -514,6 +548,22 @@ describe('Agent profile Header', () => {
     expect(exportedMarkdown).toContain('# Test Agent');
     expect(exportedMarkdown).not.toContain('You are helpful.');
     expect(exportedMarkdown).not.toContain('settingAgent.prompt.title');
+  });
+
+  it('should export the saved prompt when the Instruction editor is not mounted', async () => {
+    mocks.profileState.editor = {
+      getDocument: vi.fn((format: string) => {
+        throw new Error(`DataSource for type "${format}" is not registered.`);
+      }),
+    };
+
+    render(<Header />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    await expect(getLatestExportedBlob().text()).resolves.toContain('You are helpful.');
   });
 
   it('should ignore the hidden editor when exporting heterogeneous agent markdown', async () => {
