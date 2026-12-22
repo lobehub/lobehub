@@ -116,9 +116,21 @@ export const interruptGatewayTaskOrThrow = async (
     return;
   }
   if (run?.engine === 'go-v1' && run.turnId) {
-    await createLoopClient().command(run.turnId, {
+    // A paused turn keeps its identity across worker generations. Stop is
+    // scoped to the operation the user saw, even if a newer topic run exists.
+    if (!params.operationId) throw new Error('[Gateway] Missing Go operation to cancel');
+    const client = createLoopClient();
+    const current = await client.view(params.operationId);
+    if (
+      current.turnId !== run.turnId ||
+      current.operationId !== params.operationId ||
+      current.scope !== 'owner'
+    ) {
+      throw new Error('[Gateway] Cannot confirm ownership of the turn to cancel');
+    }
+    await client.command(run.turnId, {
       commandId: nanoid(),
-      generation: run.generation,
+      generation: current.generation,
       kind: 'stop',
     });
     return;

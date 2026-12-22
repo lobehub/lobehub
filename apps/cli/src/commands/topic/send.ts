@@ -64,7 +64,7 @@ export interface ConversationSendResult {
  */
 export const sendToConversation = async (
   client: TrpcClient,
-  params: { content: string; threadId?: string; topicId: string },
+  params: { content: string; threadId?: string; topicId: string; workspaceId?: string },
 ): Promise<ConversationSendResult> => {
   const { content, threadId, topicId } = params;
 
@@ -120,13 +120,17 @@ export const sendToConversation = async (
       if (running) {
         if (running.engine !== 'go-v1' || running.heteroType)
           throw new Error(`Wait for the current turn of ${topicId} to finish before sending.`);
-        const queued = await queueLoopFollowUp(running.turnId ?? running.operationId, {
-          commandId: entryId,
-          generation: running.generation,
-          kind: 'followUp',
-          sourceOperationId,
-          text: content,
-        });
+        const queued = await queueLoopFollowUp(
+          running.turnId ?? running.operationId,
+          {
+            commandId: entryId,
+            generation: running.generation,
+            kind: 'followUp',
+            sourceOperationId,
+            text: content,
+          },
+          params.workspaceId,
+        );
         if (queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
         continue;
       }
@@ -625,7 +629,8 @@ after a few rounds, so a person can step in.`,
           workspace?: string;
         },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceId = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceId);
         await reportConversationSend(() => {
           if (options.new) {
             if (topicId) throw new Error('Pass either <topicId> or --new, not both.');
@@ -649,7 +654,7 @@ after a few rounds, so a person can step in.`,
               '--agent-id, --device, --cwd, --worktree, --base-branch, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
-          return sendToConversation(client, { content: options.content, topicId });
+          return sendToConversation(client, { content: options.content, workspaceId, topicId });
         }, options);
       },
     );

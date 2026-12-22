@@ -7,6 +7,7 @@ import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 import { branchPrecondition } from '@/store/chat/utils/loopBranch';
 
 import {
+  interruptGatewayTaskOrThrow,
   refreshOperationTicket,
   rememberAdmittedHarness,
   requireOperationGateway,
@@ -18,6 +19,43 @@ vi.mock('@/helpers/gatewayMode', () => ({
   getGatewayServerConfig: () => ({}),
   operationGatewayUrl: () => undefined,
 }));
+
+const loop = vi.hoisted(() => ({ view: vi.fn(), command: vi.fn() }));
+vi.mock('@/services/agentLoop', () => ({ createLoopClient: () => loop }));
+describe('resuming a Go turn', () => {
+  const run = { engine: 'go-v1' as const, generation: 1, turnId: 'turn' };
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+  it('stops the current generation after a parked turn has resumed', async () => {
+    loop.view.mockResolvedValue({
+      turnId: 'turn',
+      operationId: 'op',
+      generation: 3,
+      scope: 'owner',
+    });
+    await interruptGatewayTaskOrThrow({ operationId: 'op' }, run);
+    expect(loop.view).toHaveBeenCalledWith('op');
+    expect(loop.command).toHaveBeenCalledWith(
+      'turn',
+      expect.objectContaining({ generation: 3, kind: 'stop' }),
+    );
+  });
+  it.each([{ turnId: 'other' }, { operationId: 'other' }, { scope: 'workspace' }])(
+    'does not stop a changed binding %s',
+    async (changed) => {
+      loop.view.mockResolvedValue({
+        turnId: 'turn',
+        operationId: 'op',
+        generation: 3,
+        scope: 'owner',
+        ...changed,
+      });
+      await expect(interruptGatewayTaskOrThrow({ operationId: 'op' }, run)).rejects.toThrow();
+      expect(loop.command).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe('admitted topic binding', () => {
   it('repairs a stale binding without clearing sibling topic metadata or downgrading on late responses', () => {

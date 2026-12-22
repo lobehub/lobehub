@@ -24,6 +24,8 @@ export const loopActionSchema = z.object({
   executor: z.string(),
   inputRequired: z.boolean().optional(),
   inputRound: seq.optional(),
+  /** MCP continuation version, independent of the tool action revision. */
+  inputVersion: seq.positive().optional(),
   parentActionId: id.optional(),
   name: id,
   /** Opaque owner-only version of the approved device file targets. */

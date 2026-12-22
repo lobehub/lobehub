@@ -16,13 +16,15 @@ const { client, mockGetTrpcClient } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../api/http', () => ({
-  resolveAgentStreamAuthInfo: async () => ({
+  resolveAgentStreamAuthInfo: async (workspaceId?: string) => ({
     serverUrl: 'http://localhost:3010',
-    headers: { 'X-Workspace-Id': 'ws' },
+    headers: { 'X-Workspace-Id': workspaceId ?? 'ambient' },
   }),
 }));
 vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
-vi.mock('../../api/workspaceRef', () => ({ resolveWorkspaceRef: vi.fn(async () => undefined) }));
+vi.mock('../../api/workspaceRef', () => ({
+  resolveWorkspaceRef: vi.fn(async (ref?: string) => (ref === 'chosen' ? 'ws' : undefined)),
+}));
 
 const run = async (...args: string[]) => {
   const program = new Command();
@@ -98,7 +100,7 @@ describe('lh topic send', () => {
       .fn()
       .mockResolvedValue(Response.json({ acceptedSeq: 2, duplicate: false, turnId: 'turn' }));
     vi.stubGlobal('fetch', post);
-    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--json');
+    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--workspace', 'chosen', '--json');
     expect(post).toHaveBeenCalledWith(
       'http://localhost:3010/api/loop/v1/turns/turn/commands',
       expect.objectContaining({

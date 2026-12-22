@@ -22,7 +22,7 @@ interface Options {
 function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
   if (
     (view.status === 'parked' || view.status === 'waiting') &&
-    view.pendingActions.some((action) => action.status === 'pending')
+    view.pendingActions.some((action) => action.status === 'pending' || action.inputRequired)
   ) {
     return { kind: 'waiting_for_human', status: 'waiting_for_human' };
   }
@@ -34,7 +34,17 @@ function outcome(view: LoopViewSnapshot): AgentRunOutcome | undefined {
  * UTF-8 wire offsets, or a model retry may start a different attempt. */
 function outputFor(operationId: string, options: Options) {
   const events: AgentStreamEvent[] = [];
-  const seen = new Map<string, string>();
+  type Prefix = { attempt?: string; bytes: number; replace: boolean; text: string };
+  const seen = new Map<string, Prefix>();
+  const retired = new Set<string>();
+  const select = (messageId: string, attempt?: string) => {
+    const previous = seen.get(messageId);
+    if (previous && (!attempt || previous.attempt === attempt)) return previous;
+    if (previous?.attempt) retired.add(previous.attempt);
+    const next = { attempt, bytes: 0, replace: !!previous?.text || !!previous?.replace, text: '' };
+    seen.set(messageId, next);
+    return next;
+  };
   const emit = (event: AgentStreamEvent) => {
     if (options.jsonl) console.log(JSON.stringify(event));
     else if (options.json) events.push(event);
@@ -47,42 +57,80 @@ function outputFor(operationId: string, options: Options) {
     timestamp: Date.now(),
     type,
   });
-  const chunk = (wire: AgentStreamEvent) => {
-    const data = wire.data;
+  const append = (prefix: Prefix, wire: AgentStreamEvent, content: string) => {
+    if (prefix.replace && !options.json && !options.jsonl) console.log();
+    emit({
+      ...wire,
+      data: {
+        ...wire.data,
+        content,
+        replace: prefix.replace || undefined,
+        textOffset: prefix.bytes,
+      },
+    });
+    prefix.text += content;
+    prefix.bytes += Buffer.byteLength(content);
+    prefix.replace = false;
+  };
+  const forward = (wire: AgentStreamEvent) => {
+    const data = wire.data ?? {};
+    const attempt = data.attemptId;
+    if (attempt && retired.has(attempt)) return true;
+    if (wire.type === 'stream_start' && typeof data.assistantMessage?.id === 'string') {
+      select(data.assistantMessage.id, attempt);
+    }
+    if (wire.type !== 'stream_chunk' || data.chunkType !== 'text') {
+      emit(wire);
+      return true;
+    }
+    const { content, messageId, textOffset } = data;
     if (
-      data?.chunkType !== 'text' ||
-      typeof data.content !== 'string' ||
-      typeof data.messageId !== 'string'
+      typeof content !== 'string' ||
+      typeof messageId !== 'string' ||
+      !Number.isSafeInteger(textOffset) ||
+      textOffset < 0 ||
+      /[\uD800-\uDFFF]/u.test(content)
     )
       return false;
-    const text = seen.get(data.messageId) ?? '';
-    const offset = Buffer.byteLength(text);
-    if (data.textOffset !== offset)
-      return Number.isSafeInteger(data.textOffset) && data.textOffset < offset;
-    emit(wire);
-    seen.set(data.messageId, text + data.content);
+    const existing = seen.get(messageId);
+    // An unknown attempt needs a start marker or a host read. A late chunk
+    // must not displace the currently displayed retry.
+    if (existing?.attempt && attempt !== existing.attempt) return false;
+    const prefix = select(messageId, attempt);
+    if (textOffset > prefix.bytes) return false;
+    const overlap = prefix.bytes - textOffset;
+    if (!overlap) {
+      append(prefix, wire, content);
+      return true;
+    }
+    const bytes = Buffer.from(content);
+    const known = Buffer.from(prefix.text).subarray(textOffset, textOffset + bytes.length);
+    if (!known.equals(bytes.subarray(0, overlap))) return false;
+    if (overlap < bytes.length) append(prefix, wire, bytes.subarray(overlap).toString());
     return true;
   };
   return {
-    chunk,
+    forward,
     snapshot(view: LoopViewSnapshot, final?: AgentRunOutcome) {
-      const text = seen.get(view.messageId) ?? '';
-      if (view.text && view.text !== text && (view.text.startsWith(text) || final)) {
-        // A snapshot may have replaced an abandoned attempt. Preserve the
-        // boundary for JSON consumers and make the correction explicit on TTY.
-        const replacement = !view.text.startsWith(text);
-        if (replacement && !options.json) console.log();
-        emit(
-          event('stream_chunk', {
-            attemptId: view.attemptId,
-            chunkType: 'text',
-            content: replacement ? view.text : view.text.slice(text.length),
-            messageId: view.messageId,
-            replace: replacement || undefined,
-            textOffset: replacement ? 0 : Buffer.byteLength(text),
-          }),
-        );
-        seen.set(view.messageId, view.text);
+      if (view.messageId && (!view.attemptId || !retired.has(view.attemptId))) {
+        const prefix = select(view.messageId, view.attemptId);
+        const text = view.text;
+        if (text !== prefix.text && (text.startsWith(prefix.text) || final)) {
+          if (!text.startsWith(prefix.text)) {
+            prefix.replace = true;
+            prefix.text = '';
+            prefix.bytes = 0;
+          }
+          append(
+            prefix,
+            event('stream_chunk', {
+              attemptId: view.attemptId,
+              chunkType: 'text',
+              messageId: view.messageId,
+            }),
+            text.slice(prefix.text.length),
+          );
+        }
       }
       if (final)
         emit(event('agent_runtime_end', { historyRev: view.historyRev, reason: final.status }));
@@ -141,8 +189,24 @@ export async function followLoopRun(
     subscription.on('auth_failed', refresh);
     subscription.on('agent_event', (event) => {
       if (event.operationId !== operationId) return;
-      if (event.type === 'stream_chunk') {
-        if (!output.chunk(event)) refresh();
+      if (
+        [
+          'stream_start',
+          'stream_chunk',
+          'stream_end',
+          'stream_retry',
+          'tool_start',
+          'tool_end',
+          'tool_progress',
+          'tool_approval_required',
+          'tool_approval_resolved',
+          'step_start',
+          'step_complete',
+          'reasoning_start',
+          'reasoning_end',
+        ].includes(event.type)
+      ) {
+        if (!output.forward(event)) refresh();
       } else if (event.type === 'loop_view') {
         if (
           ['action.updated', 'history.committed', 'result.available', 'turn.updated'].includes(

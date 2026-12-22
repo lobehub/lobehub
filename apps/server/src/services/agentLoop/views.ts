@@ -71,7 +71,12 @@ async function ownerActions(turn: LockedTurn) {
     .map((a) => a.actionId);
   if (!claimed.length) return actions;
   const requests = await turn.db
-    .select({ actionId: sessions.actionId, kind: sessions.kind, round: sessions.round })
+    .select({
+      actionId: sessions.actionId,
+      kind: sessions.kind,
+      round: sessions.round,
+      version: sessions.version,
+    })
     .from(sessions)
     .where(
       and(
@@ -86,6 +91,7 @@ async function ownerActions(turn: LockedTurn) {
     if (action && request.kind === 'mcp') {
       action.inputRequired = true;
       action.inputRound = request.round;
+      action.inputVersion = request.version;
     }
   }
   const code = actions.filter((action) =>

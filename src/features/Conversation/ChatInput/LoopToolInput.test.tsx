@@ -40,14 +40,15 @@ const form = {
   },
 };
 const url = { mode: 'url', message: 'Authorize', url: 'https://example.com/authorize' };
-const setup = (requests: Record<string, unknown>, version = 2, round = 3) => {
+const setup = (requests: Record<string, unknown>, version = 2, round = 3, actionVersion = 2) => {
   const action = {
     actionId: 'id',
     executor: 'mcp',
     inputRequired: true,
     inputRound: 3,
+    inputVersion: 2,
     status: 'claimed',
-    version: 2,
+    version: actionVersion,
     deadlineMs: Date.now() + 60_000,
   } as LoopAction;
   const client = {
@@ -63,6 +64,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('private input rounds', () => {
+  it('answers with the MCP session version even when the action has advanced', async () => {
+    const { client, view } = setup({ question: form }, 2, 3, 8);
+    fireEvent.click(await view.findByText('mcpElicitation.accept'));
+    expect(client.answer).toHaveBeenCalledWith(
+      'id',
+      expect.objectContaining({ version: 2, round: 3 }),
+    );
+  });
   it('requires a fresh read after a denied submit and only sends an answer once', async () => {
     const { client, view, onSettled } = setup({ question: form });
     client.answer.mockRejectedValueOnce(new LoopRequestError(403));

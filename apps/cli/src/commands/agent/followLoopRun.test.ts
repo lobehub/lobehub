@@ -124,6 +124,84 @@ describe('followLoopRun', () => {
     expect((await follow()).kind).toBe('interrupted');
   });
 
+  it('returns a parked MCP challenge without opening the gateway', async () => {
+    vi.useFakeTimers();
+    mocks.read
+      .mockResolvedValueOnce({
+        ...view,
+        status: 'parked',
+        pendingActions: [{ status: 'claimed', inputRequired: true }],
+      })
+      .mockResolvedValueOnce({ ...view, status: 'done' });
+    const following = follow();
+    await vi.advanceTimersByTimeAsync(11000);
+    expect(await following).toEqual({ kind: 'waiting_for_human', status: 'waiting_for_human' });
+    expect(mocks.options).not.toHaveBeenCalled();
+  });
+
+  it('switches model attempts on the same message and retains public events exactly once', async () => {
+    mocks.read
+      .mockResolvedValueOnce({ ...view, attemptId: 'a', text: 'first' })
+      .mockResolvedValueOnce({ ...view, attemptId: 'b', status: 'done', text: '新答案' });
+    const following = follow();
+    await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
+    const send = (type: string, data: unknown) =>
+      mocks.listeners.get('agent_event')!({ type, data, operationId: 'op' });
+    send('stream_start', { attemptId: 'b', assistantMessage: { id: 'msg' } });
+    send('stream_chunk', { ...chunk('新答', 0).data, attemptId: 'b' });
+    send('stream_chunk', { ...chunk('答案', 3).data, attemptId: 'b' });
+    send('stream_chunk', { ...chunk('stale', 5).data, attemptId: 'a' });
+    send('stream_chunk', {
+      attemptId: 'b',
+      messageId: 'msg',
+      chunkType: 'reasoning',
+      reasoning: 'summary',
+    });
+    send('stream_end', { attemptId: 'b', messageId: 'msg' });
+    send('tool_start', { toolCallId: 'call' });
+    send('tool_end', { toolCallId: 'call' });
+    send('llm_execute', { privateInput: 'secret' });
+    send('agent_runtime_end', { reason: 'hint' });
+    expect(await following).toEqual({ kind: 'completed', status: 'done' });
+    const events = JSON.parse(output[0]);
+    expect(events.map((e: any) => e.type)).toEqual([
+      'stream_chunk',
+      'stream_start',
+      'stream_chunk',
+      'stream_chunk',
+      'stream_chunk',
+      'stream_end',
+      'tool_start',
+      'tool_end',
+      'agent_runtime_end',
+    ]);
+    expect(events[2].data).toMatchObject({
+      content: '新答',
+      replace: true,
+      textOffset: 0,
+      attemptId: 'b',
+    });
+    expect(events[3].data).toMatchObject({ content: '案', textOffset: 6 });
+    expect(events[4].data.reasoning).toBe('summary');
+    expect(events.at(-1).data.reason).toBe('done');
+  });
+
+  it('does not emit blank JSONL lines when a snapshot supersedes an attempt with the same prefix', async () => {
+    mocks.read
+      .mockResolvedValueOnce({ ...view, attemptId: 'a', text: 'answer' })
+      .mockResolvedValueOnce({ ...view, attemptId: 'b', text: 'answer!', status: 'done' });
+    const following = followLoopRun(client as unknown as TrpcClient, 'op', { jsonl: true });
+    await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
+    mocks.listeners.get('agent_event')!({ operationId: 'op', type: 'agent_runtime_end' });
+    await following;
+    expect(output.map((line) => JSON.parse(line))[1].data).toMatchObject({
+      replace: true,
+      attemptId: 'b',
+      content: 'answer!',
+      textOffset: 0,
+    });
+  });
+
   it('uses bounded recovery if a view cannot be read', async () => {
     vi.useFakeTimers();
     mocks.read.mockRejectedValue(new Error('unavailable'));

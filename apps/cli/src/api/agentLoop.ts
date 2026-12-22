@@ -78,8 +78,12 @@ export async function readLoopView(
 export async function queueLoopFollowUp(
   turnId: string,
   command: Extract<LoopCommandInput, { kind: 'followUp' }>,
+  workspaceId?: string,
 ) {
-  const response = await request(`turns/${encodeURIComponent(turnId)}/commands`, { body: command });
+  const response = await request(`turns/${encodeURIComponent(turnId)}/commands`, {
+    body: command,
+    workspaceId,
+  });
   if (response.status === 409) return false;
   if (!response.ok)
     throw new Error(`Could not queue message on turn ${turnId} (HTTP ${response.status}).`);

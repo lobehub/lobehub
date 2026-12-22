@@ -12,6 +12,7 @@ export class LoopText {
   #attempt?: string;
   #bytes = 0;
   #seq = 0;
+  #shared?: { messageId: string; text: string };
   #retired = new Set<string>();
 
   /** Returns false for a missing prefix. A fresh snapshot must fill the gap. */
@@ -54,23 +55,35 @@ export class LoopText {
 
   seed(view: LoopViewSnapshot, emit: (event: AgentStreamEvent) => void) {
     const { attemptId, messageId, operationId, text } = view;
-    if (!attemptId || !messageId || !text || this.#retired.has(attemptId)) return;
+    if (!messageId || !text) return;
     const meta = { operationId, stepIndex: 0, timestamp: Date.now() };
-    if (attemptId !== this.#attempt) {
-      this.#reset(attemptId);
-      emit({
-        ...meta,
-        data: { assistantMessage: { id: messageId }, attemptId },
-        type: 'stream_start',
-      });
+    // Workspace and visitor views never carry the provider attempt. Their
+    // authorized snapshots replace a message as a whole, including shorter
+    // corrections. The subscription filters stale revisions before this call.
+    const owner = view.scope === 'owner';
+    if (owner) {
+      if (!attemptId || this.#retired.has(attemptId)) return;
+      if (attemptId !== this.#attempt) {
+        this.#reset(attemptId);
+        emit({
+          ...meta,
+          data: { assistantMessage: { id: messageId }, attemptId },
+          type: 'stream_start',
+        });
+      }
+      const bytes = encoder.encode(text).length;
+      if (bytes <= this.#bytes) return;
+      this.#bytes = bytes;
+    } else {
+      if (this.#shared?.messageId !== messageId) {
+        emit({ ...meta, data: { assistantMessage: { id: messageId } }, type: 'stream_start' });
+      } else if (this.#shared.text === text) return;
+      this.#shared = { messageId, text };
     }
-    const bytes = encoder.encode(text).length;
-    if (bytes <= this.#bytes) return;
-    this.#bytes = bytes;
     emit({
       ...meta,
       data: {
-        attemptId,
+        ...(owner && { attemptId }),
         chunkType: 'text',
         content: text,
         messageId,

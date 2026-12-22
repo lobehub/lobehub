@@ -59,7 +59,8 @@ written by that agent, and the receiver answers with 'lh message reply'.`,
           workspace?: string;
         },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceId = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceId);
         await reportConversationSend(() => {
           if (!options.topicId) return sendToNewConversation(client, { ...options });
           if (
@@ -75,7 +76,11 @@ written by that agent, and the receiver answers with 'lh message reply'.`,
               '--agent-id, --device, --cwd, --worktree, --base-branch, --title and --ext only apply to a new conversation; drop --topic-id to open one.',
             );
           }
-          return sendToConversation(client, { content: options.content, topicId: options.topicId });
+          return sendToConversation(client, {
+            content: options.content,
+            workspaceId,
+            topicId: options.topicId,
+          });
         }, options);
       },
     );

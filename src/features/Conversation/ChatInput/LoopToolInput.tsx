@@ -23,16 +23,16 @@ type Props = {
 
 /** Validate the entire batch before displaying its first question, including
  * the URL scheme, form controls, and the prohibition on collecting secrets. */
-function validate(input: LoopToolInput, version: number, round?: number) {
+function validate(input: LoopToolInput, version?: number, round?: number) {
   const entries = Object.entries(input.requests) as [string, ElicitRequestParams][];
   if (
     !entries.length ||
-    input.version !== version ||
+    (version !== undefined && input.version !== version) ||
     (round !== undefined && input.round !== round)
   )
     throw new Error('Stale tool input');
   for (const [, request] of entries) validateMcpElicitationRequest(request);
-  return { entries, round: input.round };
+  return { entries, round: input.round, version: input.version };
 }
 
 type Batch = ReturnType<typeof validate>;
@@ -50,6 +50,7 @@ export default function LoopToolInputCard(props: Props) {
     callId,
     argsDigest,
     version,
+    props.action.inputVersion,
     inputRound,
   ]);
   return (
@@ -62,7 +63,7 @@ export default function LoopToolInputCard(props: Props) {
 function ScopedInput(props: Props) {
   const { action, client, onSettled } = props;
   const { t } = useTranslation(['plugin', 'chat']);
-  const { actionId, version, inputRound } = action;
+  const { actionId, inputVersion, inputRound } = action;
   const [revoked, setRevoked] = useState(false);
   const {
     data: batch,
@@ -71,7 +72,7 @@ function ScopedInput(props: Props) {
     mutate,
   } = useLoopControl(
     'loop-tool-input',
-    async (signal) => validate(await client.toolInput(actionId, signal), version, inputRound),
+    async (signal) => validate(await client.toolInput(actionId, signal), inputVersion, inputRound),
     { onSuccess: () => setRevoked(false) },
   );
   if (error || revoked)
@@ -101,7 +102,7 @@ function BatchQuestions({
   onRevoked,
 }: Props & { batch: Batch; onRevoked: () => void }) {
   const { t } = useTranslation('plugin');
-  const { actionId, version, deadlineMs } = action;
+  const { actionId, deadlineMs } = action;
   const [responses, setResponses] = useState<Responses>({});
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<LoopToolAnswer>();
@@ -168,7 +169,7 @@ function BatchQuestions({
     await submit({
       commandId: nanoid(),
       round: batch.round,
-      version,
+      version: batch.version,
       responses: { ...answers, ...remaining },
     });
   };

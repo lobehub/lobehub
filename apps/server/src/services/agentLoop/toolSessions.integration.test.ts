@@ -339,7 +339,15 @@ describe('Durable private MCP continuation', () => {
     expect((await session()).checkpoint).not.toContain('private-request-1');
     const pending = await pendingActions(db, deployment, { userId }, { topicId });
     expect(pending.items).toMatchObject([
-      { action: { actionId, status: 'claimed', inputRequired: true } },
+      {
+        action: {
+          actionId,
+          status: 'claimed',
+          inputRequired: true,
+          inputRound: 1,
+          inputVersion: 1,
+        },
+      },
     ]);
     expect(JSON.stringify(pending)).not.toContain('private-request-1');
     await expect(getInput(db, deployment, { userId: 'other' }, actionId)).rejects.toThrow();

@@ -21,7 +21,8 @@ export function registerMessageReplyCommand(message: Command) {
         messageId: string,
         options: { content: string; json?: boolean; workspace?: string },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceId = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceId);
 
         await reportConversationSend(async () => {
           const origin = await client.message.getMessageOrigin.query({ id: messageId });
@@ -43,6 +44,7 @@ export function registerMessageReplyCommand(message: Command) {
             content: options.content,
             threadId: sender.threadId,
             topicId: sender.topicId,
+            workspaceId,
           });
         }, options);
       },

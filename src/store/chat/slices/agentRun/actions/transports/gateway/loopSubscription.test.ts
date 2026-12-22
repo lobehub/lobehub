@@ -468,6 +468,27 @@ describe('loop subscription', () => {
 });
 
 describe('stream and snapshot UTF-8 reconciliation', () => {
+  it('recovers the shared answer without a private attempt identifier', () => {
+    const emit = vi.fn();
+    const text = new LoopText();
+    const shared = { ...base, scope: 'workspace' as const, text: '共享内容' };
+    text.seed(shared, emit);
+    text.seed(shared, emit);
+    text.seed({ ...shared, viewSeq: 6, text: '新结果' }, emit);
+    expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
+      'stream_start',
+      'stream_chunk',
+      'stream_chunk',
+    ]);
+    expect(emit.mock.calls[1][0].data).toMatchObject({
+      messageId: 'm',
+      snapshotMode: 'replace',
+      content: '共享内容',
+      snapshotSeq: 1,
+    });
+    expect(emit.mock.calls[2][0].data).toMatchObject({ content: '新结果', snapshotSeq: 2 });
+    expect(JSON.stringify(emit.mock.calls)).not.toContain('attemptId');
+  });
   it.each([
     ['😀tail', 2],
     ['中tail', -1],
