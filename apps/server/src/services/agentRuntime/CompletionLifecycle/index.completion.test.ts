@@ -77,7 +77,7 @@ describe('CompletionLifecycle.dispatchHooks — verify plan race', () => {
     'runs the verify plan when a run capped by %s completes',
     async (reason) => {
       const lifecycle = buildLifecycle();
-      vi.spyOn(lifecycle as any, 'persistCompletion').mockResolvedValue(undefined);
+      vi.spyOn(lifecycle as any, 'persistCompletion').mockResolvedValue({});
       vi.spyOn(lifecycle as any, 'createVerifyMessage').mockResolvedValue(undefined);
       vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
       vi.spyOn(hookDispatcher, 'unregister').mockImplementation(function () {});
