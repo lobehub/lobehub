@@ -20,24 +20,37 @@ export async function probe(connectionString: string) {
   });
   const client = await pool.connect();
   const socket = (client as unknown as { connection: { stream: Wire } }).connection.stream;
+  const [info] = (await client.query("select current_setting('is_superuser') as admin")).rows;
+  if (info.admin === 'on') await client.query('SET track_wal_io_timing=on');
   client.release();
   let total = empty();
   const times = new Map<ReturnType<typeof empty>, number[]>();
   const samples = async () => {
+    // The counters describe the entire local instance. Flush this backend's
+    // pending increments and flag other active backends in the measurement.
+    await pool.query('select pg_stat_force_next_flush()');
     const { rows } = await pool.query<{
+      walSync: string;
+      walSyncMs: string | null;
+      others: string;
       wal: string;
       indexBytes: string;
       ginBytes: string;
       waiters: string;
     }>(`
-      select pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')::text as wal,
+      select (select wal_sync from pg_stat_wal)::text as "walSync",
+        (case when current_setting('track_wal_io_timing')='on' then
+          (select wal_sync_time from pg_stat_wal) end)::text as "walSyncMs",
+        (select count(*) from pg_stat_activity where backend_type='client backend' and
+          state<>'idle' and pid<>pg_backend_pid())::text as others,
+        pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')::text as wal,
         (pg_relation_size('async_tasks_metadata_idx')+pg_relation_size('agent_operations_metadata_idx'))::text as "ginBytes",
         (pg_indexes_size('async_tasks')+pg_indexes_size('agent_operations')+pg_indexes_size('agent_loop_outbox'))::text as "indexBytes",
         (select count(*) from pg_stat_activity where wait_event_type='Lock' and datname=current_database())::text as waiters`);
     return rows[0];
   };
-  function timings(bucket: ReturnType<typeof empty>) {
-    const entries = times.get(bucket) ?? [];
+  function timings(bucket: ReturnType<typeof empty> | number[]) {
+    const entries = Array.isArray(bucket) ? bucket : (times.get(bucket) ?? []);
     const values = entries.toSorted((a, b) => a - b);
     const quantile = (q: number) => values[Math.max(0, Math.ceil(q * values.length) - 1)] ?? 0;
     return {

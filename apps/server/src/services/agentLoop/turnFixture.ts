@@ -138,25 +138,7 @@ export function createTurnFixture({
     waitInTurn = true,
   ) {
     const { operationId: turnId, generation } = await send(options);
-    if (tool)
-      await withLockedTurn(db, deployment, turnId, async (turn) => {
-        const plan = await readPlan(turn);
-        plan.tools.push(
-          create(ToolDefinitionSchema, {
-            name: 'read',
-            executor: 'browser',
-            target: 'reader',
-            approvalRequired: true,
-            version: 1n,
-            namespace: 'reader',
-            apiName: 'read',
-            schemaJson: '{"type":"object"}',
-            waitInTurn,
-            timeoutMs: 60000n,
-          }),
-        );
-        await storePlan(turn.db, turnId, turn.state.branchId!, plan);
-      });
+    if (tool) await installBrowserTool(db, deployment, turnId, true, waitInTurn);
     const acquired = await store.acquire(acquireRequest(turnId, BigInt(generation ?? 1)));
     const request = create(StreamModelRequestSchema, {
       turnId,
@@ -254,4 +236,31 @@ export async function registerBrowserFixture(
   ).toEqual(registered);
 
   return { turnId, acquired, commit, actionId, argsDigest, dispatch };
+}
+
+export async function installBrowserTool(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  approvalRequired: boolean,
+  waitInTurn = true,
+) {
+  await withLockedTurn(db, deployment, turnId, async (turn) => {
+    const plan = await readPlan(turn);
+    plan.tools.push(
+      create(ToolDefinitionSchema, {
+        name: 'read',
+        executor: 'browser',
+        target: 'reader',
+        approvalRequired,
+        version: 1n,
+        namespace: 'reader',
+        apiName: 'read',
+        schemaJson: '{"type":"object"}',
+        waitInTurn,
+        timeoutMs: 60000n,
+      }),
+    );
+    await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+  });
 }

@@ -17,7 +17,13 @@ import { finalizeAttempt } from './attempts';
 import { clearDeliveries } from './delivery.testHelper';
 import { empty, probe } from './sqlProbe.testHelper';
 import { sha256 } from './state';
-import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
+import { actionPhases, runBrowserAction } from './turnCost.testHelper';
+import {
+  acquireRequest,
+  createAdmissionFixture,
+  installBrowserTool,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -54,12 +60,15 @@ async function record(
   steps: number,
   bytes: number,
   repetition: number,
+  workload: 'plain' | 'tool' | 'approval',
 ) {
   const { agents, users, agentOperations, messages } = schema;
   const userId = 'profile-user',
     agentId = 'profile-agent';
   const store = new TurnStore(db, deployment);
+  const actions = actionPhases();
   const phases = {
+    ...(workload === 'plain' ? {} : actions),
     admit: empty(),
     acquire: empty(),
     dispatch: empty(),
@@ -83,6 +92,11 @@ async function record(
     const { operationId: turnId, generation } = await measure(phases.admit, () =>
       send({ maxSteps: Math.max(500, steps) }),
     );
+    const tool = workload !== 'plain',
+      approval = workload === 'approval';
+    // Test-only policy injection is not an invocation or a business write.
+    if (tool)
+      await measure(actions.policy, () => installBrowserTool(db, deployment, turnId, approval));
     const acquired = await measure(phases.acquire, () =>
       store.acquire(acquireRequest(turnId, BigInt(generation ?? 1))),
     );
@@ -90,7 +104,10 @@ async function record(
     if (!plan) throw new Error('missing turn plan');
     const result = create(ModelResultSchema, { finishReason: 'stop', causeId: plan.causeId });
     const usage = create(TokenUsageSchema, { inputTokens: 2n, outputTokens: 3n, totalTokens: 5n });
+    const stepMs: number[] = [];
+    let seenSeq = 1n;
     for (let runNo = 1; runNo <= steps; runNo++) {
+      const start = performance.now();
       const attemptId = 'attempt-' + runNo;
       const input = create(StreamModelRequestSchema, {
         turnId,
@@ -108,6 +125,25 @@ async function record(
       await measure(phases.finalize, () => finalizeAttempt(db, input, 'completed', usage));
       result.attemptId = attemptId;
       result.outputText = 'answer-' + runNo;
+      const calls = tool && runNo < steps;
+      const call = { id: 'call-' + runNo, name: 'read', argumentsJson: '{}' };
+      if (calls)
+        seenSeq = await runBrowserAction({
+          db,
+          measure,
+          store,
+          deployment,
+          userId,
+          turnId,
+          epoch,
+          historyRev,
+          versions: plan.versions,
+          call,
+          runNo,
+          approval,
+          lastApplied: seenSeq,
+          phases: actions,
+        });
       result.runs.push(
         create(ModelResultSchema, {
           runs: [
@@ -116,17 +152,34 @@ async function record(
               attemptId,
               provider,
               model,
-              response: { id: 'reply-' + runNo, role: 'assistant', content: result.outputText },
+              inputs:
+                tool && runNo > 1
+                  ? [
+                      {
+                        role: 'tool',
+                        toolCallId: 'call-' + (runNo - 1),
+                        content: 'read',
+                        id: 'tool-' + (runNo - 1),
+                      },
+                    ]
+                  : [],
+              response: {
+                id: 'reply-' + runNo,
+                role: 'assistant',
+                content: result.outputText,
+                toolCalls: calls ? [call] : [],
+              },
             },
           ],
         }).runs[0],
       );
+      stepMs.push(performance.now() - start);
     }
     const commit = create(CommitRequestSchema, {
       turnId,
       epoch,
       historyRev,
-      seenSeq: 1n,
+      seenSeq,
       commitId: 'commit',
       digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
       delta: { case: 'result', value: result },
@@ -145,7 +198,7 @@ async function record(
       .select({ status: agentOperations.status })
       .from(agentOperations)
       .where(eq(agentOperations.id, turnId));
-    expect([saved.n, attempts.n, op.status]).toEqual([steps + 1, steps, 'done']);
+    expect([saved.n, attempts.n, op.status]).toEqual([tool ? steps * 2 : steps + 1, steps, 'done']);
     expect(phases.acquire.spine).toBe(1);
     expect(phases.dispatch.spine + phases.finalize.spine + phases.commit.spine).toBe(0);
     expect(phases.dispatch.received).toBeGreaterThan(0);
@@ -153,6 +206,7 @@ async function record(
       'TURN_PROFILE',
       JSON.stringify({
         steps,
+        workload,
         bytes,
         repetition,
         planBytes: toBinary(PlanSchema, plan).length,
@@ -160,6 +214,11 @@ async function record(
         elapsedMs: Object.fromEntries(
           Object.entries(phases).map(([name, b]) => [name, timings(b)]),
         ),
+        stepMs: timings(stepMs),
+        walSync: Number(after.walSync) - Number(before.walSync),
+        walSyncMs:
+          after.walSyncMs === null ? null : Number(after.walSyncMs) - Number(before.walSyncMs),
+        otherClients: [Number(before.others), Number(after.others)],
         walBytes: Number(BigInt(after.wal) - BigInt(before.wal)),
         indexBytes: Number(after.indexBytes) - Number(before.indexBytes),
         ginBytes: Number(after.ginBytes) - Number(before.ginBytes),
@@ -187,10 +246,17 @@ it.skipIf(process.env.LOOP_TURN_PROFILE !== '1' || process.env.TEST_SERVER_DB !=
       const repeats = Number(process.env.LOOP_PROFILE_REPEATS ?? 1);
       if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)
         throw new Error('Expected 1 through 10 repetitions');
+      const workload = process.env.LOOP_PROFILE_WORKLOAD ?? 'plain';
+      if (workload !== 'plain' && workload !== 'tool' && workload !== 'approval')
+        throw new Error('Unknown workload');
+      const sizes = [1, 3, 20, 50, 200, 300, 400, 500, 816].filter(
+        (n) => n <= Number(process.env.LOOP_PROFILE_MAX ?? 816),
+      );
+      if (!sizes.length) throw new Error('Empty matrix');
       for (let repetition = 1; repetition <= repeats; repetition++)
-        for (const steps of [1, 3, 20, 50, 200, 300, 400, 500, 816])
+        for (const steps of sizes)
           for (const bytes of repetition % 2 ? [4096, 131072] : [131072, 4096])
-            await record(fixture, steps, bytes, repetition);
+            await record(fixture, steps, bytes, repetition, workload);
     } finally {
       await fixture.close();
     }
