@@ -272,12 +272,15 @@ export const buildServerVirtualSubAgentRunner = (
   // execution target.
   const parentDeviceId = resolveRunActiveDeviceId(state);
   // A child forked inside an eval attempt stays inside that attempt's sandbox:
-  // same session clock, same tool forwarding and Memory scope, same step cap.
+  // same session clock, same tool forwarding and Memory scope, same step cap,
+  // same choice on replaying reasoning.
+  const preserveThinkingOverride = state.world?.agent?.preserveThinkingOverride;
   const parentEval =
     state.origin?.trigger === RequestTrigger.Eval
       ? {
           ...(state.world?.eval && { context: state.world.eval }),
           ...(state.maxSteps && { maxSteps: state.maxSteps }),
+          ...(preserveThinkingOverride !== undefined && { preserveThinkingOverride }),
           ...(state.plan?.eval && { runtime: state.plan.eval }),
         }
       : undefined;

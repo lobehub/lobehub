@@ -3,7 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { reportLoopWebhookToChannel } from '@/business/server/agent-run/loopDelivery';
-import { agentLoopPlans, agentOperations, messages } from '@/database/schemas';
+import { launchData, startInput } from '@/database/models/agentTurn/authorization';
+import { agentOperations, asyncTasks, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -52,9 +53,9 @@ export async function openHostHooks(turnId: string, sealed: string) {
 
 export async function readHostHooks(db: LobeChatDatabase, turnId: string) {
   const [stored] = await db
-    .select({ sealed: agentLoopPlans.hostContext })
-    .from(agentLoopPlans)
-    .where(eq(agentLoopPlans.turnId, turnId));
+    .select({ sealed: launchData.hostContext })
+    .from(asyncTasks)
+    .where(startInput(turnId));
   if (!stored?.sealed) revoked();
   return openHostHooks(turnId, stored.sealed);
 }

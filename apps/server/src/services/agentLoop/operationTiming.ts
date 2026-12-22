@@ -6,7 +6,7 @@ import {
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { agentLoopAttempts } from '@/database/schemas';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import type { LobeChatDatabase } from '@/database/type';
 
 const clocks = z.object({
@@ -41,7 +41,7 @@ export async function operationTiming(
       attempts: [],
     };
   const timing = clocks.safeParse(operation.metadata.loop).data;
-  const a = agentLoopAttempts;
+  const a = modelRequests;
   const rows = await db
     .select({
       attemptId: a.attemptId,

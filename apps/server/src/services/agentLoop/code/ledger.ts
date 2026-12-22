@@ -1,12 +1,16 @@
 import type { LoopAction, LoopActionDecision } from '@lobechat/types';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
+import { changeInteraction } from '@/database/models/agentTurn/interactions';
 import {
-  agentLoopActions as actions,
-  agentLoopCodeCalls as calls,
-  agentLoopToolSessions as sessions,
-} from '@/database/schemas';
+  abortProxies,
+  changeProxy,
+  proxyKey,
+  proxyRequests as calls,
+  startProxy,
+} from '@/database/models/agentTurn/proxyRequests';
+import { actionKey, toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
@@ -71,7 +75,7 @@ export async function addCall(
   parseArgs(args, tool.schemaJson);
   const pending = tool.approvalRequired;
   const now = new Date();
-  await turn.db.insert(calls).values({
+  await startProxy(turn.db, turn.row, {
     id,
     parentActionId: action.id,
     position,
@@ -83,15 +87,12 @@ export async function addCall(
     version: 1,
     dispatchedAt: pending ? null : now,
   });
-  await turn.db
-    .update(sessions)
-    .set({
-      round: position,
-      phase: pending ? 'input' : 'executing',
-      nextDue: pending ? session.deadline : session.nextDue,
-      updatedAt: now,
-    })
-    .where(eq(sessions.actionId, action.id));
+  await changeInteraction(turn.db, action.id, {
+    round: position,
+    phase: pending ? 'input' : 'executing',
+    nextDue: pending ? session.deadline : session.nextDue,
+    updatedAt: now,
+  });
   return { id, pending };
 }
 
@@ -125,8 +126,8 @@ export async function pendingCodeCalls(turn: LockedTurn, parents: LoopAction[]) 
       and(
         eq(calls.status, 'pending'),
         inArray(
-          calls.parentActionId,
-          parents.map((parent) => parent.actionId),
+          calls.parentKey,
+          parents.map((parent) => actionKey(parent.actionId)),
         ),
       ),
     );
@@ -158,8 +159,8 @@ export async function proxyOwner(db: LobeChatDatabase, id: string) {
   const [item] = await db
     .select({ owner: actions.ownerTurn, parent: calls.parentActionId })
     .from(calls)
-    .innerJoin(actions, eq(actions.id, calls.parentActionId))
-    .where(eq(calls.id, id));
+    .innerJoin(actions, eq(actions.key, calls.parentKey))
+    .where(eq(calls.key, proxyKey(id)));
   if (!item) invalid();
   return item;
 }
@@ -177,7 +178,7 @@ export async function decideProxy(
   const [item] = await turn.db
     .select({ version: calls.version, status: calls.status, decisionDigest: calls.decisionDigest })
     .from(calls)
-    .where(and(eq(calls.id, id), eq(calls.parentActionId, parent)))
+    .where(and(eq(calls.key, proxyKey(id)), eq(calls.parentKey, actionKey(parent))))
     .for('update');
   if (!item) invalid();
   const digest = sha256(JSON.stringify([turn.row.id, userId, id, input]));
@@ -199,29 +200,22 @@ export async function decideProxy(
   )
     fenced();
   const acceptedSeq = turn.state.acceptedSeq;
-  await turn.db
-    .update(calls)
-    .set({
-      status: input.decision === 'approve' ? 'approved' : 'rejected',
-      version: item.version + 1,
-      decisionDigest: digest,
-      updatedAt: new Date(),
-    })
-    .where(eq(calls.id, id));
-  await turn.db
-    .update(sessions)
-    .set({
-      responseDigests: {
-        ...current.responseDigests,
-        [key]: digest,
-        ['seq:' + key]: String(acceptedSeq),
-      },
-      phase: 'queued',
-      version: current.version + 1,
-      nextDue: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(sessions.actionId, parent));
+  const [decided] = await changeProxy(turn.db, id, 'pending', {
+    status: input.decision === 'approve' ? 'approved' : 'rejected',
+    decisionDigest: digest,
+  });
+  if (!decided) fenced();
+  await changeInteraction(turn.db, parent, {
+    responseDigests: {
+      ...current.responseDigests,
+      [key]: digest,
+      ['seq:' + key]: String(acceptedSeq),
+    },
+    phase: 'queued',
+    version: current.version + 1,
+    nextDue: new Date(),
+    updatedAt: new Date(),
+  });
   return { acceptedSeq, duplicate: false, turnId: turn.row.id };
 }
 
@@ -239,7 +233,7 @@ export async function claimApproved(turn: LockedTurn, action: StoredAction, posi
       dispatchedAt: calls.dispatchedAt,
     })
     .from(calls)
-    .where(and(eq(calls.id, id), eq(calls.parentActionId, action.id)))
+    .where(and(eq(calls.key, proxyKey(id)), eq(calls.parentActionId, action.id)))
     .for('update');
   if (!item || item.status !== 'approved' || item.dispatchedAt) fenced();
   const tool = (await authorizedTools(turn, action)).find((t) => t.name === item.name);
@@ -248,10 +242,11 @@ export async function claimApproved(turn: LockedTurn, action: StoredAction, posi
   if (tool.target !== target) revoked();
   parseArgs(args, tool.schemaJson);
   const now = new Date();
-  await turn.db
-    .update(calls)
-    .set({ status: 'claimed', version: item.version + 1, dispatchedAt: now, updatedAt: now })
-    .where(eq(calls.id, id));
+  const [claimed] = await changeProxy(turn.db, id, 'approved', {
+    status: 'claimed',
+    dispatchedAt: now,
+  });
+  if (!claimed) fenced();
   return { id, tool, args };
 }
 
@@ -261,33 +256,15 @@ export async function completeProxy(
   status: 'completed' | 'failed' | 'unknown' | 'cancelled',
   digest?: string,
 ) {
-  const [stored] = await turn.db
-    .update(calls)
-    .set({
-      status,
-      version: sql`${calls.version}+1`,
-      resultDigest: digest ?? null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(calls.id, id), eq(calls.status, 'claimed')))
-    .returning({ id: calls.id });
+  const [stored] = await changeProxy(turn.db, id, 'claimed', {
+    status,
+    resultDigest: digest ?? null,
+  });
   if (!stored) fenced();
 }
 
 export async function abortOpenProxies(turn: LockedTurn, parent: string) {
-  await turn.db
-    .update(calls)
-    .set({
-      status: sql`case when ${calls.status}='claimed' then 'unknown' else 'cancelled' end`,
-      version: sql`${calls.version}+1`,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(calls.parentActionId, parent),
-        inArray(calls.status, ['pending', 'approved', 'claimed']),
-      ),
-    );
+  await abortProxies(turn.db, parent);
 }
 
 export async function codeHistory(turn: LockedTurn, parent: string): Promise<CodeEffect[]> {
@@ -300,6 +277,6 @@ export async function codeHistory(turn: LockedTurn, parent: string): Promise<Cod
       resultDigest: calls.resultDigest,
     })
     .from(calls)
-    .where(eq(calls.parentActionId, parent))
+    .where(eq(calls.parentKey, actionKey(parent)))
     .orderBy(calls.position);
 }

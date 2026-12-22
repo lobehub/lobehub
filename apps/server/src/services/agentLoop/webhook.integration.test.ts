@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import {
-  agentLoopAdmissions,
   agentOperations,
   agents,
   inboundWebhooks,
@@ -22,6 +21,7 @@ import {
 
 import { receiveInboundWebhook } from '../inboundWebhook/receiver';
 import { wakeInboundWebhook } from '../inboundWebhook/waker';
+import { clearDeliveries } from './delivery.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -126,7 +126,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });

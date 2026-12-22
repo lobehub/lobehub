@@ -878,203 +878,6 @@ table agent_labels {
   }
 }
 
-table agent_loop_actions {
-  id text [pk, not null]
-  origin_turn text [not null]
-  owner_turn text [not null]
-  registration_id text [not null]
-  registration_digest text [not null]
-  proposal text [not null]
-  resource_version text
-  dispatch_id text [not null]
-  executor text [not null]
-  wait_in_turn boolean [not null]
-  status text [not null]
-  version integer [not null]
-  deadline "timestamp with time zone" [not null]
-  claim_id text
-  claim_digest text
-  claimed_epoch integer
-  expires_at "timestamp with time zone"
-  dispatched_at "timestamp with time zone"
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    dispatch_id [name: 'agent_loop_action_dispatch', unique]
-    (origin_turn, registration_id) [name: 'agent_loop_action_origin']
-    (owner_turn, status) [name: 'agent_loop_action_owner']
-    deadline [name: 'agent_loop_action_expiry']
-  }
-}
-
-table agent_loop_admissions {
-  turn_id text [pk, not null]
-  deployment_id text [not null]
-  user_id text [not null]
-  digest text [not null]
-  holder_id text [not null]
-  policy_version integer [not null, default: 1]
-  slot_mode text [not null]
-  hold_requested boolean [not null]
-  phase text [not null]
-  retry_at "timestamp with time zone" [not null]
-  retries integer [not null, default: 0]
-  last_error text
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    holder_id [name: 'agent_loop_admission_holder', unique]
-    (deployment_id, retry_at) [name: 'agent_loop_admission_cleanup']
-  }
-}
-
-table agent_loop_agent_revisions {
-  agent_id text [pk, not null]
-  written_row text [not null]
-  grant_row text [not null]
-}
-
-table agent_loop_attempts {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  attempt_id text [not null]
-  request_key text [not null]
-  epoch integer [not null]
-  run_no integer [not null]
-  model text [not null]
-  provider text [not null]
-  digest text [not null]
-  status text [not null]
-  disposition text
-  evidence_version integer [not null, default: 1]
-  timing jsonb
-  usage jsonb
-  upstream_id text
-  completed_at "timestamp with time zone"
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (turn_id, attempt_id) [name: 'agent_loop_attempt_key', unique]
-    (turn_id, request_key) [name: 'agent_loop_attempt_request', unique]
-    (status, created_at) [name: 'agent_loop_attempt_pending']
-  }
-}
-
-table agent_loop_branches {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  topic_id text [not null]
-  scope_key text [not null]
-  branch text [not null]
-  active_turn_id text
-  manual_compact_through text
-  generation integer [not null, default: 0]
-  history_rev integer [not null, default: 0]
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (topic_id, scope_key, branch) [name: 'agent_loop_branch_key', unique]
-  }
-}
-
-table agent_loop_cleanup {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  deployment_id text [not null]
-  kind text [not null]
-  trace_prefix text
-  recheck_at "timestamp with time zone"
-  turn_id text
-  user_id text
-  workspace_id text
-  release_slot boolean
-  reason text
-  duration_ms integer
-  external_usage jsonb
-  source_seq integer
-  occurred_at "timestamp with time zone"
-  attempts integer [not null, default: 0]
-  next_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (deployment_id, kind, next_at, id) [name: 'agent_loop_cleanup_due']
-  }
-}
-
-table agent_loop_external_events {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  source_seq integer [not null]
-  event_key text [not null]
-  digest text [not null]
-  event_type text [not null]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (turn_id, source_seq) [name: 'agent_loop_external_seq', unique]
-    (turn_id, event_key) [name: 'agent_loop_external_event', unique]
-  }
-}
-
-table agent_loop_external_sessions {
-  turn_id text [pk, not null]
-  session_id uuid [not null]
-  device_id text [not null]
-  dispatch_id text
-  producer_id uuid
-  committed_seq integer [not null, default: 0]
-  last_step_index integer [not null, default: 0]
-  assistant_id text [not null]
-  tail_id text [not null]
-  finish_reason text
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    session_id [name: 'agent_loop_external_session', unique]
-  }
-}
-
-table agent_loop_history {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  logical_id text [not null]
-  message_id text [not null]
-  run_no integer [not null]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (turn_id, logical_id) [name: 'agent_loop_history_logical', unique]
-    message_id [name: 'agent_loop_history_message']
-  }
-}
-
-table agent_loop_inbox {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  scope_key text [not null]
-  command_id text [not null]
-  seq integer [not null]
-  kind text [not null]
-  digest text [not null]
-  command text [not null]
-  agent_sender jsonb
-  successor_turn_id text
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (scope_key, command_id) [name: 'agent_loop_inbox_command', unique]
-    (turn_id, seq) [name: 'agent_loop_inbox_seq', unique]
-  }
-}
-
 table agent_loop_outbox {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   turn_id text [not null]
@@ -1084,6 +887,7 @@ table agent_loop_outbox {
   generation integer [not null]
   accepted_seq integer [not null]
   external_usage jsonb
+  handoff jsonb
   attempts integer [not null, default: 0]
   next_at "timestamp with time zone" [not null, default: `now()`]
   ack_at "timestamp with time zone"
@@ -1091,202 +895,9 @@ table agent_loop_outbox {
 
   indexes {
     (deployment_id, event_id) [name: 'agent_loop_outbox_event', unique]
+    ack_at [name: 'agent_loop_outbox_retire']
     turn_id [name: 'agent_loop_outbox_turn']
-    (deployment_id, next_at) [name: 'agent_loop_outbox_due']
-  }
-}
-
-table agent_loop_plan_changes {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  revision text [not null]
-  previous_revision text
-  anchor integer [not null]
-  policy_version text [not null]
-  changes jsonb [not null]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (turn_id, revision) [name: 'agent_loop_plan_change_revision', unique]
-  }
-}
-
-table agent_loop_plans {
-  turn_id text [pk, not null]
-  branch_id uuid [not null]
-  cause_id text [not null]
-  plan text [not null]
-  host_context text
-  host_sources jsonb
-  digest text [not null]
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (branch_id, cause_id) [name: 'agent_loop_plan_cause', unique]
-  }
-}
-
-table agent_loop_receipts {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  action_id text [not null]
-  dispatch_id text [not null]
-  receipt_id text [not null]
-  digest text [not null]
-  receipt text [not null]
-  accepted_seq integer [not null]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    dispatch_id [name: 'agent_loop_receipt_dispatch', unique]
-    (action_id, receipt_id) [name: 'agent_loop_receipt_action_key', unique]
-  }
-}
-
-table agent_loop_result_objects {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  receipt_id uuid
-  deployment_id text [not null]
-  scope text [not null]
-  digest text [not null]
-  size integer [not null]
-  attempts integer [not null, default: 0]
-  next_at "timestamp with time zone" [not null, default: `now()`]
-  ready_at "timestamp with time zone"
-  retire_at "timestamp with time zone"
-
-  indexes {
-    receipt_id [name: 'agent_loop_result_receipt', unique]
-    (deployment_id, next_at, id) [name: 'agent_loop_result_due']
-  }
-}
-
-table agent_loop_waits {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  park_id text [not null]
-  deployment_id text [not null]
-  digest text [not null]
-  epoch integer [not null]
-  seen_seq integer [not null]
-  recovery text [not null]
-  parked_view jsonb
-  wait_for jsonb [not null]
-  deadline "timestamp with time zone" [not null]
-  active boolean [not null]
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (turn_id, park_id) [name: 'agent_loop_wait_decision', unique]
-    turn_id [name: 'agent_loop_wait_active', unique]
-    (deployment_id, deadline) [name: 'agent_loop_wait_due']
-  }
-}
-
-table agent_loop_code_calls {
-  id text [pk, not null]
-  parent_action_id text [not null]
-  position integer [not null]
-  name text [not null]
-  definition_version text [not null]
-  args_digest text [not null]
-  sealed_arguments text [not null]
-  status text [not null]
-  version integer [not null]
-  decision_digest text
-  result_digest text
-  dispatched_at "timestamp with time zone"
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (parent_action_id, position) [name: 'agent_loop_code_position', unique]
-  }
-}
-
-table agent_loop_tool_sessions {
-  action_id text [pk, not null]
-  deployment_id text [not null]
-  binding text [not null]
-  kind text [not null]
-  phase text [not null]
-  version integer [not null]
-  round integer [not null]
-  checkpoint text
-  response_digests jsonb [not null]
-  next_due "timestamp with time zone"
-  deadline "timestamp with time zone" [not null]
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (deployment_id, next_due) [name: 'agent_loop_tool_due']
-  }
-}
-
-table agent_loop_trace_archives {
-  operation_id text [pk, not null]
-  deployment_id text [not null]
-  epoch integer [not null]
-  received_seq integer [not null, default: 0]
-  covered_seq integer [not null, default: 0]
-  expected_seq integer
-  revision integer [not null, default: 0]
-  state text [not null]
-  cause text
-  missing_reason text
-  export_key text
-  retry_at "timestamp with time zone"
-  expires_at "timestamp with time zone" [not null]
-  accessed_at "timestamp with time zone" [not null, default: `now()`]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    expires_at [name: 'agent_loop_trace_archives_expiry_idx']
-    (deployment_id, updated_at, operation_id) [name: 'agent_loop_trace_archives_updated_idx']
-    (deployment_id, retry_at) [name: 'agent_loop_trace_archives_retry_idx']
-  }
-}
-
-table agent_loop_trace_steps {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  operation_id text [not null]
-  seq integer [not null]
-  epoch integer [not null]
-  run_no integer [not null]
-  step_type text [not null]
-  attempt_id text
-  action_id text
-  digest text [not null]
-  object_key text [not null]
-  object_offset integer [not null]
-  pool_index jsonb
-  size_bytes integer [not null]
-  started_at "timestamp with time zone" [not null]
-  completed_at "timestamp with time zone" [not null]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (operation_id, seq) [name: 'agent_loop_trace_steps_op_seq_idx', unique]
-  }
-}
-
-table agent_loop_trace_versions {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  operation_id text [not null]
-  revision integer [not null]
-  covered_seq integer [not null]
-  state text [not null]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (operation_id, revision) [name: 'agent_loop_trace_versions_op_rev_idx', unique]
+    (deployment_id, next_at, id) [name: 'agent_loop_outbox_due']
   }
 }
 
@@ -1337,7 +948,6 @@ table agent_operations {
   task_id text
   chat_group_id text
   parent_operation_id text
-  source_deleted_at "timestamp with time zone"
   status text [not null]
   completion_reason text
   verify_status text
@@ -2086,8 +1696,10 @@ table passkey {
   credentialID text [not null]
   deviceType text
   id text [pk, not null]
+  lastUsedAt "timestamp with time zone"
   name text
   publicKey text [not null]
+  rpId text
   transports text
   userId text [not null]
 
@@ -2792,7 +2404,10 @@ table device_exec_grants {
   workspace_id text [not null]
   device_id varchar(64) [not null]
   grantee_id text [not null]
-  granted_by text [not null]
+  granted_by text
+  status text [not null, default: 'approved']
+  requested_command text
+  request_context jsonb
   note text
   expires_at "timestamp with time zone"
   revoked_at "timestamp with time zone"
@@ -2804,6 +2419,7 @@ table device_exec_grants {
 
   indexes {
     (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_lookup_idx']
+    (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_pending_unique', unique]
   }
 }
 
@@ -2930,6 +2546,7 @@ table emoji_packs {
   scope text [not null]
   user_id text
   workspace_id text
+  agent_id text
   kind text [not null]
   title text [not null]
   removed_at "timestamp with time zone"
@@ -2941,6 +2558,7 @@ table emoji_packs {
   indexes {
     user_id [name: 'emoji_packs_user_id_idx']
     workspace_id [name: 'emoji_packs_workspace_id_idx']
+    agent_id [name: 'emoji_packs_agent_id_idx']
     user_id [name: 'emoji_packs_user_favorites_unique', unique]
     
     

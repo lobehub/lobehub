@@ -1,65 +1,39 @@
 import type { AgentTraceSegmentEntry } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm';
 import pMap from 'p-map';
 
-import { agentLoopTraceSteps as steps } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { selectStep, type Step, type TraceObjects } from './codec';
 import { indexedPool, needsDirectory, PoolDirectory } from './directory';
 import { readPublishedSegment } from './health';
+import type { TraceManifest } from './manifest';
 import { digest, expandStep, PoolIntegrityError, TracePool } from './pool';
 
 // Read only immutable reference metadata. Tool steps without a model call
 // carry no pool, so they never need to be downloaded to reconstruct a call.
-export async function readPool(
-  db: LobeChatDatabase,
-  operationId: string,
-  end: number,
-  seal = false,
-) {
+export async function readPool(index: TraceManifest, end: number, seal = false) {
   const pool = new TracePool();
   const directory = seal && needsDirectory(end) ? new PoolDirectory() : undefined;
-  let after = 0;
-  while (after < end) {
-    const page = await db
-      .select({ index: steps.poolIndex, seq: steps.seq })
-      .from(steps)
-      .where(
-        and(
-          eq(steps.operationId, operationId),
-          gt(steps.seq, after),
-          lte(steps.seq, end),
-          isNotNull(steps.poolIndex),
-        ),
-      )
-      .orderBy(asc(steps.seq))
-      .limit(128);
-    for (const row of page) {
-      const link = pool.add(row.seq, row.index);
+  for (let start = 1; start <= end; start += 128) {
+    const rows = await index.range(start, Math.min(end, start + 127));
+    if (rows.length !== Math.min(128, end - start + 1)) throw new PoolIntegrityError();
+    for (const row of rows) {
+      if (!row.poolIndex) continue;
+      const link = pool.add(row.seq, row.poolIndex);
       directory?.add(row.seq, link);
     }
-    if (page.length < 128) break;
-    after = page.at(-1)!.seq;
   }
-  await directory?.publish(db, operationId);
+  directory?.publish(index);
   return pool;
 }
-
-export const segmentColumns = {
-  digest: steps.digest,
-  objectKey: steps.objectKey,
-  objectOffset: steps.objectOffset,
-  seq: steps.seq,
-  sizeBytes: steps.sizeBytes,
-};
 
 function segmentLoader(
   db: LobeChatDatabase,
   storage: TraceObjects,
   operationId: string,
   root: string,
+  index: TraceManifest,
 ) {
   const cache = new Map<string, Buffer>();
   // Only keep the selected segments. A 500-step prefix may involve hundreds
@@ -69,10 +43,7 @@ function segmentLoader(
     const groups = new Map<string, Entry[]>();
     for (let offset = 0; offset < seqs.length; offset += 512) {
       const ids = seqs.slice(offset, offset + 512);
-      const entries = await db
-        .select(segmentColumns)
-        .from(steps)
-        .where(and(eq(steps.operationId, operationId), inArray(steps.seq, ids)));
+      const entries = await index.entries(ids);
       if (entries.length !== ids.length) throw new PoolIntegrityError();
       for (const entry of entries) {
         const group = groups.get(entry.objectKey) ?? [];
@@ -146,11 +117,11 @@ export function archivedParameters(
   storage: TraceObjects,
   operationId: string,
   root: string,
+  index: TraceManifest,
 ) {
-  const load = segmentLoader(db, storage, operationId, root);
+  const load = segmentLoader(db, storage, operationId, root, index);
   return async (seq: number, ids: string[]) => {
-    const pool =
-      (await indexedPool(db, operationId, [seq])) ?? (await readPool(db, operationId, seq));
+    const pool = (await indexedPool(index, [seq])) ?? (await readPool(index, seq));
     const keys = ids.map((id) => digest(id));
     const values = await loadValues(load, pool, keys);
     return new Map(ids.map((id, i) => [id, values.get(keys[i])]));
@@ -162,9 +133,10 @@ export async function frozenSteps(
   storage: TraceObjects,
   operationId: string,
   root: string,
+  index: TraceManifest,
   selected: number[],
 ) {
-  const load = segmentLoader(db, storage, operationId, root);
+  const load = segmentLoader(db, storage, operationId, root, index);
   const requested = new Map<number, Step>();
   await load([...new Set(selected)], (seq, step) => requested.set(seq, step), true);
   const raw = selected.map((seq) => requested.get(seq)!);
@@ -172,9 +144,7 @@ export async function frozenSteps(
   const roots = selected.filter(
     (_, i) => raw[i].contextEngine?.inputRefs || raw[i].contextEngine?.outputRef,
   );
-  const pool =
-    (await indexedPool(db, operationId, roots)) ??
-    (await readPool(db, operationId, Math.max(...roots)));
+  const pool = (await indexedPool(index, roots)) ?? (await readPool(index, Math.max(...roots)));
   const plans = raw.map(({ contextEngine }) => pool.plan(contextEngine ?? {}));
   const keys = plans.flatMap((plan) => [
     ...Object.values(plan.inputs ?? {}),

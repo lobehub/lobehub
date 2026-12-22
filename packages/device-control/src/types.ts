@@ -411,6 +411,46 @@ export interface ManagedCredentialCommandResult {
   success: boolean;
 }
 
+/**
+ * The one-time device secret channel (ASC/1), served by the desktop only. Values never cross this
+ * surface: a signed request goes out, a sealed envelope comes in, a handle goes back. Request and
+ * envelope stay `unknown` here so this package does not depend on the crypto; the host validates.
+ */
+export interface DeviceSecretRpcDeps {
+  /** Drop a request nobody will answer. */
+  cancel: (params: { requestId: string }) => boolean | Promise<boolean>;
+  /** Observe the target and sign a request for it; returns the ASC request. */
+  create: (params: {
+    agentClaim?: string;
+    /**
+     * The device id to sign as. Set by the host from the connection the RPC arrived on (a
+     * workspace share has its own id), never taken from the server.
+     */
+    executorId?: string;
+    label: string;
+    runId: string;
+    target: 'secure-field' | 'terminal';
+    terminalId?: string;
+  }) => Promise<unknown>;
+  /** Open a sealed envelope for one of this device's requests; returns the handle. */
+  deliver: (params: { envelope: unknown }) => Promise<{
+    expiresAt: number;
+    handle: string;
+    usage: string;
+  }>;
+  /**
+   * Ask the person at the device whether to pair a client (its X25519 public key), showing the
+   * six-digit code their client shows. Resolves once they answer or the prompt times out.
+   */
+  pair: (params: { clientName: string; clientPublicKey: string }) => Promise<{ paired: boolean }>;
+  /** Type a held secret by handle, for the run that asked, where its request said. */
+  type: (params: {
+    handle: string;
+    runId: string;
+    terminalId?: string;
+  }) => Promise<{ message: string; ok: boolean }>;
+}
+
 export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps {
   /**
    * The agent-credential store (`~/.lobehub/agent-credentials`) file RPCs must
@@ -447,6 +487,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   createTerminalSession?: (
     params: CreateTerminalSessionParams,
   ) => Promise<CreateTerminalSessionResult>;
+  /** One-time device secrets (desktop only). */
+  deviceSecret?: DeviceSecretRpcDeps;
   /**
    * Enroll this machine into a workspace pool: derive the workspace-scoped
    * deviceId and open a second gateway connection authenticated with `token`

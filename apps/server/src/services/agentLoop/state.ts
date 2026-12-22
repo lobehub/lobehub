@@ -6,6 +6,7 @@ import { type AgentTurnHead, RequestTrigger } from '@lobechat/types';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { childLinkSchema } from './childTypes';
@@ -36,7 +37,19 @@ const stateSchema = z.object({
   gatewayRouteVersion: z.number().int().positive().optional(),
   epoch: z.number().int().nonnegative().default(0),
   external: z
-    .object({ binding: z.string(), deviceId: z.string(), agentType: z.string() })
+    .object({
+      binding: z.string(),
+      deviceId: z.string(),
+      agentType: z.string(),
+      assistantId: z.string(),
+      tailId: z.string(),
+      sessionId: z.string().uuid(),
+      committedSeq: z.number().int().nonnegative(),
+      lastStepIndex: z.number().int().nonnegative(),
+      dispatchId: z.string().max(512).optional(),
+      producerId: z.string().uuid().optional(),
+      finishReason: z.enum(['stop', 'error', 'interrupted']).optional(),
+    })
     .optional(),
   finishReason: z.string().optional(),
   generation: z.number().int().positive().default(1),
@@ -94,13 +107,20 @@ const stateSchema = z.object({
   workerStartedAtMs: z.number().int().positive().optional(),
   slotMode: z.enum(['enforced', 'counted', 'exempt']).optional(),
   slotRenewedAtMs: z.number().optional(),
+  parkId: z.string().max(512).optional(),
+  parkDeadlineMs: z.number().int().positive().optional(),
   waitStartedAtMs: z.number().optional(),
   waitDurationMs: z.number().nonnegative().optional(),
   billingReason: z.string().optional(),
 });
 
 export type LoopState = z.infer<typeof stateSchema>;
-export type LockedTurn = { db: LobeChatDatabase; row: AgentTurnHead; state: LoopState };
+export type LockedTurn = {
+  deployment?: LoopDeployment;
+  db: LobeChatDatabase;
+  row: AgentTurnHead;
+  state: LoopState;
+};
 export type Scope = { userId: string; workspaceId?: string | null };
 export function loopState(row: Pick<AgentTurnHead, 'metadata'>, deploymentId: string) {
   const state = stateSchema.safeParse(row.metadata?.loop);

@@ -110,7 +110,9 @@ export class MessageWriteMutations extends MessageScope {
     if (topic.metadata?.conversationMode !== 'agent') {
       await trx
         .update(topics)
-        .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
+        .set({
+          metadata: sql`coalesce(${topics.metadata},'{}'::jsonb)||'{"conversationMode":"agent"}'::jsonb`,
+        })
         .where(scope);
     }
   };
@@ -175,8 +177,11 @@ export class MessageWriteMutations extends MessageScope {
   ) => {
     // Ensure group message does not populate sessionId
     const normalizedMessage = message.groupId ? { ...message, sessionId: null } : message;
-    const { usage: legacyUsage, ...metadata } =
-      (normalizedMessage.metadata as Record<string, any> | undefined) || {};
+    const {
+      usage: legacyUsage,
+      loopLink: _reserved,
+      ...metadata
+    } = (normalizedMessage.metadata as Record<string, any> | undefined) || {};
 
     return buildWorkspacePayload(
       { userId: this.userId, workspaceId: this.workspaceId },
@@ -427,7 +432,11 @@ export class MessageWriteMutations extends MessageScope {
       buildWorkspacePayload(
         { userId: this.userId, workspaceId: this.workspaceId },
         // TODO: need a better way to handle this
-        { ...m, role: m.role as any },
+        {
+          ...m,
+          metadata: m.metadata && { ...m.metadata, loopLink: undefined },
+          role: m.role as any,
+        },
       ),
     );
 
@@ -454,7 +463,11 @@ export class MessageWriteMutations extends MessageScope {
   ): Promise<{ success: boolean }> => {
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
-    const { usage: legacyUsage, ...metadataPatch } = (metadata as Record<string, any>) || {};
+    const {
+      usage: legacyUsage,
+      loopLink: _reserved,
+      ...metadataPatch
+    } = (metadata as Record<string, any>) || {};
     const usageToWrite = usage ?? (legacyUsage as ModelUsage | undefined);
     const shouldUpdateMetadata = !!metadata || !!usageToWrite;
     // A patch that matches no row is a lost write, not a no-op: the caller asked
@@ -511,7 +524,9 @@ export class MessageWriteMutations extends MessageScope {
                   .update(messages)
                   .set({
                     ...message,
-                    ...(metadataToWrite && { metadata: metadataToWrite }),
+                    ...(metadataToWrite && {
+                      metadata: sql`(${JSON.stringify(metadataToWrite)}::jsonb - 'loopLink') || (case when jsonb_exists(${messages.metadata},'loopLink') then jsonb_build_object('loopLink',${messages.metadata}->'loopLink') else '{}'::jsonb end)`,
+                    }),
                     ...(usageToWrite && { usage: usageToWrite }),
                   })
                   .where(and(eq(messages.id, id), this.ownership()))
@@ -595,7 +610,7 @@ export class MessageWriteMutations extends MessageScope {
       textSeq?: number;
     },
   ): Promise<{ applied: boolean }> => {
-    const { usage, ...metadataPatch } = metadata ?? {};
+    const { usage, loopLink: _reserved, ...metadataPatch } = metadata ?? {};
 
     const storedSeq = (key: string): SQL =>
       sql`(CASE WHEN jsonb_typeof(${messages.metadata} -> ${key}) = 'number' THEN (${messages.metadata} ->> ${key})::numeric ELSE 0 END)`;
@@ -661,14 +676,18 @@ export class MessageWriteMutations extends MessageScope {
 
     if (!item) return;
 
-    const { usage: usageToWrite, ...metadataPatch } = metadata as Record<string, any>;
+    const {
+      usage: usageToWrite,
+      loopLink: _reserved,
+      ...metadataPatch
+    } = metadata as Record<string, any>;
     const mergedMetadata = merge(item.metadata || {}, metadataPatch);
     if (usageToWrite) delete mergedMetadata.usage;
 
     return this.db
       .update(messages)
       .set({
-        metadata: mergedMetadata,
+        metadata: sql`(${JSON.stringify(mergedMetadata)}::jsonb - 'loopLink') || (case when jsonb_exists(${messages.metadata},'loopLink') then jsonb_build_object('loopLink',${messages.metadata}->'loopLink') else '{}'::jsonb end)`,
         ...(usageToWrite && { usage: usageToWrite }),
       })
       .where(and(eq(messages.id, id), this.ownership()));

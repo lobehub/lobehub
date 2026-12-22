@@ -1,0 +1,154 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+import type { LoopActionDecision } from '@lobechat/types';
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+
+import {
+  agentInterventionResolutions as decisions,
+  agentInterventions as items,
+  type NewAgentIntervention,
+} from '../../schemas/agentIntervention';
+import type { LobeChatDatabase } from '../../type';
+import { taskId, type TaskOwner, taskScope } from './tasks';
+
+type Owner = TaskOwner & { id: string };
+type Approval = {
+  actionId: string;
+  apiName: string;
+  callId: string;
+  deadline: Date;
+  registrationDigest: string;
+  runNo: number;
+};
+const key = (operation: string, id: string) => taskId('review', operation, id);
+const revision = (actionId: string, digest: string) =>
+  createHash('sha256')
+    .update(JSON.stringify([actionId, digest]))
+    .digest('hex');
+
+// The host owns each decision independently. One sealed item per action keeps
+// permission for one tool from authorizing the rest of its parallel group.
+// Only notification-safe identifiers belong here. The private proposal is
+// read from the original request after an authorization check.
+export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending: Approval[]) {
+  if (!pending.length) return;
+  const values: NewAgentIntervention[] = pending.map((p) => {
+    const id = key(owner.id, p.actionId);
+    return {
+      ...taskScope(owner),
+      id,
+      operationId: owner.id,
+      source: 'go-v1',
+      batchId: id,
+      activityKey: id,
+      itemCount: 1,
+      itemIndex: 0,
+      stepIndex: Math.max(0, p.runNo - 1),
+      sealed: true,
+      toolCallId: p.callId,
+      interactionKind: 'tool_approval',
+      surface: 'binary',
+      systemActionEligibility: 'review_only',
+      approvalMode: 'manual',
+      allowedActions: ['approve', 'reject_continue'],
+      deadline: p.deadline,
+      requestRevisionHash: revision(p.actionId, p.registrationDigest),
+      reviewTokenHash: randomBytes(32).toString('hex'),
+      reviewContext: { title: 'Tool approval' },
+      sanitizedRequest: { apiName: p.apiName },
+    };
+  });
+  await db.insert(items).values(values);
+}
+
+// The operation and action locks are held by the caller. The decision,
+// dispatch authorization and wake command commit in the same transaction.
+export async function resolveReview(
+  db: LobeChatDatabase,
+  owner: Owner,
+  actorId: string,
+  action: { id: string; registrationDigest: string },
+  input: LoopActionDecision,
+) {
+  const now = new Date();
+  const id = key(owner.id, action.id);
+  const hash = revision(action.id, action.registrationDigest);
+  const resolutionId = taskId('decision', id, input.commandId);
+  await db.insert(decisions).values({
+    ...taskScope(owner),
+    actorId,
+    id: resolutionId,
+    resolutionRequestId: resolutionId,
+    source: 'go-v1',
+    batchId: id,
+    operationId: owner.id,
+    scope: 'single',
+    selectedInterventionIds: [id],
+    expectedVersions: { [id]: input.version },
+    expectedRequestRevisionHashes: { [id]: hash },
+    expectedItemCount: 1,
+    status: 'completed',
+    publishedAt: now,
+    producerAckAt: now,
+    terminalAt: now,
+    action:
+      input.decision === 'approve'
+        ? { type: 'approve' }
+        : { type: 'reject_continue', reason: input.text },
+  });
+  const [row] = await db
+    .update(items)
+    .set({
+      status: 'resolved',
+      resolutionId,
+      version: sql`${items.version}+1`,
+      resolvingAt: now,
+      publishedAt: now,
+      resolvedAt: now,
+      producerAckAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(items.id, id),
+        eq(items.operationId, owner.id),
+        eq(items.userId, owner.userId),
+        eq(items.source, 'go-v1'),
+        eq(items.requestRevisionHash, hash),
+        eq(items.status, 'pending'),
+        eq(items.version, input.version),
+        gt(items.deadline, now),
+      ),
+    )
+    .returning({ id: items.id });
+  return !!row;
+}
+
+export async function closeReviews(
+  db: LobeChatDatabase,
+  turnId: string,
+  actionIds: string[],
+  timeout: boolean,
+) {
+  if (!actionIds.length) return;
+  const now = new Date();
+  await db
+    .update(items)
+    .set({
+      status: timeout ? 'timed_out' : 'cancelled',
+      version: sql`${items.version}+1`,
+      resolvedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(items.operationId, turnId),
+        eq(items.source, 'go-v1'),
+        eq(items.status, 'pending'),
+        inArray(
+          items.id,
+          actionIds.map((id) => key(turnId, id)),
+        ),
+      ),
+    );
+}

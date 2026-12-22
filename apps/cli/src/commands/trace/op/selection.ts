@@ -2,6 +2,31 @@ import { isOperationId, type StepSnapshot } from '@lobechat/agent-tracing';
 
 import { getTrpcClient, type TrpcClient } from '../../../api/client';
 
+export async function operationsForMessage(
+  client: TrpcClient,
+  messageId: string,
+  topicId?: string,
+) {
+  const query = (cursor?: string) =>
+    client.agentTrace.operationsByMessage.query({
+      messageId,
+      ...(topicId && { topicId }),
+      ...(cursor && { cursor }),
+    });
+  const first = await query();
+  const rows = [...first.data];
+  const seen = new Set<string>();
+  let next = first.nextCursor;
+  while (next) {
+    if (seen.has(next)) throw new Error('Repeated trace lookup cursor.');
+    seen.add(next);
+    const page = await query(next);
+    rows.push(...page.data);
+    next = page.nextCursor;
+  }
+  return rows;
+}
+
 /** Resolve only explicit message references. Local file and URL targets do
  * not require an account, and a multi-run message must never pick a winner. */
 export function resolveTraceTarget(
@@ -28,9 +53,7 @@ export async function resolveTraceTarget(
       throw new Error('--operation must match the supplied operation ID.');
     return target;
   }
-  const { data } = await (client ?? (await getTrpcClient())).agentTrace.operationsByMessage.query({
-    messageId: target,
-  });
+  const data = await operationsForMessage(client ?? (await getTrpcClient()), target);
   const operations = new Set<string>(data.map((row: { operationId: string }) => row.operationId));
   if (!operations.size) throw new Error(`No visible operations for message ${target}.`);
   if (selected && operations.has(selected)) return selected;

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 
 import { AgentInterventionModel } from '@/database/models/agentIntervention';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
@@ -78,6 +78,7 @@ export const abortOperationCards = async (
       and(
         eq(agentInterventions.operationId, operationId),
         eq(agentInterventions.status, 'pending'),
+        ne(agentInterventions.source, 'go-v1'),
       ),
     );
   if (openBatches.length > 0) {

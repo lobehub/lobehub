@@ -1,46 +1,37 @@
 import { and, eq, sql } from 'drizzle-orm';
 
-import { agentLoopAgentRevisions, agents } from '../../schemas';
+import { agents } from '../../schemas';
 import type { AgentModelContext } from './context';
 
-/**
- * A default only affects topics created later. Keep the active grant revision
- * while changing that one property without rewriting a stale chat config.
- * The row identity includes ctid to distinguish multiple edits in one
- * transaction. Any unrelated UPDATE detaches a mapping automatically.
- */
+/** This exemption is valid only for a row written by updateDefaultHarness.
+ * Every other writer changes xmin, including a revert to identical grants. */
+export const agentGrantStamp = (identity = sql`agents`) => sql<string>`case
+  when ${identity}.metadata #>> '{loopGrant,xid}' = ${identity}.xmin::text
+    then ${identity}.metadata #>> '{loopGrant,grant}'
+  else ${identity}.xmin::text || ':' || ${identity}.ctid::text end`;
+
+export function stripGrantStamp<T extends { metadata?: unknown }>(agent: T): T {
+  const value = agent.metadata;
+  if (!value || typeof value !== 'object' || !('loopGrant' in value)) return agent;
+  const { loopGrant: _serverOnly, ...metadata } = value;
+  return { ...agent, metadata };
+}
+
+/** Capture the previous grant under the row lock. UPDATE re-evaluates its
+ * expressions after waiting for a concurrent writer. The row clock changes on
+ * a subsequent settings/credential write without any invalidation job. */
 export async function updateDefaultHarness(
   ctx: AgentModelContext,
   agentId: string,
   harness: 'go-v1' | 'legacy',
 ) {
-  const where = and(eq(agents.id, agentId), ctx.ownership());
-  return ctx.db.transaction(async (tx) => {
-    const rowIdentity = sql<string>`xmin::text || ':' || ctid::text`;
-    const [before] = await tx.select({ row: rowIdentity }).from(agents).where(where).for('update');
-    if (!before) return;
-    const [after] = await tx
-      .update(agents)
-      .set({
-        chatConfig: sql`jsonb_set(coalesce(nullif(${agents.chatConfig}, 'null'::jsonb),'{}'::jsonb),'{newTopicHarness}',to_jsonb(${harness}::text))`,
-        updatedAt: new Date(),
-      })
-      .where(where)
-      .returning({ row: rowIdentity });
-    if (!after) throw new Error('Agent update was not applied');
-    // The conflict branch observes any preceding writer that held the row
-    // lock, including when this transaction waited for it. Only consecutive
-    // harness-only changes may inherit the same grant.
-    const revisions = agentLoopAgentRevisions;
-    return tx
-      .insert(revisions)
-      .values({ agentId, grantRow: before.row, writtenRow: after.row })
-      .onConflictDoUpdate({
-        target: revisions.agentId,
-        set: {
-          grantRow: sql`case when ${revisions.writtenRow}=${before.row} then ${revisions.grantRow} else ${before.row} end`,
-          writtenRow: after.row,
-        },
-      });
-  });
+  return ctx.db
+    .update(agents)
+    .set({
+      chatConfig: sql`jsonb_set(coalesce(nullif(${agents.chatConfig}, 'null'::jsonb),'{}'::jsonb),'{newTopicHarness}',to_jsonb(${harness}::text))`,
+      metadata: sql`jsonb_set(coalesce(nullif(${agents.metadata},'null'::jsonb),'{}'::jsonb),'{loopGrant}',
+      jsonb_build_object('xid',pg_current_xact_id()::xid::text,'grant',${agentGrantStamp()}))`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(agents.id, agentId), ctx.ownership()));
 }

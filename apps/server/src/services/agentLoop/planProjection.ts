@@ -1,13 +1,13 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { sql } from 'drizzle-orm';
 
-import { agentLoopPlans } from '@/database/schemas';
-import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { launchData } from '@/database/models/agentTurn/authorization';
+import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { decode, type LockedTurn, sha256 } from './state';
+import { decode, encode, type LockedTurn, sha256 } from './state';
 
-type Entry = { body: string; digest: string; expires: number; stamp: string };
-type Stored = { digest: string; plan: string | null; stamp: string };
+type Entry = { compiled: boolean; body: string; digest: string; expires: number; stamp: string };
+type Stored = { rebuild: boolean; digest: string; plan: string | null; stamp: string };
 
 // Keep only the validated, credential-free protobuf. Never memoize a source
 // clock, authorization decision, tool grant, database context or vault row.
@@ -47,8 +47,39 @@ function schedule() {
   sweep.unref?.();
 }
 
-function keyOf({ row, state }: LockedTurn) {
-  return JSON.stringify([state.deploymentId, row.workspaceId, row.userId, row.agentId, row.id]);
+type Key = {
+  id: string;
+  workspaceId: string | null;
+  userId: string;
+  agentId: string | null;
+  deploymentId: string;
+};
+const keyOf = ({ row, state }: LockedTurn) =>
+  JSON.stringify([state.deploymentId, row.workspaceId, row.userId, row.agentId, row.id]);
+export function remember(
+  key: string,
+  body: string,
+  digest: string,
+  stamp: string,
+  compiled = true,
+) {
+  discard(key);
+  if (body.length > byteLimit) return;
+  while (cache.size >= entryLimit || bytes + body.length > byteLimit)
+    discard(cache.keys().next().value!);
+  cache.set(key, { body, digest, stamp, compiled, expires: Date.now() + lifetime });
+  bytes += body.length;
+  schedule();
+}
+export function warmPlan(scope: Key, plan: Plan, digest: string, stamp: string) {
+  const key = JSON.stringify([
+    scope.deploymentId,
+    scope.workspaceId,
+    scope.userId,
+    scope.agentId,
+    scope.id,
+  ]);
+  remember(key, encode(PlanSchema, plan), digest, stamp);
 }
 
 export function forgetPlan(turn: LockedTurn) {
@@ -62,15 +93,16 @@ export function planProjection(turn: LockedTurn) {
   const key = keyOf(turn);
   const candidate = cache.get(key);
   const known = candidate && candidate.expires > Date.now() ? candidate : undefined;
-  const stamp = sql<string>`${agentLoopPlans}.xmin::text || '/' || ${agentLoopPlans}.ctid::text`;
+  const stamp = launchData.stamp;
   const fields = {
-    digest: agentLoopPlans.digest,
+    digest: launchData.digest,
+    rebuild: sql<boolean>`coalesce((${launchData.rebuild})::boolean,false)`,
     stamp,
     plan: known
       ? sql<
           string | null
-        >`case when ${agentLoopPlans.digest}=${known.digest} and (${stamp})=${known.stamp} then null else ${agentLoopPlans.plan} end`
-      : agentLoopPlans.plan,
+        >`case when ${launchData.digest}=${known.digest} and (${stamp})=${known.stamp} then null else ${launchData.plan} end`
+      : launchData.plan,
   };
   function read(stored?: Stored) {
     const { plan, digest } = stored ?? {};
@@ -82,15 +114,21 @@ export function planProjection(turn: LockedTurn) {
     }
     // Each caller can modify its own instance (lease, route and tools).
     const result = decode(PlanSchema, body);
-    if (!hit && body.length <= byteLimit) {
-      discard(key);
-      while (cache.size >= entryLimit || bytes + body.length > byteLimit)
-        discard(cache.keys().next().value!);
-      cache.set(key, { body, digest, expires: Date.now() + lifetime, stamp: stored.stamp });
-      bytes += body.length;
-      schedule();
-    }
+    if (!hit) remember(key, body, digest, stored.stamp, !stored.rebuild);
     return result;
   }
-  return { fields, read };
+  return {
+    fields,
+    read,
+    cold: (stored: Stored) =>
+      stored.rebuild &&
+      !(
+        known?.compiled &&
+        stored.plan === null &&
+        known.digest === stored.digest &&
+        known.stamp === stored.stamp
+      ),
+    compiled: (stored: Stored, value: Plan) =>
+      remember(key, encode(PlanSchema, value), stored.digest, stored.stamp),
+  };
 }

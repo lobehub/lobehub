@@ -1,21 +1,22 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { and, eq, inArray, like, or } from 'drizzle-orm';
 
+import { acknowledgeBatch, readDelegated } from '@/database/models/agentTurn/delegate';
+import {
+  bindExternalMessages,
+  messageLinks as history,
+} from '@/database/models/agentTurn/messageLinks';
 import { MessageModel } from '@/database/models/message';
 import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
-import {
-  agentLoopExternalEvents as journal,
-  agentLoopExternalSessions as sessions,
-  agentLoopHistory as history,
-  messages,
-} from '@/database/schemas';
+import { messages } from '@/database/schemas';
 
 import {
   HeterogeneousPersistenceHandler,
   type HeterogeneousPersistenceHandlerDeps,
 } from '../../heterogeneousAgent/HeterogeneousPersistenceHandler';
 import { fenced, invalid, type LockedTurn, reused } from '../state';
+import { writeState } from '../transaction';
 import { restoreExternalSubagents } from './subagents';
 import type { ExternalHead } from './terminal';
 import { collectExternalUsage, enqueueExternalUsage, type UsageDelivery } from './usage';
@@ -61,24 +62,7 @@ async function loadTools(turn: LockedTurn, head: ExternalHead, items: PreparedEv
 
 async function checkReplay({ db, row }: LockedTurn, head: ExternalHead, items: PreparedEvent[]) {
   const prior = items.filter((e) => e.sourceSeq <= head.committedSeq);
-  const duplicates = await db
-    .select({ seq: journal.sourceSeq, key: journal.eventKey, digest: journal.digest })
-    .from(journal)
-    .where(
-      and(
-        eq(journal.turnId, row.id),
-        or(
-          inArray(
-            journal.sourceSeq,
-            prior.map((e) => e.sourceSeq),
-          ),
-          inArray(
-            journal.eventKey,
-            items.map((e) => e.eventKey),
-          ),
-        ),
-      ),
-    );
+  const duplicates = await readDelegated(db, row.id, items);
   if (
     duplicates.length !== prior.length ||
     prior.some(
@@ -153,27 +137,19 @@ export async function projectExternal(
     if (!id || id.length > 512 || delegated.toolIndex.has(id)) reused();
     mappings.push({ turnId: row.id, messageId, logicalId: toolPrefix + id, runNo });
   }
-  if (mappings.length) await db.insert(history).values(mappings);
+  await bindExternalMessages(db, row, mappings);
   const committedSeq = fresh.at(-1)!.sourceSeq;
-  await db.insert(journal).values(
-    fresh.map(({ sourceSeq, eventKey, digest, event }) => ({
-      turnId: row.id,
-      sourceSeq,
-      eventKey,
-      digest,
-      eventType: event.type,
-    })),
-  );
-  await db
-    .update(sessions)
-    .set({
+  await acknowledgeBatch(db, row, fresh);
+  await writeState(turn, {
+    ...state,
+    external: {
+      ...head,
       committedSeq,
-      updatedAt: new Date(),
       lastStepIndex: projected.lastStepIndex,
       assistantId: projected.main.currentAssistantId,
       tailId: projected.main.lastSpineMessageId,
-    })
-    .where(eq(sessions.turnId, row.id));
+    },
+  });
   deliveries.push(...(await enqueueExternalUsage(turn, usage.pending, committedSeq)));
   return { sourceSeq: committedSeq };
 }

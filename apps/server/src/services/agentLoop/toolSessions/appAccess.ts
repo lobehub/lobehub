@@ -1,12 +1,9 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import {
-  agentLoopActions as actions,
-  agentLoopHistory as history,
-  agentLoopToolSessions as sessions,
-  messagePlugins,
-  messages,
-} from '@/database/schemas';
+import { interactions as sessions } from '@/database/models/agentTurn/interactions';
+import { messageLinks as history } from '@/database/models/agentTurn/messageLinks';
+import { toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
+import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -61,7 +58,7 @@ export async function getLoopAppState(
         sql`${actions.id}=split_part(${history.logicalId},'/',1)`,
       ),
     )
-    .innerJoin(sessions, eq(sessions.actionId, actions.id))
+    .innerJoin(sessions, eq(sessions.key, actions.key))
     .where(
       and(
         eq(history.messageId, request.messageId),

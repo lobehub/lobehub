@@ -551,7 +551,9 @@ export function registerDeviceCommand(program: Command) {
             gatewayUrl: gw.endpoint.url,
             // Each bridged session opens with a fresh token: a workspace exec
             // token is bound to this device and lasts only minutes.
-            token: loop?.getToken ?? (() => resolveExecToken(auth, { deviceId, workspaceId })),
+            token:
+              loop?.getToken ??
+              ((signal) => resolveExecToken(auth, { deviceId, workspaceId }, { signal })),
             workspaceId,
           };
         }

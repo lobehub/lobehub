@@ -1,4 +1,5 @@
 import { getModelParameters, getModelPricing } from '@lobechat/model-runtime';
+import { isPlainRecord } from '@lobechat/utils/object';
 import { IMAGE_TASK_LAYERS } from 'model-bank/imageParameters';
 
 /**
@@ -164,6 +165,167 @@ export const findUnsupportedImageParams = (
         key !== 'prompt' && value !== undefined && value !== null && !(key in parametersSchema),
     )
     .map(([key]) => key);
+
+const ASPECT_RATIO_RE = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/;
+
+const parseAspectRatio = (value: string): number | undefined => {
+  const match = ASPECT_RATIO_RE.exec(value.trim());
+  if (!match) return undefined;
+
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+    return undefined;
+
+  return width / height;
+};
+
+const findClosestAspectRatio = (requested: string, candidates: unknown[]): string | undefined => {
+  const targetRatio = parseAspectRatio(requested);
+  if (targetRatio === undefined) return undefined;
+
+  let best: string | undefined;
+  let bestDistance = Infinity;
+
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const ratio = parseAspectRatio(candidate);
+    if (ratio === undefined) continue;
+
+    // Log-ratio distance is symmetric across portrait and landscape orientations.
+    const distance = Math.abs(Math.log(targetRatio / ratio));
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+
+  return best;
+};
+
+export type DynamicImageParamAdjustmentAction = 'normalized' | 'snapped' | 'stripped';
+
+export interface DynamicImageParamAdjustment {
+  action: DynamicImageParamAdjustmentAction;
+  param: string;
+}
+
+/**
+ * Sanitizes optional parameter values on dynamically routed requests against the resolved target
+ * model's declared schema so cross-model defaults or freeform caller hints (e.g.
+ * `resolution: '768P'`, `aspectRatio: '1200:630'`) never fail upstream.
+ *
+ * - Semantic directives (`NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS`) and `prompt` are left untouched
+ *   so downstream validators fail loudly on invalid task/reference inputs.
+ * - Enum fields keep exact matches, normalize case-insensitive string matches, snap numeric
+ *   `aspectRatio` strings (`W:H`) to the closest declared ratio, and strip anything else.
+ * - Numeric range fields (`min` / `max`) strip non-finite or out-of-range values; if either
+ *   `width` or `height` is stripped, its paired dimension is stripped too so the model does not
+ *   receive a distorted half-dimension.
+ * - Boolean fields (declared with a boolean default and no `enum`) strip non-boolean values.
+ */
+export const sanitizeDynamicImageParamValues = <T extends Record<string, unknown>>(
+  params: T,
+  parametersSchema: Record<string, unknown>,
+  adjustments?: DynamicImageParamAdjustment[],
+): T => {
+  const next: Record<string, unknown> = {};
+  let widthOrHeightStripped = false;
+
+  for (const [key, value] of Object.entries(params)) {
+    if (
+      key === 'prompt' ||
+      value === undefined ||
+      value === null ||
+      NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS.has(key)
+    ) {
+      next[key] = value;
+      continue;
+    }
+
+    const fieldSchema = parametersSchema[key];
+    if (!isPlainRecord(fieldSchema)) {
+      next[key] = value;
+      continue;
+    }
+
+    if (Array.isArray(fieldSchema.enum)) {
+      if (fieldSchema.enum.includes(value)) {
+        next[key] = value;
+        continue;
+      }
+
+      if (typeof value === 'string') {
+        const lower = value.toLowerCase();
+        const caseMatch = fieldSchema.enum.find(
+          (entry): entry is string => typeof entry === 'string' && entry.toLowerCase() === lower,
+        );
+        if (caseMatch !== undefined) {
+          next[key] = caseMatch;
+          adjustments?.push({ action: 'normalized', param: key });
+          continue;
+        }
+
+        if (key === 'aspectRatio') {
+          const closest = findClosestAspectRatio(value, fieldSchema.enum);
+          if (closest !== undefined) {
+            next[key] = closest;
+            adjustments?.push({ action: 'snapped', param: key });
+            continue;
+          }
+        }
+      }
+
+      // Unsupported enum value on a dynamically routed model: strip so the target model's
+      // default applies instead of failing upstream.
+      adjustments?.push({ action: 'stripped', param: key });
+      continue;
+    }
+
+    const hasNumericBounds =
+      typeof fieldSchema.min === 'number' || typeof fieldSchema.max === 'number';
+    if (hasNumericBounds) {
+      const validNumber =
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        (typeof fieldSchema.min !== 'number' || value >= fieldSchema.min) &&
+        (typeof fieldSchema.max !== 'number' || value <= fieldSchema.max);
+      if (validNumber) {
+        next[key] = value;
+      } else {
+        adjustments?.push({ action: 'stripped', param: key });
+        if (key === 'width' || key === 'height') {
+          widthOrHeightStripped = true;
+        }
+      }
+      continue;
+    }
+
+    if (typeof fieldSchema.default === 'boolean') {
+      if (typeof value === 'boolean') {
+        next[key] = value;
+      } else {
+        adjustments?.push({ action: 'stripped', param: key });
+      }
+      continue;
+    }
+
+    next[key] = value;
+  }
+
+  if (widthOrHeightStripped) {
+    if ('width' in next) {
+      delete next.width;
+      adjustments?.push({ action: 'stripped', param: 'width' });
+    }
+    if ('height' in next) {
+      delete next.height;
+      adjustments?.push({ action: 'stripped', param: 'height' });
+    }
+  }
+
+  return next as T;
+};
 
 /**
  * Why an `imageTask` request cannot run, or `undefined` when it can.

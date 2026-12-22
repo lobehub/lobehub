@@ -11,7 +11,6 @@ import {
   ImageIcon,
   LibraryBigIcon,
   Mic2,
-  ServerIcon,
   SquarePlay,
 } from 'lucide-react';
 import type { RouteObject } from 'react-router';
@@ -81,19 +80,16 @@ export const resourceRoute: RouteObject = {
         },
         ...BusinessResourceRoutes,
         ...resourceDriveRoutes,
-        // The cloud sandbox's drives, beside the file drive (moved out of settings).
+        // Legacy /resource/sandbox-storage: kept as a static segment so it does
+        // not tie with `/:workspaceSlug/*` on route score; redirects to the drive.
         {
           element: dynamicElement(
-            () => import('@/routes/(main)/resource/(home)/sandbox-storage'),
-            'Desktop > Resource > Sandbox Storage',
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > Sandbox Storage',
             { preloadId: 'resource' },
           ),
           handle: {
-            meta: routeMeta({
-              icon: ServerIcon,
-              Skeleton: createSurfaceSkeleton('list'),
-              titleKey: 'navigation.resourceSandboxStorage',
-            }),
+            meta: routeMeta({ icon: HardDriveIcon, titleKey: 'navigation.resourceDrive' }),
           },
           path: 'sandbox-storage',
         },

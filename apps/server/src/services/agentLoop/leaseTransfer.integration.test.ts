@@ -3,15 +3,9 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopAdmissions,
-  agentLoopAttempts,
-  agentLoopOutbox,
-  agentOperations,
-  agents,
-  messages,
-  users,
-} from '@/database/schemas';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
+import { agentLoopOutbox, agentOperations, agents, messages, users } from '@/database/schemas';
+import { branchHead } from '@/database/utils/loopBranch';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   type AcquireResponse,
@@ -20,6 +14,7 @@ import {
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
 import { sharedLeaseMs } from './leaseTransfer';
 import { sha256 } from './state';
@@ -75,7 +70,7 @@ beforeEach(async () => {
   id = (await send()).operationId;
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -228,9 +223,9 @@ describe('lease ownership across worker processes', () => {
       pending: false,
       needsReconciliation: true,
     });
-    expect(
-      await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, id)),
-    ).toHaveLength(1);
+    expect(await db.select().from(modelRequests).where(eq(modelRequests.turnId, id))).toHaveLength(
+      1,
+    );
   });
   it.each(['acquire', 'sync', 'commit'] as const)(
     'closes the turn on revocation during %s without reviving a transferred claim',
@@ -269,8 +264,9 @@ describe('lease ownership across worker processes', () => {
         .from(messages)
         .where(eq(messages.id, first.assistantMessageId));
       expect(answer?.text ?? '').toBe('');
+      expect((await branchHead(db, { userId }, 'tpc_lease'))?.activeTurnId).toBeNull();
       expect(
-        await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, id)),
+        await db.select().from(modelRequests).where(eq(modelRequests.turnId, id)),
       ).toHaveLength(1);
     },
   );
@@ -305,9 +301,9 @@ describe('lease ownership across worker processes', () => {
       pending: false,
     });
     expect(await pending('watch')).toHaveLength(0);
-    expect(
-      await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, id)),
-    ).toHaveLength(0);
+    expect(await db.select().from(modelRequests).where(eq(modelRequests.turnId, id))).toHaveLength(
+      0,
+    );
   });
 
   it('recovers an unclaimed wake and bounds repeated losses', async () => {

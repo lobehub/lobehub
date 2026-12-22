@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerOpInspectCommand } from './inspect';
 import { registerOpReplayCommand } from './replay';
+import { resolveTraceTarget } from './selection';
 
 const mocks = vi.hoisted(() => ({ find: vi.fn(), read: vi.fn(), full: vi.fn(), chat: vi.fn() }));
 vi.mock('../../../api/client', () => ({
@@ -17,6 +18,17 @@ vi.mock('../../../api/http', () => ({
 vi.mock('./snapshot', () => ({ resolveSnapshotOrExit: mocks.full }));
 
 const operationId = 'op_go_' + 'c'.repeat(32);
+it('looks past the first page and rejects repeated cursors', async () => {
+  mocks.find
+    .mockResolvedValueOnce({ data: [{ operationId: 'op_1' }], nextCursor: 'op_1' })
+    .mockResolvedValueOnce({ data: [{ operationId }] });
+  await expect(resolveTraceTarget('msg_pages', operationId)).resolves.toBe(operationId);
+  expect(mocks.find).toHaveBeenLastCalledWith({ messageId: 'msg_pages', cursor: 'op_1' });
+  mocks.find
+    .mockResolvedValueOnce({ data: [], nextCursor: 'loop' })
+    .mockResolvedValueOnce({ data: [], nextCursor: 'loop' });
+  await expect(resolveTraceTarget('msg_pages')).rejects.toThrow('Repeated');
+});
 const tools = [{ type: 'function', function: { name: 'readFile' } }];
 const step = (stepIndex: number) => ({
   stepIndex,

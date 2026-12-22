@@ -3,10 +3,11 @@ import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import { acceptInput } from '@/database/models/agentTurn/commands';
 import { TopicModel } from '@/database/models/topic';
-import { agentLoopInbox, agentOperations, agents, messages, topics } from '@/database/schemas';
+import { agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { hasLoopState } from '@/database/utils/operationSource';
+import { hasLoopState, sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type LoopDeployment,
@@ -33,7 +34,7 @@ import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
-import { bindExternal, prepareExternal } from './external/plan';
+import { prepareExternal } from './external/plan';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { hostCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
@@ -386,7 +387,7 @@ export async function acceptLoopTurn(
             )
             .for('update');
           if (bound?.metadata?.harness !== 'go-v1') unsupported();
-          if (!child && bound.metadata.runningOperation) {
+          if (!child && !appContext.threadId && bound.metadata.runningOperation) {
             if (webhook) throw new TopicStartReservationError('Webhook topic is already running.');
             conflict();
           }
@@ -568,7 +569,20 @@ export async function acceptLoopTurn(
         };
         const values = {
           agentId: resolvedAgentId,
-          appContext: { scope: appContext?.scope, sourceMessageId: userMessageId },
+          appContext: {
+            scope: appContext?.scope,
+            sourceMessageId: userMessageId,
+            sourceBinding: sourceBinding({
+              userId,
+              workspaceId,
+              agentId: resolvedAgentId,
+              topicId: turn.topicId,
+              threadId: appContext?.threadId,
+            }),
+          },
+          stepCount: 0,
+          llmCalls: 0,
+          toolCalls: 0,
           threadId: appContext?.threadId,
           chatGroupId: appContext?.groupId,
           workspaceId,
@@ -602,32 +616,27 @@ export async function acceptLoopTurn(
               .returning(projection)
           : tx.insert(agentOperations).values(values).returning(projection));
         if (!operation) conflict();
-        await storePlan(db, operationId, branch.id, plan, hostContext, sources);
-        if (external) await bindExternal(db, operationId, turn.assistantMessageId, external);
-        const [admitted] = await db
-          .insert(agentLoopInbox)
-          .values({
-            turnId: operationId,
-            scopeKey: scopeKey(deps),
-            commandId,
-            seq: 1,
-            kind: 'start',
-            digest: commandDigest,
-            command: encode(
-              CommandSchema,
-              create(CommandSchema, {
-                seq: 1n,
-                commandId,
-                kind: 'start',
-                actorId: agentShare?.visitorUserId ?? userId,
-                messageId: userMessageId,
-                acceptedAtMs: BigInt(startedAt.getTime()),
-              }),
-            ),
-          })
-          .onConflictDoNothing()
-          .returning({ id: agentLoopInbox.id });
+        const [admitted] = await acceptInput(db, deps, {
+          turnId: operationId,
+          scopeKey: scopeKey(deps),
+          commandId,
+          seq: 1,
+          kind: 'start',
+          digest: commandDigest,
+          command: encode(
+            CommandSchema,
+            create(CommandSchema, {
+              seq: 1n,
+              commandId,
+              kind: 'start',
+              actorId: agentShare?.visitorUserId ?? userId,
+              messageId: userMessageId,
+              acceptedAtMs: BigInt(startedAt.getTime()),
+            }),
+          ),
+        });
         if (!admitted) conflict();
+        await storePlan(db, operationId, branch.id, plan, hostContext, sources);
         if (webhook)
           await webhook.accept(db, operationId, {
             userId,
@@ -642,7 +651,7 @@ export async function acceptLoopTurn(
         const eventId = state.startPending
           ? undefined
           : await enqueue(db, operationId, state, 'start');
-        if (!child) {
+        if (!child && !appContext?.threadId) {
           const [saved] = await topicModel.updateMetadata(
             turn.topicId,
             {

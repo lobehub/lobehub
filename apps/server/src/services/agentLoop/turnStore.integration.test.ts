@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
+import { requestTask } from '@/database/models/agentTurn/modelRequests';
+import { releaseWait, waitRecord } from '@/database/models/agentTurn/waits';
 import {
-  agentLoopAttempts,
   agentLoopOutbox,
-  agentLoopWaits,
   agentOperations,
   agents,
+  asyncTasks,
   messages,
   topics,
   users,
@@ -149,6 +150,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, 'turn'));
   await db.delete(agentOperations).where(eq(agentOperations.id, 'turn'));
   await db.delete(users).where(eq(users.id, 'user'));
 });
@@ -396,27 +398,31 @@ describe('parked view recovery', () => {
         historyRev: BigInt(state.historyRev),
       }),
     );
-    await db.insert(agentLoopWaits).values({
-      active: true,
-      deadline: new Date(Date.now() + 60_000),
-      deploymentId: state.deploymentId,
-      digest: 'park',
-      epoch: state.epoch,
-      parkId: 'park',
-      parkedView: legacy ? null : parkedView(delta),
-      recovery: legacy
-        ? encode(
-            RecoverySchema,
-            create(RecoverySchema, {
-              checkpoint,
-              digest: Buffer.from(sha256(checkpoint), 'hex'),
-            }),
-          )
-        : 'intentionally not a recovery record',
-      seenSeq: state.acceptedSeq,
-      turnId: 'turn',
-      waitFor: ['pending'],
-    });
+    await db.insert(asyncTasks).values(
+      waitRecord(
+        { userId: 'user' },
+        {
+          deadline: new Date(Date.now() + 60_000),
+          deploymentId: state.deploymentId,
+          digest: 'park',
+          epoch: state.epoch,
+          parkId: 'park',
+          parkedView: legacy ? null : parkedView(delta),
+          recovery: legacy
+            ? encode(
+                RecoverySchema,
+                create(RecoverySchema, {
+                  checkpoint,
+                  digest: Buffer.from(sha256(checkpoint), 'hex'),
+                }),
+              )
+            : 'intentionally not a recovery record',
+          seenSeq: state.acceptedSeq,
+          turnId: 'turn',
+          waitFor: ['pending'],
+        },
+      ),
+    );
   }
 
   it('uses only the stored projection and isolates the public cursor', async () => {
@@ -433,7 +439,7 @@ describe('parked view recovery', () => {
     expect(publicView).toMatchObject({ text: '', viewSeq: 3 });
     expect(publicView).not.toHaveProperty('attemptId');
     expect(publicView).not.toHaveProperty('context');
-    await db.update(agentLoopWaits).set({ active: false }).where(eq(agentLoopWaits.turnId, 'turn'));
+    await releaseWait(db, 'turn');
     await expect(read('owner')).rejects.toMatchObject({ code: Code.Aborted });
     await expect(read('workspace')).rejects.toMatchObject({ code: Code.Aborted });
   });
@@ -471,8 +477,12 @@ describe('context attempt history', () => {
   });
   it('keeps a refusal, partial response, missing output and a later reservation separate', async () => {
     await db
-      .insert(agentLoopAttempts)
-      .values([row(1), row(2), { ...row(3), runNo: 2 }, { ...row(4), runNo: 2 }]);
+      .insert(asyncTasks)
+      .values(
+        [row(1), row(2), { ...row(3), runNo: 2 }, { ...row(4), runNo: 2 }].map((value) =>
+          requestTask({ userId: 'user' }, value),
+        ),
+      );
     const req = (n: number) =>
       create(StreamModelRequestSchema, { ...dispatch, attemptId: 'try-' + n });
     await finalizeAttempt(db, req(1), 'failed', undefined, undefined, undefined, 'rejected');
@@ -523,13 +533,18 @@ describe('context attempt history', () => {
     expect(JSON.stringify(attempts)).not.toMatch(/private|request-/);
   });
   it('numbers attempts before clipping the window and preserves genuine zeros', async () => {
-    await db.insert(agentLoopAttempts).values(
-      Array.from({ length: 12 }, (_, n) => ({
-        ...row(n + 1),
-        usage: { totalInputTokens: 0 },
-        status: 'failed' as const,
-        disposition: 'not_sent' as const,
-      })),
+    await db.insert(asyncTasks).values(
+      Array.from({ length: 12 }, (_, n) =>
+        requestTask(
+          { userId: 'user' },
+          {
+            ...row(n + 1),
+            usage: { totalInputTokens: 0 },
+            status: 'failed' as const,
+            disposition: 'not_sent' as const,
+          },
+        ),
+      ),
     );
     const { attempts, moreAttempts } = await read();
     expect(moreAttempts).toBe(true);

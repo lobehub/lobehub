@@ -3,6 +3,7 @@ import { and, eq, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
 import { messages, type TopicItem, topics } from '../../schemas';
+import { withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
@@ -72,10 +73,15 @@ const replaceMetadataKeepingOwnedWorktrees = (
   // snapshot must not detach a topic from its engine or erase the live turn.
   const loopOwnership = sql`case when ${topics.metadata}->>'harness' = 'go-v1'
     then jsonb_build_object('harness', 'go-v1', 'runningOperation', ${topics.metadata}->'runningOperation')
+      || case when jsonb_exists(${topics.metadata},'loopBranch') then jsonb_build_object('loopBranch',${topics.metadata}->'loopBranch') else '{}'::jsonb end
     else null end`;
   if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId)
     return loopOwnership;
-  const { conversationMode: _ignoredMode, harness: _ignoredHarness, ...writable } = next ?? {};
+  const {
+    conversationMode: _ignoredMode,
+    harness: _ignoredHarness,
+    ...writable
+  } = withoutBranch(next) ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
   const claimed = withOwnedWorktreeClaim({ ...writable, ...carriedOwnedWorktrees(existing) });
   return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end || coalesce(${loopOwnership}, '{}'::jsonb)`;
@@ -286,7 +292,7 @@ export const updateMetadata = async (
           }
         : metadata.onboardingSession;
 
-    const { conversationMode: _ignoredMode, ...writable } = metadata;
+    const { conversationMode: _ignoredMode, ...writable } = withoutBranch(metadata);
     const mergedMetadata = withOwnedWorktreeClaim({
       ...existing.metadata,
       ...writable,

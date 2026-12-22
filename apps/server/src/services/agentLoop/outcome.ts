@@ -3,16 +3,15 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRuntimeErrorType, type LoopContext, loopContextSchema } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
+import { retireDrafts } from '@/database/models/agentTurn/drafts';
+import { expireTools, toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { releaseWait } from '@/database/models/agentTurn/waits';
 import { TopicModel } from '@/database/models/topic';
-import {
-  agentLoopActions,
-  agentLoopBranches,
-  agentLoopOutbox,
-  agentLoopWaits,
-  agentOperations,
-} from '@/database/schemas';
+import { agentLoopOutbox, agentOperations } from '@/database/schemas';
+import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 import { type ModelResult, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
+import { freezeSettlement } from './admission';
 import { parseUsage, summarizeAttempts } from './attempts';
 import { budgetFeedback, canCompactAfterFailure } from './budgetFeedback';
 import { finishChildThread } from './childThread';
@@ -166,51 +165,30 @@ export async function writeOutcome(
       ((result.finishReason === 'interrupted' || (stopped && !usage)) &&
         state.phase === 'dispatched'),
     phase: 'committed',
+    parkId: undefined,
+    parkDeadlineMs: undefined,
     sealedSeq: state.acceptedSeq,
     systemRole: undefined,
     traceSealStatus: captureSeal(state, result),
     traceSeq: Math.max(state.traceSeq, Number(result.traceSeq)),
   };
-  const plan = state.branchId && row.topicId ? await readPlan(turn) : undefined;
+  const plan =
+    !state.accessRevoked && state.branchId && row.topicId ? await readPlan(turn) : undefined;
   if (state.branchId && row.topicId) {
-    const [branch] = await db
-      .update(agentLoopBranches)
-      .set({
-        activeTurnId: null,
-        generation: state.generation,
-        historyRev: finished.historyRev,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(agentLoopBranches.id, state.branchId),
-          eq(agentLoopBranches.activeTurnId, row.id),
-          eq(agentLoopBranches.historyRev, state.historyRev),
-        ),
-      )
-      .returning({ id: agentLoopBranches.id });
-    if (!branch) conflict(state, 'HISTORY_CHANGED');
-    await db
-      .update(agentLoopWaits)
-      .set({ active: false })
-      .where(and(eq(agentLoopWaits.turnId, row.id), eq(agentLoopWaits.active, true)));
+    if (state.parkId) {
+      await releaseWait(db, row.id, true);
+      await retireDrafts(db, row.id);
+    }
     const pending = and(
-      eq(agentLoopActions.ownerTurn, row.id),
-      inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
+      eq(toolRequests.ownerTurn, row.id),
+      inArray(toolRequests.status, ['pending', 'approved', 'claimed']),
     );
     if (stopped || failed) {
-      await db
-        .update(agentLoopActions)
-        .set({
-          status: sql`CASE WHEN ${agentLoopActions.status}='claimed' THEN 'unknown' ELSE 'cancelled' END`,
-          version: sql`${agentLoopActions.version}+1`,
-          updatedAt: now,
-        })
-        .where(pending);
+      await expireTools(db, row.id);
     }
     const [count] = await db
       .select({ n: sql<number>`count(*)::int` })
-      .from(agentLoopActions)
+      .from(toolRequests)
       .where(pending);
     finished.pendingCount = count.n;
   }
@@ -226,6 +204,30 @@ export async function writeOutcome(
           : status;
     finished.tailMessageId =
       external?.tailId ?? (await persistHistory(turn, result, plan, evidence, error));
+    if (state.branchId) {
+      // A revoked owner may still release its own slot. Never publish a
+      // result or touch a successor's branch after an ownership change.
+      const head = await branchHead(db, row, row.topicId, row.threadId, true);
+      if (
+        head &&
+        head.id === state.branchId &&
+        head.activeTurnId === row.id &&
+        head.historyRev === state.historyRev
+      ) {
+        if (
+          !(await writeBranch(db, row, row.topicId, row.threadId, head, {
+            ...head,
+            activeTurnId: null,
+            generation: state.generation,
+            historyRev: finished.historyRev,
+            tailMessageId: state.accessRevoked
+              ? head.tailMessageId
+              : (finished.tailMessageId ?? null),
+          }))
+        )
+          conflict(state, 'HISTORY_CHANGED');
+      } else if (!state.accessRevoked) conflict(state, 'HISTORY_CHANGED');
+    }
     if (state.child)
       await finishChildThread(turn, status, now, plan?.route?.model ?? row.model, {
         totalLlmCalls: evidence?.attempts.size ?? result.runs.length,
@@ -236,7 +238,7 @@ export async function writeOutcome(
         ),
         totalCost: usage?.cost ?? 0,
       });
-    else
+    else if (!row.threadId)
       await new TopicModel(
         db,
         row.userId,
@@ -254,7 +256,7 @@ export async function writeOutcome(
       error,
       llmCalls:
         external?.llmCalls ?? evidence?.attempts.size ?? (state.phase === 'dispatched' ? 1 : 0),
-      metadata: { ...row.metadata, loop: finished },
+      metadata: sql`jsonb_set(coalesce(${agentOperations.metadata},'{}'::jsonb),'{loop}',${JSON.stringify(finished)}::jsonb)`,
       model: plan?.route?.model ?? row.model,
       provider: plan?.route?.provider ?? row.provider,
       processingTimeMs: Math.min(
@@ -285,6 +287,17 @@ export async function writeOutcome(
       .update(agentLoopOutbox)
       .set({ ackAt: now })
       .where(and(eq(agentLoopOutbox.turnId, row.id), eq(agentLoopOutbox.kind, 'stop')));
+  if (state.branchId)
+    await freezeSettlement(
+      db,
+      row.id,
+      finished.billingReason ?? status,
+      Math.max(
+        0,
+        Math.min(2147483647, now.getTime() - (row.startedAt ?? row.createdAt).getTime()) -
+          (finished.waitDurationMs ?? 0),
+      ),
+    );
   await enqueue(db, row.id, finished, 'settle');
   if (finished.legacyQueue && !finished.accessRevoked)
     await enqueue(db, row.id, finished, 'legacy-queue');

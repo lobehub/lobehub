@@ -9,7 +9,8 @@ import { eq, sql } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 
 import { getTestDatabaseUrl, getTestDB } from '@/database/core/getTestDB';
-import { agentLoopTraceSteps, agentOperations } from '@/database/schemas';
+import { agentLoopOutbox, agentOperations, users } from '@/database/schemas';
+import { sourceBinding } from '@/database/utils/operationSource';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { TraceBatchSchema, TraceSealSchema } from '@/server/modules/AgentLoop/proto/trace_pb';
 import { FileS3 } from '@/server/modules/S3';
@@ -73,7 +74,8 @@ async function profile(
   expect(seal.expectedSeq).toBe(BigInt(steps));
   expect(seal.incomplete).toBe(false);
   const operationId = 'op_go_wire_' + randomUUID();
-  const prefix = archiveRoot(JSON.stringify([null, 'user']), operationId);
+  const userId = 'cost-' + randomUUID();
+  const prefix = archiveRoot(JSON.stringify([null, userId]), operationId);
   const phases = {
     append: phase(),
     seal: phase(),
@@ -85,11 +87,13 @@ async function profile(
   let wireBytes = sealBytes.byteLength;
   let rawBytes = 0;
   const epoch = Number(seal.epoch);
+  await db.insert(users).values({ id: userId }).onConflictDoNothing();
   const [op] = await db
     .insert(agentOperations)
     .values({
       completedAt: new Date(),
       completionReason: 'done',
+      appContext: { sourceBinding: sourceBinding({ userId }) },
       id: operationId,
       metadata: {
         loop: {
@@ -106,7 +110,7 @@ async function profile(
       model: 'm',
       provider: 'p',
       status: 'done',
-      userId: 'user',
+      userId,
     })
     .returning();
   try {
@@ -164,12 +168,13 @@ async function profile(
     const [stats] = await db
       .select({
         rows: sql<number>`count(*)::int`,
-        rowBytes: sql<number>`sum(pg_column_size(${agentLoopTraceSteps}))::int`,
-        directoryBytes: sql<number>`coalesce(sum(pg_column_size(${agentLoopTraceSteps.poolIndex}->'links')),0)::int`,
+        rowBytes: sql<number>`sum(pg_column_size(${agentOperations}))::int`,
+        directoryBytes: sql<number>`sum(pg_column_size(${agentOperations.metadata}->'loopTrace'))::int`,
       })
-      .from(agentLoopTraceSteps)
-      .where(eq(agentLoopTraceSteps.operationId, operationId));
-    expect(stats.rows).toBe(steps);
+      .from(agentOperations)
+      .where(eq(agentOperations.id, operationId));
+    expect(stats.rows).toBe(1);
+    expect(stats.directoryBytes).toBeLessThan(1024);
     console.info(
       'ARCHIVE_PROFILE',
       JSON.stringify({
@@ -188,6 +193,8 @@ async function profile(
     try {
       await clearProfile(s3, prefix);
     } finally {
+      await db.delete(users).where(eq(users.id, userId));
+      await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, operationId));
       await db.delete(agentOperations).where(eq(agentOperations.id, operationId));
     }
   }

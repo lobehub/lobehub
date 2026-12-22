@@ -143,6 +143,32 @@ describe('FeatureFlagsSchema', () => {
     );
   });
 
+  it('should keep the subscription account rollout of a published snapshot', () => {
+    for (const value of [true, false, ['user-123', 'rollout:10']]) {
+      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, webhook: true });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ subscription_account: value, webhook: true });
+    }
+  });
+
+  it('should keep the workspace side of the subscription account rollout', () => {
+    for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        subscription_account_workspaces: value,
+        webhook: true,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ subscription_account_workspaces: value, webhook: true });
+    }
+  });
+
+  it('should keep the subscription account rollout off by default', () => {
+    expect(DEFAULT_FEATURE_FLAGS.subscription_account).toBe(false);
+    expect(DEFAULT_FEATURE_FLAGS.subscription_account_workspaces).toBe(false);
+  });
+
   it('should keep the business tab off by default', () => {
     expect(DEFAULT_FEATURE_FLAGS.cloud_device_bundle).toBe(false);
   });

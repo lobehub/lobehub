@@ -4,11 +4,12 @@ import { zstdDecompressSync } from 'node:zlib';
 
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentLoopTraceArchives, agentLoopTraceSteps, agentOperations } from '@/database/schemas';
+import { agentLoopOutbox as jobs, agentOperations, users } from '@/database/schemas';
+import { sourceBinding } from '@/database/utils/operationSource';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { TraceBatchSchema, TraceSealSchema } from '@/server/modules/AgentLoop/proto/trace_pb';
 import { FileS3 } from '@/server/modules/S3';
@@ -16,15 +17,21 @@ import { FileS3 } from '@/server/modules/S3';
 import { digest, schema, type TraceObjects } from './codec';
 import { drainArchives, exportTrace, purgeTracePage } from './export';
 import { contextSchema } from './pool';
-import { publication, traceIndex, traceStep } from './read';
+import {
+  publication as getVersion,
+  publicationRecord,
+  traceIndex as getIndex,
+  traceStep,
+} from './read';
 import { scheduleArchiveCheck } from './reconcile';
 import { readPool } from './resolve';
-import { appendTrace, sealTrace } from './store';
+import { appendTrace, sealTrace as publishSeal } from './store';
 
 const db = await getTestDB();
+const userId = 'archive-' + randomUUID();
 const deployment: LoopDeployment = {
   LOOP_DEPLOYMENT_ID: 'archive-test',
-  LOOP_ENABLED_USERS: ['user'],
+  LOOP_ENABLED_USERS: [userId],
   LOOP_ENABLED_AGENTS: ['agent'],
   LOOP_WORKER_URL: 'http://localhost:4500',
   LOOP_GATEWAY_URL: 'http://localhost:4510',
@@ -80,7 +87,7 @@ const objects = {
   }),
   getFileByteArray: vi.fn(async (key: string) => {
     const data = memory.get(key);
-    if (!data) throw new Error('missing object');
+    if (!data) throw Object.assign(new Error('missing object'), { name: 'NoSuchKey' });
     return data;
   }),
   uploadBuffer: vi.fn(async (key: string, bytes: Buffer) => {
@@ -93,6 +100,27 @@ const objects = {
   }),
 };
 const bucket = objects as unknown as TraceObjects;
+const publication: typeof getVersion = (d, i, store = bucket) => getVersion(d, i, store);
+const traceIndex: typeof getIndex = (d, i, store = bucket) => getIndex(d, i, store);
+const sealTrace: typeof publishSeal = (d, env, request, store = bucket) =>
+  publishSeal(d, env, request, store);
+const manifest = async (store = bucket) =>
+  (await publicationRecord(db, { operationId }, undefined, store)).index;
+const segmentReads = () =>
+  objects.getFileByteArray.mock.calls.filter(([key]) => !key.includes('/directory-'));
+const segmentKeys = () => [...memory.keys()].filter((key) => !key.includes('/directory-'));
+const expire = async () => {
+  await db
+    .update(agentOperations)
+    .set({
+      metadata: sql`jsonb_set(${agentOperations.metadata},'{loopTrace,expiresAt}','1'::jsonb)`,
+    })
+    .where(eq(agentOperations.id, operationId));
+  await db
+    .update(jobs)
+    .set({ nextAt: new Date(1) })
+    .where(and(eq(jobs.turnId, operationId), eq(jobs.kind, 'purge')));
+};
 // Local diagnostic only. Keep storage in memory so this isolates PostgreSQL,
 // index validation, zstd and JSON costs from object-service latency.
 async function profileSteps() {
@@ -106,7 +134,7 @@ async function profileSteps() {
       for (let repeat = 0; repeat < 21; repeat++) {
         select.mockClear();
         const start = performance.now();
-        const pool = await readPool(db, operationId, depth);
+        const pool = await readPool(await manifest(), depth);
         expect(pool.plan({ outputRef: `list-${depth}` }).messages?.length).toBe(depth);
         const middle = performance.now();
         indexQueries = select.mock.calls.length;
@@ -158,7 +186,9 @@ const loop = {
 beforeEach(async () => {
   memory.clear();
   vi.clearAllMocks();
+  await db.insert(users).values({ id: userId }).onConflictDoNothing();
   await db.insert(agentOperations).values({
+    appContext: { sourceBinding: sourceBinding({ userId }) },
     completedAt: new Date(),
     completionReason: 'done',
     id: operationId,
@@ -167,15 +197,18 @@ beforeEach(async () => {
     provider: 'local',
     status: 'done',
     totalTokens: 30,
-    userId: 'user',
+    userId,
   });
 });
 afterEach(async () => {
+  await db.delete(jobs).where(eq(jobs.turnId, operationId));
+  await db.delete(users).where(eq(users.id, userId));
   await db.delete(agentOperations).where(eq(agentOperations.id, operationId));
 });
 
 describe('immutable trace publication', () => {
-  const check = (id = deployment.LOOP_DEPLOYMENT_ID) => scheduleArchiveCheck(db, id, operationId);
+  const check = (id = deployment.LOOP_DEPLOYMENT_ID) =>
+    scheduleArchiveCheck(db, id, operationId, bucket);
   const drain = () => drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
   const elapse = async () => {
     await db
@@ -183,9 +216,9 @@ describe('immutable trace publication', () => {
       .set({ completedAt: new Date(Date.now() - 180_000) })
       .where(eq(agentOperations.id, operationId));
     await db
-      .update(agentLoopTraceArchives)
-      .set({ retryAt: new Date(1) })
-      .where(eq(agentLoopTraceArchives.operationId, operationId));
+      .update(jobs)
+      .set({ nextAt: new Date(1) })
+      .where(and(eq(jobs.turnId, operationId), eq(jobs.kind, 'archive')));
     await drain();
   };
   const acceptCapture = () =>
@@ -324,7 +357,7 @@ describe('immutable trace publication', () => {
     await sealTrace(db, deployment, seal);
     objects.getFileByteArray.mockClear();
     await elapse();
-    expect(objects.getFileByteArray).not.toHaveBeenCalled();
+    expect(segmentReads()).toHaveLength(0);
     const gap = await publication(db, { operationId });
     expect(gap).toMatchObject({ covered: 1, state: 'incomplete' });
     expect((await sealTrace(db, deployment, seal)).version).toBe(String(gap.version));
@@ -344,7 +377,10 @@ describe('immutable trace publication', () => {
     await sealTrace(db, deployment, { ...seal, expectedSeq: 2n });
     await db
       .update(agentOperations)
-      .set({ completedAt: new Date(), metadata: { loop } })
+      .set({
+        completedAt: new Date(),
+        metadata: sql`jsonb_set(${agentOperations.metadata},'{loop}',${JSON.stringify(loop)}::jsonb)`,
+      })
       .where(eq(agentOperations.id, operationId));
     await check();
     expect(await publication(db, { operationId })).toMatchObject({
@@ -367,7 +403,10 @@ describe('immutable trace publication', () => {
     expect(objects.uploadStream).not.toHaveBeenCalled();
     await db
       .update(agentOperations)
-      .set({ completedAt: new Date(), metadata: { loop } })
+      .set({
+        completedAt: new Date(),
+        metadata: sql`jsonb_set(${agentOperations.metadata},'{loop}',${JSON.stringify(loop)}::jsonb)`,
+      })
       .where(eq(agentOperations.id, operationId));
     await check();
     await drain();
@@ -397,7 +436,7 @@ describe('immutable trace publication', () => {
       await upload(key, bytes);
       await db
         .update(agentOperations)
-        .set({ sourceDeletedAt: new Date() })
+        .set({ appContext: { sourceBinding: sourceBinding({ userId, topicId: 'gone' }) } })
         .where(eq(agentOperations.id, operationId));
     });
     objects.deleteFile.mockRejectedValueOnce(new Error('cleanup retry'));
@@ -415,12 +454,7 @@ describe('immutable trace publication', () => {
       code: Code.PermissionDenied,
     });
     expect(objects.uploadBuffer).toHaveBeenCalledOnce();
-    expect(
-      await db
-        .select()
-        .from(agentLoopTraceArchives)
-        .where(eq(agentLoopTraceArchives.operationId, operationId)),
-    ).toEqual([]);
+    expect((await readOperation()).metadata?.loopTrace).toBeUndefined();
   });
 
   it('cleans an export landing after the owner was revoked and the prefix swept', async () => {
@@ -461,10 +495,7 @@ describe('immutable trace publication', () => {
     expect(final).not.toEqual(key);
     await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
     expect(objects.deleteFile).not.toHaveBeenCalled();
-    await db
-      .update(agentLoopTraceArchives)
-      .set({ expiresAt: new Date(1) })
-      .where(eq(agentLoopTraceArchives.operationId, operationId));
+    await expire();
     await drainArchives(db, 'other-deployment', bucket);
     expect(objects.deleteFile).not.toHaveBeenCalled();
     objects.deleteFile.mockRejectedValueOnce(new Error('retry cleanup'));
@@ -480,10 +511,7 @@ describe('immutable trace publication', () => {
     const upload = objects.uploadStream.getMockImplementation()!;
     objects.uploadStream.mockImplementationOnce(async (key, stream) => {
       await upload(key, stream);
-      await db
-        .update(agentLoopTraceArchives)
-        .set({ expiresAt: new Date(1) })
-        .where(eq(agentLoopTraceArchives.operationId, operationId));
+      await expire();
     });
     await expect(exportTrace(db, await readOperation(), bucket)).rejects.toMatchObject({
       code: 'NOT_FOUND',
@@ -525,11 +553,7 @@ describe('immutable trace publication', () => {
         );
       }
       expect((await sealTrace(db, deployment, { ...seal, expectedSeq: 500n })).state).toBe('ready');
-      const [index] = await db
-        .select({ pool: agentLoopTraceSteps.poolIndex })
-        .from(agentLoopTraceSteps)
-        .where(eq(agentLoopTraceSteps.operationId, operationId))
-        .limit(1);
+      const [index] = await (await manifest()).entries([1]);
       expect(JSON.stringify(index)).not.toMatch(/private-message|temperature|p-zero|list-/);
       objects.getFileByteArray.mockClear();
       const { step } = await traceStep(db, { operationId, stepIndex: 499 }, bucket);
@@ -538,10 +562,10 @@ describe('immutable trace publication', () => {
         Array.from({ length: 500 }, (_, i) => ({ content: `private-message-${i + 1}` })),
       );
       const segments = Math.ceil(500 / width);
-      expect(objects.getFileByteArray).toHaveBeenCalledTimes(segments);
+      expect(segmentReads()).toHaveLength(segments);
       objects.getFileByteArray.mockClear();
       const key = await exportTrace(db, await readOperation(), bucket);
-      expect(objects.getFileByteArray).toHaveBeenCalledTimes(segments);
+      expect(segmentReads()).toHaveLength(segments);
       const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
       expect(file.steps[499].context.payload).toEqual({ temperature: 0 });
       expect(file.steps[499].contextEngine).not.toHaveProperty('output');
@@ -604,7 +628,7 @@ describe('immutable trace publication', () => {
         if (round) times.push(performance.now() - start);
         reads = count.mock.calls.length;
         expect(res.step).toEqual(pending.step);
-        expect(objects.getFileByteArray).toHaveBeenCalledTimes(3);
+        expect(segmentReads()).toHaveLength(3);
       }
     } finally {
       count.mockRestore();
@@ -628,13 +652,14 @@ describe('immutable trace publication', () => {
     const pair = await traceStep(db, { operationId, stepIndex: 499, compareTo: 204 }, bucket);
     expect(pair.step).toEqual(pending.step);
     expect(pair.comparison?.contextEngine?.output).toHaveLength(205);
-    // A broken unrelated directory slot would fail a prefix scan.
-    await db
-      .update(agentLoopTraceSteps)
-      .set({ poolIndex: { version: -1 } })
-      .where(
-        and(eq(agentLoopTraceSteps.operationId, operationId), eq(agentLoopTraceSteps.seq, 300)),
-      );
+    // Corruption in an unrelated leaf must not cause a prefix scan.
+    const root = await manifest();
+    const body = JSON.parse(
+      zstdDecompressSync(
+        memory.get(root.root + 'directory-' + root.previous + '.json.zst')!,
+      ).toString(),
+    );
+    memory.set(root.root + 'directory-' + body.pages['289'] + '.json.zst', Buffer.from('corrupt'));
     expect((await query()).step).toEqual(pending.step);
   });
   it('follows sparse branches across blank headers and rejects a corrupt list backlink', async () => {
@@ -681,26 +706,39 @@ describe('immutable trace publication', () => {
     expect(indexed.step.contextEngine?.output).toHaveLength(65);
     expect(indexed.comparison?.contextEngine?.output).toHaveLength(136);
     expect(indexed.comparison?.contextEngine?.input).toEqual({ temperature: 0 });
-    await db
-      .update(agentLoopTraceSteps)
-      .set({
-        poolIndex: { version: 1, entries: [], inputs: [], links: { 273: [273, 273, [], []] } },
-      })
-      .where(
-        and(eq(agentLoopTraceSteps.operationId, operationId), eq(agentLoopTraceSteps.seq, 257)),
-      );
+    const directory = await manifest();
+    const body = JSON.parse(
+      zstdDecompressSync(
+        memory.get(directory.root + 'directory-' + directory.previous + '.json.zst')!,
+      ).toString(),
+    );
+    memory.set(
+      directory.root + 'directory-' + body.links['257'] + '.json.zst',
+      memory.get(directory.root + 'directory-' + body.links['129'] + '.json.zst')!,
+    );
     await expect(read()).rejects.toThrow(/context references/);
   });
   it('refuses a revoked trace policy or a different tenant prefix before fetching storage', async () => {
     await appendTrace(db, deployment, bucket, batch(1));
     objects.getFileByteArray.mockClear();
+    const current = await manifest();
+    const [entry] = await current.entries([1]);
+    await current.insert([
+      { ...entry, objectKey: `agent-traces/v1/unrelated/${'a'.repeat(64)}.zst` },
+    ]);
+    const ref = await current.save({ ...current.archive, revision: current.archive.revision + 1 });
     await db
-      .update(agentLoopTraceSteps)
-      .set({ objectKey: `agent-traces/v1/unrelated/${'a'.repeat(64)}.zst` })
-      .where(eq(agentLoopTraceSteps.operationId, operationId));
+      .update(agentOperations)
+      .set({
+        metadata: sql`jsonb_set(${agentOperations.metadata},'{loopTrace}',(${agentOperations.metadata}->'loopTrace') || ${JSON.stringify({ ref, revision: current.archive.revision + 1 })}::jsonb)`,
+      })
+      .where(eq(agentOperations.id, operationId));
+    objects.getFileByteArray.mockClear();
     await expect(traceStep(db, { operationId, stepIndex: 0 }, bucket)).rejects.toThrow(
-      'Invalid trace segment',
+      /context references/,
     );
+    expect(segmentReads()).toHaveLength(0);
+    objects.getFileByteArray.mockClear();
     await db
       .update(agentOperations)
       .set({ metadata: { loop: { ...loop, tracePolicy: 'off' } } })
@@ -750,13 +788,13 @@ describe('immutable trace publication', () => {
       output: [message, reply],
     });
     expect(selected.step.context?.payload).toMatchObject({ temperature: 0, model: 'fixture' });
-    expect(objects.getFileByteArray).toHaveBeenCalledTimes(2);
+    expect(segmentReads()).toHaveLength(2);
     expect(objects.uploadStream).not.toHaveBeenCalled();
     objects.getFileByteArray.mockClear();
     const pair = await traceStep(db, { operationId, stepIndex: 1, compareTo: 2 }, bucket);
     expect(pair.step.context?.payload).toMatchObject({ temperature: 0, tools });
     expect(pair.comparison).toEqual(selected.step);
-    expect(objects.getFileByteArray).toHaveBeenCalledTimes(3);
+    expect(segmentReads()).toHaveLength(3);
     const key = await exportTrace(db, await readOperation(), bucket);
     const file = JSON.parse(zstdDecompressSync(memory.get(key)!).toString());
     expect(file.steps[0].context.payload.tools).toEqual(tools);
@@ -847,7 +885,7 @@ describe('immutable trace publication', () => {
     expect(file.steps[1].context.payload).toEqual(step.context?.payload);
     expect(file.steps[2].context.payload).toEqual({ temperature: 0 });
     // Three streamed batches and a single cold read for both parameters.
-    expect(objects.getFileByteArray).toHaveBeenCalledTimes(4);
+    expect(segmentReads()).toHaveLength(4);
   });
 
   it('validates special input names with the same reference bounds before any upload', async () => {
@@ -911,7 +949,7 @@ describe('immutable trace publication', () => {
     );
     expect(selected.step.messagesDelta?.[0].content).toEqual('step-3');
     expect(selected.comparison?.stepIndex).toBe(0);
-    expect(objects.getFileByteArray).toHaveBeenCalledTimes(1);
+    expect(segmentReads()).toHaveLength(1);
     expect(objects.uploadStream).not.toHaveBeenCalled();
     await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
     const row = await readOperation();
@@ -973,14 +1011,13 @@ describe('immutable trace publication', () => {
     objects.getFileByteArray.mockRejectedValueOnce(new Error('busy'));
     await expect(read(0)).rejects.toThrow('busy');
     expect((await index()).state).toBe('ready');
-    objects.getFileByteArray.mockRejectedValueOnce(
-      Object.assign(new Error('gone'), { name: 'NoSuchKey' }),
-    );
+    const firstKey = segmentKeys()[0];
+    memory.delete(firstKey);
     await expect(read(0)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect(await index()).toMatchObject({ state: 'incomplete', unavailableSteps: [0] });
     // A second segment can fail independently. The warning never replaces
     // unrelated rows, and a pinned version cannot mask a newly observed gap.
-    const tail = [...memory.keys()][2];
+    const tail = segmentKeys().at(-1)!;
     memory.set(tail, Buffer.from('invalid compressed bytes'));
     await expect(read(2)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect(await publication(db, { operationId })).toMatchObject({
@@ -1022,10 +1059,7 @@ describe('immutable trace publication', () => {
     });
     const first = await appendTrace(db, deployment, bucket, batch(1, 2, 3));
     await sealTrace(db, deployment, seal);
-    await db
-      .update(agentLoopTraceArchives)
-      .set({ expiresAt: new Date(1) })
-      .where(eq(agentLoopTraceArchives.operationId, operationId));
+    await expire();
     await expect(
       traceStep(db, { operationId, stepIndex: 0, version: Number(first.version) }, bucket),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -1040,33 +1074,26 @@ describe('immutable trace publication', () => {
       }
       const s3 = new FileS3();
       await appendTrace(db, deployment, s3, batch(1, 2, 3));
-      await sealTrace(db, deployment, seal);
+      await sealTrace(db, deployment, seal, s3);
       const key = await exportTrace(db, await readOperation(), s3);
       const file = JSON.parse(zstdDecompressSync(await s3.getFileByteArray(key)).toString());
       expect(file.steps.length).toBe(3);
       const link = await s3.createPreSignedUrlForPreview(key);
-      const [segment] = await db
-        .select({ key: agentLoopTraceSteps.objectKey })
-        .from(agentLoopTraceSteps)
-        .where(eq(agentLoopTraceSteps.operationId, operationId))
-        .limit(1);
-      await s3.deleteFile(segment.key);
+      const [segment] = await (await manifest(s3)).entries([1]);
+      await s3.deleteFile(segment.objectKey);
       await expect(traceStep(db, { operationId, stepIndex: 1 }, s3)).rejects.toMatchObject({
         code: 'PRECONDITION_FAILED',
       });
-      expect(await publication(db, { operationId })).toMatchObject({
+      expect(await publication(db, { operationId }, s3)).toMatchObject({
         state: 'incomplete',
         unavailableSteps: [0, 1, 2],
       });
       await appendTrace(db, deployment, s3, batch(1, 2, 3));
-      expect((await publication(db, { operationId })).state).toBe('ready');
+      expect((await publication(db, { operationId }, s3)).state).toBe('ready');
       expect((await traceStep(db, { operationId, stepIndex: 1 }, s3)).step.stepIndex).toBe(1);
       expect((await fetch(link)).ok).toBe(true);
       expect((await fetch(link.split('?')[0])).ok).toBe(false);
-      await db
-        .update(agentLoopTraceArchives)
-        .set({ expiresAt: new Date(1) })
-        .where(eq(agentLoopTraceArchives.operationId, operationId));
+      await expire();
       await drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, s3);
       expect((await fetch(link)).ok).toBe(false);
     },

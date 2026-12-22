@@ -1,19 +1,14 @@
 import { create } from '@bufbuild/protobuf';
 import type { AgentSenderMetadata } from '@lobechat/types';
-import { and, eq, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt } from 'drizzle-orm';
 
+import { acceptInput, commands, linkSuccessor } from '@/database/models/agentTurn/commands';
+import { changeTool } from '@/database/models/agentTurn/toolRequests';
 import { TopicModel } from '@/database/models/topic';
-import {
-  agentLoopActions,
-  agentLoopBranches,
-  agentLoopInbox,
-  agentLoopOutbox,
-  agentLoopPlans,
-  agentOperations,
-  messages,
-  topics,
-} from '@/database/schemas';
+import { agentLoopOutbox, agentOperations, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { branchHead, writeBranch } from '@/database/utils/loopBranch';
+import { sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
@@ -48,20 +43,17 @@ export async function queueSuccessor(
   const seq = state.acceptedSeq + 1;
   input.seq = BigInt(seq);
   input.acceptedAtMs = BigInt(Date.now());
-  const [entry] = await db
-    .insert(agentLoopInbox)
-    .values({
-      command: encode(CommandSchema, input),
-      agentSender,
-      commandId: input.commandId,
-      digest,
-      kind: input.kind,
-      scopeKey: scopeKey(row),
-      seq,
-      turnId: row.id,
-    })
-    .onConflictDoNothing()
-    .returning({ id: agentLoopInbox.id });
+  const [entry] = await acceptInput(db, row, {
+    command: encode(CommandSchema, input),
+    resultOf: input.kind === 'receipt' ? input.action?.proposal?.actionId : undefined,
+    agentSender,
+    commandId: input.commandId,
+    digest,
+    kind: input.kind,
+    scopeKey: scopeKey(row),
+    seq,
+    turnId: row.id,
+  });
   if (!entry) reused();
   const next = { ...state, acceptedSeq: seq };
   await writeState(turn, next);
@@ -71,16 +63,16 @@ export async function queueSuccessor(
 
 export async function scheduleFollowUps({ db, row, state }: LockedTurn) {
   const queued = await db
-    .select({ seq: agentLoopInbox.seq })
-    .from(agentLoopInbox)
+    .select({ seq: commands.seq })
+    .from(commands)
     .where(
       and(
-        eq(agentLoopInbox.turnId, row.id),
-        eq(agentLoopInbox.kind, 'followUp'),
-        isNull(agentLoopInbox.successorTurnId),
+        eq(commands.turnId, row.id),
+        eq(commands.kind, 'followUp'),
+        isNull(commands.successorTurnId),
       ),
     )
-    .orderBy(agentLoopInbox.seq);
+    .orderBy(commands.seq);
   for (const { seq } of queued) await enqueue(db, row.id, state, 'followUp', seq);
 }
 
@@ -92,20 +84,16 @@ export async function startSuccessor(
 ) {
   const [source] = await db
     .select({
-      command: agentLoopInbox.command,
-      digest: agentLoopInbox.digest,
+      command: commands.command,
+      digest: commands.digest,
       metadata: agentOperations.metadata,
       userId: agentOperations.userId,
       workspaceId: agentOperations.workspaceId,
     })
-    .from(agentLoopInbox)
-    .innerJoin(agentOperations, eq(agentOperations.id, agentLoopInbox.turnId))
+    .from(commands)
+    .innerJoin(agentOperations, eq(agentOperations.id, commands.turnId))
     .where(
-      and(
-        eq(agentLoopInbox.turnId, origin),
-        eq(agentLoopInbox.seq, seq),
-        isNull(agentLoopInbox.successorTurnId),
-      ),
+      and(eq(commands.turnId, origin), eq(commands.seq, seq), isNull(commands.successorTurnId)),
     );
   if (!source) return true;
   const previous = loopState(source, deployment.LOOP_DEPLOYMENT_ID);
@@ -136,14 +124,14 @@ export async function startSuccessor(
         if (state.pending) return false;
         const [entry] = await tx
           .select({
-            command: agentLoopInbox.command,
-            agentSender: agentLoopInbox.agentSender,
-            digest: agentLoopInbox.digest,
-            id: agentLoopInbox.id,
-            successor: agentLoopInbox.successorTurnId,
+            command: commands.command,
+            agentSender: commands.agentSender,
+            digest: commands.digest,
+            id: commands.id,
+            successor: commands.successorTurnId,
           })
-          .from(agentLoopInbox)
-          .where(and(eq(agentLoopInbox.turnId, row.id), eq(agentLoopInbox.seq, seq)))
+          .from(commands)
+          .where(and(eq(commands.turnId, row.id), eq(commands.seq, seq)))
           .for('update');
         if (!entry || entry.successor) return true;
         const [ahead] = await tx
@@ -166,23 +154,15 @@ export async function startSuccessor(
           .where(and(eq(topics.id, row.topicId), notTrashed(topics.isDeleted)))
           .for('update');
         if (!topic || topic.metadata?.harness !== 'go-v1') return true;
-        if (topic.metadata.runningOperation) return false;
-        const [branch] = await tx
-          .select({
-            active: agentLoopBranches.activeTurnId,
-            generation: agentLoopBranches.generation,
-            rev: agentLoopBranches.historyRev,
-          })
-          .from(agentLoopBranches)
-          .where(eq(agentLoopBranches.id, state.branchId))
-          .for('update');
-        if (!branch) return true;
-        if (branch.active) return false;
+        if (!row.threadId && topic.metadata.runningOperation) return false;
+        const branch = await branchHead(tx, row, row.topicId, row.threadId, true);
+        if (!branch || branch.id !== state.branchId) return true;
+        if (branch.activeTurnId) return false;
         const command = decode(CommandSchema, entry.command);
         const causeId = command.commandId;
         if (entry.digest !== source.digest || source.command !== entry.command) fenced();
         const generation = branch.generation + 1;
-        const historyRev = branch.rev + 1;
+        const historyRev = branch.historyRev + 1;
         const { plan, sources } = await readPlanBundle(turn);
         if (!profile) fenced();
         requireFeatures(profile.supported, plan.features);
@@ -198,22 +178,8 @@ export async function startSuccessor(
           userId: row.userId,
           workspaceId: row.workspaceId,
         };
-        let tailId = state.tailMessageId;
-        if (branch.rev !== state.historyRev) {
-          const [head] = await tx
-            .select({ id: sql<string>`${agentOperations.metadata}->'loop'->>'tailMessageId'` })
-            .from(agentLoopPlans)
-            .innerJoin(agentOperations, eq(agentOperations.id, agentLoopPlans.turnId))
-            .where(
-              and(
-                eq(agentLoopPlans.branchId, state.branchId),
-                sql`${agentOperations.metadata}->'loop'->>'phase'='committed'`,
-                sql`${agentOperations.metadata}->'loop'->>'historyRev'=${String(branch.rev)}`,
-              ),
-            )
-            .limit(1);
-          tailId = head?.id;
-        }
+        const tailId =
+          branch.historyRev === state.historyRev ? state.tailMessageId : branch.tailMessageId;
         if (!tailId) fenced();
         const [tail] = await tx
           .select({ id: messages.id, createdAt: messages.createdAt })
@@ -291,7 +257,10 @@ export async function startSuccessor(
         await tx.insert(agentOperations).values({
           id: turnId,
           agentId: row.agentId,
-          appContext: { ...row.appContext, sourceMessageId },
+          appContext: { ...row.appContext, sourceMessageId, sourceBinding: sourceBinding(row) },
+          stepCount: 0,
+          llmCalls: 0,
+          toolCalls: 0,
           chatGroupId: row.chatGroupId,
           metadata: { loop: next },
           model: plan.route?.model,
@@ -304,37 +273,26 @@ export async function startSuccessor(
           userId: row.userId,
           workspaceId: row.workspaceId,
         });
-        await storePlan(
-          tx,
-          turnId,
-          state.branchId,
-          plan,
-          undefined,
-          sources && { ...sources, revision: '' },
-        );
-        await tx
-          .update(agentLoopBranches)
-          .set({ activeTurnId: turnId, generation, historyRev, updatedAt: startedAt })
-          .where(eq(agentLoopBranches.id, state.branchId));
-        await tx
-          .update(agentLoopInbox)
-          .set({ successorTurnId: turnId })
-          .where(eq(agentLoopInbox.id, entry.id));
+        if (
+          !(await writeBranch(tx, row, row.topicId, row.threadId, branch, {
+            ...branch,
+            activeTurnId: turnId,
+            generation,
+            historyRev,
+          }))
+        )
+          fenced();
+        await linkSuccessor(tx, entry.id, turnId);
         if (command.action?.proposal) {
-          const [moved] = await tx
-            .update(agentLoopActions)
-            .set({ ownerTurn: turnId, updatedAt: startedAt })
-            .where(
-              and(
-                eq(agentLoopActions.id, command.action.proposal.actionId),
-                eq(agentLoopActions.ownerTurn, row.id),
-              ),
-            )
-            .returning({ id: agentLoopActions.id });
-          if (!moved) fenced();
+          await changeTool(
+            tx,
+            command.action.proposal.actionId,
+            { ownerTurn: turnId, updatedAt: startedAt },
+            row.id,
+          );
           await writeState(turn, { ...state, pendingCount: Math.max(0, state.pendingCount - 1) });
         }
-        await tx.insert(agentLoopInbox).values({
+        const [accepted] = await acceptInput(tx, row, {
           turnId,
           scopeKey: scopeKey(row),
           commandId: 'start:' + turnId,
@@ -353,26 +311,37 @@ export async function startSuccessor(
             }),
           ),
         });
-        const [saved] = await new TopicModel(
+        if (!accepted) reused();
+        await storePlan(
           tx,
-          row.userId,
-          row.workspaceId ?? undefined,
-        ).updateMetadata(
-          row.topicId,
-          {
-            harness: 'go-v1',
-            runningOperation: {
-              assistantMessageId: assistant.id,
-              engine: 'go-v1',
-              generation,
-              operationId: turnId,
-              turnId,
-              startedAt: startedAt.toISOString(),
-            },
-          },
-          { status: 'running' },
+          turnId,
+          state.branchId,
+          plan,
+          undefined,
+          sources && { ...sources, revision: '' },
         );
-        if (!saved) fenced();
+        if (!row.threadId) {
+          const [saved] = await new TopicModel(
+            tx,
+            row.userId,
+            row.workspaceId ?? undefined,
+          ).updateMetadata(
+            row.topicId,
+            {
+              harness: 'go-v1',
+              runningOperation: {
+                assistantMessageId: assistant.id,
+                engine: 'go-v1',
+                generation,
+                operationId: turnId,
+                turnId,
+                startedAt: startedAt.toISOString(),
+              },
+            },
+            { status: 'running' },
+          );
+          if (!saved) fenced();
+        }
         await grant.bind(tx);
         await enqueue(tx, turnId, next, 'start');
         return true;

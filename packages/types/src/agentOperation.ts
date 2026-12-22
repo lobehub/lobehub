@@ -1,3 +1,45 @@
+export type LoopActionStatus =
+  | 'pending'
+  | 'approved'
+  | 'limited'
+  | 'rejected'
+  | 'claimed'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
+  | 'failed'
+  | 'unknown';
+
+export type LoopReservation = {
+  kind: 'reservation';
+  userId: string;
+  digest: string;
+  holderId: string;
+  slotMode: 'enforced' | 'counted' | 'exempt';
+  holdRequested: boolean;
+  phase: 'preparing' | 'bound' | 'released' | 'needs_review' | 'settled';
+  lastError?: 'RELEASE_FAILED' | null;
+  reason?: string;
+  durationMs?: number;
+};
+
+/** Only information needed to complete a pending cross-store delivery.
+ * Never include chat contents, compiled plans, diagnostics or a checkpoint. */
+export type LoopHandoff =
+  | { kind: 'repair'; after?: string }
+  | { kind: 'wait'; parkId: string; epoch: number }
+  | { kind: 'action'; actionId: string }
+  | { kind: 'session'; key: string }
+  | {
+      kind: 'publication';
+      revision: number;
+      state: string;
+      event: 'revision' | 'export' | 'expired' | 'revoked';
+    }
+  | LoopReservation
+  | { kind: 'usage'; userId: string; workspaceId: string | null }
+  | { kind: 'purge'; prefix: string; expiresAt: number; recheckAt?: number };
+
 /** Durable receipt for a device-owned assistant message. No transcript, actor
  * or credential fields are accepted from a producer. */
 export interface LoopExternalUsage {
@@ -28,7 +70,6 @@ export interface AgentTurnHead {
   model: string | null;
   processingTimeMs: number | null;
   provider: string | null;
-  sourceDeletedAt?: Date | null;
   startedAt: Date | null;
   status: AgentOperationStatus;
   threadId: string | null;

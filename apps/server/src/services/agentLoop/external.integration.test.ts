@@ -2,17 +2,15 @@ import { randomUUID } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { commands } from '@/database/models/agentTurn/commands';
+import { delegatedEvents } from '@/database/models/agentTurn/delegate';
+import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import {
-  agentLoopAdmissions,
-  agentLoopExternalEvents,
-  agentLoopHistory,
-  agentLoopInbox,
   agentLoopOutbox,
-  agentLoopReceipts,
   agentOperations,
   agents,
   devices,
@@ -28,6 +26,7 @@ import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLo
 
 import { claim, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
+import { clearDeliveries } from './delivery.testHelper';
 import { receiveExternal } from './external/ingress';
 import { deliverExternalUsage } from './external/usage';
 import { externalInput } from './external/wire';
@@ -103,7 +102,7 @@ beforeEach(async () => {
     .values({ deviceId, userId, identitySource: 'machine-id', platform: 'linux' });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -322,9 +321,9 @@ describe('device-owned external sampling', () => {
         Array.from({ length: 3 }, () => ({ success: true, operationId: turnId })),
       );
       const requests = await db
-        .select({ commandId: agentLoopInbox.commandId })
-        .from(agentLoopInbox)
-        .where(and(eq(agentLoopInbox.turnId, turnId), eq(agentLoopInbox.kind, 'stop')));
+        .select({ commandId: commands.commandId })
+        .from(commands)
+        .where(and(eq(commands.turnId, turnId), eq(commands.kind, 'stop')));
       expect(requests).toEqual([{ commandId: 'stop:' + turnId }]);
       expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: true });
     } finally {
@@ -384,7 +383,7 @@ describe('device-owned external sampling', () => {
   });
 
   it('restores the actual tail after a same-batch boundary and rolls back a missing attachment without forking', async () => {
-    const { turnId, submit, event } = await begin();
+    const { submit, event } = await begin();
     await submit({ mode: 'claim' });
     const child = (subagentMessageId: string) => ({
       parentToolCallId: 'spawn-together',
@@ -418,15 +417,19 @@ describe('device-owned external sampling', () => {
     expect(all.some((item) => item.id === tail.parentId && item.content === 'A')).toBe(true);
     await submit({ mode: 'batch', events: [text(4, 'latest', 'C')] });
     expect(await children()).toContainEqual({ ...tail, content: 'BC' });
-    const pointers = await db
-      .delete(agentLoopHistory)
-      .where(and(eq(agentLoopHistory.turnId, turnId), eq(agentLoopHistory.messageId, tail.id)))
-      .returning();
+    const [old] = await db
+      .select({ metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.id, tail.id));
+    await db
+      .update(messages)
+      .set({ metadata: sql`${messages.metadata} - 'loopLink'` })
+      .where(eq(messages.id, tail.id));
     const next = { mode: 'batch', events: [text(5, 'latest', 'D')] };
     await expect(submit(next)).rejects.toBeDefined();
     expect((await submit({ mode: 'probe' })).sourceSeq).toBe(4);
     expect(await children()).toHaveLength(2);
-    await db.insert(agentLoopHistory).values(pointers);
+    await db.update(messages).set({ metadata: old.metadata }).where(eq(messages.id, tail.id));
     expect((await submit(next)).sourceSeq).toBe(5);
     expect(await children()).toContainEqual({ ...tail, content: 'BCD' });
   });
@@ -513,15 +516,15 @@ describe('device-owned external sampling', () => {
     expect(JSON.stringify(rows)).not.toContain('fixture-not-visible');
     expect(
       await db
-        .select({ id: agentLoopExternalEvents.id })
-        .from(agentLoopExternalEvents)
-        .where(eq(agentLoopExternalEvents.turnId, turnId)),
+        .select({ id: delegatedEvents.id })
+        .from(delegatedEvents)
+        .where(eq(delegatedEvents.turnId, turnId)),
     ).toHaveLength(2);
     expect(
       await db
-        .select({ id: agentLoopReceipts.receiptId })
-        .from(agentLoopReceipts)
-        .where(eq(agentLoopReceipts.actionId, actionId)),
+        .select({ id: toolResults.receiptId })
+        .from(toolResults)
+        .where(eq(toolResults.actionId, actionId)),
     ).toHaveLength(1);
   });
   it('checks the UTF-8 budget independently of count and resumes an overlapping retry at the durable prefix', async () => {
@@ -593,15 +596,15 @@ describe('device-owned external sampling', () => {
     });
     expect(
       await db
-        .select({ id: agentLoopExternalEvents.id })
-        .from(agentLoopExternalEvents)
-        .where(eq(agentLoopExternalEvents.turnId, turnId)),
+        .select({ id: delegatedEvents.id })
+        .from(delegatedEvents)
+        .where(eq(delegatedEvents.turnId, turnId)),
     ).toHaveLength(4);
     expect(
       await db
-        .select({ id: agentLoopReceipts.receiptId })
-        .from(agentLoopReceipts)
-        .where(eq(agentLoopReceipts.actionId, actionId)),
+        .select({ id: toolResults.receiptId })
+        .from(toolResults)
+        .where(eq(toolResults.actionId, actionId)),
     ).toHaveLength(1);
   });
   it('commits a bounded prefix, restores tool pointers on a fresh replica and preserves empty results', async () => {

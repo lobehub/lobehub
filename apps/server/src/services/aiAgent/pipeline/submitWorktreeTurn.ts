@@ -1,11 +1,11 @@
-import type {
-  AgentSenderMetadata,
-  ComposerUserMessage,
-  FirstSendWorktree,
-  WorkingDirConfig,
-  WorktreeStartRun,
+import {
+  type AgentSenderMetadata,
+  type ComposerUserMessage,
+  type FirstSendWorktree,
+  RequestTrigger,
+  type WorkingDirConfig,
+  type WorktreeStartRun,
 } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { sql } from 'drizzle-orm';
 
@@ -14,6 +14,7 @@ import { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas/agentOperations';
+import { sourceBinding } from '@/database/utils/operationSource';
 import { issueWorktreeReceipt } from '@/server/services/worktreeCleanup/receipt';
 import { toTitleText } from '@/utils/markdownToTxt';
 
@@ -247,6 +248,7 @@ export const submitWorktreeTurn = async (
     await tx.insert(agentOperations).values({
       agentId,
       id: operationId,
+      appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
       metadata: { firstSendWorktree: job },
       status: 'idle',
       topicId,

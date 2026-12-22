@@ -48,6 +48,7 @@ import type {
   DeviceRegistrar,
   McpCallHandler,
   MessageApiHandler,
+  RpcConnectionScope,
   RpcHandler,
   ToolCallHandler,
   WorkspaceDeviceChecker,
@@ -58,6 +59,8 @@ import { discoverDeviceGateway } from './gatewayDiscovery';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import {
   describeResolutionFailure,
+  displayedEndpoint,
+  gatewayCapabilities,
   type GatewaySession,
   isDesktopLoopGateway,
   loopTicketIssuer,
@@ -602,10 +605,7 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: this.getDeviceId(),
       gatewayUrl,
-      issueLoopTicket: session.issueLoopTicket,
-      loopDirectoryV1: !!session.issueLoopTicket && !!this.toolCallHandler,
-      loopFileVersionV1: !!session.issueLoopTicket && !!this.toolCallHandler && !!this.rpcHandler,
-      terminalRpc: !!session.issueLoopTicket && !!this.rpcHandler,
+      ...gatewayCapabilities(session, !!this.toolCallHandler, !!this.rpcHandler),
       getToken: () =>
         this.isCurrentSession(session)
           ? resolveFreshPersonalToken({
@@ -658,7 +658,7 @@ export default class GatewayConnectionService extends ServiceModule {
    * scope skips global status broadcasting and refreshes its token by
    * re-minting a workspace connect token instead of refreshing the user token.
    */
-  private setupClientEvents(client: GatewayClient, scope?: { workspaceId: string }) {
+  private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -681,7 +681,7 @@ export default class GatewayConnectionService extends ServiceModule {
       void this.handleSystemInfoRequest(client, request);
     });
 
-    client.on('rpc_request', (request) => this.handleRpcRequest(client, request));
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
 
     client.on('agent_run_request', (request) => {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
@@ -832,10 +832,7 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
-      issueLoopTicket: session.issueLoopTicket,
-      loopDirectoryV1: !!session.issueLoopTicket && !!this.toolCallHandler,
-      loopFileVersionV1: !!session.issueLoopTicket && !!this.toolCallHandler && !!this.rpcHandler,
-      terminalRpc: !!session.issueLoopTicket && !!this.rpcHandler,
+      ...gatewayCapabilities(session, !!this.toolCallHandler, !!this.rpcHandler),
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,
@@ -852,7 +849,7 @@ export default class GatewayConnectionService extends ServiceModule {
     });
     this.workspaceTokens.set(client, token);
 
-    this.setupClientEvents(client, { workspaceId });
+    this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
 
     await client.connect();
@@ -1180,7 +1177,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Generic Device RPC ───
 
-  private async handleRpcRequest(client: GatewayClient, request: RpcRequestMessage) {
+  private async handleRpcRequest(
+    client: GatewayClient,
+    request: RpcRequestMessage,
+    scope?: RpcConnectionScope,
+  ) {
     const { method, params, requestId } = request;
     logger.info(`Received rpc_request: method=${method}, requestId=${requestId}`);
 
@@ -1198,7 +1199,7 @@ export default class GatewayConnectionService extends ServiceModule {
       const data =
         method === 'getFileVersion'
           ? await getFileVersion(params)
-          : await this.rpcHandler(method, params);
+          : await this.rpcHandler(method, params, scope);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));
@@ -1546,15 +1547,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const session = this.session?.serverKey === serverKey ? this.session : null;
     return {
-      endpoint: session
-        ? {
-            ...session.endpoint,
-            url:
-              session.issueLoopTicket && this.client
-                ? this.client.getGatewayUrl()
-                : session.endpoint.url,
-          }
-        : undefined,
+      endpoint: displayedEndpoint(session, this.client),
       manualUrl: this.getSavedGatewayUrl(),
       serverUrl,
     };

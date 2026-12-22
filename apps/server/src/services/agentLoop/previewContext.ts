@@ -5,8 +5,9 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { MessageModel } from '@/database/models/message';
-import { agentLoopBranches, agents, messages, topics } from '@/database/schemas';
+import { agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { branchHead } from '@/database/utils/loopBranch';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
@@ -137,21 +138,7 @@ async function source(
     );
   if (topic?.metadata?.harness !== 'go-v1') revoked();
   const thread = threadId ? await readThread(db, caller, topicId, threadId) : undefined;
-  const [branch] = await db
-    .select({
-      historyRev: agentLoopBranches.historyRev,
-      generation: agentLoopBranches.generation,
-      active: agentLoopBranches.activeTurnId,
-      manual: agentLoopBranches.manualCompactThrough,
-    })
-    .from(agentLoopBranches)
-    .where(
-      and(
-        eq(agentLoopBranches.scopeKey, scopeKey(caller)),
-        eq(agentLoopBranches.topicId, topicId),
-        eq(agentLoopBranches.branch, threadId ?? 'main'),
-      ),
-    );
+  const branch = await branchHead(db, caller, topicId, threadId);
   const head = await previewHead(db, caller, topicId, threadId, parentMessageId);
   const inherited =
     !head && thread && ['continuation', 'standalone'].includes(thread.type) ? thread : undefined;
@@ -159,8 +146,8 @@ async function source(
     agent,
     revision: branch?.historyRev ?? 0,
     generation: Math.max(1, branch?.generation ?? 1),
-    active: branch?.active ?? undefined,
-    manual: branch?.manual ?? undefined,
+    active: branch?.activeTurnId ?? undefined,
+    manual: branch?.manualCompactThrough ?? undefined,
     topicUpdated: topic.updatedAt,
     head: head ?? inherited?.source ?? undefined,
     historyThreadId: inherited ? inherited.parent : threadId,

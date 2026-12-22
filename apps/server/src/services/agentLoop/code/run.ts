@@ -1,6 +1,4 @@
-import { eq } from 'drizzle-orm';
-
-import { agentLoopToolSessions as sessions } from '@/database/schemas';
+import { changeInteraction, putInteraction } from '@/database/models/agentTurn/interactions';
 import type { LobeChatDatabase } from '@/database/type';
 import { McpSuspended } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -76,10 +74,12 @@ async function settle(scope: CodeRun, version: number, result: Result) {
     await abortOpenProxies(turn, actionId);
     const audit = await codeHistory(turn, actionId);
     const output = { ...result, state: { codeActions: audit } };
-    await turn.db
-      .update(sessions)
-      .set({ phase: 'closed', nextDue: null, checkpoint: null, updatedAt: new Date() })
-      .where(eq(sessions.actionId, actionId));
+    await changeInteraction(turn.db, actionId, {
+      phase: 'closed',
+      nextDue: null,
+      checkpoint: null,
+      updatedAt: new Date(),
+    });
     if (action.status !== 'claimed' || !action.dispatchedAt || turn.state.stopRequested) return;
     const receipt = makeReceipt(
       action.id,
@@ -107,7 +107,7 @@ export async function runCode(scope: CodeRun, args: string, signal: AbortSignal)
     const action = await lockAction(turn, actionId);
     const allowed = await authorizedTools(turn, action);
     const names = allowed.map((tool) => tool.name);
-    await turn.db.insert(sessions).values({
+    await putInteraction(turn.db, {
       actionId,
       deploymentId: turn.state.deploymentId,
       kind: 'code',
@@ -171,10 +171,12 @@ export async function resumeCode(scope: CodeRun, version: number) {
       if (current.phase !== 'queued' || current.deadline.getTime() <= Date.now()) fenced();
       const input = await claimApproved(turn, action, current.round);
       const nextDue = new Date(Math.min(Date.now() + 75_000, current.deadline.getTime()));
-      await turn.db
-        .update(sessions)
-        .set({ phase: 'executing', nextDue, version: version + 1, updatedAt: new Date() })
-        .where(eq(sessions.actionId, actionId));
+      await changeInteraction(turn.db, actionId, {
+        phase: 'executing',
+        nextDue,
+        version: version + 1,
+        updatedAt: new Date(),
+      });
       return { ...input, run: scopedRun(turn), deadline: current.deadline.getTime() };
     });
     if (!ready) return;

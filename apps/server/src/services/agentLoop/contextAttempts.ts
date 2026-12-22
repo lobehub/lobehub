@@ -1,7 +1,8 @@
 import type { LoopContextAttempt } from '@lobechat/types';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
-import { agentLoopAttempts as attempts, agentLoopWaits as waits } from '@/database/schemas';
+import { modelRequests as attempts } from '@/database/models/agentTurn/modelRequests';
+import { waits } from '@/database/models/agentTurn/waits';
 
 import { projectedContext } from './parkedView';
 import type { LockedTurn } from './state';

@@ -1,153 +1,30 @@
 import { clone } from '@bufbuild/protobuf';
 import { and, eq, inArray } from 'drizzle-orm';
 
-import { AgentShareModel } from '@/database/models/agentShare';
-import { agentLoopActions, messages } from '@/database/schemas';
+import { toolRequests } from '@/database/models/agentTurn/toolRequests';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { AgentService } from '../agent';
-import { resolveRunAgentConfig } from '../aiAgent/pipeline/resolveRunAgentConfig';
-import { createRunFacts } from '../aiAgent/runFacts';
-import { applyShareGateToAgentConfig } from '../aiAgent/shareGate';
-import type { InternalExecAgentParams } from '../aiAgent/types';
-import { MarketService } from '../market';
 import { expireAction } from './actions';
 import { lockChildApprovals } from './childPolicy';
 import { directoryFeature } from './deviceDirectory';
-import { type PlanDeps, projectSources, storePlan } from './plan';
-import { planServices } from './planServices';
-import { bindToolGrants, type HostSources, recordPlanChange, version } from './sources';
+import { storePlan } from './plan';
+import { reproject } from './rebuild';
+import { bindToolGrants, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
 import type { Activation } from './toolActivation';
 import { readPlanBundle } from './transaction';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
-/** The original user, workspace, branch and visitor are fenced before each
- * refresh. Recreate short-lived service objects and credentials from that
- * scope. The serialized source descriptor contains only selection IDs. */
-async function reproject(
-  turn: LockedTurn,
-  deployment: LoopDeployment,
-  plan: Plan,
-  sources: HostSources,
-  activation?: Activation,
-) {
-  const { db, row, state } = turn;
-  const { agentId, topicId, userId } = row;
-  const workspaceId = row.workspaceId ?? undefined;
-  if (!topicId || !agentId || !plan.route) revoked();
-  let shareGate: InternalExecAgentParams['shareGate'];
-  if (state.agentShare) {
-    const { shareId, visitorUserId } = state.agentShare;
-    const share = await AgentShareModel.findByShareIdWithAccessCheck(db, shareId, visitorUserId);
-    if (share.visibility !== 'link' || share.agentId !== agentId || share.ownerId !== userId)
-      revoked();
-    shareGate = { ...state.agentShare, shareConfig: share.shareConfig, canUseDevice: false };
-  }
-  const scope = { db, userId, workspaceId };
-  const runFacts = createRunFacts(scope);
-  const { agentConfig, agentSlug, resolvedAgentId, autoSkillIds, disabledPluginIds } =
-    await resolveRunAgentConfig(
-      {
-        ...scope,
-        includeShareVisitor: !!shareGate,
-        runFacts,
-        resolveAgentConfigOrThrow: async (id) =>
-          (await new AgentService(db, userId, workspaceId).getAgentConfig(id, runFacts)) ??
-          revoked(),
-      },
-      {
-        identifier: agentId,
-        appContext: { topicId, threadId: row.threadId ?? undefined },
-        shareVisitorUserId: shareGate?.visitorUserId,
-        throwIfExecutionAborted: async () => {},
-      },
-    );
-  if (resolvedAgentId !== agentId) revoked();
-  if (shareGate) applyShareGateToAgentConfig(agentConfig);
-  const deps: PlanDeps = {
-    ...planServices(scope, !!shareGate),
-    getMarketService: async () => {
-      const market = (await runFacts.userSettings())?.market;
-      const accessToken =
-        market &&
-        typeof market === 'object' &&
-        'accessToken' in market &&
-        typeof market.accessToken === 'string'
-          ? market.accessToken
-          : undefined;
-      return new MarketService({ accessToken, userInfo: { userId } });
-    },
-  };
-  const userMessageId = row.appContext?.sourceMessageId;
-  const [source] = userMessageId
-    ? await db
-        .select({ content: messages.content })
-        .from(messages)
-        .where(and(eq(messages.id, userMessageId), eq(messages.topicId, topicId)))
-    : [];
-  return projectSources(
-    deps,
-    {
-      agentId,
-      appContext: { topicId, threadId: row.threadId ?? undefined },
-      additionalPluginIds: sources.additionalPluginIds,
-      disableLocalSystem: sources.disableLocalSystem,
-      disableTools: sources.disableTools,
-      exclusivePluginIds: sources.exclusivePluginIds,
-      fileIds: sources.fileIds,
-      localDeviceId: sources.localDeviceId,
-      requireDevice: sources.requireDevice,
-      selectedSkillIds: sources.selectedSkillIds,
-      selectedToolIds: sources.selectedToolIds,
-      trigger: state.trigger,
-      prompt: source?.content ?? '',
-      shareGate,
-      instructions: plan.materials.find((item) => item.id === 'request')?.text,
-    },
-    {
-      agentConfig,
-      agentSlug,
-      resolvedAgentId,
-      runFacts,
-      autoSkillIds,
-      disabledPluginIds,
-      historicalSkillCalls: sources.historicalSkillCalls,
-      inheritedSkillIds: sources.inheritedSkillIds,
-      operationTaskId: sources.taskId,
-      throwIfExecutionAborted: async () => {},
-    },
-    {
-      topicId,
-      userMessageId,
-      assistantMessageId: state.assistantMessageId,
-      model: plan.route.model,
-      provider: plan.route.provider,
-      requestTriggerMetadata: { trigger: state.trigger },
-      canUseDevice: sources.canUseDevice && !shareGate,
-      deviceAccessReason: sources.deviceAccessReason,
-      isFixedDeviceTarget: sources.isFixedDeviceTarget,
-      effectiveRequestedDeviceId: sources.deviceId,
-    },
-    deployment,
-    plan.gateway,
-    sources.canUseSharedDevice,
-    sources.canBindDirectory,
-    sources,
-    activation,
-  );
-}
-
 async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
   const pending = await turn.db
-    .select({ id: agentLoopActions.id, proposal: agentLoopActions.proposal })
-    .from(agentLoopActions)
+    .select({ id: toolRequests.id, proposal: toolRequests.proposal })
+    .from(toolRequests)
     .where(
       and(
-        eq(agentLoopActions.ownerTurn, turn.row.id),
-        inArray(agentLoopActions.status, ['pending', 'approved']),
+        eq(toolRequests.ownerTurn, turn.row.id),
+        inArray(toolRequests.status, ['pending', 'approved']),
       ),
     );
   const stale = pending.flatMap((row) => {

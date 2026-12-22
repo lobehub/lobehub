@@ -4,20 +4,15 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import {
-  agentLoopActions,
-  agentLoopHistory,
-  agentLoopReceipts,
-  agentOperations,
-  messagePlugins,
-  messages,
-} from '@/database/schemas';
+import { messageLinks } from '@/database/models/agentTurn/messageLinks';
+import { actionKey, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
+import { agentOperations, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { historyAccess, type HistoryOwner, restoreResults } from './resultObjects/read';
+import { historyAccess, type HistoryOwner } from './historyAccess';
 import { decode, fenced, type LockedTurn, sha256 } from './state';
 import { hasApp } from './toolSessions/app';
 
@@ -72,18 +67,18 @@ export async function projectNotification(turn: LockedTurn, message: ModelMessag
   const [event] = await db
     .select({
       app: hasApp(),
-      origin: agentLoopActions.originTurn,
-      proposal: agentLoopActions.proposal,
-      status: agentLoopActions.status,
-      receipt: agentLoopReceipts.receipt,
+      origin: toolRequests.originTurn,
+      proposal: toolRequests.proposal,
+      status: toolRequests.status,
+      receipt: toolResults.receipt,
     })
-    .from(agentLoopActions)
-    .leftJoin(agentLoopReceipts, eq(agentLoopReceipts.actionId, agentLoopActions.id))
+    .from(toolRequests)
+    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
     .where(
       and(
-        eq(agentLoopActions.ownerTurn, row.id),
-        eq(agentLoopActions.id, actionId),
-        eq(agentLoopActions.version, Number(version)),
+        eq(toolRequests.ownerTurn, row.id),
+        eq(toolRequests.key, actionKey(actionId)),
+        eq(toolRequests.version, Number(version)),
       ),
     );
   if (!event) fenced();
@@ -91,13 +86,14 @@ export async function projectNotification(turn: LockedTurn, message: ModelMessag
   if (!call || call.name !== message.name) fenced();
   const [original] = await db
     .select({ id: messages.id })
-    .from(agentLoopHistory)
-    .innerJoin(messages, eq(messages.id, agentLoopHistory.messageId))
+    .from(messageLinks)
+    .innerJoin(messages, eq(messages.id, messageLinks.messageId))
     .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
     .where(
       and(
-        eq(agentLoopHistory.turnId, event.origin),
-        sql`split_part(${agentLoopHistory.logicalId}, '/', 1) = ${actionId}`,
+        eq(messageLinks.turnId, event.origin),
+        eq(messageLinks.topicId, row.topicId!),
+        sql`split_part(${messageLinks.logicalId}, '/', 1) = ${actionId}`,
         eq(messagePlugins.toolCallId, call.id),
         eq(messages.userId, row.userId),
         eq(messages.topicId, row.topicId!),
@@ -140,32 +136,38 @@ export async function restoreToolResults(
   if (!marked.length) return history;
   const events = await db
     .select({
-      reference: agentLoopHistory.id,
-      anchor: agentLoopHistory.messageId,
-      logicalId: agentLoopHistory.logicalId,
-      id: agentLoopActions.id,
-      dispatch: agentLoopActions.dispatchId,
-      version: agentLoopActions.version,
-      status: agentLoopActions.status,
-      proposal: agentLoopActions.proposal,
-      receipt: agentLoopReceipts.receipt,
-      receiptId: agentLoopReceipts.id,
+      anchor: messageLinks.messageId,
+      logicalId: messageLinks.logicalId,
+      id: toolRequests.id,
+      dispatch: toolRequests.dispatchId,
+      version: toolRequests.version,
+      status: toolRequests.status,
+      proposal: toolRequests.proposal,
+      receipt: toolResults.receipt,
+      receiptId: toolResults.id,
       pluginState: messagePlugins.state,
       pluginError: messagePlugins.error,
     })
-    .from(agentLoopHistory)
-    .innerJoin(agentOperations, eq(agentOperations.id, agentLoopHistory.turnId))
+    .from(messageLinks)
     .innerJoin(
-      agentLoopActions,
+      agentOperations,
       and(
-        eq(agentLoopActions.ownerTurn, agentLoopHistory.turnId),
-        sql`${agentLoopActions.id}=split_part(regexp_replace(${agentLoopHistory.logicalId},'^event:', ''), '/', 1)`,
+        eq(agentOperations.id, messageLinks.turnId),
+        eq(messageLinks.userId, agentOperations.userId),
+        eq(messageLinks.topicId, agentOperations.topicId),
       ),
     )
-    .leftJoin(messagePlugins, eq(messagePlugins.id, agentLoopHistory.messageId))
-    .leftJoin(agentLoopReceipts, eq(agentLoopReceipts.actionId, agentLoopActions.id))
-    .where(and(inArray(agentLoopHistory.messageId, marked), historyAccess(scope)))
-    .orderBy(agentLoopHistory.runNo, agentLoopHistory.logicalId);
+    .innerJoin(
+      toolRequests,
+      and(
+        eq(toolRequests.ownerTurn, messageLinks.turnId),
+        sql`${toolRequests.id}=split_part(regexp_replace(${messageLinks.logicalId},'^event:', ''), '/', 1)`,
+      ),
+    )
+    .leftJoin(messagePlugins, eq(messagePlugins.id, messageLinks.messageId))
+    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
+    .where(and(inArray(messageLinks.messageId, marked), historyAccess(scope)))
+    .orderBy(messageLinks.runNo, messageLinks.position);
   const anchors = new Map(history.map((message) => [message.id, message]));
   const before = new Map<string, ModelMessage[]>();
   const selected = events.flatMap((event) => {
@@ -191,7 +193,6 @@ export async function restoreToolResults(
     if (immediate && (!receipt || (!reuse && call.id !== anchor.toolCallId))) return [];
     return [{ anchor, event, id, immediate, call, value: receipt, receiptId: event.receiptId }];
   });
-  await restoreResults(db, scope, selected);
   for (const { anchor, event, id, immediate, call, value: receipt } of selected) {
     if (receipt && Buffer.from(receipt.resultDigest).toString('hex') !== sha256(receipt.resultJson))
       throw new ConnectError('INVALID_TOOL_RECEIPT', Code.FailedPrecondition);

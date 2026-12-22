@@ -1,7 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { agentLoopActions as actions, agentLoopToolSessions as sessions } from '@/database/schemas';
+import { interactions as sessions, putInteraction } from '@/database/models/agentTurn/interactions';
+import { toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { McpAppResult } from '@/libs/mcp/catalog';
 
 import type { StoredAction } from '../actionState';
@@ -64,9 +65,9 @@ export async function retainApp(turn: LockedTurn, action: StoredAction, result: 
     return;
   }
   const view = { binding: appBinding, checkpoint, phase: 'closed' as const, nextDue: null };
-  await turn.db
-    .insert(sessions)
-    .values({
+  await putInteraction(
+    turn.db,
+    {
       ...view,
       actionId: action.id,
       deploymentId: deployment,
@@ -75,16 +76,9 @@ export async function retainApp(turn: LockedTurn, action: StoredAction, result: 
       version: 1,
       deadline: action.deadline,
       responseDigests: {},
-    })
-    .onConflictDoUpdate({
-      target: sessions.actionId,
-      set: { ...view, updatedAt: new Date() },
-      setWhere: and(
-        eq(sessions.kind, 'mcp'),
-        eq(sessions.phase, 'closed'),
-        eq(sessions.deploymentId, deployment),
-      ),
-    });
+    },
+    'app',
+  );
 }
 
 export async function readApp(turn: LockedTurn, action: Identity, value: string) {
@@ -92,7 +86,7 @@ export async function readApp(turn: LockedTurn, action: Identity, value: string)
 }
 
 export const hasApp = () => sql<boolean>`EXISTS(
-  SELECT 1 FROM ${sessions} WHERE ${sessions.actionId}=${actions.id}
+  SELECT 1 FROM ${sessions} WHERE ${sessions.key}=${actions.key}
     AND ${sessions.binding}=${appBinding} AND ${sessions.phase}='closed'
 )`;
 

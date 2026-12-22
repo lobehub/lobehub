@@ -2,6 +2,7 @@ import { type Command, InvalidArgumentError } from 'commander';
 
 import { getTrpcClient } from '../../../api/client';
 import { printTable } from '../../../utils/format';
+import { operationsForMessage } from './selection';
 
 function integer(value: string, lower = 0, upper = 2_147_483_647) {
   const result = Number(value);
@@ -26,10 +27,7 @@ export function registerTraceQueries(op: Command) {
     .option('--json', 'Print the operation mappings as JSON')
     .action(async (messageId: string, options: Options) => {
       const client = await getTrpcClient();
-      const { data } = await client.agentTrace.operationsByMessage.query({
-        messageId,
-        topicId: options.topic,
-      });
+      const data = await operationsForMessage(client, messageId, options.topic);
       if (options.json) {
         console.log(JSON.stringify(data, null, 2));
         return;

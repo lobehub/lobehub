@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentLoopAttempts, agentOperations } from '@/database/schemas';
+import { requestTask } from '@/database/models/agentTurn/modelRequests';
+import { agentOperations, asyncTasks, users } from '@/database/schemas';
 import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { finalizeAttempt } from './attempts';
@@ -12,6 +13,7 @@ import { operationTiming } from './operationTiming';
 const db = await getTestDB();
 const id = 'op_go_26010c0705d66e4077ca02188446d5fe';
 afterEach(async () => {
+  await db.delete(users).where(eq(users.id, 'timing-owner'));
   await db.delete(agentOperations).where(eq(agentOperations.id, id));
 });
 
@@ -25,6 +27,7 @@ describe('operation timing evidence', () => {
       terminalMs: 102,
       appliedMs: 111,
     };
+    await db.insert(users).values({ id: 'timing-owner' });
     const [op] = await db
       .insert(agentOperations)
       .values({
@@ -44,19 +47,21 @@ describe('operation timing evidence', () => {
         },
       })
       .returning();
-    await db.insert(agentLoopAttempts).values(
-      [3, 1, 2].map((n) => ({
-        attemptId: 'try-' + n,
-        turnId: id,
-        requestKey: 'dispatch-' + n,
-        epoch: n === 3 ? 2 : 1,
-        runNo: 1,
-        model: 'test',
-        provider: 'local',
-        createdAt: new Date(200 + n),
-        status: 'dispatched' as const,
-        digest: 'never-return',
-      })),
+    await db.insert(asyncTasks).values(
+      [3, 1, 2].map((n) =>
+        requestTask(op, {
+          attemptId: 'try-' + n,
+          turnId: id,
+          requestKey: 'dispatch-' + n,
+          epoch: n === 3 ? 2 : 1,
+          runNo: 1,
+          model: 'test',
+          provider: 'local',
+          createdAt: new Date(200 + n),
+          status: 'dispatched' as const,
+          digest: 'never-return',
+        }),
+      ),
     );
     const input = create(StreamModelRequestSchema, { turnId: id, attemptId: 'try-1', epoch: 1n });
     await finalizeAttempt(db, input, 'failed', undefined, 'never-return', {

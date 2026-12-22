@@ -118,11 +118,6 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   /** Copied to a new topic at creation. Changing this never re-routes existing topics. */
   newTopicHarness?: AgentHarness;
 
-  /**
-   * Whether to preserve and pass historical thinking content to the model
-   * (provider support required, e.g. Qwen preserve_thinking)
-   */
-  preserveThinking?: boolean;
   reasoningBudgetToken?: number;
   /**
    * Reasoning budget token for models with 32k max (GLM-5/GLM-4.7)
@@ -256,7 +251,6 @@ export const AgentChatConfigSchema = z
     newTopicHarness: z.enum(['legacy', 'go-v1']).optional(),
     enableCodeMode: z.boolean().optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
-    preserveThinking: z.boolean().optional(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),
     reasoningBudgetToken80k: z.number().optional(),

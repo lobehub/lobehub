@@ -3,6 +3,7 @@ import { count, eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
 import { getTestDatabaseUrl, getTestDB } from '@/database/core/getTestDB';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import * as schema from '@/database/schemas';
 import {
   CommitRequestSchema,
@@ -13,6 +14,7 @@ import {
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { finalizeAttempt } from './attempts';
+import { clearDeliveries } from './delivery.testHelper';
 import { empty, probe } from './sqlProbe.testHelper';
 import { sha256 } from './state';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
@@ -48,13 +50,12 @@ const deployment = {
 };
 
 async function record(
-  { db, measure }: Awaited<ReturnType<typeof probe>>,
+  { db, measure, samples, timings }: Awaited<ReturnType<typeof probe>>,
   steps: number,
   bytes: number,
   repetition: number,
 ) {
-  const { agents, users, agentLoopAdmissions, agentOperations, messages, agentLoopAttempts } =
-    schema;
+  const { agents, users, agentOperations, messages } = schema;
   const userId = 'profile-user',
     agentId = 'profile-agent';
   const store = new TurnStore(db, deployment);
@@ -78,6 +79,7 @@ async function record(
   await db.insert(users).values({ id: userId });
   try {
     await db.insert(agents).values({ id: agentId, userId });
+    const before = await samples();
     const { operationId: turnId, generation } = await measure(phases.admit, () =>
       send({ maxSteps: Math.max(500, steps) }),
     );
@@ -130,14 +132,15 @@ async function record(
       delta: { case: 'result', value: result },
     });
     await measure(phases.commit, () => store.commit(commit));
+    const after = await samples();
     const [saved] = await db
       .select({ n: count() })
       .from(messages)
       .where(eq(messages.userId, userId));
     const [attempts] = await db
       .select({ n: count() })
-      .from(agentLoopAttempts)
-      .where(eq(agentLoopAttempts.turnId, turnId));
+      .from(modelRequests)
+      .where(eq(modelRequests.turnId, turnId));
     const [op] = await db
       .select({ status: agentOperations.status })
       .from(agentOperations)
@@ -154,10 +157,17 @@ async function record(
         repetition,
         planBytes: toBinary(PlanSchema, plan).length,
         phases,
+        elapsedMs: Object.fromEntries(
+          Object.entries(phases).map(([name, b]) => [name, timings(b)]),
+        ),
+        walBytes: Number(BigInt(after.wal) - BigInt(before.wal)),
+        indexBytes: Number(after.indexBytes) - Number(before.indexBytes),
+        ginBytes: Number(after.ginBytes) - Number(before.ginBytes),
+        lockWaiters: [Number(before.waiters), Number(after.waiters)],
       }),
     );
   } finally {
-    await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+    await clearDeliveries(db, userId);
     await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
   }

@@ -7,10 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
+import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import {
-  agentLoopAdmissions,
   agentLoopOutbox,
-  agentLoopReceipts,
   agentOperations,
   agents,
   threads,
@@ -29,6 +28,7 @@ import { lockAction } from './actionState';
 import { childInvocation } from './childPolicy';
 import { cancelChildren, cancelNamedChild, deliverChild, launchChild } from './childRuns';
 import { childStartPrefix } from './delivery';
+import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
 import { sha256 } from './state';
@@ -103,7 +103,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -261,9 +261,9 @@ describe('child operation admission and delivery', () => {
     expect((await readTurn(db, deployment, turnId)).state.acceptedSeq).toBe(2);
     expect(
       await db
-        .select({ id: agentLoopReceipts.actionId })
-        .from(agentLoopReceipts)
-        .where(eq(agentLoopReceipts.actionId, actionId)),
+        .select({ id: toolResults.actionId })
+        .from(toolResults)
+        .where(eq(toolResults.actionId, actionId)),
     ).toHaveLength(1);
     expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
       status: 'completed',

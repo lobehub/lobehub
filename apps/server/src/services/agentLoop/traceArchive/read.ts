@@ -1,164 +1,174 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, gt, gte, lte, sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
-import {
-  agentLoopTraceArchives as archives,
-  agentLoopTraceSteps as steps,
-  agentLoopTraceVersions as versions,
-  agentOperations,
-} from '@/database/schemas';
+import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { liveOperationSource } from '@/database/utils/operationSource';
 import { FileS3 } from '@/server/modules/S3';
 
 import { archiveRoot, selectStep, type TraceObjects } from './codec';
 import { readPublishedSegment, unavailableSteps } from './health';
-import { frozenSteps, segmentColumns } from './resolve';
-import { canRetainTrace } from './retirement';
+import { TraceManifest } from './manifest';
+import { recordable, summaryColumn, unexpired } from './registry';
+import { frozenSteps } from './resolve';
 
-export type TraceQuery = {
-  operationId: string;
-  version?: number;
-};
-
+export type TraceQuery = { operationId: string; version?: number };
 function missing(): never {
   throw new TRPCError({ code: 'NOT_FOUND', message: 'Trace version or step unavailable' });
 }
 
-// The router verifies conversation ownership first, on every request. A
-// version pins a range, never permissions or the retention deadline.
+/** A frozen version controls content only. The current tenant, permission,
+ * capture policy and original expiry are checked on every read. */
+export async function activeHead(db: LobeChatDatabase, id: string) {
+  const [row] = await db
+    .select({
+      workspaceId: op.workspaceId,
+      userId: op.userId,
+      head: summaryColumn,
+      deployment: sql<string>`${op.metadata}->'loop'->>'deploymentId'`,
+    })
+    .from(op)
+    .where(and(recordable(id), liveOperationSource(), unexpired()));
+  if (!row?.head || row.head.format !== 2) missing();
+  return {
+    head: row.head,
+    deployment: row.deployment,
+    root: archiveRoot(JSON.stringify([row.workspaceId, row.userId]), id),
+  };
+}
+
 export async function publicationRecord(
   db: LobeChatDatabase,
   input: TraceQuery,
   expectedRoot?: string,
+  objects?: TraceObjects,
 ) {
-  const [row] = await db
-    .select({
-      covered: versions.coveredSeq,
-      expiresAt: archives.expiresAt,
-      state: versions.state,
-      missingReason: archives.missingReason,
-      userId: agentOperations.userId,
-      version: versions.revision,
-      workspaceId: agentOperations.workspaceId,
-    })
-    .from(archives)
-    .innerJoin(versions, eq(versions.operationId, archives.operationId))
-    .innerJoin(agentOperations, eq(archives.operationId, agentOperations.id))
-    .where(
-      and(
-        eq(archives.operationId, input.operationId),
-        canRetainTrace(),
-        sql`${agentOperations.metadata}->'loop'->>'tracePolicy' = 'full'`,
-        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${archives.deploymentId}`,
-        gt(archives.expiresAt, new Date()),
-        input.version === undefined
-          ? eq(versions.revision, archives.revision)
-          : eq(versions.revision, input.version),
-      ),
-    );
-  if (!row) missing();
-  const { userId, workspaceId, expiresAt, missingReason, ...version } = row;
-  const root = archiveRoot(JSON.stringify([workspaceId, userId]), input.operationId);
+  const { operationId: id } = input;
+  const { head, deployment, root } = await activeHead(db, id);
   if (expectedRoot && expectedRoot !== root) missing();
-  const gaps = unavailableSteps(missingReason).filter((index) => index < version.covered);
-  return {
-    expiresAt,
+  if (input.version !== undefined && (input.version <= 0 || input.version > head.revision))
+    missing();
+  const current = await TraceManifest.open(
+    objects ?? new FileS3(),
     root,
+    head.ref,
+    id,
+    head.revision,
+  );
+  if (current.archive.deploymentId !== deployment || current.archive.expiresAt <= new Date())
+    missing();
+  const index = input.version === undefined ? current : await current.at(input.version);
+  const archive = index.archive;
+  if (archive.deploymentId !== deployment || archive.expiresAt <= new Date()) missing();
+  const gaps = unavailableSteps(current.archive.missingReason).filter(
+    (n) => n < archive.coveredSeq,
+  );
+  return {
+    index,
+    root,
+    expiresAt: new Date(Math.min(head.expiresAt, archive.expiresAt.getTime())),
     version: {
-      ...version,
+      covered: archive.coveredSeq,
+      version: archive.revision,
+      state: archive.state,
       ...(gaps.length ? { state: 'incomplete', unavailableSteps: gaps } : {}),
     },
   };
 }
 
-export async function publication(db: LobeChatDatabase, input: TraceQuery) {
-  return (await publicationRecord(db, input)).version;
+export async function assertRetained(db: LobeChatDatabase, id: string, expectedRoot: string) {
+  if ((await activeHead(db, id)).root !== expectedRoot) missing();
 }
-
+export async function publication(db: LobeChatDatabase, input: TraceQuery, objects?: TraceObjects) {
+  const { version, root } = await publicationRecord(db, input, undefined, objects);
+  await assertRetained(db, input.operationId, root);
+  return version;
+}
 export async function traceIndex(
   db: LobeChatDatabase,
   input: TraceQuery & { offset: number; limit: number },
+  objects?: TraceObjects,
 ) {
-  const version = await publication(db, input);
+  const { version, index, root } = await publicationRecord(db, input, undefined, objects);
   const end = Math.min(version.covered, input.offset + input.limit);
-  const items = await db
-    .select({
-      actionId: steps.actionId,
-      attemptId: steps.attemptId,
-      completedAt: steps.completedAt,
-      digest: steps.digest,
-      epoch: steps.epoch,
-      runNo: steps.runNo,
-      seq: steps.seq,
-      sizeBytes: steps.sizeBytes,
-      startedAt: steps.startedAt,
-      stepType: steps.stepType,
-    })
-    .from(steps)
-    .where(
-      and(
-        eq(steps.operationId, input.operationId),
-        gt(steps.seq, input.offset),
-        lte(steps.seq, end),
-      ),
-    )
-    .orderBy(asc(steps.seq));
+  const items = [];
+  for (let start = input.offset + 1; start <= end; start += 128) {
+    const rows = await index.range(start, Math.min(end, start + 127));
+    if (rows.length !== Math.min(128, end - start + 1)) missing();
+    for (const {
+      actionId,
+      attemptId,
+      completedAt,
+      digest,
+      epoch,
+      runNo,
+      seq,
+      sizeBytes,
+      startedAt,
+      stepType,
+    } of rows)
+      items.push({
+        actionId,
+        attemptId,
+        completedAt,
+        digest,
+        epoch,
+        runNo,
+        stepIndex: seq - 1,
+        sizeBytes,
+        startedAt,
+        stepType,
+      });
+  }
+  await assertRetained(db, input.operationId, root);
   return {
     ...version,
-    items: items.map(({ seq, ...entry }) => ({ ...entry, stepIndex: seq - 1 })),
+    items,
     nextOffset: end < version.covered ? end : undefined,
     operationId: input.operationId,
   };
 }
-
 export async function traceStep(
   db: LobeChatDatabase,
   input: TraceQuery & { stepIndex: number; compareTo?: number },
   objects?: TraceObjects,
 ) {
-  const { version, root } = await publicationRecord(db, input);
+  const { version, root, index } = await publicationRecord(db, input, undefined, objects);
   const indices = [input.stepIndex];
   if (input.compareTo !== undefined) indices.push(input.compareTo);
-  if (indices.some((index) => !Number.isInteger(index) || index < 0 || index >= version.covered))
-    missing();
+  if (indices.some((n) => !Number.isInteger(n) || n < 0 || n >= version.covered)) missing();
   const [step, comparison] = await frozenSteps(
     db,
-    objects ?? new FileS3(),
+    index.objects,
     input.operationId,
     root,
-    indices.map((index) => index + 1),
+    index,
+    indices.map((n) => n + 1),
   );
-  await publicationRecord(db, { operationId: input.operationId, version: version.version }, root);
+  await assertRetained(db, input.operationId, root);
   return { ...version, comparison, operationId: input.operationId, step };
 }
 
-export async function* streamSteps(
-  db: LobeChatDatabase,
-  storage: TraceObjects,
-  operationId: string,
-  covered: number,
-  root: string,
-) {
+export async function* streamSteps(db: LobeChatDatabase, index: TraceManifest) {
+  const { operationId, coveredSeq } = index.archive;
   let cached: { bytes: Buffer; key: string } | undefined;
   let next = 1;
-  while (next <= covered) {
-    const page = await db
-      // Export reads the original payload directly, without fetching the
-      // context directory or the unused per-step timing and action fields.
-      .select(segmentColumns)
-      .from(steps)
-      .where(and(eq(steps.operationId, operationId), gte(steps.seq, next), lte(steps.seq, covered)))
-      .orderBy(asc(steps.seq))
-      .limit(64);
-    if (page.length === 0) missing();
+  while (next <= coveredSeq) {
+    const page = await index.range(next, Math.min(coveredSeq, next + 63));
+    if (!page.length) missing();
     for (const entry of page) {
       if (entry.seq !== next++) missing();
-      if (!cached || entry.objectKey !== cached.key) {
+      if (!cached || entry.objectKey !== cached.key)
         cached = {
-          bytes: await readPublishedSegment(db, storage, operationId, entry.objectKey, root),
+          bytes: await readPublishedSegment(
+            db,
+            index.objects,
+            operationId,
+            entry.objectKey,
+            index.root,
+          ),
           key: entry.objectKey,
         };
-      }
       yield selectStep(entry, cached.bytes);
     }
   }

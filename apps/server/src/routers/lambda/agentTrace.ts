@@ -118,10 +118,17 @@ export const agentTraceRouter = router({
       data: await hostPhase('trace.read_step', () => traceStep(ctx.serverDB, input)),
     })),
   operationsByMessage: agentTraceProcedure
-    .input(z.object({ messageId: z.string().min(1).max(256), topicId: z.string().optional() }))
+    .input(
+      z.object({
+        messageId: z.string().min(1).max(256),
+        topicId: z.string().optional(),
+        cursor: z.string().min(1).max(256).optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       const scope = guardCtx(ctx);
-      const rows = await byMessage(scope, input.messageId, input.topicId);
+      const page = await byMessage(scope, input.messageId, input.topicId, input.cursor);
+      const rows = page.slice(0, 100);
       const topics = [...new Set(rows.flatMap((row) => (row.topicId ? [row.topicId] : [])))];
       if (topics.length) await assertCanViewTopicTargets(scope, topics);
       const agents = rows.flatMap((row) =>
@@ -135,7 +142,11 @@ export const agentTraceRouter = router({
         ))
       )
         throw notFound();
-      return { success: true as const, data: rows };
+      return {
+        success: true as const,
+        data: rows,
+        nextCursor: page.length > 100 ? rows.at(-1)?.operationId : undefined,
+      };
     }),
   /**
    * Pre-signed GET for one operation's snapshot object.

@@ -135,7 +135,7 @@ export async function scheduleWatch(db: LobeChatDatabase, turnId: string, state:
     });
 }
 
-export async function acknowledge(db: LobeChatDatabase, event: OutboxEvent) {
+export async function acknowledge(db: LobeChatDatabase, event: Pick<OutboxEvent, 'id'>) {
   await db
     .update(agentLoopOutbox)
     .set({ ackAt: new Date() })
@@ -167,6 +167,13 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
     );
   if (
     !event ||
+    event.kind === 'repair' ||
+    event.kind === 'archive' ||
+    event.kind === 'published' ||
+    event.kind === 'session' ||
+    event.kind === 'deadline' ||
+    event.kind === 'admission' ||
+    event.kind === 'purge' ||
     event.kind === 'hook' ||
     event.kind === 'child-start' ||
     event.kind === 'child-complete' ||

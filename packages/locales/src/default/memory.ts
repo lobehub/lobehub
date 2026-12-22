@@ -363,6 +363,7 @@ export default {
   'tab.preferences': 'Preferences',
   'tab.rules': 'Self-evolving',
   'tab.search': 'Search',
+  'tab.settings': 'Settings',
   'viewMode.masonry': 'Masonry',
   'viewMode.timeline': 'Timeline',
   'entity.delete.cancel': 'Cancel',

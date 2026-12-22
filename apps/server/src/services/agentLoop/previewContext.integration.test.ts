@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import { CompressionRepository } from '@/database/repositories/compression';
 import {
-  agentLoopBranches,
   agentOperations,
   agents,
   messagePlugins,
@@ -16,6 +15,7 @@ import {
   topics,
   users,
 } from '@/database/schemas';
+import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { PreviewRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
 import {
@@ -248,12 +248,7 @@ describe('pre-send preview', () => {
         .from(agentOperations)
         .where(eq(agentOperations.userId, caller.userId)),
     ).toHaveLength(0);
-    expect(
-      await db
-        .select({ id: agentLoopBranches.id })
-        .from(agentLoopBranches)
-        .where(eq(agentLoopBranches.topicId, topicId)),
-    ).toHaveLength(0);
+    expect(await branchHead(db, caller, topicId)).toBeFalsy();
     expect(
       await db.select({ id: messages.id }).from(messages).where(eq(messages.userId, caller.userId)),
     ).toHaveLength(0);
@@ -314,8 +309,10 @@ describe('manual compaction', () => {
     lastMessageId: 'reply',
     messageCount: 2,
   };
-  const readBranch = () =>
-    db.select().from(agentLoopBranches).where(eq(agentLoopBranches.topicId, topicId));
+  const readBranch = async () => {
+    const current = await branchHead(db, caller, topicId);
+    return current ? [current] : [];
+  };
   function measured(request: PreviewRequest) {
     return create(ContextEstimateSchema, {
       ...reply(request),
@@ -384,7 +381,6 @@ describe('manual compaction', () => {
         activeTurnId: null,
         generation: 0,
         historyRev: 0,
-        branch: 'main',
       },
     ]);
     expect(JSON.stringify(await readBranch())).not.toContain('sensitive');
@@ -421,10 +417,8 @@ describe('manual compaction', () => {
     expect(await apply('old')).toEqual({ applied: false, reason: 'nothing_to_compact' });
     expect(preview).not.toHaveBeenCalled();
     preview.mockImplementationOnce(async (request: PreviewRequest) => {
-      await db.insert(agentLoopBranches).values({
-        topicId,
-        scopeKey: 'user:' + caller.userId,
-        branch: 'main',
+      await writeBranch(db, caller, topicId, null, null, {
+        ...initialBranch(),
         activeTurnId: 'running',
       });
       return measured(request);

@@ -2,13 +2,14 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { LoopCompactionInput } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { agentLoopBranches, messagePlugins, messages, topics } from '@/database/schemas';
+import { messagePlugins, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import type { ModelMessage } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { selectionVersion } from './spineRows';
-import { type Scope, scopeKey } from './state';
+import type { Scope } from './state';
 
 export function staleSelection(): never {
   throw new ConnectError('Context changed, refresh the preview', Code.Aborted);
@@ -67,8 +68,6 @@ export async function saveSelection(
   recheck: (db: LobeChatDatabase) => Promise<void>,
 ) {
   const { topicId, threadId } = input;
-  const scope = scopeKey(caller),
-    branch = threadId ?? 'main';
   // Remote projection and object retrieval have already finished. Serialize
   // against branch reservation, check permissions and lock only selected rows.
   await db.transaction(async (tx) => {
@@ -78,22 +77,9 @@ export async function saveSelection(
       .where(eq(topics.id, topicId))
       .for('update');
     if (!topic) staleSelection();
-    await tx
-      .insert(agentLoopBranches)
-      .values({ scopeKey: scope, branch, topicId })
-      .onConflictDoNothing();
-    const [row] = await tx
-      .select({ id: agentLoopBranches.id, active: agentLoopBranches.activeTurnId })
-      .from(agentLoopBranches)
-      .where(
-        and(
-          eq(agentLoopBranches.topicId, topicId),
-          eq(agentLoopBranches.scopeKey, scope),
-          eq(agentLoopBranches.branch, branch),
-        ),
-      )
-      .for('update');
-    if (!row || row.active) staleSelection();
+    const database = tx as unknown as LobeChatDatabase;
+    const row = await branchHead(database, caller, topicId, threadId, true);
+    if (row === undefined || row?.activeTurnId) staleSelection();
     await recheck(tx as unknown as LobeChatDatabase);
     const selected = await tx
       .select({ id: messages.id, version: selectionVersion })
@@ -113,9 +99,12 @@ export async function saveSelection(
       selected.some((m) => versions.get(m.id) !== m.version)
     )
       staleSelection();
-    await tx
-      .update(agentLoopBranches)
-      .set({ manualCompactThrough: through })
-      .where(eq(agentLoopBranches.id, row.id));
+    if (
+      !(await writeBranch(database, caller, topicId, threadId, row, {
+        ...(row ?? initialBranch()),
+        manualCompactThrough: through,
+      }))
+    )
+      staleSelection();
   });
 }

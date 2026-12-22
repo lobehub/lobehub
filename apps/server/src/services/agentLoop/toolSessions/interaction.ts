@@ -3,7 +3,11 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { specTypeSchemas } from '@modelcontextprotocol/client';
 import { and, eq, gt } from 'drizzle-orm';
 
-import { agentLoopToolSessions as sessions } from '@/database/schemas';
+import {
+  changeInteraction,
+  interactions as sessions,
+} from '@/database/models/agentTurn/interactions';
+import { actionKey } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpContinuation, McpInteraction } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -55,7 +59,7 @@ export function interactionFor(
           .from(sessions)
           .where(
             and(
-              eq(sessions.actionId, actionId),
+              eq(sessions.key, actionKey(actionId)),
               eq(sessions.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
               gt(sessions.deadline, new Date()),
             ),
@@ -78,10 +82,11 @@ export function interactionFor(
           );
           const response = saved.continuation?.inputResponses[key];
           if (!saved.legacySession || !response || !('action' in response)) fenced();
-          await turn.db
-            .update(sessions)
-            .set({ phase: 'executing', checkpoint: null, updatedAt: new Date() })
-            .where(eq(sessions.actionId, actionId));
+          await changeInteraction(turn.db, actionId, {
+            phase: 'executing',
+            checkpoint: null,
+            updatedAt: new Date(),
+          });
           version = current.version;
           const parsed = await specTypeSchemas.ElicitResult['~standard'].validate(response);
           if (!('value' in parsed)) fenced();

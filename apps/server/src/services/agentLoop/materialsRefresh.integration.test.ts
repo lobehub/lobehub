@@ -5,16 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import {
-  agentLoopAdmissions,
-  agentLoopPlanChanges,
-  agentOperations,
-  agents,
-  users,
-} from '@/database/schemas';
+import { grantReceipts } from '@/database/models/agentTurn/authorization';
+import { agentOperations, agents, users } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
+import { clearDeliveries } from './delivery.testHelper';
 import { routeInstructions } from './environment';
 import { PlanChanged } from './sources';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
@@ -68,7 +64,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, systemRole: 'role' });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -133,9 +129,9 @@ it('refreshes trusted rules at their original layer and fences a revoked progres
     expect.objectContaining({ text: expect.stringContaining(extra.documentId) }),
   ]);
   const revisions = await db
-    .select({ changes: agentLoopPlanChanges.changes })
-    .from(agentLoopPlanChanges)
-    .where(eq(agentLoopPlanChanges.turnId, turnId));
+    .select({ changes: grantReceipts.changes })
+    .from(grantReceipts)
+    .where(eq(grantReceipts.turnId, turnId));
   expect(revisions).toHaveLength(4);
   expect(JSON.stringify(revisions)).not.toMatch(
     /identity-v4|obsolete-rule|guide\.md|private-extra|private-guide/,

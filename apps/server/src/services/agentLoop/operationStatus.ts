@@ -1,12 +1,10 @@
 import type { ModelUsage } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
-import {
-  agentLoopActions,
-  agentLoopAttempts,
-  agentLoopHistory,
-  agentOperations,
-} from '@/database/schemas';
+import { messageLinks } from '@/database/models/agentTurn/messageLinks';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
+import { toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { readableOperationSource } from '@/database/utils/operationSource';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -33,7 +31,7 @@ const counters = [
 function reportedUsage(source: 'committed' | 'latest') {
   const fields = counters.map((key) =>
     source === 'latest'
-      ? sql`${key}::text, sum((${agentLoopAttempts.usage}->>${key}::text)::numeric)`
+      ? sql`${key}::text, sum((${modelRequests.usage}->>${key}::text)::numeric)`
       : sql`${key}::text, ${agentOperations.usage}->${key}::text`,
   );
   return sql<
@@ -51,8 +49,8 @@ function receiptSummary(db: LobeChatDatabase, operationId: string, reconcile: bo
       attempts: sql<number>`count(*)::int`.as('attempts'),
       latest: latest.as('latest'),
     })
-    .from(agentLoopAttempts)
-    .where(eq(agentLoopAttempts.turnId, operationId))
+    .from(modelRequests)
+    .where(eq(modelRequests.turnId, operationId))
     .as('receipt_summary');
 }
 
@@ -78,8 +76,8 @@ export async function loopOperationStatus(
       totalTokens: agentOperations.totalTokens,
       attempts: receipts.attempts,
       latest: receipts.latest,
-      messages: sql<number>`(select count(distinct ${agentLoopHistory.messageId})::int from ${agentLoopHistory} where ${agentLoopHistory.turnId}=${operationId})`,
-      approval: sql<boolean>`exists(select 1 from ${agentLoopActions} where ${agentLoopActions.ownerTurn}=${operationId} and ${agentLoopActions.status}='pending' and ${agentLoopActions.deadline}>now())`,
+      messages: sql<number>`(select count(distinct ${messageLinks.messageId})::int from ${messageLinks} where ${messageLinks.topicId}=${row.topicId} and ${messageLinks.turnId}=${operationId})`,
+      approval: sql<boolean>`exists(select 1 from ${toolRequests} where ${toolRequests.ownerTurn}=${operationId} and ${toolRequests.status}='pending' and ${toolRequests.deadline}>now())`,
     })
     .from(agentOperations)
     .crossJoin(receipts)

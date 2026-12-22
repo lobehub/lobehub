@@ -1,10 +1,11 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { RegisterRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import {
   AcquireRequestSchema,
   CommitRequestSchema,
@@ -15,6 +16,7 @@ import {
 import { GatewayRouteSchema, ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { acceptLoopTurn } from './accept';
+import { register } from './actions';
 import { finalizeAttempt } from './attempts';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
@@ -209,4 +211,45 @@ export function createTurnFixture({
     };
     return { turnId, acquired, request, dispatch, command, commit };
   };
+}
+
+export async function registerBrowserFixture(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  fixture: ReturnType<typeof createTurnFixture>,
+  waitInTurn = true,
+) {
+  const { turnId, acquired, dispatch, commit } = await fixture(true, undefined, waitInTurn);
+  await dispatch();
+  const actionId = 'browser-action',
+    argsDigest = Buffer.from(sha256('{}'), 'hex');
+  const registration = create(RegisterRequestSchema, {
+    turnId,
+    epoch: 1n,
+    registrationId: 'reg',
+    versions: acquired.plan?.versions,
+    proposals: [
+      {
+        actionId,
+        originTurn: turnId,
+        ownerTurn: turnId,
+        target: 'reader',
+        runNo: 1,
+        deadlineMs: BigInt(Date.now() + 120000),
+        definitionVersion: 1n,
+        dispatchId: 'dispatch',
+        argsDigest,
+        call: { id: 'call', name: 'read', argumentsJson: '{}' },
+      },
+    ],
+  });
+  const registered = await withLockedTurn(db, deployment, turnId, (turn) =>
+    register(turn, registration),
+  );
+  expect(registered.actions[0].status).toEqual('pending');
+  expect(
+    await withLockedTurn(db, deployment, turnId, (turn) => register(turn, registration)),
+  ).toEqual(registered);
+
+  return { turnId, acquired, commit, actionId, argsDigest, dispatch };
 }

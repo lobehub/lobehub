@@ -1,13 +1,9 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentTraceArchive } from '@lobechat/types';
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
-import {
-  agentLoopTraceArchives as archives,
-  agentLoopTraceSteps as steps,
-  agentOperations,
-} from '@/database/schemas';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
@@ -15,12 +11,22 @@ import {
   type TraceBatch,
   type TraceSeal,
 } from '@/server/modules/AgentLoop/proto/trace_pb';
+import { FileS3 } from '@/server/modules/S3';
 import { hostEncode, hostPhase, hostVolume } from '@/server/utils/loopHostObservation';
 
 import { loopState } from '../state';
-import { encodeBatch, invalid, sequence, storeSegment, type TraceObjects } from './codec';
+import {
+  archiveRoot,
+  encodeBatch,
+  invalid,
+  sequence,
+  storeSegment,
+  type TraceObjects,
+} from './codec';
 import { repairedReason } from './health';
-import { canRetainTrace, discardRetiredUpload } from './retirement';
+import { TraceManifest } from './manifest';
+import { canRetainTrace, summaryColumn, trackPrefix } from './registry';
+import { discardRetiredUpload } from './retirement';
 import { missingSteps, publishRevision, retentionDays } from './revision';
 
 type Request = TraceBatch | TraceSeal;
@@ -45,17 +51,13 @@ function ack(record: AgentTraceArchive) {
   });
 }
 
-async function owner(
-  db: LobeChatDatabase,
-  deployment: LoopDeployment,
-  request: Request,
-  lock: boolean,
-) {
+async function owner(db: LobeChatDatabase, deployment: LoopDeployment, request: Request) {
   if (!request.operationId || request.turnId !== request.operationId || !request.epoch) invalid();
   // Neither permission check needs usage, errors, app context or the
   // potentially large prompt and view fields embedded in the operation.
   const lookup = db
     .select({
+      head: summaryColumn,
       completedAt: agentOperations.completedAt,
       createdAt: agentOperations.createdAt,
       metadata: sql<Record<string, unknown>>`jsonb_build_object('loop',
@@ -66,7 +68,7 @@ async function owner(
     })
     .from(agentOperations)
     .where(and(eq(agentOperations.id, request.operationId), canRetainTrace()));
-  const [row] = lock ? await lookup.for('share') : await lookup;
+  const [row] = await lookup;
   if (!row) denied();
   const state = loopState(row, deployment.LOOP_DEPLOYMENT_ID);
   if (!state || state.tracePolicy !== 'full') denied();
@@ -80,97 +82,65 @@ async function owner(
     (!('steps' in request) && state.phase === 'committed' && end !== state.traceSeq)
   )
     throw new ConnectError('Trace range is outside the accepted epoch', Code.FailedPrecondition);
-  const expiresAt = new Date(row.createdAt.getTime() + retentionDays() * 86_400_000);
+  const expiresAt = new Date(
+    row.head?.expiresAt ?? row.createdAt.getTime() + retentionDays() * 86_400_000,
+  );
   if (expiresAt.getTime() <= Date.now()) denied();
   return { epoch, expiresAt, row, state };
-}
-
-// Read forward from the contiguous watermark. An out-of-order last segment
-// must never mark the archive ready before the missing middle arrives.
-async function covered(db: LobeChatDatabase, operationId: string, start: number) {
-  let last = start;
-  while (true) {
-    const rows = await db
-      .select({ seq: steps.seq })
-      .from(steps)
-      .where(and(eq(steps.operationId, operationId), gt(steps.seq, last)))
-      .orderBy(asc(steps.seq))
-      .limit(512);
-    for (const row of rows) {
-      if (row.seq !== last + 1) return last;
-      last = row.seq;
-    }
-    if (rows.length < 512) return last;
-  }
 }
 
 async function publish(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
+  objects: TraceObjects,
   request: Request,
   segment?: Segment,
 ) {
   const { operationId } = request;
-  return db.transaction(async (tx) => {
-    const connection = tx as unknown as LobeChatDatabase;
-    const { epoch, expiresAt, state, row } = await owner(connection, deployment, request, true);
-    await tx
-      .insert(archives)
-      .values({
-        deploymentId: deployment.LOOP_DEPLOYMENT_ID,
-        epoch,
-        expiresAt,
-        operationId,
-        state: 'recording',
-      })
-      .onConflictDoNothing();
-    const [archive] = await tx
-      .select()
-      .from(archives)
-      .where(eq(archives.operationId, operationId))
-      .for('update');
-    if (
-      archive.deploymentId !== deployment.LOOP_DEPLOYMENT_ID ||
-      archive.expiresAt.getTime() <= Date.now() ||
-      archive.state === 'expired'
-    )
-      denied();
-
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const { epoch, expiresAt, state, row } = await owner(db, deployment, request);
+    const deploymentId = deployment.LOOP_DEPLOYMENT_ID;
+    const root = archiveRoot(JSON.stringify([row.workspaceId, row.userId]), operationId);
+    if (segment && !segment.objectKey.startsWith(root)) denied();
+    if (!segment && !row.head) await trackPrefix(db, deploymentId, operationId, root, expiresAt);
+    const index = row.head
+      ? await TraceManifest.open(objects, root, row.head.ref, operationId, row.head.revision)
+      : TraceManifest.empty(objects, root, {
+          operationId,
+          epoch,
+          deploymentId,
+          expiresAt,
+          state: 'recording',
+          cause: null,
+          coveredSeq: 0,
+          receivedSeq: 0,
+          expectedSeq: null,
+          missingReason: null,
+          revision: 0,
+          retryAt: null,
+          exportKey: null,
+        });
+    const archive = index.archive;
+    if (archive.deploymentId !== deploymentId || archive.expiresAt <= new Date()) denied();
     let { expectedSeq, receivedSeq, coveredSeq, cause, missingReason } = archive;
     if (segment) {
       const end = segment.entries.at(-1)!.seq;
       if (end > coveredSeq + 4096 || (expectedSeq !== null && end > expectedSeq)) invalid();
-      const before = await tx
-        .select({ digest: steps.digest, seq: steps.seq })
-        .from(steps)
-        .where(
-          and(
-            eq(steps.operationId, operationId),
-            inArray(
-              steps.seq,
-              segment.entries.map((entry) => entry.seq),
-            ),
-          ),
-        );
+      const before = await index.entries(segment.entries.map((item) => item.seq));
       const prior = new Map(before.map((row) => [row.seq, row.digest]));
       for (const entry of segment.entries) {
         if (prior.has(entry.seq) && prior.get(entry.seq) !== entry.digest) conflict();
       }
       const added = segment.entries.filter((entry) => !prior.has(entry.seq));
       if (!added.length) {
-        const after = await repairedReason(
-          connection,
-          operationId,
-          segment.objectKey,
-          missingReason,
-        );
+        const after = repairedReason(before, segment.objectKey, missingReason);
         if (after === missingReason) return ack(archive);
         missingReason = after;
       } else {
-        await tx.insert(steps).values(added);
+        await index.insert(added);
       }
       receivedSeq = Math.max(end, receivedSeq);
-      coveredSeq = await covered(connection, operationId, coveredSeq);
+      coveredSeq = await index.covered(coveredSeq, receivedSeq);
       if (cause && missingReason === missingSteps && coveredSeq === expectedSeq)
         missingReason = null;
     } else if ('expectedSeq' in request) {
@@ -212,7 +182,8 @@ async function publish(
     }
 
     const next = await publishRevision(
-      connection,
+      db,
+      index,
       {
         ...archive,
         cause,
@@ -223,9 +194,11 @@ async function publish(
         receivedSeq,
       },
       state.phase === 'committed' ? row.completedAt : null,
+      state.epoch,
     );
-    return ack(next);
-  });
+    if (next) return ack(next);
+  }
+  throw new ConnectError('Concurrent trace publication', Code.Aborted);
 }
 
 export async function appendTrace(
@@ -234,7 +207,15 @@ export async function appendTrace(
   objects: TraceObjects,
   request: TraceBatch,
 ) {
-  const { row } = await owner(db, deployment, request, false);
+  const { row, expiresAt } = await owner(db, deployment, request);
+  if (!row.head)
+    await trackPrefix(
+      db,
+      deployment.LOOP_DEPLOYMENT_ID,
+      request.operationId,
+      archiveRoot(JSON.stringify([row.workspaceId, row.userId]), request.operationId),
+      expiresAt,
+    );
   const segment = hostEncode('trace.encode', () =>
     encodeBatch(request, JSON.stringify([row.workspaceId, row.userId])),
   );
@@ -243,28 +224,20 @@ export async function appendTrace(
   // No PG transaction remains open while the object service is slow.
   try {
     await storeSegment(objects, segment);
-    return await hostPhase('trace.index', () => publish(db, deployment, request, segment));
+    return await hostPhase('trace.index', () => publish(db, deployment, objects, request, segment));
   } catch (error) {
     await discardRetiredUpload(db, request.operationId, objects, segment.objectKey);
     throw error;
   }
 }
 
-export function sealTrace(db: LobeChatDatabase, deployment: LoopDeployment, request: TraceSeal) {
-  return publish(db, deployment, request);
+export function sealTrace(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  request: TraceSeal,
+  objects: TraceObjects = new FileS3(),
+) {
+  return publish(db, deployment, objects, request);
 }
 
-export async function archiveSummaries(db: LobeChatDatabase, ids: string[]) {
-  if (!ids.length) return new Map();
-  const rows = await db
-    .select({
-      covered: archives.coveredSeq,
-      expected: archives.expectedSeq,
-      id: archives.operationId,
-      state: sql<string>`case when ${archives.expiresAt} <= now() then 'expired' else ${archives.state} end`,
-      version: archives.revision,
-    })
-    .from(archives)
-    .where(inArray(archives.operationId, ids));
-  return new Map(rows.map((row) => [row.id, row]));
-}
+export { archiveSummaries } from './registry';

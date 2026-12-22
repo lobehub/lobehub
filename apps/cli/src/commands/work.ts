@@ -16,9 +16,11 @@ interface LinkedTopic {
 }
 
 interface AgentWorkOptions {
+  covers?: string[];
   description?: string;
   file?: string;
   json?: boolean;
+  kind?: string;
   operation?: string;
   title?: string;
   url?: string;
@@ -75,6 +77,14 @@ export function registerWorkCommand(program: Command) {
     )
     .option('--file <path>', 'Local file to upload and register')
     .option('--url <url>', 'http(s) link to register; requires --title')
+    .option(
+      '--covers <path...>',
+      'Local files or folders the link shows; the reply lists them under this card instead of as edited files',
+    )
+    .option(
+      '--kind <kind>',
+      'What the link opens, for the card icon: artboard, checklist, document, report, slides, table, video, webpage or whiteboard',
+    )
     .option('--title <title>', 'Card title (defaults to the file name for --file)')
     .option('--description <text>', 'Card description')
     .option('--operation <id>', 'Defaults to LOBEHUB_OPERATION_ID')
@@ -84,6 +94,8 @@ export function registerWorkCommand(program: Command) {
         throw new Error('Pass exactly one of --file or --url');
       }
       if (options.url && !options.title) throw new Error('--title is required with --url');
+      if (options.covers && !options.url) throw new Error('--covers needs --url');
+      if (options.kind && !options.url) throw new Error('--kind needs --url');
       const operationId = requireOperationId(options);
       const client = await getTrpcClient();
       const text = { description: options.description, operationId, title: options.title };
@@ -92,6 +104,8 @@ export function registerWorkCommand(program: Command) {
       if (options.url) {
         created = await client.work.createAgentWork.mutate({
           ...text,
+          ...(options.covers && { coveredPaths: options.covers }),
+          ...(options.kind && { linkKind: options.kind }),
           title: options.title!,
           type: 'link',
           url: options.url,

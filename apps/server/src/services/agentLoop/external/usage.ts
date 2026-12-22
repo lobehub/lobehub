@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { deliverHeteroTurnUsage } from '@/business/server/agent-run/loopDelivery';
 import { agentLoopOutbox as outbox, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { attachedOperationSource } from '@/database/utils/operationSource';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { type LockedTurn, sha256 } from '../state';
@@ -64,6 +65,7 @@ export async function enqueueExternalUsage(
         deploymentId: state.deploymentId,
         eventId: 'external-usage:' + sha256(JSON.stringify([row.id, externalUsage.messageId])),
         externalUsage,
+        handoff: { kind: 'usage' as const, userId: row.userId, workspaceId: row.workspaceId },
         generation: state.generation,
         kind: 'external-usage' as const,
         nextAt: firstRetry,
@@ -77,6 +79,7 @@ export async function enqueueExternalUsage(
         ackAt: null,
         attempts: 0,
         externalUsage: sql`excluded.external_usage`,
+        handoff: sql`excluded.handoff`,
         nextAt: firstRetry,
       },
       setWhere: lt(outbox.acceptedSeq, sourceSeq),
@@ -100,18 +103,31 @@ export async function deliverExternalUsage(
     .select({
       externalUsage: outbox.externalUsage,
       occurredAt: outbox.createdAt,
-      operationId: agentOperations.id,
+      operationId: outbox.turnId,
+      handoff: outbox.handoff,
+      attached: attachedOperationSource(),
       userId: agentOperations.userId,
       workspaceId: agentOperations.workspaceId,
     })
     .from(outbox)
-    .innerJoin(agentOperations, eq(agentOperations.id, outbox.turnId))
+    .leftJoin(agentOperations, eq(agentOperations.id, outbox.turnId))
     .where(pending);
   if (!accepted) return;
-  await deliverAcceptedUsage(accepted, event.acceptedSeq);
+  const identity = accepted.handoff;
+  if (
+    identity?.kind !== 'usage' ||
+    (accepted.userId &&
+      (identity.userId !== accepted.userId || identity.workspaceId !== accepted.workspaceId))
+  )
+    throw new Error('Usage owner changed');
+  await deliverAcceptedUsage(
+    { ...accepted, userId: identity.userId, workspaceId: identity.workspaceId },
+    event.acceptedSeq,
+    accepted.attached ? undefined : true,
+  );
   await db
     .update(outbox)
-    .set({ ackAt: sql`now()`, externalUsage: null })
+    .set({ ackAt: sql`now()`, externalUsage: null, handoff: null })
     .where(pending);
 }
 

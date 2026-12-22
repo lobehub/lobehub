@@ -4,18 +4,13 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopAdmissions,
-  agentLoopAttempts,
-  agentLoopBranches,
-  agentOperations,
-  agents,
-  messages,
-  users,
-} from '@/database/schemas';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
+import { agentOperations, agents, messages, users } from '@/database/schemas';
+import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { negotiate } from './capabilities';
+import { clearDeliveries } from './delivery.testHelper';
 import { sha256 } from './state';
 import {
   acquireRequest,
@@ -67,7 +62,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -77,10 +72,13 @@ describe('context budget feedback', () => {
     const { dispatch, commit } = await fixture(false, { historyRev: 0 });
     await dispatch();
     await commit(1n);
-    await db
-      .update(agentLoopBranches)
-      .set({ manualCompactThrough: reply })
-      .where(eq(agentLoopBranches.topicId, topicId));
+    const current = await branchHead(db, { userId }, topicId);
+    expect(
+      await writeBranch(db, { userId }, topicId, null, current ?? null, {
+        ...(current ?? initialBranch()),
+        manualCompactThrough: reply,
+      }),
+    ).toBe(true);
     const options = {
       appContext: { topicId },
       commandId: 'manual-next',
@@ -182,9 +180,9 @@ describe('context budget feedback', () => {
       expect(feedback).not.toContain('private-');
       expect(
         await db
-          .select({ id: agentLoopAttempts.id })
-          .from(agentLoopAttempts)
-          .where(eq(agentLoopAttempts.turnId, turnId)),
+          .select({ id: modelRequests.id })
+          .from(modelRequests)
+          .where(eq(modelRequests.turnId, turnId)),
       ).toHaveLength(0);
     },
   );

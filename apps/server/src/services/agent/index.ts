@@ -90,6 +90,8 @@ export type AgentConfigWithId = LobeAgentConfig &
      * sub-agent reasoning choices over the user's model-instance defaults.
      */
     subAgentChatConfigOverride?: Partial<LobeAgentChatConfig>;
+    /** The run's own choice over the user's model setting; see `InternalExecAgentParams`. */
+    preserveThinkingOverride?: boolean | null;
   };
 
 interface AgentWelcomeData {

@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations } from '@/database/schemas';
+import { agentOperations, users } from '@/database/schemas';
+import { sourceBinding } from '@/database/utils/operationSource';
 
 import { recordBrowserTiming } from './browserTiming';
 import { operationTiming } from './operationTiming';
@@ -12,11 +13,13 @@ const owner = { userId: 'browser-timing-owner' };
 const id = 'op_go_718195b17155573cd9aab18342bc58be';
 const timing = { requestMs: 4, responseMs: 15, terminalMs: 800, appliedMs: 818 };
 const add = async (overrides: Record<string, unknown> = {}) => {
+  await db.insert(users).values({ id: owner.userId });
   const [before] = await db
     .insert(agentOperations)
     .values({
       id,
       ...owner,
+      appContext: { sourceBinding: sourceBinding(owner) },
       status: 'done',
       metadata: {
         loop: { deploymentId: 'dev', phase: 'committed', ...overrides },
@@ -28,6 +31,7 @@ const add = async (overrides: Record<string, unknown> = {}) => {
 };
 
 afterEach(async () => {
+  await db.delete(users).where(eq(users.id, owner.userId));
   await db.delete(agentOperations).where(eq(agentOperations.id, id));
 });
 

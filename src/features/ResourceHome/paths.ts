@@ -95,7 +95,7 @@ const legacyRedirect = (segments: string[], searchParams: URLSearchParams): stri
 
   if (segments.length !== 1) return null;
   const [segment] = segments;
-  if (segment === 'all') return DRIVE_PATH;
+  if (segment === 'all' || segment === 'sandbox-storage') return DRIVE_PATH;
   // Pages left the drive: they live in the sidebar's My docs / Shared sections.
   if (segment === 'page') return RESOURCE_HOME_PATH;
   if (DRIVE_CATEGORY_BY_SEGMENT[segment]) return `${DRIVE_PATH}/${segment}`;
@@ -136,7 +136,7 @@ export const resolveResourceRoute = (
   return { kind: 'redirect', to: RESOURCE_HOME_PATH };
 };
 
-export type DocsSection = 'artboards' | 'drive' | 'home' | 'library' | 'sandboxStorage' | 'works';
+export type DocsSection = 'artboards' | 'drive' | 'home' | 'library' | 'works';
 
 /**
  * Which top-level Docs section a pathname belongs to. Business routes under
@@ -151,7 +151,6 @@ export const resolveDocsSection = (
   const [section] = segments;
   if (!section) return 'home';
   if (section === 'drive') return 'drive';
-  if (section === 'sandbox-storage') return 'sandboxStorage';
   if (section === 'library') return 'library';
   if (section === 'artboards') return 'artboards';
   if (section === 'works') return 'works';

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import type { AgentShareVisitorIds } from '@lobechat/types';
+import type { AgentShareVisitorIds, LoopReservation } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { rebindAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
-import { agentLoopAdmissions as grants, agentOperations } from '@/database/schemas';
+import { agentLoopOutbox as grants, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { hasLoopState } from '@/database/utils/operationSource';
 
@@ -41,52 +41,71 @@ function unavailable(): never {
   });
 }
 
-const pending = () => inArray(grants.phase, ['preparing', 'needs_review']);
+const phase = sql<LoopReservation['phase']>`${grants.handoff}->>'phase'`;
+const actor = sql<string>`${grants.handoff}->>'userId'`;
+const holder = sql<string>`${grants.handoff}->>'holderId'`;
+const pending = () =>
+  and(
+    eq(grants.kind, 'admission'),
+    isNull(grants.ackAt),
+    inArray(phase, ['preparing', 'needs_review']),
+  );
 const matches = ({ turnId, holderId, deploymentId }: Ticket) =>
   and(
     eq(grants.turnId, turnId),
-    eq(grants.holderId, holderId),
+    eq(holder, holderId),
     eq(grants.deploymentId, deploymentId),
     pending(),
   );
+const decision = (next: LoopReservation['phase'], error?: string) =>
+  sql`${grants.handoff} || ${JSON.stringify({ phase: next, lastError: error ?? null })}::jsonb`;
+const bindReservation = () => ({
+  handoff: decision('bound'),
+  nextAt: sql`now()+interval '2 minutes'`,
+});
 
-/** A prepare record is committed before contacting another store. Its
- * opaque holder survives a host crash. The main transaction locks the row
- * from the first reservation until the operation and binding are visible. */
+/** A recoverable release intent exists before contacting either external
+ * reservation service. Its row lock fences compensation against promotion. */
 async function prepare(db: LobeChatDatabase, input: Admission) {
   const holderId = 'pending_loop_' + randomUUID();
-  const value = {
-    ...input,
+  const { turnId, deploymentId, ...details } = input;
+  const handoff: LoopReservation = {
+    ...details,
+    kind: 'reservation',
     holderId,
-    phase: 'preparing' as const,
-    retryAt: new Date(Date.now() + 120_000),
+    phase: 'preparing',
+    lastError: null,
   };
+  const nextAt = sql`now()+interval '2 minutes'`;
+  const eventId = 'admit:' + turnId;
   const [prepared] = await db
     .insert(grants)
-    .values(value)
+    .values({
+      kind: 'admission',
+      turnId,
+      deploymentId,
+      eventId,
+      handoff,
+      nextAt,
+      generation: 0,
+      acceptedSeq: 0,
+    })
     .onConflictDoUpdate({
-      target: grants.turnId,
-      set: { ...value, retries: 0, lastError: null, updatedAt: new Date() },
-      setWhere: and(
-        eq(grants.phase, 'released'),
-        eq(grants.deploymentId, input.deploymentId),
-        eq(grants.userId, input.userId),
-      ),
+      target: [grants.deploymentId, grants.eventId],
+      set: { handoff, nextAt, attempts: 0, ackAt: null, createdAt: sql`now()` },
+      setWhere: and(eq(grants.kind, 'admission'), eq(phase, 'released'), eq(actor, input.userId)),
     })
     .returning({ turnId: grants.turnId });
-  if (prepared) return { turnId: input.turnId, deploymentId: input.deploymentId, holderId };
-  // A concurrent retry can reach this point while the first process checks
-  // worker capabilities, before it takes the topic lock. Wait outside the
-  // transaction for its receipt, never acquiring a second reservation.
+  if (prepared) return { turnId, deploymentId, holderId };
   for (const backoff of [20, 40, 80, 160, 320, 640, 1280, 1600]) {
     const [prior] = await db
-      .select({ phase: grants.phase, digest: grants.digest })
+      .select({ phase, digest: sql<string>`${grants.handoff}->>'digest'` })
       .from(grants)
       .where(
         and(
-          eq(grants.turnId, input.turnId),
-          eq(grants.deploymentId, input.deploymentId),
-          eq(grants.userId, input.userId),
+          eq(grants.eventId, eventId),
+          eq(grants.deploymentId, deploymentId),
+          eq(actor, input.userId),
         ),
       );
     if (!prior || prior.digest !== input.digest || prior.phase !== 'preparing') break;
@@ -102,9 +121,9 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
   await db.transaction(async (tx) => {
     const [grant] = await tx
       .select({
-        hold: grants.holdRequested,
-        slotMode: grants.slotMode,
-        userId: grants.userId,
+        hold: sql<boolean>`(${grants.handoff}->>'holdRequested')::boolean`,
+        slotMode: sql<string>`${grants.handoff}->>'slotMode'`,
+        userId: actor,
       })
       .from(grants)
       .where(matches(ticket))
@@ -119,7 +138,7 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
       // the committed loop metadata proves that the hold was bound.
       .where(and(eq(agentOperations.id, turnId), hasLoopState()));
     if (committed) {
-      await tx.update(grants).set({ phase: 'bound', updatedAt: new Date() }).where(matches(ticket));
+      await tx.update(grants).set(bindReservation()).where(matches(ticket));
       return;
     }
     if (contacted) {
@@ -138,11 +157,9 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
         await tx
           .update(grants)
           .set({
-            lastError: 'RELEASE_FAILED',
-            phase: 'needs_review',
-            updatedAt: new Date(),
-            retryAt: sql`now()+interval '1 second' * least(600,15*power(2,least(${grants.retries},6)))`,
-            retries: sql`${grants.retries}+1`,
+            handoff: decision('needs_review', 'RELEASE_FAILED'),
+            nextAt: sql`now()+interval '1 second' * least(600,15*power(2,least(${grants.attempts},6)))`,
+            attempts: sql`${grants.attempts}+1`,
           })
           .where(matches(ticket));
         return;
@@ -150,26 +167,56 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
     }
     await tx
       .update(grants)
-      .set({ phase: 'released', lastError: null, updatedAt: new Date() })
+      .set({ handoff: decision('released'), ackAt: sql`now()` })
       .where(matches(ticket));
   });
 }
 
 export async function drainAdmissions(db: LobeChatDatabase, deploymentId: string) {
   const candidates = await db
-    .select({ deploymentId: grants.deploymentId, holderId: grants.holderId, turnId: grants.turnId })
+    .select({ deploymentId: grants.deploymentId, holderId: holder, turnId: grants.turnId })
     .from(grants)
-    .where(and(eq(grants.deploymentId, deploymentId), pending(), lte(grants.retryAt, new Date())))
-    .orderBy(grants.retryAt)
+    .where(and(eq(grants.deploymentId, deploymentId), pending(), lte(grants.nextAt, new Date())))
+    .orderBy(grants.nextAt)
     .limit(16);
   for (const ticket of candidates) await compensate(db, ticket);
+}
+
+export async function freezeSettlement(
+  db: LobeChatDatabase,
+  turnId: string,
+  reason: string,
+  durationMs: number,
+  parked = false,
+) {
+  await db
+    .update(grants)
+    .set({
+      handoff: sql`${grants.handoff} || ${JSON.stringify({ reason, durationMs })}::jsonb`,
+      nextAt: parked ? sql`now()+interval '5 minutes'` : sql`now()`,
+    })
+    .where(
+      and(
+        eq(grants.turnId, turnId),
+        eq(grants.kind, 'admission'),
+        eq(phase, 'bound'),
+        isNull(grants.ackAt),
+      ),
+    );
 }
 
 export async function markSettled(db: LobeChatDatabase, turnId: string) {
   await db
     .update(grants)
-    .set({ phase: 'settled', updatedAt: new Date() })
-    .where(and(eq(grants.turnId, turnId), eq(grants.phase, 'bound')));
+    .set({ handoff: null, ackAt: sql`now()` })
+    .where(
+      and(
+        eq(grants.turnId, turnId),
+        eq(grants.kind, 'admission'),
+        eq(phase, 'bound'),
+        isNull(grants.ackAt),
+      ),
+    );
 }
 
 export async function withAdmission<T>(
@@ -211,7 +258,7 @@ export async function withAdmission<T>(
       await bindRunFee(fee, userId, turnId);
       const [owned] = await tx
         .update(grants)
-        .set({ phase: 'bound', updatedAt: new Date() })
+        .set(bindReservation())
         .where(matches(ticket))
         .returning({ id: grants.turnId });
       if (!owned) unavailable();

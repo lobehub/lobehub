@@ -1,10 +1,7 @@
 import { ConnectError } from '@connectrpc/connect';
 import { and, eq } from 'drizzle-orm';
 
-import {
-  agentLoopActions as actions,
-  agentLoopExternalSessions as sessions,
-} from '@/database/schemas';
+import { toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
@@ -12,7 +9,7 @@ import { makeReceipt, record } from '../actions';
 import { asAction, lockAction } from '../actionState';
 import { scheduleCommand } from '../inbox';
 import { fenced, invalid, type LockedTurn, reused, revoked, type Scope } from '../state';
-import { assertStillAuthorized, withLockedTurn } from '../transaction';
+import { assertStillAuthorized, withLockedTurn, writeState } from '../transaction';
 import { delegatedCallId } from './plan';
 import { projectExternal } from './projection';
 import { type ExternalFinishReason, externalHead, terminalPayload } from './terminal';
@@ -78,10 +75,10 @@ async function ingest(
   if (body.mode === 'claim') {
     if (!head.producerId) {
       if (stored.status !== 'claimed' || ack.stopRequested) fenced();
-      await db
-        .update(sessions)
-        .set({ producerId: body.producerId, dispatchId: body.dispatchId, updatedAt: new Date() })
-        .where(eq(sessions.turnId, row.id));
+      await writeState(turn, {
+        ...state,
+        external: { ...head, producerId: body.producerId, dispatchId: body.dispatchId },
+      });
     }
     return { ...ack, topicId: row.topicId ?? undefined };
   }
@@ -105,10 +102,7 @@ async function ingest(
   )
     fenced();
   const { sessionId, finishReason, dispatchId } = body;
-  await db
-    .update(sessions)
-    .set({ finishReason, updatedAt: new Date() })
-    .where(eq(sessions.turnId, row.id));
+  await writeState(turn, { ...state, external: { ...head, finishReason } });
   // The device may lose its gateway connection after committing the final
   // HTTP batch. Write the receipt here too. A later socket delivery converges
   // on the same canonical status + digest without opening a second turn.

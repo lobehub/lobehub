@@ -4,14 +4,17 @@ import { ToolNameResolver } from '@lobechat/context-engine';
 import { hasHistoricalSkillCalls } from '@lobechat/mecha';
 import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
 import { TRPCError } from '@trpc/server';
-import { and, eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
+import { launchData, startInput } from '@/database/models/agentTurn/authorization';
 import { AiModelModel } from '@/database/models/aiModel';
-import { agentLoopBranches, agentLoopPlans, agents } from '@/database/schemas';
+import { agents, asyncTasks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   type GatewayRoute,
+  MaterialSchema,
   type Plan,
   PlanSchema,
   RouteSchema,
@@ -23,8 +26,7 @@ import { shouldUseAgentS3Tracing } from '../agentRuntime/snapshotStore';
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
 import { collectSelectedSkillIds } from '../aiAgent/pipeline/operationSkillSet';
 import { resolveRunSettings } from '../aiAgent/pipeline/runSettings';
-import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
-import { discoverTools } from '../aiAgent/pipeline/toolDiscovery';
+import { discoverTools, type ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
 import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
@@ -37,6 +39,7 @@ import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature, toolAnchorMode } from './modelToolChanges';
+import { warmPlan } from './planProjection';
 import { baseFeatures } from './protocol';
 import {
   bindToolGrants,
@@ -448,39 +451,23 @@ export async function reserveBranch(
   threadId?: string | null,
   expectedHistoryRev?: number,
 ) {
-  const scope = scopeKey(owner),
-    branch = threadId ?? 'main';
-  await db
-    .insert(agentLoopBranches)
-    .values({ scopeKey: scope, branch, topicId })
-    .onConflictDoNothing();
-  const [row] = await db
-    .select()
-    .from(agentLoopBranches)
-    .where(
-      and(
-        eq(agentLoopBranches.topicId, topicId),
-        eq(agentLoopBranches.scopeKey, scope),
-        eq(agentLoopBranches.branch, branch),
-      ),
-    )
-    .for('update');
-  if (!row || row.activeTurnId)
+  const current = await branchHead(db, owner, topicId, threadId, true);
+  const row = current ?? initialBranch();
+  if (current === undefined || row.activeTurnId)
     throw new TRPCError({ code: 'CONFLICT', message: 'Another turn owns this conversation.' });
   if (expectedHistoryRev !== undefined && row.historyRev !== expectedHistoryRev)
     throw new TRPCError({
       code: 'CONFLICT',
       message: 'Conversation history changed. Refresh the conversation before sending.',
     });
-  const [next] = await db
-    .update(agentLoopBranches)
-    .set({
-      activeTurnId: turnId,
-      generation: row.generation + 1,
-      historyRev: row.historyRev + 1,
-    })
-    .where(eq(agentLoopBranches.id, row.id))
-    .returning();
+  const next = {
+    ...row,
+    activeTurnId: turnId,
+    generation: row.generation + 1,
+    historyRev: row.historyRev + 1,
+  };
+  if (!(await writeBranch(db, owner, topicId, threadId, current, next)))
+    throw new TRPCError({ code: 'CONFLICT', message: 'Branch changed.' });
   return next;
 }
 
@@ -637,22 +624,48 @@ export async function storePlan(
   sources?: HostSources,
 ) {
   if (sources && !sources.revision) await recordPlanChange(db, turnId, plan, sources, 1);
-  const encoded = encode(PlanSchema, plan);
-  await db
-    .insert(agentLoopPlans)
-    .values({
-      turnId,
-      branchId,
-      causeId: plan.causeId,
-      plan: encoded,
-      digest: sha256(encoded),
-      hostContext,
-      hostSources: sources,
+  // Request-only instructions and the inherited child context have no
+  // independent mutable source. Keep these, plus the binding of each grant.
+  // The shared catalog, document bodies and system prompt are recompiled.
+  const rebuild = !!sources && !plan.delegatedCall;
+  const seed = rebuild
+    ? create(PlanSchema, {
+        ...plan,
+        tools: plan.tools.map(({ name, target, namespace, apiName, version }) =>
+          create(ToolDefinitionSchema, { name, target, namespace, apiName, version }),
+        ),
+        materials: plan.materials.map((item) =>
+          item.id === 'request' || item.id === 'parent-context'
+            ? item
+            : create(MaterialSchema, { id: item.id, version: item.version }),
+        ),
+      })
+    : plan;
+  const encoded = encode(PlanSchema, seed);
+  const data = {
+    branchId,
+    causeId: plan.causeId,
+    plan: encoded,
+    planDigest: sha256(encoded),
+    hostContext,
+    sources,
+    rebuild,
+  };
+  const [saved] = await db
+    .update(asyncTasks)
+    .set({
+      metadata: sql`${asyncTasks.metadata} || ${JSON.stringify(data)}::jsonb`,
     })
-    .onConflictDoUpdate({
-      target: agentLoopPlans.turnId,
-      set: { plan: encoded, digest: sha256(encoded), hostSources: sources, updatedAt: new Date() },
+    .where(startInput(turnId))
+    .returning({
+      userId: asyncTasks.userId,
+      workspaceId: asyncTasks.workspaceId,
+      stamp: launchData.stamp,
+      agentId: sql<string | null>`(select agent_id from agent_operations where id=${turnId})`,
+      deploymentId: sql<string>`(select metadata->'loop'->>'deploymentId' from agent_operations where id=${turnId})`,
     });
+  if (!saved) throw new Error('Missing accepted input');
+  warmPlan({ ...saved, id: turnId }, plan, data.planDigest, saved.stamp);
 }
 
 export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, provider: string) {
@@ -677,5 +690,16 @@ export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, p
   plan.versions.route = version(route.routeRef);
   plan.versions.authorization = version(route.authorizationRef);
   plan.versions.capabilities = version([plan.features, route.capabilities]);
-  await storePlan(db, row.id, turn.state.branchId, plan);
+  const [recipe] = await db
+    .select({ sources: launchData.hostSources })
+    .from(asyncTasks)
+    .where(startInput(row.id));
+  await storePlan(
+    db,
+    row.id,
+    turn.state.branchId,
+    plan,
+    undefined,
+    recipe?.sources ? hostSources.parse(recipe.sources) : undefined,
+  );
 }

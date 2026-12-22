@@ -3,7 +3,12 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { type LoopAction, loopActionSchema } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
-import { agentLoopActions, agentLoopReceipts } from '@/database/schemas';
+import {
+  actionColumns,
+  actionKey,
+  toolRequests,
+  toolResults,
+} from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type Action,
@@ -53,26 +58,24 @@ export async function loadActions(turn: LockedTurn, pendingOnly = false) {
 
 export async function loadStoredActions({ db, row }: LockedTurn, pendingOnly = false) {
   const actions = await db
-    .select({ action: agentLoopActions, receipt: agentLoopReceipts.receipt })
-    .from(agentLoopActions)
-    .leftJoin(agentLoopReceipts, eq(agentLoopActions.id, agentLoopReceipts.actionId))
+    .select({ action: actionColumns, receipt: toolResults.receipt })
+    .from(toolRequests)
+    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
     .where(
       and(
-        eq(agentLoopActions.ownerTurn, row.id),
-        pendingOnly
-          ? inArray(agentLoopActions.status, ['pending', 'approved', 'claimed'])
-          : undefined,
+        eq(toolRequests.ownerTurn, row.id),
+        pendingOnly ? inArray(toolRequests.status, ['pending', 'approved', 'claimed']) : undefined,
       ),
     )
-    .orderBy(agentLoopActions.createdAt, agentLoopActions.id);
+    .orderBy(toolRequests.createdAt, toolRequests.id);
   return actions;
 }
 
 export async function actionOwner(db: LobeChatDatabase, actionId: string) {
   const [action] = await db
-    .select({ owner: agentLoopActions.ownerTurn })
-    .from(agentLoopActions)
-    .where(eq(agentLoopActions.id, actionId));
+    .select({ owner: toolRequests.ownerTurn })
+    .from(toolRequests)
+    .where(eq(toolRequests.key, actionKey(actionId)));
   if (!action) throw new ConnectError('Action not found', Code.NotFound);
   return action.owner;
 }
@@ -80,8 +83,8 @@ export async function actionOwner(db: LobeChatDatabase, actionId: string) {
 export async function lockAction({ db, row }: LockedTurn, actionId: string) {
   const [result] = await db
     .select()
-    .from(agentLoopActions)
-    .where(and(eq(agentLoopActions.id, actionId), eq(agentLoopActions.ownerTurn, row.id)))
+    .from(toolRequests)
+    .where(and(eq(toolRequests.key, actionKey(actionId)), eq(toolRequests.ownerTurn, row.id)))
     .for('update');
   if (!result) throw new ConnectError('Action not found', Code.NotFound);
   return result;

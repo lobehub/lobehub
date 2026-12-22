@@ -5,15 +5,8 @@ import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopActions,
-  agentLoopAdmissions,
-  agentOperations,
-  agents,
-  devices,
-  topics,
-  users,
-} from '@/database/schemas';
+import { actionKey, changeTool, toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { agentOperations, agents, devices, topics, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
@@ -21,6 +14,7 @@ import {
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { claim, decide, registerActionGroup } from './actions';
+import { clearDeliveries } from './delivery.testHelper';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { storePlan } from './plan';
 import { PlanChanged } from './sources';
@@ -114,7 +108,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -264,9 +258,9 @@ describe('authorized directory and approval', () => {
       expect((await current()).pendingActions[0].workingDirectory).toBeUndefined();
       await expect(approved ? claimOnce() : decideOnce()).rejects.toBeInstanceOf(PlanChanged);
       const [action] = await db
-        .select({ sent: agentLoopActions.dispatchedAt })
-        .from(agentLoopActions)
-        .where(eq(agentLoopActions.id, actionId));
+        .select({ sent: toolRequests.dispatchedAt })
+        .from(toolRequests)
+        .where(eq(toolRequests.key, actionKey(actionId)));
       expect(action.sent).toBeNull();
     },
   );
@@ -367,15 +361,12 @@ describe('immutable device file versions', () => {
       content: 'new',
     });
     if (approved) await decideOnce(version);
-    await db
-      .update(agentLoopActions)
-      .set({ resourceVersion: null })
-      .where(eq(agentLoopActions.id, actionId));
+    await changeTool(db, actionId, { resourceVersion: null });
     await expect(approved ? claimOnce() : decideOnce(version)).rejects.toThrow();
     const [action] = await db
-      .select({ sent: agentLoopActions.dispatchedAt })
-      .from(agentLoopActions)
-      .where(eq(agentLoopActions.id, actionId));
+      .select({ sent: toolRequests.dispatchedAt })
+      .from(toolRequests)
+      .where(eq(toolRequests.key, actionKey(actionId)));
     expect(action.sent).toBeNull();
   });
   it.each([
@@ -402,9 +393,9 @@ describe('immutable device file versions', () => {
     );
     expect(
       await db
-        .select({ id: agentLoopActions.id })
-        .from(agentLoopActions)
-        .where(eq(agentLoopActions.id, actionId)),
+        .select({ id: toolRequests.id })
+        .from(toolRequests)
+        .where(eq(toolRequests.key, actionKey(actionId))),
     ).toEqual([]);
   });
   it.each([200, 403])(
@@ -420,9 +411,9 @@ describe('immutable device file versions', () => {
       );
       expect(
         await db
-          .select({ id: agentLoopActions.id })
-          .from(agentLoopActions)
-          .where(eq(agentLoopActions.id, actionId)),
+          .select({ id: toolRequests.id })
+          .from(toolRequests)
+          .where(eq(toolRequests.key, actionKey(actionId))),
       ).toEqual([]);
     },
   );

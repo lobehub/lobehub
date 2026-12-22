@@ -156,6 +156,7 @@ export class ParkedInterventionExpiry {
       .where(
         and(
           eq(agentOperations.status, 'waiting_for_human'),
+          sql`${agentOperations.metadata}->'loop' is null`,
           lt(agentOperations.createdAt, staleBefore),
           lt(agentOperations.updatedAt, staleBefore),
         ),
@@ -242,6 +243,7 @@ export class ParkedInterventionExpiry {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'waiting_for_human'),
+          sql`${agentOperations.metadata}->'loop' is null`,
           lt(agentOperations.updatedAt, staleBefore),
         ),
       )

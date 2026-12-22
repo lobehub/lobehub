@@ -4,16 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopAdmissions,
-  agentOperations,
-  agents,
-  agentShares,
-  messages,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, agentShares, messages, topics, users } from '@/database/schemas';
 
+import { clearDeliveries, reservations } from './delivery.testHelper';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
@@ -99,7 +92,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(inArray(users.id, [userId, visitorUserId]));
 });
@@ -162,9 +155,9 @@ describe('host reservation promotion', () => {
   it('returns the temporary admission after a failed promotion and permits a clean retry', async () => {
     await expect(send({ ...input, fileIds: ['missing'] })).rejects.toBeTruthy();
     const [prior] = await db
-      .select({ phase: agentLoopAdmissions.phase })
-      .from(agentLoopAdmissions)
-      .where(eq(agentLoopAdmissions.turnId, operationId));
+      .select({ phase: reservations.phase })
+      .from(reservations)
+      .where(eq(reservations.turnId, operationId));
     expect(prior.phase).toBe('released');
     expect((await send(input)).operationId).toBe(operationId);
     await expect(store.acquire(acquireRequest(operationId))).resolves.toMatchObject({

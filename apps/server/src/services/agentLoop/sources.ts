@@ -2,7 +2,8 @@ import { Code } from '@connectrpc/connect';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { agentLoopPlanChanges } from '@/database/schemas';
+import { agentGrantStamp } from '@/database/models/agent/defaultHarness';
+import { confirmGrants } from '@/database/models/agentTurn/authorization';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
@@ -95,9 +96,7 @@ export function sourceClock(
     ? sql`(${tools} or (user_id=${userId} and workspace_id is null))`
     : tools;
   return sql<string>`jsonb_build_object('grants', jsonb_build_array(
-    (select coalesce(r.grant_row, a.xmin::text || ':' || a.ctid::text)
-     from agents a left join agent_loop_agent_revisions r
-       on r.agent_id=a.id and r.written_row=(a.xmin::text || ':' || a.ctid::text)
+    (select ${agentGrantStamp(sql`a`)} from agents a
      where a.id=${agentId}),
     (select xmin::text from user_settings where id=${userId}),
     (select xmin::text from workspace_user_settings where workspace_id=${workspaceId ?? null} and user_id=${userId}),
@@ -189,8 +188,7 @@ export async function recordPlanChange(
   const previousRevision = sources.revision || undefined;
   const policyVersion = String(plan.versions?.policy ?? 0n);
   sources.revision = sha256(canonical({ previousRevision, anchor, policyVersion, changes }));
-  await db.insert(agentLoopPlanChanges).values({
-    turnId,
+  await confirmGrants(db, turnId, {
     anchor,
     revision: sources.revision,
     previousRevision,

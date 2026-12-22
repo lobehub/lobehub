@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { agentLoopToolSessions as sessions } from '@/database/schemas';
+import { putInteraction } from '@/database/models/agentTurn/interactions';
 import type { LobeChatDatabase } from '@/database/type';
 import type { DeviceMcpInvocation } from '@/libs/mcp/catalog';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -74,9 +74,9 @@ export async function redeemDeviceMcp(
       )
         revoked();
       if (consume) {
-        const [grant] = await turn.db
-          .insert(sessions)
-          .values({
+        const grant = await putInteraction(
+          turn.db,
+          {
             actionId,
             deploymentId: turn.state.deploymentId,
             binding: sha256(dispatchId),
@@ -86,9 +86,9 @@ export async function redeemDeviceMcp(
             round: 0,
             responseDigests: {},
             deadline: action.deadline,
-          })
-          .onConflictDoNothing()
-          .returning({ id: sessions.actionId });
+          },
+          'once',
+        );
         if (!grant) reused();
       }
       return {

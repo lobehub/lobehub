@@ -4,16 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
+import { grantReceipts } from '@/database/models/agentTurn/authorization';
+import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
-import {
-  agentLoopActions,
-  agentLoopAdmissions,
-  agentLoopAgentRevisions,
-  agentLoopPlanChanges,
-  agentOperations,
-  agents,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
@@ -21,6 +15,7 @@ import {
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
 import { claim, decide, register } from './actions';
+import { clearDeliveries } from './delivery.testHelper';
 import { sha256 } from './state';
 import { withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
@@ -103,7 +98,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, plugins: catalog });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -149,10 +144,7 @@ describe('grant revision', () => {
     expect(changed.plan?.tools[0].namespace).toBe('a');
     await db.delete(agents).where(eq(agents.id, agentId));
     expect(
-      await db
-        .select({ id: agentLoopAgentRevisions.agentId })
-        .from(agentLoopAgentRevisions)
-        .where(eq(agentLoopAgentRevisions.agentId, agentId)),
+      await db.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId)),
     ).toHaveLength(0);
   });
   it('replays add, replace, remove and re-add against each fresh projection even after duplicate and stale syncs', async () => {
@@ -185,10 +177,7 @@ describe('grant revision', () => {
       plans.push(plan!);
     }
     expect(plans.at(-1)?.tools[1].version).not.toBe(plans[0].tools[0].version);
-    const rows = await db
-      .select()
-      .from(agentLoopPlanChanges)
-      .where(eq(agentLoopPlanChanges.turnId, turnId));
+    const rows = await db.select().from(grantReceipts).where(eq(grantReceipts.turnId, turnId));
     expect(rows).toHaveLength(plans.length);
     const effective = new Map<string, string>();
     let previous: string | null = null;
@@ -259,11 +248,11 @@ describe('grant revision', () => {
         (
           await db
             .select({
-              status: agentLoopActions.status,
-              dispatchedAt: agentLoopActions.dispatchedAt,
+              status: toolRequests.status,
+              dispatchedAt: toolRequests.dispatchedAt,
             })
-            .from(agentLoopActions)
-            .where(eq(agentLoopActions.id, actionId))
+            .from(toolRequests)
+            .where(eq(toolRequests.key, actionKey(actionId)))
         )[0];
       const model = new AgentModel(db, userId);
       for (const newTopicHarness of ['go-v1', 'legacy', 'go-v1'] as const) {
@@ -306,9 +295,9 @@ describe('grant revision', () => {
       ).rejects.toThrow();
       expect((await read()).dispatchedAt).toBeNull();
       const changes = await db
-        .select({ changes: agentLoopPlanChanges.changes })
-        .from(agentLoopPlanChanges)
-        .where(eq(agentLoopPlanChanges.turnId, turnId));
+        .select({ changes: grantReceipts.changes })
+        .from(grantReceipts)
+        .where(eq(grantReceipts.turnId, turnId));
       expect(changes.flatMap((v) => v.changes)).toContainEqual(
         expect.objectContaining({ source: 'tool', op: 'replace' }),
       );

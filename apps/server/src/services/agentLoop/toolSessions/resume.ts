@@ -1,6 +1,8 @@
-import { and, eq, inArray, lte } from 'drizzle-orm';
-
-import { agentLoopActions as actions, agentLoopToolSessions as sessions } from '@/database/schemas';
+import {
+  changeInteraction,
+  dueInteractions,
+  interruptInteractions,
+} from '@/database/models/agentTurn/interactions';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult } from '@/libs/mcp/catalog';
 import { type McpContinuation, McpSuspended, McpTaskExpired } from '@/libs/mcp/continuation';
@@ -27,10 +29,12 @@ const expiredTask = {
 };
 
 export async function closeSession(turn: LockedTurn, action: StoredAction, response?: Outcome) {
-  await turn.db
-    .update(sessions)
-    .set({ phase: 'closed', checkpoint: null, nextDue: null, updatedAt: new Date() })
-    .where(eq(sessions.actionId, action.id));
+  await changeInteraction(turn.db, action.id, {
+    phase: 'closed',
+    checkpoint: null,
+    nextDue: null,
+    updatedAt: new Date(),
+  });
   if (
     response &&
     (action.status === 'claimed' || action.status === 'unknown') &&
@@ -119,16 +123,13 @@ async function claim(turn: LockedTurn, due: Due) {
     ? new Date(Math.min(Date.now() + 75_000, session.deadline.getTime()))
     : session.deadline;
   if (!resume.cancel)
-    await turn.db
-      .update(sessions)
-      .set({
-        checkpoint: await seal(turn.state.deploymentId, action.id, version, resume),
-        phase: readOnly ? 'reading' : 'executing',
-        nextDue,
-        version,
-        updatedAt: new Date(),
-      })
-      .where(eq(sessions.actionId, action.id));
+    await changeInteraction(turn.db, action.id, {
+      checkpoint: await seal(turn.state.deploymentId, action.id, version, resume),
+      phase: readOnly ? 'reading' : 'executing',
+      nextDue,
+      version,
+      updatedAt: new Date(),
+    });
   return {
     version,
     resume,
@@ -219,23 +220,7 @@ const running = new Map<
 >();
 
 export async function cancelToolSessions(db: LobeChatDatabase, turnId: string) {
-  const due = await db
-    .update(sessions)
-    .set({ nextDue: new Date(), updatedAt: new Date() })
-    .where(
-      and(
-        inArray(
-          sessions.actionId,
-          db.select({ id: actions.id }).from(actions).where(eq(actions.ownerTurn, turnId)),
-        ),
-        inArray(sessions.phase, ['input', 'poll', 'reading', 'queued', 'executing']),
-      ),
-    )
-    .returning({
-      actionId: sessions.actionId,
-      deploymentId: sessions.deploymentId,
-      version: sessions.version,
-    });
+  const due = await interruptInteractions(db, turnId);
   // Release a local reader or update even if all scheduler slots are busy.
   // The durable row remains authoritative for a new claimant on any host.
   for (const task of due) {
@@ -253,20 +238,7 @@ export async function cancelToolSessions(db: LobeChatDatabase, turnId: string) {
 export async function drainToolSessions(db: LobeChatDatabase, config: LoopDeployment) {
   const capacity = 16 - running.size;
   if (capacity <= 0) return;
-  const tasks = await db
-    .select({
-      actionId: sessions.actionId,
-      owner: actions.ownerTurn,
-      version: sessions.version,
-      kind: sessions.kind,
-    })
-    .from(sessions)
-    .innerJoin(actions, eq(actions.id, sessions.actionId))
-    .where(
-      and(eq(sessions.deploymentId, config.LOOP_DEPLOYMENT_ID), lte(sessions.nextDue, new Date())),
-    )
-    .orderBy(sessions.nextDue)
-    .limit(capacity);
+  const tasks = await dueInteractions(db, config.LOOP_DEPLOYMENT_ID, capacity);
   for (const task of tasks) {
     if (running.has(task.actionId)) continue;
     // Keep slow peers out of admission, settlement and trace delivery.

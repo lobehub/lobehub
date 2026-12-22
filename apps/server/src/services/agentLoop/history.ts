@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { LOADING_FLAT } from '@lobechat/const';
 import { resolveHistoryCount } from '@lobechat/mecha';
 import {
   type ChatToolPayload,
@@ -8,7 +9,8 @@ import {
 } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { agentLoopHistory, messagePlugins, messages, threads } from '@/database/schemas';
+import { link } from '@/database/models/agentTurn/messageLinks';
+import { messagePlugins, messages, threads } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type ModelMessage,
@@ -238,12 +240,6 @@ function records(result: ModelResult, evidence: UsageEvidence | undefined): Writ
   return writes;
 }
 
-type HistoryLink = {
-  logicalId: string;
-  messageId: string;
-  runNo: number;
-  turnId: string;
-};
 type ToolWrite = Pick<
   MessagePluginItem,
   'id' | 'apiName' | 'identifier' | 'arguments' | 'userId'
@@ -298,6 +294,13 @@ export async function persistHistory(
     eq(messages.parentId, source),
     notTrashed(messages.isDeleted),
   );
+  if (state.accessRevoked) {
+    await db
+      .update(messages)
+      .set({ content: '' })
+      .where(and(where, eq(messages.content, LOADING_FLAT)));
+    return;
+  }
   const [placeholder] = await db
     .select({ createdAt: messages.createdAt })
     .from(messages)
@@ -318,7 +321,6 @@ export async function persistHistory(
     writes.some(({ message }) => message.role === 'tool')
       ? await toolAppIds(turn)
       : undefined;
-  const links: HistoryLink[] = [];
   const plugins: ToolWrite[] = [];
   const inserts: HistoryWrite[] = [];
   const calls = new Map<string, ChatToolPayload>();
@@ -356,6 +358,12 @@ export async function persistHistory(
     const events = role === 'assistant' && run ? notifications.get(runNo) : undefined;
     const display = role === 'tool' ? toolDisplay(content, toolStatus) : undefined;
     const metadata = {
+      ...(state.branchId && {
+        loopLink: link(
+          { logicalId, runNo, turnId: row.id },
+          events?.map((e) => e.id),
+        ),
+      }),
       loopRoute: message.routeRef || plan?.route?.routeRef,
       ...(role === 'assistant' &&
         index === lastAssistant &&
@@ -422,9 +430,6 @@ export async function persistHistory(
         error: display?.error,
       });
     }
-    if (state.branchId) links.push({ logicalId, messageId: id, runNo, turnId: row.id });
-    for (const event of events ?? [])
-      links.push({ logicalId: 'event:' + event.id, messageId: id, runNo, turnId: row.id });
     parentId = id;
   }
   // Bound the number of SQL bind variables for long runs.
@@ -449,8 +454,6 @@ export async function persistHistory(
         ),
       );
   }
-  for (let i = 0; i < links.length; i += 500)
-    await db.insert(agentLoopHistory).values(links.slice(i, i + 500));
   for (const events of notifications.values())
     for (const event of events) await projectNotification(turn, event);
   return parentId;

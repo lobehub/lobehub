@@ -2,16 +2,10 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopAdmissions,
-  agentOperations,
-  agents,
-  messages,
-  threads,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, messages, threads, topics, users } from '@/database/schemas';
+import { branchHead } from '@/database/utils/loopBranch';
 
+import { clearDeliveries } from './delivery.testHelper';
 import { loadSpine } from './history';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -88,12 +82,39 @@ beforeEach(async () => {
   ]);
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 
 describe('selected legacy thread boundaries', () => {
+  it('keeps the main branch and two simultaneous thread turns independent', async () => {
+    const start = (id: string, parentMessageId: string, threadId?: string) =>
+      send({
+        appContext: { topicId, threadId },
+        parentMessageId,
+        commandId: 'cmd-' + id,
+        clientIds: {
+          topicId,
+          userMessageId: 'msg_input_' + id,
+          assistantMessageId: 'msg_output_' + id,
+        },
+      });
+    const primary = await start('main', source);
+    const [left, right] = await Promise.all([
+      start('left', head, branch),
+      start('right', hidden, sibling),
+    ]);
+    expect((await branchHead(db, row, topicId))?.activeTurnId).toBe(primary.operationId);
+    expect((await branchHead(db, row, topicId, branch))?.activeTurnId).toBe(left.operationId);
+    expect((await branchHead(db, row, topicId, sibling))?.activeTurnId).toBe(right.operationId);
+    await expect(start('again', head, branch)).rejects.toThrow();
+    const [active] = await db
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(eq(topics.id, topicId));
+    expect(active.metadata?.runningOperation?.operationId).toBe(primary.operationId);
+  });
   it('fences mismatched parents before reserving an operation and rechecks deletion at dispatch', async () => {
     await expect(send({ appContext: { topicId }, parentMessageId: hidden })).rejects.toThrow();
     await expect(

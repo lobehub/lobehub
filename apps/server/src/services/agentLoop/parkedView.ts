@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { loopContextSchema, type LoopViewSnapshot } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { agentLoopWaits as waits } from '@/database/schemas';
+import { waits } from '@/database/models/agentTurn/waits';
 import { RecoverySchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { type RecoveryDelta, RecoveryDeltaSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
@@ -64,7 +64,9 @@ export async function readParkedView(
   const [entry] = await db
     .select({
       view: waits.parkedView,
-      legacy: sql<string | null>`CASE WHEN ${waits.parkedView} IS NULL THEN ${waits.recovery} END`,
+      legacy: sql<
+        string | null
+      >`CASE WHEN nullif(${waits.parkedView},'null'::jsonb) IS NULL THEN ${waits.recovery} END`,
     })
     .from(waits)
     .where(active);

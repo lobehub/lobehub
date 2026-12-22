@@ -1,31 +1,24 @@
-import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
 
 import { getServerDB } from '@/database/core/db-adaptor';
-import {
-  agentLoopActions,
-  agentLoopOutbox,
-  agentLoopWaits,
-  agentOperations,
-} from '@/database/schemas';
+import { agentLoopOutbox, agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { AiAgentService } from '../aiAgent';
-import { expireAction } from './actions';
 import { drainAdmissions } from './admission';
 import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
 import { startDeletedTurnCleanup } from './cleanup';
+import { deliverDeadline } from './deadlines';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverExternalUsage } from './external/usage';
 import { deliverCompletion } from './hostHooks';
 import { drainLegacyQueue } from './legacyQueue';
-import { startResultStorage } from './resultObjects/maintenance';
 import { loopState } from './state';
 import { startSuccessor } from './successor';
 import { cancelToolSessions, drainToolSessions } from './toolSessions/resume';
 import { drainLoopTraces } from './trace';
 import { scheduleArchiveCheck } from './traceArchive/reconcile';
-import { withLockedTurn } from './transaction';
 import { TurnStore } from './turnStore';
 
 const intervalMs = 5000;
@@ -39,6 +32,8 @@ async function claimBatch(db: LobeChatDatabase, deploymentId: string) {
     const batch = await tx
       .select({
         id: agentLoopOutbox.id,
+        handoff: agentLoopOutbox.handoff,
+        exists: sql<boolean>`exists(select 1 from ${agentOperations} where ${agentOperations.id}=${agentLoopOutbox.turnId})`,
         kind: agentLoopOutbox.kind,
         eventId: agentLoopOutbox.eventId,
         turnId: agentLoopOutbox.turnId,
@@ -50,6 +45,14 @@ async function claimBatch(db: LobeChatDatabase, deploymentId: string) {
         and(
           eq(agentLoopOutbox.deploymentId, deploymentId),
           isNull(agentLoopOutbox.ackAt),
+          notInArray(agentLoopOutbox.kind, [
+            'session',
+            'admission',
+            'purge',
+            'archive',
+            'published',
+            'repair',
+          ]),
           lte(agentLoopOutbox.nextAt, sql`now()`),
         ),
       )
@@ -73,56 +76,30 @@ async function claimBatch(db: LobeChatDatabase, deploymentId: string) {
   });
 }
 
-async function drainExpired(db: LobeChatDatabase, deployment: LoopDeployment) {
-  const now = new Date();
-  const waits = await db
-    .select({
-      turnId: agentLoopWaits.turnId,
-      ids: agentLoopWaits.waitFor,
-      epoch: agentLoopWaits.epoch,
-    })
-    .from(agentLoopWaits)
-    .where(
-      and(
-        eq(agentLoopWaits.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
-        eq(agentLoopWaits.active, true),
-        lte(agentLoopWaits.deadline, now),
-      ),
-    )
-    .orderBy(agentLoopWaits.deadline)
-    .limit(32);
-  for (const item of waits)
-    await withLockedTurn(db, deployment, item.turnId, async (turn) => {
-      if (turn.state.phase === 'parked' && turn.state.epoch === item.epoch)
-        await expireAction(turn, item.ids, true);
-    });
-  const actions = await db
-    .select({ turnId: agentLoopActions.ownerTurn, id: agentLoopActions.id })
-    .from(agentLoopActions)
-    .innerJoin(agentOperations, eq(agentLoopActions.ownerTurn, agentOperations.id))
-    .where(
-      and(
-        inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
-        lte(agentLoopActions.deadline, now),
-        sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
-      ),
-    )
-    .orderBy(agentLoopActions.deadline)
-    .limit(32);
-  for (const { turnId, id } of actions)
-    await withLockedTurn(db, deployment, turnId, (turn) => expireAction(turn, [id]));
-}
-
 export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployment) {
   const store = new TurnStore(db, deployment);
   const batch = await claimBatch(db, deployment.LOOP_DEPLOYMENT_ID);
   for (const event of batch) {
     try {
+      if (
+        event.kind === 'archive' ||
+        event.kind === 'published' ||
+        event.kind === 'session' ||
+        event.kind === 'admission' ||
+        event.kind === 'purge'
+      )
+        continue;
       if (event.kind === 'external-usage') {
         await deliverExternalUsage(db, deployment.LOOP_DEPLOYMENT_ID, event);
         continue;
       }
-      if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
+      if (!event.exists) {
+        await acknowledge(db, event);
+        continue;
+      }
+      if (event.kind === 'deadline')
+        await deliverDeadline(db, deployment, event.turnId, event.handoff);
+      else if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
       else if (event.kind === 'child-start')
         await launchChild(db, deployment, event.turnId, event.eventId, (scope, params) =>
           new AiAgentService(db, scope.userId, {
@@ -160,7 +137,6 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
     }
   }
   await drainToolSessions(db, deployment);
-  await drainExpired(db, deployment);
   await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
   await drainLoopTraces(db, deployment);
 }
@@ -199,7 +175,6 @@ export async function startLoopOutbox(env: Record<string, string | undefined>) {
   if (started) return;
   started = true;
   startDeletedTurnCleanup(db, deployment.LOOP_DEPLOYMENT_ID);
-  startResultStorage(db, deployment.LOOP_DEPLOYMENT_ID);
   let adopted = false;
   const run = async () => {
     try {

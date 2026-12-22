@@ -2,7 +2,13 @@ import { toBinary } from '@bufbuild/protobuf';
 import { type LoopAttemptTiming, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
 import { and, eq, exists, sql } from 'drizzle-orm';
 
-import { agentLoopAttempts, agentOperations } from '@/database/schemas';
+import {
+  completeRequest,
+  hasDispatch,
+  modelRequests,
+  requestTask,
+} from '@/database/models/agentTurn/modelRequests';
+import { agentOperations, asyncTasks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type StreamModelRequest,
@@ -100,28 +106,32 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     }
     // The attempt and its visible head must advance together. A duplicate
     // yields no row from the CTE, leaving the prior attempt untouched.
+    if (await hasDispatch(db, row.id, input.requestKey)) reused();
     const reserved = db.$with('reserved_attempt').as(
       db
-        .insert(agentLoopAttempts)
-        .values({
-          attemptId: input.attemptId,
-          digest: input.planDigest,
-          epoch: state.epoch,
-          model: route.model,
-          provider: route.provider,
-          requestKey: input.requestKey,
-          runNo: input.runNo,
-          status: 'dispatched',
-          turnId: row.id,
-        })
+        .insert(asyncTasks)
+        .values(
+          requestTask(row, {
+            attemptId: input.attemptId,
+            digest: input.planDigest,
+            epoch: state.epoch,
+            model: route.model,
+            provider: route.provider,
+            requestKey: input.requestKey,
+            runNo: input.runNo,
+            status: 'dispatched',
+            turnId: row.id,
+          }),
+        )
         .onConflictDoNothing()
-        .returning({ id: agentLoopAttempts.id }),
+        .returning({ id: asyncTasks.id }),
     );
     const patch = { attemptId: input.attemptId, phase: 'dispatched' as const };
     const [advanced] = await db
       .with(reserved)
       .update(agentOperations)
       .set({
+        llmCalls: sql`coalesce(${agentOperations.llmCalls},0)+1`,
         metadata: sql`jsonb_set(${agentOperations.metadata},'{loop}',(${agentOperations.metadata}->'loop') || ${JSON.stringify(patch)}::jsonb)`,
         updatedAt: new Date(),
       })
@@ -165,46 +175,33 @@ export async function finalizeAttempt(
   timing?: LoopAttemptTiming,
   disposition?: string,
 ) {
-  const now = new Date();
-  await db
-    .update(agentLoopAttempts)
-    .set({
-      completedAt: now,
-      disposition:
-        disposition === 'not_sent' ||
-        disposition === 'rejected' ||
-        disposition === 'sent' ||
-        disposition === 'unknown'
-          ? disposition
-          : undefined,
-      status,
-      timing,
-      updatedAt: now,
-      usage: parseUsage(usage),
-      upstreamId,
-    })
-    .where(
-      and(
-        eq(agentLoopAttempts.turnId, input.turnId),
-        eq(agentLoopAttempts.attemptId, input.attemptId),
-        eq(agentLoopAttempts.epoch, Number(input.epoch)),
-        eq(agentLoopAttempts.status, 'dispatched'),
-      ),
-    );
+  await completeRequest(db, input, {
+    disposition:
+      disposition === 'not_sent' ||
+      disposition === 'rejected' ||
+      disposition === 'sent' ||
+      disposition === 'unknown'
+        ? disposition
+        : undefined,
+    status,
+    timing,
+    usage: parseUsage(usage),
+    upstreamId,
+  });
 }
 
 export async function summarizeAttempts({ db, row }: LockedTurn) {
   const attempts = await db
     .select({
-      attemptId: agentLoopAttempts.attemptId,
-      model: agentLoopAttempts.model,
-      provider: agentLoopAttempts.provider,
-      runNo: agentLoopAttempts.runNo,
-      status: agentLoopAttempts.status,
-      usage: agentLoopAttempts.usage,
+      attemptId: modelRequests.attemptId,
+      model: modelRequests.model,
+      provider: modelRequests.provider,
+      runNo: modelRequests.runNo,
+      status: modelRequests.status,
+      usage: modelRequests.usage,
     })
-    .from(agentLoopAttempts)
-    .where(eq(agentLoopAttempts.turnId, row.id));
+    .from(modelRequests)
+    .where(eq(modelRequests.turnId, row.id));
   return {
     attempts: new Map(attempts.map((item) => [item.attemptId, item])),
     needsReconciliation: attempts.some(

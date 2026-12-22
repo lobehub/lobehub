@@ -5,16 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopActions,
-  agentLoopAdmissions,
-  agentLoopInbox,
-  agentLoopOutbox,
-  agentLoopReceipts,
-  agentOperations,
-  agents,
-  users,
-} from '@/database/schemas';
+import { commands } from '@/database/models/agentTurn/commands';
+import { changeTool, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
+import { agentLoopOutbox, agentOperations, agents, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
@@ -23,6 +16,7 @@ import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
 import { claim, decide, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
+import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
 import { storePlan } from './plan';
@@ -104,7 +98,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -194,9 +188,9 @@ async function completeOnce(turnId: string, actionId: string) {
   expect((await deliver()).response.duplicate).toBe(true);
   expect(
     await db
-      .select({ id: agentLoopReceipts.actionId })
-      .from(agentLoopReceipts)
-      .where(eq(agentLoopReceipts.actionId, actionId)),
+      .select({ id: toolResults.actionId })
+      .from(toolResults)
+      .where(eq(toolResults.actionId, actionId)),
   ).toHaveLength(1);
 }
 
@@ -207,10 +201,10 @@ const successors = (turnId: string) =>
     .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'followUp')));
 const statuses = () =>
   db
-    .select({ id: agentLoopActions.id, status: agentLoopActions.status })
-    .from(agentLoopActions)
-    .where(eq(agentLoopActions.registrationId, 'reg'))
-    .orderBy(agentLoopActions.id);
+    .select({ id: toolRequests.id, status: toolRequests.status })
+    .from(toolRequests)
+    .where(eq(toolRequests.registrationId, 'reg'))
+    .orderBy(toolRequests.id);
 
 describe('manifest constraints', () => {
   it('rejects the complete burst before requesting approvals', async () => {
@@ -261,9 +255,9 @@ describe('manifest constraints', () => {
     await expect(approve(D + '3')).rejects.toBeDefined();
     expect(
       await db
-        .select({ id: agentLoopReceipts.id })
-        .from(agentLoopReceipts)
-        .where(eq(agentLoopReceipts.actionId, D + '3')),
+        .select({ id: toolResults.id })
+        .from(toolResults)
+        .where(eq(toolResults.actionId, D + '3')),
     ).toHaveLength(0);
   });
 
@@ -345,15 +339,12 @@ describe('durable approval ordering', () => {
       expect(await successors(turnId)).toEqual([]);
       expect(
         await db
-          .select({ id: agentLoopReceipts.actionId })
-          .from(agentLoopReceipts)
-          .where(eq(agentLoopReceipts.actionId, B)),
+          .select({ id: toolResults.actionId })
+          .from(toolResults)
+          .where(eq(toolResults.actionId, B)),
       ).toHaveLength(1);
       expect(
-        await db
-          .select({ id: agentLoopInbox.id })
-          .from(agentLoopInbox)
-          .where(eq(agentLoopInbox.turnId, turnId)),
+        await db.select({ id: commands.id }).from(commands).where(eq(commands.turnId, turnId)),
       ).toHaveLength(3);
       expect(
         await db
@@ -389,9 +380,9 @@ describe('durable approval ordering', () => {
       .where(event);
     await Promise.all([drainOutbox(db, deployment), drainOutbox(db, deployment)]);
     const [source] = await db
-      .select({ id: agentLoopInbox.successorTurnId })
-      .from(agentLoopInbox)
-      .where(and(eq(agentLoopInbox.turnId, turnId), eq(agentLoopInbox.seq, 2)));
+      .select({ id: commands.successorTurnId })
+      .from(commands)
+      .where(and(eq(commands.turnId, turnId), eq(commands.seq, 2)));
     expect(source.id).toBeTruthy();
     expect(source.id).not.toBe(turnId);
     const next = source.id!;
@@ -419,10 +410,11 @@ describe('durable approval ordering', () => {
     await approve(D);
     await completeOnce(turnId, D);
     await commit(3n);
+    await changeTool(db, B, { deadline: new Date(0) });
     await db
-      .update(agentLoopActions)
-      .set({ deadline: new Date(0) })
-      .where(eq(agentLoopActions.id, B));
+      .update(agentLoopOutbox)
+      .set({ nextAt: new Date(0) })
+      .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'deadline')));
     await drainOutbox(db, deployment);
     await drainOutbox(db, deployment);
     await expect(approve(B)).rejects.toMatchObject({ code: Code.FailedPrecondition });
@@ -432,10 +424,7 @@ describe('durable approval ordering', () => {
     ]);
     expect(await successors(turnId)).toEqual([]);
     expect(
-      await db
-        .select({ id: agentLoopInbox.id })
-        .from(agentLoopInbox)
-        .where(eq(agentLoopInbox.turnId, turnId)),
+      await db.select({ id: commands.id }).from(commands).where(eq(commands.turnId, turnId)),
     ).toHaveLength(3);
   });
 });

@@ -3,16 +3,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopAdmissions,
-  agentLoopAttempts,
-  agentOperations,
-  agents,
-  topics,
-  users,
-} from '@/database/schemas';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
+import { agentOperations, agents, topics, users } from '@/database/schemas';
 
 import { finalizeAttempt } from './attempts';
+import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
 import { streamModel } from './modelAdapter';
 import { loopOperationStatus } from './operationStatus';
@@ -73,7 +68,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -171,7 +166,7 @@ describe('adapter usage evidence on interruption', () => {
       // Delayed teardown must not overwrite a finalized attempt.
       await finalizeAttempt(db, request, 'failed');
       const rows = (
-        await db.select().from(agentLoopAttempts).where(eq(agentLoopAttempts.turnId, turnId))
+        await db.select().from(modelRequests).where(eq(modelRequests.turnId, turnId))
       ).filter((row) => row.attemptId === request.attemptId);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ attemptId: request.attemptId, status: 'unknown', usage });

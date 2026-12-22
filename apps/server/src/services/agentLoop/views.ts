@@ -2,13 +2,10 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
-import {
-  agentLoopActions,
-  agentLoopInbox,
-  agentLoopToolSessions as sessions,
-  agentOperations,
-  messages,
-} from '@/database/schemas';
+import { commands } from '@/database/models/agentTurn/commands';
+import { interactions as sessions } from '@/database/models/agentTurn/interactions';
+import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { withoutLoopShare } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -81,7 +78,7 @@ async function ownerActions(turn: LockedTurn) {
         eq(sessions.deploymentId, turn.state.deploymentId),
         eq(sessions.phase, 'input'),
         gt(sessions.deadline, new Date()),
-        inArray(sessions.actionId, claimed),
+        inArray(sessions.key, claimed.map(actionKey)),
       ),
     );
   for (const request of requests) {
@@ -105,9 +102,9 @@ export async function pendingActions(
   { topicId, threadId }: { topicId: string; threadId?: string },
 ) {
   const owners = await db
-    .selectDistinct({ operationId: agentLoopActions.ownerTurn })
-    .from(agentLoopActions)
-    .innerJoin(agentOperations, eq(agentLoopActions.ownerTurn, agentOperations.id))
+    .selectDistinct({ operationId: toolRequests.ownerTurn })
+    .from(toolRequests)
+    .innerJoin(agentOperations, eq(toolRequests.ownerTurn, agentOperations.id))
     .where(
       and(
         eq(agentOperations.topicId, topicId),
@@ -119,13 +116,10 @@ export async function pendingActions(
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
         withoutLoopShare(),
         or(
-          eq(agentLoopActions.status, 'pending'),
-          and(
-            eq(agentLoopActions.status, 'claimed'),
-            inArray(agentLoopActions.executor, ['mcp', 'code']),
-          ),
+          eq(toolRequests.status, 'pending'),
+          and(eq(toolRequests.status, 'claimed'), inArray(toolRequests.executor, ['mcp', 'code'])),
         ),
-        gt(agentLoopActions.deadline, new Date()),
+        gt(toolRequests.deadline, new Date()),
       ),
     );
   const items = [];
@@ -172,20 +166,20 @@ export async function snapshot(
   // from tool actions, and only the owner may follow this private queue.
   if (scope === 'owner') {
     const queued = await db
-      .select({ successor: agentLoopInbox.successorTurnId })
-      .from(agentLoopInbox)
+      .select({ successor: commands.successorTurnId })
+      .from(commands)
       .where(
         and(
-          eq(agentLoopInbox.turnId, row.id),
+          eq(commands.turnId, row.id),
           or(
-            eq(agentLoopInbox.kind, 'followUp'),
+            eq(commands.kind, 'followUp'),
             // A decision or receipt arriving after the commit also opens an
             // independent successor. Pre-seal actions belong to this turn.
-            state.sealedSeq !== undefined ? gt(agentLoopInbox.seq, state.sealedSeq) : undefined,
+            state.sealedSeq !== undefined ? gt(commands.seq, state.sealedSeq) : undefined,
           ),
         ),
       )
-      .orderBy(agentLoopInbox.seq);
+      .orderBy(commands.seq);
     base.pendingFollowUp = queued.some(({ successor }) => !successor);
     base.successorTurnId = queued.findLast(({ successor }) => !!successor)?.successor ?? undefined;
   }

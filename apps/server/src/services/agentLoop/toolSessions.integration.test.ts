@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
+import {
+  changeInteraction,
+  interactions as sessions,
+} from '@/database/models/agentTurn/interactions';
+import { actionKey, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import {
-  agentLoopActions,
-  agentLoopAdmissions,
-  agentLoopReceipts,
-  agentLoopToolSessions as sessions,
   agentOperations,
   agents,
   devices,
@@ -35,6 +36,7 @@ import { claim, register } from './actions';
 import { codeName, includeCodeMode } from './code/definition';
 import { codeHistory, decideProxy, proxyId } from './code/ledger';
 import { resumeCode } from './code/run';
+import { clearDeliveries } from './delivery.testHelper';
 import { persistHistory } from './history';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
@@ -133,7 +135,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await server?.close();
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -292,23 +294,23 @@ async function session() {
       round: sessions.round,
     })
     .from(sessions)
-    .where(eq(sessions.actionId, actionId));
+    .where(eq(sessions.key, actionKey(actionId)));
   return item;
 }
 async function receipt() {
   const [result] = await db
     .select({
-      id: agentLoopReceipts.actionId,
-      body: agentLoopReceipts.receipt,
-      seq: agentLoopReceipts.acceptedSeq,
+      id: toolResults.actionId,
+      body: toolResults.receipt,
+      seq: toolResults.acceptedSeq,
     })
-    .from(agentLoopReceipts)
-    .where(eq(agentLoopReceipts.actionId, actionId));
+    .from(toolResults)
+    .where(eq(toolResults.actionId, actionId));
   return result && { id: result.id, seq: result.seq, value: decode(ReceiptSchema, result.body) };
 }
 async function due(owner: string) {
   const { version } = await session();
-  await db.update(sessions).set({ nextDue: new Date() }).where(eq(sessions.actionId, actionId));
+  await changeInteraction(db, actionId, { nextDue: new Date() });
   const run = () => resumeSession(db, deployment, { owner, version, actionId });
   await Promise.all([run(), run()]);
 }
@@ -776,13 +778,13 @@ describe('authorized MCP App views', () => {
       expect(privateSession?.checkpoint).toBeTruthy();
       expect(privateSession?.checkpoint).not.toContain('view-only');
       const [stored] = await db
-        .select({ version: agentLoopActions.version })
-        .from(agentLoopActions)
-        .where(eq(agentLoopActions.id, actionId));
+        .select({ version: toolRequests.version })
+        .from(toolRequests)
+        .where(eq(toolRequests.key, actionKey(actionId)));
       const [saved] = await db
-        .select({ data: agentLoopReceipts.receipt })
-        .from(agentLoopReceipts)
-        .where(eq(agentLoopReceipts.actionId, actionId));
+        .select({ data: toolResults.receipt })
+        .from(toolResults)
+        .where(eq(toolResults.actionId, actionId));
       const raw = Buffer.from(saved.data, 'base64').toString('utf8');
       expect(raw).toContain('ordinary');
       expect(raw).not.toContain('view-only');
@@ -841,15 +843,9 @@ describe('authorized MCP App views', () => {
       });
       expect(JSON.stringify(view)).toContain('view-only-key');
       expect(await get()).toEqual(view);
-      await db
-        .update(sessions)
-        .set({ checkpoint: 'unverified' })
-        .where(eq(sessions.actionId, actionId));
+      await changeInteraction(db, actionId, { checkpoint: 'unverified' });
       expect(await get()).toBeNull();
-      await db
-        .update(sessions)
-        .set({ checkpoint: privateSession.checkpoint })
-        .where(eq(sessions.actionId, actionId));
+      await changeInteraction(db, actionId, { checkpoint: privateSession.checkpoint });
       expect(await get()).toEqual(view);
       expect(await getLoopAppState({ ...ctx, userId: 'other' }, deployment, request)).toBeNull();
       expect(

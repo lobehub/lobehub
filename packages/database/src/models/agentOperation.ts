@@ -9,15 +9,15 @@ import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
-import type {
-  AgentOperationAppContext,
-  AgentOperationError,
-  AgentOperationInterruption,
-  NewAgentOperation,
+import {
+  type AgentOperationAppContext,
+  type AgentOperationError,
+  type AgentOperationInterruption,
+  agentOperations,
+  type NewAgentOperation,
 } from '../schemas/agentOperations';
-import { agentOperations } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
-import { readableOperationSource } from '../utils/operationSource';
+import { hasLoopState, readableOperationSource } from '../utils/operationSource';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import {
   findLiveTopicOperations,
@@ -25,6 +25,7 @@ import {
   type OperationSource,
   stillReadable,
 } from './agentOperationQueries';
+import { isReservedKey, operationStart } from './agentOperationStart';
 
 /**
  * Verify rollup states. Aliases the single `VerifyRunStatus` source of truth in
@@ -182,30 +183,11 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
-    const values: NewAgentOperation = {
-      agentId: params.agentId ?? null,
-      appContext: params.appContext,
-      chatGroupId: params.chatGroupId ?? null,
-      id: params.operationId,
-      maxSteps: params.maxSteps,
-      ...(params.metadata ? { metadata: params.metadata } : {}),
-      model: params.model,
-      modelRuntimeConfig: params.modelRuntimeConfig,
-      parentOperationId: params.parentOperationId ?? null,
-      provider: params.provider,
-      startedAt: params.startedAt ?? new Date(),
-      status: 'running',
-      taskId: params.taskId ?? null,
-      threadId: params.threadId ?? null,
-      topicId: params.topicId ?? null,
-      trigger: params.trigger,
-      userId: this.userId,
-      workspaceId: this.workspaceId ?? null,
-    };
-
+    const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),
       eq(agentOperations.status, 'idle'),
+      sql`not ${hasLoopState()}`,
       eq(agentOperations.userId, this.userId),
       sql`${agentOperations.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
       sql`${agentOperations.topicId} IS NOT DISTINCT FROM ${params.topicId ?? null}`,
@@ -236,6 +218,7 @@ export class AgentOperationModel {
         set: values,
         setWhere: and(
           eq(agentOperations.status, 'idle'),
+          sql`not ${hasLoopState()}`,
           eq(agentOperations.userId, this.userId),
           sql`${agentOperations.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
           sql`${agentOperations.topicId} IS NOT DISTINCT FROM ${params.topicId ?? null}`,
@@ -311,7 +294,9 @@ export class AgentOperationModel {
       const [previous] = await tx
         .select({ status: agentOperations.status })
         .from(agentOperations)
-        .where(and(eq(agentOperations.id, operationId), this.ownership()))
+        .where(
+          and(eq(agentOperations.id, operationId), this.ownership(), sql`not ${hasLoopState()}`),
+        )
         .for('update');
       if (!previous) return undefined;
 
@@ -622,6 +607,7 @@ export class AgentOperationModel {
    * a run that has already settled.
    */
   async mergeMetadata(operationId: string, patch: Record<string, unknown>): Promise<boolean> {
+    if (Object.keys(patch).some(isReservedKey)) return false;
     const [row] = await this.db
       .update(agentOperations)
       .set({
@@ -638,6 +624,7 @@ export class AgentOperationModel {
    * each other's the way a read followed by `mergeMetadata` would.
    */
   async appendMetadataItem(operationId: string, key: string, item: unknown): Promise<boolean> {
+    if (isReservedKey(key)) return false;
     const current = sql`coalesce(${agentOperations.metadata}, '{}'::jsonb)`;
     const [row] = await this.db
       .update(agentOperations)

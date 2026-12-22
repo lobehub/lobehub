@@ -1,147 +1,131 @@
-import { and, eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
-import {
-  agentLoopTraceArchives as archives,
-  agentLoopTraceVersions as versions,
-  agentOperations,
-} from '@/database/schemas';
+import { agentLoopOutbox as jobs, agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { FileS3 } from '@/server/modules/S3';
 
 import { loopState } from '../state';
+import { archiveRoot, type TraceObjects } from './codec';
+import { TraceManifest } from './manifest';
+import { canRetainTrace, checkAt, summaryColumn, trackPrefix } from './registry';
 import { checkAfter, missingSteps, publishRevision, retentionDays } from './revision';
 
 const missingSeal = 'trace seal missing after grace period';
 
-// The existing settlement event is durable even when no producer ever
-// reached the archive. Use its operation id, never a scan of operations.
-// Both this callback and indexed maintenance are safe to retry.
+// Settlement is the durable fallback when the producer never sent its seal.
+// A changed root must be re-read, never overwritten by an earlier observation.
 export async function scheduleArchiveCheck(
   db: LobeChatDatabase,
   deploymentId: string,
   operationId: string,
+  storage?: TraceObjects,
 ) {
-  await db.transaction(async (tx) => {
-    const [op] = await tx
+  for (let count = 0; count < 6; count++) {
+    const [row] = await db
       .select({
-        completedAt: agentOperations.completedAt,
-        sourceDeletedAt: agentOperations.sourceDeletedAt,
-        createdAt: agentOperations.createdAt,
-        metadata: agentOperations.metadata,
-        traceS3Key: agentOperations.traceS3Key,
+        createdAt: op.createdAt,
+        completedAt: op.completedAt,
+        traceS3Key: op.traceS3Key,
+        userId: op.userId,
+        workspaceId: op.workspaceId,
+        head: summaryColumn,
+        retain: sql<boolean>`(${canRetainTrace()})`,
+        metadata: sql<Record<string, unknown>>`jsonb_build_object('loop',${op.metadata}->'loop')`,
       })
-      .from(agentOperations)
-      .where(eq(agentOperations.id, operationId))
-      .for('share');
-    if (!op?.completedAt) return;
-    const state = loopState(op, deploymentId);
-    if (op.sourceDeletedAt || state?.accessRevoked) {
-      await tx
-        .update(archives)
-        .set({ expiresAt: new Date() })
-        .where(and(eq(archives.operationId, operationId), eq(archives.deploymentId, deploymentId)));
+      .from(op)
+      .where(eq(op.id, operationId));
+    const state = row && loopState(row, deploymentId);
+    if (!row?.retain || !state || state.tracePolicy !== 'full') {
+      await db
+        .update(jobs)
+        .set({ nextAt: new Date() })
+        .where(
+          sql`${jobs.turnId}=${operationId} and ${jobs.deploymentId}=${deploymentId} and ${jobs.kind}='purge' and ${jobs.ackAt} is null`,
+        );
       return;
     }
-    if (state?.tracePolicy !== 'full' || state.phase !== 'committed') return;
-    const now = new Date();
-    const expiresAt = new Date(op.createdAt.getTime() + retentionDays() * 86_400_000);
-    if (expiresAt <= now) return;
-    const due = checkAfter(op.completedAt);
-    const scope = and(
-      eq(archives.operationId, operationId),
-      eq(archives.deploymentId, deploymentId),
+    if (!row.completedAt || state.phase !== 'committed') return;
+    const { head, completedAt } = row;
+    const expiresAt = new Date(
+      head?.expiresAt ?? row.createdAt.getTime() + retentionDays() * 86400000,
     );
+    if (expiresAt <= new Date()) return;
+    const due = checkAfter(completedAt);
+    const now = new Date();
+    const root = archiveRoot(JSON.stringify([row.workspaceId, row.userId]), operationId);
+    if (!head) await trackPrefix(db, deploymentId, operationId, root, expiresAt);
+    const objects = storage ?? new FileS3();
+    const index = head
+      ? await TraceManifest.open(objects, root, head.ref, operationId, head.revision)
+      : TraceManifest.empty(objects, root, {
+          operationId,
+          epoch: state.epoch,
+          deploymentId,
+          expiresAt,
+          state: 'recording',
+          cause: null,
+          coveredSeq: 0,
+          receivedSeq: 0,
+          expectedSeq: null,
+          missingReason: null,
+          revision: 0,
+          retryAt: null,
+          exportKey: null,
+        });
+    const archive = index.archive;
+    if (archive.state === 'incomplete' || archive.deploymentId !== deploymentId) return;
     const seal = state.traceSeq > 0 ? state.traceSealStatus : undefined;
-    const initial = seal ? 'pending' : 'recording';
-    const [created] = await tx
-      .insert(archives)
-      .values({
-        cause: seal,
-        deploymentId,
-        epoch: state.epoch,
-        expectedSeq: seal ? state.traceSeq : null,
-        expiresAt,
-        operationId,
-        retryAt: due,
-        revision: 1,
-        state: initial,
-      })
-      .onConflictDoNothing()
-      .returning({ revision: archives.revision });
-    if (created) {
-      await tx.insert(versions).values({ operationId, coveredSeq: 0, revision: 1, state: initial });
-      if (due > now) return;
-    }
-    const [archive] = await tx.select().from(archives).where(scope).for('update');
-    if (
-      !archive ||
-      archive.expiresAt <= now ||
-      archive.state === 'expired' ||
-      archive.state === 'incomplete'
-    )
+    const matches = archive.expectedSeq === state.traceSeq;
+    const stale = archive.expectedSeq !== null && !matches;
+    if (matches && archive.state === 'ready') {
+      if (
+        archive.coveredSeq &&
+        row.traceS3Key !== root + 'snapshot-' + archive.revision + '.json.zst'
+      ) {
+        await db.transaction(async (tx) => {
+          const [current] = await tx
+            .select({ head: summaryColumn })
+            .from(op)
+            .where(eq(op.id, operationId))
+            .for('update');
+          if (current?.head?.revision === archive.revision)
+            await checkAt(tx, deploymentId, operationId, archive.revision, now);
+        });
+      }
       return;
-    // Commit can win or lose the race with Append and Seal. Never replace
-    // an explicit producer loss, a mismatched range or a newer owner's seal.
-    if (
+    }
+    if (stale) {
+      archive.cause = null;
+      archive.expectedSeq = state.traceSeq;
+      archive.missingReason = 'trace seal does not match committed range';
+    } else if (
       seal &&
       !archive.cause &&
       archive.expectedSeq === null &&
       archive.epoch <= state.epoch &&
       archive.receivedSeq <= state.traceSeq
     ) {
-      await publishRevision(
-        tx as unknown as LobeChatDatabase,
-        {
-          ...archive,
-          cause: seal,
-          epoch: state.epoch,
-          expectedSeq: state.traceSeq,
-          missingReason: due <= now && archive.coveredSeq !== state.traceSeq ? missingSteps : null,
-        },
-        op.completedAt,
-      );
+      archive.cause = seal;
+      archive.epoch = state.epoch;
+      archive.expectedSeq = state.traceSeq;
+      if (due <= now && archive.coveredSeq !== state.traceSeq) archive.missingReason = missingSteps;
+    } else if (due <= now) {
+      archive.expectedSeq = state.traceSeq;
+      archive.missingReason = archive.cause ? missingSteps : missingSeal;
+    } else if (head) {
+      // The operation may have committed after the last producer write.
+      await db.transaction(async (tx) => {
+        const [latest] = await tx
+          .select({ head: summaryColumn })
+          .from(op)
+          .where(eq(op.id, operationId))
+          .for('update');
+        if (latest?.head?.ref === head.ref)
+          await checkAt(tx, deploymentId, operationId, head.revision, due);
+      });
       return;
     }
-    const matches = archive.expectedSeq === state.traceSeq;
-    if (matches && archive.state === 'ready') {
-      // A seal can arrive before Commit. It must still trigger the final
-      // compatibility export even if the producer sends nothing else.
-      if (
-        archive.coveredSeq > 0 &&
-        !archive.retryAt &&
-        (!archive.exportKey || op.traceS3Key !== archive.exportKey)
-      )
-        await tx.update(archives).set({ retryAt: now, updatedAt: now }).where(scope);
-      return;
-    }
-    const staleSeal = archive.expectedSeq !== null && !matches;
-    if (!staleSeal && due > now) {
-      if (!archive.retryAt || archive.retryAt.getTime() !== due.getTime())
-        await tx.update(archives).set({ retryAt: due }).where(scope);
-      return;
-    }
-    const revision = archive.revision + 1;
-    const missingReason = staleSeal
-      ? 'trace seal does not match committed range'
-      : archive.cause
-        ? missingSteps
-        : missingSeal;
-    await tx
-      .update(archives)
-      .set({
-        cause: staleSeal ? null : archive.cause,
-        expectedSeq: state.traceSeq,
-        missingReason,
-        retryAt: null,
-        revision,
-        state: 'incomplete',
-        updatedAt: now,
-      })
-      .where(scope);
-    await tx.insert(versions).values({
-      operationId,
-      coveredSeq: archive.coveredSeq,
-      revision,
-      state: 'incomplete',
-    });
-  });
+    if (await publishRevision(db, index, archive, completedAt, state.epoch)) return;
+  }
+  throw new Error('Concurrent trace update');
 }

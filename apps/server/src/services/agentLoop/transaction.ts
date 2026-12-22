@@ -2,18 +2,22 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 
+import { launchData, startInput } from '@/database/models/agentTurn/authorization';
+import { commands } from '@/database/models/agentTurn/commands';
+import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import {
-  agentLoopInbox,
-  agentLoopPlans,
   agentOperations,
   agents,
   agentShares,
+  asyncTasks,
   threads,
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { matchesSource } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
@@ -21,6 +25,7 @@ import { directoryChanged } from './agentDirectory';
 import { childThreadScope } from './childThread';
 import { directoryStamp } from './deviceDirectory';
 import { planProjection } from './planProjection';
+import { rebuild } from './rebuild';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
   decode,
@@ -52,7 +57,6 @@ export async function readTurn(
       model: agentOperations.model,
       processingTimeMs: agentOperations.processingTimeMs,
       provider: agentOperations.provider,
-      sourceDeletedAt: agentOperations.sourceDeletedAt,
       startedAt: agentOperations.startedAt,
       status: agentOperations.status,
       threadId: agentOperations.threadId,
@@ -71,7 +75,7 @@ export async function readTurn(
   const [row] = await (lock ? query.for('update') : query);
   const state = row && loopState(row, deployment.LOOP_DEPLOYMENT_ID);
   if (!state) throw new ConnectError('Turn not found', Code.NotFound);
-  return { db, row, state };
+  return { db, row, state, deployment };
 }
 
 export function withLockedTurn<T>(
@@ -85,23 +89,21 @@ export function withLockedTurn<T>(
   );
 }
 
-export async function writeState(turn: LockedTurn, state: LoopState) {
+export async function writeState(turn: LockedTurn, state: LoopState, toolCalls = 0) {
   const { db, row } = turn;
   await db
     .update(agentOperations)
-    .set({ metadata: { ...row.metadata, loop: state }, updatedAt: new Date() })
+    .set({
+      toolCalls: toolCalls ? sql`coalesce(${agentOperations.toolCalls},0)+${toolCalls}` : undefined,
+      metadata: sql`jsonb_set(coalesce(${agentOperations.metadata},'{}'::jsonb),'{loop}',${JSON.stringify(state)}::jsonb)`,
+      updatedAt: new Date(),
+    })
     .where(eq(agentOperations.id, row.id));
   turn.state = state;
 }
 
 export async function readPlan(turn: LockedTurn) {
-  const { db, row } = turn;
-  const body = planProjection(turn);
-  const [stored] = await db
-    .select(body.fields)
-    .from(agentLoopPlans)
-    .where(eq(agentLoopPlans.turnId, row.id));
-  return body.read(stored);
+  return (await readPlanBundle(turn)).plan;
 }
 
 /** The stamp and persisted inputs share one statement snapshot. Only a dirty
@@ -110,7 +112,7 @@ export async function readPlanBundle(turn: LockedTurn) {
   const { db, row, state } = turn;
   const body = planProjection(turn);
   if (!row.agentId) revoked();
-  const directory = sql`${agentLoopPlans.hostSources}->'deviceDirectory'`;
+  const directory = sql`${launchData.hostSources}->'deviceDirectory'`;
   const stamp = directoryStamp(
     row.topicId,
     row.workspaceId,
@@ -120,38 +122,41 @@ export async function readPlanBundle(turn: LockedTurn) {
   const [stored] = await db
     .select({
       ...body.fields,
-      sources: agentLoopPlans.hostSources,
+      sources: launchData.hostSources,
       directoryRevision: sql<
         string | null
-      >`case when jsonb_exists(${agentLoopPlans.hostSources}, 'deviceDirectory') then ${stamp} end`,
+      >`case when jsonb_exists(${launchData.hostSources}, 'deviceDirectory') then ${stamp} end`,
       clock: sourceClock(row.userId, row.agentId, row.workspaceId, state.agentShare?.shareId),
     })
-    .from(agentLoopPlans)
-    .where(eq(agentLoopPlans.turnId, row.id));
-  const plan = body.read(stored);
+    .from(asyncTasks)
+    .where(startInput(row.id));
+  let plan = body.read(stored);
   const sources = stored.sources ? hostSources.parse(stored.sources) : undefined;
   const snapshot = sha256(stored.clock);
-  return {
-    plan,
-    sources,
-    snapshot,
-    clock: stored.clock,
-    changed:
-      !!sources &&
-      (sources.snapshot !== snapshot ||
-        (!!sources.delegation?.directory &&
-          (await directoryChanged(
-            { db, userId: row.userId, workspaceId: row.workspaceId },
-            row.agentId,
-            sources.delegation,
-          ))) ||
-        (!!sources.projectedModel &&
-          (sources.projectedModel[0] !== plan.route?.provider ||
-            sources.projectedModel[1] !== plan.route?.model)) ||
-        (!!sources.deviceDirectory &&
-          (!stored.directoryRevision ||
-            sha256(stored.directoryRevision) !== sources.deviceDirectory.revision))),
-  };
+  let changed =
+    !!sources &&
+    (sources.snapshot !== snapshot ||
+      (!!sources.delegation?.directory &&
+        (await directoryChanged(
+          { db, userId: row.userId, workspaceId: row.workspaceId },
+          row.agentId,
+          sources.delegation,
+        ))) ||
+      (!!sources.projectedModel &&
+        (sources.projectedModel[0] !== plan.route?.provider ||
+          sources.projectedModel[1] !== plan.route?.model)) ||
+      (!!sources.deviceDirectory &&
+        (!stored.directoryRevision ||
+          sha256(stored.directoryRevision) !== sources.deviceDirectory.revision)));
+  if (!changed && sources && body.cold(stored) && !state.accessRevoked) {
+    const compiled = await rebuild(turn, plan, sources, stored.clock);
+    if (!compiled) changed = true;
+    else {
+      body.compiled(stored, compiled);
+      plan = compiled;
+    }
+  }
+  return { plan, sources, snapshot, clock: stored.clock, changed };
 }
 
 export async function readCurrentPlanBundle(turn: LockedTurn) {
@@ -167,20 +172,28 @@ export async function readCurrentPlan(turn: LockedTurn) {
 export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint) {
   if (lastApplied > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
   const inbox = await db
-    .select({ command: agentLoopInbox.command })
-    .from(agentLoopInbox)
-    .where(
-      and(
-        eq(agentLoopInbox.turnId, row.id),
-        gt(agentLoopInbox.seq, Math.max(1, Number(lastApplied))),
-      ),
-    )
-    .orderBy(agentLoopInbox.seq);
-  return inbox.map(({ command }) => decode(CommandSchema, command));
+    .select({
+      command: commands.command,
+      receipt: toolResults.receipt,
+      actionId: toolResults.actionId,
+    })
+    .from(commands)
+    .leftJoin(toolResults, eq(toolResults.id, commands.resultKey))
+    .where(and(eq(commands.turnId, row.id), gt(commands.seq, Math.max(1, Number(lastApplied)))))
+    .orderBy(commands.seq);
+  return inbox.map(({ command, receipt, actionId }) => {
+    const value = decode(CommandSchema, command);
+    if (value.kind === 'receipt') {
+      if (!value.action?.proposal || !receipt || value.action.proposal.actionId !== actionId)
+        invalid();
+      value.action.receipt = decode(ReceiptSchema, receipt);
+    }
+    return value;
+  });
 }
 
 export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
-  if (row.sourceDeletedAt || !row.agentId || !row.topicId) revoked();
+  if (!matchesSource(row) || !row.agentId || !row.topicId) revoked();
   if (state.child && !row.threadId) revoked();
   const thread = row.threadId
     ? exists(

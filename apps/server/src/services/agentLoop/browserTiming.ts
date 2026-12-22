@@ -3,7 +3,11 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { loopAccessNotRevoked, withoutLoopShare } from '@/database/utils/operationSource';
+import {
+  liveOperationSource,
+  loopAccessNotRevoked,
+  withoutLoopShare,
+} from '@/database/utils/operationSource';
 
 import type { Scope } from './state';
 
@@ -37,7 +41,7 @@ export async function recordBrowserTiming(
         sql`${op.metadata}->'loop'->>'phase' = 'committed'`,
         withoutLoopShare(),
         loopAccessNotRevoked(),
-        isNull(op.sourceDeletedAt),
+        liveOperationSource(),
         sql`not coalesce(jsonb_exists(${op.metadata}, 'loopBrowserTiming'), false)`,
       ),
     )

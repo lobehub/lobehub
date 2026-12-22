@@ -4,14 +4,14 @@ import { isPlatformAgentSlug } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
-import type { AgentItem } from '../../schemas';
-import { agents, agentsToSessions, sessions } from '../../schemas';
+import { type AgentItem, agents, agentsToSessions, sessions } from '../../schemas';
 import { getNewAgentPlugins } from '../../utils/agentConfig';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspacePayload } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
+import { stripGrantStamp } from './defaultHarness';
 import { translateSubAgentLegacyEffort } from './subAgentEffort';
 
 /**
@@ -32,7 +32,7 @@ export const create = async (
   ctx: AgentModelContext,
   input: Partial<AgentItem>,
 ): Promise<AgentItem> => {
-  const config = stripReservedSlug(input);
+  const config = stripGrantStamp(stripReservedSlug(input));
   const agencyConfig = ctx.withWorkspaceSelectionPolicyDefaults(
     sanitizeAgentApiConfig(translateSubAgentLegacyEffort(config.agencyConfig)),
   );
@@ -69,7 +69,7 @@ export const batchCreate = async (
   if (configs.length === 0) return [];
 
   const normalizedConfigs = configs.map((config) => ({
-    ...stripReservedSlug(config),
+    ...stripGrantStamp(stripReservedSlug(config)),
     agencyConfig: ctx.withWorkspaceSelectionPolicyDefaults(
       sanitizeAgentApiConfig(translateSubAgentLegacyEffort(config.agencyConfig)),
     ),

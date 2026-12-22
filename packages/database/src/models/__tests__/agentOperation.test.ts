@@ -1145,7 +1145,6 @@ describe('AgentOperationModel', () => {
       await serverDB.insert(agentOperations).values([
         { id: 'op-own', status: 'done', topicId: 'own-tpc', userId },
         { id: 'op-own-visitor', status: 'done', topicId: 'own-tpc-visitor', userId },
-        { id: 'op-own-topicless', status: 'done', userId },
       ]);
     });
 
@@ -1162,6 +1161,7 @@ describe('AgentOperationModel', () => {
     it('returns the creator own operations, topic-bound or not', async () => {
       const model = new AgentOperationModel(serverDB, userId);
 
+      await model.recordStart({ operationId: 'op-own-topicless' });
       expect(await model.findOwnOperationById('op-own')).toMatchObject({ id: 'op-own' });
       expect(await model.findOwnOperationById('op-own-topicless')).toMatchObject({
         id: 'op-own-topicless',

@@ -4,7 +4,6 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
-  agentLoopAdmissions,
   agentLoopOutbox,
   agentOperations,
   agents,
@@ -15,6 +14,7 @@ import {
 import { redisService } from '@/server/services/redis';
 
 import { type QueuedFollowUp, startQueuedFollowUp } from '../aiAgent/steerQueue';
+import { clearDeliveries } from './delivery.testHelper';
 import { drainLegacyQueue, inheritLegacyQueue } from './legacyQueue';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -95,7 +95,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, systemRole: 'role' });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });

@@ -12,11 +12,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { DeviceModel } from '@/database/models/device';
 import { TopicModel } from '@/database/models/topic';
-import {
-  agentLoopExternalSessions as sessions,
-  agentOperations,
-  messages,
-} from '@/database/schemas';
+import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -125,19 +121,21 @@ export async function prepareExternal(
   // in the same account, provider and effective working directory.
   const [previous] = await db
     .select({ metadata: messages.metadata })
-    .from(sessions)
-    .innerJoin(agentOperations, eq(agentOperations.id, sessions.turnId))
-    .innerJoin(messages, eq(messages.id, sessions.assistantId))
+    .from(agentOperations)
+    .innerJoin(
+      messages,
+      sql`${messages.id}=${agentOperations.metadata}->'loop'->'external'->>'assistantId'`,
+    )
     .where(
       and(
-        eq(sessions.deviceId, deviceId),
-        eq(sessions.finishReason, 'stop'),
+        sql`${agentOperations.metadata}->'loop'->'external'->>'deviceId'=${deviceId}`,
+        sql`${agentOperations.metadata}->'loop'->'external'->>'finishReason'='stop'`,
         eq(agentOperations.topicId, turn.topicId),
         eq(agentOperations.userId, userId),
         eq(messages.topicId, turn.topicId),
         notTrashed(messages.isDeleted),
         sql`${agentOperations.metadata}->'loop'->'external'->>'binding'=${binding}`,
-        sql`${sessions.tailId}=(select parent_id from messages where id=${turn.userMessageId})`,
+        sql`${agentOperations.metadata}->'loop'->'external'->>'tailId'=(select parent_id from messages where id=${turn.userMessageId})`,
       ),
     )
     .limit(1);
@@ -196,23 +194,17 @@ export async function prepareExternal(
     route,
     sessionId,
     timeoutMs,
-    head: { binding, deviceId, agentType: agentType.data },
+    head: {
+      binding,
+      deviceId,
+      agentType: agentType.data,
+      sessionId,
+      assistantId: turn.assistantMessageId,
+      tailId: turn.assistantMessageId,
+      committedSeq: 0,
+      lastStepIndex: 0,
+    },
   };
-}
-
-export async function bindExternal(
-  db: LobeChatDatabase,
-  turnId: string,
-  assistantId: string,
-  external: NonNullable<Awaited<ReturnType<typeof prepareExternal>>>,
-) {
-  await db.insert(sessions).values({
-    turnId,
-    assistantId,
-    tailId: assistantId,
-    deviceId: external.head.deviceId,
-    sessionId: external.sessionId,
-  });
 }
 
 export function verifyDelegation(plan: Plan, turnId: string, call: ToolCall | undefined) {

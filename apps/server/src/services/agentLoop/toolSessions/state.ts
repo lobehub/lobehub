@@ -7,7 +7,12 @@ import { type LoopToolAnswer, loopToolInputSchema } from '@lobechat/types';
 import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
 import { and, eq } from 'drizzle-orm';
 
-import { agentLoopToolSessions as sessions } from '@/database/schemas';
+import {
+  changeInteraction,
+  interactions as sessions,
+  putInteraction,
+} from '@/database/models/agentTurn/interactions';
+import { actionKey } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpContinuation, McpPause } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -33,7 +38,9 @@ export async function lockSession({ db, state }: LockedTurn, actionId: string) {
       responseDigests: sessions.responseDigests,
     })
     .from(sessions)
-    .where(and(eq(sessions.actionId, actionId), eq(sessions.deploymentId, state.deploymentId)))
+    .where(
+      and(eq(sessions.key, actionKey(actionId)), eq(sessions.deploymentId, state.deploymentId)),
+    )
     .for('update');
   return current;
 }
@@ -135,11 +142,8 @@ export async function putPause(
     updatedAt: new Date(),
     version,
   };
-  if (current) await turn.db.update(sessions).set(values).where(eq(sessions.actionId, action.id));
-  else
-    await turn.db
-      .insert(sessions)
-      .values({ ...values, actionId: action.id, deploymentId, kind: 'mcp' });
+  if (current) await changeInteraction(turn.db, action.id, values);
+  else await putInteraction(turn.db, { ...values, actionId: action.id, deploymentId, kind: 'mcp' });
   return version;
 }
 
@@ -232,17 +236,14 @@ export async function answerInput(
     };
     const version = current.version + 1;
     const checkpoint = await seal(turn.state.deploymentId, actionId, version, continuation);
-    await turn.db
-      .update(sessions)
-      .set({
-        version,
-        checkpoint,
-        nextDue: pause.legacySession ? current.deadline : new Date(),
-        phase: 'queued',
-        responseDigests: { ...current.responseDigests, [key]: digest },
-        updatedAt: new Date(),
-      })
-      .where(eq(sessions.actionId, actionId));
+    await changeInteraction(turn.db, actionId, {
+      version,
+      checkpoint,
+      nextDue: pause.legacySession ? current.deadline : new Date(),
+      phase: 'queued',
+      responseDigests: { ...current.responseDigests, [key]: digest },
+      updatedAt: new Date(),
+    });
     return { accepted: true, duplicate: false, version };
   });
 }

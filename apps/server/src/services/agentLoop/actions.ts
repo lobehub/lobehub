@@ -4,10 +4,19 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import { TOOL_CALL_BURST_LIMIT } from '@lobechat/agent-runtime';
 import type { LoopActionDecision } from '@lobechat/types';
 import Ajv from 'ajv';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
+import { requestReviews, resolveReview } from '@/database/models/agentTurn/approvals';
+import {
+  changeTool,
+  completeTool,
+  dispatchKey,
+  expireTools,
+  registerTools,
+  toolRequests,
+  toolResults,
+} from '@/database/models/agentTurn/toolRequests';
 import { DeviceModel } from '@/database/models/device';
-import { agentLoopActions, agentLoopReceipts } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult } from '@/libs/mcp/catalog';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -29,13 +38,13 @@ import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
+import { scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
 import { deviceArguments } from './deviceArguments';
 import { verifyDelegation } from './external/plan';
 import { validateExternalReceipt } from './external/terminal';
 import { FileVersionBatch, requireResourceVersion } from './fileVersion';
 import { appendCommand, replay, scheduleCommand } from './inbox';
-import { writeReceipt } from './resultObjects/queue';
 import {
   assertEpoch,
   decode,
@@ -139,12 +148,9 @@ async function prepareRegistration(
   const digest = sha256(toBinary(RegisterRequestSchema, request));
   const prior = await db
     .select()
-    .from(agentLoopActions)
+    .from(toolRequests)
     .where(
-      and(
-        eq(agentLoopActions.originTurn, row.id),
-        eq(agentLoopActions.registrationId, registrationId),
-      ),
+      and(eq(toolRequests.originTurn, row.id), eq(toolRequests.registrationId, registrationId)),
     );
   if (prior.length) {
     const existing = new Map(prior.map((item) => [item.id, item]));
@@ -172,9 +178,9 @@ async function prepareRegistration(
       revoked();
     verifyDelegation(plan, row.id, proposals[0].call);
     const [previous] = await db
-      .select({ id: agentLoopActions.id })
-      .from(agentLoopActions)
-      .where(eq(agentLoopActions.originTurn, row.id))
+      .select({ id: toolRequests.id })
+      .from(toolRequests)
+      .where(eq(toolRequests.originTurn, row.id))
       .limit(1);
     if (previous) reused();
   } else if (plan.delegatedCall) revoked();
@@ -275,13 +281,32 @@ async function prepareRegistration(
         (await files.prepare(turn, tool, proposals[index], wire, digest)) ?? null;
     if (files.needed) return;
   }
-  const inserted = await db
-    .insert(agentLoopActions)
-    .values(values)
-    .onConflictDoNothing()
-    .returning();
+  const inserted = await registerTools(db, row, values);
   if (inserted.length !== proposals.length) reused();
-  if (counters) await writeState(turn, { ...state, toolCallCounts: counters });
+  await requestReviews(
+    db,
+    row,
+    values.flatMap((v, i) =>
+      v.status === 'pending'
+        ? [
+            {
+              actionId: v.id,
+              registrationDigest: digest,
+              deadline: v.deadline,
+              runNo: proposals[i].runNo,
+              apiName: proposals[i].call!.name,
+              callId: proposals[i].call!.id,
+            },
+          ]
+        : [],
+    ),
+  );
+  await scheduleDeadlines(turn, values);
+  await writeState(
+    turn,
+    counters ? { ...state, toolCallCounts: counters } : state,
+    inserted.length,
+  );
   const index = new Map(inserted.map((item) => [item.id, item]));
   return create(RegisterResponseSchema, {
     actions: values.map((item) => asAction(index.get(item.id)!)),
@@ -371,9 +396,10 @@ export async function claim(
   )
     fenced();
   await checkParents(db, stored, proposal, definition, plan.tools);
-  const [updated] = await db
-    .update(agentLoopActions)
-    .set({
+  const updated = await changeTool(
+    db,
+    stored.id,
+    {
       claimedEpoch: state.epoch,
       claimId: request.claimId,
       claimDigest,
@@ -387,9 +413,9 @@ export async function claim(
         ),
       ),
       version: stored.version + 1,
-    })
-    .where(eq(agentLoopActions.id, stored.id))
-    .returning();
+    },
+    row.id,
+  );
   return response(updated, false);
 }
 
@@ -399,7 +425,7 @@ export async function decide(
   input: LoopActionDecision,
   actorId: string,
 ) {
-  const { db, state } = turn;
+  const { db, row, state } = turn;
   const digest = sha256(JSON.stringify([actionId, input, actorId]));
   const prior = await replay(turn, input.commandId, digest);
   if (prior) return { eventId: undefined, result: prior };
@@ -427,15 +453,17 @@ export async function decide(
     action.deadline <= new Date()
   )
     fenced();
-  const [updated] = await db
-    .update(agentLoopActions)
-    .set({
+  if (!(await resolveReview(db, row, actorId, action, input))) fenced();
+  const updated = await changeTool(
+    db,
+    actionId,
+    {
       status: input.decision === 'approve' ? 'approved' : 'rejected',
       version: action.version + 1,
       updatedAt: new Date(),
-    })
-    .where(eq(agentLoopActions.id, actionId))
-    .returning();
+    },
+    row.id,
+  );
   const command = create(CommandSchema, {
     action: asAction(updated),
     actorId,
@@ -513,9 +541,9 @@ export async function record(
   }
   const digest = sha256(JSON.stringify([dispatchId, stored.id, status, canonical]));
   const [prior] = await db
-    .select({ seq: agentLoopReceipts.acceptedSeq, digest: agentLoopReceipts.digest })
-    .from(agentLoopReceipts)
-    .where(eq(agentLoopReceipts.dispatchId, dispatchId));
+    .select({ seq: toolResults.acceptedSeq, digest: toolResults.digest })
+    .from(toolResults)
+    .where(eq(toolResults.dispatchKey, dispatchKey(dispatchId)));
   if (prior) {
     if (prior.digest !== digest) reused();
     return {
@@ -539,17 +567,18 @@ export async function record(
     fenced();
   if (app && !evidenceOnly && status === 'completed') await retainApp(turn, stored, app);
   const encoded = encode(ReceiptSchema, receipt);
-  const [updated] = await db
-    .update(agentLoopActions)
-    .set({
+  const updated = await changeTool(
+    db,
+    stored.id,
+    {
       status,
       version: stored.version + 1,
       updatedAt: new Date(),
-    })
-    .where(eq(agentLoopActions.id, stored.id))
-    .returning();
+    },
+    row.id,
+  );
   const command = create(CommandSchema, {
-    action: asAction(updated, encoded),
+    action: asAction(updated),
     commandId: 'receipt:' + dispatchId,
     kind: 'receipt',
   });
@@ -558,7 +587,7 @@ export async function record(
     : state.phase === 'committed'
       ? await queueSuccessor(turn, command, digest)
       : await appendCommand(turn, command, digest, undefined, inline);
-  await writeReceipt(db, row, state.deploymentId, receipt, {
+  await completeTool(db, row, {
     acceptedSeq: queued.result.acceptedSeq,
     actionId: stored.id,
     digest,
@@ -601,22 +630,7 @@ export async function receive(
 
 export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline = false) {
   const { db, row, state } = turn;
-  const expired = await db
-    .update(agentLoopActions)
-    .set({
-      status: sql`CASE WHEN ${agentLoopActions.status}='claimed' THEN 'unknown' ELSE 'expired' END`,
-      updatedAt: new Date(),
-      version: sql`${agentLoopActions.version}+1`,
-    })
-    .where(
-      and(
-        eq(agentLoopActions.ownerTurn, row.id),
-        inArray(agentLoopActions.id, ids),
-        inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
-        parkDeadline ? undefined : sql`${agentLoopActions.deadline} <= now()`,
-      ),
-    )
-    .returning();
+  const expired = await expireTools(db, row.id, ids, parkDeadline);
   for (const action of expired)
     if (action.executor === 'child' && action.dispatchedAt)
       await enqueueChild(turn, action.id, true);

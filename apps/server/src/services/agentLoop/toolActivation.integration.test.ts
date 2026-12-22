@@ -4,17 +4,10 @@ import { type LobeToolManifest, ToolsEngine } from '@lobechat/context-engine';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { grantReceipts } from '@/database/models/agentTurn/authorization';
+import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import { MessageModel } from '@/database/models/message';
-import {
-  agentLoopAdmissions,
-  agentLoopOutbox,
-  agentLoopPlanChanges,
-  agentLoopReceipts,
-  agentOperations,
-  agents,
-  messages,
-  users,
-} from '@/database/schemas';
+import { agentLoopOutbox, agentOperations, agents, messages, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
@@ -29,6 +22,7 @@ import {
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { claim, decide, register } from './actions';
+import { clearDeliveries } from './delivery.testHelper';
 import { storePlan } from './plan';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { sha256 } from './state';
@@ -128,7 +122,7 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, plugins: available });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -333,13 +327,13 @@ describe('scoped activation', () => {
     expect((await sync(after.plan?.versions)).plan).toBeUndefined();
     expect((await bundle()).sources?.activatedToolIds).toEqual(['catalog']);
     const receipts = await db
-      .select({ seq: agentLoopReceipts.acceptedSeq })
-      .from(agentLoopReceipts)
-      .where(eq(agentLoopReceipts.actionId, 'directory-action'));
+      .select({ seq: toolResults.acceptedSeq })
+      .from(toolResults)
+      .where(eq(toolResults.actionId, 'directory-action'));
     const changes = await db
-      .select({ anchor: agentLoopPlanChanges.anchor })
-      .from(agentLoopPlanChanges)
-      .where(eq(agentLoopPlanChanges.turnId, turnId));
+      .select({ anchor: grantReceipts.anchor })
+      .from(grantReceipts)
+      .where(eq(grantReceipts.turnId, turnId));
     expect(receipts).toHaveLength(1);
     expect(changes.map((row) => row.anchor).sort()).toEqual([1, receipts[0].seq]);
     available = ['second'];

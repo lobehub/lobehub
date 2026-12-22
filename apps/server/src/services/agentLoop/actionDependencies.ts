@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 
-import { agentLoopActions, agentLoopReceipts } from '@/database/schemas';
+import { toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type Proposal,
@@ -111,16 +111,16 @@ export async function checkParents(
   if (!dependencies && !serial) return;
   const rows = await db
     .select({
-      status: agentLoopActions.status,
-      proposal: agentLoopActions.proposal,
-      receipt: dependencies ? agentLoopReceipts.receipt : sql<null>`null`,
+      status: toolRequests.status,
+      proposal: toolRequests.proposal,
+      receipt: dependencies ? toolResults.receipt : sql<null>`null`,
     })
-    .from(agentLoopActions)
-    .leftJoin(agentLoopReceipts, eq(agentLoopReceipts.actionId, agentLoopActions.id))
+    .from(toolRequests)
+    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
     .where(
       and(
-        eq(agentLoopActions.originTurn, stored.originTurn),
-        eq(agentLoopActions.registrationId, stored.registrationId),
+        eq(toolRequests.originTurn, stored.originTurn),
+        eq(toolRequests.registrationId, stored.registrationId),
       ),
     );
   if (dependencies) requireReceipts(proposal, rows);

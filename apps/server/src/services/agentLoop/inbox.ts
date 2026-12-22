@@ -1,8 +1,9 @@
 import { create } from '@bufbuild/protobuf';
 import type { AgentSenderMetadata, LoopCommandInput, LoopCommandResult } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
-import { agentLoopInbox, agentLoopWaits } from '@/database/schemas';
+import { acceptInput, commandKey, commands } from '@/database/models/agentTurn/commands';
+import { releaseWait } from '@/database/models/agentTurn/waits';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type LoopDeployment,
@@ -28,15 +29,13 @@ export async function replay(
   const { db, row } = turn;
   const [entry] = await db
     .select({
-      digest: agentLoopInbox.digest,
-      seq: agentLoopInbox.seq,
-      turnId: agentLoopInbox.turnId,
-      successorTurnId: agentLoopInbox.successorTurnId,
+      digest: commands.digest,
+      seq: commands.seq,
+      turnId: commands.turnId,
+      successorTurnId: commands.successorTurnId,
     })
-    .from(agentLoopInbox)
-    .where(
-      and(eq(agentLoopInbox.scopeKey, scopeKey(row)), eq(agentLoopInbox.commandId, commandId)),
-    );
+    .from(commands)
+    .where(eq(commands.id, commandKey(scopeKey(row), commandId)));
   if (!entry) return;
   if ((entry.turnId !== row.id && entry.successorTurnId !== row.id) || entry.digest !== digest)
     reused();
@@ -55,27 +54,20 @@ export async function appendCommand(
   const seq = state.acceptedSeq + 1;
   input.seq = BigInt(seq);
   input.acceptedAtMs = BigInt(Date.now());
-  const [entry] = await db
-    .insert(agentLoopInbox)
-    .values({
-      command: encode(CommandSchema, input),
-      agentSender,
-      commandId: input.commandId,
-      digest,
-      kind: input.kind,
-      scopeKey: scopeKey(row),
-      seq,
-      turnId: row.id,
-    })
-    .onConflictDoNothing()
-    .returning({ id: agentLoopInbox.id });
+  const [entry] = await acceptInput(db, row, {
+    command: encode(CommandSchema, input),
+    resultOf: input.kind === 'receipt' ? input.action?.proposal?.actionId : undefined,
+    agentSender,
+    commandId: input.commandId,
+    digest,
+    kind: input.kind,
+    scopeKey: scopeKey(row),
+    seq,
+    turnId: row.id,
+  });
   if (!entry) reused();
   const parked = state.phase === 'parked';
-  if (parked)
-    await db
-      .update(agentLoopWaits)
-      .set({ active: false })
-      .where(and(eq(agentLoopWaits.turnId, row.id), eq(agentLoopWaits.active, true)));
+  if (parked) await releaseWait(db, row.id);
   const next = {
     ...state,
     acceptedSeq: seq,

@@ -187,6 +187,8 @@ const createAgentWorkSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...agentWorkTextSchema,
+    coveredPaths: z.array(z.string().trim().min(1).max(1024)).max(20).optional(),
+    linkKind: z.string().trim().min(1).max(40).optional(),
     operationId: z.string().min(1),
     title: agentWorkTextSchema.title.unwrap(),
     type: z.literal('link'),
@@ -240,6 +242,8 @@ export const workRouter = router({
         if (input.type === 'link') {
           return await workModel.createAgentWork(run, {
             ...text,
+            coveredPaths: input.coveredPaths,
+            linkKind: input.linkKind,
             title: input.title,
             type: 'link',
             url: input.url,

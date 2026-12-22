@@ -63,6 +63,9 @@ describe('lh emoji', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    // Outside an Agent run: no run token and no run named for a login.
+    vi.stubEnv('LOBEHUB_JWT', '');
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
     const actualFit = await vi.importActual<typeof fit>('./fit');
     vi.mocked(loadSharp).mockImplementation(actualFit.loadSharp);
     const { getTrpcClient } = await import('../../api/client');
@@ -89,6 +92,7 @@ describe('lh emoji', () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await rm(dir, { force: true, recursive: true });
   });
@@ -104,6 +108,19 @@ describe('lh emoji', () => {
     });
     expect(output.mock.calls.flat().join('\n')).toContain('<:狗头:emj_aaaaaaaaaaaa>');
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('names the Agent run a login acts for, so the emoji is the Agent’s own', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_run');
+    const file = path.join(dir, 'doge.png');
+    await writeFile(file, PNG);
+    await run('add', file, '--name', '狗头');
+
+    expect(client.channel['emoji.createBatch'].mutate).toHaveBeenCalledWith({
+      items: [{ fileId: 'file_1', name: '狗头' }],
+      operationId: 'op_run',
+      packId: undefined,
+    });
   });
 
   it('fills the caller’s pack of that name, making it only when there is none', async () => {

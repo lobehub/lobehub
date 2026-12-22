@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { create } from '@bufbuild/protobuf';
 import { and, eq, inArray, lte } from 'drizzle-orm';
 
-import { agentLoopActions, agentLoopInbox, agentLoopReceipts } from '@/database/schemas';
+import { commands } from '@/database/models/agentTurn/commands';
+import { actionColumns, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
@@ -33,12 +34,12 @@ async function lastGroup({ db, row }: LockedTurn, run: RunRecord) {
   if (ids.length !== calls.length || ids.length > 256) fenced();
   const records = await db
     .select({
-      action: agentLoopActions,
-      receipt: agentLoopReceipts.receipt,
+      action: actionColumns,
+      receipt: toolResults.receipt,
     })
-    .from(agentLoopActions)
-    .leftJoin(agentLoopReceipts, eq(agentLoopReceipts.actionId, agentLoopActions.id))
-    .where(and(eq(agentLoopActions.ownerTurn, row.id), inArray(agentLoopActions.id, ids)));
+    .from(toolRequests)
+    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
+    .where(and(eq(toolRequests.ownerTurn, row.id), inArray(toolRequests.id, ids)));
   const byId = new Map(records.map((item) => [item.action.id, item]));
   return calls.map((call, index) => {
     const id = ids[index];
@@ -131,16 +132,16 @@ export async function closeHistory(turn: LockedTurn, result: ModelResult, entrie
       entries.filter(({ message }) => message.role === 'user').map(({ message }) => message.id),
     );
     const rows = await db
-      .select({ wire: agentLoopInbox.command })
-      .from(agentLoopInbox)
+      .select({ wire: commands.command })
+      .from(commands)
       .where(
         and(
-          eq(agentLoopInbox.turnId, row.id),
-          eq(agentLoopInbox.kind, 'steer'),
-          lte(agentLoopInbox.seq, state.acceptedSeq),
+          eq(commands.turnId, row.id),
+          eq(commands.kind, 'steer'),
+          lte(commands.seq, state.acceptedSeq),
         ),
       )
-      .orderBy(agentLoopInbox.seq);
+      .orderBy(commands.seq);
     for (const item of rows) {
       const command = decode(CommandSchema, item.wire);
       if (!command.messageId || command.kind !== 'steer') fenced();

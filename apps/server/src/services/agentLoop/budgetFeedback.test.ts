@@ -29,7 +29,16 @@ describe('manual compact-and-retry recovery', () => {
 
   it('does not offer owner operations for a shared or external session', () => {
     const agentShare = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
-    const external = { agentType: 'codex', deviceId: 'device', binding: 'session' };
+    const external = {
+      agentType: 'codex',
+      deviceId: 'device',
+      binding: 'session',
+      sessionId: 'session',
+      assistantId: 'reply',
+      tailId: 'reply',
+      committedSeq: 0,
+      lastStepIndex: 0,
+    };
     expect(canCompactAfterFailure({ agentShare }, 'context_budget', provider)).toBe(false);
     expect(canCompactAfterFailure({ external }, 'context_budget', estimated)).toBe(false);
   });

@@ -9,9 +9,15 @@ const mocks = vi.hoisted(() => ({
   getAiProviderRuntimeState: vi.fn(),
   insertValues: [] as unknown[],
   isLobeHubModelAvailable: vi.fn(),
+  loadModels: vi.fn(),
   resolveBusinessImageModel: vi.fn(),
   resolveBusinessModelMapping: vi.fn(),
   serverDB: { transaction: vi.fn() },
+}));
+
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  ENABLE_BUSINESS_FEATURES: true,
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -82,7 +88,7 @@ vi.mock('@lobechat/business-model-runtime', async (importOriginal) => ({
 
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
   isLobeHubModelAvailable: (...args: unknown[]) => mocks.isLobeHubModelAvailable(...args),
-  loadModels: vi.fn().mockResolvedValue([]),
+  loadModels: (...args: unknown[]) => mocks.loadModels(...args),
 }));
 
 vi.mock('@/business/server/trpc-middlewares/lambda', () => ({
@@ -102,6 +108,7 @@ describe('imageRouter.createImage business image model resolution', () => {
     mocks.asyncCreateImage.mockReset().mockResolvedValue(undefined);
     mocks.chargeBeforeGenerate.mockReset().mockResolvedValue(undefined);
     mocks.isLobeHubModelAvailable.mockReset().mockResolvedValue(true);
+    mocks.loadModels.mockReset().mockResolvedValue([]);
     mocks.resolveBusinessImageModel.mockReset().mockResolvedValue(undefined);
     mocks.resolveBusinessModelMapping
       .mockReset()
@@ -352,5 +359,146 @@ describe('imageRouter.createImage business image model resolution', () => {
     });
 
     expect(mocks.getAiProviderRuntimeState).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes unsupported enum values (resolution/aspectRatio) after dynamic routing', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gemini-nano-banana-2.1:image',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'gemini-nano-banana-2.1:image',
+        parameters: {
+          aspectRatio: {
+            default: 'auto',
+            enum: ['auto', '1:1', '3:4', '4:3', '9:16', '16:9', '21:9'],
+          },
+          imageUrls: { default: [] },
+          prompt: { default: '' },
+          resolution: { default: '1K', enum: ['1K', '2K', '4K'] },
+        },
+      },
+    ]);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: {
+        aspectRatio: '1200:630',
+        prompt: 'social share banner',
+        resolution: '768P',
+      },
+    });
+
+    // `768P` is not in ['1K', '2K', '4K'] and is stripped; `1200:630` snaps to `16:9`.
+    expect(mocks.asyncCreateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gemini-nano-banana-2.1:image',
+        params: {
+          aspectRatio: '16:9',
+          prompt: 'social share banner',
+        },
+      }),
+    );
+    expect(mocks.insertValues[0]).toMatchObject({
+      config: {
+        aspectRatio: '16:9',
+        prompt: 'social share banner',
+      },
+    });
+  });
+
+  it('still rejects invalid imageTask values on dynamically routed requests instead of stripping them', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'layer-model',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'layer-model',
+        parameters: {
+          imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+          prompt: { default: '' },
+        },
+      },
+    ]);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: {
+          imageTask: 'svg',
+          prompt: 'export vector',
+        },
+      }),
+    ).rejects.toThrow(/Unsupported imageTask: svg/);
+  });
+
+  it('falls back to model defaults when a dynamically routed request has multiple unpriced lookup params', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'grok-imagine-image-2.0',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    // Both quality ('auto') and resolution ('4k') are absent from lookup prices while present in
+    // the card enum (UI/price-table drift); both must fall back to defaults without failing.
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'grok-imagine-image-2.0',
+        parameters: {
+          prompt: { default: '' },
+          quality: { default: 'medium', enum: ['auto', 'low', 'medium'] },
+          resolution: { default: '1k', enum: ['1k', '2k', '4k'] },
+        },
+      },
+    ]);
+    mocks.loadModels.mockResolvedValue([
+      {
+        id: 'grok-imagine-image-2.0',
+        parameters: {
+          prompt: { default: '' },
+          quality: { default: 'medium', enum: ['auto', 'low', 'medium'] },
+          resolution: { default: '1k', enum: ['1k', '2k', '4k'] },
+        },
+        pricing: {
+          units: [
+            {
+              lookup: {
+                prices: { low_1k: 0.04, medium_1k: 0.06, medium_2k: 0.08 },
+                pricingParams: ['quality', 'resolution'],
+              },
+              name: 'imageGeneration',
+              strategy: 'lookup',
+              unit: 'image',
+            },
+          ],
+        },
+        providerId: 'lobehub',
+      },
+    ]);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: {
+        prompt: 'a red apple',
+        quality: 'auto',
+        resolution: '4k',
+      },
+    });
+
+    expect(mocks.chargeBeforeGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        generationParams: { prompt: 'a red apple', quality: 'medium', resolution: '1k' },
+        model: 'grok-imagine-image-2.0',
+      }),
+    );
+    expect(mocks.insertValues[0]).toMatchObject({
+      config: { prompt: 'a red apple' },
+    });
   });
 });

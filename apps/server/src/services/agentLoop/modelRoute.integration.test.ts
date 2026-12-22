@@ -3,18 +3,18 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 import { clone, create, toBinary } from '@bufbuild/protobuf';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { startInput } from '@/database/models/agentTurn/authorization';
+import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import {
-  agentLoopAdmissions,
-  agentLoopAttempts,
-  agentLoopPlans,
   agentOperations,
   agents,
   aiModels,
   aiProviders,
+  asyncTasks,
   messages,
   users,
 } from '@/database/schemas';
@@ -28,6 +28,8 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { ClientRelayUnavailable, rethrowLoopAdmissionError } from './admissionError';
+import { finalizeAttempt } from './attempts';
+import { clearDeliveries } from './delivery.testHelper';
 import { streamModel } from './modelAdapter';
 import { payloadFor, releasePrefix } from './modelInput';
 import { resolveRoute, storePlan } from './plan';
@@ -116,7 +118,7 @@ beforeEach(async () => {
     .values({ id: provider, userId, enabled: true, keyVaults: await seal() });
 });
 afterEach(async () => {
-  await db.delete(agentLoopAdmissions).where(eq(agentLoopAdmissions.userId, userId));
+  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
   vi.unstubAllEnvs();
@@ -158,9 +160,9 @@ describe('provider channel isolation', () => {
       },
     });
     const rows = await db
-      .select({ id: agentLoopAttempts.id })
-      .from(agentLoopAttempts)
-      .where(eq(agentLoopAttempts.turnId, turnId));
+      .select({ id: modelRequests.id })
+      .from(modelRequests)
+      .where(eq(modelRequests.turnId, turnId));
     expect(rows).toHaveLength(0);
   });
 
@@ -431,9 +433,9 @@ describe('provider channel isolation', () => {
       .where(eq(aiProviders.userId, userId));
     await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
     const ledger = await db
-      .select({ id: agentLoopAttempts.id })
-      .from(agentLoopAttempts)
-      .where(eq(agentLoopAttempts.turnId, turnId));
+      .select({ id: modelRequests.id })
+      .from(modelRequests)
+      .where(eq(modelRequests.turnId, turnId));
     expect(ledger).toHaveLength(0);
     const sync = await store.sync(
       create(SyncRequestSchema, {
@@ -537,34 +539,75 @@ describe('authorized plan reads', () => {
   it('reuses a verified body, isolates mutable callers and validates changes within one transaction', async () => {
     const { turnId } = await fixture();
     await withLockedTurn(db, deployment, turnId, async (turn) => {
-      const scope = eq(agentLoopPlans.turnId, turnId);
+      const scope = startInput(turnId);
       const select = async () => {
         const projection = planProjection(turn);
-        const [stored] = await turn.db.select(projection.fields).from(agentLoopPlans).where(scope);
+        const [stored] = await turn.db.select(projection.fields).from(asyncTasks).where(scope);
         return { stored, read: () => projection.read(stored) };
       };
       forgetPlan(turn);
       const cold = await select();
       expect(cold.stored.plan).toBeTruthy();
-      const initial = cold.read();
+      expect(
+        cold
+          .read()
+          .materials.every((m) => !m.text || m.id === 'request' || m.id === 'parent-context'),
+      ).toBe(true);
+      expect(cold.read().tools.every((t) => !t.schemaJson)).toBe(true);
+      const initial = await readPlan(turn);
       initial.route!.model = 'mutated';
       const hit = await select();
       expect(hit.stored.plan).toBeNull();
       expect(hit.read().route!.model).toBe(model);
       const peer = planProjection({ ...turn, row: { ...turn.row, userId: 'different-scope' } });
-      const [other] = await turn.db.select(peer.fields).from(agentLoopPlans).where(scope);
+      const [other] = await turn.db.select(peer.fields).from(asyncTasks).where(scope);
       expect(other.plan).toBeTruthy();
-      await turn.db.update(agentLoopPlans).set({ plan: cold.stored.plan! }).where(scope);
+      await turn.db
+        .update(asyncTasks)
+        .set({
+          metadata: sql`jsonb_set(${asyncTasks.metadata},'{plan}',to_jsonb(${cold.stored.plan!}::text))`,
+        })
+        .where(scope);
       const replacement = await select();
       expect(replacement.stored.plan).toBeTruthy();
       expect(replacement.read().route!.model).toBe(model);
-      await turn.db.update(agentLoopPlans).set({ plan: 'damaged' }).where(scope);
+      await turn.db
+        .update(asyncTasks)
+        .set({
+          metadata: sql`jsonb_set(${asyncTasks.metadata},'{plan}',to_jsonb(${'damaged'}::text))`,
+        })
+        .where(scope);
       await expect(readPlan(turn)).rejects.toThrow('Plan unavailable');
-      await turn.db.update(agentLoopPlans).set({ plan: cold.stored.plan! }).where(scope);
+      await turn.db
+        .update(asyncTasks)
+        .set({
+          metadata: sql`jsonb_set(${asyncTasks.metadata},'{plan}',to_jsonb(${cold.stored.plan!}::text))`,
+        })
+        .where(scope);
       expect((await readPlan(turn)).route!.model).toBe(model);
-      await turn.db.delete(agentLoopPlans).where(scope);
+      await turn.db.delete(asyncTasks).where(scope);
       await expect(readPlan(turn)).rejects.toThrow('Plan unavailable');
     });
+  });
+  it('counts retries separately from visible steps and ignores repeated final receipts', async () => {
+    const { turnId, request, dispatch } = await fixture();
+    await dispatch();
+    const next = { ...request, attemptId: 'retry-1', requestKey: 'retry-key' };
+    await dispatch(next);
+    await finalizeAttempt(db, next, 'failed');
+    await expect(dispatch({ ...request, attemptId: 'conflict' })).rejects.toThrow();
+    const [progress] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, turnId));
+    expect(progress).toMatchObject({
+      llmCalls: 2,
+      stepCount: 1,
+      totalInputTokens: 4,
+      totalOutputTokens: 6,
+      totalTokens: 10,
+    });
+    expect(progress.processingTimeMs).toBeGreaterThanOrEqual(0);
   });
   it('never moves an existing attempt backwards on a retry with a used request key', async () => {
     const { turnId, request, dispatch } = await fixture();
@@ -580,9 +623,9 @@ describe('authorized plan reads', () => {
       attemptId: 'new-attempt',
     });
     const persisted = await db
-      .select({ id: agentLoopAttempts.attemptId })
-      .from(agentLoopAttempts)
-      .where(eq(agentLoopAttempts.turnId, turnId));
+      .select({ id: modelRequests.attemptId })
+      .from(modelRequests)
+      .where(eq(modelRequests.turnId, turnId));
     expect(persisted.map(({ id }) => id).sort()).toEqual([request.attemptId, 'new-attempt']);
   });
 });

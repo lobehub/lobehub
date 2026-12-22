@@ -2,7 +2,8 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { RequestTrigger } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import { agentLoopActions, agentOperations, messages, threads } from '@/database/schemas';
+import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { agentOperations, messages, threads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
@@ -172,9 +173,9 @@ export async function deliverChild(
     const linked = await childOf(parent.db, parent, child.actionId);
     if (linked?.id !== row.id) revoked();
     const [current] = await parent.db
-      .select({ owner: agentLoopActions.ownerTurn })
-      .from(agentLoopActions)
-      .where(eq(agentLoopActions.id, child.actionId));
+      .select({ owner: toolRequests.ownerTurn })
+      .from(toolRequests)
+      .where(eq(toolRequests.id, child.actionId));
     if (current?.owner !== parent.row.id) return;
     try {
       await assertStillAuthorized(parent);
@@ -245,9 +246,9 @@ async function resolvePriorChild(
     actionId = existing.state.child.actionId;
   }
   const [stored] = await db
-    .select({ owner: agentLoopActions.originTurn })
-    .from(agentLoopActions)
-    .where(eq(agentLoopActions.id, actionId));
+    .select({ owner: toolRequests.originTurn })
+    .from(toolRequests)
+    .where(eq(toolRequests.key, actionKey(actionId)));
   if (!stored) revoked();
   const original =
     stored.owner === parent.row.id ? parent : await readTurn(db, deployment, stored.owner);

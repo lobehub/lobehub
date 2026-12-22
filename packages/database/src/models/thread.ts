@@ -1,10 +1,14 @@
-import type { CreateThreadParams, ThreadMetadata } from '@lobechat/types';
-import { RequestTrigger, ThreadStatus } from '@lobechat/types';
+import {
+  type CreateThreadParams,
+  RequestTrigger,
+  type ThreadMetadata,
+  ThreadStatus,
+} from '@lobechat/types';
 import { and, desc, eq, exists, inArray, isNull, notExists, sql } from 'drizzle-orm';
 
-import type { ThreadItem } from '../schemas';
-import { agentOperations, messages, threads, topics } from '../schemas';
+import { agentOperations, messages, type ThreadItem, threads, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { keepThreadBranch, withoutBranch } from '../utils/loopBranch';
 import { notShareVisitorTopic } from '../utils/shareVisitor';
 import {
   hasLiveParentTopic,
@@ -123,7 +127,11 @@ export class ThreadModel {
       .values(
         buildWorkspacePayload(
           { userId: this.userId, workspaceId: this.workspaceId },
-          { status: ThreadStatus.Active, ...params },
+          {
+            status: ThreadStatus.Active,
+            ...params,
+            ...('metadata' in params && { metadata: withoutBranch(params.metadata) }),
+          },
         ),
       )
       .onConflictDoNothing()
@@ -223,7 +231,11 @@ export class ThreadModel {
   ): Promise<boolean> => {
     const rows = await this.db
       .update(threads)
-      .set({ metadata, status: ThreadStatus.Processing, updatedAt: new Date() })
+      .set({
+        metadata: keepThreadBranch(metadata),
+        status: ThreadStatus.Processing,
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(threads.id, id),
@@ -253,7 +265,7 @@ export class ThreadModel {
     return this.db
       .update(threads)
       .set({
-        metadata: sql`${JSON.stringify(metadata)}::jsonb || jsonb_strip_nulls(jsonb_build_object('heteroSessionId', ${threads.metadata} -> 'heteroSessionId'))`,
+        metadata: sql`${keepThreadBranch(metadata)} || jsonb_strip_nulls(jsonb_build_object('heteroSessionId', ${threads.metadata} -> 'heteroSessionId'))`,
         updatedAt: new Date(),
       })
       .where(
@@ -278,7 +290,11 @@ export class ThreadModel {
   ): Promise<boolean> => {
     const rows = await this.db
       .update(threads)
-      .set({ ...value, updatedAt: new Date() })
+      .set({
+        ...value,
+        ...(value.metadata !== undefined && { metadata: keepThreadBranch(value.metadata) }),
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(threads.id, id),
@@ -296,7 +312,11 @@ export class ThreadModel {
   update = async (id: string, value: Partial<ThreadItem>) => {
     return this.db
       .update(threads)
-      .set({ ...value, updatedAt: new Date() })
+      .set({
+        ...value,
+        ...(value.metadata !== undefined && { metadata: keepThreadBranch(value.metadata) }),
+        updatedAt: new Date(),
+      })
       .where(and(eq(threads.id, id), this.ownership()));
   };
 }

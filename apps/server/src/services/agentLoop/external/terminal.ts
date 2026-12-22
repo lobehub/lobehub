@@ -2,11 +2,8 @@ import { ModelUsageSchema } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import {
-  agentLoopExternalSessions as sessions,
-  agentLoopHistory as history,
-  messages,
-} from '@/database/schemas';
+import { messageLinks as history } from '@/database/models/agentTurn/messageLinks';
+import { messages } from '@/database/schemas';
 import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { fenced, invalid, type LockedTurn } from '../state';
@@ -14,23 +11,9 @@ import { fenced, invalid, type LockedTurn } from '../state';
 export const externalFinishReason = z.enum(['stop', 'error', 'interrupted']);
 export type ExternalFinishReason = z.infer<typeof externalFinishReason>;
 
-export async function externalHead({ db, row }: LockedTurn) {
-  const [head] = await db
-    .select({
-      assistantId: sessions.assistantId,
-      committedSeq: sessions.committedSeq,
-      deviceId: sessions.deviceId,
-      dispatchId: sessions.dispatchId,
-      finishReason: sessions.finishReason,
-      lastStepIndex: sessions.lastStepIndex,
-      producerId: sessions.producerId,
-      sessionId: sessions.sessionId,
-      tailId: sessions.tailId,
-    })
-    .from(sessions)
-    .where(eq(sessions.turnId, row.id));
-  if (!head) fenced();
-  return head;
+export async function externalHead({ state }: LockedTurn) {
+  if (!state.external) fenced();
+  return state.external;
 }
 export type ExternalHead = Awaited<ReturnType<typeof externalHead>>;
 
@@ -132,7 +115,10 @@ export async function finishExternal(turn: LockedTurn, result: ModelResult, comp
     .returning({ id: messages.id });
   if (completed && !tail) fenced();
   const records = await db
-    .select({ role: messages.role, usage: sql<unknown>`${messages.metadata}->'usage'` })
+    .select({
+      role: messages.role,
+      usage: sql<unknown>`coalesce(${messages.usage},${messages.metadata}->'usage')`,
+    })
     .from(history)
     .innerJoin(messages, eq(messages.id, history.messageId))
     .where(and(eq(history.turnId, row.id), eq(messages.topicId, row.topicId!)));

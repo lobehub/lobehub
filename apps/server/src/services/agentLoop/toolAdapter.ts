@@ -1,10 +1,9 @@
 import { create } from '@bufbuild/protobuf';
 import { isShareToolApiGranted } from '@lobechat/const';
-import { eq } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
-import { agentLoopActions } from '@/database/schemas';
+import { changeTool } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult, McpDispatch } from '@/libs/mcp/catalog';
 import { McpSuspended } from '@/libs/mcp/continuation';
@@ -108,10 +107,7 @@ async function begin(
       };
     }
     const dispatchedAt = new Date();
-    await tx
-      .update(agentLoopActions)
-      .set({ dispatchedAt })
-      .where(eq(agentLoopActions.id, stored.id));
+    await changeTool(tx, stored.id, { dispatchedAt }, turn.row.id);
     // Activating changes the same durable Plan the next Sync reads.
     // Commit the revision and receipt together so a lost response cannot
     // apply it twice or leave an activation without an audit trail.

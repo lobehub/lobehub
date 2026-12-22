@@ -10,7 +10,8 @@ import {
 import { ThreadStatus, ThreadType } from '@lobechat/types';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
-import { agentLoopHistory as history, messagePlugins, messages, threads } from '@/database/schemas';
+import { messageLinks as history } from '@/database/models/agentTurn/messageLinks';
+import { messagePlugins, messages, threads } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 
 import { fenced, type LockedTurn } from '../state';

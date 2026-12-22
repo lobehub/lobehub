@@ -1,16 +1,14 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
-import {
-  agentLoopTraceArchives as archives,
-  agentLoopTraceSteps as steps,
-  agentLoopTraceVersions as versions,
-  agentOperations,
-} from '@/database/schemas';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import { archiveRoot, readSegment, SegmentDigestError, type TraceObjects } from './codec';
+import { TraceManifest } from './manifest';
+import { recordable, summaryColumn, unexpired } from './registry';
+import { publishRevision } from './revision';
 
 // Distinct from producer gaps, which a storage retry cannot repair.
 // Public step numbers are zero based. The stored value never includes a
@@ -23,80 +21,61 @@ export function unavailableSteps(reason: string | null) {
 function reasonFor(indices: number[]) {
   return indices.length ? prefix + indices.join(',') : null;
 }
-async function indexedSteps(db: LobeChatDatabase, operationId: string, key: string) {
-  const rows = await db
-    .select({ seq: steps.seq })
-    .from(steps)
-    .where(and(eq(steps.operationId, operationId), eq(steps.objectKey, key)))
-    .orderBy(asc(steps.seq));
-  return rows.map((row) => row.seq - 1);
-}
-
-// Called only after verifying a new GET on the exact immutable object
-// and checking every step digest under the archive lock. Repacking the
-// same steps into a different object does not heal the original index.
-export async function repairedReason(
-  db: LobeChatDatabase,
-  operationId: string,
+// Only an exact, verified replacement of a referenced segment can heal loss.
+export function repairedReason(
+  before: { objectKey: string; seq: number }[],
   key: string,
   reason: string | null,
 ) {
   const missing = unavailableSteps(reason);
   if (!missing.length) return reason;
-  const fixed = new Set(await indexedSteps(db, operationId, key));
-  return reasonFor(missing.filter((index) => !fixed.has(index)));
+  const fixed = new Set(before.filter((row) => row.objectKey === key).map((row) => row.seq - 1));
+  return reasonFor(missing.filter((i) => !fixed.has(i)));
 }
 
-async function reportLoss(db: LobeChatDatabase, operationId: string, key: string, root: string) {
-  await db.transaction(async (tx) => {
-    const [owner] = await tx
+async function reportLoss(
+  db: LobeChatDatabase,
+  objects: TraceObjects,
+  operationId: string,
+  key: string,
+  root: string,
+) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [owner] = await db
       .select({
+        head: summaryColumn,
         user: agentOperations.userId,
         workspace: agentOperations.workspaceId,
-        deployment: sql<string>`${agentOperations.metadata}->'loop'->>'deploymentId'`,
+        epoch: sql<number>`(${agentOperations.metadata}->'loop'->>'epoch')::int`,
+        completedAt: agentOperations.completedAt,
       })
       .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          sql`${agentOperations.metadata}->'loop'->>'tracePolicy' = 'full'`,
-        ),
-      )
-      .for('share');
-    if (!owner || archiveRoot(JSON.stringify([owner.workspace, owner.user]), operationId) !== root)
+      .where(and(recordable(operationId), unexpired()));
+    if (
+      !owner?.head ||
+      archiveRoot(JSON.stringify([owner.workspace, owner.user]), operationId) !== root
+    )
       return;
-    const [row] = await tx
-      .select()
-      .from(archives)
-      .where(
-        and(
-          eq(archives.operationId, operationId),
-          eq(archives.deploymentId, owner.deployment),
-          gt(archives.expiresAt, new Date()),
-        ),
-      )
-      .for('update');
-    if (!row) return;
+    const index = await TraceManifest.open(
+      objects,
+      root,
+      owner.head.ref,
+      operationId,
+      owner.head.revision,
+    );
+    const row = index.archive;
     const before = unavailableSteps(row.missingReason);
     if (row.state !== 'ready' && !(row.state === 'incomplete' && before.length)) return;
-    const lost = await indexedSteps(tx as unknown as LobeChatDatabase, operationId, key);
-    const gaps = [...new Set([...before, ...lost])].sort((a, b) => a - b);
-    if (gaps.length === before.length) return;
-    const revision = row.revision + 1;
-    await tx
-      .update(archives)
-      .set({
-        state: 'incomplete',
-        revision,
-        missingReason: reasonFor(gaps),
-        retryAt: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(archives.operationId, operationId));
-    await tx
-      .insert(versions)
-      .values({ operationId, revision, coveredSeq: row.coveredSeq, state: 'incomplete' });
-  });
+    // Rare confirmed loss only. Never mark an adjacent batch unavailable.
+    const lost = new Set(before);
+    for (let n = 1; n <= row.coveredSeq; n += 128)
+      for (const e of await index.range(n, Math.min(row.coveredSeq, n + 127)))
+        if (e.objectKey === key) lost.add(e.seq - 1);
+    if (lost.size === before.length) return;
+    const missingReason = reasonFor([...lost].sort((a, b) => a - b));
+    if (await publishRevision(db, index, { ...row, missingReason }, owner.completedAt, owner.epoch))
+      return;
+  }
 }
 
 function permanent(error: unknown) {
@@ -125,7 +104,7 @@ export async function readPublishedSegment(
   } catch (error) {
     if (!permanent(error)) throw error;
     return hostPhase('trace.integrity', async () => {
-      await reportLoss(db, operationId, key, root);
+      await reportLoss(db, objects, operationId, key, root);
       throw new TRPCError({
         code: 'PRECONDITION_FAILED',
         message: 'A stored trace segment is missing or corrupt',

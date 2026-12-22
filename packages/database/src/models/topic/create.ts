@@ -3,6 +3,7 @@ import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { agents, topics } from '../../schemas';
+import { withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicModelContext } from './context';
@@ -52,7 +53,8 @@ export const create = async (
   }
 
   const metadata =
-    params.metadata && withOwnedWorktreeClaim(withCurrentReasoningPin(params.metadata, params));
+    params.metadata &&
+    withOwnedWorktreeClaim(withCurrentReasoningPin(withoutBranch(params.metadata), params));
   const insertData = buildWorkspacePayload(
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {

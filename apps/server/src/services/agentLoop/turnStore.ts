@@ -1,6 +1,6 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import {
   acquireAgentRunSlot,
@@ -8,7 +8,8 @@ import {
   renewAgentRunSlot,
 } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
-import { agentLoopActions, agentLoopWaits } from '@/database/schemas';
+import { toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { waitDigest } from '@/database/models/agentTurn/waits';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
@@ -33,8 +34,9 @@ import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { hostPhase, hostSpan } from '@/server/utils/loopHostObservation';
 
 import { loadActions } from './actionState';
-import { markSettled } from './admission';
+import { freezeSettlement, markSettled } from './admission';
 import { reserveAttempt } from './attempts';
+import { scheduleWait } from './deadlines';
 import { scheduleWatch } from './delivery';
 import { loadSpine } from './history';
 import type { HistoryOmissions } from './historyOmissions';
@@ -42,7 +44,6 @@ import {
   acknowledgeTransfer,
   ownerLifetime,
   previousOwner,
-  retireLease,
   selectStore,
   sharedLeaseMs,
   transferExpired,
@@ -58,7 +59,6 @@ import {
   assertRevision,
   attemptIdFor,
   conflict,
-  decode,
   encode,
   fenced,
   finalEventId,
@@ -69,6 +69,7 @@ import {
   sha256,
 } from './state';
 import { assertStillAuthorized, readCommands, withLockedTurn, writeState } from './transaction';
+import { restoreWait, saveWait } from './waitRecovery';
 
 export const abandonmentMs = 60 * 60 * 1000;
 const slotRenewalMs = 75_000;
@@ -77,22 +78,17 @@ function usesSlot({ row, state }: LockedTurn) {
 }
 
 async function loadRecovery(turn: LockedTurn) {
-  const { db, row, state } = turn;
-  const [checkpoint] = await db
-    .select({ value: agentLoopWaits.recovery })
-    .from(agentLoopWaits)
-    .where(eq(agentLoopWaits.turnId, row.id))
-    .orderBy(desc(agentLoopWaits.epoch))
-    .limit(1);
+  const { state } = turn;
+  const checkpoint = await restoreWait(turn);
   const actions = await loadActions(turn);
   if (!checkpoint && !actions.length && state.acceptedSeq === 1 && !state.leaseTransfer) return;
-  const recovery = checkpoint
-    ? decode(RecoverySchema, checkpoint.value)
-    : create(RecoverySchema, {
-        causeId: state.causeId,
-        lastApplied: 1n,
-        nextRun: 1,
-      });
+  const recovery =
+    checkpoint ??
+    create(RecoverySchema, {
+      causeId: state.causeId,
+      lastApplied: 1n,
+      nextRun: 1,
+    });
   if (state.leaseTransfer) recovery.traceSeq = BigInt(state.traceSeq);
   recovery.actions = actions;
   recovery.commands = await readCommands(turn, recovery.lastApplied);
@@ -345,12 +341,9 @@ export class TurnStore {
     const digest = sha256(toBinary(ParkRequestSchema, request));
     const parked = await this.locked(turnId, async (turn) => {
       const { row, state, db } = turn;
-      const [prior] = await db
-        .select({ digest: agentLoopWaits.digest })
-        .from(agentLoopWaits)
-        .where(and(eq(agentLoopWaits.turnId, turnId), eq(agentLoopWaits.parkId, parkId)));
+      const prior = await waitDigest(db, turnId, parkId);
       if (prior) {
-        if (prior.digest !== digest) reused();
+        if (prior !== digest) reused();
         return create(ParkResponseSchema, { acceptedSeq: seenSeq, parked: true });
       }
       assertEpoch(state, epoch);
@@ -358,39 +351,55 @@ export class TurnStore {
       if (state.stopRequested || !state.branchId) fenced();
       if (await closeIfRevoked(turn)) return;
       const waiting = await db
-        .select({ id: agentLoopActions.id })
-        .from(agentLoopActions)
+        .select({ id: toolRequests.id })
+        .from(toolRequests)
         .where(
           and(
-            eq(agentLoopActions.ownerTurn, turnId),
-            inArray(agentLoopActions.id, waitFor),
-            inArray(agentLoopActions.status, ['pending', 'approved', 'claimed']),
+            eq(toolRequests.ownerTurn, turnId),
+            inArray(toolRequests.id, waitFor),
+            inArray(toolRequests.status, ['pending', 'approved', 'claimed']),
           ),
         );
       if (waiting.length !== waitFor.length) fenced();
-      await db
-        .with(retireLease(turn))
-        .insert(agentLoopWaits)
-        .values({
-          active: true,
+      await saveWait(
+        turn,
+        {
           deadline: new Date(Number(deadlineMs)),
           deploymentId: state.deploymentId,
           digest,
           epoch: state.epoch,
           parkId,
           parkedView: parkedView(checkpoint),
-          recovery: encode(RecoverySchema, recovery),
           seenSeq: state.acceptedSeq,
           turnId,
           waitFor,
-        });
+        },
+        recovery,
+        checkpoint,
+      );
+      await scheduleWait(turn, parkId, new Date(Number(deadlineMs)));
+      const waitStartedAtMs = Date.now();
+      await freezeSettlement(
+        db,
+        turnId,
+        'interrupted',
+        Math.max(
+          0,
+          waitStartedAtMs -
+            (row.startedAt ?? row.createdAt).getTime() -
+            (state.waitDurationMs ?? 0),
+        ),
+        true,
+      );
       await writeState(turn, {
         ...state,
         phase: 'parked',
+        parkId,
+        parkDeadlineMs: Number(deadlineMs),
         leaseTransfer: undefined,
         leaseTransfers: undefined,
         checkpointStoreId: undefined,
-        waitStartedAtMs: Date.now(),
+        waitStartedAtMs,
         leaseUntilMs: undefined,
         pendingCount: waiting.length,
         traceSeq: Math.max(state.traceSeq, Number(recovery.traceSeq)),

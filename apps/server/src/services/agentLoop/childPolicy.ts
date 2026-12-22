@@ -2,7 +2,8 @@ import { create } from '@bufbuild/protobuf';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { agentLoopActions, agents } from '@/database/schemas';
+import { changeTool } from '@/database/models/agentTurn/toolRequests';
+import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -205,15 +206,12 @@ export async function bindChild(
   if (!sameScope(parent.row, owner) || link.target !== agentId || link.args.instruction !== prompt)
     revoked();
   if (child.background && action.waitInTurn) {
-    const [started] = await db
-      .update(agentLoopActions)
-      .set({
-        waitInTurn: false,
-        version: action.version + 1,
-        updatedAt: new Date(),
-      })
-      .where(eq(agentLoopActions.id, action.id))
-      .returning();
+    const started = await changeTool(
+      db,
+      action.id,
+      { waitInTurn: false, version: action.version + 1 },
+      parent.row.id,
+    );
     const command = create(CommandSchema, {
       action: asAction(started),
       commandId: 'child-running:' + action.dispatchId,
