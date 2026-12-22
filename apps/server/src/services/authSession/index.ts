@@ -2,18 +2,15 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { users } from '@lobechat/database/schemas';
 import { eq } from 'drizzle-orm';
 
+import { auth } from '@/auth';
 import { revokeOIDCArtifactsByUserId } from '@/libs/oidc-provider/access-control';
 
 interface SessionStore {
   deleteUserSessions: (userId: string) => Promise<void>;
 }
 
-const getBetterAuthSessionStore = async (): Promise<SessionStore> => {
-  const { auth } = await import('@/auth');
-  const context = await auth.$context;
-
-  return context.internalAdapter;
-};
+const getBetterAuthSessionStore = async (): Promise<SessionStore> =>
+  (await auth.$context).internalAdapter;
 
 /**
  * Signs a user out everywhere, including the device that asks.
