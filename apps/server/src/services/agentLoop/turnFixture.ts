@@ -165,11 +165,11 @@ export function createTurnFixture({
       withLockedTurn(db, deployment, turnId, (turn) =>
         submitCommand(turn, { commandId: id, kind, text: id }, userId),
       );
-    const commit = (seq: bigint, epoch = 1n) => {
+    const commit = (seq: bigint, epoch = 1n, pending?: { actionId: string; callId: string }) => {
       const result = create(ModelResultSchema, {
         attemptId: 'model-1',
         outputText: 'answer',
-        finishReason: 'stop',
+        finishReason: pending ? 'max_steps' : 'stop',
         causeId: acquired.plan?.causeId ?? 'command',
         runs: [
           {
@@ -177,7 +177,13 @@ export function createTurnFixture({
             attemptId: 'model-1',
             provider: acquired.provider,
             model: acquired.model,
-            response: { id: 'response', role: 'assistant', content: 'answer' },
+            actionIds: pending ? [pending.actionId] : [],
+            response: {
+              id: 'response',
+              role: 'assistant',
+              content: 'answer',
+              toolCalls: pending ? [{ id: pending.callId, name: 'read', argumentsJson: '{}' }] : [],
+            },
           },
         ],
       });

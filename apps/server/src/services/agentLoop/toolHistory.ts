@@ -57,6 +57,55 @@ export function initialToolContent(content: string, metadata: unknown) {
   return content;
 }
 
+async function originalCard(
+  { db, row }: LockedTurn,
+  origin: string,
+  actionId: string,
+  callId: string,
+) {
+  const [original] = await db
+    .select({ id: messages.id })
+    .from(messageLinks)
+    .innerJoin(messages, eq(messages.id, messageLinks.messageId))
+    .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+    .where(
+      and(
+        eq(messageLinks.turnId, origin),
+        eq(messageLinks.topicId, row.topicId!),
+        sql`split_part(${messageLinks.logicalId}, '/', 1) = ${actionId}`,
+        eq(messagePlugins.toolCallId, callId),
+        eq(messages.userId, row.userId),
+        sql`${messages.workspaceId} IS NOT DISTINCT FROM ${row.workspaceId}`,
+        sql`${messages.threadId} IS NOT DISTINCT FROM ${row.threadId}`,
+        eq(messages.topicId, row.topicId!),
+        eq(messages.role, 'tool'),
+        notTrashed(messages.isDeleted),
+      ),
+    )
+    .limit(1);
+  return original;
+}
+
+// A denial or timeout after sealing has no next model notification.
+// Update only the visible state, preserving the original provider response
+// and any subsequent edits to the tool message.
+export async function closeToolCard(
+  turn: LockedTurn,
+  action: { originTurn: string; id: string; status: string; proposal: string },
+) {
+  if (!turn.row.topicId || turn.state.accessRevoked) return;
+  const call = decode(ProposalSchema, action.proposal).call;
+  if (!call) fenced();
+  const card = await originalCard(turn, action.originTurn, action.id, call.id);
+  if (!card) return;
+  await turn.db
+    .update(messagePlugins)
+    .set({
+      state: sql`coalesce(${messagePlugins.state},'{}'::jsonb) || jsonb_build_object('status',${action.status}::text)`,
+    })
+    .where(eq(messagePlugins.id, card.id));
+}
+
 /** The worker supplies a provider-compatible user-role notification after a
  * pending tool has already closed. Resolve the durable action and update its
  * display card. Never create a synthetic user message or a second tool reply. */
@@ -84,24 +133,7 @@ export async function projectNotification(turn: LockedTurn, message: ModelMessag
   if (!event) fenced();
   const call = decode(ProposalSchema, event.proposal).call;
   if (!call || call.name !== message.name) fenced();
-  const [original] = await db
-    .select({ id: messages.id })
-    .from(messageLinks)
-    .innerJoin(messages, eq(messages.id, messageLinks.messageId))
-    .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
-    .where(
-      and(
-        eq(messageLinks.turnId, event.origin),
-        eq(messageLinks.topicId, row.topicId!),
-        sql`split_part(${messageLinks.logicalId}, '/', 1) = ${actionId}`,
-        eq(messagePlugins.toolCallId, call.id),
-        eq(messages.userId, row.userId),
-        eq(messages.topicId, row.topicId!),
-        eq(messages.role, 'tool'),
-        notTrashed(messages.isDeleted),
-      ),
-    )
-    .limit(1);
+  const original = await originalCard(turn, event.origin, actionId, call.id);
   // The originating branch may have been deleted. Never recreate it.
   if (!original) return;
   const raw = event.receipt ? decode(ReceiptSchema, event.receipt).resultJson : '';

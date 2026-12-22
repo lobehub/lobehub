@@ -43,9 +43,9 @@ import {
   writeState,
 } from './transaction';
 
-/** Follow-ups and decisions arriving after the seal never change its revision.
- * Their durable command is also the unique cause for the next turn. */
-export async function queueSuccessor(
+/** Record every post-seal input for replay. Only an input requiring more
+ * work is a cause for a new turn. The original seal is immutable. */
+export async function acceptAfterSeal(
   turn: LockedTurn,
   input: Command,
   digest: string,
@@ -68,9 +68,14 @@ export async function queueSuccessor(
     turnId: row.id,
   });
   if (!entry) reused();
-  const next = { ...state, acceptedSeq: seq };
+  const rejected = input.kind === 'decision' && input.action?.status === 'rejected';
+  const next = {
+    ...state,
+    acceptedSeq: seq,
+    pendingCount: rejected ? Math.max(0, state.pendingCount - 1) : state.pendingCount,
+  };
   await writeState(turn, next);
-  const eventId = await enqueue(db, row.id, next, 'followUp');
+  const eventId = rejected ? undefined : await enqueue(db, row.id, next, 'followUp');
   return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
 }
 
@@ -113,6 +118,8 @@ export async function startSuccessor(
   if (!previous || previous.phase !== 'committed' || previous.agentShare) fenced();
   if (previous.pending) return false;
   const cause = decode(CommandSchema, source.command);
+  // Old deliveries may still point at a denial. Never reserve an operation.
+  if (cause.kind === 'decision' && cause.action?.status !== 'approved') return true;
   const turnId =
     'op_go_' + sha256(JSON.stringify([origin, 'successor', cause.commandId])).slice(0, 32);
   const slotMode = source.workspaceId || previous.slotMode === 'exempt' ? 'exempt' : 'counted';

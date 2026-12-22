@@ -20,7 +20,7 @@ import { writeOutcome } from './outcome';
 import { switchRoute } from './plan';
 import { resolveRelay } from './sender';
 import { attemptIdFor, encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
-import { queueSuccessor } from './successor';
+import { acceptAfterSeal } from './successor';
 import { assertStillAuthorized, controlledTurn, readPlan, writeState } from './transaction';
 
 export async function replay(
@@ -169,7 +169,7 @@ export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, a
     ...(input.kind === 'switch' && { model: input.model, provider: input.provider }),
   });
   return state.phase === 'committed'
-    ? queueSuccessor(turn, command, digest, sender)
+    ? acceptAfterSeal(turn, command, digest, sender)
     : appendCommand(turn, command, digest, sender);
 }
 

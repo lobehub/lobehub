@@ -71,13 +71,23 @@ export async function loadStoredActions({ db, row }: LockedTurn, pendingOnly = f
   return actions;
 }
 
-export async function actionOwner(db: LobeChatDatabase, actionId: string) {
+async function actionTurns(db: LobeChatDatabase, actionId: string) {
   const [action] = await db
-    .select({ owner: toolRequests.ownerTurn })
+    .select({ owner: toolRequests.ownerTurn, origin: toolRequests.originTurn })
     .from(toolRequests)
     .where(eq(toolRequests.key, actionKey(actionId)));
   if (!action) throw new ConnectError('Action not found', Code.NotFound);
-  return action.owner;
+  return action;
+}
+
+export async function actionOwner(db: LobeChatDatabase, actionId: string) {
+  return (await actionTurns(db, actionId)).owner;
+}
+
+// Approval belongs to the proposal. Only dispatch moves to the successor.
+// Keep the same Redis identity and PG replay key across the transfer.
+export async function decisionOwner(db: LobeChatDatabase, actionId: string) {
+  return (await actionTurns(db, actionId)).origin;
 }
 
 export async function lockAction({ db, row }: LockedTurn, actionId: string) {

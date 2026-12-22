@@ -57,7 +57,8 @@ import {
   revoked,
   sha256,
 } from './state';
-import { queueSuccessor } from './successor';
+import { acceptAfterSeal } from './successor';
+import { closeToolCard } from './toolHistory';
 import { retainApp } from './toolSessions/app';
 import {
   assertStillAuthorized,
@@ -476,8 +477,10 @@ export async function decide(
     kind: 'decision',
     text: input.text,
   });
+  if (state.phase === 'committed' && updated.status === 'rejected')
+    await closeToolCard(turn, updated);
   return state.phase === 'committed'
-    ? queueSuccessor(turn, command, digest)
+    ? acceptAfterSeal(turn, command, digest)
     : appendCommand(turn, command, digest);
 }
 
@@ -610,7 +613,7 @@ export async function record(
   const queued = evidenceOnly
     ? { eventId: undefined, result: { acceptedSeq: state.acceptedSeq } }
     : state.phase === 'committed'
-      ? await queueSuccessor(turn, command, digest)
+      ? await acceptAfterSeal(turn, command, digest)
       : await appendCommand(turn, command, digest, undefined, inline);
   await completeTool(db, row, {
     acceptedSeq: queued.result.acceptedSeq,
@@ -666,7 +669,16 @@ export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline
     if (action.executor === 'child' && action.dispatchedAt)
       await enqueueChild(turn, action.id, true);
   if (expired.length) turn.controlChanged = true;
-  if (state.phase === 'committed') return;
+  if (state.phase === 'committed') {
+    if (expired.length) {
+      for (const action of expired) await closeToolCard(turn, action);
+      await writeState(turn, {
+        ...state,
+        pendingCount: Math.max(0, state.pendingCount - expired.length),
+      });
+    }
+    return;
+  }
   for (const action of expired) {
     const command = create(CommandSchema, {
       action: asAction(action),

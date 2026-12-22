@@ -13,14 +13,21 @@ import {
   toolRequests,
   toolResults,
 } from '@/database/models/agentTurn/toolRequests';
-import { agentLoopOutbox, agentOperations, agents, asyncTasks, users } from '@/database/schemas';
+import {
+  agentLoopOutbox,
+  agentOperations,
+  agents,
+  asyncTasks,
+  messagePlugins,
+  users,
+} from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
-import { claim, decide, makeReceipt, record, register } from './actions';
+import { claim, decide, expireAction, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
 import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
@@ -432,6 +439,50 @@ describe('durable approval ordering', () => {
     expect(await successors(turnId)).toEqual([]);
     expect(await statuses()).toEqual([{ id: B, status: 'completed' }]);
   });
+  it.each(['reject', 'expire'])(
+    'closes the pending card after seal without a new run on %s',
+    async (decision) => {
+      const { turnId, commit } = await propose();
+      await commit(1n, 1n, { actionId: B, callId: 'call-' + B });
+      const card = async () =>
+        db
+          .select({ state: messagePlugins.state })
+          .from(messagePlugins)
+          .where(eq(messagePlugins.toolCallId, 'call-' + B));
+      expect(await card()).toMatchObject([{ state: { status: 'pending_approval' } }]);
+      const reject = (text = 'declined') =>
+        withLockedTurn(db, deployment, turnId, (turn) =>
+          decide(
+            turn,
+            B,
+            { commandId: 'reject-' + B, version: 1, decision: 'reject', text },
+            userId,
+          ),
+        );
+      if (decision === 'reject') {
+        expect((await reject()).result).toMatchObject({ acceptedSeq: 2, duplicate: false });
+        expect((await reject()).result).toMatchObject({ acceptedSeq: 2, duplicate: true });
+        await expect(reject('other')).rejects.toMatchObject({ code: Code.AlreadyExists });
+      } else {
+        await withLockedTurn(db, deployment, turnId, (turn) => expireAction(turn, [B], true));
+        await expect(reject()).rejects.toMatchObject({ code: Code.FailedPrecondition });
+      }
+      expect(await successors(turnId)).toEqual([]);
+      expect(await card()).toMatchObject([
+        { state: { status: decision === 'reject' ? 'rejected' : 'expired' } },
+      ]);
+      await withLockedTurn(db, deployment, turnId, async (turn) =>
+        expect(turn.state.pendingCount).toBe(0),
+      );
+      await drainOutbox(db, deployment);
+      expect(
+        await db
+          .select({ id: agentOperations.id })
+          .from(agentOperations)
+          .where(eq(agentOperations.userId, userId)),
+      ).toEqual([{ id: turnId }]);
+    },
+  );
   it('starts one successor after a late approval and a lost scheduler lease', async () => {
     const { turnId, approve, commit } = await propose();
     await commit(1n);

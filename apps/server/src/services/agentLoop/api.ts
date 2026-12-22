@@ -26,7 +26,7 @@ import {
 import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
 import { claim, decide, makeReceipt, receiptChange, record, verifyGrant } from './actions';
-import { actionOwner, lockAction } from './actionState';
+import { actionOwner, decisionOwner, lockAction } from './actionState';
 import { recordBrowserTiming } from './browserTiming';
 import { decideProxy, proxyOwner } from './code/ledger';
 import { contextSummary } from './contextSummary';
@@ -180,7 +180,7 @@ export const loopApi = router({
           },
         );
       }
-      const owner = await actionOwner(ctx.serverDB, input.actionId);
+      const owner = await decisionOwner(ctx.serverDB, input.actionId);
       const accepted = await controlledTurn(
         ctx.serverDB,
         config,

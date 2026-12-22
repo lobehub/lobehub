@@ -8,15 +8,34 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { agentLoopOutbox as jobs, agentOperations, agents, users } from '@/database/schemas';
 import { CommandSchema, SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
+import { actionOwner } from './actionState';
+import { loopApi } from './api';
 import { change, confirmControl, publishControl, stage } from './controlReceipt';
 import { controlService } from './delivery';
 import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
 import { controlFeature } from './protocol';
 import { scopeKey, sha256 } from './state';
+import { startSuccessor } from './successor';
 import { controlledTurn, readTurn, withLockedTurn } from './transaction';
-import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
+import {
+  acquireRequest,
+  createAdmissionFixture,
+  createTurnFixture,
+  registerBrowserFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
+
+// Supply the authenticated application context. Keep the actual procedure,
+// permission guards, database, worker and Redis handoff.
+vi.mock('@/server/routers/lambda/aiAgent/procedures', async () => ({
+  aiAgentBaseProcedure: (await import('@trpc/server')).initTRPC.create().procedure,
+}));
+vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+  ...(await original<object>()),
+  requireLoopDeployment: () => deployment,
+}));
 
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -114,6 +133,45 @@ describe.runIf(process.env.LOOP_TEST_CONTROL === '1')('PG → worker control han
     sync.cachedControlRef = 'old';
     expect(await store.sync(sync)).toMatchObject({ useCachedCommands: false, commands: [input] });
     expect(await pending(turnId)).toEqual([]);
+  });
+  it('acknowledges a retried decision through the API after the approved action changes owner', async () => {
+    const store = new TurnStore(db, deployment);
+    const acquire = store.acquire.bind(store);
+    vi.spyOn(store, 'acquire').mockImplementation((input) => {
+      input.capabilities.push(controlFeature);
+      return acquire(input);
+    });
+    const fixture = createTurnFixture({
+      db,
+      deployment,
+      userId,
+      store,
+      send: () => send({ commandId: 'approval-start-' + id }),
+    });
+    const { turnId, commit, actionId } = await registerBrowserFixture(
+      db,
+      deployment,
+      fixture,
+      false,
+    );
+    await commit(1n);
+    const caller = loopApi.createCaller({ userId, serverDB: db } as Parameters<
+      typeof loopApi.createCaller
+    >[0]);
+    const decide = (text = 'ok') =>
+      caller.decision({
+        actionId,
+        body: { commandId: 'approval-' + id, decision: 'approve', text, version: 1 },
+      });
+    expect(await decide()).toMatchObject({ turnId, acceptedSeq: 2, duplicate: false });
+    await startSuccessor(db, deployment, turnId, 2);
+    const next = await actionOwner(db, actionId);
+    expect(next).not.toBe(turnId);
+    const before = (await inspect(next)).head;
+    expect(before).toBeDefined();
+    expect(await decide()).toMatchObject({ turnId: next, acceptedSeq: 2, duplicate: true });
+    await expect(decide('changed')).rejects.toThrow();
+    expect((await inspect(next)).head).toEqual(before);
   });
   it('never exposes a rolled back command and recovers a lost post-commit publication', async () => {
     const { operationId: turnId } = await send({ commandId: 'lost' });
