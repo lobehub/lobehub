@@ -31,7 +31,9 @@ const styles = stylex.create({
 
 interface OwnDeviceQuotaBarProps {
   /** Devices the page lists; a change (one added or removed) reads the quota again. */
-  listedCount: number;
+  listedCount?: number;
+  /** Render only once the pool is full (the connect wizard warns before you set a device up). */
+  onlyWhenFull?: boolean;
   /** Which pool the page lists: the user's own devices, or the workspace's. */
   scope: 'personal' | 'workspace';
 }
@@ -42,15 +44,16 @@ interface OwnDeviceQuotaBarProps {
  * and offers the upgrade. Renders nothing where no limit applies, which is
  * always the case in the open-source build.
  */
-const OwnDeviceQuotaBar = memo<OwnDeviceQuotaBarProps>(({ listedCount, scope }) => {
+const OwnDeviceQuotaBar = memo<OwnDeviceQuotaBarProps>(({ listedCount, onlyWhenFull, scope }) => {
   const { t } = useTranslation('setting');
-  const { data } = useClientDataSWR([OWN_DEVICE_QUOTA_KEY, listedCount], () =>
-    deviceService.getOwnDeviceQuota(),
+  const { data } = useClientDataSWR([OWN_DEVICE_QUOTA_KEY, scope, listedCount], () =>
+    deviceService.getOwnDeviceQuota(scope),
   );
 
   if (!data || data.limit === null) return null;
 
   const full = data.count >= data.limit;
+  if (onlyWhenFull && !full) return null;
   const usageKey =
     scope === 'workspace' ? 'devices.ownQuota.workspaceUsage' : 'devices.ownQuota.usage';
 

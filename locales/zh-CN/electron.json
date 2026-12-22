@@ -1,4 +1,7 @@
 {
+  "gateway.autoEnroll.limitReached": "本机未能加入当前工作区",
+  "gateway.autoEnroll.limitReachedAction": "查看设备",
+  "gateway.autoEnroll.limitReachedDesc": "工作区设备数已达套餐上限。请从工作区移除设备或升级工作区套餐，再到设备页把本机共享进来。",
   "gateway.autoEnroll.success": "已将本机添加为当前工作区的私人设备，仅你可以在上面运行助理。",
   "gateway.enableConnection": "连接到网关",
   "gateway.error.authRejected": "设备网关拒绝了当前登录凭证。请重试或重新登录；若仍有问题，请联系服务器管理员检查网关配置。",
