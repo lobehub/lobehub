@@ -1,3 +1,4 @@
+import { isLocalProvider } from 'model-bank/modelProviders';
 import { useRef } from 'react';
 import useSWR from 'swr';
 
@@ -31,10 +32,18 @@ export const useClientLlmWaitResume = (): void => {
   const isReady = useUserStore((s) => s.isUserStateInit && !!s.isSignedIn);
   const relayEnabled = useServerConfigStore((s) => !!s.featureFlags.enableLlmRelay);
   const agentGatewayUrl = useServerConfigStore((s) => s.serverConfig.agentGatewayUrl);
+  const llmRelayAvailable = useServerConfigStore((s) => !!s.serverConfig.llmRelayAvailable);
   const providersReady = useAiInfraStore((s) => (s.enabledAiProviders?.length ?? 0) > 0);
+  const hasLocalProvider = useAiInfraStore((s) =>
+    (s.enabledAiProviders ?? []).some((provider) => isLocalProvider(provider.id)),
+  );
 
   useSWR(
-    isReady && relayEnabled && agentGatewayUrl && providersReady
+    isReady &&
+      !!agentGatewayUrl &&
+      llmRelayAvailable &&
+      (relayEnabled || hasLocalProvider) &&
+      providersReady
       ? gatewayKeys.clientLlmWaits()
       : null,
     async () => {

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   memberPicks: {} as Record<string, string>,
   ownerId: undefined as string | undefined,
   preferenceLoading: false,
+  relayDeploymentAvailable: false,
   relayEnabled: false,
   settingsReady: true,
   setGoalAgent: vi.fn(),
@@ -80,7 +81,12 @@ vi.mock('@/store/aiInfra', () => ({
 }));
 vi.mock('@/store/serverConfig', () => ({
   useServerConfigStore: (selector: (s: any) => unknown) =>
-    selector({ featureFlags: { enableLlmRelay: mocks.relayEnabled } }),
+    selector({
+      featureFlags: { enableLlmRelay: mocks.relayEnabled },
+      serverConfig: mocks.relayDeploymentAvailable
+        ? { agentGatewayUrl: 'wss://gateway', llmRelayAvailable: true }
+        : {},
+    }),
 }));
 vi.mock('@/store/home', () => ({ useHomeStore: (selector: (s: any) => unknown) => selector({}) }));
 vi.mock('@/store/home/selectors', () => ({
@@ -109,6 +115,7 @@ beforeEach(() => {
   mocks.loadedAgents = new Set(['agt_old', 'agt_exec']);
   mocks.lockedAgents = new Set();
   mocks.preferenceLoading = false;
+  mocks.relayDeploymentAvailable = false;
   mocks.relayEnabled = false;
 });
 
@@ -304,5 +311,12 @@ describe('useGoalAgentModel', () => {
     expect(result.current.planner.providerIds).toEqual(['openai', 'google']);
     // Only planning is restricted.
     expect(result.current.executor).not.toHaveProperty('providerIds');
+  });
+
+  it('offers the planner no local provider when the deployment relays them without the flag', () => {
+    mocks.relayDeploymentAvailable = true;
+
+    const { result } = renderHook(() => useGoalAgentModel({ goalId: 'goal_1' }));
+    expect(result.current.planner.providerIds).toEqual(['openai', 'google']);
   });
 });

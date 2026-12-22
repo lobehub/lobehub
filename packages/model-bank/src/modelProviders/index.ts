@@ -281,6 +281,9 @@ export const isProviderDisableBrowserRequest = (id: string) => {
  */
 const LOCAL_FETCH_ON_CLIENT_PROVIDERS = new Set(['lmstudio', 'magpie', 'ollama', 'unsloth']);
 
+/** Whether `id` is a provider that runs on the user's own machine (Ollama, LM Studio, …). */
+export const isLocalProvider = (id: string) => LOCAL_FETCH_ON_CLIENT_PROVIDERS.has(id);
+
 export interface ProviderFetchOnClientConfig {
   /** The user's choice, else the deployment's override for the provider. */
   fetchOnClient?: boolean;
