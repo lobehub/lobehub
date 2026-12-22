@@ -297,7 +297,6 @@ export default {
   'ModelSwitchPanel.favoriteSaveFailed': 'Could not save your favorite. Please try again.',
   'ModelSwitchPanel.favoritesEmpty':
     'No favorites yet. Click the star next to a model to add it here.',
-  'ModelSwitchPanel.footer.settings': 'Model settings',
   'ModelSwitchPanel.free': 'Free',
   'ModelSwitchPanel.meta.price': 'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
   'ModelSwitchPanel.meta.price.credits':
@@ -309,6 +308,7 @@ export default {
   'ModelSwitchPanel.providerRail': 'Model providers',
   'ModelSwitchPanel.removeFavorite': 'Remove from Favorites',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
+  'ModelSwitchPanel.settings': 'Model settings',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
   'MultiImagesUpload.actions.uploadMore': 'Click or drag to upload more',
