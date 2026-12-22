@@ -13,7 +13,9 @@ import {
   requireOperationGateway,
 } from './gatewayStartRequest';
 
-vi.mock('@/services/aiAgent', () => ({ aiAgentService: { refreshGatewayToken: vi.fn() } }));
+vi.mock('@/services/aiAgent', () => ({
+  aiAgentService: { refreshGatewayToken: vi.fn(), interruptTask: vi.fn() },
+}));
 vi.mock('@/services/shareChat', () => ({ shareChatService: { refreshGatewayToken: vi.fn() } }));
 vi.mock('@/helpers/gatewayMode', () => ({
   getGatewayServerConfig: () => ({}),
@@ -41,6 +43,14 @@ describe('resuming a Go turn', () => {
       expect.objectContaining({ generation: 3, kind: 'stop' }),
     );
   });
+  it('never redirects a Go cancellation with an incomplete binding to the legacy service', async () => {
+    await expect(
+      interruptGatewayTaskOrThrow({ operationId: 'op' }, { engine: 'go-v1' }),
+    ).rejects.toThrow();
+    expect(aiAgentService.interruptTask).not.toHaveBeenCalled();
+    expect(loop.command).not.toHaveBeenCalled();
+  });
+
   it.each([{ turnId: 'other' }, { operationId: 'other' }, { scope: 'workspace' }])(
     'does not stop a changed binding %s',
     async (changed) => {

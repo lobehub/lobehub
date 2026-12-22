@@ -1248,21 +1248,24 @@ export class GatewayActionImpl {
 
     // Target the accepted operation, even when the topic was upgraded mid-run.
     this.#get().onOperationCancel(gatewayOpId, async () => {
-      await interruptGatewayTaskOrThrow(
-        {
-          operationId: result.operationId,
-          topicId: result.topicId,
-        },
-        result,
-        { agentShareId, topicId: result.topicId },
-      );
+      const { operationId, topicId } = result;
+      await interruptGatewayTaskOrThrow({ operationId, topicId }, result, {
+        agentShareId,
+        topicId,
+      });
       if (agentShareId || independentThread) return;
-      if (result.topicId) {
+      // A legacy stop returns the queue to this tab. Go keeps it editable on every device.
+      if (result.engine !== 'go-v1')
+        await serverSteerQueue.reclaimServerQueuedMessages(
+          this.#get,
+          messageMapKey(resolvedMessageContext),
+        );
+      if (topicId) {
         this.#settleLocalTopicAfterConfirmedStop({
           agentId: resolvedMessageContext.agentId,
           groupId: resolvedMessageContext.groupId,
-          operationId: result.operationId,
-          topicId: result.topicId,
+          operationId,
+          topicId,
         });
       }
     });
@@ -1583,12 +1586,9 @@ export class GatewayActionImpl {
     this.#get().onOperationCancel(gatewayOpId, async () => {
       await interruptGatewayTaskOrThrow({ operationId }, params, { agentShareId, topicId });
       if (agentShareId || independentThread) return;
-
-      this.#settleLocalTopicAfterConfirmedStop({
-        agentId: context.agentId,
-        operationId,
-        topicId,
-      });
+      if (params.engine !== 'go-v1')
+        await serverSteerQueue.reclaimServerQueuedMessages(this.#get, messageMapKey(context));
+      this.#settleLocalTopicAfterConfirmedStop({ agentId: context.agentId, operationId, topicId });
     });
 
     // Get a fresh JWT token (original expired after 5 min). NOT_FOUND: no running

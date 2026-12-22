@@ -118,10 +118,11 @@ export const interruptGatewayTaskOrThrow = async (
       .catch((err) => console.error('[Gateway] share interruptTask failed:', err));
     return;
   }
-  if (run?.engine === 'go-v1' && run.turnId) {
+  if (run?.engine === 'go-v1') {
     // A paused turn keeps its identity across worker generations. Stop is
     // scoped to the operation the user saw, even if a newer topic run exists.
-    if (!params.operationId) throw new Error('[Gateway] Missing Go operation to cancel');
+    if (!params.operationId || !run.turnId)
+      throw new Error('[Gateway] Missing Go operation or turn to cancel');
     const client = createLoopClient();
     const current = await client.view(params.operationId);
     if (
