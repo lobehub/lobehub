@@ -13,7 +13,10 @@ interface PortalViewersOptions {
   closeSession: (sessionId: string) => void;
   createChannel: () => { port1: MessagePortMain; port2: MessagePortMain };
   /** `start` runs once the host holds the page's port. */
-  openSession: (deviceId: string | undefined) => {
+  openSession: (
+    deviceId: string | undefined,
+    relayOnly: boolean | undefined,
+  ) => {
     host: Pick<HostHandle, 'send'>;
     sessionId: string;
     start?: () => void;
@@ -30,9 +33,9 @@ export class PortalViewers {
 
   constructor(private readonly options: PortalViewersOptions) {}
 
-  open(page: ViewerPage, deviceId: string | undefined) {
+  open(page: ViewerPage, deviceId: string | undefined, relayOnly?: boolean) {
     this.endPageSession(page.id);
-    const { host, sessionId, start } = this.options.openSession(deviceId);
+    const { host, sessionId, start } = this.options.openSession(deviceId, relayOnly);
     const { port1, port2 } = this.options.createChannel();
     host.send({ type: 'attach-viewer' }, [port1]);
     start?.();
