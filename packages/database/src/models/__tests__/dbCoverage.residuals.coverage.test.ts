@@ -96,7 +96,7 @@ describe('DeviceExecGrantModel.findById', () => {
     });
 
     expect((await model.findById(grant.id))?.id).toBe(grant.id);
-    expect(await model.findById('dbcov-missing-grant')).toBeUndefined();
+    expect(await model.findById('00000000-0000-4000-8000-000000000000')).toBeUndefined();
 
     const otherWorkspace = new DeviceExecGrantModel(serverDB, otherWorkspaceId);
     expect(await otherWorkspace.findById(grant.id)).toBeUndefined();
