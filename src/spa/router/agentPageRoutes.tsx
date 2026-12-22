@@ -24,6 +24,7 @@ import {
   agentSelfLearningRouteMeta,
   agentShareRouteMeta,
   agentShareVisitorTopicRouteMeta,
+  agentSkillDetailRouteMeta,
   agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
@@ -142,6 +143,15 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentSkillsRouteMeta },
     path: 'skills',
+  },
+  // One of the agent's own skills, opened from the agent sidebar's Skills group.
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/skills/[skillId]'),
+      'Desktop > Chat > Skill Detail',
+    ),
+    handle: { meta: agentSkillDetailRouteMeta },
+    path: 'skills/:skillId',
   },
   {
     element: dynamicElement(
