@@ -62,13 +62,14 @@ const resolveAgentGatewayProtocol = (): 1 | 2 => {
 };
 
 /**
- * The client compares origins, so a `LOBEHUB_URL` with a path is not exposed: an
- * origin alone would make it build and match links the host does not serve.
+ * The client compares origins, so a base URL with a path is not exposed: an origin
+ * alone would make it build and match links the host does not serve.
  */
 const getFileLinkOrigin = () => {
-  if (!appEnv.LOBEHUB_URL) return undefined;
+  const fileLinkBase = appEnv.EDGE_URL || appEnv.LOBEHUB_URL;
+  if (!fileLinkBase) return undefined;
 
-  const { origin, pathname } = new URL(appEnv.LOBEHUB_URL);
+  const { origin, pathname } = new URL(fileLinkBase);
   return pathname === '/' ? { fileLinkOrigin: origin } : undefined;
 };
 

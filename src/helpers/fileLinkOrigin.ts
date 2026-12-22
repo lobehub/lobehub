@@ -27,7 +27,7 @@ const getAppOrigins = (): string[] => {
   return remoteServerUrl ? [remoteServerUrl] : [];
 };
 
-/** The host the server builds `/f/:id` links on (`LOBEHUB_URL`), when it names one. */
+/** The host the server builds `/f/:id` links on (`EDGE_URL` or `LOBEHUB_URL`), if any. */
 const getConfiguredOrigin = () => getServerConfigStoreState()?.serverConfig?.fileLinkOrigin;
 
 /**
@@ -40,8 +40,8 @@ const getConfiguredOrigin = () => getServerConfigStoreState()?.serverConfig?.fil
  * but older file proxy links were written with the server's `APP_URL`
  * (`OFFICIAL_URL`), so both origins count as the official cloud.
  *
- * A deployment that sets `LOBEHUB_URL` builds file links on that host, which
- * can differ from the one the client runs on, so its origin counts too.
+ * A deployment that sets `EDGE_URL` or `LOBEHUB_URL` builds file links on that
+ * host, which can differ from the one the client runs on, so its origin counts too.
  */
 export const getFileLinkOrigins = (): string[] => {
   if (typeof window === 'undefined') return [];
