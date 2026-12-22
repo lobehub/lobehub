@@ -184,3 +184,16 @@ describe('Go visitor routing', () => {
     expect(aiAgentService.refreshGatewayToken).not.toHaveBeenCalled();
   });
 });
+
+it('asks for the original thread and operation when refreshing a Go ticket', async () => {
+  vi.mocked(aiAgentService.refreshGatewayToken).mockResolvedValueOnce({
+    engine: 'go-v1',
+    operationId: 'op',
+    token: 'ticket',
+  });
+  await refreshOperationTicket('topic', undefined, 'go-v1', 'op', 'thread');
+  expect(aiAgentService.refreshGatewayToken).toHaveBeenCalledWith('topic', {
+    threadId: 'thread',
+    operationId: 'op',
+  });
+});

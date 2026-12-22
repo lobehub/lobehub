@@ -108,7 +108,11 @@ export interface ChannelExecutionBinding {
 
 export interface AgentTurnHead {
   agentId: string | null;
-  appContext: { sourceMessageId?: string; channelBinding?: ChannelExecutionBinding } | null;
+  appContext: {
+    sourceMessageId?: string;
+    channelBinding?: ChannelExecutionBinding;
+    scope?: string | null;
+  } | null;
   chatGroupId: string | null;
   createdAt: Date;
   id: string;

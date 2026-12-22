@@ -57,6 +57,30 @@ export const followQueuedTurn = async (
       successorTurnId = view.successorTurnId;
     }
     if (!visible()) return;
+    if (context.threadId) {
+      const { threadId } = context;
+      const { runningOperation: thread } = await loop.client.actions(topicId, threadId);
+      if (!visible()) return;
+      if (thread?.operationId === operationId) continue;
+      await get().refreshMessages({
+        agentId,
+        topicId,
+        threadId,
+        workspaceSlug,
+        scope: context.scope,
+      });
+      if (
+        visible() &&
+        thread?.threadId === threadId &&
+        thread.topicId === topicId &&
+        thread.agentId === agentId &&
+        thread.engine === 'go-v1' &&
+        thread.turnId === successorTurnId &&
+        thread.operationId === successorTurnId
+      )
+        await get().reconnectToGatewayOperation({ ...thread, workspaceSlug });
+      return;
+    }
     const topic = (await get().refreshTopicDetail(topicId, true)) as ChatTopic | undefined;
     if (!visible()) return;
     const meta = topic?.metadata ?? get().topicDetailMap?.[topicId]?.metadata;

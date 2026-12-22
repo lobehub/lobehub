@@ -70,6 +70,7 @@ export const refreshOperationTicket = async (
   agentShareId?: string,
   engine: AgentHarness = 'legacy',
   operationId?: string,
+  threadId?: string | null,
 ) => {
   const refreshed: {
     gatewayUrl?: string;
@@ -79,7 +80,9 @@ export const refreshOperationTicket = async (
     operationId?: string;
   } = agentShareId
     ? await shareChatService.refreshGatewayToken(agentShareId, topicId)
-    : await aiAgentService.refreshGatewayToken(topicId);
+    : engine === 'go-v1' && threadId && operationId
+      ? await aiAgentService.refreshGatewayToken(topicId, { threadId, operationId })
+      : await aiAgentService.refreshGatewayToken(topicId);
   if ((refreshed.engine ?? 'legacy') !== engine) {
     throw new Error('[Gateway] The running operation changed engines');
   }

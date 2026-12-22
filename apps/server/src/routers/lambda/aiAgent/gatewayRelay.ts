@@ -10,7 +10,7 @@ import {
 } from '@/server/modules/AgentLoop/configuration';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
 import { readTurn } from '@/server/services/agentLoop/transaction';
-import { authorizeProjection } from '@/server/services/agentLoop/views';
+import { authorizeProjection, threadProjection } from '@/server/services/agentLoop/views';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -87,7 +87,14 @@ export const gatewayRelayRouter = router({
    * Used when reconnecting after page reload (original token expired).
    */
   refreshGatewayToken: aiAgentProcedure
-    .input(z.object({ topicId: z.string() }))
+    .input(
+      z.object({
+        topicId: z.string(),
+        thread: z
+          .object({ threadId: z.string().min(1).max(512), operationId: z.string().min(1).max(256) })
+          .optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       // Verify the topic belongs to this user and has a running operation.
       // Use the creator-facing finder: a creator must not mint a token
@@ -98,10 +105,21 @@ export const gatewayRelayRouter = router({
       // Same liveness check as `shareChat.refreshGatewayToken`: the marker is
       // cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
-      const runningOperation = topic?.metadata?.runningOperation;
+      const thread =
+        input.thread && topic?.metadata?.harness === 'go-v1'
+          ? await threadProjection(
+              ctx.serverDB,
+              requireLoopDeployment(),
+              ctx,
+              input.topicId,
+              input.thread.threadId,
+              input.thread.operationId,
+            )
+          : undefined;
+      const runningOperation = input.thread ? thread?.marker : topic?.metadata?.runningOperation;
       if (
         !runningOperation ||
-        !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation))
+        (!thread && !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation)))
       ) {
         // An expected answer, not a server fault: keep it out of the error log.
         const error = new TRPCError({
@@ -116,8 +134,9 @@ export const gatewayRelayRouter = router({
       if (runningOperation.engine === 'go-v1') {
         const deployment = requireLoopDeployment();
         const operationId = runningOperation.operationId;
-        const turn = await readTurn(ctx.serverDB, deployment, operationId);
-        const scope = await authorizeProjection(turn, ctx);
+        const scope =
+          thread?.scope ??
+          (await authorizeProjection(await readTurn(ctx.serverDB, deployment, operationId), ctx));
         return {
           engine: 'go-v1' as const,
           operationId,

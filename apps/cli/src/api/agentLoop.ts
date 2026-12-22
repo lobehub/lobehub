@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { LoopCommandInput, LoopToolAnswer, LoopViewSnapshot } from '@lobechat/types';
 import {
   loopCommandResultSchema,
+  loopPendingActionsSchema,
   loopToolAnswerResultSchema,
   loopToolInputSchema,
   loopViewSnapshotSchema,
@@ -71,6 +72,25 @@ export async function readLoopView(
   const view = loopViewSnapshotSchema.parse(await response.json());
   if (view.operationId !== operationId) throw new Error('Unexpected operation in turn snapshot.');
   return view;
+}
+
+export async function readLoopThread(
+  agentId: string,
+  topicId: string,
+  threadId: string,
+  workspaceId?: string,
+) {
+  const query = new URLSearchParams({ topicId, threadId });
+  const response = await request('actions?' + query.toString(), { workspaceId });
+  if (!response.ok)
+    throw new Error('Could not read the active thread (HTTP ' + response.status + ').');
+  const { runningOperation: active } = loopPendingActionsSchema.parse(await response.json());
+  if (
+    active &&
+    (active.agentId !== agentId || active.topicId !== topicId || active.threadId !== threadId)
+  )
+    throw new Error('Conversation changed while reading the active thread.');
+  return active;
 }
 
 /** Only an explicit conflict permits another delivery attempt. A lost

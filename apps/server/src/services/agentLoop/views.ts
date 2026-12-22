@@ -7,6 +7,7 @@ import { interactions as sessions } from '@/database/models/agentTurn/interactio
 import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
 import { agentLoopOutbox, agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { branchHead } from '@/database/utils/loopBranch';
 import { withoutLoopShare } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -101,6 +102,51 @@ async function ownerActions(turn: LockedTurn) {
   return actions;
 }
 
+export async function threadProjection(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  caller: Scope,
+  topicId: string,
+  threadId: string,
+  expected?: string,
+) {
+  const head = await branchHead(db, caller, topicId, threadId);
+  if (!head?.activeTurnId || (expected && expected !== head.activeTurnId)) return;
+  const turn = await readTurn(db, deployment, head.activeTurnId);
+  const { row, state } = turn;
+  // A thread may finish, move to another generation or disappear before the
+  // ticket request. Never substitute the Topic or a delegated child.
+  if (
+    !row.agentId ||
+    row.topicId !== topicId ||
+    row.threadId !== threadId ||
+    state.child ||
+    state.agentShare ||
+    state.phase === 'committed' ||
+    row.status !== 'idle' ||
+    state.generation < head.generation ||
+    state.branchId !== head.id
+  )
+    return;
+  const scope = await authorizeProjection(turn, caller);
+  return {
+    scope,
+    marker: {
+      engine: 'go-v1' as const,
+      agentId: row.agentId,
+      topicId,
+      threadId,
+      operationId: row.id,
+      turnId: row.id,
+      assistantMessageId: state.assistantMessageId,
+      generation: state.generation,
+      scope: row.appContext?.scope ?? 'thread',
+      heteroType: state.external?.agentType ?? null,
+      startedAt: (row.startedAt ?? row.createdAt).toISOString(),
+    },
+  };
+}
+
 export async function pendingActions(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
@@ -142,7 +188,10 @@ export async function pendingActions(
         items.push({ operationId, action });
     }
   }
-  return { items };
+  const active = threadId
+    ? await threadProjection(db, deployment, caller, topicId, threadId)
+    : undefined;
+  return { items, ...(active && { runningOperation: active.marker }) };
 }
 
 export async function snapshot(

@@ -14,6 +14,7 @@ const branch = vi.hoisted(() => ({
   user: 'u1',
   workspace: 'w1',
   actions: vi.fn(),
+  reconnect: vi.fn(),
   follow: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/store/user', () => ({ useUserStore: () => branch.user }));
@@ -21,6 +22,7 @@ vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: { userId: () =>
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => branch.workspace,
 }));
+vi.mock('@/hooks/useGatewayReconnect', () => ({ useGatewayReconnect: branch.reconnect }));
 vi.mock('@/store/chat', () => ({ useChatStore: () => undefined }));
 vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/loopSession', () => ({
   followQueuedTurn: branch.follow,
@@ -54,6 +56,7 @@ describe('device approval', () => {
   beforeEach(() => {
     branch.actions.mockReset();
     branch.follow.mockClear();
+    branch.reconnect.mockClear();
   });
   afterEach(cleanup);
   const card = (action: LoopAction, decide = vi.fn()) => (
@@ -76,6 +79,23 @@ describe('device approval', () => {
   const offered = {
     items: [{ operationId: 'op', action: { ...fixture, workingDirectory: '/approved' } }],
   };
+  it('only resumes a fresh marker for the rendered thread when reloading an empty approval list', async () => {
+    const marker = {
+      topicId: 'topic',
+      agentId: 'agent',
+      threadId: 'branch',
+      operationId: 'thread-op',
+      engine: 'go-v1',
+      assistantMessageId: 'reply',
+    };
+    branch.actions.mockResolvedValue({ items: [], runningOperation: marker });
+    const view = render(pending('branch'));
+    await waitFor(() => expect(branch.reconnect).toHaveBeenCalledWith('topic', marker, 'agent'));
+    branch.reconnect.mockClear();
+    view.rerender(pending('other'));
+    await waitFor(() => expect(branch.actions).toHaveBeenCalledTimes(2));
+    expect(branch.reconnect).not.toHaveBeenCalledWith('topic', marker, 'agent');
+  });
   it('refreshes on focus and online and cannot follow after permission was denied', async () => {
     branch.actions
       .mockResolvedValueOnce(offered)

@@ -113,6 +113,7 @@ export interface ConnectGatewayParams {
    * Enable resume buffering for reconnect scenarios (default: false)
    */
   resumeOnConnect?: boolean;
+  threadId?: string | null;
   /**
    * Auth token for the Gateway
    */

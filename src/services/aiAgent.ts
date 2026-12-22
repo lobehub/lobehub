@@ -465,8 +465,12 @@ class AiAgentService {
    */
   async refreshGatewayToken(
     topicId: string,
+    thread?: { threadId: string; operationId: string },
   ): Promise<{ engine?: AgentHarness; operationId?: string; scope?: string; token: string }> {
-    return await lambdaClient.aiAgent.refreshGatewayToken.query({ topicId });
+    return await lambdaClient.aiAgent.refreshGatewayToken.query({
+      topicId,
+      ...(thread && { thread }),
+    });
   }
 
   /**

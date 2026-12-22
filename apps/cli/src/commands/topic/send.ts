@@ -12,7 +12,7 @@ import { generateEntityId } from '@lobechat/utils/entityId';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
-import { queueLoopFollowUp, startCliTurn } from '../../api/agentLoop';
+import { queueLoopFollowUp, readLoopThread, startCliTurn } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
@@ -114,9 +114,11 @@ export const sendToConversation = async (
         throw new Error(`Topic ${topicId} changed while sending. Refresh the conversation.`);
       }
       const active = current.metadata.runningOperation;
-      const running = [active, ...(active?.childOperations ?? [])].find(
-        (turn) => turn && (turn.threadId ?? null) === (threadId ?? null),
-      );
+      const running = threadId
+        ? await readLoopThread(topic.agentId, topicId, threadId, params.workspaceId)
+        : active?.threadId
+          ? undefined
+          : active;
       if (running) {
         if (running.engine !== 'go-v1' || running.heteroType)
           throw new Error(`Wait for the current turn of ${topicId} to finish before sending.`);

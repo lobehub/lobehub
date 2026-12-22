@@ -4,7 +4,6 @@ import {
   loopActionClaimResultSchema,
   type LoopActionDecision,
   loopActionDecisionSchema,
-  loopActionSchema,
   type LoopBrowserTiming,
   loopBrowserTimingSchema,
   type LoopCommandInput,
@@ -15,6 +14,7 @@ import {
   loopCompactionResultSchema,
   loopContextSchema,
   loopContextSummarySchema,
+  loopPendingActionsSchema,
   type LoopReceiptInput,
   loopReceiptInputSchema,
   loopReceiptResultSchema,
@@ -30,11 +30,7 @@ import { getBusinessTrpcHeaders } from '@/business/client/trpc-headers';
 
 import { createClientHeaders, createHeaderWithAuth } from './_auth';
 
-const pendingActionSchema = z.object({
-  items: z.array(z.object({ action: loopActionSchema, operationId: z.string().min(1) })),
-});
-
-export type PendingLoopAction = z.infer<typeof pendingActionSchema>['items'][number];
+export type PendingLoopAction = z.infer<typeof loopPendingActionsSchema>['items'][number];
 
 export interface LoopPreviewQuery {
   agentId: string;
@@ -113,7 +109,7 @@ export const createLoopClient = (workspaceId?: string | null) => {
     actions: (topicId: string, threadId?: string | null, signal?: AbortSignal) => {
       const query = new URLSearchParams({ topicId });
       if (threadId) query.set('threadId', threadId);
-      return request(`actions?${query.toString()}`, pendingActionSchema, undefined, signal);
+      return request(`actions?${query.toString()}`, loopPendingActionsSchema, undefined, signal);
     },
     toolInput: (actionId: string, signal?: AbortSignal) =>
       request(

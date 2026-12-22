@@ -11,11 +11,19 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 vi.mock('./loopSubscription', () => ({ LoopSubscription: vi.fn() }));
 vi.mock('./loopBrowserActions', () => ({ bindBrowserActions: vi.fn() }));
 
-const setup = () => {
+const setup = (thread = true) => {
   const view = vi
     .fn()
     .mockResolvedValue({ operationId: 'first', scope: 'owner', successorTurnId: 'next' });
-  const running = { engine: 'go-v1', operationId: 'next', turnId: 'next', threadId: 'branch' };
+  const running = {
+    topicId: 'topic',
+    agentId: 'agent',
+    engine: 'go-v1',
+    operationId: 'next',
+    turnId: 'next',
+    threadId: thread ? 'branch' : undefined,
+  };
+  const actions = vi.fn().mockResolvedValue({ items: [], runningOperation: running });
   const refreshTopicDetail = vi.fn().mockResolvedValue({ metadata: { runningOperation: running } });
   const reconnectToGatewayOperation = vi.fn();
   const refreshMessages = vi.fn();
@@ -29,15 +37,15 @@ const setup = () => {
     followQueuedTurn(
       () => store as unknown as ChatStore,
       {
-        client: { view } as unknown as Parameters<typeof followQueuedTurn>[1]['client'],
+        client: { view, actions } as unknown as Parameters<typeof followQueuedTurn>[1]['client'],
         operationId: 'first',
         topicId: 'topic',
       },
-      { agentId: 'agent', threadId: 'branch' },
+      { agentId: 'agent', threadId: thread ? 'branch' : undefined },
       'workspace',
       successor,
     );
-  return { start, store, view, running };
+  return { start, store, view, running, actions };
 };
 
 describe('post-completion handoff', () => {
@@ -49,7 +57,7 @@ describe('post-completion handoff', () => {
     vi.useRealTimers();
   });
   it('waits for a durable successor marker before reconnecting once', async () => {
-    const { start, view, store, running } = setup();
+    const { start, view, store, running } = setup(false);
     view.mockResolvedValueOnce({ operationId: 'first', scope: 'owner', pendingFollowUp: true });
     store.refreshTopicDetail.mockResolvedValueOnce({
       metadata: { lastSettledOperationId: 'first' },
@@ -64,8 +72,25 @@ describe('post-completion handoff', () => {
       expect.objectContaining({ ...running, topicId: 'topic', agentId: 'agent' }),
     );
   });
+  it('follows the queued thread independently from a simultaneous root operation', async () => {
+    const { start, store, actions, running } = setup();
+    store.refreshTopicDetail.mockResolvedValue({
+      metadata: { runningOperation: { operationId: 'main' } },
+    });
+    const done = start('next');
+    await vi.runAllTimersAsync();
+    await done;
+    expect(actions).toHaveBeenCalledWith('topic', 'branch');
+    expect(store.refreshMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: 'branch', topicId: 'topic' }),
+    );
+    expect(store.reconnectToGatewayOperation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining(running),
+    );
+  });
   it('refreshes history without opening a socket for an already settled successor', async () => {
-    const { start, view, store } = setup();
+    const { start, view, store, actions } = setup();
+    actions.mockResolvedValue({ items: [] });
     store.refreshTopicDetail.mockResolvedValue({ metadata: { lastSettledOperationId: 'next' } });
     const done = start('next');
     await vi.runAllTimersAsync();
@@ -83,7 +108,7 @@ describe('post-completion handoff', () => {
     'engine',
     'unrelated',
   ] as const)('rejects a stale %s during handoff', async (reason) => {
-    const { start, view, store, running } = setup();
+    const { start, view, store, running } = setup(false);
     const done = start();
     if (reason === 'navigation') store.activeTopicId = 'other';
     if (reason === 'workspace') workspace.mockReturnValue('other');

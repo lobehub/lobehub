@@ -352,3 +352,26 @@ export const loopReceiptResultSchema = z.object({
   version: seq,
 });
 export type LoopReceiptResult = z.infer<typeof loopReceiptResultSchema>;
+
+/** Projected from the authenticated thread head. Independent threads never
+ * replace the main topic's runningOperation or inherit a sibling's ticket. */
+export const loopThreadOperationSchema = z
+  .object({
+    agentId: id,
+    topicId: id,
+    threadId: id,
+    operationId: id,
+    turnId: id,
+    assistantMessageId: id,
+    engine: z.literal('go-v1'),
+    generation: seq,
+    scope: z.string().optional(),
+    heteroType: z.string().nullish(),
+    startedAt: z.string().optional(),
+  })
+  .refine((m) => m.turnId === m.operationId);
+
+export const loopPendingActionsSchema = z.object({
+  items: z.array(z.object({ action: loopActionSchema, operationId: id })),
+  runningOperation: loopThreadOperationSchema.optional(),
+});

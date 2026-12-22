@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import InlineErrorText from '@/components/InlineErrorText';
 import { LoopContextTrigger } from '@/features/ChatInput/ActionBar/Token/loopContextTrigger';
+import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { createLoopClient, LoopRequestError, type PendingLoopAction } from '@/services/agentLoop';
 import { useChatStore } from '@/store/chat';
 import { watchLoopSuccessors } from '@/store/chat/slices/agentRun/actions/transports/gateway/loopApprovalHints';
@@ -54,20 +55,15 @@ const BranchApprovals = ({
   const client = useMemo(() => createLoopClient(workspaceId), [workspaceId]);
   const active = loop?.operationId;
   const previous = useRef<PendingLoopAction[] | undefined>(undefined);
-  const {
-    data: items,
-    error,
-    isValidating,
-    mutate,
-  } = useLoopControl(
+  const { data, error, isValidating, mutate } = useLoopControl(
     'loop-pending-approvals',
-    async (signal) => (await client.actions(topicId, threadId, signal)).items,
+    (signal) => client.actions(topicId, threadId, signal),
     {
       onError: (cause) => {
         if (cause instanceof LoopRequestError && [401, 403, 404, 410].includes(cause.status))
           previous.current = undefined;
       },
-      onSuccess: (items) => {
+      onSuccess: ({ items }) => {
         const resolved = resolvedApprovals(previous.current, items, active);
         previous.current = items;
         // Only a trusted branch reread can confirm another tab's decision.
@@ -82,6 +78,20 @@ const BranchApprovals = ({
       },
       revalidateOnFocus: true,
     },
+  );
+  const items = data?.items;
+  const marker = data?.runningOperation;
+  useGatewayReconnect(
+    topicId,
+    !error &&
+      !active &&
+      threadId &&
+      marker?.threadId === threadId &&
+      marker.topicId === topicId &&
+      marker.agentId === agentId
+      ? marker
+      : undefined,
+    agentId,
   );
   const refresh = useCallback(() => {
     void mutate();

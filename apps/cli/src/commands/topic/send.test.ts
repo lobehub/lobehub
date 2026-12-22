@@ -221,6 +221,50 @@ describe('lh topic send', () => {
   });
 
   describe('lh message reply', () => {
+    it('follows the sender thread instead of the simultaneous main turn', async () => {
+      client.message.getMessageOrigin.query.mockResolvedValue({
+        agentSender: { agentId: 'agt-writer', threadId: 'thd-1', topicId: 'tpc-writer' },
+        id: 'msg-1',
+      });
+      client.topic.getTopicDetail.query.mockResolvedValue({
+        agentId: 'agt-writer',
+        metadata: { harness: 'go-v1', runningOperation: { operationId: 'main', engine: 'go-v1' } },
+      });
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            items: [],
+            runningOperation: {
+              agentId: 'agt-writer',
+              topicId: 'tpc-writer',
+              threadId: 'thd-1',
+              operationId: 'thread-op',
+              turnId: 'thread-op',
+              engine: 'go-v1',
+              generation: 3,
+              assistantMessageId: 'msg-2',
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ acceptedSeq: 2, duplicate: false, turnId: 'thread-op' }),
+        );
+      vi.stubGlobal('fetch', request);
+      await run('message', 'reply', 'msg-1', '-c', 'ready', '--workspace', 'chosen');
+      expect(request).toHaveBeenNthCalledWith(
+        1,
+        'http://localhost:3010/api/loop/v1/actions?topicId=tpc-writer&threadId=thd-1',
+        expect.objectContaining({ headers: expect.objectContaining({ 'X-Workspace-Id': 'ws' }) }),
+      );
+      expect(request).toHaveBeenNthCalledWith(
+        2,
+        'http://localhost:3010/api/loop/v1/turns/thread-op/commands',
+        expect.anything(),
+      );
+      expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    });
+
     it("answers into the sender's conversation, waking it", async () => {
       client.message.getMessageOrigin.query.mockResolvedValue({
         agentSender: { agentId: 'agt-writer', threadId: 'thd-1', topicId: 'tpc-writer' },

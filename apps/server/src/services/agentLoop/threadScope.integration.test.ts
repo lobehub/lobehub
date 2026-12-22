@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -9,6 +9,7 @@ import { clearDeliveries } from './delivery.testHelper';
 import { loadSpine } from './history';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
+import { pendingActions, threadProjection } from './views';
 
 vi.mock('./capabilities', async (original) => ({
   ...(await original<object>()),
@@ -114,6 +115,44 @@ describe('selected legacy thread boundaries', () => {
       .from(topics)
       .where(eq(topics.id, topicId));
     expect(active.metadata?.runningOperation?.operationId).toBe(primary.operationId);
+    expect(
+      await threadProjection(db, deployment, { userId }, topicId, branch, right.operationId),
+    ).toBeUndefined();
+    // A wake or lease transfer advances the operation within this branch.
+    await db
+      .update(agentOperations)
+      .set({
+        metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,generation}', '3'::jsonb)`,
+      })
+      .where(eq(agentOperations.id, left.operationId));
+    expect(
+      await threadProjection(db, deployment, { userId }, topicId, branch, left.operationId),
+    ).toMatchObject({
+      marker: { generation: 3, threadId: branch, operationId: left.operationId, scope: 'thread' },
+      scope: 'owner',
+    });
+    for (const [threadId, started] of [
+      [branch, left],
+      [sibling, right],
+    ] as const) {
+      expect(await pendingActions(db, deployment, { userId }, { topicId, threadId })).toMatchObject(
+        {
+          items: [],
+          runningOperation: {
+            agentId,
+            topicId,
+            threadId,
+            operationId: started.operationId,
+            assistantMessageId: started.assistantMessageId,
+            engine: 'go-v1',
+            generation: threadId === branch ? 3 : started.generation,
+          },
+        },
+      );
+      expect(
+        await pendingActions(db, deployment, { userId: 'not-owner' }, { topicId, threadId }),
+      ).toEqual({ items: [] });
+    }
   });
   it('fences mismatched parents before reserving an operation and rechecks deletion at dispatch', async () => {
     await expect(send({ appContext: { topicId }, parentMessageId: hidden })).rejects.toThrow();
