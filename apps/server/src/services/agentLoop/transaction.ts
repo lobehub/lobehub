@@ -68,6 +68,7 @@ export async function readTurn(
       provider: agentOperations.provider,
       startedAt: agentOperations.startedAt,
       status: agentOperations.status,
+      taskId: agentOperations.taskId,
       threadId: agentOperations.threadId,
       topicId: agentOperations.topicId,
       updatedAt: agentOperations.updatedAt,

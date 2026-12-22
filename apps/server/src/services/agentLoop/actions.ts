@@ -7,6 +7,7 @@ import Ajv from 'ajv';
 import { eq } from 'drizzle-orm';
 
 import { requestReviews, resolveReview } from '@/database/models/agentTurn/approvals';
+import { type BuiltinEvidence } from '@/database/models/agentTurn/toolRequests';
 import {
   changeTool,
   completeTool,
@@ -538,6 +539,7 @@ export async function record(
   receipt: Receipt,
   app?: McpAppResult,
   inline?: { epoch: bigint; signal: AbortSignal },
+  evidence?: BuiltinEvidence,
 ) {
   const { db, row, state } = turn;
   const { resultJson, status, receiptId, dispatchId } = receipt;
@@ -616,6 +618,7 @@ export async function record(
       ? await acceptAfterSeal(turn, command, digest)
       : await appendCommand(turn, command, digest, undefined, inline);
   await completeTool(db, row, {
+    ...(stored.executor === 'adapter' && status === 'completed' && !evidenceOnly && evidence),
     acceptedSeq: queued.result.acceptedSeq,
     actionId: stored.id,
     digest,
@@ -639,6 +642,7 @@ export async function receive(
   input: RecordReceiptRequest,
   app?: McpAppResult,
   adapterStream?: AbortSignal,
+  evidence?: BuiltinEvidence,
 ) {
   const result = await controlledTurn(
     db,
@@ -655,6 +659,7 @@ export async function receive(
         input.receipt,
         app,
         adapterStream ? { epoch: input.epoch, signal: adapterStream } : undefined,
+        evidence,
       );
     },
   );

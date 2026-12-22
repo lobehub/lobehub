@@ -118,6 +118,7 @@ export interface AgentTurnHead {
   provider: string | null;
   startedAt: Date | null;
   status: AgentOperationStatus;
+  taskId?: string | null;
   threadId: string | null;
   topicId: string | null;
   updatedAt: Date;

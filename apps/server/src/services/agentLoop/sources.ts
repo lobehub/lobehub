@@ -11,8 +11,32 @@ import { LoopHostError } from './admissionError';
 import { sha256 } from './state';
 
 const ids = z.array(z.string()).optional();
+const target = z.enum(['auto', 'device', 'local', 'none', 'sandbox']);
+const executionPlan = z.discriminatedUnion('kind', [
+  z.object({ target, kind: z.literal('none') }),
+  z.object({ target, kind: z.literal('sandbox') }),
+  z.object({ target, kind: z.literal('device'), deviceId: z.string().min(1) }),
+  z.object({ target, kind: z.literal('device-wakeable'), deviceId: z.string().min(1) }),
+  z.object({
+    target,
+    kind: z.literal('device-unrouted'),
+    reason: z.enum([
+      'ambiguous-online-devices',
+      'bound-device-offline',
+      'no-bound-device',
+      'no-online-device',
+    ]),
+  }),
+]);
 export const hostSources = z.object({
   activatedToolIds: ids,
+  // Only selection identities survive. Never retain skill content, signed
+  // archive URLs or the unfiltered discovery object in an admission record.
+  activatedSkills: z
+    .array(z.object({ name: z.string().min(1), id: z.string().optional() }))
+    .optional(),
+  executionPlan: executionPlan.optional(),
+  projectId: z.string().min(1).optional(),
   additionalPluginIds: ids,
   delegation: z
     .object({

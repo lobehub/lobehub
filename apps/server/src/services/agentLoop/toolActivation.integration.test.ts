@@ -7,7 +7,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { grantReceipts } from '@/database/models/agentTurn/authorization';
 import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import { MessageModel } from '@/database/models/message';
-import { agentLoopOutbox, agentOperations, agents, messages, users } from '@/database/schemas';
+import {
+  agentLoopOutbox,
+  agentOperations,
+  agents,
+  documents,
+  environments,
+  messagePlugins,
+  messages,
+  projectEnvironments,
+  projects,
+  users,
+  works,
+  workVersions,
+} from '@/database/schemas';
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
@@ -20,6 +33,7 @@ import {
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { ToolExecutionService } from '@/server/services/toolExecution';
 
 import { claim, decide, register } from './actions';
 import { clearDeliveries } from './delivery.testHelper';
@@ -53,9 +67,28 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() 
 // Replace external discovery with two manifests and a policy. Use the actual
 // ToolsEngine, SQL transactions, grant checks, approval and turn sync.
 let available: string[] = [];
+let withDocument = false;
+const docTool = 'lobe-agent-documents';
 function discover() {
   const schemas: LobeToolManifest[] = [
     LobeActivatorManifest,
+    ...(withDocument
+      ? [
+          {
+            type: 'builtin' as const,
+            identifier: docTool,
+            meta: { title: 'Documents' },
+            api: [
+              {
+                name: 'createDocument',
+                description: 'Create a document',
+                parameters: { type: 'object' as const, properties: {} },
+                humanIntervention: 'always' as const,
+              },
+            ],
+          },
+        ]
+      : []),
     ...available.map((identifier) => ({
       api: [
         {
@@ -74,14 +107,16 @@ function discover() {
     manifestSchemas: schemas,
     enableChecker: ({ pluginId, context, model }) =>
       pluginId === 'lobe-activator' ||
+      pluginId === docTool ||
       (model !== 'text-model' && pluginId !== 'denied' && !!context?.isExplicitActivation),
   });
   const toolsResult = toolsEngine.generateToolsDetailed({
     model: 'model',
     provider: 'provider',
-    toolIds: ['lobe-activator'],
+    toolIds: withDocument ? [docTool] : ['lobe-activator'],
   });
   return {
+    executionPlan: { target: 'sandbox', kind: 'sandbox' },
     toolsEngine,
     toolsResult,
     tools: toolsResult.tools,
@@ -117,6 +152,7 @@ const send = createAdmissionFixture(
 );
 const fixture = createTurnFixture({ db, deployment, send, store, userId });
 beforeEach(async () => {
+  withDocument = false;
   available = ['catalog', 'denied', 'second'];
   await db.insert(users).values({ id: userId });
   await db
@@ -124,19 +160,30 @@ beforeEach(async () => {
     .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' }, plugins: available });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
+  if (withDocument) {
+    await db.delete(projectEnvironments).where(eq(projectEnvironments.projectId, 'prj_loop_docs'));
+    await db.delete(environments).where(eq(environments.userId, userId));
+    await db.delete(projects).where(eq(projects.userId, userId));
+  }
   await db.delete(users).where(eq(users.id, userId));
 });
 
 async function start(apiName: string, args: object) {
-  const { turnId, acquired, dispatch } = await fixture(false, { disableTools: false });
+  const { turnId, acquired, dispatch } = await fixture(false, {
+    disableTools: false,
+    ...(withDocument && { appContext: { projectId: 'prj_loop_docs' } }),
+  });
   await dispatch();
   const plan = acquired.plan!;
-  const tool = plan.tools.find((t) => t.namespace === 'lobe-activator' && t.apiName === apiName)!;
+  const tool = plan.tools.find(
+    (t) => t.namespace === (withDocument ? docTool : 'lobe-activator') && t.apiName === apiName,
+  )!;
   expect(tool).toMatchObject({
     executor: 'adapter',
-    approvalRequired: apiName === 'activateTools',
+    approvalRequired: withDocument || apiName === 'activateTools',
   });
   const argsDigest = Buffer.from(sha256(JSON.stringify(args)), 'hex');
   const actionId = 'directory-action';
@@ -228,7 +275,7 @@ async function start(apiName: string, args: object) {
       model: acquired.model,
       provider: acquired.provider,
       runNo: 2,
-      plan: step.plan,
+      plan: step.plan ?? plan,
       planDigest: 'digest2',
     });
     await dispatch(second);
@@ -264,17 +311,17 @@ async function start(apiName: string, args: object) {
         },
       ],
     });
-    await store.commit(
-      create(CommitRequestSchema, {
-        turnId,
-        epoch: 1n,
-        historyRev: acquired.historyRev,
-        seenSeq: step.acceptedSeq,
-        commitId: 'activation-commit',
-        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
-        delta: { case: 'result', value: result },
-      }),
-    );
+    const saved = create(CommitRequestSchema, {
+      turnId,
+      epoch: 1n,
+      historyRev: acquired.historyRev,
+      seenSeq: step.acceptedSeq,
+      commitId: 'activation-commit',
+      digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+      delta: { case: 'result', value: result },
+    });
+    await store.commit(saved);
+    if (withDocument) await store.commit(saved);
   };
   return { turnId, plan, invoke, sync, bundle, finish };
 }
@@ -290,6 +337,75 @@ async function pendingKinds(turnId: string) {
 }
 
 describe('scoped activation', () => {
+  it('registers a host Work at the committed tool message with its authorized runtime scope', async () => {
+    withDocument = true;
+    await db.insert(projects).values({ id: 'prj_loop_docs', userId, name: 'Sample' });
+    const [doc] = await db
+      .insert(documents)
+      .values({
+        content: 'Body',
+        fileType: 'text/markdown',
+        source: 'loop.md',
+        sourceType: 'api',
+        title: 'Loop doc',
+        totalCharCount: 4,
+        totalLineCount: 1,
+        userId,
+      })
+      .returning();
+    const execute = vi.spyOn(ToolExecutionService.prototype, 'executeTool').mockResolvedValue({
+      success: true,
+      content: 'created',
+      executionTime: 2,
+      workRegistration: {
+        action: 'register',
+        type: 'document',
+        document: { changeType: 'created', documentId: doc.id, toolName: 'createDocument' },
+      },
+    });
+    const { finish, turnId } = await start('createDocument', {});
+    await finish();
+    expect(execute.mock.calls[0][1]).toMatchObject({
+      executionPlan: { kind: 'sandbox', target: 'sandbox' },
+      projectId: 'prj_loop_docs',
+      toolCallId: 'call',
+      toolManifestMap: { [docTool]: { identifier: docTool } },
+      userId,
+      agentId,
+    });
+    const [card] = await db
+      .select({ id: messagePlugins.id, tool: messagePlugins.identifier })
+      .from(messagePlugins)
+      .where(eq(messagePlugins.userId, userId));
+    expect(card.tool).toBe(docTool);
+    const versions = await db
+      .select({
+        messageId: workVersions.messageId,
+        toolCallId: workVersions.toolCallId,
+        op: workVersions.rootOperationId,
+        counts: workVersions.cumulativeUsage,
+      })
+      .from(workVersions)
+      .innerJoin(works, eq(works.id, workVersions.workId))
+      .where(eq(works.resourceId, doc.id));
+    expect(versions).toEqual([
+      {
+        messageId: card.id,
+        toolCallId: 'call',
+        op: turnId,
+        counts: expect.objectContaining({
+          usage: expect.objectContaining({
+            llm: expect.objectContaining({ tokens: expect.objectContaining({ total: 5 }) }),
+          }),
+        }),
+      },
+    ]);
+    const [record] = await db
+      .select({ content: messages.content })
+      .from(messages)
+      .where(eq(messages.id, card.id));
+    expect(record.content).toBe('created');
+  });
   it('preserves the wake if the response channel has already closed', async () => {
     const { invoke, sync, turnId } = await start('activateTools', {
       identifiers: ['catalog'],

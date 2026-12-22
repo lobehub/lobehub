@@ -3,6 +3,7 @@ import { isShareToolApiGranted } from '@lobechat/const';
 
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
+import { type BuiltinEvidence } from '@/database/models/agentTurn/toolRequests';
 import { changeTool } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult, McpDispatch } from '@/libs/mcp/catalog';
@@ -21,6 +22,7 @@ import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, receive, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
+import { builtinContext, collectBuiltinEvidence } from './builtinContext';
 import { cancelNamedChild } from './childRuns';
 import { runCode } from './code/run';
 import { enqueueChild } from './delivery';
@@ -106,6 +108,10 @@ async function begin(
         skillGrants: share.shareConfig.skillGrants,
       };
     }
+    const context =
+      tool.executor === 'adapter' && !isCatalogTool(tool)
+        ? await builtinContext(turn, plan, tool, bundle.sources)
+        : undefined;
     const dispatchedAt = new Date();
     await changeTool(tx, stored.id, { dispatchedAt }, turn.row.id);
     // Activating changes the same durable Plan the next Sync reads.
@@ -138,8 +144,10 @@ async function begin(
     if (startChild) await enqueueChild(turn, stored.id);
     return {
       startChild,
+      context,
       activationReceipt,
       actionId: stored.id,
+      runNo: proposal.runNo,
       call: proposal.call,
       deadline: stored.expiresAt.getTime(),
       tool,
@@ -166,6 +174,7 @@ async function execute(
   signal: AbortSignal,
   progress: ToolProgress,
   onAppResult: McpDispatch['onAppResult'],
+  evidence: (value?: BuiltinEvidence) => void,
 ) {
   const { run, tool, call } = input;
   signal.throwIfAborted();
@@ -184,6 +193,7 @@ async function execute(
       interaction: interactionFor(db, config, run.operationId, input.actionId),
     });
   }
+  if (!input.context) revoked();
   const model = new AgentModel(db, run.userId, run.workspaceId);
   const policy = await model.getAgentToolPolicy(run.agentId);
   const service = new ToolExecutionService({
@@ -206,9 +216,11 @@ async function execute(
       assistantMessageId: run.messageId,
       memoryToolPermission: policy?.chatConfig?.memory?.toolPermission,
       serverDB: db,
-      toolManifestMap: {},
+      toolCallId: call.id,
+      ...input.context,
     },
   );
+  evidence(collectBuiltinEvidence(tool, call.id, input.runNo, result));
   return {
     success: result.success,
     content: result.content,
@@ -245,6 +257,7 @@ export async function* invokeTool(
   const finished = (async () => {
     let receipt;
     let app: McpAppResult | undefined;
+    let evidence: BuiltinEvidence | undefined;
     try {
       if (input.tool.executor === 'code')
         return await runCode(
@@ -252,9 +265,19 @@ export async function* invokeTool(
           input.call.argumentsJson,
           controller,
         );
-      const result = await execute(db, config, input, controller, progress, (view) => {
-        app = view;
-      });
+      const result = await execute(
+        db,
+        config,
+        input,
+        controller,
+        progress,
+        (view) => {
+          app = view;
+        },
+        (value) => {
+          evidence = value;
+        },
+      );
       receipt = makeReceipt(
         actionId,
         dispatchId,
@@ -286,6 +309,7 @@ export async function* invokeTool(
       },
       app,
       signal,
+      evidence,
     );
     return receipt;
   })();

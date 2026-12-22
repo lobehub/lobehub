@@ -94,6 +94,7 @@ export async function reproject(
       agentId,
       appContext: {
         topicId,
+        projectId: sources.projectId,
         threadId: row.threadId ?? undefined,
         groupId: row.chatGroupId ?? undefined,
       },
@@ -125,6 +126,7 @@ export async function reproject(
     },
     {
       topicId,
+      projectId: sources.projectId,
       userMessageId,
       assistantMessageId: state.assistantMessageId,
       model: plan.route.model,

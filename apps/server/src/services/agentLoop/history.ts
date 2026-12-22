@@ -22,6 +22,7 @@ import { type Plan, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan
 
 import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
+import { registerBuiltinWorks } from './builtinWork';
 import { composerContent } from './composerContent';
 import { messageTimestamp } from './environment';
 import { countHistoryOmissions, type HistoryOmissions } from './historyOmissions';
@@ -322,6 +323,7 @@ export async function persistHistory(
       ? await toolAppIds(turn)
       : undefined;
   const plugins: ToolWrite[] = [];
+  const originalCards = new Map<string, { id: string; toolCallId: string }>();
   const inserts: HistoryWrite[] = [];
   const calls = new Map<string, ChatToolPayload>();
   const base = {
@@ -415,6 +417,9 @@ export async function persistHistory(
     }
     if (role === 'tool') {
       const call = calls.get(message.toolCallId);
+      const [actionId, revision] = logicalId.split('/');
+      if (actionId && revision && !revision.startsWith('reuse-') && !originalCards.has(actionId))
+        originalCards.set(actionId, { id, toolCallId: message.toolCallId });
       plugins.push({
         id,
         userId: row.userId,
@@ -437,6 +442,8 @@ export async function persistHistory(
     await db.insert(messages).values(inserts.slice(i, i + 500));
   for (let i = 0; i < plugins.length; i += 500)
     await db.insert(messagePlugins).values(plugins.slice(i, i + 500));
+  if (plan?.tools.some((tool) => tool.executor === 'adapter'))
+    await registerBuiltinWorks(turn, originalCards, evidence);
   // The parent tool row only exists once history commits. Link the child's
   // thread to it by immutable call id, including for parallel children.
   for (const plugin of plugins) {

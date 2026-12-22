@@ -155,7 +155,7 @@ export const registerWorkFromIntent = async ({
   sourceToolIdentifier: string;
   /** Runtime event's concrete tool name; skills may override it with their own toolName. */
   sourceToolName: string;
-  state: Pick<AgentState, 'cost' | 'usage'>;
+  state: Partial<Pick<AgentState, 'cost' | 'usage'>>;
   threadId?: string | null;
   topicId?: string;
   userId?: string;

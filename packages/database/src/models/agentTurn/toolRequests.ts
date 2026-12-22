@@ -1,4 +1,4 @@
-import type { LoopActionStatus } from '@lobechat/types';
+import type { LoopActionStatus, StepActivatedSkill, WorkRegistrationIntent } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
@@ -37,7 +37,19 @@ type Job = {
   version: number;
   waitInTurn: boolean;
 };
-type Completion = {
+// Private host evidence is never part of the worker's receipt or the
+// assistant text. Its scope is the same accepted call and transaction.
+export type BuiltinEvidence = {
+  activation?: Pick<StepActivatedSkill, 'id' | 'name'>;
+  work?: {
+    intent: WorkRegistrationIntent;
+    identifier: string;
+    apiName: string;
+    callId: string;
+    runNo: number;
+  };
+};
+type Completion = BuiltinEvidence & {
   actionId: string;
   dispatchId: string;
   receiptId: string;
@@ -220,6 +232,32 @@ export async function expireTools(
     !!ids,
   );
   return closed;
+}
+
+// The existing metadata GIN narrows the selection to this turn and
+// evidence kind. Never fetch unrelated receipt or proposal bodies.
+export function builtinEvidence<K extends keyof BuiltinEvidence>(
+  db: LobeChatDatabase,
+  owner: TaskOwner,
+  turnId: string,
+  kind: K,
+) {
+  return db
+    .select({
+      actionId: sql<string>`${taskData}->>'actionId'`,
+      data: sql<NonNullable<BuiltinEvidence[K]>>`${taskData}->${kind}::text`,
+    })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.type, taskTypes.tool),
+        eq(tasks.status, 'completed'),
+        eq(tasks.userId, owner.userId),
+        sql`${tasks.workspaceId} is not distinct from ${owner.workspaceId ?? null}`,
+        sql`${taskData} @> ${JSON.stringify({ originTurn: turnId, executor: 'adapter', [kind]: {} })}::jsonb`,
+      ),
+    )
+    .orderBy(sql`(${taskData}->>'acceptedSeq')::bigint`, tasks.id);
 }
 
 export async function completeTool(db: LobeChatDatabase, owner: TaskOwner, data: Completion) {

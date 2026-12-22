@@ -32,6 +32,7 @@ import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
 import { agentDirectory, delegationSelection } from './agentDirectory';
+import { historicalSkills } from './builtinContext';
 import { includeCodeMode } from './code/definition';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
@@ -54,6 +55,7 @@ import { encode, type LockedTurn, revoked, scopeKey, sha256 } from './state';
 import {
   type Activation,
   historicalToolIds,
+  isCatalogTool,
   selectActivatedTools,
   selectedHistory,
   withDiscoverableTools,
@@ -90,6 +92,7 @@ export type PlanTurn = Pick<
   | 'model'
   | 'priorHeadId'
   | 'priorMessages'
+  | 'projectId'
   | 'provider'
   | 'topicBoundDeviceId'
   | 'topicId'
@@ -264,7 +267,12 @@ async function prepareProjection(
   canBindDirectory = false,
   grants: Pick<
     HostSources,
-    'activatedToolIds' | 'canUseChildren' | 'canUseCode' | 'canUseDeviceMcp' | 'delegation'
+    | 'executionPlan'
+    | 'activatedToolIds'
+    | 'canUseChildren'
+    | 'canUseCode'
+    | 'canUseDeviceMcp'
+    | 'delegation'
   > = {},
   activation?: Activation,
 ) {
@@ -286,6 +294,7 @@ async function prepareProjection(
         message: 'Device tools are disabled for this run.',
       });
     grants.activatedToolIds = undefined;
+    grants.executionPlan = undefined;
     grants.delegation = undefined;
     const materials = await buildMaterials(deps, params, input, turn, settings);
     return async () => ({ tools: [], materials, deviceDirectory: undefined });
@@ -310,7 +319,11 @@ async function prepareProjection(
     },
     {
       agentConfig,
-      appContext: { ...params.appContext, topicId: turn.topicId },
+      appContext: {
+        ...params.appContext,
+        topicId: turn.topicId,
+        projectId: params.shareGate ? undefined : turn.projectId,
+      },
       assistantMessageId: turn.assistantMessageId,
       autoSkillIds: input.autoSkillIds ?? [],
       canUseDevice: turn.canUseDevice,
@@ -350,6 +363,7 @@ async function prepareProjection(
       topicBoundDeviceId: turn.topicBoundDeviceId,
     },
   );
+  grants.executionPlan = params.shareGate ? undefined : result.executionPlan;
   if (params.shareGate) {
     applyShareGateToToolSet(
       {
@@ -440,6 +454,20 @@ async function prepareProjection(
       result.executionPlan?.target === 'local',
       deviceDiscovery.directories,
     );
+    for (const tool of tools) {
+      if (
+        tool.executor === 'adapter' &&
+        !isCatalogTool(tool) &&
+        (turn.projectId || input.operationTaskId || grants.executionPlan)
+      ) {
+        tool.version = version([
+          String(tool.version),
+          turn.projectId,
+          input.operationTaskId,
+          grants.executionPlan,
+        ]);
+      }
+    }
     const enabled = tools.filter((tool) => !isDeviceFileWrite(tool) || !!deviceDirectory?.path);
     materials.push(...toolInstructions(result, enabled));
     const directory = await agentDirectory(
@@ -540,7 +568,11 @@ async function readPlanInputs(
     selectedSkillIds: params.selectedSkillIds,
     selectedToolIds: params.selectedToolIds,
     snapshot: sha256(stored.clock),
-    taskId: input.operationTaskId,
+    projectId: params.shareGate ? undefined : turn.projectId,
+    taskId: params.shareGate ? undefined : input.operationTaskId,
+    activatedSkills: params.shareGate
+      ? undefined
+      : historicalSkills(turn, deps.userId, !!deps.workspaceId),
     version: 1,
   });
   // Only the selected spine influences the plan. Ignore incidental
