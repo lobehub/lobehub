@@ -130,7 +130,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/fable-5-2/overview
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -249,7 +249,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide#thinking-runs-by-default
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -293,7 +293,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5#breaking-changes
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -337,7 +337,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     // https://platform.claude.com/docs/en/models/fable-5-1/migration-guide
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -378,7 +378,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-06-09',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -419,7 +419,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-07-24',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -463,7 +463,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-06-30',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -504,7 +504,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-05-28',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -545,7 +545,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-04-16',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -584,7 +584,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-05',
     settings: {
-      extendParams: ['disableContextCaching', 'enableAdaptiveThinking'],
+      extendParams: ['contextCachingTTL', 'disableContextCaching', 'enableAdaptiveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'max'] },
       searchImpl: 'params',
     },
@@ -624,6 +624,7 @@ const anthropicChatModels: AIChatModelCard[] = [
     releasedAt: '2026-02-17',
     settings: {
       extendParams: [
+        'contextCachingTTL',
         'disableContextCaching',
         'enableAdaptiveThinking',
         'enableReasoning',
@@ -666,7 +667,12 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-11-24',
     settings: {
-      extendParams: ['disableContextCaching', 'enableReasoning', 'reasoningBudgetToken'],
+      extendParams: [
+        'contextCachingTTL',
+        'disableContextCaching',
+        'enableReasoning',
+        'reasoningBudgetToken',
+      ],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -703,7 +709,12 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-09-29',
     settings: {
-      extendParams: ['disableContextCaching', 'enableReasoning', 'reasoningBudgetToken'],
+      extendParams: [
+        'contextCachingTTL',
+        'disableContextCaching',
+        'enableReasoning',
+        'reasoningBudgetToken',
+      ],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -742,7 +753,12 @@ const anthropicChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-10-16',
     settings: {
-      extendParams: ['disableContextCaching', 'enableReasoning', 'reasoningBudgetToken'],
+      extendParams: [
+        'contextCachingTTL',
+        'disableContextCaching',
+        'enableReasoning',
+        'reasoningBudgetToken',
+      ],
       searchImpl: 'params',
     },
     type: 'chat',
