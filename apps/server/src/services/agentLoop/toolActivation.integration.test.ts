@@ -1,5 +1,6 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
+import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
 import { type LobeToolManifest, ToolsEngine } from '@lobechat/context-engine';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import {
   agentLoopOutbox,
   agentOperations,
   agents,
+  agentSkills,
   documents,
   environments,
   messagePlugins,
@@ -38,12 +40,23 @@ import { ToolExecutionService } from '@/server/services/toolExecution';
 import { claim, decide, register } from './actions';
 import { clearDeliveries } from './delivery.testHelper';
 import { storePlan } from './plan';
+import { forgetPlan } from './planProjection';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
+import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { readCurrentPlanBundle, readPlanBundle, withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
+
+// Exercise the real resource mapping and skill gates. Only the file bytes
+// are external, and an unauthorized lookup must never reach storage.
+const readFile = vi.hoisted(() => vi.fn<(hash: string) => Promise<string>>());
+vi.mock('@/server/services/file', () => ({
+  FileService: class {
+    getFileContentByHash = readFile;
+  },
+}));
 
 vi.mock('./capabilities', async (original) => ({
   ...(await original<object>()),
@@ -67,12 +80,13 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() 
 // Replace external discovery with two manifests and a policy. Use the actual
 // ToolsEngine, SQL transactions, grant checks, approval and turn sync.
 let available: string[] = [];
-let withDocument = false;
 const docTool = 'lobe-agent-documents';
+let activeBuiltin: 'lobe-activator' | typeof docTool | typeof SkillsIdentifier = 'lobe-activator';
 function discover() {
   const schemas: LobeToolManifest[] = [
     LobeActivatorManifest,
-    ...(withDocument
+    ...(activeBuiltin === SkillsIdentifier ? [SkillsManifest] : []),
+    ...(activeBuiltin === docTool
       ? [
           {
             type: 'builtin' as const,
@@ -107,13 +121,13 @@ function discover() {
     manifestSchemas: schemas,
     enableChecker: ({ pluginId, context, model }) =>
       pluginId === 'lobe-activator' ||
-      pluginId === docTool ||
+      pluginId === activeBuiltin ||
       (model !== 'text-model' && pluginId !== 'denied' && !!context?.isExplicitActivation),
   });
   const toolsResult = toolsEngine.generateToolsDetailed({
     model: 'model',
     provider: 'provider',
-    toolIds: withDocument ? [docTool] : ['lobe-activator'],
+    toolIds: [activeBuiltin],
   });
   return {
     executionPlan: { target: 'sandbox', kind: 'sandbox' },
@@ -152,7 +166,7 @@ const send = createAdmissionFixture(
 );
 const fixture = createTurnFixture({ db, deployment, send, store, userId });
 beforeEach(async () => {
-  withDocument = false;
+  activeBuiltin = 'lobe-activator';
   available = ['catalog', 'denied', 'second'];
   await db.insert(users).values({ id: userId });
   await db
@@ -163,7 +177,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
-  if (withDocument) {
+  if (activeBuiltin === docTool) {
     await db.delete(projectEnvironments).where(eq(projectEnvironments.projectId, 'prj_loop_docs'));
     await db.delete(environments).where(eq(environments.userId, userId));
     await db.delete(projects).where(eq(projects.userId, userId));
@@ -171,19 +185,18 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function start(apiName: string, args: object) {
+async function start(apiName: string, args: object, options?: Parameters<typeof send>[0]) {
   const { turnId, acquired, dispatch } = await fixture(false, {
     disableTools: false,
-    ...(withDocument && { appContext: { projectId: 'prj_loop_docs' } }),
+    ...(activeBuiltin === docTool && { appContext: { projectId: 'prj_loop_docs' } }),
+    ...options,
   });
   await dispatch();
   const plan = acquired.plan!;
-  const tool = plan.tools.find(
-    (t) => t.namespace === (withDocument ? docTool : 'lobe-activator') && t.apiName === apiName,
-  )!;
+  const tool = plan.tools.find((t) => t.namespace === activeBuiltin && t.apiName === apiName)!;
   expect(tool).toMatchObject({
     executor: 'adapter',
-    approvalRequired: withDocument || apiName === 'activateTools',
+    approvalRequired: activeBuiltin !== 'lobe-activator' || apiName === 'activateTools',
   });
   const argsDigest = Buffer.from(sha256(JSON.stringify(args)), 'hex');
   const actionId = 'directory-action';
@@ -321,7 +334,7 @@ async function start(apiName: string, args: object) {
       delta: { case: 'result', value: result },
     });
     await store.commit(saved);
-    if (withDocument) await store.commit(saved);
+    if (activeBuiltin === docTool) await store.commit(saved);
   };
   return { turnId, plan, invoke, sync, bundle, finish };
 }
@@ -337,8 +350,101 @@ async function pendingKinds(turnId: string) {
 }
 
 describe('scoped activation', () => {
+  it.each(['retained', 'cold', 'unselected', 'removed', 'revoked'] as const)(
+    'uses the resolved skill pool for a later turn reading a library reference (%s)',
+    async (mode) => {
+      activeBuiltin = SkillsIdentifier;
+      // A cold compiler reloads the agent instead of the admission fixture.
+      await db
+        .update(agents)
+        .set({ model: 'model', provider: 'provider', systemRole: 'role', plugins: [] })
+        .where(eq(agents.id, agentId));
+      const id = 'skill_loop_reference';
+      const identifier = 'library-report';
+      const file = 'references/report.md';
+      const body = 'permitted report';
+      readFile.mockReset().mockResolvedValue(body);
+      await db.insert(agentSkills).values({
+        id,
+        identifier,
+        name: 'Library Report',
+        userId,
+        source: 'user',
+        content: 'Read references/report.md',
+        description: 'A library report',
+        resources: { [file]: { fileHash: 'abc', size: body.length } },
+      });
+      const first = await fixture(false, { disableTools: false, selectedSkillIds: [identifier] });
+      await first.dispatch();
+      await first.commit(1n);
+      const topicId = 'tpc_loop_activate';
+      const history = await new MessageModel(db, userId).query({ topicId });
+      const head = history.find((message) => message.content === 'answer')!.id;
+      if (mode === 'removed') {
+        await db.update(agentSkills).set({ isDeleted: true }).where(eq(agentSkills.id, id));
+        // Keep the API enabled through an unrelated skill. The old id must
+        // be filtered even when the model can still call readReference.
+        await db.insert(agentSkills).values({
+          identifier: 'remaining',
+          name: 'Remaining',
+          userId,
+          source: 'user',
+          content: 'Still available',
+          description: 'Another library skill',
+        });
+      }
+      if (mode === 'unselected') {
+        await db.insert(agentSkills).values({
+          id: 'skill_other',
+          identifier: 'library-hidden',
+          name: 'Hidden',
+          userId,
+          source: 'user',
+          content: 'Other',
+          description: 'A different skill',
+          resources: { [file]: { fileHash: 'xyz', size: body.length } },
+        });
+      }
+      const { plan, invoke, bundle, turnId } = await start(
+        'readReference',
+        { id: mode === 'unselected' ? 'skill_other' : id, path: file },
+        {
+          commandId: 'continue-skills',
+          appContext: { topicId },
+          prompt: 'Continue',
+          selectedSkillIds: mode === 'removed' ? ['remaining'] : undefined,
+          clientIds: {
+            assistantMessageId: 'msg_refs_a',
+            userMessageId: 'msg_refs_u',
+            userMessageParentId: head,
+          },
+        },
+      );
+      expect(plan.materials.some((m) => m.id === 'skill:' + identifier)).toBe(mode !== 'removed');
+      const { sources } = await bundle();
+      const offered = sources?.runSkillIds ?? [];
+      expect(offered.includes(identifier)).toBe(mode !== 'removed');
+      expect(offered).not.toContain('library-hidden');
+      if (mode === 'revoked') {
+        await db.update(agentSkills).set({ isDeleted: true }).where(eq(agentSkills.id, id));
+        await expect(invoke()).rejects.toBeInstanceOf(PlanChanged);
+        expect(readFile).not.toHaveBeenCalled();
+        return;
+      }
+      if (mode === 'cold')
+        await withLockedTurn(db, deployment, turnId, async (turn) => forgetPlan(turn));
+      const result = await invoke();
+      if (mode === 'retained' || mode === 'cold') {
+        expect(result).toMatchObject({ success: true, content: body });
+        expect(readFile).toHaveBeenCalledExactlyOnceWith('abc');
+      } else {
+        expect(result.success).toBe(false);
+        expect(readFile).not.toHaveBeenCalled();
+      }
+    },
+  );
   it('registers a host Work at the committed tool message with its authorized runtime scope', async () => {
-    withDocument = true;
+    activeBuiltin = docTool;
     await db.insert(projects).values({ id: 'prj_loop_docs', userId, name: 'Sample' });
     const [doc] = await db
       .insert(documents)

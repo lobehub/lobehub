@@ -88,6 +88,9 @@ export const hostSources = z.object({
   localDeviceId: z.string().optional(),
   projectedModel: z.tuple([z.string(), z.string()]).optional(),
   revision: z.string(),
+  // Host-projected ids, after grants and discovery. Selected and inherited
+  // ids are untrusted inputs when rebuilding this pool.
+  runSkillIds: ids,
   selectedSkillIds: ids,
   selectedToolIds: ids,
   snapshot: z.string(),

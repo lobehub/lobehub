@@ -136,6 +136,7 @@ export async function buildMaterials(
   const { agentConfig: agent, resolvedAgentId } = input;
   const { db, userId, workspaceId, agentDocumentsService } = deps;
   const materials: Material[] = [];
+  let runSkillIds: string[] | undefined;
   const add = (
     id: string,
     kind: string,
@@ -182,7 +183,7 @@ export async function buildMaterials(
   // external participant) may carry Agent instructions, never any of its
   // sponsor's files, persona, skills or connector catalogue. Reprojection
   // observes the same boundary even if the Agent has since been edited.
-  if (params.exclusivePluginIds) return materials;
+  if (params.exclusivePluginIds) return { materials, runSkillIds };
   if (!params.shareGate) {
     if (!params.appContext?.groupId)
       add('agent-profile', 'agent-profile', agentProfile(agent), 'agent:' + resolvedAgentId);
@@ -280,6 +281,7 @@ export async function buildMaterials(
         },
       });
     }
+    runSkillIds = pool?.skills.map((skill) => skill.identifier);
     const current = new Set(params.selectedSkillIds);
     const activated = new Set([...(pool?.enabledPluginIds ?? []), ...selectedSkillIds]);
     const available: string[] = [];
@@ -302,5 +304,5 @@ export async function buildMaterials(
   }
   if (discovery?.connectorOwnershipNote)
     add('connector-scope', 'instruction', discovery.connectorOwnershipNote, 'connectors', true);
-  return materials;
+  return { materials, runSkillIds };
 }

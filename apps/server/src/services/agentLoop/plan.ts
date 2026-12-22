@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { isTodoMutationCall } from '@lobechat/agent-runtime';
+import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { ToolNameResolver } from '@lobechat/context-engine';
 import { hasHistoricalSkillCalls } from '@lobechat/mecha';
 import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
@@ -280,6 +281,7 @@ async function prepareProjection(
   grants: Pick<
     HostSources,
     | 'executionPlan'
+    | 'runSkillIds'
     | 'activatedToolIds'
     | 'canUseChildren'
     | 'canUseCode'
@@ -309,7 +311,8 @@ async function prepareProjection(
     grants.activatedToolIds = undefined;
     grants.executionPlan = undefined;
     grants.delegation = undefined;
-    const materials = await buildMaterials(deps, params, input, turn, settings);
+    grants.runSkillIds = undefined;
+    const { materials } = await buildMaterials(deps, params, input, turn, settings);
     return async () => ({ tools: [], materials, deviceDirectory: undefined });
   }
   const policy = {
@@ -392,7 +395,14 @@ async function prepareProjection(
   }
   // The resolved skill pool narrows the two affected manifests before
   // projecting either callable functions or their prompt instructions.
-  const materials = await buildMaterials(deps, params, input, turn, settings, result);
+  const { materials, runSkillIds } = await buildMaterials(
+    deps,
+    params,
+    input,
+    turn,
+    settings,
+    result,
+  );
   const pool = withDiscoverableTools(
     result,
     turn,
@@ -492,6 +502,13 @@ async function prepareProjection(
       }
     }
     const enabled = tools.filter((tool) => !isDeviceFileWrite(tool) || !!deviceDirectory?.path);
+    // Keep execution and prompting on the same filtered pool. Turns
+    // without a callable skills adapter need no duplicate catalogue.
+    grants.runSkillIds =
+      !params.shareGate &&
+      enabled.some((t) => t.executor === 'adapter' && t.namespace === SkillsIdentifier)
+        ? runSkillIds
+        : undefined;
     materials.push(...toolInstructions(result, enabled));
     const directory = await agentDirectory(
       committing,

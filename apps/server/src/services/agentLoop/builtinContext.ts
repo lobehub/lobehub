@@ -155,7 +155,7 @@ export async function builtinContext(
     projectId: !state.agentShare && sources ? await currentProject(turn, sources) : undefined,
     provider: plan.route?.provider,
     rootOperationId: state.child?.parentTurn ?? row.id,
-    runSkillIds: state.agentShare ? undefined : sources?.selectedSkillIds,
+    runSkillIds: state.agentShare ? undefined : sources?.runSkillIds,
     taskId: state.agentShare ? undefined : (row.taskId ?? undefined),
     toolManifestMap: tools,
     workingDirectory: device ? directory?.path : undefined,
