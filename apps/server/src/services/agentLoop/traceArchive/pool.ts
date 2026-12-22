@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { StepSnapshot } from '@lobechat/agent-tracing';
 import { MODEL_GENERATION_KEYS } from '@lobechat/agent-tracing/modelPayload';
+import type { AgentTraceSegmentEntry } from '@lobechat/types';
 import { z } from 'zod';
 
 type Context = NonNullable<StepSnapshot['contextEngine']>;
@@ -89,7 +90,8 @@ export function indexContext(ce?: Context) {
 // owners are direct pointers, not their own unrelated list histories.
 export type PoolLink = [start: number, parent: number, values: number[], inputs: number[]];
 
-type Owner = { digest: string; seq: number };
+export type ValueLocation = AgentTraceSegmentEntry & { objectKey: string; seq: number };
+type Owner = { digest: string; location: ValueLocation };
 export type FrozenPlan = { inputs?: Record<string, string>; messages?: string[] };
 
 /** Apply the immutable prefix in step order, irrespective of batch arrival order. */
@@ -97,17 +99,24 @@ export class TracePool {
   private owners = new Map<string, Owner>();
   private lists = new Map<string, { base?: string; refs: string[]; seq: number; link: PoolLink }>();
 
-  add(seq: number, data: unknown, mode: 'all' | 'list' | 'values' = 'all'): PoolLink {
-    const parsed = manifest.safeParse(data);
+  add(
+    row: ValueLocation & { poolIndex?: unknown },
+    mode: 'all' | 'list' | 'values' = 'all',
+  ): PoolLink {
+    const { seq, objectKey, objectOffset, sizeBytes, digest: stepDigest } = row;
+    const parsed = manifest.safeParse(row.poolIndex);
     if (!parsed.success) return broken();
     const { entries, inputs, output, list: node } = parsed.data;
+    // Preserve only the authenticated slice, never the whole leaf. Value
+    // resolution must still verify the segment, step and value digests.
+    const location = { seq, objectKey, objectOffset, sizeBytes, digest: stepDigest };
     for (const [key, hash] of entries) {
       const previous = this.owners.get(key);
       if (previous && previous.digest !== hash) return broken();
-      if (!previous) this.owners.set(key, { digest: hash, seq });
+      if (!previous) this.owners.set(key, { digest: hash, location });
     }
     const sources = (keys: string[]) =>
-      [...new Set(keys.map((key) => this.owner(key).seq))].filter((id) => id !== seq);
+      [...new Set(keys.map((key) => this.owner(key).location.seq))].filter((id) => id !== seq);
     const link: PoolLink = [seq, 0, [], mode === 'all' ? sources(inputs) : []];
     if (mode === 'values') return link;
     if (node) {

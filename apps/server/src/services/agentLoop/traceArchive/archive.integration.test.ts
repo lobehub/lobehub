@@ -570,10 +570,23 @@ describe('immutable trace publication', () => {
       objects.getFileByteArray.mockClear();
       const { step } = await traceStep(db, { operationId, stepIndex: 499 }, bucket);
       expect(step.contextEngine?.output).toHaveLength(500);
-      expect(step.contextEngine?.output).toMatchObject(
-        Array.from({ length: 500 }, (_, i) => ({ content: `private-message-${i + 1}` })),
-      );
+      const expected = Array.from({ length: 500 }, (_, i) => ({
+        content: `private-message-${i + 1}`,
+        role: 'user',
+      }));
+      expect(step.contextEngine?.output).toEqual(expected);
       const segments = Math.ceil(500 / width);
+      expect(segmentReads()).toHaveLength(segments);
+      // The prefix spans more than the manifest's in-memory leaf cache.
+      // A single lookup must not re-fetch the same immutable directory page.
+      const keys = objects.getFileByteArray.mock.calls.map(([name]) => name);
+      expect(new Set(keys).size).toBe(keys.length);
+      objects.getFileByteArray.mockClear();
+      const pair = await traceStep(db, { operationId, stepIndex: 499, compareTo: 405 }, bucket);
+      expect(pair.step).toEqual(step);
+      expect(pair.comparison?.contextEngine?.output).toEqual(expected.slice(0, 406));
+      const pairKeys = objects.getFileByteArray.mock.calls.map(([name]) => name);
+      expect(new Set(pairKeys).size).toBe(pairKeys.length);
       expect(segmentReads()).toHaveLength(segments);
       objects.getFileByteArray.mockClear();
       const key = await exportTrace(db, await readOperation(), bucket);

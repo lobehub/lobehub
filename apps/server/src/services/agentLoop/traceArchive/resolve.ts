@@ -1,4 +1,3 @@
-import type { AgentTraceSegmentEntry } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 
@@ -8,7 +7,7 @@ import { selectStep, type Step, type TraceObjects } from './codec';
 import { indexedPool, needsDirectory, PoolDirectory } from './directory';
 import { readPublishedSegment } from './health';
 import type { TraceManifest } from './manifest';
-import { digest, expandStep, PoolIntegrityError, TracePool } from './pool';
+import { digest, expandStep, PoolIntegrityError, TracePool, type ValueLocation } from './pool';
 
 // Read only immutable reference metadata. Tool steps without a model call
 // carry no pool, so they never need to be downloaded to reconstruct a call.
@@ -20,7 +19,7 @@ export async function readPool(index: TraceManifest, end: number, seal = false) 
     if (rows.length !== Math.min(128, end - start + 1)) throw new PoolIntegrityError();
     for (const row of rows) {
       if (!row.poolIndex) continue;
-      const link = pool.add(row.seq, row.poolIndex);
+      const link = pool.add(row);
       directory?.add(row.seq, link);
     }
   }
@@ -33,23 +32,20 @@ function segmentLoader(
   storage: TraceObjects,
   operationId: string,
   root: string,
-  index: TraceManifest,
 ) {
   const cache = new Map<string, Buffer>();
   // Only keep the selected segments. A 500-step prefix may involve hundreds
   // of other segments, all of which can be released immediately after use.
-  return async (seqs: number[], visit: (seq: number, step: Step) => void, pin = false) => {
-    type Entry = AgentTraceSegmentEntry & { objectKey: string; seq: number };
-    const groups = new Map<string, Entry[]>();
-    for (let offset = 0; offset < seqs.length; offset += 512) {
-      const ids = seqs.slice(offset, offset + 512);
-      const entries = await index.entries(ids);
-      if (entries.length !== ids.length) throw new PoolIntegrityError();
-      for (const entry of entries) {
-        const group = groups.get(entry.objectKey) ?? [];
-        group.push(entry);
-        groups.set(entry.objectKey, group);
-      }
+  return async (
+    locations: ValueLocation[],
+    visit: (seq: number, step: Step) => void,
+    pin = false,
+  ) => {
+    const groups = new Map<string, ValueLocation[]>();
+    for (const entry of locations) {
+      const group = groups.get(entry.objectKey) ?? [];
+      group.push(entry);
+      groups.set(entry.objectKey, group);
     }
     // Metadata pages and producer batch boundaries need not coincide.
     // Group before GET, then cap in-flight decompressed segments.
@@ -72,19 +68,19 @@ async function loadValues(
   keys: string[],
   requested = new Map<number, Step>(),
 ) {
-  const wanted = new Map<number, Set<string>>();
+  const wanted = new Map<number, { ids: Set<string>; location: ValueLocation }>();
   const uses = new Map<string, number>();
   for (const key of keys) {
-    const { seq } = pool.owner(key);
-    const ids = wanted.get(seq) ?? new Set<string>();
-    ids.add(key);
-    wanted.set(seq, ids);
+    const { location } = pool.owner(key);
+    const group = wanted.get(location.seq) ?? { ids: new Set<string>(), location };
+    group.ids.add(key);
+    wanted.set(location.seq, group);
     uses.set(key, (uses.get(key) ?? 0) + 1);
   }
   const values = new Map<string, unknown>();
   let expanded = 0;
   const collect = (seq: number, step: Step) => {
-    const ids = wanted.get(seq)!;
+    const { ids } = wanted.get(seq)!;
     for (const [name, value] of Object.entries(step.contextEngine?.pool ?? {})) {
       const key = digest(name);
       if (!ids.delete(key)) continue;
@@ -100,11 +96,11 @@ async function loadValues(
     }
     if (ids.size) throw new PoolIntegrityError();
   };
-  const remaining: number[] = [];
-  for (const seq of wanted.keys()) {
-    const step = requested.get(seq);
-    if (step) collect(seq, step);
-    else remaining.push(seq);
+  const remaining: ValueLocation[] = [];
+  for (const { location } of wanted.values()) {
+    const step = requested.get(location.seq);
+    if (step) collect(location.seq, step);
+    else remaining.push(location);
   }
   await load(remaining, collect);
   return values;
@@ -119,7 +115,7 @@ export function archivedParameters(
   root: string,
   index: TraceManifest,
 ) {
-  const load = segmentLoader(db, storage, operationId, root, index);
+  const load = segmentLoader(db, storage, operationId, root);
   return async (seq: number, ids: string[]) => {
     const pool = (await indexedPool(index, [seq])) ?? (await readPool(index, seq));
     const keys = ids.map((id) => digest(id));
@@ -136,9 +132,10 @@ export async function frozenSteps(
   index: TraceManifest,
   selected: number[],
 ) {
-  const load = segmentLoader(db, storage, operationId, root, index);
+  const load = segmentLoader(db, storage, operationId, root);
   const requested = new Map<number, Step>();
-  await load([...new Set(selected)], (seq, step) => requested.set(seq, step), true);
+  const targets = await index.selection([...new Set(selected)]);
+  await load(targets, (seq, step) => requested.set(seq, step), true);
   const raw = selected.map((seq) => requested.get(seq)!);
   if (!raw.some(({ contextEngine: ce }) => ce?.inputRefs || ce?.outputRef)) return raw;
   const roots = selected.filter(

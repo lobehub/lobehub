@@ -44,6 +44,7 @@ async function fetchObject<T>(objects: TraceObjects, root: string, ref: string):
 export class TraceManifest {
   private leaves = new Map<number, Promise<Leaf>>();
   private changed = new Set<number>();
+  private selectedLeaves = new Set<number>();
   private dirtyLinks = new Map<number, Links>();
   private constructor(
     readonly objects: TraceObjects,
@@ -124,13 +125,23 @@ export class TraceManifest {
     // An export streams all leaves. Do not keep the full context index resident.
     if (this.leaves.size > 12)
       for (const entry of this.leaves.keys()) {
-        if (entry !== base && !this.changed.has(entry)) {
+        if (entry !== base && !this.changed.has(entry) && !this.selectedLeaves.has(entry)) {
           this.leaves.delete(entry);
           break;
         }
       }
     return page;
   }
+  // Keep the target and optional comparison inside the same 12-leaf budget
+  // while their older dependencies are visited in sequence order.
+  async selection(indices: number[]) {
+    if (indices.length > 2) throw new PoolIntegrityError();
+    this.selectedLeaves = new Set(indices.map((n) => first(n)));
+    const entries = await this.entries(indices);
+    if (entries.length !== indices.length) throw new PoolIntegrityError();
+    return entries;
+  }
+
   async entries(indices: number[]) {
     const pages = new Map<number, Leaf>();
     await pMap(

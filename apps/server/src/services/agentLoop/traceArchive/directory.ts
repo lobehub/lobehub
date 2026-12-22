@@ -76,11 +76,7 @@ export async function indexedPool(index: TraceManifest, selected: number[]) {
     const rows = await index.entries(part);
     if (rows.length !== part.length) throw new PoolIntegrityError();
     for (const row of rows)
-      pool.add(
-        row.seq,
-        row.poolIndex,
-        roots.has(row.seq) ? 'all' : lists.has(row.seq) ? 'list' : 'values',
-      );
+      pool.add(row, roots.has(row.seq) ? 'all' : lists.has(row.seq) ? 'list' : 'values');
   }
   return pool;
 }
