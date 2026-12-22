@@ -8,26 +8,12 @@ import { useTranslation } from 'react-i18next';
 
 import { NoticeAlert } from '@/components/NoticeAlert';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useClientDataSWR } from '@/libs/swr';
 import { agentSignalService } from '@/services/agentSignal';
 import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
 
-/** How often a running capture re-checks its topic state, at first and once it runs long. */
-const RUNNING_REFRESH_MS = 5000;
-const LONG_RUNNING_REFRESH_MS = 30_000;
-const LONG_RUNNING_AFTER_MS = 3 * 60_000;
-/** Past this the bar stops polling; reopening the conversation checks again. */
-const REFRESH_TIMEOUT_MS = 30 * 60_000;
+import type { SkillCaptureSuggestionResult } from './useSkillCaptureSuggestion';
 
-/** Poll interval for a capture state: backs off, then stops; settled states never poll. */
-const getRefreshInterval = (state?: TopicSkillCaptureState) => {
-  if (state?.status !== 'running') return 0;
-  const elapsed = Date.now() - new Date(state.at).getTime();
-  if (elapsed > REFRESH_TIMEOUT_MS) return 0;
-
-  return elapsed > LONG_RUNNING_AFTER_MS ? LONG_RUNNING_REFRESH_MS : RUNNING_REFRESH_MS;
-};
 /** Tools named in the offer, so the sentence stays one line on desktop. */
 const OFFER_TOOL_LIMIT = 3;
 
@@ -36,8 +22,8 @@ const toolLabel = (key: string) => key.split('/').pop() || key;
 
 interface SkillCaptureBarProps {
   agentId: string;
-  /** Changes when the conversation gains messages, so a finished run re-checks the offer. */
-  revision: number;
+  mutate: SkillCaptureSuggestionResult['mutate'];
+  suggestion: NonNullable<SkillCaptureSuggestionResult['suggestion']>;
   topicId: string;
 }
 
@@ -51,7 +37,7 @@ interface SkillCaptureBarProps {
  * lands the line names the skill.
  * Dismissing or saving hides the offer for that workflow everywhere.
  */
-const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId }) => {
+const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestion, topicId }) => {
   const { t } = useTranslation('chat');
   const navigate = useWorkspaceAwareNavigate();
   const [pending, setPending] = useState<'capture' | 'dismiss'>();
@@ -66,16 +52,6 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
       openThreadInPortal(state.threadId, state.sourceMessageId);
     },
     [openThreadInPortal, refreshThreads, topicId],
-  );
-
-  const { data, mutate } = useClientDataSWR(
-    ['skill-capture-suggestion', agentId, topicId, revision],
-    () => agentSignalService.getSkillCaptureSuggestion({ agentId, topicId }),
-    {
-      refreshInterval: (latest) => getRefreshInterval(latest?.state),
-      refreshWhenHidden: false,
-      revalidateOnFocus: false,
-    },
   );
 
   const act = useCallback(
@@ -107,10 +83,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
     [agentId, mutate, openRun, topicId],
   );
 
-  if (!data) return null;
-  const state = data.state;
-
-  if (state?.status === 'dismissed') return null;
+  const { state } = suggestion;
 
   if (state?.status === 'running') {
     return (
@@ -171,8 +144,6 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
     );
   }
 
-  if (!data.eligible) return null;
-
   return (
     <Flexbox paddingBlock={8} paddingInline={16}>
       <NoticeAlert
@@ -202,8 +173,8 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
           </Flexbox>
         }
         title={t('skillCapture.offer', {
-          count: data.topicCount,
-          tools: (data.tools ?? []).slice(0, OFFER_TOOL_LIMIT).map(toolLabel).join(', '),
+          count: suggestion.topicCount,
+          tools: (suggestion.tools ?? []).slice(0, OFFER_TOOL_LIMIT).map(toolLabel).join(', '),
         })}
       />
     </Flexbox>
