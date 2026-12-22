@@ -47,6 +47,7 @@ import {
   RedisKeys,
 } from '@/server/modules/Redis';
 import type { RunFacts } from '@/server/services/aiAgent/runFacts';
+import { bindReferencedFiles } from '@/server/services/file/bindReferencedFiles';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
 import { merge } from '@/utils/merge';
@@ -177,7 +178,19 @@ export class AgentService {
       });
     }
 
+    await this.bindAvatarFile(agent.id, config?.avatar);
     return { agentId: agent.id };
+  }
+
+  /** Binds an avatar uploaded for an agent to it, once the agent exists. */
+  private async bindAvatarFile(agentId: string, avatar: unknown) {
+    if (typeof avatar !== 'string' || !avatar) return;
+    await bindReferencedFiles(this.db, {
+      owner: { id: agentId, kind: 'agent', type: 'avatar' },
+      urls: [avatar],
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
   }
 
   /**
@@ -624,6 +637,7 @@ export class AgentService {
 
     // 1. Execute update
     await this.agentModel.updateConfig(agentId, value as any, replaceWorkingDirDeviceIds);
+    await this.bindAvatarFile(agentId, value.avatar);
 
     // 2. Query and return updated data (with default config merged)
     const agent = await this.getAgentConfigById(agentId);
