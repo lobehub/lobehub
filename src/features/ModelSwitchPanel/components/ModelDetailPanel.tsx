@@ -213,6 +213,11 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
         ),
     });
 
+    const hasContent =
+      !!description || hasRating || hasPricing || !!contextWindowLabel || hasAbilities;
+
+    if (!hasContent) return null;
+
     return (
       <Flexbox className={styles.container}>
         {description && (
