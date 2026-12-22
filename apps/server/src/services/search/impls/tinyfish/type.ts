@@ -3,6 +3,7 @@ export interface TinyFishSearchParameters {
   language?: string;
   location?: string;
   page?: number;
+  pub_year_min?: number;
   query: string;
   recency_minutes?: number;
 }

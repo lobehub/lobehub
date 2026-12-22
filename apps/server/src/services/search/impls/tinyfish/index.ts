@@ -20,7 +20,7 @@ const recencyMinutesMapping: Record<string, number> = {
 
 /**
  * TinyFish implementation of the search service
- * https://docs.tinyfish.ai/api-reference/search-the-web
+ * https://docs.tinyfish.ai/tinysearch/api/search
  */
 export class TinyFishImpl implements SearchServiceImpl {
   private get apiKey(): string | undefined {
@@ -39,13 +39,21 @@ export class TinyFishImpl implements SearchServiceImpl {
     const domainType: TinyFishSearchParameters['domain_type'] =
       category === 'news' ? 'news' : category === 'science' ? 'research_paper' : undefined;
 
+    const recencyMinutes =
+      params?.searchTimeRange && params.searchTimeRange !== 'anytime'
+        ? recencyMinutesMapping[params.searchTimeRange]
+        : undefined;
+
     const searchParams: TinyFishSearchParameters = {
       domain_type: domainType,
       query,
-      recency_minutes:
-        params?.searchTimeRange && params.searchTimeRange !== 'anytime'
-          ? recencyMinutesMapping[params.searchTimeRange]
-          : undefined,
+      // Research papers reject recency_minutes with HTTP 400; they filter by publication year
+      ...(domainType === 'research_paper'
+        ? {
+            pub_year_min:
+              recencyMinutes && new Date(Date.now() - recencyMinutes * 60_000).getUTCFullYear(),
+          }
+        : { recency_minutes: recencyMinutes }),
     };
 
     const url = new URL(this.baseUrl);

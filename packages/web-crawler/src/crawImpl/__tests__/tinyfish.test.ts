@@ -69,7 +69,11 @@ describe('tinyfish crawler', () => {
     await tinyfish('https://example.com', { filterOptions: {} });
 
     expect(fetchMock).toHaveBeenCalledWith('https://api.fetch.tinyfish.ai', {
-      body: JSON.stringify({ format: 'markdown', urls: ['https://example.com'] }),
+      body: JSON.stringify({
+        format: 'markdown',
+        per_url_timeout_ms: 30000,
+        urls: ['https://example.com'],
+      }),
       headers: { 'Content-Type': 'application/json', 'X-API-Key': 'test-api-key' },
       method: 'POST',
       signal: expect.any(AbortSignal),
@@ -91,19 +95,23 @@ describe('tinyfish crawler', () => {
     expect(result).toBeUndefined();
   });
 
-  it('should throw PageNotFoundError when the page returned 404', async () => {
-    const { withTimeout } = await import('../../utils/withTimeout');
-    vi.mocked(withTimeout).mockResolvedValue(
-      createMockResponse({
-        errors: [{ error: 'page_not_found', status: 404, url: 'https://example.com' }],
-        results: [],
-      }) as any,
-    );
+  it.each([404, 410])(
+    'should throw PageNotFoundError when the page returned %i',
+    async (status) => {
+      const { withTimeout } = await import('../../utils/withTimeout');
+      vi.mocked(withTimeout).mockResolvedValue(
+        createMockResponse({
+          errors: [{ error: 'page_not_found', status, url: 'https://example.com' }],
+          results: [],
+        }) as any,
+      );
 
-    await expect(tinyfish('https://example.com', { filterOptions: {} })).rejects.toThrow(
-      PageNotFoundError,
-    );
-  });
+      const error = await tinyfish('https://example.com', { filterOptions: {} }).catch((e) => e);
+
+      expect(error).toBeInstanceOf(PageNotFoundError);
+      expect(error.status).toBe(status);
+    },
+  );
 
   it('should return undefined for short content', async () => {
     const { withTimeout } = await import('../../utils/withTimeout');

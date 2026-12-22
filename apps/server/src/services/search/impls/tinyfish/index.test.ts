@@ -31,6 +31,7 @@ describe('TinyFishImpl', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     delete process.env.TINYFISH_API_KEY;
   });
@@ -149,6 +150,25 @@ describe('TinyFishImpl', () => {
 
       expect(getRequestUrl().searchParams.get('domain_type')).toBe('research_paper');
     });
+
+    it.each([
+      ['day', '2026'],
+      ['month', '2025'],
+      ['year', '2025'],
+    ])(
+      'should filter research papers by publication year for %s',
+      async (searchTimeRange, year) => {
+        vi.useFakeTimers({ now: new Date('2026-01-15T00:00:00Z'), toFake: ['Date'] });
+        vi.mocked(fetch).mockResolvedValueOnce(createMockResponse(makeTinyFishResponse([])));
+
+        await impl.query('test', { searchCategories: ['science'], searchTimeRange });
+
+        const { searchParams } = getRequestUrl();
+        expect(searchParams.get('domain_type')).toBe('research_paper');
+        expect(searchParams.has('recency_minutes')).toBe(false);
+        expect(searchParams.get('pub_year_min')).toBe(year);
+      },
+    );
 
     it('should not set domain_type for unsupported categories', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(createMockResponse(makeTinyFishResponse([])));

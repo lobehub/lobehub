@@ -4,6 +4,9 @@ import { PageNotFoundError, toFetchError } from '../utils/errorType';
 import { createHTTPStatusError, parseJSONResponse } from '../utils/response';
 import { DEFAULT_TIMEOUT, withTimeout } from '../utils/withTimeout';
 
+// TinyFish rejects a per-URL timeout above 110 seconds
+const MAX_PER_URL_TIMEOUT = 110_000;
+
 interface TinyFishFetchResult {
   description?: string | null;
   final_url?: string | null;
@@ -24,7 +27,7 @@ interface TinyFishFetchResponse {
 }
 
 /**
- * TinyFish Fetch renders the page in a browser (JavaScript included) and returns markdown.
+ * TinyFish Fetch returns a page as markdown and renders it in a browser when it needs JavaScript.
  * https://docs.tinyfish.ai/tinyfetch/api/fetch
  */
 export const tinyfish: CrawlImpl = async (url) => {
@@ -37,7 +40,12 @@ export const tinyfish: CrawlImpl = async (url) => {
     res = await withTimeout(
       (signal) =>
         fetch('https://api.fetch.tinyfish.ai', {
-          body: JSON.stringify({ format: 'markdown', urls: [url] }),
+          body: JSON.stringify({
+            format: 'markdown',
+            // Stops the work upstream once this client has given up
+            per_url_timeout_ms: Math.min(DEFAULT_TIMEOUT, MAX_PER_URL_TIMEOUT),
+            urls: [url],
+          }),
           headers: {
             'Content-Type': 'application/json',
             'X-API-Key': !apiKey ? '' : apiKey,
@@ -63,8 +71,8 @@ export const tinyfish: CrawlImpl = async (url) => {
 
   // Per-URL failures come back with HTTP 200 in `errors[]`
   const pageError = data.errors?.[0];
-  if (pageError && pageError.status === 404) {
-    throw new PageNotFoundError(pageError.error);
+  if (pageError?.error === 'page_not_found') {
+    throw new PageNotFoundError(pageError.error, pageError.status);
   }
 
   if (!data.results || data.results.length === 0) {
