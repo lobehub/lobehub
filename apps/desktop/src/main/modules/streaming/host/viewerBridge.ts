@@ -23,6 +23,7 @@ import { codecStringOf, ownBuffer, toAnnexB } from './annexB';
 export class ViewerBridge {
   readonly session: ViewerSession;
   private hello?: Extract<ViewerToHostMessage, { type: 'hello' }>;
+  private quality?: Extract<ViewerToHostMessage, { type: 'quality' }>;
   private received = 0;
   /** The last keyframe's parameter sets, to tell the window when a new stream starts. */
   private lastParamSets?: string;
@@ -177,6 +178,11 @@ export class ViewerBridge {
         this.session.requestKeyframe();
         break;
       }
+      case 'quality': {
+        this.quality = message;
+        this.session.sendControl(message);
+        break;
+      }
       case 'hinge': {
         this.session.sendControl({ angle: message.angle, type: 'hinge' });
         break;
@@ -200,5 +206,7 @@ export class ViewerBridge {
       viewport: this.hello.viewport,
       unattendedCredential: this.options.unattendedCredential,
     });
+    // Usually chosen before the channel opened, and ahead of the source the viewer picks next.
+    if (this.quality) this.session.sendControl(this.quality);
   }
 }

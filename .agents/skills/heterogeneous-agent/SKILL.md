@@ -79,6 +79,8 @@ Check all four launch surfaces when changing this contract or adding a launcher:
 | Desktop Agent dispatch  | `apps/desktop/src/main/controllers/HeterogeneousAgentImpl.ts` — `spawnLhHeteroExec`                                           |
 | Desktop OpenClaw/Hermes | `apps/desktop/src/main/controllers/GatewayConnectionCtr.ts` — `runHeteroTask`                                                 |
 
+The desktop's embedded `lh` updates separately from the app. When a change alters the argv, env or stdin that `spawnLhHeteroExec` passes, or how `lh hetero exec` reads them, read the `desktop-cli-compat` skill.
+
 Regression coverage must include a clean environment, conflicting ancestor identity, and missing current Agent/optional context. Check both OpenClaw and Hermes on CLI and Desktop, plus task comments after JWT fallback. Mocked spawn assertions verify environment construction, not end-to-end propagation through an external runtime.
 
 ## Appended System Prompt (Claude Code)

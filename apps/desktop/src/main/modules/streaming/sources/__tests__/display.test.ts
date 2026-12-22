@@ -30,6 +30,24 @@ describe('fitDisplaySize', () => {
     });
   });
 
+  it("caps the shorter side at the viewer's chosen resolution", () => {
+    expect(fitDisplaySize(SIX_K, undefined, 1080)).toEqual({ height: 1080, width: 1920 });
+    // A tall window: 720p is its width, not its height.
+    expect(fitDisplaySize({ pixelHeight: 3000, pixelWidth: 1200 }, undefined, 720)).toEqual({
+      height: 1800,
+      width: 720,
+    });
+  });
+
+  it('treats the chosen resolution as a limit, never a size to scale up to', () => {
+    const fullHd = { pixelHeight: 1080, pixelWidth: 1920 };
+    expect(fitDisplaySize(fullHd, undefined, 1440)).toEqual({ height: 1080, width: 1920 });
+    expect(fitDisplaySize(SIX_K, { height: 720, width: 1280 }, 1080)).toEqual({
+      height: 720,
+      width: 1280,
+    });
+  });
+
   it('keeps both sides even', () => {
     const size = fitDisplaySize({ pixelHeight: 1117, pixelWidth: 1727 });
     expect(size.width % 2).toBe(0);

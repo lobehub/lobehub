@@ -77,6 +77,15 @@ const deviceBodySchema = z.object({
 });
 export type DeviceBody = z.infer<typeof deviceBodySchema>;
 
+const qualityLimits = z.object({
+  /** Bits per second the publisher may climb to; what it sends still follows the network. */
+  maxBitrate: z.number().int().min(100_000).max(200_000_000).optional(),
+  /** Pixels on the picture's shorter side, e.g. 1080 for 1080p. The desktop and windows only. */
+  maxShortSide: z.number().int().min(240).max(4320).optional(),
+});
+/** The viewer's limits on the picture; one left out is up to the publisher. */
+export type StreamQuality = z.infer<typeof qualityLimits>;
+
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
   z.object({
@@ -103,6 +112,8 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('list-windows') }),
   // viewer → publisher: the sound switch; publisher → viewer: whether sound is now on.
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
+  // viewer → publisher: replaces all limits sent before
+  qualityLimits.extend({ type: z.literal('quality') }),
   z.object({ type: z.literal('bye') }),
   // viewer → publisher: how far a foldable Simulator is opened, 0 closed and 180 flat
   z.object({ angle: z.number().min(0).max(180), type: z.literal('hinge') }),
@@ -117,6 +128,8 @@ const controlSchema = z.discriminatedUnion('type', [
     android: z.array(androidEntry).max(64).optional(),
     androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    /** Follows `quality`; absent from publishers that predate it. */
+    quality: z.boolean().optional(),
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
     type: z.literal('sources'),

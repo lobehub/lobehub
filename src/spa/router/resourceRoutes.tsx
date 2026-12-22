@@ -295,11 +295,20 @@ export const resourceRoute: RouteObject = {
  */
 /**
  * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
- * hands out. Its layout owns the sidebar listing every agent's skills (a
+ * hands out; the bare `/skills` opens the first one. Its layout owns the sidebar listing every agent's skills (a
  * drawer on mobile, which reuses this route).
  */
 export const skillPageRoute: RouteObject = {
   children: [
+    // The sidebar's Skills entry lands here and opens the first skill.
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/(index)'),
+        'Desktop > Skills > Index',
+      ),
+      handle: { meta: skillPageRouteMeta },
+      index: true,
+    },
     {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
       handle: { meta: skillPageRouteMeta },

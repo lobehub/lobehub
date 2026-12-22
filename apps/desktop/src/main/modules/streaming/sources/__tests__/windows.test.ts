@@ -29,6 +29,9 @@ describe('fitWindowSize', () => {
     expect(
       fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, display, { height: 600, width: 800 }),
     ).toEqual({ height: 600, width: 800 });
+    expect(fitWindowSize({ height: 600, width: 800, x: 0, y: 0 }, display, undefined, 720)).toEqual(
+      { height: 720, width: 960 },
+    );
   });
 });
 

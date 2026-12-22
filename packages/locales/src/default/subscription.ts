@@ -740,6 +740,10 @@ export default {
   'plans.limits.artifactSiteSize': 'Up to {{value}} per published site',
   'plans.limits.artifactSites': '{{value}} active artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
+  'plans.limits.ownDevices': 'Connect {{value}} of your own computers',
+  'plans.limits.ownDevices.tooltip':
+    'Computers running the desktop app or CLI that agents can work on. Cloud hosts are counted separately.',
+  'plans.limits.ownDevices.unlimited': 'Connect unlimited computers of your own',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
   'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
   'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
@@ -892,6 +896,12 @@ export default {
   'plans.plan.starter.title': 'Starter',
   'plans.plan.ultimate.desc': 'For heavy users who need complex AI conversations',
   'plans.plan.ultimate.title': 'Ultimate',
+  'plans.plan.ws_max.desc': 'For organizations needing full control and scale',
+  'plans.plan.ws_max.title': 'Max',
+  'plans.plan.ws_plus.desc': 'For small teams collaborating with AI',
+  'plans.plan.ws_plus.title': 'Plus',
+  'plans.plan.ws_pro.desc': 'For growing teams scaling AI workflows',
+  'plans.plan.ws_pro.title': 'Pro',
   'plans.soldOut': 'Sold out',
   'plans.soldOutError': 'This plan just sold out. Choose another plan or try again later.',
   'plans.soldOutTooltip': 'All spots for this plan are taken. Check back later.',
@@ -917,6 +927,9 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plansModal.ownDeviceLimit.desc':
+    'All the devices your plan allows are in use. Upgrade to connect more of your own computers, or remove one you no longer use in Device management.',
+  'plansModal.ownDeviceLimit.title': "You've reached your plan's device limit",
   'plansModal.cloudHost.desc':
     "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
   'plansModal.cloudHost.title': 'Run your agent on a cloud host',

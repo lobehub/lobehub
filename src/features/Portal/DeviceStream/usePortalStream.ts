@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useRelayOnly } from '@/features/DeviceStreaming/useRelayOnly';
+import { qualityPreference } from '@/features/DeviceStreaming/Viewer/client/qualityPreference';
 import { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
 import { toastClipboardNotice } from '@/features/DeviceStreaming/Viewer/useViewerClient';
 import { electronStreamingService } from '@/services/electron/streaming';
@@ -46,6 +47,7 @@ export const usePortalStream = (options: {
           onClipboardNotice: (notice, detail) => toastClipboardNotice(tRef.current, notice, detail),
           preferredUdid,
           probe: false,
+          quality: deviceId ? qualityPreference(deviceId) : undefined,
           simulatorsOnly: true,
           viewerName: viewerNameRef.current,
         });

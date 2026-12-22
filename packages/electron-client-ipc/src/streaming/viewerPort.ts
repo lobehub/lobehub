@@ -1,5 +1,5 @@
 // Messages on the MessagePort between the stream host (utility process) and the viewer window.
-import type { ControlMessage, InputMessage, StreamSource } from './protocol';
+import type { ControlMessage, InputMessage, StreamQuality, StreamSource } from './protocol';
 
 export type ClipboardMime = 'image/png' | 'text/plain';
 
@@ -121,6 +121,7 @@ export type ViewerToHostMessage =
   | { id: number; type: 'file-cancel' }
   | { id: number; type: 'file-reveal' }
   | { input: ViewerInput; type: 'input' }
+  | (StreamQuality & { type: 'quality' })
   /** Opens a foldable Simulator this far, from 0 (closed) to 180 (flat). */
   | { angle: number; type: 'hinge' }
   | { password: string; type: 'unlock' }

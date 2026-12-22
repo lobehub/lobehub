@@ -19,6 +19,7 @@ import { CircleCheck, Lock, Users } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import OwnDeviceLimitUpgrade from '@/business/client/features/OwnDeviceLimitUpgrade';
 import { useWorkspaceOptionLabel } from '@/business/client/hooks/useWorkspaceOptionLabel';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import InlineErrorText from '@/components/InlineErrorText';
@@ -286,8 +287,11 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       </Flexbox>
 
       {shareError && (
-        <Flexbox paddingBlock={'0 12px'} paddingInline={24}>
+        <Flexbox align={'flex-start'} gap={8} paddingBlock={'0 12px'} paddingInline={24}>
           <InlineErrorText detail={shareError.detail}>{shareError.summary}</InlineErrorText>
+          {shareError.ownDeviceLimitScope && (
+            <OwnDeviceLimitUpgrade scope={shareError.ownDeviceLimitScope} />
+          )}
         </Flexbox>
       )}
 

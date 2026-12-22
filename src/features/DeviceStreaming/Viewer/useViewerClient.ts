@@ -7,6 +7,7 @@ import { electronStreamingService } from '@/services/electron/streaming';
 import { isMacOS } from '@/utils/platform';
 
 import { clipboardSyncPreference } from './client/clipboardSyncPreference';
+import { qualityPreference } from './client/qualityPreference';
 import { type ClipboardNotice, ViewerClient } from './client/ViewerClient';
 
 let client: ViewerClient | undefined;
@@ -42,6 +43,7 @@ const getClient = () => {
           .catch(() => {}),
       preferredUdid: params.preferredUdid,
       probe: params.probe,
+      quality: params.deviceId ? qualityPreference(params.deviceId) : undefined,
       viewerName: params.viewerName,
     });
   }

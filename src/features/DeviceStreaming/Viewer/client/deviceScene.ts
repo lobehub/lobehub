@@ -4,7 +4,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   NeutralToneMapping,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   Raycaster,
   Scene,
@@ -13,11 +13,14 @@ import {
   WebGLRenderer,
 } from 'three';
 
+import { buildAppleFoldable } from './appleFoldable';
+import type { AppleModel } from './appleModel';
 import { arrangeDevice, FIELD_OF_VIEW } from './deviceArrangement';
 import { buildDevice } from './deviceMesh';
 import type { DeviceModel, ScreenSurface } from './deviceParts';
 import { createFillLight, createKeyLight, createStudio } from './deviceStudio';
 import { buildFoldable, type FoldableBody, type FoldableModel } from './foldableMesh';
+import { smooth } from './foldPose';
 import { advanceProgress, type FrameProgress } from './frameTransition';
 import type { PointLocator } from './pointerInput';
 import { createPictureMaterial } from './screenPicture';
@@ -38,12 +41,20 @@ const TURN_EASING = 0.992;
 const TURNED_EPSILON = 0.002;
 
 const isFoldable = (body: DeviceBody): body is FoldableBody => !!body.fold;
+/** Held to be read, the display hardly mirrors anything, also half open; turned by hand, it does. */
+const GLOSS_AT_REST = 0.25;
+const GLOSSY_FROM = 0.45;
+/** Real glass mirrors more, but leaves less to read. */
+const MAX_GLOSS = 0.35;
+
 const clampShare = (share: number) => Math.min(1, Math.max(0, share));
 const nearestTurn = (yaw: number) => Math.round(yaw / (Math.PI * 2)) * Math.PI * 2;
 
 interface DeviceSceneOptions {
   /** Starts as the flat picture, to be put into the device by `setFramed`. */
   flat: boolean;
+  /** Xcode's model of a foldable, drawn instead of ours. */
+  foldableModel?: AppleModel;
   /** Kept free under the device, in px; the flat picture has all of the canvas. */
   insetBottom: number;
   onFacingFront: (facing: boolean) => void;
@@ -95,7 +106,7 @@ export class DeviceScene {
     this.renderer.toneMapping = NeutralToneMapping;
 
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap;
     this.environment = createStudio(this.renderer);
     this.scene.environment = this.environment.texture;
     const reach = Math.hypot(body.fold?.width ?? body.width, body.height) * 1.1;
@@ -107,7 +118,7 @@ export class DeviceScene {
     this.texture.magFilter = LinearFilter;
     this.texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.glass = createPictureMaterial(this.texture);
-    this.foldable = isFoldable(body) ? buildFoldable(body, this.glass.material) : undefined;
+    this.foldable = isFoldable(body) ? this.buildFoldable(body) : undefined;
     this.device = this.foldable ?? buildDevice(body, this.glass.material);
     this.foldable?.pose(0, 0);
     this.device.group.rotation.order = 'XYZ';
@@ -120,6 +131,18 @@ export class DeviceScene {
     picture.addEventListener('pointercancel', this.onPointerEnd);
     picture.addEventListener('dblclick', this.onDoubleClick);
     this.onPicture();
+  }
+
+  private buildFoldable(body: FoldableBody) {
+    const { foldableModel } = this.options;
+    if (foldableModel) {
+      try {
+        return buildAppleFoldable(body, foldableModel, this.glass.material);
+      } catch (error) {
+        console.warn('[DeviceScene] drawing the foldable without its model', error);
+      }
+    }
+    return buildFoldable(body, this.glass.material);
   }
 
   dispose() {
@@ -183,7 +206,8 @@ export class DeviceScene {
       size,
       turned,
     });
-    this.glass.shape(device.picture, roundness);
+    const gloss = GLOSS_AT_REST + (1 - GLOSS_AT_REST) * smooth(this.turnedBy() / GLOSSY_FROM);
+    this.glass.shape(device.picture, { gloss: gloss * MAX_GLOSS, roundness });
   }
 
   onPicture = () => {
@@ -221,13 +245,18 @@ export class DeviceScene {
       this.camera,
     );
     const { lit, occluders } = this.device;
-    const hits = lit.flatMap((surface) => this.project(surface) ?? []);
+    const hits = lit
+      .flatMap((surface) => this.project(surface) ?? [])
+      .sort((a, b) => a.distance - b.distance);
     let hit = hits.find(({ inside }) => inside);
     if (hit && this.raycaster.intersectObjects(occluders, false)[0]?.distance < hit.distance)
       hit = undefined;
     // A finger still down has to be lifted somewhere, also once its ray misses the screen.
     if (!hit && clamp) {
-      hit = hits.find(({ surface }) => surface === this.lastSurface);
+      // Above or below the picture it is still over one of its parts; past its side, over none.
+      hit =
+        hits.find(({ x }) => x >= 0 && x <= 1) ??
+        hits.find(({ surface }) => surface === this.lastSurface);
       if (!hit) return this.lastPoint;
     }
     if (!hit) return undefined;

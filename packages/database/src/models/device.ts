@@ -338,6 +338,30 @@ export class DeviceModel {
     return result;
   };
 
+  /**
+   * Own devices (managed cloud devices excluded) in the pool a registration of
+   * `deviceId` writes to: the caller's personal devices, or every device of
+   * `workspaceId` whoever enrolled it and whatever its visibility. `registered`
+   * tells whether `deviceId` already holds a row there, so a re-registration
+   * never needs a new slot.
+   */
+  countOwnDevices = async (
+    deviceId: string,
+    workspaceId?: string,
+  ): Promise<{ count: number; registered: boolean }> => {
+    const pool = workspaceId
+      ? eq(devices.workspaceId, workspaceId)
+      : and(eq(devices.userId, this.userId), isNull(devices.workspaceId));
+    const [row] = await this.db
+      .select({
+        count: sql<number>`count(*) filter (where ${notManagedRow})::int`,
+        registered: sql<boolean | null>`bool_or(${devices.deviceId} = ${deviceId})`,
+      })
+      .from(devices)
+      .where(pool);
+    return { count: row?.count ?? 0, registered: row?.registered ?? false };
+  };
+
   query = async (): Promise<DeviceItem[]> => {
     return this.db.query.devices.findMany({
       orderBy: [desc(devices.lastSeenAt)],
