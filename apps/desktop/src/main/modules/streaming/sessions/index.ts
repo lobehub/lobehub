@@ -252,8 +252,8 @@ export class StreamingRuntime {
         localSessions.close(sessionId, 'viewer_closed');
       },
       createChannel: () => new MessageChannelMain(),
-      openSession: (deviceId) =>
-        deviceId ? this.sessions.openViewer(deviceId) : localSessions.open(),
+      openSession: (deviceId, relayOnly) =>
+        deviceId ? this.sessions.openViewer(deviceId, { relayOnly }) : localSessions.open(),
     });
   }
 
@@ -275,8 +275,8 @@ export class StreamingRuntime {
    * Streams `deviceId`, or this Mac when absent, into `page` (the Portal of an app window), ending
    * its previous session.
    */
-  openPortalViewer(page: WebContents, deviceId?: string) {
-    return this.portalViewers.open(page, deviceId);
+  openPortalViewer(page: WebContents, deviceId?: string, relayOnly?: boolean) {
+    return this.portalViewers.open(page, deviceId, relayOnly);
   }
 
   closePortalViewer(page: WebContents, sessionId: string) {
@@ -284,9 +284,16 @@ export class StreamingRuntime {
   }
 
   /** Opens a viewer window streaming `deviceId`; `udid` picks its Simulator when listed. */
-  async openViewer(options: { deviceId: string; deviceName?: string; udid?: string }) {
+  async openViewer(options: {
+    deviceId: string;
+    deviceName?: string;
+    relayOnly?: boolean;
+    udid?: string;
+  }) {
     // The host is started once the gateway returns ICE servers, after it holds the window's port.
-    const { host, sessionId } = this.sessions.openViewer(options.deviceId);
+    const { host, sessionId } = this.sessions.openViewer(options.deviceId, {
+      relayOnly: options.relayOnly,
+    });
     openViewerWindow({
       browsers: this.app.browserManager,
       deviceId: options.deviceId,

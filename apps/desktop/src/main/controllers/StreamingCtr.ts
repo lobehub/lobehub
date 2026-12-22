@@ -36,12 +36,14 @@ export default class StreamingCtr extends ControllerModule {
 
   /**
    * Streams another device of this account over Device Gateway in a new viewer window; `udid`
-   * picks one of its Simulators, otherwise its first booted one.
+   * picks one of its Simulators, otherwise its first booted one. `relayOnly` (DevDock) connects
+   * through TURN only.
    */
   @IpcMethod()
   async openStreamViewer(params: {
     deviceId: string;
     deviceName?: string;
+    relayOnly?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
     return this.streaming.openViewer(params);
@@ -52,10 +54,13 @@ export default class StreamingCtr extends ControllerModule {
    * Portal; ends its previous one.
    */
   @IpcMethod()
-  async openStreamPortal(params: { deviceId?: string }): Promise<{ sessionId: string }> {
+  async openStreamPortal(params: {
+    deviceId?: string;
+    relayOnly?: boolean;
+  }): Promise<{ sessionId: string }> {
     const sender = getIpcContext()?.sender;
     if (!sender) throw new Error('openStreamPortal needs a calling page');
-    return this.streaming.openPortalViewer(sender, params.deviceId);
+    return this.streaming.openPortalViewer(sender, params.deviceId, params.relayOnly);
   }
 
   @IpcMethod()

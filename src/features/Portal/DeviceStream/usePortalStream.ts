@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRelayOnly } from '@/features/DeviceStreaming/useRelayOnly';
 import { qualityPreference } from '@/features/DeviceStreaming/Viewer/client/qualityPreference';
 import { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
 import { toastClipboardNotice } from '@/features/DeviceStreaming/Viewer/useViewerClient';
@@ -24,6 +25,8 @@ export const usePortalStream = (options: {
   const viewerName = useElectronStore((s) => s.gatewayDeviceInfo?.hostname) || 'LobeHub Desktop';
   const viewerNameRef = useRef(viewerName);
   viewerNameRef.current = viewerName;
+  // This Mac's own Simulators never leave it, so there is no relay to force.
+  const relayOnly = useRelayOnly() && !!deviceId;
   const [state, setState] = useState<{ error?: string; viewer?: ViewerClient }>({});
 
   useEffect(() => {
@@ -33,7 +36,7 @@ export const usePortalStream = (options: {
     setState({});
     if (!enabled) return;
 
-    electronStreamingService.openStreamPortal({ deviceId }).then(
+    electronStreamingService.openStreamPortal({ deviceId, relayOnly }).then(
       (result) => {
         sessionId = result.sessionId;
         if (cancelled) {
@@ -61,7 +64,7 @@ export const usePortalStream = (options: {
       viewer?.dispose();
       if (sessionId) void electronStreamingService.closeStreamPortal(sessionId).catch(() => {});
     };
-  }, [deviceId, enabled, preferredUdid]);
+  }, [deviceId, enabled, preferredUdid, relayOnly]);
 
   return state;
 };
