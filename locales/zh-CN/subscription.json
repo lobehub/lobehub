@@ -929,6 +929,8 @@
   "plansModal.modelAccess.title": "解锁全部模型",
   "plansModal.ownApiKey.desc": "Basic 只支付用自己 API Key 运行智能体的费用；Plus 及以上还包含 LobeHub 托管模型用量。",
   "plansModal.ownApiKey.title": "自带 API Key 可选的套餐",
+  "plansModal.ownDeviceLimit.desc": "当前套餐可接入的自有设备已全部占用。升级套餐即可接入更多电脑，也可以先在设备管理中移除不再使用的设备。",
+  "plansModal.ownDeviceLimit.title": "自有设备已达套餐上限",
   "plansModal.persistentSandbox.desc": "云端沙箱里写下的文件会在会话结束后丢弃。升级后可获得持久化工作目录，跨会话保留、并在各个话题间共享。",
   "plansModal.persistentSandbox.title": "保留沙箱中的文件",
   "plansModal.preciseSchedule.desc": "定时任务可以设置到具体的每一分钟，不再限于整点和半点。升级到付费套餐后即可自定义时间。",

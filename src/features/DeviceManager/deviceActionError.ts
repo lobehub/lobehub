@@ -54,6 +54,8 @@ export const getDeviceActionErrorMessage = (error: unknown): string => {
 export interface DeviceShareErrorView {
   /** Raw server message, folded behind "Show details" */
   detail?: string;
+  /** Set when the refusal is a full device pool, so the dialog can offer an upgrade. */
+  ownDeviceLimitScope?: 'personal' | 'workspace';
   /** One actionable line shown beside the Share button */
   summary: string;
 }
@@ -72,7 +74,10 @@ export const getDeviceShareErrorView = (
   if (data?.code === DEVICE_BOUND_TO_FIXED_AGENT)
     return { summary: t('devices.errors.boundToFixedAgent', { ns: 'setting' }) };
   const limitMessage = getOwnDeviceLimitMessage(data);
-  if (limitMessage) return { summary: limitMessage };
+  if (limitMessage) {
+    const ownDeviceLimitScope = data?.scope === 'workspace' ? 'workspace' : 'personal';
+    return { ownDeviceLimitScope, summary: limitMessage };
+  }
 
   const message = (error as { message?: unknown } | null)?.message;
   return {

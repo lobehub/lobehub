@@ -12,6 +12,7 @@ import { HardDrive, SettingsIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import OwnDeviceLimitUpgrade from '@/business/client/features/OwnDeviceLimitUpgrade';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import {
   getScopedConnectionCount,
@@ -205,6 +206,7 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, showIndicator, workspa
             {t(ERROR_MESSAGE_KEYS[failure.code])}
           </span>
           <Flexbox horizontal gap={4}>
+            {failure.code === 'device_limit_reached' && <OwnDeviceLimitUpgrade scope="personal" />}
             {failure.code !== 'not_signed_in' && failure.code !== 'invalid_gateway_url' && (
               <Button size="small" variant="text" onClick={() => void connectGateway()}>
                 {t('gateway.retry')}

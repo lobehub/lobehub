@@ -929,6 +929,8 @@
   "plansModal.modelAccess.title": "Unlock all models",
   "plansModal.ownApiKey.desc": "Basic pays for agent runs on your own API keys. Plus and above also include LobeHub-hosted model usage.",
   "plansModal.ownApiKey.title": "Plans for your own API keys",
+  "plansModal.ownDeviceLimit.desc": "All the devices your plan allows are in use. Upgrade to connect more of your own computers, or remove one you no longer use in Device management.",
+  "plansModal.ownDeviceLimit.title": "You've reached your plan's device limit",
   "plansModal.persistentSandbox.desc": "Files your agent writes in the cloud sandbox are discarded when the session ends. Upgrade to keep a persistent working directory that survives sessions and is shared across your topics.",
   "plansModal.persistentSandbox.title": "Keep your sandbox files",
   "plansModal.preciseSchedule.desc": "Run scheduled tasks at any exact minute, not only on the hour or half hour. Upgrade to a paid plan to pick your own time.",

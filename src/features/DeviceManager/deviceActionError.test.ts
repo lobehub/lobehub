@@ -91,6 +91,7 @@ describe('own device limit refusal', () => {
 
   it('shows it as the share dialog summary', () => {
     expect(getDeviceShareErrorView(workspaceFull, 'Team')).toEqual({
+      ownDeviceLimitScope: 'workspace',
       summary: 'setting:devices.errors.workspaceDeviceLimitReached(5)',
     });
   });

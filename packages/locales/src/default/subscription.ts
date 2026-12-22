@@ -923,6 +923,9 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plansModal.ownDeviceLimit.desc':
+    'All the devices your plan allows are in use. Upgrade to connect more of your own computers, or remove one you no longer use in Device management.',
+  'plansModal.ownDeviceLimit.title': "You've reached your plan's device limit",
   'plansModal.cloudHost.desc':
     "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
   'plansModal.cloudHost.title': 'Run your agent on a cloud host',
