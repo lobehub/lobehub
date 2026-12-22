@@ -1,7 +1,8 @@
 import type { SQL } from 'drizzle-orm';
-import { and, eq, exists, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import {
+  agentDocuments,
   agents,
   agentsFiles,
   agentsToSessions,
@@ -143,7 +144,7 @@ const visibleWhen = (...predicates: (SQL | undefined)[]) => {
  * needed can open the place that uses it, and a delete can say what it breaks.
  *
  * A file's own mirror document (`documents.source_type = 'file'`) is the file
- * itself, not a use of it, and is never counted.
+ * itself, not a use of it; it counts only through an agent whose documents hold it.
  */
 export class FileUsageRepository {
   private db: LobeChatDatabase;
@@ -336,12 +337,31 @@ export class FileUsageRepository {
       ),
     };
 
-    const [knowledge, sessionFiles] = await Promise.all([
+    const [knowledge, documentCopies, sessionFiles] = await Promise.all([
       this.db
         .select({ ...columns, fileId: agentsFiles.fileId, referencedAt: agentsFiles.createdAt })
         .from(agentsFiles)
         .innerJoin(agents, eq(agents.id, agentsFiles.agentId))
         .where(inArray(agentsFiles.fileId, fileIds)),
+      // A file-sourced document in an agent's documents: its own copy
+      // (`AgentDocumentsService.importFile`) or the mirror bound to it. Neither is a
+      // page of its own, so the use is the agent's; other sources are document places.
+      this.db
+        .select({
+          ...columns,
+          fileId: sql<string>`${documents.fileId}`,
+          referencedAt: agentDocuments.createdAt,
+        })
+        .from(agentDocuments)
+        .innerJoin(documents, eq(documents.id, agentDocuments.documentId))
+        .innerJoin(agents, eq(agents.id, agentDocuments.agentId))
+        .where(
+          and(
+            inArray(documents.fileId, fileIds),
+            eq(documents.sourceType, 'file'),
+            isNull(agentDocuments.deletedAt),
+          ),
+        ),
       this.db
         .select({
           ...columns,
@@ -358,6 +378,7 @@ export class FileUsageRepository {
 
     return [
       ...knowledge.map((row) => ({ ...row, sessionId: null as string | null })),
+      ...documentCopies.map((row) => ({ ...row, sessionId: null as string | null })),
       ...sessionFiles,
     ].map((row) => ({
       fileId: row.fileId,
@@ -404,7 +425,10 @@ export class FileUsageRepository {
     }));
   };
 
-  /** Pages and agent documents built on the file; its own mirror document is not a use. */
+  /**
+   * Pages and agent documents built on the file. A file-sourced document is the
+   * file itself (its mirror, or an agent's copy counted in {@link agentPlaces}).
+   */
   private documentPlaces = async (fileIds: string[]): Promise<Place[]> => {
     const rows = await this.db
       .select({

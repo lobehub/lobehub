@@ -8,6 +8,7 @@ import { getTestDB } from '../../../core/getTestDB';
 import { deleteTestUsers } from '../../../core/testCleanup';
 import {
   acceptances,
+  agentDocuments,
   agents,
   agentsFiles,
   channelMembers,
@@ -256,6 +257,46 @@ describe('FileUsageRepository.listUsages', () => {
         },
       ],
     });
+  });
+
+  it('names the agent whose documents hold an imported copy of the file', async () => {
+    await addFile('f1');
+    await serverDB.insert(agents).values([
+      { id: 'a1', title: 'Research agent', userId },
+      { id: 'a2', title: 'Removed it', userId },
+    ]);
+    const doc = {
+      fileId: 'f1',
+      fileType: 'application/pdf',
+      source: 'files/f1.png',
+      sourceType: 'file' as const,
+      totalCharCount: 0,
+      totalLineCount: 0,
+      userId,
+    };
+    const associatedAt = new Date('2026-01-01T00:00:00Z');
+    const importedAt = new Date('2026-02-01T00:00:00Z');
+    // The agent holds the mirror (bound by `associateDocument`) and its own imported
+    // copy (`importFile`); both are one place, dated by the latest binding.
+    await serverDB.insert(documents).values([
+      { ...doc, createdAt: new Date('2025-12-01T00:00:00Z'), id: 'mirror', title: 'f1.png' },
+      { ...doc, createdAt: importedAt, id: 'copy', title: 'f1.png' },
+      { ...doc, createdAt: importedAt, id: 'deleted-copy', title: 'f1.png' },
+    ]);
+    await serverDB.insert(agentDocuments).values([
+      { agentId: 'a1', createdAt: associatedAt, documentId: 'mirror', userId },
+      { agentId: 'a1', createdAt: importedAt, documentId: 'copy', userId },
+      // A copy the other agent deleted no longer uses the file.
+      { agentId: 'a2', deletedAt: importedAt, documentId: 'deleted-copy', userId },
+    ]);
+
+    const repo = new FileUsageRepository(serverDB, userId);
+
+    expect(await repo.listUsages('f1')).toEqual({
+      hiddenCount: 0,
+      items: [{ id: 'a1', kind: 'agent', referencedAt: importedAt, title: 'Research agent' }],
+    });
+    expect(await repo.countUsages(['f1'])).toEqual({ f1: 1 });
   });
 
   it("hides another member's private topic and a topic in the recycle bin, counting both", async () => {
