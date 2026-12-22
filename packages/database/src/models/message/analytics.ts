@@ -5,7 +5,7 @@ import { and, asc, count, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
-import { messages, topics } from '../../schemas';
+import { messages } from '../../schemas';
 import { notCopiedTranscript } from '../../utils/copiedTranscript';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
