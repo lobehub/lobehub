@@ -258,6 +258,7 @@ export const getLLMConfig = () => {
 
       ENABLED_LOBEBASE: z.boolean(),
       LOBEBASE_API_KEY: z.string().optional(),
+      LOBEBASE_OAUTH_BASE_URL: z.string().optional(),
       LOBEBASE_PROXY_URL: z.string().optional(),
 
       ENABLED_LOBEHUB: z.boolean(),
@@ -540,6 +541,7 @@ export const getLLMConfig = () => {
       // On by default: LobeBase leads the provider list, and users add their own key in Settings.
       ENABLED_LOBEBASE: process.env.ENABLED_LOBEBASE !== '0',
       LOBEBASE_API_KEY: process.env.LOBEBASE_API_KEY,
+      LOBEBASE_OAUTH_BASE_URL: process.env.LOBEBASE_OAUTH_BASE_URL,
       LOBEBASE_PROXY_URL: process.env.LOBEBASE_PROXY_URL,
 
       ENABLED_LOBEHUB: !!process.env.ENABLED_LOBEHUB,

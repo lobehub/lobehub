@@ -41,7 +41,12 @@ vi.mock('@/server/services/resourcePermission', () => ({
 vi.mock('@/libs/trpc/lambda', async () => {
   const { initTRPC } = await import('@trpc/server');
   const trpc = initTRPC.context<RouterTestContext>().create();
-  return { authedProcedure: trpc.procedure, mergeRouters: trpc.mergeRouters, router: trpc.router };
+  return {
+    authedProcedure: trpc.procedure,
+    mergeRouters: trpc.mergeRouters,
+    publicProcedure: trpc.procedure,
+    router: trpc.router,
+  };
 });
 vi.mock('@/libs/trpc/lambda/middleware', () => ({
   serverDatabase: async ({ next }: { next: () => Promise<unknown> }) => next(),

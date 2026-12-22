@@ -8,6 +8,7 @@ import urlJoin from 'url-join';
 
 import { ProviderIcon } from '@/components/LobeIcons';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { LobeBaseConnectButton } from '@/features/Auth/LobeBaseOAuth';
 import BaseErrorForm from '@/features/Conversation/Error/BaseErrorForm';
 import ProviderWebsiteButton from '@/features/Conversation/Error/ProviderWebsiteButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -23,6 +24,19 @@ const GenerationInvalidAPIKey = memo<GenerationInvalidAPIKeyProps>(({ provider, 
   const { t } = useTranslation(['modelProvider', 'error']);
   const navigate = useWorkspaceAwareNavigate();
   const providerName = useProviderName(provider as GlobalLLMProviderKey);
+  const isLobeBase = provider === ModelProvider.LobeBase;
+
+  const goToSettingsButton = (
+    <Button
+      variant={isLobeBase ? 'outline' : 'primary'}
+      onClick={() => {
+        navigate(urlJoin('/settings/provider', provider || 'all'));
+        onNavigate?.();
+      }}
+    >
+      {t('unlock.goToSettings', { ns: 'error' })}
+    </Button>
+  );
 
   return (
     <BaseErrorForm
@@ -30,25 +44,34 @@ const GenerationInvalidAPIKey = memo<GenerationInvalidAPIKeyProps>(({ provider, 
       title={t(`unlock.apiKey.title`, { name: providerName, ns: 'error' })}
       action={
         <Flexbox horizontal gap={8}>
-          <ProviderWebsiteButton provider={provider} />
-          <Button
-            variant={'primary'}
-            onClick={() => {
-              navigate(urlJoin('/settings/provider', provider || 'all'));
-              onNavigate?.();
-            }}
-          >
-            {t('unlock.goToSettings', { ns: 'error' })}
-          </Button>
+          {isLobeBase ? (
+            <>
+              {goToSettingsButton}
+              <LobeBaseConnectButton
+                label={t('unlock.signInWithLobeBase', { ns: 'error' })}
+                variant={'primary'}
+                onSuccess={() => {
+                  onNavigate?.();
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <ProviderWebsiteButton provider={provider} />
+              {goToSettingsButton}
+            </>
+          )}
         </Flexbox>
       }
       desc={
         provider === ModelProvider.Bedrock
           ? t('bedrock.unlock.description')
-          : t(`unlock.apiKey.description`, {
-              name: providerName,
-              ns: 'error',
-            })
+          : isLobeBase
+            ? t('unlock.apiKey.lobebaseDescription', { ns: 'error' })
+            : t(`unlock.apiKey.description`, {
+                name: providerName,
+                ns: 'error',
+              })
       }
     />
   );
