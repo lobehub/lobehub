@@ -1,16 +1,18 @@
 import { createStaticStyles, Flexbox } from '@lobehub/ui';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUploadFiles } from '@/components/DragUploadZone';
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
+import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useDensity } from '@/styles/density';
 
+import { HOME_COMPOSER_ATTRIBUTE } from '../composerHandoff';
 import { HOME_NEW_MODELS_BANNER_ID, NewModelShortcuts } from '../NewModelShortcuts';
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import { EditorSlot } from './EditorSlot';
@@ -54,6 +56,11 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   // the banner never see it flash on mount.
   const isStatusInit = useGlobalStore(systemStatusSelectors.isStatusInit);
   const chatInputRef = useRef<HTMLDivElement>(null);
+  // A send opens the conversation in place at `/topic`; have its chunk ready so the
+  // composer's slide starts from a mounted page, not a skeleton.
+  useEffect(() => {
+    void preloadRegisteredRoute('topic');
+  }, []);
 
   const showInputBanners = isStatusInit;
 
@@ -78,7 +85,7 @@ const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   const placeholder = dailyHint || t('dashboard.placeholder.chat');
 
   const editorSlot = (
-    <div className={styles.inputSlot}>
+    <div className={styles.inputSlot} {...{ [HOME_COMPOSER_ATTRIBUTE]: '' }}>
       <EditorSlot
         agentId={agentId}
         contextSelectionKey={contextSelectionKey}
