@@ -61,6 +61,17 @@ const resolveAgentGatewayProtocol = (): 1 | 2 => {
   return ENABLE_BUSINESS_FEATURES ? 2 : 1;
 };
 
+/**
+ * The client compares origins, so a `LOBEHUB_URL` with a path is not exposed: an
+ * origin alone would make it build and match links the host does not serve.
+ */
+const getFileLinkOrigin = () => {
+  if (!appEnv.LOBEHUB_URL) return undefined;
+
+  const { origin, pathname } = new URL(appEnv.LOBEHUB_URL);
+  return pathname === '/' ? { fileLinkOrigin: origin } : undefined;
+};
+
 const getAiProviderSpecificConfig = () => {
   const aiProviderSpecificConfig: Record<string, ProviderSpecificConfig> = {
     azure: {
@@ -223,7 +234,7 @@ export const getServerGlobalConfig = async () => {
 
     // The host `/f/:id` links are built on (`getFileProxyUrl`), so the client
     // recognizes them as this app's files.
-    ...(appEnv.LOBEHUB_URL ? { fileLinkOrigin: new URL(appEnv.LOBEHUB_URL).origin } : undefined),
+    ...getFileLinkOrigin(),
     image: cleanObject({
       defaultImageNum: imageEnv.AI_IMAGE_DEFAULT_IMAGE_NUM,
     }),

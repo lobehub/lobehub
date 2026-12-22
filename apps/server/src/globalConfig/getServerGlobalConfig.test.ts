@@ -341,6 +341,12 @@ describe('getServerGlobalConfig', () => {
     await expect(loadServerConfig(false)).resolves.not.toHaveProperty('fileLinkOrigin');
   });
 
+  it('should not expose an origin when LOBEHUB_URL carries a path, which an origin cannot express', async () => {
+    await expect(
+      loadServerConfig(false, { lobehubUrl: 'https://cdn.example.com/lobehub' }),
+    ).resolves.not.toHaveProperty('fileLinkOrigin');
+  });
+
   it('should omit the OIDC issuer when APP_URL is not configured', async () => {
     await expect(loadServerConfig(false)).resolves.not.toHaveProperty('oidcIssuer');
   });
