@@ -217,7 +217,7 @@ export class MarketApiService {
    * metadata entries.
    */
   async getSkillPackageFiles(identifier: string): Promise<MarketSkillPackageFile[]> {
-    const res = await fetch(this.getSkillDownloadUrl(encodeURIComponent(identifier)));
+    const res = await fetch(this.getSkillDownloadUrl(identifier));
     if (!res.ok) throw new Error(`Skill package download failed: ${res.status}`);
     const buf = await res.arrayBuffer();
     const { unzip } = await import('fflate');
