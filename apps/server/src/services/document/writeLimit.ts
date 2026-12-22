@@ -8,10 +8,8 @@ import {
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
-import {
-  checkDocumentCharLimit,
-  checkDocumentCountLimit,
-} from '@/business/server/document/writeLimit';
+import { checkDocumentCountLimit } from '@/business/server/document/countLimit';
+import { checkDocumentCharLimit } from '@/business/server/document/writeLimit';
 
 export interface AssertDocumentWriteWithinLimitParams {
   /** Length of the document after the write, in UTF-16 code units. */

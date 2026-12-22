@@ -19,6 +19,7 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, eq, sql } from 'drizzle-orm';
 import isEqual from 'fast-deep-equal';
+import pMap from 'p-map';
 
 import { MAX_FILE_PARSE_SIZE } from '@/const/file';
 import { DocumentModel, type QueryDocumentParams } from '@/database/models/document';
@@ -380,9 +381,11 @@ export class DocumentService {
       });
     }
 
-    // Create all documents in parallel for better performance
-    const results = await Promise.all(
-      documents.map((params) => this.createDocument(params, { skipCountLimitCheck: true })),
+    // Create documents with bounded concurrency to avoid DB connection bursts
+    const results = await pMap(
+      documents,
+      (params) => this.createDocument(params, { skipCountLimitCheck: true }),
+      { concurrency: 5 },
     );
 
     return results;

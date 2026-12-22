@@ -1,10 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  checkDocumentCharLimit,
-  checkDocumentCountLimit,
-} from '@/business/server/document/writeLimit';
+import { checkDocumentCountLimit } from '@/business/server/document/countLimit';
+import { checkDocumentCharLimit } from '@/business/server/document/writeLimit';
 
 import {
   assertDocumentCreateWithinCountLimit,
@@ -15,9 +13,12 @@ import {
   getDocumentCountLimitErrorData,
 } from './writeLimit';
 
+vi.mock('@/business/server/document/countLimit', () => ({
+  checkDocumentCountLimit: vi.fn(),
+}));
+
 vi.mock('@/business/server/document/writeLimit', () => ({
   checkDocumentCharLimit: vi.fn(),
-  checkDocumentCountLimit: vi.fn(),
 }));
 
 const check = vi.mocked(checkDocumentCharLimit);

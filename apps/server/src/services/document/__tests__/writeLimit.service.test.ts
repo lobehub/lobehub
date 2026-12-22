@@ -14,9 +14,11 @@ const { checkDocumentCharLimit, checkDocumentCountLimit } = vi.hoisted(() => ({
   checkDocumentCountLimit: vi.fn(),
 }));
 
+vi.mock('@/business/server/document/countLimit', () => ({
+  checkDocumentCountLimit,
+}));
 vi.mock('@/business/server/document/writeLimit', () => ({
   checkDocumentCharLimit,
-  checkDocumentCountLimit,
 }));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 vi.mock('@/server/services/resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
