@@ -4218,6 +4218,43 @@ table oidc_sessions {
   }
 }
 
+table operation_analyses {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  operation_id text [not null]
+  user_id text [not null]
+  workspace_id text
+  agent_id text
+  topic_id text
+  taxonomy_version text
+  category text
+  secondary_category text
+  intent text
+  labels jsonb
+  model text
+  provider text
+  feedback_version text
+  target_message_id text
+  trigger_message_id text
+  result text
+  confidence real
+  reason text
+  evidence jsonb
+  fault text
+  metadata jsonb
+  review jsonb
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    operation_id [name: 'operation_analyses_operation_id_unique', unique]
+    (agent_id, created_at) [name: 'operation_analyses_agent_id_created_at_idx']
+    topic_id [name: 'operation_analyses_topic_id_idx']
+    (user_id, created_at) [name: 'operation_analyses_user_id_created_at_idx']
+    (workspace_id, created_at) [name: 'operation_analyses_workspace_id_created_at_idx']
+  }
+}
+
 table project_agents {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   project_id text [not null]
