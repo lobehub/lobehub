@@ -109,6 +109,11 @@ export interface ResourceQueryParams {
  */
 export interface CreateFileParams {
   fileType: string;
+  /**
+   * Content hash of the uploaded bytes, required to create the file record.
+   * Optimistic local rows have none.
+   */
+  hash?: string;
   knowledgeBaseId?: string;
   metadata?: Record<string, any>;
   name: string;

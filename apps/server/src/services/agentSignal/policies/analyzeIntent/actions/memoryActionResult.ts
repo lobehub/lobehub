@@ -38,7 +38,6 @@ export interface MemoryAgentActionResult {
 const MEMORY_WRITE_API_NAMES = [
   MemoryApiName.addActivityMemory,
   MemoryApiName.addContextMemory,
-  MemoryApiName.addExperienceMemory,
   MemoryApiName.addIdentityMemory,
   MemoryApiName.addPreferenceMemory,
   MemoryApiName.removeIdentityMemory,
@@ -62,11 +61,6 @@ const MEMORY_WRITE_TARGET_BY_API_NAME: Record<
   [MemoryApiName.addContextMemory]: {
     idKey: 'contextId',
     layer: LayersEnum.Context,
-    operation: 'create',
-  },
-  [MemoryApiName.addExperienceMemory]: {
-    idKey: 'experienceId',
-    layer: LayersEnum.Experience,
     operation: 'create',
   },
   [MemoryApiName.addIdentityMemory]: {

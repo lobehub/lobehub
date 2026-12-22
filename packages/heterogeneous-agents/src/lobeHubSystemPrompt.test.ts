@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
+  credentialRequestPrompt,
   lobeHubIdentityPrompt,
   persistentTerminalPrompt,
   remoteViewerFilePrompt,
@@ -22,6 +23,31 @@ describe('buildHeterogeneousSystemPrompt', () => {
     const base = `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`;
     expect(buildHeterogeneousSystemPrompt('claude-code')).toBe(base);
     expect(buildHeterogeneousSystemPrompt('claude-code', { systemRole: '   ' })).toBe(base);
+  });
+
+  it('tells a run that may ask for keys to post a card, not to ask for the secret', () => {
+    const prompt = buildHeterogeneousSystemPrompt('claude-code', {
+      credentialRequests: true,
+      systemRole: 'Answer in Chinese.',
+    });
+    expect(prompt).toBe(
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\n${credentialRequestPrompt}\n\nAnswer in Chinese.`,
+    );
+    expect(credentialRequestPrompt).toContain('lh vault request');
+    expect(credentialRequestPrompt).toContain('never ask the person to paste it');
+    // The run that asks never gets the key: its environment is fixed when it starts.
+    expect(credentialRequestPrompt).toContain('This run cannot read it');
+    expect(credentialRequestPrompt).toContain('next run in this conversation');
+  });
+
+  it('leaves the credential rule out of a run that cannot ask, or has no shell', () => {
+    expect(buildHeterogeneousSystemPrompt('claude-code')).not.toContain(credentialRequestPrompt);
+    expect(
+      buildHeterogeneousSystemPrompt('claude-code', {
+        builtinTools: 'none',
+        credentialRequests: true,
+      }),
+    ).not.toContain(credentialRequestPrompt);
   });
 
   it('tells every run to upload files instead of pasting local paths', () => {
@@ -64,6 +90,12 @@ describe('buildHeterogeneousSystemPrompt', () => {
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
     expect(buildHeterogeneousSystemPrompt('codex', { systemRole: 'Answer.' })).toBeUndefined();
+  });
+
+  it('keeps only the identity and the role when the built-in tools are off', () => {
+    expect(
+      buildHeterogeneousSystemPrompt('claude-code', { builtinTools: 'none', systemRole: 'Role' }),
+    ).toBe(`${lobeHubIdentityPrompt}\n\nRole`);
   });
 });
 

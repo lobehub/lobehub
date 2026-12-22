@@ -101,7 +101,9 @@ it('rejects a replay declaration when its final definition differs from the comm
     }),
   });
   expect(create.mock.calls[0][0].tools).toHaveLength(2);
-  expect(create.mock.calls[0][0].messages.some((message) => message.role === 'system')).toBe(false);
+  expect(
+    create.mock.calls[0][0].messages.some((message: { role: string }) => message.role === 'system'),
+  ).toBe(false);
 });
 it('keeps the ordinary payload on an unverified compatible endpoint', async () => {
   const { runtime, create } = capture('https://proxy.example');

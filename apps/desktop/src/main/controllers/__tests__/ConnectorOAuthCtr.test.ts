@@ -32,6 +32,7 @@ const makePopup = () => {
       session: {
         setPermissionCheckHandler: vi.fn(),
         setPermissionRequestHandler: vi.fn(),
+        webRequest: { onBeforeSendHeaders: vi.fn() },
       },
       setWindowOpenHandler: vi.fn(),
     }),
@@ -49,6 +50,7 @@ describe('ConnectorOAuthCtr', () => {
   let controller: ConnectorOAuthCtr;
   let remoteUrl: string;
   let remoteLookup: Promise<string> | undefined;
+  let accessToken: string | null;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,12 +59,16 @@ describe('ConnectorOAuthCtr', () => {
     parent = new EventEmitter();
     remoteUrl = 'https://server.example';
     remoteLookup = undefined;
+    accessToken = 'desktop-token';
     vi.mocked(BrowserWindow).mockImplementation(function () {
       return popup as unknown as BrowserWindow;
     });
     controller = new ConnectorOAuthCtr({
       browserManager: { getMainWindow: () => ({ browserWindow: parent }) },
-      getController: () => ({ getRemoteServerUrl: async () => remoteLookup ?? remoteUrl }),
+      getController: () => ({
+        getAccessToken: async () => accessToken,
+        getRemoteServerUrl: async () => remoteLookup ?? remoteUrl,
+      }),
     } as unknown as App);
   });
 
@@ -125,6 +131,94 @@ describe('ConnectorOAuthCtr', () => {
     expect(popup.destroy).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
     expect(parent.listenerCount('closed')).toBe(0);
+  });
+
+  type HeadersListener = (
+    details: { requestHeaders: Record<string, string>; url: string },
+    callback: (response: { requestHeaders: Record<string, string> }) => void,
+  ) => void;
+  const lastHeadersListener = (window: ReturnType<typeof makePopup>) =>
+    vi
+      .mocked(window.webContents.session.webRequest.onBeforeSendHeaders)
+      .mock.calls.at(-1)![0] as unknown as HeadersListener;
+  const headersFor = (listener: HeadersListener, url: string) =>
+    new Promise<Record<string, string>>((resolve) => {
+      listener({ requestHeaders: { Accept: 'text/html' }, url }, ({ requestHeaders }) =>
+        resolve(requestHeaders),
+      );
+    });
+  const withToken = { 'Accept': 'text/html', 'Oidc-Auth': 'desktop-token' };
+  const withoutToken = { Accept: 'text/html' };
+
+  it('sends the access token to the callback only, so the server knows who finishes it', async () => {
+    const result = controller.authorize(params);
+    await Promise.resolve();
+    const listener = lastHeadersListener(popup);
+
+    await expect(
+      headersFor(listener, `${callback}?code=code&state=expected-state`),
+    ).resolves.toEqual(withToken);
+    for (const url of [
+      authorizationUrl,
+      'https://server.example/oauth/connector/other',
+      'https://evil.example/oauth/connector/callback?state=expected-state',
+      'not a url',
+    ]) {
+      await expect(headersFor(listener, url)).resolves.toEqual(withoutToken);
+    }
+    accessToken = null;
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+
+    accessToken = 'desktop-token';
+    send();
+    await expect(result).resolves.toBe('success');
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+  });
+
+  it('stops sending the token once the app has switched to another server', async () => {
+    void controller.authorize(params);
+    await Promise.resolve();
+    const listener = lastHeadersListener(popup);
+    await expect(headersFor(listener, callback)).resolves.toEqual(withToken);
+
+    // The token now belongs to the other server.
+    remoteUrl = 'https://other.example';
+    await expect(headersFor(listener, callback)).resolves.toEqual(withoutToken);
+  });
+
+  it('keeps sending the token to an earlier window while a later one is open', async () => {
+    // The official server has two callback origins, so two windows can wait on different ones.
+    remoteUrl = 'https://lobehub.com';
+    const appCallback = 'https://app.lobehub.com/oauth/connector/callback';
+    const siteCallback = 'https://lobehub.com/oauth/connector/callback';
+    const authorizeVia = (redirectUri: string, requestId: string) => {
+      const url = new URL(authorizationUrl);
+      url.searchParams.set('redirect_uri', redirectUri);
+      return controller.authorize({ ...params, authorizationUrl: url.href, requestId });
+    };
+
+    const first = authorizeVia(appCallback, 'attempt-1');
+    await Promise.resolve();
+    const second = makePopup();
+    vi.mocked(BrowserWindow).mockImplementation(function () {
+      return second as unknown as BrowserWindow;
+    });
+    const later = authorizeVia(siteCallback, 'attempt-2');
+    await Promise.resolve();
+    // Both windows share one partition, so the listener registered last serves both.
+    const listener = lastHeadersListener(second);
+
+    await expect(headersFor(listener, appCallback)).resolves.toEqual(withToken);
+    await expect(headersFor(listener, siteCallback)).resolves.toEqual(withToken);
+
+    controller.cancel({ requestId: 'attempt-1' });
+    await expect(first).resolves.toBe('dismissed');
+    await expect(headersFor(listener, appCallback)).resolves.toEqual(withoutToken);
+    await expect(headersFor(listener, siteCallback)).resolves.toEqual(withToken);
+
+    controller.cancel({ requestId: 'attempt-2' });
+    await expect(later).resolves.toBe('dismissed');
+    await expect(headersFor(listener, siteCallback)).resolves.toEqual(withoutToken);
   });
 
   it.each([

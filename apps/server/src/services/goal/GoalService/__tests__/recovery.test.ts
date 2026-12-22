@@ -282,9 +282,7 @@ describe('GoalService', () => {
     vi.spyOn(TaskTopicModel.prototype, 'findRunningByTaskIds').mockResolvedValue([
       { operationId: 'op-stale', topicId: 'topic-stale' } as never,
     ]);
-    const timeoutSpy = vi
-      .spyOn(TaskTopicModel.prototype, 'updateStatus')
-      .mockResolvedValue(undefined);
+    const timeoutSpy = vi.spyOn(TaskTopicModel.prototype, 'updateStatus').mockResolvedValue(true);
     const settleSpy = vi
       .spyOn(AgentOperationModel.prototype, 'settleStaleRunning')
       .mockResolvedValue(true);
@@ -323,7 +321,7 @@ describe('GoalService', () => {
     vi.spyOn(TaskTopicModel.prototype, 'findRunningByTaskIds').mockResolvedValue([
       { operationId: 'op-stale-cost', topicId: 'topic-stale-cost' } as never,
     ]);
-    vi.spyOn(TaskTopicModel.prototype, 'updateStatus').mockResolvedValue(undefined);
+    vi.spyOn(TaskTopicModel.prototype, 'updateStatus').mockResolvedValue(true);
     vi.spyOn(AgentRuntimeCoordinator.prototype, 'getOperationMetadata').mockResolvedValue({
       createdAt: new Date().toISOString(),
       lastActiveAt: new Date().toISOString(),
@@ -376,9 +374,7 @@ describe('GoalService', () => {
           topicId: `topic-${operationId}`,
         } as never,
       ]);
-      const timeoutSpy = vi
-        .spyOn(TaskTopicModel.prototype, 'updateStatus')
-        .mockResolvedValue(undefined);
+      const timeoutSpy = vi.spyOn(TaskTopicModel.prototype, 'updateStatus').mockResolvedValue(true);
 
       const service = new GoalService(serverDB, userId);
       const taskModel = new TaskModel(serverDB, userId);

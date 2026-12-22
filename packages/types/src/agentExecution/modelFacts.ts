@@ -1,8 +1,4 @@
-import type {
-  AiModelReasoningConfig,
-  AiModelReasoningEffortSettings,
-  ModelAbilities,
-} from 'model-bank';
+import type { AiModelChatConfig, AiModelReasoningEffortSettings, ModelAbilities } from 'model-bank';
 
 /** The subset of a model card the model-parameter rules read (bundled bank or user-enabled list). */
 export interface ModelCardFacts {
@@ -61,7 +57,7 @@ export interface FrozenModelFacts {
   /** The model the facts were read for; a mismatch (e.g. a compression model) means resolve live. */
   model: string;
   provider: string;
-  /** Absent when the model cannot consume reasoning params at all. */
-  reasoningConfig?: AiModelReasoningConfig;
+  /** Absent when the model consumes none of the user's per-model chat settings. */
+  reasoningConfig?: AiModelChatConfig;
   userModelRow?: UserModelRowFacts;
 }

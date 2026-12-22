@@ -19,8 +19,11 @@ import { useTranslation } from 'react-i18next';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
+import { useBriefStore } from '@/store/brief';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
+import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/selectors';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import Actions from './Actions';
@@ -62,6 +65,10 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   const documentVisibility = useDocumentVisibility();
   const dropdownMenu = useTopicActionsDropdownMenu();
   const { isRevalidating } = useFetchChatTopics();
+  // Rows mark the conversations with an open decision from the home page's feed.
+  const isLogin = useUserStore(authSelectors.isLogin);
+  const useFetchBriefs = useBriefStore((s) => s.useFetchBriefs);
+  useFetchBriefs(isLogin);
 
   // Sweep on EVERY expand, not once per session. A latched watchdog missed every
   // run that leaked its terminal frame after it had already fired, and such a row

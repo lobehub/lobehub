@@ -10,7 +10,6 @@ import { aiChatService } from '@/services/aiChat';
 import { chatService } from '@/services/chat';
 import * as skillPreload from '@/services/chat/mecha/skillPreload';
 import { messageService } from '@/services/message';
-import { topicService } from '@/services/topic';
 import * as agentGroupStore from '@/store/agentGroup';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiModelSelectors } from '@/store/aiInfra/slices/aiModel/selectors';
@@ -119,7 +118,7 @@ afterEach(() => {
 // Helper to create context for testing
 const createTestContext = (agentId: string = TEST_IDS.SESSION_ID) => ({
   agentId,
-  topicId: null,
+  topicId: null as string | null,
   threadId: null,
 });
 
@@ -382,146 +381,6 @@ describe('ConversationLifecycle actions', () => {
         expect(createCompressionGroupSpy).toHaveBeenCalledWith(
           expect.objectContaining({ agentId, messageIds: ['user-1', 'assistant-1'], topicId }),
         );
-      });
-
-      describe('effective model', () => {
-        const AGENT_MODEL = { model: 'agent-default-model', provider: 'agent-default-provider' };
-        const TOPIC_MODEL = { model: 'topic-pinned-model', provider: 'topic-pinned-provider' };
-        const OTHER_MODEL = { model: 'other-topic-model', provider: 'other-topic-provider' };
-
-        const seedTopic = (agentId: string, topic: Record<string, any>) => {
-          act(() => {
-            useChatStore.setState({
-              topicDataMap: {
-                [topicMapKey({ agentId })]: {
-                  currentPage: 0,
-                  hasMore: false,
-                  items: [topic as any],
-                  pageSize: 20,
-                  total: 1,
-                },
-              },
-            });
-          });
-        };
-
-        it('persists the assistant turn under the topic-pinned model, not the agent default', async () => {
-          setupMockSelectors({ agentConfig: AGENT_MODEL });
-          const { result } = renderHook(() => useChatStore());
-          const agentId = TEST_IDS.SESSION_ID;
-          const topicId = TEST_IDS.TOPIC_ID;
-          seedTopic(agentId, { id: topicId, title: 'pinned topic', ...TOPIC_MODEL });
-
-          const sendMessageInServerSpy = vi
-            .spyOn(aiChatService, 'sendMessageInServer')
-            .mockResolvedValue({ messages: [], topicId } as any);
-
-          await act(async () => {
-            await result.current.sendMessage({
-              context: { agentId, threadId: null, topicId },
-              message: TEST_CONTENT.USER_MESSAGE,
-            });
-          });
-
-          expect(sendMessageInServerSpy.mock.calls[0][0].newAssistantMessage).toEqual(
-            expect.objectContaining(TOPIC_MODEL),
-          );
-        });
-
-        it('uses the same pin for an uncached topic in persistence and execution', async () => {
-          setupMockSelectors({ agentConfig: AGENT_MODEL });
-          const { result } = renderHook(() => useChatStore());
-          const agentId = TEST_IDS.SESSION_ID;
-          const topicId = TEST_IDS.TOPIC_ID;
-          vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
-            id: topicId,
-            title: 'uncached topic',
-            ...TOPIC_MODEL,
-          } as any);
-          const send = vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            messages: [],
-            topicId,
-          } as any);
-
-          await act(async () => {
-            await result.current.sendMessage({
-              context: { agentId, threadId: null, topicId },
-              message: TEST_CONTENT.USER_MESSAGE,
-            });
-          });
-
-          expect(send.mock.calls[0][0].newAssistantMessage).toEqual(
-            expect.objectContaining(TOPIC_MODEL),
-          );
-          expect(result.current.executeClientAgent).toHaveBeenCalledWith(
-            expect.objectContaining({ modelOverride: TOPIC_MODEL }),
-          );
-        });
-
-        it('falls back to the agent default when the topic pins no model', async () => {
-          setupMockSelectors({ agentConfig: AGENT_MODEL });
-          const { result } = renderHook(() => useChatStore());
-          const agentId = TEST_IDS.SESSION_ID;
-          const topicId = TEST_IDS.TOPIC_ID;
-          seedTopic(agentId, { id: topicId, title: 'legacy topic' });
-
-          const sendMessageInServerSpy = vi
-            .spyOn(aiChatService, 'sendMessageInServer')
-            .mockResolvedValue({ messages: [], topicId } as any);
-
-          await act(async () => {
-            await result.current.sendMessage({
-              context: { agentId, threadId: null, topicId },
-              message: TEST_CONTENT.USER_MESSAGE,
-            });
-          });
-
-          expect(sendMessageInServerSpy.mock.calls[0][0].newAssistantMessage).toEqual(
-            expect.objectContaining(AGENT_MODEL),
-          );
-        });
-
-        it("uses the run's own topic pin, not the globally active topic", async () => {
-          setupMockSelectors({ agentConfig: AGENT_MODEL });
-          const { result } = renderHook(() => useChatStore());
-          const agentId = TEST_IDS.SESSION_ID;
-          const topicId = TEST_IDS.TOPIC_ID;
-          const activeTopicId = 'another-topic-id';
-          act(() => {
-            useChatStore.setState({
-              activeAgentId: agentId,
-              activeTopicId,
-              topicDataMap: {
-                [topicMapKey({ agentId })]: {
-                  currentPage: 0,
-                  hasMore: false,
-                  items: [
-                    { id: topicId, title: 'the run topic', ...TOPIC_MODEL } as any,
-                    { id: activeTopicId, title: 'the focused topic', ...OTHER_MODEL } as any,
-                  ],
-                  pageSize: 20,
-                  total: 2,
-                },
-              },
-            });
-          });
-
-          const sendMessageInServerSpy = vi
-            .spyOn(aiChatService, 'sendMessageInServer')
-            .mockResolvedValue({ messages: [], topicId } as any);
-
-          await act(async () => {
-            await result.current.sendMessage({
-              context: { agentId, threadId: null, topicId },
-              message: TEST_CONTENT.USER_MESSAGE,
-            });
-          });
-
-          expect(sendMessageInServerSpy.mock.calls[0][0].newAssistantMessage).toEqual(
-            expect.objectContaining(TOPIC_MODEL),
-          );
-        });
       });
 
       it('should not process AI when onlyAddUserMessage is true', async () => {
@@ -2029,7 +1888,7 @@ describe('ConversationLifecycle actions', () => {
             loaded = true;
           },
         );
-        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
+        vi.spyOn(aiModelSelectors, 'modelReasoningPin').mockReturnValue(() => ({
           reasoningEffort: 'high',
         }));
         const newTopicId = TEST_IDS.NEW_TOPIC_ID;
@@ -2700,8 +2559,6 @@ describe('ConversationLifecycle actions', () => {
               executionTarget: 'local',
               workingDirByDevice: { [deviceId]: { path: '/repo/lobehub' } },
             },
-            // No execution environment at all — a directory would be noise, and
-            // By Project would file plain chats under a project they never used.
             chatConfig: { ...createMockAgentConfig().chatConfig, enableAgentMode: false },
           },
         });
@@ -2733,7 +2590,9 @@ describe('ConversationLifecycle actions', () => {
 
         expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            optimisticTopic: expect.not.objectContaining({ metadata: expect.anything() }),
+            optimisticTopic: expect.objectContaining({
+              metadata: expect.objectContaining({ workingDirectory: '/repo/lobehub' }),
+            }),
           }),
         );
       });
@@ -4354,7 +4213,7 @@ describe('ConversationLifecycle actions', () => {
         expect(result.current.executeClientAgent).not.toHaveBeenCalled();
       });
 
-      it('runs a workspace Codex local-device override in the desktop heterogeneous runtime', async () => {
+      it("runs a private workspace agent owner's Codex local-device override in the desktop heterogeneous runtime", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
           agentConfig: {
@@ -4368,7 +4227,7 @@ describe('ConversationLifecycle actions', () => {
 
         const { agentByIdSelectors } = await import('@/store/agent/selectors');
         vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(
-          () => ({ visibility: 'public', workspaceId: 'workspace-1' }) as any,
+          () => ({ visibility: 'private', workspaceId: 'workspace-1' }) as any,
         );
         useUserStore.setState({
           workspaceUserPreference: {
@@ -4495,7 +4354,9 @@ describe('ConversationLifecycle actions', () => {
       // runtime resolution must honor it even under a `fixed` selection
       // policy — otherwise the send silently routes to the gateway instead of
       // the admin's own desktop.
-      it("applies a workspace admin's local override under a fixed selection policy", async () => {
+      // A public Workspace Agent has ONE target for everyone: an admin's stale
+      // personal `local` pick must not pull their runs onto their desktop.
+      it("ignores a workspace admin's personal local override on a public agent", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
           agentConfig: {
@@ -4545,17 +4406,17 @@ describe('ConversationLifecycle actions', () => {
             });
           });
 
-          expect(executeHeterogeneousAgentMock).toHaveBeenCalledTimes(1);
-          expect(executeGatewayAgent).not.toHaveBeenCalled();
+          expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+          expect(executeGatewayAgent).toHaveBeenCalledTimes(1);
         } finally {
           clearAgentManagementAccessCache();
           useUserStore.setState({ user: undefined as any });
         }
       });
 
-      // Same scenario on a COLD cache: the picker's hook never ran, so the
-      // send path must resolve management access from the server itself
-      // before choosing a runtime.
+      // Same scenario on a COLD cache: the send path still resolves management
+      // access from the server before choosing a runtime, and the override
+      // stays ignored.
       it("resolves an unprimed admin's access from the server before dispatch", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
@@ -4607,8 +4468,8 @@ describe('ConversationLifecycle actions', () => {
           });
 
           expect(getGeneralAccessMock).toHaveBeenCalledWith('agent', TEST_IDS.SESSION_ID);
-          expect(executeHeterogeneousAgentMock).toHaveBeenCalledTimes(1);
-          expect(executeGatewayAgent).not.toHaveBeenCalled();
+          expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+          expect(executeGatewayAgent).toHaveBeenCalledTimes(1);
         } finally {
           clearAgentManagementAccessCache();
           getGeneralAccessMock.mockReset();

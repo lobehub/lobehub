@@ -1,7 +1,7 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { buildEditedTopicPreviousConversation } from './resumeReplay';
+import { buildEditedTopicPreviousConversation, hasHistoryElsewhere } from './resumeReplay';
 
 const msg = (over: Partial<UIChatMessage>): UIChatMessage =>
   ({ content: '', createdAt: 0, id: 'm', role: 'user', ...over }) as UIChatMessage;
@@ -65,5 +65,19 @@ describe('buildEditedTopicPreviousConversation', () => {
         'run',
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('hasHistoryElsewhere', () => {
+  it('hands history to an edited copy and to a topic moved from another machine', () => {
+    expect(hasHistoryElsewhere({ editedFrom: { messageId: 'm', topicId: 't' } })).toBe(true);
+    expect(hasHistoryElsewhere({ heteroSessionCarryover: { fromDeviceId: 'device-a' } })).toBe(
+      true,
+    );
+  });
+
+  it('leaves an ordinary fresh session without copied history', () => {
+    expect(hasHistoryElsewhere({ workingDirectory: '/repo' })).toBe(false);
+    expect(hasHistoryElsewhere(undefined)).toBe(false);
   });
 });

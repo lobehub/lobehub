@@ -8,12 +8,14 @@ user-invocable: false
 
 ## Styling
 
-| Scenario                                                   | Approach                                                                                                                                                                                                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Files already on StyleX, and new SPA styles                | `stylex.create` + `@lobehub/ui/stylex/cssVar.stylex` / `@lobehub/ui/stylex/media.stylex`. The SPA compiler is `plugins/vite/stylex.ts` (`@stylexjs/unplugin`, prefix `lh`). Do not copy those token modules into the app. |
-| Existing styles not yet migrated                           | `createStaticStyles` + `cssVar.*` (zero-runtime, module-level)                                                                                                                                                            |
-| Simple one-off                                             | Inline `style` attribute                                                                                                                                                                                                  |
-| Truly dynamic (JS color fns like `readableColor`/`chroma`) | `createStyles` + `token` — **last resort**                                                                                                                                                                                |
+| Scenario                                    | Approach                                                                                                                                                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files already on StyleX, and new SPA styles | `stylex.create` + `@lobehub/ui/stylex/cssVar.stylex` / `@lobehub/ui/stylex/media.stylex`. The SPA compiler is `plugins/vite/stylex.ts` (`@stylexjs/unplugin`, prefix `lh`). Do not copy those token modules into the app. |
+| Existing files in `legacyFiles.json`        | Keep existing Emotion styles until migrating the file                                                                                                                                                                     |
+| Simple one-off                              | Inline `style` attribute                                                                                                                                                                                                  |
+| Runtime values (including computed colors)  | Use a dynamic StyleX function and spread `stylex.props(...)` or `sx(...)` so the inline values reach the element.                                                                                                         |
+
+For standalone HTML without a StyleX compiler, follow [design-prototype](../design-prototype/SKILL.md#pitfalls). Port those styles to StyleX when moving the prototype into the SPA.
 
 ### StyleX
 
@@ -27,6 +29,7 @@ user-invocable: false
 - Traps that compile cleanly but render differently from the emotion original (each one shipped in the migration stack):
   - `all: 'unset'` compiles to nothing. Write the resets out (`appearance`, `margin`, `padding`, `border*`, `font: 'inherit'`, `textAlign`, …).
   - Keep reset semantics: `outline: none` → `outline: 'none'` (not `outlineStyle`); `border: 0` → `borderWidth: 0` + `borderStyle: 'none'` + `borderColor: 'currentcolor'`; `font: inherit` → `font: 'inherit'`, not a few font longhands; reduced-motion `animation: none` → reset `animationName`, `animationDuration`, `animationTimingFunction`, `animationIterationCount` (and `animationFillMode` if set). Inside `stylex.keyframes`, `background` compiles to an empty frame: use `backgroundColor`.
+  - StyleX rewrites a range media query `(width > 1024px)` to `(min-width: 1024.01px)`, which Chromium matches at exactly 1024px. Write the strict side as `@media not all and (max-width: 1024px)`; StyleX keeps it as written.
   - Longhands always beat shorthands, whatever the order: `paddingBlockStart` beats `paddingBlock`, `flexShrink` beats `flex`. Two overlapping shorthands (`borderWidth: 0` with `borderInlineWidth: '1px'`) do not layer either: write disjoint ones (`borderBlockWidth` + `borderInlineWidth`). Merged styles must write a property at the same level.
   - Order: lobe-ui `cx(a, b)` calls `emotion.cx`, which merges classes from the same emotion cache in argument order (last wins), the same as `stylex.props(a, b)`. Only what it cannot merge (plain strings, StyleX classes, another cache) falls back to stylesheet order. Keep the original argument order unless the base actually renders otherwise.
   - A per-property map replaces the whole map: a state style (`active`, `selected`) that sets `backgroundColor` wipes an earlier `':hover'` on it, and `{ default: null, ':hover': x }` wipes an earlier style's default. Carry both: `{ default: <state>, ':hover': <hover> }`.

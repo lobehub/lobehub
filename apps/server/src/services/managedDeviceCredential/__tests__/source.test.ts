@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { deviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import { channelRunMetadata } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -51,6 +52,14 @@ describe('credentialSource', () => {
     expect(resolveVault).toHaveBeenCalledWith({ ...input, metadata: attached });
     await credentialSource(attached, { ...input, record: false });
     expect(resolveVault).toHaveBeenLastCalledWith(expect.objectContaining({ record: false }));
+  });
+
+  it('never resolves a Mac unlock password, whatever the deployment would answer', async () => {
+    resolveVault.mockResolvedValue({ userId: 'requester' });
+    expect(
+      await credentialSource(attached, { ...input, key: deviceUnlockCredKey('mac-1') }),
+    ).toBeNull();
+    expect(resolveVault).not.toHaveBeenCalled();
   });
 
   it('resolves nothing, and never falls back to the requester, when the deployment refuses', async () => {

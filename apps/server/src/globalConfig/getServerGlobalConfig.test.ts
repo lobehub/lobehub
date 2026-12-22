@@ -23,6 +23,7 @@ interface MockGlobalConfigOptions {
   enablePageCollab?: boolean;
   enableWorkspacePageCollab?: boolean;
   filesConfigEnv?: string;
+  lobehubUrl?: string;
   toolNameMaxLengthEnv?: string;
 }
 
@@ -49,6 +50,7 @@ const mockGlobalConfigDependencies = (
         : { AGENT_GATEWAY_PROTOCOL: options.agentGatewayProtocol }),
       ...(options.agentGatewayUrl ? { AGENT_GATEWAY_URL: options.agentGatewayUrl } : {}),
       ...(options.appUrl ? { APP_URL: options.appUrl } : {}),
+      ...(options.lobehubUrl ? { LOBEHUB_URL: options.lobehubUrl } : {}),
       ...(options.enableAgentGateway === undefined
         ? {}
         : { ENABLE_AGENT_GATEWAY: options.enableAgentGateway }),
@@ -330,6 +332,13 @@ describe('getServerGlobalConfig', () => {
     const config = await loadServerConfig(false, { filesConfigEnv: 'invalid' });
 
     expect(config.systemAgent?.fileEmbedding).toBeUndefined();
+  });
+
+  it('should expose the LOBEHUB_URL origin that file links are built on', async () => {
+    await expect(
+      loadServerConfig(false, { lobehubUrl: 'https://files.example.com/' }),
+    ).resolves.toHaveProperty('fileLinkOrigin', 'https://files.example.com');
+    await expect(loadServerConfig(false)).resolves.not.toHaveProperty('fileLinkOrigin');
   });
 
   it('should omit the OIDC issuer when APP_URL is not configured', async () => {

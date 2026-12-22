@@ -1,0 +1,212 @@
+// Entry of the stream host utility process: owns capture, encoding, input injection and the P2P
+// sessions so none of that per-frame work runs on Electron's main thread. Started by the main
+// process; talks to it over process.parentPort (commands, signaling) and to a viewer window over a
+// MessagePort it is handed.
+import { execFileSync } from 'node:child_process';
+
+import type {
+  HostToViewerMessage,
+  ViewerToHostMessage,
+} from '@lobechat/electron-client-ipc/streaming';
+import type { MessagePortMain } from 'electron';
+import nodeDataChannel from 'node-datachannel';
+
+import type { IceServerInput } from '../transport/iceServers';
+import { createLocalNetworkWatch } from '../transport/localNetwork';
+import {
+  createLoopbackSignaling,
+  type SignalingChannel,
+  type SignalMessage,
+} from '../transport/signaling';
+import type { HostCommand, HostEvent } from './hostCommands';
+import { type ConsentAnswer, PublisherController } from './publisherController';
+import { ViewerBridge } from './viewerBridge';
+
+const STATS_INTERVAL_MS = 500;
+
+let viewerPort: MessagePortMain | undefined;
+const resources: Array<{ close: () => void }> = [];
+const signalListeners = new Set<(message: SignalMessage) => void>();
+
+const emit = (event: HostEvent) => process.parentPort.postMessage(event);
+
+const localNetwork = createLocalNetworkWatch(() => {
+  console.warn('[streamHost] macOS refused local network traffic (EHOSTUNREACH)');
+  emit({ type: 'local-network-blocked' });
+});
+nodeDataChannel.initLogger('Warning', localNetwork.onLog);
+
+/** Signaling through the main process, which relays it over Device Gateway. */
+const parentSignaling: SignalingChannel = {
+  onMessage: (listener) => {
+    signalListeners.add(listener);
+    return () => signalListeners.delete(listener);
+  },
+  send: (message) => emit({ message, type: 'signal' }),
+};
+
+const median = (values: number[]) => {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+};
+
+const stop = () => {
+  for (const resource of resources.splice(0).reverse()) {
+    try {
+      resource.close();
+    } catch (error) {
+      console.error('[streamHost] close failed', error);
+    }
+  }
+};
+
+let resolvedDeveloperDir: string | undefined;
+/** Xcode's location, looked up when a Simulator is first opened: a Mac without it still streams its
+ * desktop. */
+const developerDir = () =>
+  (resolvedDeveloperDir ??= execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim());
+
+const pendingConsent = new Map<number, (answer: ConsentAnswer) => void>();
+let consentRequests = 0;
+
+/** Desktop consent is the main process's to give: it shows the dialog and keeps the viewers. */
+const requestConsentFromMain = (viewerName: string, credential: string | undefined) => {
+  const requestId = ++consentRequests;
+  const { promise, resolve } = Promise.withResolvers<ConsentAnswer>();
+  pendingConsent.set(requestId, resolve);
+  emit({ credential, requestId, type: 'consent-request', viewerName });
+  return promise;
+};
+
+const startPublisher = (
+  signaling: SignalingChannel,
+  iceServers: IceServerInput[],
+  requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
+) => {
+  const controller = new PublisherController({
+    developerDir,
+    iceServers,
+    onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
+    requestConsent,
+    signaling,
+  });
+  resources.push(controller);
+  return controller;
+};
+
+const startViewer = (
+  signaling: SignalingChannel,
+  iceServers: IceServerInput[],
+  publisher?: PublisherController,
+  unattendedCredential?: string,
+) => {
+  if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
+  const port = viewerPort;
+  const bridge = new ViewerBridge(port, {
+    iceServers,
+    onPeerState: (state) => {
+      emit({ state, type: 'peer-state' });
+      port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
+    },
+    onUnattendedCredential: (credential) => emit({ credential, type: 'unattended-credential' }),
+    signaling,
+    unattendedCredential,
+  });
+  resources.push(bridge);
+
+  viewerPort.on('message', (event) => {
+    const message = event.data as ViewerToHostMessage;
+    if (message.type !== 'probe-result') return;
+    const sorted = [...message.samples].sort((a, b) => a - b);
+    console.info(
+      `[streamHost] touch→picture samples=${sorted.length} p50=${median(sorted).toFixed(1)}ms p95=${(sorted[Math.floor(sorted.length * 0.95)] ?? 0).toFixed(1)}ms all=${sorted.map((value) => value.toFixed(0)).join(',')}`,
+    );
+  });
+
+  viewerPort.start();
+
+  const timer = setInterval(() => {
+    const stats: Extract<HostToViewerMessage, { type: 'stats' }> = {
+      received: bridge.receivedUnits,
+      rttMs: bridge.session.rttMs,
+      type: 'stats',
+      ...(publisher && {
+        publisher: {
+          ...publisher.counters,
+          ...publisher.encoderStats,
+          bitrate: publisher.bitrate,
+          encodeP50Ms: median(publisher.encodeLatencies.splice(0)),
+        },
+      }),
+    };
+    bridge.post(stats);
+  }, STATS_INTERVAL_MS);
+  resources.push({ close: () => clearInterval(timer) });
+};
+
+process.parentPort.on('message', (event) => {
+  const command = event.data as HostCommand;
+  try {
+    switch (command.type) {
+      case 'attach-viewer': {
+        // Not started here: the port queues the window's hello until the viewer role listens.
+        viewerPort?.close();
+        viewerPort = event.ports[0];
+        break;
+      }
+      case 'start-loopback': {
+        stop();
+        const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
+        // The viewer window picks the source, exactly as in a real session. The viewer is the
+        // developer at this very Mac, so the desktop needs no consent here.
+        startViewer(
+          viewerSignaling,
+          [],
+          startPublisher(publisherSignaling, [], async () => ({ granted: true })),
+        );
+        break;
+      }
+      case 'start': {
+        stop();
+        localNetwork.reset();
+        if (command.role === 'publisher') {
+          startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
+        } else {
+          startViewer(parentSignaling, command.iceServers, undefined, command.unattendedCredential);
+        }
+        break;
+      }
+      case 'consent-result': {
+        pendingConsent.get(command.requestId)?.({
+          credential: command.credential,
+          granted: command.granted,
+        });
+        pendingConsent.delete(command.requestId);
+        break;
+      }
+      case 'signal': {
+        for (const listener of signalListeners) listener(command.message);
+        break;
+      }
+      case 'stop': {
+        stop();
+        if (command.reason) {
+          viewerPort?.postMessage({
+            reason: command.reason,
+            type: 'ended',
+          } satisfies HostToViewerMessage);
+        }
+        viewerPort?.close();
+        process.exit(0);
+      }
+    }
+  } catch (error) {
+    viewerPort?.postMessage({
+      message: (error as Error).message,
+      type: 'error',
+    } satisfies HostToViewerMessage);
+    console.error('[streamHost]', error);
+  }
+});

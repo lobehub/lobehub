@@ -124,11 +124,49 @@ describe('FeatureFlagsSchema', () => {
     }
   });
 
+  it('should keep the user-scoped side of the workspace business rollout', () => {
+    for (const value of [true, false, ['user-123', 'rollout:10']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        webhook: true,
+        workspace_unified_plans_users: value,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ webhook: true, workspace_unified_plans_users: value });
+    }
+  });
+
   it('should reject a boolean business tab workspace scope', () => {
     // Like dev_dock_workspaces: the whole snapshot is refused, so publishers must write a list.
     expect(FeatureFlagsSchema.safeParse({ cloud_device_bundle_workspaces: true }).success).toBe(
       false,
     );
+  });
+
+  it('should keep the subscription account rollout of a published snapshot', () => {
+    for (const value of [true, false, ['user-123', 'rollout:10']]) {
+      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, webhook: true });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ subscription_account: value, webhook: true });
+    }
+  });
+
+  it('should keep the workspace side of the subscription account rollout', () => {
+    for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        subscription_account_workspaces: value,
+        webhook: true,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ subscription_account_workspaces: value, webhook: true });
+    }
+  });
+
+  it('should keep the subscription account rollout off by default', () => {
+    expect(DEFAULT_FEATURE_FLAGS.subscription_account).toBe(false);
+    expect(DEFAULT_FEATURE_FLAGS.subscription_account_workspaces).toBe(false);
   });
 
   it('should keep the business tab off by default', () => {

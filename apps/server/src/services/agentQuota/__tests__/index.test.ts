@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -10,7 +11,7 @@ import {
   AgentQuotaUsageLedgerModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
-import { agentOperations, agents, users } from '@/database/schemas';
+import { agentOperations, agentQuotaUsageLedger, agents, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { QuotaBindingRole } from '@/database/types/agentQuota';
 
@@ -21,6 +22,11 @@ const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'agent-quota-service-user';
 const identity = { email: 'a@example.com', externalAccountId: 'acc-uuid-1' };
 const HOUR = 3_600_000;
+
+const requireAccount = <T>(account: T | undefined): T => {
+  expect(account).toBeDefined();
+  return account!;
+};
 
 /** Four clean 5h windows at ~$5.5 of spend per utilization point. */
 const samples = [
@@ -72,11 +78,13 @@ afterEach(async () => {
 describe('AgentQuotaService.ingestSnapshot', () => {
   it('calibrates capacity from the ingested windows once ledger spend exists', async () => {
     // 1) first ingest creates the account (and cannot calibrate yet)
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'claude-code',
-      readings: [],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'claude-code',
+        readings: [],
+      }),
+    );
 
     // 2) our own per-turn spend, the other half of the Δutil ↔ Δcost pair
     for (const [i, s] of samples.entries()) {
@@ -120,7 +128,9 @@ describe('AgentQuotaService.ingestSnapshot', () => {
         utilization: 90,
       },
     ];
-    const account = await service.ingestSnapshot({ identity, provider: 'codex', readings: sample });
+    const account = requireAccount(
+      await service.ingestSnapshot({ identity, provider: 'codex', readings: sample }),
+    );
     await service.ingestSnapshot({ identity, provider: 'codex', readings: sample });
 
     const series = await service.listSnapshotSeries(account.id, new Date(0));
@@ -132,7 +142,9 @@ describe('AgentQuotaService.ingestSnapshot', () => {
     // but we spent nothing" → contaminated → excluded, so we emit no capacity
     // rather than a fabricated one. This is why the ledger writer must land
     // before calibration produces anything in production.
-    const account = await service.ingestSnapshot({ identity, provider: 'claude-code', readings });
+    const account = requireAccount(
+      await service.ingestSnapshot({ identity, provider: 'claude-code', readings }),
+    );
 
     expect(await windows.listByAccount(account.id)).toHaveLength(4);
     expect(await calibrations.latest(account.id, 'session')).toBeNull();
@@ -150,12 +162,14 @@ describe('AgentQuotaService.ingestSnapshot', () => {
       monthlyUsedCents: 42,
       totalCents: 2000,
     };
-    const account = await service.ingestSnapshot({
-      extraUsage,
-      identity,
-      provider: 'kimi-code',
-      readings: [],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        extraUsage,
+        identity,
+        provider: 'kimi-code',
+        readings: [],
+      }),
+    );
     expect((await accounts.findById(account.id))?.metadata?.['extraUsage']).toEqual(extraUsage);
 
     await service.ingestSnapshot({
@@ -177,16 +191,20 @@ describe('AgentQuotaService.selectForAgent', () => {
       { id: 'agent-1', slug: 'agent-1', title: 'Agent 1', userId },
       { id: 'agent-2', slug: 'agent-2', title: 'Agent 2', userId },
     ]);
-    const claudeAccount = await service.ingestSnapshot({
-      identity: { externalAccountId: 'claude-acc' },
-      provider: 'claude-code',
-      readings: [],
-    });
-    const codexAccount = await service.ingestSnapshot({
-      identity: { externalAccountId: 'codex-acc' },
-      provider: 'codex',
-      readings: [],
-    });
+    const claudeAccount = requireAccount(
+      await service.ingestSnapshot({
+        identity: { externalAccountId: 'claude-acc' },
+        provider: 'claude-code',
+        readings: [],
+      }),
+    );
+    const codexAccount = requireAccount(
+      await service.ingestSnapshot({
+        identity: { externalAccountId: 'codex-acc' },
+        provider: 'codex',
+        readings: [],
+      }),
+    );
     await bindings.upsert({
       accountId: codexAccount.id,
       agentId: 'agent-1',
@@ -212,16 +230,20 @@ describe('AgentQuotaService.selectForAgent', () => {
   it('balances only across accounts the caller can run, skipping a pin it cannot run', async () => {
     const bindings = new AgentAccountBindingModel(serverDB, userId);
     await serverDB.insert(agents).values([{ id: 'agent-3', slug: 'agent-3', title: 'A3', userId }]);
-    const local = await service.ingestSnapshot({
-      identity: { externalAccountId: 'local-acc' },
-      provider: 'claude-code',
-      readings: [],
-    });
-    const remote = await service.ingestSnapshot({
-      identity: { externalAccountId: 'remote-acc' },
-      provider: 'claude-code',
-      readings: [],
-    });
+    const local = requireAccount(
+      await service.ingestSnapshot({
+        identity: { externalAccountId: 'local-acc' },
+        provider: 'claude-code',
+        readings: [],
+      }),
+    );
+    const remote = requireAccount(
+      await service.ingestSnapshot({
+        identity: { externalAccountId: 'remote-acc' },
+        provider: 'claude-code',
+        readings: [],
+      }),
+    );
     await bindings.upsert({ accountId: local.id, agentId: 'agent-3', role: QuotaBindingRole.pool });
     await bindings.upsert({
       accountId: remote.id,
@@ -272,21 +294,27 @@ describe('AgentQuotaService.planDeviceRouting', () => {
   it('sends a pin as the only candidate, and the pool best-first otherwise', async () => {
     const bindings = new AgentAccountBindingModel(serverDB, userId);
     await serverDB.insert(agents).values([{ id: 'agent-d', slug: 'agent-d', title: 'D', userId }]);
-    const busy = await service.ingestSnapshot({
-      identity: { email: 'busy@example.com', externalAccountId: 'busy-acc' },
-      provider: 'claude-code',
-      readings: [weekly(80)],
-    });
-    const free = await service.ingestSnapshot({
-      identity: { email: 'free@example.com', externalAccountId: 'free-acc' },
-      provider: 'claude-code',
-      readings: [weekly(10)],
-    });
-    const spent = await service.ingestSnapshot({
-      identity: { externalAccountId: 'spent-acc' },
-      provider: 'claude-code',
-      readings: [weekly(100)],
-    });
+    const busy = requireAccount(
+      await service.ingestSnapshot({
+        identity: { email: 'busy@example.com', externalAccountId: 'busy-acc' },
+        provider: 'claude-code',
+        readings: [weekly(80)],
+      }),
+    );
+    const free = requireAccount(
+      await service.ingestSnapshot({
+        identity: { email: 'free@example.com', externalAccountId: 'free-acc' },
+        provider: 'claude-code',
+        readings: [weekly(10)],
+      }),
+    );
+    const spent = requireAccount(
+      await service.ingestSnapshot({
+        identity: { externalAccountId: 'spent-acc' },
+        provider: 'claude-code',
+        readings: [weekly(100)],
+      }),
+    );
 
     expect(await service.planDeviceRouting('agent-d', { now, provider: 'claude-code' })).toBeNull();
 
@@ -332,20 +360,22 @@ describe('AgentQuotaService.listLatestReadings', () => {
     // An untouched model-scoped weekly arrives as `resets_at: null`. Windows are
     // keyed by that instant, so it can only ever exist as a reading — reading
     // the panel off windows is what made the Fable row invisible.
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'claude-code',
-      readings: [
-        weeklyReading,
-        {
-          capturedAt: now - 60_000,
-          limitType: 'weekly_scoped',
-          resetsAt: null,
-          scopeKey: 'Fable',
-          utilization: 0,
-        },
-      ],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'claude-code',
+        readings: [
+          weeklyReading,
+          {
+            capturedAt: now - 60_000,
+            limitType: 'weekly_scoped',
+            resetsAt: null,
+            scopeKey: 'Fable',
+            utilization: 0,
+          },
+        ],
+      }),
+    );
 
     expect(await windows.listByAccount(account.id)).toHaveLength(1);
     expect(await service.listLatestReadings(account.id)).toContainEqual(
@@ -356,20 +386,22 @@ describe('AgentQuotaService.listLatestReadings', () => {
   it('counts a rolled-over session window as free when balancing accounts', async () => {
     // Left at 100% six hours ago: that window has since reset, so the account
     // is idle — not benched behind an exhausted session.
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'claude-code',
-      readings: [
-        weeklyReading,
-        {
-          capturedAt: now - 6 * HOUR,
-          limitType: 'session',
-          resetsAt: now - HOUR,
-          scopeKey: '',
-          utilization: 100,
-        },
-      ],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'claude-code',
+        readings: [
+          weeklyReading,
+          {
+            capturedAt: now - 6 * HOUR,
+            limitType: 'session',
+            resetsAt: now - HOUR,
+            scopeKey: '',
+            utilization: 100,
+          },
+        ],
+      }),
+    );
 
     const [load] = await service.resolveAccountLoads([account.id], now);
 
@@ -395,11 +427,13 @@ describe('AgentQuotaService.listLatestReadings', () => {
         },
       ],
     });
-    const account = await service.ingestSnapshot({
-      identity: { ...identity, planTier: 'ultra' },
-      provider: 'claude-code',
-      readings: [weeklyReading],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity: { ...identity, planTier: 'ultra' },
+        provider: 'claude-code',
+        readings: [weeklyReading],
+      }),
+    );
 
     const latest = await service.listLatestReadings(account.id);
 
@@ -409,11 +443,13 @@ describe('AgentQuotaService.listLatestReadings', () => {
 
 describe('AgentQuotaService.recordUsage', () => {
   it('attributes the turn to the account and computes cost from model-bank rates', async () => {
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'claude-code',
-      readings: [],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'claude-code',
+        readings: [],
+      }),
+    );
 
     await service.recordUsage({
       externalAccountId: identity.externalAccountId,
@@ -468,11 +504,13 @@ describe('AgentQuotaService.recordUsage', () => {
   });
 
   it('stores tokens without a cost for a model the bank does not know', async () => {
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'claude-code',
-      readings: [],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'claude-code',
+        readings: [],
+      }),
+    );
 
     await service.recordUsage({
       externalAccountId: identity.externalAccountId,
@@ -504,12 +542,75 @@ describe('AgentQuotaService.recordUsage', () => {
     // no throw = pass; the row is accountId-null and excluded from calibration
   });
 
-  it('prices a codex turn from the openai model bank, reasoning at the output rate', async () => {
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'codex',
-      readings: [],
+  // ROOT CAUSE:
+  //
+  // The client reports a turn's usage before the message batcher lands its
+  // message (or after the row was deleted). The insert then failed the
+  // message_id foreign key on every such turn, and the retry dropped every
+  // link — including an operation and agent that did exist.
+  //
+  // Before: the first insert violated the FK; the row landed with no links.
+  // After: only the missing link is stored NULL, in one insert.
+  it('keeps the links that exist and stores only the missing one as null', async () => {
+    await serverDB.insert(agents).values({ id: 'ledger-agent', userId });
+    await serverDB
+      .insert(agentOperations)
+      .values({ agentId: 'ledger-agent', id: 'ledger-op', status: 'running', userId });
+
+    await service.recordUsage({
+      agentId: 'ledger-agent',
+      messageId: 'msg-not-landed-yet',
+      model: 'claude-opus-4-8',
+      operationId: 'ledger-op',
+      provider: 'claude-code',
+      topicId: 'topic-deleted',
+      usage: { output: 1000 },
     });
+
+    const [stored] = await serverDB
+      .select()
+      .from(agentQuotaUsageLedger)
+      .where(eq(agentQuotaUsageLedger.externalEventId, 'msg-not-landed-yet'));
+    expect(stored).toMatchObject({
+      agentId: 'ledger-agent',
+      messageId: null,
+      operationId: 'ledger-op',
+      outputTokens: 1000,
+      topicId: null,
+    });
+  });
+
+  it("does not link another user's rows even though they exist", async () => {
+    await serverDB.insert(users).values({ id: 'other-user' });
+    await serverDB.insert(agents).values({ id: 'other-agent', userId: 'other-user' });
+    await serverDB
+      .insert(agentOperations)
+      .values({ agentId: 'other-agent', id: 'other-op', status: 'running', userId: 'other-user' });
+
+    await service.recordUsage({
+      agentId: 'other-agent',
+      messageId: 'msg-foreign-links',
+      model: 'claude-opus-4-8',
+      operationId: 'other-op',
+      provider: 'claude-code',
+      usage: { output: 1000 },
+    });
+
+    const [stored] = await serverDB
+      .select()
+      .from(agentQuotaUsageLedger)
+      .where(eq(agentQuotaUsageLedger.externalEventId, 'msg-foreign-links'));
+    expect(stored).toMatchObject({ agentId: null, operationId: null, outputTokens: 1000 });
+  });
+
+  it('prices a codex turn from the openai model bank, reasoning at the output rate', async () => {
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'codex',
+        readings: [],
+      }),
+    );
 
     await service.recordUsage({
       externalAccountId: identity.externalAccountId,
@@ -532,11 +633,13 @@ describe('AgentQuotaService.recordUsage', () => {
   });
 
   it('stores tokens without a cost for a codex model the bank does not know', async () => {
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'codex',
-      readings: [],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'codex',
+        readings: [],
+      }),
+    );
 
     await service.recordUsage({
       externalAccountId: identity.externalAccountId,
@@ -599,11 +702,13 @@ describe('Codex quota persistence', () => {
       utilization: 41,
       windowMinutes: 43200,
     };
-    const account = await service.ingestSnapshot({
-      identity,
-      provider: 'codex',
-      readings: [reading],
-    });
+    const account = requireAccount(
+      await service.ingestSnapshot({
+        identity,
+        provider: 'codex',
+        readings: [reading],
+      }),
+    );
     expect(await service.listLatestReadings(account.id)).toContainEqual(
       expect.objectContaining(reading),
     );

@@ -91,7 +91,7 @@ jobs:
       # and handed to every shard, so all shards balance on the same numbers.
       - name: Restore recorded test durations
         id: durations
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .vitest-durations/durations.json
           key: vitest-durations-v1-${{ github.sha }}
@@ -160,11 +160,11 @@ jobs:
         run: |
           node --test \
             .github/scripts/ci-scope.test.mjs \
-            .github/scripts/vercel-ignored-build-step.test.cjs \
             .github/scripts/bundle-size-gate.test.cjs \
             .github/scripts/size-gate-comment.test.cjs \
             .github/scripts/pr-admission-check.test.cjs \
             .github/scripts/mergeAllowBuilds.test.mjs \
+            .github/scripts/resolveOverlayRef.test.mjs \
             .github/scripts/testCheckout.test.mjs \
             .github/scripts/desktopRelease*.test.mjs \
             .github/scripts/desktop-core-gate.test.mjs
@@ -180,6 +180,9 @@ jobs:
 
       - name: Verify standalone workspace manifests
         run: node --test .github/scripts/standalone-workspaces.test.mjs
+
+      - name: Verify PR branch metadata handling in workflows
+        run: node --test .github/scripts/workflow-pr-metadata.test.mjs
 
       - name: Install CLI deps
         run: pnpm install
@@ -227,30 +230,37 @@ jobs:
         if: ${{ !cancelled() && needs.scope.outputs.mode == 'full' }}
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_LABEL: ${{ github.event.pull_request.head.label }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
 
           curl -Os https://cli.codecov.io/latest/linux/codecov
           chmod +x codecov
 
-          # Build common args
-          COMMON_ARGS="--git-service github"
+          # Build common args (an array, so branch names with spaces or shell
+          # characters stay one argument)
+          COMMON_ARGS=(--git-service github)
 
           # PR args setup
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            COMMON_ARGS="$COMMON_ARGS --pr ${{ github.event.pull_request.number }}"
-            COMMON_ARGS="$COMMON_ARGS --sha ${{ github.event.pull_request.head.sha }}"
+          if [ "$EVENT_NAME" == "pull_request" ]; then
+            COMMON_ARGS+=(--pr "$PR_NUMBER" --sha "$PR_HEAD_SHA")
             # Fork PR needs username:branch format for tokenless upload
-            if [ "${{ github.event.pull_request.head.repo.full_name }}" != "${{ github.repository }}" ]; then
-              COMMON_ARGS="$COMMON_ARGS --branch ${{ github.event.pull_request.head.label }}"
+            if [ "$PR_HEAD_REPO" != "$REPOSITORY" ]; then
+              COMMON_ARGS+=(--branch "$PR_HEAD_LABEL")
             else
-              COMMON_ARGS="$COMMON_ARGS --branch ${{ github.event.pull_request.head.ref }}"
+              COMMON_ARGS+=(--branch "$PR_HEAD_REF")
             fi
           fi
 
           # Token (if available)
           if [ -n "$CODECOV_TOKEN" ]; then
-            COMMON_ARGS="$COMMON_ARGS -t $CODECOV_TOKEN"
+            COMMON_ARGS+=(-t "$CODECOV_TOKEN")
           fi
 
           upload_coverage() {
@@ -259,7 +269,7 @@ jobs:
 
             echo "Uploading coverage for $dir as $flag..."
             ./codecov upload-coverage \
-              $COMMON_ARGS \
+              "${COMMON_ARGS[@]}" \
               --file "./packages/$dir/coverage/lcov.info" \
               --flag "$flag" \
               --disable-search
@@ -480,7 +490,7 @@ jobs:
         working-directory: apps/desktop
 
       - name: Upload Desktop App Coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./apps/desktop/coverage/lcov.info
@@ -527,7 +537,7 @@ jobs:
       - name: alint · restore cache
         if: ${{ !cancelled() && steps.alint_diff.outcome == 'success' }}
         continue-on-error: true
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .alintcache
           # alint keys each cached result by the rule's own text (>= 0.7.2), so a
@@ -664,7 +674,7 @@ jobs:
 
       - name: Upload App Coverage to Codecov
         if: needs.test-app.result == 'success'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage-shards/coverage-app-1/lcov.info,./coverage-shards/coverage-app-2/lcov.info,./coverage-shards/coverage-app-3/lcov.info
@@ -681,7 +691,7 @@ jobs:
 
       - name: Upload Server Coverage to Codecov
         if: needs.test-server.result == 'success'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage-shards/coverage-server-1/lcov.info,./coverage-shards/coverage-server-2/lcov.info,./coverage-shards/coverage-server-3/lcov.info
@@ -713,7 +723,7 @@ jobs:
 
       - name: Publish test durations
         if: steps.durations.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .vitest-durations/durations.json
           key: vitest-durations-v1-${{ github.run_id }}
@@ -780,7 +790,7 @@ jobs:
 
       - name: Upload Database coverage to Codecov
         if: needs.scope.outputs.mode == 'full'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./packages/database/coverage/lcov.info

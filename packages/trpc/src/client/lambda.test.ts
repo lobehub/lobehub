@@ -326,7 +326,7 @@ describe('lambdaClient unreadable response handling', () => {
           body: { detail: 'net::ERR_CONNECTION_REFUSED' },
           errorType: 'RemoteServerConnectionRefused',
         }),
-        { headers: { 'content-type': 'application/json' }, status: 502 },
+        { headers: { 'content-type': 'application/json' }, status: 500 },
       ),
     );
 

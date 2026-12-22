@@ -413,6 +413,7 @@ export default {
   'localFiles.readFileError': 'Failed to read file, please check if the file path is correct',
   'localFiles.readFiles': 'Read files',
   'localFiles.readFilesError': 'Failed to read files, please check if the file path is correct',
+  'localFiles.runCommand.env': 'Environment variables',
   'localFiles.searchFiles.keywords': 'Keywords',
   'localFiles.writeFile.characters': 'characters',
   'localFiles.writeFile.preview': 'Content preview',

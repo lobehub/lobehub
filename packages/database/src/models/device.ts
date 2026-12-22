@@ -1,4 +1,4 @@
-import type { WorkingDirEntry } from '@lobechat/types';
+import type { DeviceBoundAgentItem, WorkingDirEntry } from '@lobechat/types';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
@@ -106,8 +106,18 @@ export class DeviceModel {
     this.workspaceId = workspaceId;
   }
 
+  /** Public agents of this workspace whose fixed run device is `deviceId`. */
+  private fixedAgentBindingWhere = (workspaceId: string, deviceId: string) =>
+    and(
+      eq(agents.workspaceId, workspaceId),
+      eq(agents.visibility, 'public'),
+      sql`${agents.agencyConfig}->>'executionTargetSelectionPolicy' = 'fixed'`,
+      sql`${agents.agencyConfig}->>'executionTarget' = 'device'`,
+      sql`${agents.agencyConfig}->>'boundDeviceId' = ${deviceId}`,
+    );
+
   /**
-   * Whether this workspace device is the enforced target of any fixed agent.
+   * Whether this workspace device is the enforced target of any fixed public agent.
    * Returns only a boolean so device-management callers cannot infer private
    * agent metadata from the reference guard.
    */
@@ -117,17 +127,53 @@ export class DeviceModel {
     const [row] = await this.db
       .select({ id: agents.id })
       .from(agents)
-      .where(
-        and(
-          eq(agents.workspaceId, this.workspaceId),
-          sql`${agents.agencyConfig}->>'executionTargetSelectionPolicy' = 'fixed'`,
-          sql`${agents.agencyConfig}->>'executionTarget' = 'device'`,
-          sql`${agents.agencyConfig}->>'boundDeviceId' = ${deviceId}`,
-        ),
-      )
+      .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
       .limit(1);
 
     return !!row;
+  };
+
+  /**
+   * The fixed public agents that keep this workspace device from being removed
+   * or made private, for the confirm dialog to name before the user commits.
+   * Uses the same predicate as {@link hasFixedAgentBinding} so private agents
+   * do not hold the device hostage; any non-visible rows are still filtered and
+   * only counted as defense in depth.
+   */
+  listFixedAgentBindings = async (
+    deviceId: string,
+  ): Promise<{ agents: DeviceBoundAgentItem[]; hiddenCount: number }> => {
+    if (!this.workspaceId) return { agents: [], hiddenCount: 0 };
+
+    const rows = await this.db
+      .select({
+        avatar: agents.avatar,
+        backgroundColor: agents.backgroundColor,
+        id: agents.id,
+        name: agents.name,
+        title: agents.title,
+        userId: agents.userId,
+        visibility: agents.visibility,
+      })
+      .from(agents)
+      .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
+      .orderBy(desc(agents.updatedAt));
+
+    const visible = rows.filter(
+      (row) => row.visibility !== 'private' || row.userId === this.userId,
+    );
+
+    return {
+      agents: visible.map(({ avatar, backgroundColor, id, name, title, visibility }) => ({
+        avatar,
+        backgroundColor,
+        id,
+        name,
+        title,
+        visibility,
+      })),
+      hiddenCount: rows.length - visible.length,
+    };
   };
 
   /**
@@ -396,6 +442,24 @@ export class DeviceModel {
     });
   };
 
+  /**
+   * The managed cloud device a managed device token names: with a workspace,
+   * that workspace's row whoever enrolled it; without one, the user's
+   * personal row. Not a visibility check (a private workspace device resolves
+   * too), so call it only for a device that proved itself with its own token.
+   */
+  findManagedDevice = async (deviceId: string) => {
+    return this.db.query.devices.findFirst({
+      where: and(
+        eq(devices.deviceId, deviceId),
+        eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE),
+        this.workspaceId
+          ? eq(devices.workspaceId, this.workspaceId)
+          : and(eq(devices.userId, this.userId), isNull(devices.workspaceId)),
+      ),
+    });
+  };
+
   update = async (deviceId: string, value: UpdateDeviceParams) => {
     return this.db
       .update(devices)
@@ -426,18 +490,42 @@ export class DeviceModel {
    * Remove a PERSONAL device. Workspace devices the user enrolled keep their
    * rows; they go through `deleteWorkspaceDevice`. Returns the removed rows.
    */
-  delete = async (deviceId: string): Promise<DeviceItem[]> => {
-    return this.db
-      .delete(devices)
-      .where(
-        and(
-          eq(devices.userId, this.userId),
-          eq(devices.deviceId, deviceId),
-          isNull(devices.workspaceId),
-        ),
-      )
-      .returning();
+  delete = async (deviceId: string): Promise<DeviceItem[]> =>
+    this.db.delete(devices).where(this.personalRow(deviceId)).returning();
+
+  /**
+   * Lock the rows `delete` would remove and return their internal ids, so a
+   * caller can clear what references them in the same transaction first.
+   */
+  lockPersonalDeviceRows = async (deviceId: string): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.personalRow(deviceId))
+      .for('update');
+    return rows.map((row) => row.id);
   };
+
+  /** As {@link lockPersonalDeviceRows}, for the rows `deleteWorkspaceDevice` would remove. */
+  lockWorkspaceDeviceRows = async (deviceId: string): Promise<string[]> => {
+    if (!this.workspaceId) return [];
+    const rows = await this.db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(this.workspaceRow(deviceId, this.workspaceId))
+      .for('update');
+    return rows.map((row) => row.id);
+  };
+
+  private personalRow = (deviceId: string) =>
+    and(
+      eq(devices.userId, this.userId),
+      eq(devices.deviceId, deviceId),
+      isNull(devices.workspaceId),
+    );
+
+  private workspaceRow = (deviceId: string, workspaceId: string) =>
+    and(eq(devices.workspaceId, workspaceId), eq(devices.deviceId, deviceId));
 
   /**
    * Update a WORKSPACE device's user-editable fields, scoped by `workspace_id`
@@ -514,10 +602,7 @@ export class DeviceModel {
    */
   deleteWorkspaceDevice = async (deviceId: string): Promise<DeviceItem[] | undefined> => {
     if (!this.workspaceId) return;
-    return this.db
-      .delete(devices)
-      .where(and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)))
-      .returning();
+    return this.db.delete(devices).where(this.workspaceRow(deviceId, this.workspaceId)).returning();
   };
 
   /**

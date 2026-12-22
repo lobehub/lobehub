@@ -15,7 +15,6 @@ import { normalizeUserMemorySearchQueries, shouldRunUserMemoryLexicalSearch } fr
 const createEmptySearchLayerMeta = (): Record<SearchLayerKey, HybridSearchLayerMeta> => ({
   activities: { hasMore: false, returned: 0, total: 0 },
   contexts: { hasMore: false, returned: 0, total: 0 },
-  experiences: { hasMore: false, returned: 0, total: 0 },
   identities: { hasMore: false, returned: 0, total: 0 },
   preferences: { hasMore: false, returned: 0, total: 0 },
 });
@@ -30,15 +29,11 @@ export const searchMemory = async (
   const limits: Record<SearchLayerKey, number> = {
     activities: params.topK?.activities ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     contexts: params.topK?.contexts ?? DEFAULT_HYBRID_SEARCH_LIMIT,
-    experiences: params.topK?.experiences ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     identities: params.topK?.identities ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     preferences: params.topK?.preferences ?? DEFAULT_HYBRID_SEARCH_LIMIT,
   };
-  // Experience memory is retired: nothing writes it any more and no surface lists it, so the
-  // search never reaches for those rows either — whichever caller asked, whatever it requested.
   const requestedLayers = new Set(
     (params.layers ?? Object.values(LayersEnum)).filter((layer) => {
-      if (layer === LayersEnum.Experience) return false;
       switch (layer) {
         case LayersEnum.Activity: {
           return limits.activities > 0;
@@ -51,6 +46,9 @@ export const searchMemory = async (
         }
         case LayersEnum.Preference: {
           return limits.preferences > 0;
+        }
+        default: {
+          return false;
         }
       }
     }),
@@ -118,7 +116,6 @@ export const searchMemory = async (
   return {
     activities: finalizeLayer('activities', activities),
     contexts: finalizeLayer('contexts', contexts),
-    experiences: finalizeLayer('experiences', []),
     identities: finalizeLayer('identities', identities),
     meta: {
       appliedFilters: {
@@ -163,7 +160,7 @@ export const searchMemory = async (
  *   - Aggregated from base-memory tags (`user_memories.tags`).
  *   - Useful for stable user-defined tags already attached to the memory root.
  * - `labels`:
- *   - Aggregated from layer-local tag arrays across activity/context/experience/identity/preference.
+ *   - Aggregated from layer-local tag arrays across activity/context/identity/preference.
  *   - Merges repeated values across layers and records which layers they appear in.
  * - `types`:
  *   - Aggregated from each layer's `type` column.

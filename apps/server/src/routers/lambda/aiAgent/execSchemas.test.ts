@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { ExecAgentSchema, ExecAgentsSchema, foldLegacyUserMessageFields } from './execSchemas';
+import {
+  ExecAgentSchema,
+  ExecAgentsSchema,
+  foldLegacyUserMessageFields,
+  MAX_EXEC_AGENTS_TASKS,
+} from './execSchemas';
 
 const quote = { content: 'Quoted reply', id: 'selection-1', source: 'text' as const };
 const page = { content: 'Selected paragraph', id: 'page-selection-1', pageId: 'page-1' };
@@ -74,5 +79,19 @@ describe('ExecAgentSchema appContext', () => {
     });
 
     expect(input.appContext?.viewedGoal).toEqual({ goalId: 'goal-viewed' });
+  });
+});
+
+describe('ExecAgentsSchema', () => {
+  const task = { agentId: 'agent-1', prompt: 'Hello' };
+
+  it('accepts a batch up to the task limit', () => {
+    const tasks = Array.from({ length: MAX_EXEC_AGENTS_TASKS }, () => task);
+    expect(ExecAgentsSchema.safeParse({ tasks }).success).toBe(true);
+  });
+
+  it('rejects a batch over the task limit', () => {
+    const tasks = Array.from({ length: MAX_EXEC_AGENTS_TASKS + 1 }, () => task);
+    expect(ExecAgentsSchema.safeParse({ tasks }).success).toBe(false);
   });
 });

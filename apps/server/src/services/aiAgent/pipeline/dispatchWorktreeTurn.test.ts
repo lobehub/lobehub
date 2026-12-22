@@ -201,6 +201,27 @@ describe('dispatchWorktreeTurn', () => {
     );
   });
 
+  it('runs with the trigger and sending agent the turn was submitted with', async () => {
+    const agentSender = { agentId: 'agt_sender', hop: 1 };
+    mocks.operation.mockResolvedValue({
+      ...operation,
+      metadata: { firstSendWorktree: { ...operation.metadata.firstSendWorktree, trigger: 'cli' } },
+    });
+    mocks.message.mockResolvedValue({
+      content: 'Use the selected branch',
+      id: run.userMessageId,
+      metadata: { agentSender, trigger: 'cli' },
+      role: 'user',
+      topicId: topic.id,
+      userId: topic.userId,
+    });
+
+    await expect(dispatch()).resolves.toMatchObject({ success: true });
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ agentSender, trigger: 'cli' }),
+    );
+  });
+
   it('keeps an offline device’s turn pending without using another device', async () => {
     mocks.devices.mockResolvedValue([{ deviceId: 'other-device', online: true }]);
     await expect(dispatch()).resolves.toEqual({ retryAt: expect.any(String), success: false });

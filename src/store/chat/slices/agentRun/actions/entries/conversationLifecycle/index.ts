@@ -2,7 +2,6 @@
 import { createCallAgentManifest } from '@lobechat/builtin-tool-agent-management';
 import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { isDesktop, isHeterogeneousAgentModelId, LOADING_FLAT } from '@lobechat/const';
-import { formatSelectedSkillsContext, formatSelectedToolsContext } from '@lobechat/context-engine';
 import { collectHeteroAttachedFiles } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopicMetadata,
@@ -12,6 +11,7 @@ import type {
   SendMessageServerResponse,
 } from '@lobechat/types';
 import {
+  applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
   resolveAgentAgencyConfig,
   toComposerUserMessage,
@@ -84,7 +84,7 @@ import {
 import { findUntrackedHeteroMarker } from '@/store/chat/slices/agentRun/actions/transports/gateway/untrackedHeteroRun';
 import {
   getNativeHeteroSessionBindingKey,
-  resolveHeteroResume,
+  resolveHeteroResumeWithCarryover,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
 import { type QueuedMessage, snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
@@ -129,8 +129,10 @@ import {
 import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
+import { resolveClientSendModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
+import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
@@ -210,34 +212,6 @@ const throwIfSendAborted = (signal?: AbortSignal) => {
   throw signal.reason instanceof Error
     ? signal.reason
     : new DOMException('Message send was cancelled', 'AbortError');
-};
-
-/**
- * The model an assistant turn should be recorded under: the topic's pinned model
- * when the topic has one, otherwise the agent default.
- *
- * A topic records the model it was started with plus every switch made while it
- * is active (top-level `topics.model`/`provider`), and the client runtime resolves
- * the run from that pin (`internal_createAgentState`). Resolving the persisted row
- * the same way keeps the record consistent with the request — the agent default
- * on its own diverges from the pin as soon as the user switches model while a
- * topic is active.
- */
-const resolvePersistedTurnModel = (
-  agentId: string,
-  topicId: string | null | undefined,
-  chatState: ChatStore,
-  snapshot?: { model?: string | null; provider?: string | null } | null,
-): { model: string; provider?: string } => {
-  if (snapshot?.model && snapshot.provider) {
-    return { model: snapshot.model, provider: snapshot.provider };
-  }
-
-  const topicModel = topicId ? topicSelectors.getTopicModelById(topicId)(chatState) : undefined;
-  if (topicModel) return topicModel;
-
-  const { model, provider } = agentSelectors.getAgentConfigById(agentId)(getAgentStoreState());
-  return { model, provider };
 };
 
 export class ConversationLifecycleActionImpl {
@@ -435,12 +409,11 @@ export class ConversationLifecycleActionImpl {
     });
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-    // Every workspace caller's override matters — a manager's / private owner's
-    // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-    // never reference a personal device); `resolveAgentAgencyConfig` decides
-    // how it applies per role.
     const deviceOverride = agent?.workspaceId
-      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+      ? applicableAgentDeviceOverride(
+          getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
+          { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
+        )
       : undefined;
     // Runtime selection uses the switcher's per-user device override (a private
     // workspace-local pick is safe to run in-process on this member's desktop);
@@ -1517,10 +1490,9 @@ export class ConversationLifecycleActionImpl {
           : persistedMetadata?.pageSelections;
 
         // Read heterogeneous-agent session id from topic metadata for multi-turn
-        // resume. `resolveHeteroResume` drops the sessionId when the saved cwd
-        // doesn't match the current one, so CC doesn't emit
-        // "No conversation found with session ID". Pre-binding native rows
-        // retain the old cwd-only behavior, independent of the Labs flag.
+        // resume. The sessionId is dropped when the saved cwd doesn't match the
+        // current one (else CC emits "No conversation found with session ID"),
+        // and a topic just moved from another machine resumes the session it left.
         // Store lookup first (freshest optimistic edits), but fall back to the
         // server row resolved above — the paginated store misses deep-linked
         // older topics, and a miss here silently dropped `--resume` even when
@@ -1530,16 +1502,14 @@ export class ConversationLifecycleActionImpl {
             ? topicSelectors.getTopicById(heteroContext.topicId)(this.#get())
             : undefined) ?? existingTopic;
         const providerBinding = heterogeneousProvider.authMode === 'api';
-        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } = resolveHeteroResume(
-          topic?.metadata,
-          workingDirectory,
-          {
+        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
+          resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
+            agentType: heterogeneousProvider.type,
             currentBindingKey: providerBinding
               ? undefined
               : getNativeHeteroSessionBindingKey(heterogeneousProvider.type),
             providerBinding,
-          },
-        );
+          });
         if (cwdChanged) {
           toast.info(t('heteroAgent.resumeReset.cwdChanged', { ns: 'chat' }));
         } else if (reason === 'binding_changed') {
@@ -1766,51 +1736,33 @@ export class ConversationLifecycleActionImpl {
 
     // ── Client mode: send via server API then run agent locally ──
     let data: SendMessageServerResponse | undefined;
-    let clientRunModelOverride: { model: string; provider: string } | undefined;
     const isCreatedTopicResponse = (response?: SendMessageServerResponse) =>
       Boolean(
         response && (response.isCreateNewTopic || (willCreateNewTopic && !!response.topicId)),
       );
 
+    const { topicId } = operationContext;
+    const {
+      modelOverride,
+      persistedModel: { model, provider },
+    } = resolveClientSendModel({
+      agentModel: agentSelectors.getAgentConfigById(agentId)(getAgentStoreState()),
+      cachedTopicModel: topicId
+        ? topicSelectors.getTopicModelById(topicId)(this.#get())
+        : undefined,
+      existingTopic,
+      newTopicModel: newTopicModel.snapshot,
+      route: directMentionRoute ? 'direct' : willCreateNewTopic ? 'new' : 'existing',
+    });
+
     try {
       throwIfSendAborted(signal);
-
-      const topicId = operationContext.topicId;
-      const pin = directMentionRoute
-        ? undefined
-        : willCreateNewTopic
-          ? newTopicModel.snapshot
-          : existingTopic;
-      const { model, provider } = resolvePersistedTurnModel(agentId, topicId, this.#get(), pin);
-      if (pin?.model && pin.provider) {
-        clientRunModelOverride = { model: pin.model, provider: pin.provider };
-      }
-
-      // Persist selected skill/tool context into user message content so it survives across turns.
-      // Deduplicate: skip skills/tools already @mentioned in earlier messages (via editorData).
-      const previouslyMentionedSkills = new Set<string>();
-      const previouslyMentionedTools = new Set<string>();
-
-      for (const m of messages) {
-        if (m.role !== 'user') continue;
-        for (const s of parseSelectedSkillsFromEditorData(m.editorData ?? undefined)) {
-          previouslyMentionedSkills.add(s.identifier);
-        }
-        for (const t of parseSelectedToolsFromEditorData(m.editorData ?? undefined)) {
-          previouslyMentionedTools.add(t.identifier);
-        }
-      }
-      const dedupedSkills = enrichedSelectedSkills.filter(
-        (s) => !previouslyMentionedSkills.has(s.identifier),
-      );
-      const dedupedTools = enrichedSelectedTools.filter(
-        (t) => !previouslyMentionedTools.has(t.identifier),
-      );
-
-      const skillContext = formatSelectedSkillsContext(dedupedSkills);
-      const toolContext = formatSelectedToolsContext(dedupedTools);
-      const contextSuffix = [skillContext, toolContext].filter(Boolean).join('\n');
-      const persistedContent = contextSuffix ? `${message}\n\n${contextSuffix}` : message;
+      const persistedContent = buildPersistedSelectionContent({
+        history: messages,
+        message,
+        selectedSkills: enrichedSelectedSkills,
+        selectedTools: enrichedSelectedTools,
+      });
       data = await aiChatService.sendMessageInServer(
         {
           conversationMode: getSendConversationMode(
@@ -2151,10 +2103,10 @@ export class ConversationLifecycleActionImpl {
 
           const clientRun = executeClientAgent({
             context: execContext,
-            ...(clientRunModelOverride ? { modelOverride: clientRunModelOverride } : {}),
             initialContext: mergedAgentRuntimeInitialContext,
             metadata: requestMetadata,
             messages: displayMessages,
+            modelOverride,
             parentMessageId: data.assistantMessageId,
             parentMessageType: 'assistant',
             parentOperationId: operationId,

@@ -3,6 +3,7 @@ import Redis, { type RedisOptions } from 'ioredis';
 
 import { redisEnv } from '@/envs/redis';
 import { isRedisDisabledByEnv } from '@/server/modules/Redis';
+import { instrumentRedisClient } from '@/server/utils/agentLoopObservation/redis';
 
 const log = debug('lobe-server:agent-runtime:redis');
 const timing = debug('lobe-server:agent-runtime:timing');
@@ -60,10 +61,13 @@ export const createAgentRuntimeRedisClient = (url?: string): Redis | null => {
   const createStart = Date.now();
   timing('Redis client creating at %d', createStart);
 
-  const client = new Redis(redisUrl, {
-    ...(url ? {} : getRedisEnvConnectionOptions()),
-    maxRetriesPerRequest: 3,
-  });
+  // Commands an agent step sends are added to its phase's Redis time.
+  const client = instrumentRedisClient(
+    new Redis(redisUrl, {
+      ...(url ? {} : getRedisEnvConnectionOptions()),
+      maxRetriesPerRequest: 3,
+    }),
+  );
 
   client.on('connect', () => {
     const connectTime = Date.now();

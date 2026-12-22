@@ -102,7 +102,12 @@ describe('useWakeSleepingBot upgrade signal', () => {
           platform: 'qq',
           snapshot: { errorCode: props.errorCode, status: props.status as any },
         }),
-      { initialProps: { errorCode: 'idle_sleep_upgradable', status: 'sleeping' } },
+      {
+        initialProps: {
+          errorCode: 'idle_sleep_upgradable' as string | undefined,
+          status: 'sleeping',
+        },
+      },
     );
 
     await waitFor(() => expect(result.current?.phase).toBe('woke'));

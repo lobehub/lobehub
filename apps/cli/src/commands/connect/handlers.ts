@@ -292,6 +292,8 @@ export function bindGatewayClientHandlers(
             agentType: request.agentType,
             assistantMessageId: request.assistantMessageId,
             args: request.args,
+            builtinTools: request.builtinTools,
+            callerTools: request.callerTools,
             claudeAccountRouting: request.claudeAccountRouting,
             claudeCodeEntrypoint: request.claudeCodeEntrypoint,
             codexAccountRouting: request.codexAccountRouting,
@@ -307,6 +309,7 @@ export function bindGatewayClientHandlers(
             resumeFallbackSystemContext: request.resumeFallbackSystemContext,
             resumeSessionId: request.resumeSessionId,
             runCredential: request.runCredential,
+            runtimePrompt: request.runtimePrompt,
             serverUrl,
             systemContext: request.systemContext,
             systemPrompt: request.systemPrompt,
@@ -329,13 +332,21 @@ export function bindGatewayClientHandlers(
   // Handle incoming per-session exec relay requests (from `lh device exec` or
   // a remote orchestrator). Opens a dedicated binary WebSocket to the relay
   // and serves one RBEP session on it.
-  client.on('exec_session_open', (request: ExecSessionOpenMessage) => {
+  client.on('exec_session_open', async (request: ExecSessionOpenMessage) => {
     recordRequest();
     // No relay socket is opened, so the requester sees the session never come up.
     if (externalOnly) {
       error(`Refused exec_session_open: ${EXTERNAL_ONLY_REFUSAL}`);
       return;
     }
-    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+    const endActivity = activity?.begin();
+    try {
+      await handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      error(`exec_session_open failed: ${reason}`);
+    } finally {
+      endActivity?.();
+    }
   });
 }

@@ -1,3 +1,4 @@
+import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
@@ -517,7 +518,7 @@ export const discoverTools = async (
 
     hasAgentDocuments = await toolReads.agentDocuments;
     const hasOversizedFiles = await toolReads.oversizedFiles;
-    const hasIdentityAccount = await toolReads.hasIdentityAccount;
+    const hasMailAccount = await toolReads.hasMailAccount;
 
     log('execAgent: isBotConversation=%s', isBotConversation);
 
@@ -721,7 +722,7 @@ export const discoverTools = async (
       executionPlan,
       globalMemoryEnabled,
       hasEnabledKnowledgeBases,
-      hasIdentityAccount,
+      hasMailAccount,
       hasEventConnector,
       hasOversizedFiles,
       isBotConversation,
@@ -759,17 +760,6 @@ export const discoverTools = async (
 
     tools = toolsResult.tools;
     log('execAgent: enabled tool ids: %O', toolsResult.enabledToolIds);
-
-    // Only a run that can inject credentials renders {{CREDS_LIST}}. Kick the
-    // read off here and await it at the end: it is one Market round trip, and
-    // every step of the run reads the answer back off the operation instead of
-    // asking again.
-    if (
-      toolsResult.enabledToolIds?.includes(CredsIdentifier) &&
-      !boundConnectorIds.has(CredsIdentifier)
-    ) {
-      credentialFactsPromise = readCredentialFacts(deps);
-    }
 
     // Start with the scoped manifest map (pluginIds + defaultToolIds)
     const manifestMap = toolsEngine.getEnabledPluginManifests(pluginIds);
@@ -814,6 +804,20 @@ export const discoverTools = async (
       manifestContext,
       pageScope: manifestContext?.scope === 'page' && pluginIds.includes(PageAgentIdentifier),
     });
+    // Fetch metadata once for both the initial discovery hints and subsequent
+    // activation. Use the filtered pool so a disabled tool cannot trigger a read.
+    const enabled = toolsResult.enabledToolIds ?? [];
+    if (
+      !shareGate &&
+      !boundConnectorIds.has(CredsIdentifier) &&
+      (enabled.includes(CredsIdentifier) ||
+        (!evalConnectorSnapshots &&
+          enabled.includes(LobeActivatorIdentifier) &&
+          discovery.manifestMap[CredsIdentifier]?.type === 'builtin'))
+    ) {
+      credentialFactsPromise = readCredentialFacts(deps);
+    }
+
     Object.assign(toolManifestMap, discovery.manifestMap);
     Object.assign(toolSourceMap, discovery.sourceMap);
     Object.assign(

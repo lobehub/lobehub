@@ -1,7 +1,7 @@
 import { extractTodosFromMessages, normalizeTodosState } from '@lobechat/agent-runtime';
-import { AgentAccountIdentifier } from '@lobechat/builtin-tool-agent-account';
 import { AgentBuilderIdentifier } from '@lobechat/builtin-tool-agent-builder';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailIdentifier } from '@lobechat/builtin-tool-agent-email';
 import { AgentManagementIdentifier } from '@lobechat/builtin-tool-agent-management';
 import {
   CloudSandboxIdentifier,
@@ -36,7 +36,8 @@ import {
   type TopicReferenceItem,
   type WorkspaceContext,
 } from '@lobechat/context-engine';
-import { agentDisplayName } from '@lobechat/types';
+import { credentialDiscoveryPrompt } from '@lobechat/prompts';
+import { agentDisplayName, filterEnabledCredentials } from '@lobechat/types';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -284,7 +285,9 @@ const gatherPlanTodo = async (
   const messageTodos = extractTodosFromMessages(request.messages);
   const canReadPlan =
     (request.enabledToolIds.includes(LobeAgentIdentifier) ||
-      request.discoverableTools?.some((tool) => tool.identifier === LobeAgentIdentifier)) &&
+      request.toolDiscoveryConfig?.availableTools?.some(
+        (tool) => tool.identifier === LobeAgentIdentifier,
+      )) &&
     !!request.topicId &&
     !!providers.getPlanDocument;
   const planDoc = canReadPlan
@@ -314,11 +317,46 @@ const gatherPlanTodo = async (
 };
 
 const gatherCredentials = async (request: ContextFactRequest, providers: ContextFactProviders) => {
-  // Only a run that can inject credentials needs the list.
-  if (!request.enabledToolIds.includes(CredsIdentifier) || !providers.listCredentials)
-    return undefined;
   const { listCredentials } = providers;
-  return attempt('credentials', () => listCredentials({ workspaceId: request.workspaceId }));
+  if (request.shareVisitor || !listCredentials) return undefined;
+
+  const enabled = request.enabledToolIds.includes(CredsIdentifier);
+  const discovery = request.toolDiscoveryConfig;
+  const availableTools = discovery?.availableTools;
+  const discoverable =
+    !request.disabledPluginIds?.includes(CredsIdentifier) &&
+    availableTools?.some((tool) => tool.identifier === CredsIdentifier);
+  if (!enabled && !discoverable) return undefined;
+
+  return attempt('credentials', async () => {
+    const scoped = await listCredentials({ workspaceId: request.workspaceId });
+    if (!scoped) return undefined;
+    const credentials = filterEnabledCredentials(
+      scoped,
+      request.agent.chatConfig?.disabledCredentialKeys,
+    );
+
+    if (scoped.length && !credentials.length)
+      return { list: enabled ? 'No credentials are enabled for this agent.' : '' };
+
+    // Discovery stays anchored across activation. Decorate only this run's copy,
+    // never the shared manifest. Only the activated tool receives credential keys.
+    const list = enabled ? generateCredsList(credentials) : '';
+    if (!discoverable || !availableTools || !credentials.length) return { list };
+
+    const hints = credentialDiscoveryPrompt(credentials);
+    return {
+      list,
+      toolDiscoveryConfig: {
+        ...discovery,
+        availableTools: availableTools.map((tool) =>
+          tool.identifier === CredsIdentifier
+            ? { ...tool, description: `${tool.description}\n${hints}` }
+            : tool,
+        ),
+      },
+    };
+  });
 };
 
 const gatherComposioServices = async (
@@ -341,7 +379,7 @@ const gatherComposioServices = async (
   const disabledIdSet = new Set(request.disabledPluginIds ?? []);
   const reachable = new Set([
     ...request.enabledToolIds,
-    ...(request.discoverableTools ?? []).map((tool) => tool.identifier),
+    ...(request.toolDiscoveryConfig?.availableTools ?? []).map((tool) => tool.identifier),
   ]);
   const connected: ComposioServiceSummary[] = excludeDisabledComposioServices(
     COMPOSIO_APP_TYPES.filter(
@@ -596,7 +634,7 @@ export const gatherContextFacts = async (
         return context
           ? {
               ...context,
-              toolAvailable: request.enabledToolIds.includes(AgentAccountIdentifier),
+              toolAvailable: request.enabledToolIds.includes(AgentEmailIdentifier),
             }
           : context;
       }),
@@ -661,9 +699,10 @@ export const gatherContextFacts = async (
       topicReferences,
       workspaceContext,
     },
+    toolDiscoveryConfig: credentials?.toolDiscoveryConfig ?? request.toolDiscoveryConfig,
     variables: {
       COMPOSIO_SERVICES_LIST: composioServicesList,
-      CREDS_LIST: credentials ? generateCredsList(credentials) : '',
+      CREDS_LIST: credentials?.list ?? '',
       agent_description: request.agent.description ?? '',
       agent_id: request.agentId ?? '',
       agent_name: agentDisplayName(request.agent) ?? '',

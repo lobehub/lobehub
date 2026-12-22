@@ -283,6 +283,7 @@ export default {
   'archiveSuccess': 'Channel archived',
   'archiveThread': 'Archive thread',
   'archiveThreadSuccess': 'Thread archived',
+  'renameThread': 'Rename thread',
   'archived': 'Archived',
   'archivedGroup': 'Archived · {{count}}',
   'archivedNotice':

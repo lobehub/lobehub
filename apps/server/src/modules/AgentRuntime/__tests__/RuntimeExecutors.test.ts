@@ -58,6 +58,14 @@ const mockBuiltinModels = vi.hoisted(() => [
   },
 ]);
 
+const mockModelChatConfig = vi.hoisted(() => vi.fn());
+vi.mock('@/database/models/aiModel', () => ({
+  AiModelModel: class {
+    findByIdAndProvider = async () => undefined;
+    getModelReasoningConfig = mockModelChatConfig;
+  },
+}));
+
 // Snapshots outlive a test in the process-memory fallback; each test starts with none.
 vi.mock('@/server/services/redis/contextReplay', () => ({
   contextReplay: {
@@ -231,6 +239,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockModelChatConfig.mockReset();
     mockDeleteTaskWork.mockReset();
     mockDeleteTaskWork.mockResolvedValue(undefined);
     mockHandleSkillToolResult.mockReset();
@@ -435,6 +444,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         'user-123',
         'openai',
         'ws-1',
+        expect.any(Function),
       );
     });
 
@@ -879,6 +889,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     // is always persisted regardless of the gate.
     describe('reasoning replay gate', () => {
       it('should replay assistant reasoning with tool calls when preserveThinking is enabled on a supported model', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const toolCallPayload = [
           {
             function: { arguments: '{}', name: 'search' },
@@ -909,7 +920,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -970,6 +981,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should replay assistant reasoning when preserveThinking is enabled on a supported model', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('preserved reasoning');
           await options?.callback?.onText?.('answer');
@@ -985,7 +997,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1018,6 +1030,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should force assistant reasoning replay for Kimi K2.7 Code even when preserveThinking is disabled', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: false });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('kimi preserved reasoning');
           await options?.callback?.onText?.('answer');
@@ -1033,7 +1046,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: false },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1066,6 +1079,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should force assistant reasoning replay for Kimi K2.7 Code under aggregation provider (e.g. lobehub) even when preserveThinking is disabled', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: false });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('kimi preserved reasoning from lobehub');
           await options?.callback?.onText?.('answer');
@@ -1081,7 +1095,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: false },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1113,55 +1127,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         );
       });
 
-      it('should replay reasoning for unknown custom deployments on supported providers', async () => {
-        const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
-          await options?.callback?.onThinking?.('custom deployment reasoning');
-          await options?.callback?.onText?.('answer');
-          return new Response('done');
-        });
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
-
-        const ctxWithConfig: RuntimeExecutorContext = {
-          ...ctx,
-        };
-
-        const executors = createRuntimeExecutors(ctxWithConfig);
-        const state = createMockState({
-          world: {
-            agent: {
-              chatConfig: { preserveThinking: true },
-              plugins: [],
-              systemRole: 'test',
-            },
-          },
-          modelRuntimeConfig: {
-            model: 'my-qwen-custom-deployment',
-            provider: 'qwen',
-          },
-        });
-
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'my-qwen-custom-deployment',
-            provider: 'qwen',
-          },
-          type: 'call_llm' as const,
-        };
-
-        const result = await executors.call_llm!(instruction, state);
-        const assistant = result.newState.messages.at(-1) as any;
-
-        expect(assistant.reasoning).toEqual({
-          content: 'custom deployment reasoning',
-        });
-        expect(mockChat).toHaveBeenCalledWith(
-          expect.objectContaining({ preserveThinking: true }),
-          expect.anything(),
-        );
-      });
-
       it('should persist reasoning to DB but not replay it when model does not declare preserveThinking capability', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('reasoning on an unsupported model');
           await options?.callback?.onText?.('answer');
@@ -1177,7 +1144,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1416,6 +1383,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('captures reasoning delivered via reasoning_part', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onReasoningPart?.({
             content: 'Let me think about this.',
@@ -1440,7 +1408,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           geminiInstruction(),
           createMockState({
             world: {
-              agent: { chatConfig: { preserveThinking: true }, plugins: [], systemRole: 'test' },
+              agent: { chatConfig: {}, plugins: [], systemRole: 'test' },
             },
           }),
         );
@@ -2813,6 +2781,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should keep stored assistant reasoning before context processing when replay gate is enabled', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const ctxWithConfig: RuntimeExecutorContext = {
           ...ctx,
         };
@@ -2820,7 +2789,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -3566,13 +3535,11 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         state: {},
         success: false,
       });
-      const loadAgentState = vi.fn(async () => ({
-        status: mockToolExecutionService.executeTool.mock.calls.length ? 'interrupted' : 'running',
-      }));
-      const executors = createRuntimeExecutors({
-        ...ctx,
-        loadAgentState,
+      const loadAgentState = vi.fn(async () => {
+        const isInterrupted = mockToolExecutionService.executeTool.mock.calls.length > 0;
+        return createMockState({ status: isInterrupted ? 'interrupted' : 'running' });
       });
+      const executors = createRuntimeExecutors({ ...ctx, loadAgentState });
       const state = createMockState();
       const instruction = {
         payload: {

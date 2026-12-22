@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
+import { useIsFullscreenRoute } from '@/features/NavPanel/useShowLeftPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useElectronStore } from '@/store/electron';
 import { useGlobalStore } from '@/store/global';
@@ -37,7 +38,11 @@ const navPanelSelector = (s: GlobalState) => {
   return systemStatusSelectors.leftPanelWidth(s);
 };
 
-const useNavPanelWidth = () => useGlobalStore(navPanelSelector);
+const useNavPanelWidth = () => {
+  const width = useGlobalStore(navPanelSelector);
+  // A full screen route hides the panel, so the titlebar collapses with it.
+  return useIsFullscreenRoute() ? 0 : width;
+};
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   clock: css`

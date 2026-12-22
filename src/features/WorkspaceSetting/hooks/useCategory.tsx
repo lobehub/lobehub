@@ -11,7 +11,6 @@ import {
   ChartColumnBigIcon,
   ChartPieIcon,
   CodeXmlIcon,
-  Coins,
   ContainerIcon,
   CreditCard,
   Database,
@@ -68,6 +67,7 @@ export enum WorkspaceSettingsGroupKey {
   Connection = 'connection',
   Data = 'data',
   General = 'general',
+  Memory = 'memory',
   Resource = 'resource',
   Subscription = 'subscription',
   System = 'system',
@@ -93,6 +93,11 @@ export interface WorkspaceSettingCategoryItem {
   icon: any;
   key: WorkspaceSettingsTabs | PersonalOnlyAccountTab;
   label: string;
+  /**
+   * Tabs whose content this page now holds, so settings search sends their
+   * keywords here (Usage holding the balance for billing viewers).
+   */
+  mergedTabs?: readonly WorkspaceSettingsTabs[];
 }
 
 export interface WorkspaceSettingCategoryGroup {
@@ -170,21 +175,15 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Conversation,
               label: t('tab.conversation'),
             },
-            // Notification preferences, memory and referral exist only as
-            // personal pages; listing them keeps the account set the same in
-            // every space. The workspace's own Notifications tab stays in the
+            // Notification preferences and referral exist only as personal
+            // pages; listing them keeps the account set the same in every
+            // space. The workspace's own Notifications tab stays in the
             // Workspace group.
             (enableBusinessFeatures || isDesktop) && {
               href: `/settings/${SettingsTabs.Notification}`,
               icon: BellIcon,
               key: SettingsTabs.Notification,
               label: t('tab.notification'),
-            },
-            {
-              href: `/settings/${SettingsTabs.Memory}`,
-              icon: BrainCircuit,
-              key: SettingsTabs.Memory,
-              label: t('tab.memory'),
             },
             enableBusinessFeatures && {
               href: `/settings/${SettingsTabs.Referral}`,
@@ -243,19 +242,23 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.CodingPlans,
               label: codingPlansTab.label,
             },
-            {
-              icon: ChartPieIcon,
-              key: WorkspaceSettingsTabs.Usage,
-              label: t('tab.usage'),
-            },
-            // Credits / Billing are readable by Admin-or-higher; the pages
-            // themselves keep the money-moving controls (top-up, payment
-            // methods, plan changes) behind the narrower subscription gate.
-            canViewBilling && {
-              icon: Coins,
-              key: WorkspaceSettingsTabs.Credits,
-              label: tSubscription('tab.credits'),
-            },
+            // One entry for usage and balance, like personal settings:
+            // `/:slug/settings/credits` redirects into it. The balance is
+            // readable by Admin-or-higher, so members see plain usage; the
+            // page keeps the money-moving controls (top-up, auto top-up)
+            // behind the narrower subscription gate.
+            canViewBilling
+              ? {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: tSubscription('tab.usage'),
+                  mergedTabs: [WorkspaceSettingsTabs.Credits],
+                }
+              : {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: t('tab.usage'),
+                },
             // Spend governance (budget pools + member caps) — admin task,
             // same visibility gate as the other money pages.
             canViewBilling && {
@@ -310,6 +313,22 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           key: WorkspaceSettingsGroupKey.Agent,
           scope: 'space',
           title: t('workspaceSetting.group.agent'),
+        },
+        // The member's own memory, right under the Agent group as in personal
+        // settings. Its pages are personal in every space, so each links to
+        // `/settings/memory/*`; it sits in the space set to stay next to Agent.
+        {
+          items: [
+            {
+              href: `/settings/${SettingsTabs.Memory}`,
+              icon: BrainCircuit,
+              key: SettingsTabs.Memory,
+              label: t('tab.memory'),
+            },
+          ],
+          key: WorkspaceSettingsGroupKey.Memory,
+          scope: 'space',
+          title: t('tab.memory'),
         },
         // What the workspace's agents run on and spend: machines, coding-agent
         // subscriptions, code environments and the drive. Each item keeps its

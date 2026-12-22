@@ -63,7 +63,11 @@ describe('params', () => {
 
     expect(client).toBeInstanceOf(OpenAI);
     // The SDK keeps its headers on the client it builds.
-    expect(client['_options']?.defaultHeaders?.['User-Agent']).toMatch(/^lobehub\//);
+    expect(
+      (client['_options']?.defaultHeaders as Record<string, string | undefined> | undefined)?.[
+        'User-Agent'
+      ],
+    ).toMatch(/^lobehub\//);
   });
 
   it('keeps a header it was handed, rather than overwriting it', () => {
@@ -72,7 +76,11 @@ describe('params', () => {
       defaultHeaders: { 'X-Trace': 'kept' },
     });
 
-    expect(client['_options']?.defaultHeaders?.['X-Trace']).toBe('kept');
+    expect(
+      (client['_options']?.defaultHeaders as Record<string, string | undefined> | undefined)?.[
+        'X-Trace'
+      ],
+    ).toBe('kept');
   });
 
   it('turns debug output on only when asked', () => {

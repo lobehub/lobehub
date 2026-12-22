@@ -31,14 +31,84 @@ export const BriefManifest: BuiltinToolManifest = {
             },
             type: 'array',
           },
+          draft: {
+            description:
+              'Decision briefs only: the exact text an outward action will send if the user approves (a reply to a customer, an email, a post, a PR comment), shown for the user to read before deciding.',
+            properties: {
+              label: {
+                description: 'What the draft is, e.g. "Reply to customer", "PR comment".',
+                type: 'string',
+              },
+              text: { description: 'The draft text itself.', type: 'string' },
+            },
+            required: ['text'],
+            type: 'object',
+          },
           priority: {
             description:
               "How soon the user should look. 'urgent': needs attention now — it is pinned to the user's \"Needs you\" queue until handled, so reserve it for blockers, risks, or time-sensitive findings. 'normal': worth reading today. 'info' (default): background, fine to skim.",
             enum: ['urgent', 'normal', 'info'],
             type: 'string',
           },
+          recommendedAction: {
+            description:
+              'Decision briefs only: the key of the action you advise; it is set apart among the buttons.',
+            type: 'string',
+          },
+          refs: {
+            description:
+              'Decision briefs only: the evidence the decision rests on, up to 10, each shown as its own row instead of being buried in the summary. Evidence is whatever the user should see to decide, not only code: a message someone sent, a figure, an order, a task, a document, a link, a PR.',
+            items: {
+              properties: {
+                stats: {
+                  description:
+                    'Short tags under the row, e.g. "¥12k / yr", "+18% WoW", "CI 12/12".',
+                  items: {
+                    properties: {
+                      label: { type: 'string' },
+                      tone: { enum: ['ok', 'warn', 'danger'], type: 'string' },
+                    },
+                    required: ['label'],
+                    type: 'object',
+                  },
+                  type: 'array',
+                },
+                quote: {
+                  description:
+                    'The words themselves when they are the evidence, e.g. what a customer wrote; shown as a quote.',
+                  type: 'string',
+                },
+                subtitle: {
+                  description:
+                    'Second line, e.g. "Customer A · email · Friday" or "#24765 · all green".',
+                  type: 'string',
+                },
+                title: { type: 'string' },
+                type: {
+                  description:
+                    "Picks the icon: 'message' (feedback, an email, a remark), 'data' (a metric, an order, a bill), 'task', 'document', 'file', 'link', or 'pr' / 'issue' for code.",
+                  enum: ['message', 'data', 'task', 'document', 'file', 'link', 'pr', 'issue'],
+                  type: 'string',
+                },
+                url: {
+                  description:
+                    'Opened on click: an http(s) link, or an app path such as "/task/T-12" for something inside LobeHub.',
+                  type: 'string',
+                },
+              },
+              required: ['title'],
+              type: 'object',
+            },
+            type: 'array',
+          },
+          suggestion: {
+            description:
+              'Decision briefs only: your advice in one or two sentences, e.g. "Refund in full; it is her second outage this month." Keep it out of the summary.',
+            type: 'string',
+          },
           summary: {
-            description: 'Detailed summary content of the brief.',
+            description:
+              'Detailed summary content of the brief. For a decision, the background the user needs; put advice, evidence and drafts in their own fields.',
             type: 'string',
           },
           title: {

@@ -228,6 +228,34 @@ describe('managed credential command exchange', () => {
     expect(await issue()).toBeUndefined();
   });
 
+  it("gives a run in the requester's own conversation the keys allowed on its card there", async () => {
+    const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+    const record = (metadata: Record<string, unknown>) =>
+      db.update(agentOperations).set({ metadata }).where(eq(agentOperations.id, input.operationId));
+    mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
+
+    // The keys alone are not enough: only the dispatcher's mark says the requester typed the turn.
+    await record({ attachedCredentials: ['GITHUB_TOKEN'] });
+    expect(await issueRunCredentialTicket(db, { ...run, workspaceId })).toBeUndefined();
+
+    await record({ attachedCredentials: ['GITHUB_TOKEN'], topicCredentialRun: true });
+    const ticket = await issueRunCredentialTicket(db, { ...run, workspaceId });
+    const response = await post(await deviceToken(), { ticket }, 'run-credentials');
+    expect(await response.json()).toEqual({ env: fixtureEnv });
+    // Their own private credential, as on a Channel card they allowed.
+    expect(mock.lookup).toHaveBeenCalledWith(userId, workspaceId, 'GITHUB_TOKEN', {
+      includePrivate: true,
+    });
+
+    // A Channel run whose requester did not type every request stays refused, mark or not.
+    await record({
+      ...channelRunMetadata({ requesterAuthored: false }),
+      attachedCredentials: ['GITHUB_TOKEN'],
+      topicCredentialRun: true,
+    });
+    expect(await issueRunCredentialTicket(db, { ...run, workspaceId })).toBeUndefined();
+  });
+
   it('keeps lookup read-only and requires an exact human-approved reference before shell dispatch', async () => {
     const ctx: ToolExecutionContext = {
       activeDeviceId: deviceId,
@@ -309,6 +337,75 @@ describe('managed credential command exchange', () => {
     expect(mock.lookup).toHaveBeenCalledTimes(1);
   });
 
+  it('says why a run cannot use a credential instead of calling every computer self-connected', async () => {
+    const ctx: ToolExecutionContext = {
+      activeDeviceId: deviceId,
+      enabledToolIds: ['lobe-creds', 'lobe-local-system'],
+      executionPlan: { deviceId, kind: 'device', target: 'device' },
+      operationId: input.operationId,
+      serverDB: db,
+      toolManifestMap: {},
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    };
+    const check = async (overrides: Partial<ToolExecutionContext> = {}) => {
+      const result = await checkDeviceCredential({ ...ctx, ...overrides }, { key: 'fixture' });
+      expect(result.success).toBe(false);
+      return result.content;
+    };
+    const selfConnected = /self-connected/i;
+    await db
+      .update(agentOperations)
+      .set({ metadata: { managedCredentialApprovals: [] } })
+      .where(eq(agentOperations.id, input.operationId));
+
+    // A managed computer that is only missing approval is told to request it.
+    const shell = await localSystemRuntime.factory(ctx);
+    const unapproved = await shell.runCommand({
+      command: 'fixture-cli status',
+      credentialKey: 'fixture',
+    });
+    expect(unapproved.success).toBe(false);
+    expect(unapproved.content).toMatch(/request authorization/i);
+    expect(unapproved.content).not.toMatch(selfConnected);
+
+    expect(await check({ enabledToolIds: ['lobe-local-system'] })).toMatch(
+      /credentials tool is not enabled/i,
+    );
+    expect(await check({ executionPlan: { kind: 'sandbox', target: 'sandbox' } })).toMatch(
+      /does not execute commands on a selected computer/i,
+    );
+    expect(await check({ activeDeviceScope: 'personal' })).toMatch(/different space/i);
+    const notManagedRelated: Partial<ToolExecutionContext>[] = [
+      { enabledToolIds: ['lobe-local-system'] },
+      { executionPlan: { kind: 'sandbox', target: 'sandbox' } },
+      { activeDeviceScope: 'personal' },
+    ];
+    for (const overrides of notManagedRelated)
+      expect(await check(overrides)).not.toMatch(selfConnected);
+
+    await db
+      .update(agentOperations)
+      .set({ status: 'done' })
+      .where(eq(agentOperations.id, input.operationId));
+    const ended = await check();
+    expect(ended).toMatch(/no longer use saved credentials/i);
+    expect(ended).not.toMatch(selfConnected);
+    await db
+      .update(agentOperations)
+      .set({ status: 'running' })
+      .where(eq(agentOperations.id, input.operationId));
+
+    // Only a computer that really is not managed is called self-connected.
+    await db
+      .update(devices)
+      .set({ identitySource: 'machine-id' })
+      .where(eq(devices.deviceId, deviceId));
+    expect(await check()).toMatch(selfConnected);
+    expect(mock.lookup).not.toHaveBeenCalled();
+  });
+
   it('lets the run approval policy grant only the reference the lookup resolves for the selected computer', async () => {
     const ctx: ToolExecutionContext = {
       activeDeviceId: deviceId,
@@ -342,13 +439,14 @@ describe('managed credential command exchange', () => {
     mock.lookup.mockResolvedValue({ id: 12, key: 'fixture', type: 'kv-env' });
 
     // A mode that asks stays closed until a person approves the card.
-    for (const config of [
+    const blockedConfigs: ToolExecutionContext['userInterventionConfig'][] = [
       undefined,
       { approvalMode: 'manual' },
       { allowList: ['lobe-local-system/runCommand'], approvalMode: 'allow-list' },
       // Nobody watching is not the owner agreeing: see policy.test.ts.
       { approvalMode: 'headless' },
-    ] as const) {
+    ];
+    for (const config of blockedConfigs) {
       expect((await authorize(config)).success).toBe(false);
     }
     expect(mock.lookup).not.toHaveBeenCalled();
@@ -376,10 +474,11 @@ describe('managed credential command exchange', () => {
       await shell.runCommand({ command: 'fixture-cli status', credentialKey: 'fixture' }),
     ).toMatchObject({ success: true });
 
-    for (const config of [
+    const allowedConfigs: ToolExecutionContext['userInterventionConfig'][] = [
       { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'allow-list' },
       { allowList: ['lobe-creds/authorizeDeviceCredential'], approvalMode: 'manual' },
-    ] as const) {
+    ];
+    for (const config of allowedConfigs) {
       await reset();
       expect((await authorize(config)).success).toBe(true);
       expect(await grants()).toEqual([approved]);

@@ -21,7 +21,7 @@ const chatStoreStateMock = vi.hoisted(() => ({
   isExpandingPageSize: false,
   isUndefinedTopics: false,
   topicLength: 0,
-  topics: [],
+  topics: [] as Array<{ id: string; title: string; updatedAt: number }>,
 }));
 const skeletonRenderCount = vi.hoisted(() => ({ value: 0 }));
 const userStoreStateMock = vi.hoisted(() => ({
@@ -30,6 +30,34 @@ const userStoreStateMock = vi.hoisted(() => ({
 }));
 
 const channelMock = vi.hoisted(() => ({ enabled: true, sources: ['chat', 'bot'] as string[] }));
+const groupModeMock = vi.hoisted(() => ({ mode: 'flat' }));
+const channelRunTopicsMock = vi.hoisted(() => ({
+  enabledCalls: [] as boolean[],
+  topics: [] as Array<{
+    channel: { id: string; projectId: null; title: string };
+    createdAt: Date;
+    id: string;
+    updatedAt: Date;
+  }>,
+}));
+
+vi.mock('@/features/ChannelRunTopics/useChannelRunTopics', () => ({
+  useChannelRunTopics: (_agentId: string, enabled: boolean) => {
+    channelRunTopicsMock.enabledCalls.push(enabled);
+    return {
+      error: undefined,
+      loading: false,
+      retry: vi.fn(),
+      topics: enabled ? channelRunTopicsMock.topics : [],
+    };
+  },
+}));
+
+vi.mock('@/features/ChannelRunTopics/ChannelRunTopicItem', () => ({
+  default: ({ showChannel, topic }: { showChannel?: boolean; topic: { id: string } }) => (
+    <div data-show-channel={String(!!showChannel)} data-testid={`channel-run-${topic.id}`} />
+  ),
+}));
 
 vi.mock('@/hooks/useChannelsEnabled', () => ({ useChannelsEnabled: () => channelMock.enabled }));
 
@@ -149,7 +177,7 @@ vi.mock('../AllTopicsDrawer', () => ({
 }));
 
 vi.mock('../hooks/useAgentTopicGroupMode', () => ({
-  useAgentTopicGroupMode: () => ({ topicGroupMode: 'flat' }),
+  useAgentTopicGroupMode: () => ({ topicGroupMode: groupModeMock.mode }),
 }));
 
 vi.mock('../TopicListContent/ByProjectMode', () => ({
@@ -161,7 +189,7 @@ vi.mock('../TopicListContent/ByTimeMode', () => ({
 }));
 
 vi.mock('./Item', () => ({
-  default: () => <div data-testid="topic-item" />,
+  default: ({ id }: { id: string }) => <div data-testid={`topic-item-${id}`} />,
 }));
 
 describe('Agent topic list', () => {
@@ -177,6 +205,9 @@ describe('Agent topic list', () => {
     skeletonRenderCount.value = 0;
     channelMock.enabled = true;
     channelMock.sources = ['chat', 'bot'];
+    groupModeMock.mode = 'flat';
+    channelRunTopicsMock.enabledCalls = [];
+    channelRunTopicsMock.topics = [];
   });
 
   // The route loader seeds the persisted page before this mounts
@@ -226,18 +257,47 @@ describe('Agent topic list', () => {
     expect(pushMock).toHaveBeenCalledWith('/agent/agent-1/topics');
   });
 
-  it('appends the Channel groups to the list only while the Channel source is picked', () => {
-    const { unmount } = render(<TopicList />);
-    expect(screen.queryByTestId('channel-groups-agent-1')).toBeNull();
+  it('places Channel runs among the topics by time in flat mode, without trailing groups', () => {
+    chatStoreStateMock.topicLength = 2;
+    chatStoreStateMock.topics = [
+      { id: 'own-new', title: 'Own new', updatedAt: Date.UTC(2026, 0, 3) },
+      { id: 'own-old', title: 'Own old', updatedAt: Date.UTC(2026, 0, 1) },
+    ];
+    channelRunTopicsMock.topics = [
+      {
+        channel: { id: 'chn-1', projectId: null, title: 'general' },
+        createdAt: new Date(Date.UTC(2026, 0, 2)),
+        id: 'run-mid',
+        updatedAt: new Date(Date.UTC(2026, 0, 2)),
+      },
+    ];
+
+    const { container, unmount } = render(<TopicList />);
+    // Not picked: no Channel runs at all, and nothing is fetched for them.
+    expect(screen.queryByTestId('channel-run-run-mid')).toBeNull();
+    expect(channelRunTopicsMock.enabledCalls.every((enabled) => !enabled)).toBe(true);
     unmount();
 
     channelMock.sources = ['chat', 'channel', 'bot'];
     render(<TopicList />);
 
-    const groups = screen.getByTestId('channel-groups-agent-1');
-    // After the list and its "View all" entry: they are not part of the full topic list.
-    const viewAll = screen.getByRole('button', { name: 'topic.viewAll' });
-    expect(viewAll.compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const order = [
+      ...document.querySelectorAll('[data-testid^="topic-item-"], [data-testid^="channel-run-"]'),
+    ].map((node) => node.getAttribute('data-testid'));
+    expect(order).toEqual(['topic-item-own-new', 'channel-run-run-mid', 'topic-item-own-old']);
+    expect(screen.getByTestId('channel-run-run-mid')).toHaveAttribute('data-show-channel', 'true');
+    expect(screen.queryByTestId('channel-groups-agent-1')).toBeNull();
+    expect(container).toBeTruthy();
+  });
+
+  it('keeps the Channel groups after the list in modes with no time axis', () => {
+    groupModeMock.mode = 'byProject';
+    channelMock.sources = ['chat', 'channel', 'bot'];
+    render(<TopicList />);
+
+    expect(screen.getByTestId('channel-groups-agent-1')).toBeInTheDocument();
+    // The trailing groups read their own list; the inline read stays off.
+    expect(channelRunTopicsMock.enabledCalls.every((enabled) => !enabled)).toBe(true);
   });
 
   it('hides the Channel groups where channels are off, even when the source stays picked', () => {

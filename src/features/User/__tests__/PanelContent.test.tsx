@@ -7,12 +7,6 @@ import { useUserStore } from '@/store/user';
 import PanelContent from '../UserPanel/PanelContent';
 
 // Mock dependencies
-vi.mock('next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-  })),
-}));
-
 vi.mock('@/components/Menu', () => ({
   default: vi.fn(({ items, onClick }) => (
     <div>

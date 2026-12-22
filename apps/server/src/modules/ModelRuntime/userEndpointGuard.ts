@@ -9,6 +9,7 @@ import type { SSRFOptions } from '@lobechat/ssrf-safe-fetch';
 import {
   createSsrfSafeFetch,
   findSSRFBlockedError,
+  LINK_LOCAL_IP_ADDRESS_LIST,
   SSRF_BLOCKED_PREFIX,
   SSRF_DOCS_URL,
   SSRFBlockedError,
@@ -54,12 +55,11 @@ export const resolveUserEndpointSsrfPolicy = (): SSRFOptions => ({
   /**
    * Link-local stays denied even when a self-hosted deployment allows private
    * endpoints: an open-registration instance must not hand every user a path
-   * to the cloud metadata service (169.254.169.254). The NAT64 prefixes cover
-   * the same destinations in translated form on NAT64 networks.
+   * to the cloud metadata service (169.254.169.254).
    * `SSRF_ALLOW_IP_ADDRESS_LIST` still wins for an operator who genuinely
    * needs such an endpoint.
    */
-  denyIPAddressList: ['169.254.0.0/16', 'fe80::/10', '64:ff9b::/96', '64:ff9b:1::/48'],
+  denyIPAddressList: [...LINK_LOCAL_IP_ADDRESS_LIST],
 });
 
 interface GuardScope {

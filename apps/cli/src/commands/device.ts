@@ -17,6 +17,7 @@ import {
   runExecStdioBridge,
 } from '../device/execBridge';
 import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
+import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
   clearSessionDevice,
@@ -24,10 +25,12 @@ import {
   readSessionDevice,
   writeSessionDevice,
 } from '../device/sessionDevice';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
+import { registerDeviceGrantCommands } from './deviceGrant';
 import { registerDeviceSecretCommand } from './deviceSecret';
 import { registerDeviceWakeCommand } from './deviceWake';
 import {
@@ -147,6 +150,7 @@ export function registerDeviceCommand(program: Command) {
       const hasWorkspaceRows = devices.some((d: any) => d.scope === 'workspace');
       const rows = devices.map((d: any) => [
         d.deviceId || '',
+        d.friendlyName || '-',
         d.hostname || '',
         d.platform || '',
         ...(hasWorkspaceRows
@@ -158,6 +162,7 @@ export function registerDeviceCommand(program: Command) {
 
       printTable(rows, [
         'DEVICE ID',
+        'NAME',
         'HOSTNAME',
         'PLATFORM',
         ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
@@ -166,40 +171,47 @@ export function registerDeviceCommand(program: Command) {
       ]);
     });
 
-  // ── info ──────────────────────────────────────────────
+  // ── view ──────────────────────────────────────────────
 
-  device
-    .command('info <deviceId>')
-    .description('Show system info of a specific device')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .option('--workspace <id|slug>', 'Reach the device through this workspace context')
-    .action(async (deviceId: string, options: { json?: string | boolean; workspace?: string }) => {
-      const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
-      const info = await client.device.getDeviceSystemInfo.query({ deviceId });
+  registerCommandWithAliases(
+    device,
+    'view <deviceId>',
+    (cmd) =>
+      cmd
+        .description('Show system info of a specific device')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .option('--workspace <id|slug>', 'Reach the device through this workspace context')
+        .action(
+          async (deviceId: string, options: { json?: string | boolean; workspace?: string }) => {
+            const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+            const info = await client.device.getDeviceSystemInfo.query({ deviceId });
 
-      if (!info) {
-        log.error(`Device "${deviceId}" is not reachable or does not exist.`);
-        process.exit(1);
-        return;
-      }
+            if (!info) {
+              log.error(`Device "${deviceId}" is not reachable or does not exist.`);
+              process.exit(1);
+              return;
+            }
 
-      if (options.json !== undefined) {
-        const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(info, fields);
-        return;
-      }
+            if (options.json !== undefined) {
+              const fields = typeof options.json === 'string' ? options.json : undefined;
+              outputJson(info, fields);
+              return;
+            }
 
-      console.log(pc.bold('Device System Info'));
-      console.log(`  Architecture       : ${info.arch}`);
-      console.log(`  Working Directory  : ${info.workingDirectory}`);
-      console.log(`  Home               : ${info.homePath}`);
-      console.log(`  Desktop            : ${info.desktopPath}`);
-      console.log(`  Documents          : ${info.documentsPath}`);
-      console.log(`  Downloads          : ${info.downloadsPath}`);
-      console.log(`  Music              : ${info.musicPath}`);
-      console.log(`  Pictures           : ${info.picturesPath}`);
-      console.log(`  Videos             : ${info.videosPath}`);
-    });
+            console.log(pc.bold('Device System Info'));
+            console.log(`  Architecture       : ${info.arch}`);
+            console.log(`  Working Directory  : ${info.workingDirectory}`);
+            console.log(`  Home               : ${info.homePath}`);
+            console.log(`  Desktop            : ${info.desktopPath}`);
+            console.log(`  Documents          : ${info.documentsPath}`);
+            console.log(`  Downloads          : ${info.downloadsPath}`);
+            console.log(`  Music              : ${info.musicPath}`);
+            console.log(`  Pictures           : ${info.picturesPath}`);
+            console.log(`  Videos             : ${info.videosPath}`);
+          },
+        ),
+    [{ nameAndArgs: 'info <deviceId>' }],
+  );
 
   // ── delete ────────────────────────────────────────────
 
@@ -337,6 +349,7 @@ export function registerDeviceCommand(program: Command) {
 
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
+  registerDeviceGrantCommands(device);
 
   // ── use ───────────────────────────────────────────────
 
@@ -529,7 +542,9 @@ export function registerDeviceCommand(program: Command) {
           relaySource = {
             deviceId,
             gatewayUrl: gw.endpoint.url,
-            token: auth.token,
+            // Each bridged session opens with a fresh token: a workspace exec
+            // token is bound to this device and lasts only minutes.
+            token: (signal) => resolveExecToken(auth, { deviceId, workspaceId }, { signal }),
             workspaceId,
           };
         }
@@ -623,7 +638,7 @@ export function registerDeviceCommand(program: Command) {
           deviceId,
           gatewayUrl: gw.endpoint.url,
           path: targetPath,
-          token: auth.token,
+          token: () => resolveExecToken(auth, { deviceId, workspaceId }),
           workspaceId,
         });
         if (options.json) {
