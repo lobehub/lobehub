@@ -6,7 +6,9 @@ import { usePasskeySignIn } from './usePasskeySignIn';
 const mocks = vi.hoisted(() => ({
   addPasskey: vi.fn(),
   callbackUrl: '/agent/a',
+  deletePasskey: vi.fn(),
   legacySignIn: vi.fn(),
+  listPasskeys: vi.fn(),
   serverConfig: {} as Record<string, unknown>,
   signIn: vi.fn(),
 }));
@@ -15,7 +17,11 @@ vi.mock('react-router', () => ({
   useSearchParams: () => [new URLSearchParams({ callbackUrl: mocks.callbackUrl })],
 }));
 vi.mock('@/libs/better-auth/auth-client', () => ({
-  passkey: { addPasskey: mocks.addPasskey },
+  passkey: {
+    addPasskey: mocks.addPasskey,
+    deletePasskey: mocks.deletePasskey,
+    listUserPasskeys: mocks.listPasskeys,
+  },
   signIn: { passkey: mocks.signIn },
   signInWithLegacyPasskey: mocks.legacySignIn,
 }));
@@ -29,6 +35,7 @@ vi.mock('@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked', () => ({
 
 const cancelled = { data: null, error: { code: 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY' } };
 const success = { data: { session: {} }, error: null };
+const legacySuccess = { ...success, webauthn: { response: { id: 'cred-old' } } };
 const originalLocation = window.location;
 
 const render = () => {
@@ -136,17 +143,87 @@ describe('usePasskeySignIn', () => {
     expect(window.location.href).toBe('');
   });
 
-  it.each([
-    ['created', { data: {}, error: null }],
-    ['already there', { error: { code: 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED' } }],
-  ])('continues once the new passkey is %s', async (_, response) => {
-    mocks.addPasskey.mockResolvedValue(response);
-    const { onSignedIn, result } = render();
+  describe('after signing in with a legacy passkey', () => {
+    const signInWithLegacy = async () => {
+      mocks.legacySignIn.mockResolvedValue(legacySuccess);
+      const view = render();
+      await act(() => view.result.current.handlePasskeySignIn('legacy'));
+      return view;
+    };
 
-    await act(() => result.current.handleCreatePasskey());
+    beforeEach(() => {
+      mocks.listPasskeys.mockResolvedValue({
+        data: [
+          { credentialID: 'cred-new', id: 'new' },
+          { credentialID: 'cred-ipad', id: 'ipad' },
+          { credentialID: 'cred-old', id: 'old' },
+        ],
+        error: null,
+      });
+      mocks.deletePasskey.mockResolvedValue({ data: { status: true }, error: null });
+    });
 
-    expect(onSignedIn).toHaveBeenCalledOnce();
-    expect(window.location.href).toBe('/agent/a');
+    it('replaces only the passkey used, before leaving the page', async () => {
+      mocks.addPasskey.mockResolvedValue({ data: {}, error: null });
+      let hrefWhenDeleting: string | undefined;
+      mocks.deletePasskey.mockImplementation(async () => {
+        hrefWhenDeleting = window.location.href;
+        return { data: { status: true }, error: null };
+      });
+      const { onSignedIn, result } = await signInWithLegacy();
+      expect(mocks.deletePasskey).not.toHaveBeenCalled();
+
+      await act(() => result.current.handleCreatePasskey());
+
+      expect(mocks.deletePasskey.mock.calls).toEqual([[{ id: 'old' }]]);
+      // Leaving the page would cancel the request.
+      expect(hrefWhenDeleting).toBe('');
+      expect(onSignedIn).toHaveBeenCalledOnce();
+      expect(window.location.href).toBe('/agent/a');
+    });
+
+    it.each([
+      ['refused', async () => ({ data: null, error: { status: 500 } })],
+      [
+        'offline',
+        async () => {
+          throw new Error('offline');
+        },
+      ],
+    ])('continues when deleting the old passkey is %s', async (_, respond) => {
+      mocks.addPasskey.mockResolvedValue({ data: {}, error: null });
+      mocks.deletePasskey.mockImplementation(respond);
+      const { result } = await signInWithLegacy();
+
+      await act(() => result.current.handleCreatePasskey());
+
+      expect(result.current.createPasskeyError).toBe('');
+      expect(window.location.href).toBe('/agent/a');
+    });
+
+    it('keeps the old passkey when this device already had a new one', async () => {
+      mocks.addPasskey.mockResolvedValue({
+        error: { code: 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED' },
+      });
+      const { onSignedIn, result } = await signInWithLegacy();
+
+      await act(() => result.current.handleCreatePasskey());
+
+      expect(mocks.deletePasskey).not.toHaveBeenCalled();
+      expect(onSignedIn).toHaveBeenCalledOnce();
+      expect(window.location.href).toBe('/agent/a');
+    });
+
+    it('keeps the old passkey when creating failed and the person skipped', async () => {
+      mocks.addPasskey.mockResolvedValue(cancelled);
+      const { result } = await signInWithLegacy();
+
+      await act(() => result.current.handleCreatePasskey());
+      act(() => result.current.handleSkipCreatePasskey());
+
+      expect(mocks.deletePasskey).not.toHaveBeenCalled();
+      expect(window.location.href).toBe('/agent/a');
+    });
   });
 
   it('lets the person retry or skip when the new passkey was not created', async () => {

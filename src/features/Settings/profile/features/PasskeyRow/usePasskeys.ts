@@ -12,6 +12,8 @@ import {
 import { useUserStore } from '@/store/user';
 import { saveToast } from '@/store/utils/saveToast';
 
+import { openLegacyPasskeysNotice } from './openLegacyPasskeysNotice';
+
 export interface PasskeyItem {
   createdAt?: Date | string | null;
   id: string;
@@ -30,6 +32,7 @@ export const usePasskeys = () => {
   const openLogin = useUserStore((s) => s.openLogin);
   const { data, error, isPending, refetch } = useListPasskeys();
   const [adding, setAdding] = useState(false);
+  const passkeys = (data ?? []) as PasskeyItem[];
 
   const askToSignInAgain = () =>
     confirmModal({
@@ -40,6 +43,38 @@ export const usePasskeys = () => {
       title: t('profile.passkey.verify.title'),
     });
 
+  /** Rejects when the passkey was not deleted, after reporting why. */
+  const deletePasskey = async (id: string) => {
+    try {
+      const { error } = await passkey.deletePasskey({ id });
+      if (error) throw error;
+      toast.success(t('profile.passkey.delete.success'));
+    } catch (error) {
+      console.error('Failed to delete passkey:', error);
+      saveToast(error, { hideCause: true, title: t('profile.passkey.delete.failed') });
+      throw error;
+    }
+  };
+
+  /** Nothing tells which old passkey is on this device, so with several the list is the picker. */
+  const suggestDeletingLegacy = () => {
+    const legacy = passkeys.filter((item) => item.legacy);
+    if (legacy.length === 0) return;
+    if (legacy.length > 1) {
+      openLegacyPasskeysNotice();
+      return;
+    }
+
+    confirmModal({
+      cancelText: t('profile.passkey.legacy.suggest.keep'),
+      content: t('profile.passkey.legacy.suggest.description'),
+      okButtonProps: { danger: true },
+      okText: t('profile.passkey.legacy.suggest.ok'),
+      onOk: () => deletePasskey(legacy[0].id),
+      title: t('profile.passkey.legacy.suggest.title'),
+    });
+  };
+
   const addPasskey = async () => {
     if (adding) return;
     setAdding(true);
@@ -48,8 +83,10 @@ export const usePasskeys = () => {
       const result = await passkey.addPasskey({ name: getDefaultPasskeyName() });
       const code = (result.error as { code?: string } | null)?.code;
 
-      if (!result.error) toast.success(t('profile.passkey.add.success'));
-      else if (code === SESSION_NOT_FRESH_CODE) askToSignInAgain();
+      if (!result.error) {
+        toast.success(t('profile.passkey.add.success'));
+        suggestDeletingLegacy();
+      } else if (code === SESSION_NOT_FRESH_CODE) askToSignInAgain();
       else if (code === PASSKEY_ALREADY_REGISTERED_CODE)
         toast.info(t('profile.passkey.add.alreadyRegistered'));
       else if (isPasskeyPromptEnded(code)) toast.info(t('profile.passkey.add.incomplete'));
@@ -63,19 +100,6 @@ export const usePasskeys = () => {
       });
     } finally {
       setAdding(false);
-    }
-  };
-
-  /** Rejects when the passkey was not deleted, after reporting why. */
-  const deletePasskey = async (id: string) => {
-    try {
-      const { error } = await passkey.deletePasskey({ id });
-      if (error) throw error;
-      toast.success(t('profile.passkey.delete.success'));
-    } catch (error) {
-      console.error('Failed to delete passkey:', error);
-      saveToast(error, { hideCause: true, title: t('profile.passkey.delete.failed') });
-      throw error;
     }
   };
 
@@ -97,7 +121,7 @@ export const usePasskeys = () => {
     deletePasskey,
     error,
     isLoading: isPending,
-    passkeys: (data ?? []) as PasskeyItem[],
+    passkeys,
     refetch,
     renamePasskey,
   };

@@ -219,7 +219,7 @@ export default {
     "Verification wasn't completed. Try again or sign in another way.",
   'betterAuth.signin.passkey.upgrade.create': 'Create new passkey',
   'betterAuth.signin.passkey.upgrade.description':
-    'You signed in with an older passkey. Create a new one so you can sign in directly next time. The older one stays in your account.',
+    'You signed in with an older passkey. Create a new one so you can sign in directly next time. It replaces the older one, so update the mobile app on your phones too.',
   'betterAuth.signin.passkey.upgrade.failed':
     "The new passkey wasn't created. Try again, or skip for now.",
   'betterAuth.signin.passkey.upgrade.skip': 'Skip for now',
@@ -488,7 +488,14 @@ export default {
     'Sign in with your fingerprint, face or device PIN instead of a password.',
   'profile.passkey.lastUsedAt': 'Last used {{date}}',
   'profile.passkey.legacy.hint':
-    'Passkeys marked "Update recommended" were created earlier in the mobile app. Add a new one and update the app, then you can delete the old one.',
+    'Passkeys marked "Update recommended" were created earlier in the mobile app. We suggest adding a new one, then deleting the old ones.',
+  'profile.passkey.legacy.hintDelete':
+    'We suggest deleting passkeys marked "Update recommended", which were created earlier in the mobile app. Update the app on your phones first.',
+  'profile.passkey.legacy.suggest.description':
+    'Your new passkey is ready. Once the mobile app is updated on your phones, you no longer need passkeys marked "Update recommended".',
+  'profile.passkey.legacy.suggest.keep': 'Keep for now',
+  'profile.passkey.legacy.suggest.ok': 'Delete old one',
+  'profile.passkey.legacy.suggest.title': 'We suggest deleting old passkeys',
   'profile.passkey.legacy.tag': 'Update recommended',
   'profile.passkey.loadFailed': "Couldn't load your passkeys",
   'profile.passkey.rename.failed': "Couldn't rename the passkey",

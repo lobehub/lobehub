@@ -115,7 +115,10 @@ const PasskeyRow = () => {
         ))}
         {passkeys.some((item) => item.legacy) && (
           <Text fontSize={12} type={'secondary'}>
-            {t('profile.passkey.legacy.hint')}
+            {/* Deleting the only passkeys would leave the person without one, so add first. */}
+            {passkeys.every((item) => item.legacy)
+              ? t('profile.passkey.legacy.hint')
+              : t('profile.passkey.legacy.hintDelete')}
           </Text>
         )}
         {isPasskeySupported() ? (

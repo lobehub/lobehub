@@ -41,6 +41,8 @@ export const {
  * Sign in with a passkey bound to the deployment's legacy RP ID. A browser prompt offers the
  * passkeys of one RP ID only, so this needs a prompt of its own. The RP is named by a header, and
  * the plugin takes no per-call headers for the request that starts the prompt, hence the client.
+ *
+ * Also returns the browser's response, which names the passkey used so that it can be replaced.
  */
 export const signInWithLegacyPasskey = () =>
   createAuthClient({
@@ -48,4 +50,4 @@ export const signInWithLegacyPasskey = () =>
       headers: { [CLIENT_VERSION_HEADER]: CURRENT_VERSION, [PASSKEY_RP_HEADER]: 'legacy' },
     },
     plugins: [passkeyClient()],
-  }).signIn.passkey();
+  }).signIn.passkey({ returnWebAuthnResponse: true });

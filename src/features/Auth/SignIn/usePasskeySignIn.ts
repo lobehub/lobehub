@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
@@ -20,6 +20,20 @@ export type PasskeyKind = 'current' | 'legacy';
 
 /** Stored as the last used provider, next to the SSO provider ids. */
 export const PASSKEY_PROVIDER = 'passkey';
+
+/** Never rejects: the person is signed in, and Settings still lists a passkey that stayed. */
+const deletePasskeyByCredential = async (credentialID: string) => {
+  try {
+    const list = await passkey.listUserPasskeys();
+    if (list.error) throw list.error;
+    const used = list.data.find((item) => item.credentialID === credentialID);
+    if (!used) return;
+    const { error } = await passkey.deletePasskey({ id: used.id });
+    if (error) throw error;
+  } catch (error) {
+    console.error('Failed to delete the legacy passkey:', error);
+  }
+};
 
 interface UsePasskeySignInOptions {
   /** Signed in with a legacy passkey: offer a new one before leaving the page. */
@@ -45,6 +59,8 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
   const [hasFailed, setHasFailed] = useState(false);
   const [creatingPasskey, setCreatingPasskey] = useState(false);
   const [createPasskeyError, setCreatePasskeyError] = useState('');
+  /** The legacy passkey of this sign-in, which a new one replaces. */
+  const usedLegacyCredential = useRef<string>(undefined);
 
   useEffect(() => {
     setSupported(isPasskeySupported());
@@ -82,6 +98,7 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
         );
         return;
       }
+      if ('webauthn' in result) usedLegacyCredential.current = result.webauthn.response.id;
     } catch (error) {
       console.error('Passkey sign in error:', error);
       failSignIn(t('betterAuth.signin.passkey.failed'));
@@ -106,6 +123,9 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
       const { error } = await passkey.addPasskey({ name: getDefaultPasskeyName() });
       // A new passkey is already on this device, which is what this step is for.
       if (error && (error as AuthErrorLike).code !== PASSKEY_ALREADY_REGISTERED_CODE) throw error;
+      // Awaited, because leaving the page would cancel it.
+      if (!error && usedLegacyCredential.current)
+        await deletePasskeyByCredential(usedLegacyCredential.current);
       onSignedIn();
       continueToApp();
     } catch (error) {

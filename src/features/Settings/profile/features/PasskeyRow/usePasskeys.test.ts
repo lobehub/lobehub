@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   addPasskey: vi.fn(),
   confirmModal: vi.fn(),
   deletePasskey: vi.fn(),
+  openLegacyPasskeysNotice: vi.fn(),
   openLogin: vi.fn(),
   saveToast: vi.fn(),
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
@@ -15,6 +16,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@lobehub/ui', () => ({ confirmModal: mocks.confirmModal, toast: mocks.toast }));
+vi.mock('./openLegacyPasskeysNotice', () => ({
+  openLegacyPasskeysNotice: mocks.openLegacyPasskeysNotice,
+}));
 vi.mock('@/libs/better-auth/auth-client', () => ({
   passkey: {
     addPasskey: mocks.addPasskey,
@@ -48,6 +52,48 @@ describe('usePasskeys', () => {
 
     expect(mocks.addPasskey).toHaveBeenCalledWith({ name: expect.any(String) });
     expect(mocks.toast.success).toHaveBeenCalledWith('profile.passkey.add.success');
+  });
+
+  describe('with passkeys of the former domain', () => {
+    const listed = (...data: { id: string; legacy: boolean }[]) =>
+      mocks.useListPasskeys.mockReturnValue({ data, error: null, isPending: false });
+
+    beforeEach(() => {
+      mocks.addPasskey.mockResolvedValue({ data: { id: 'new' }, error: null });
+      mocks.deletePasskey.mockResolvedValue({ data: { status: true }, error: null });
+    });
+
+    it('suggests deleting the only old one, and deletes it only when confirmed', async () => {
+      listed({ id: 'old', legacy: true }, { id: 'mac', legacy: false });
+
+      await add();
+
+      expect(mocks.confirmModal).toHaveBeenCalledOnce();
+      expect(mocks.deletePasskey).not.toHaveBeenCalled();
+      await mocks.confirmModal.mock.calls[0][0].onOk();
+      expect(mocks.deletePasskey.mock.calls).toEqual([[{ id: 'old' }]]);
+    });
+
+    it('leaves the choice to the list when there are several', async () => {
+      listed({ id: 'old', legacy: true }, { id: 'ipad', legacy: true });
+
+      await add();
+
+      expect(mocks.openLegacyPasskeysNotice).toHaveBeenCalledOnce();
+      expect(mocks.confirmModal).not.toHaveBeenCalled();
+    });
+
+    it('suggests nothing when no passkey was added or none is old', async () => {
+      listed({ id: 'mac', legacy: false });
+      await add();
+
+      listed({ id: 'old', legacy: true });
+      mocks.addPasskey.mockResolvedValue({ data: null, error: { code: 'ERROR_CEREMONY_ABORTED' } });
+      await add();
+
+      expect(mocks.confirmModal).not.toHaveBeenCalled();
+      expect(mocks.openLegacyPasskeysNotice).not.toHaveBeenCalled();
+    });
   });
 
   it('asks to sign in again when the session is too old to add a passkey', async () => {
