@@ -1,3 +1,4 @@
+import type { LobeAgentChatConfig } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -10,20 +11,22 @@ describe('hasConnectorActivator', () => {
   it('has the activator in agent mode, the default', () => {
     expect(hasConnectorActivator(undefined)).toBe(true);
     expect(hasConnectorActivator({})).toBe(true);
-    expect(hasConnectorActivator({ skillActivateMode: 'auto' })).toBe(true);
+    expect(hasConnectorActivator({ skillActivateMode: 'auto' } as LobeAgentChatConfig)).toBe(true);
   });
 
   it('ignores the retired tool discovery switch', () => {
-    expect(hasConnectorActivator({ skillActivateMode: 'manual' })).toBe(true);
+    expect(hasConnectorActivator({ skillActivateMode: 'manual' } as LobeAgentChatConfig)).toBe(
+      true,
+    );
   });
 
   it('has none in custom mode, which exposes exactly the declared plugins', () => {
     expect(hasConnectorActivator({ toolMode: 'custom' })).toBe(false);
   });
 
-  it('has none in chat mode', () => {
-    expect(hasConnectorActivator({ enableAgentMode: false })).toBe(false);
-    expect(hasConnectorActivator({ toolMode: 'chat' })).toBe(false);
+  it('normalizes legacy chat mode configs to agent mode with the activator', () => {
+    expect(hasConnectorActivator({ enableAgentMode: false })).toBe(true);
+    expect(hasConnectorActivator({ toolMode: 'chat' })).toBe(true);
   });
 });
 

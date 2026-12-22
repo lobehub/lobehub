@@ -63,7 +63,13 @@ export const resolveDevicePlan = async (
   deps: ToolDiscoveryDeps,
   ctx: Pick<
     ExecRunContext,
-    'agentConfig' | 'assistantMessageId' | 'canUseDevice' | 'runFacts' | 'shareGate' | 'topicId'
+    | 'agentConfig'
+    | 'assistantMessageId'
+    | 'canUseDevice'
+    | 'runFacts'
+    | 'shareGate'
+    | 'topicId'
+    | 'userMessageMetadata'
   >,
   input: Pick<
     ToolDiscoveryInput,
@@ -121,6 +127,8 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     sandboxFallback: shareGate ? shareGateGrantsCloudSandbox(shareGate) : false,
     soleOwnDeviceId,
+    // The machine the user sent this turn from, verified at turn setup.
+    sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
     trigger: requestTrigger,
     wakeableDeviceIds: wakeableDevices.map((device) => device.deviceId),
   });
@@ -132,7 +140,7 @@ export const resolveDevicePlan = async (
     // Start the device after the response, without holding the request: the
     // first step is an LLM call, and device tools wait for it (or answer
     // `DEVICE_WAKING`) until it is online.
-    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice));
+    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
     log('execAgent: waking managed device %s for this run', wakingDevice.deviceId);
   }
   // Persist a visible assistant error and fail the RPC before tool/runtime

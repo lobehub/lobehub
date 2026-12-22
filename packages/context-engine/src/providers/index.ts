@@ -39,7 +39,10 @@ export { ModelInfoProvider } from './ModelInfoProvider';
 export { PlanInjector } from './PlanInjector';
 export { ProjectContextInjector } from './ProjectContextInjector';
 export { ProjectInstructionsInjector } from './ProjectInstructionsInjector';
-export { RuntimeAdditionalContextProvider } from './RuntimeAdditionalContextProvider';
+export {
+  renderRuntimeAdditionalContextFragment,
+  RuntimeAdditionalContextProvider,
+} from './RuntimeAdditionalContextProvider';
 export { SandboxChangesInjector } from './SandboxChangesInjector';
 export {
   formatSelectedSkills,
@@ -51,6 +54,7 @@ export {
   formatSelectedToolsContext,
   SelectedToolInjector,
 } from './SelectedToolInjector';
+export { SentAtInjector } from './SentAtInjector';
 export { SkillChangesInjector } from './SkillChangesInjector';
 export { selectActivatedSkills, SkillContextProvider } from './SkillContextProvider';
 export {
@@ -69,7 +73,7 @@ export {
   skillsFromSnapshot,
   takeSkillIndexSnapshot,
 } from './SkillIndexSnapshot';
-export { SystemDateProvider } from './SystemDateProvider';
+export { SourceDeviceInjector } from './SourceDeviceInjector';
 export { SystemRoleInjector } from './SystemRoleInjector';
 export { TaskManagerContextInjector } from './TaskManagerContextInjector';
 export { TodoInjector } from './TodoInjector';
@@ -157,6 +161,7 @@ export type {
 } from './SandboxChangesInjector';
 export type { SelectedSkillInjectorConfig } from './SelectedSkillInjector';
 export type { SelectedToolInjectorConfig } from './SelectedToolInjector';
+export type { SentAtInjectorConfig } from './SentAtInjector';
 export type { SkillChangesInjectorConfig } from './SkillChangesInjector';
 export type { SkillContextProviderConfig, SkillMeta } from './SkillContextProvider';
 export type { SkillImportRoute, SkillImportRouteInjectorConfig } from './SkillImportRouteInjector';
@@ -170,7 +175,7 @@ export type {
   SkillIndexRow,
   SkillIndexSnapshot,
 } from './SkillIndexSnapshot';
-export type { SystemDateProviderConfig } from './SystemDateProvider';
+export type { SourceDeviceInjectorConfig } from './SourceDeviceInjector';
 export type { SystemRoleInjectorConfig } from './SystemRoleInjector';
 export type { TaskManagerContextInjectorConfig } from './TaskManagerContextInjector';
 export type { TodoInjectorConfig, TodoItem, TodoList } from './TodoInjector';

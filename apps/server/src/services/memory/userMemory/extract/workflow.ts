@@ -9,6 +9,7 @@ import {
 import { asyncTasks } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
 import { OtelWorkflowClient } from '@/libs/qstash';
+import { qstashEndpoint } from '@/libs/qstash/endpoint';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import {
   AsyncTaskError,
@@ -64,11 +65,11 @@ const getWorkflowClient = () => {
   const token = process.env.QSTASH_TOKEN;
   if (!token) throw new Error('QSTASH_TOKEN is required to trigger workflows');
 
-  const config: ConstructorParameters<typeof Client>[0] = { token };
-
-  if (process.env.QSTASH_URL) {
-    (config as Record<string, unknown>).url = process.env.QSTASH_URL;
-  }
+  // NOTICE: `qstashEndpoint` keeps triggers on the same endpoint as the serve-side client.
+  const config: ConstructorParameters<typeof Client>[0] = {
+    token,
+    ...qstashEndpoint,
+  };
 
   return new OtelWorkflowClient(config);
 };

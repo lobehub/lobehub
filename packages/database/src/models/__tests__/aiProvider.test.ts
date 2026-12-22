@@ -472,6 +472,52 @@ describe('AiProviderModel', () => {
       expect(updatedKeyVaults.oauthAccessToken).toBeUndefined();
     });
 
+    it('drops keys sent as null instead of storing null', async () => {
+      const providerId = 'aihubmix';
+      const existingKeyVaults = {
+        apiKey: 'api-key',
+        baseURL: 'https://api.example.com/v1',
+        oauthAccessToken: 'oauth-token',
+      };
+
+      await serverDB.insert(aiProviders).values(customProviderRow(providerId, existingKeyVaults));
+
+      const mockEncryptor = vi.fn().mockImplementation((s: string) => Promise.resolve(s));
+      const mockDecryptor = vi
+        .fn()
+        .mockImplementation((s: string) => Promise.resolve(JSON.parse(s)));
+
+      await aiProviderModel.updateConfig(
+        providerId,
+        { keyVaults: { apiKey: null, baseURL: 'https://new.example.com/v1' } },
+        mockEncryptor,
+        mockDecryptor,
+      );
+
+      const updated = await serverDB.query.aiProviders.findFirst({
+        where: eq(aiProviders.id, providerId),
+      });
+
+      expect(JSON.parse(updated?.keyVaults || '{}')).toEqual({
+        baseURL: 'https://new.example.com/v1',
+        oauthAccessToken: 'oauth-token',
+      });
+    });
+
+    it('drops null keys when there is no stored row to merge from', async () => {
+      const providerId = 'provider-without-row';
+
+      await aiProviderModel.updateConfig(providerId, {
+        keyVaults: { apiKey: 'api-key', baseURL: null },
+      });
+
+      const created = await serverDB.query.aiProviders.findFirst({
+        where: eq(aiProviders.id, providerId),
+      });
+
+      expect(created?.keyVaults).toBe(JSON.stringify({ apiKey: 'api-key' }));
+    });
+
     it('seeds empty vaults when the provider has no stored row to merge from', async () => {
       // Nothing to preserve and nothing to decrypt — the merge must not read a
       // row that does not exist.

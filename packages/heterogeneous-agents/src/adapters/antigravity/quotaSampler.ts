@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 
 import { isRecord, pickString } from '@lobechat/utils/object';
+import { safeParseJSON } from '@lobechat/utils/safeParseJSON';
 
 import { isHeterogeneousAgentAuthRequired } from '../../config';
 import { resolveCliSpawnPlan } from '../../spawn/cliSpawn';
@@ -60,6 +61,48 @@ export const parseAntigravityQuota = (payload: unknown): AntigravityQuotaGroup[]
   });
 };
 
+const runUsage = async (command: string, args: string[], env: NodeJS.ProcessEnv) => {
+  const plan = await resolveCliSpawnPlan(command, args, env);
+  const query = execFilePromise(plan.command, plan.args, {
+    cwd: tmpdir(),
+    encoding: 'utf8',
+    env: plan.env ?? env,
+    killSignal: 'SIGKILL',
+    maxBuffer: 1024 * 1024,
+    timeout: 20_000,
+    windowsHide: true,
+  });
+  // A signed-out CLI can print an OAuth URL and then wait for interactive input.
+  query.child?.stderr?.on('data', (chunk: string | Buffer) => {
+    if (String(chunk).includes('Authentication required. Please visit the URL to log in:')) {
+      query.child.kill('SIGKILL');
+    }
+  });
+  const { stdout } = await query;
+  const payload = safeParseJSON<unknown>(stdout);
+  if (isRecord(payload) && payload.status !== 'SUCCESS') {
+    throw new Error(pickString(payload.error) ?? 'Antigravity usage command failed');
+  }
+  return payload;
+};
+
+const errorDetail = (record: Record<string, unknown>) =>
+  `${record.stderr ?? ''} ${record.stdout ?? ''} ${record.message ?? ''}`;
+
+// Only retry when the CLI parser rejected `usage --json`, never on a service failure.
+const lacksUsageCommand = (error: unknown) => {
+  if (!isRecord(error) || error.killed || error.code === 'ETIMEDOUT' || error.code === 'ENOENT')
+    return false;
+  const detail = errorDetail(error);
+  if (isHeterogeneousAgentAuthRequired('antigravity', detail)) return false;
+  return (
+    /(?:unknown|unrecognized|unsupported) (?:sub)?command:?\s+['"`]?usage\b/i.test(detail) ||
+    /(?:unknown flag|unknown option|flag provided but not defined):?\s+['"`]?-{1,2}json\b/i.test(
+      detail,
+    )
+  );
+};
+
 /** Query the installed CLI using its own login; never read or refresh credentials ourselves. */
 export const fetchAntigravityQuota = async (
   params: AntigravityQuotaParams = {},
@@ -84,39 +127,15 @@ export const fetchAntigravityQuota = async (
       ...(resolved.pathEnv ? { PATH: resolved.pathEnv } : {}),
       ...params.env,
     });
-    const plan = await resolveCliSpawnPlan(
-      resolved.command,
-      ['-p', '/usage', '--output-format', 'json', '--print-timeout', '15s'],
-      env,
-    );
-    const query = execFilePromise(plan.command, plan.args, {
-      cwd: tmpdir(),
-      encoding: 'utf8',
-      env: plan.env ?? env,
-      killSignal: 'SIGKILL',
-      maxBuffer: 1024 * 1024,
-      timeout: 20_000,
-      windowsHide: true,
-    });
-    // A signed-out CLI can print an OAuth URL and then wait for interactive input.
-    query.child?.stderr?.on('data', (chunk: string | Buffer) => {
-      if (String(chunk).includes('Authentication required. Please visit the URL to log in:')) {
-        query.child.kill('SIGKILL');
-      }
-    });
-    const { stdout } = await query;
     let payload: unknown;
     try {
-      payload = JSON.parse(stdout);
-    } catch {
-      return failure('unsupported_client');
-    }
-    if (isRecord(payload) && payload.status !== 'SUCCESS') {
-      return failure(
-        typeof payload.error === 'string' &&
-          isHeterogeneousAgentAuthRequired('antigravity', payload.error)
-          ? 'auth_required'
-          : 'command_failed',
+      payload = await runUsage(resolved.command, ['usage', '--json'], env);
+    } catch (error) {
+      if (!lacksUsageCommand(error)) throw error;
+      payload = await runUsage(
+        resolved.command,
+        ['-p', '/usage', '--output-format', 'json', '--print-timeout', '15s'],
+        env,
       );
     }
     try {
@@ -132,7 +151,7 @@ export const fetchAntigravityQuota = async (
     }
   } catch (error) {
     const record = isRecord(error) ? error : {};
-    const detail = `${record.stderr ?? ''} ${record.message ?? ''}`;
+    const detail = errorDetail(record);
     return failure(
       record.code === 'ENOENT'
         ? 'cli_not_found'

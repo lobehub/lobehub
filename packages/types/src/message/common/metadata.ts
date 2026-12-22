@@ -428,6 +428,44 @@ export const ExternalOriginMetadataSchema = z.object({
   url: z.string().optional(),
 });
 
+/**
+ * The user's registered device a user message was sent from (a desktop app
+ * connected to the device gateway). Written only by the server after it checks
+ * the device belongs to the sender; the `auto` execution target routes to it
+ * and the context engine tells the model which machine the user is on.
+ */
+export interface SourceDeviceMetadata {
+  /** Gateway device id. */
+  id: string;
+  /** Display name: the user-set alias, else the hostname. */
+  name?: string;
+  /** OS platform, e.g. `darwin`, `win32`, `linux`. */
+  platform?: string;
+}
+
+export const SourceDeviceMetadataSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  platform: z.string().optional(),
+});
+
+/**
+ * When the user sent a message, in the timezone they were in. Stamped by the
+ * server when it creates the user message, so the context engine renders the
+ * same `<sent_at>` tag every time the message is replayed from history.
+ */
+export interface SentAtMetadata {
+  /** Local wall-clock time with its UTC offset, e.g. `2026-12-11T23:52:07+08:00`. */
+  time: string;
+  /** IANA timezone the time is rendered in, e.g. `Asia/Shanghai`. */
+  timezone: string;
+}
+
+export const SentAtMetadataSchema = z.object({
+  time: z.string(),
+  timezone: z.string(),
+});
+
 export const BotSenderMetadataSchema = z.object({
   avatar: z.string().optional(),
   fullName: z.string().optional(),
@@ -501,6 +539,8 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   selectedToolIds: z.array(z.string()).optional(),
   // External-signal lineage for Monitor-style callback turns ().
   signal: MessageSignalSchema.optional(),
+  sentAt: SentAtMetadataSchema.optional(),
+  sourceDevice: SourceDeviceMetadataSchema.optional(),
   steer: z.boolean().optional(),
   // User message carrying a background sub-agent's answer back to its parent;
   // its sender is that sub-agent.
@@ -528,11 +568,17 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
  * (see `resolveAgentSenderFromOperation`), and the renderer trusts it over the
  * persisted human sender. A client-supplied copy would let any caller make a
  * message read as another agent's, so client-writable inputs drop it.
+ * `sourceDevice` is server-owned for the same reason: it routes `auto` runs,
+ * so a client copy could point a run at a device the sender does not own.
+ * `sentAt` is the server's clock at send time; a client copy could tell the
+ * model a message was sent at another time.
  */
 export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
   agentSender: true,
   conversationMode: true,
   contextReplay: true,
+  sentAt: true,
+  sourceDevice: true,
 });
 
 /** Drops server-owned blocks from metadata a client sent untyped (passthrough / record inputs). */
@@ -540,13 +586,21 @@ export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
   if (
     !metadata ||
     typeof metadata !== 'object' ||
-    !('agentSender' in metadata || 'conversationMode' in metadata || 'contextReplay' in metadata)
+    !(
+      'agentSender' in metadata ||
+      'conversationMode' in metadata ||
+      'contextReplay' in metadata ||
+      'sentAt' in metadata ||
+      'sourceDevice' in metadata
+    )
   )
     return metadata;
   const {
     agentSender: _agentSender,
     conversationMode: _conversationMode,
     contextReplay: _contextReplay,
+    sentAt: _sentAt,
+    sourceDevice: _sourceDevice,
     ...rest
   } = metadata as Record<string, unknown>;
   return rest as T;
@@ -821,6 +875,8 @@ export interface MessageMetadata {
    * runtime so the prompt-cache prefix and tool availability stay stable.
    */
   selectedToolIds?: string[];
+  /** When the user sent this message; see `SentAtMetadata`. */
+  sentAt?: SentAtMetadata;
   /**
    * External-signal lineage for messages produced as reactive replies
    * to an out-of-band trigger (Monitor stdout push, webhook callback,
@@ -839,6 +895,8 @@ export interface MessageMetadata {
    * `@lobechat/types` stays free of an adapter-package dependency.
    */
   signal?: MessageSignal;
+  /** Device the user sent this message from; see `SourceDeviceMetadata`. */
+  sourceDevice?: SourceDeviceMetadata;
   /**
    * User message sent from the input queue while the previous turn was still
    * running. Renders as a continuation of that turn instead of a new one.

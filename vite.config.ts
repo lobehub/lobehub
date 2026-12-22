@@ -22,7 +22,6 @@ import {
   sharedRendererDefine,
   sharedRendererPlugins,
 } from './plugins/vite/sharedRendererConfig';
-import { vercelSkewProtection } from './plugins/vite/vercelSkewProtection';
 import { createViteWatchOptions } from './plugins/vite/watchOptions';
 
 const isMobile = process.env.MOBILE === 'true';
@@ -130,9 +129,10 @@ export default defineConfig({
           // Mobile/auth have no Canvas consumer, so the plugin emits no runtime entries.
           ...(!isAuth && !isMobile && canvasRuntimeEntries),
         },
+        inlineChunks: { maxSize: 24 * 1024 },
         strictExecutionOrder: true,
       }),
-      preserveEntrySignatures: 'allow-extension',
+      preserveEntrySignatures: false,
     },
   },
   define: {
@@ -187,7 +187,6 @@ export default defineConfig({
           });
         },
       },
-    vercelSkewProtection(),
     customBrandingLoadingScreen(),
     viteEnvRestartKeys(['APP_URL']),
     enableViteDevTools &&

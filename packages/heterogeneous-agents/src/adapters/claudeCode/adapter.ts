@@ -38,7 +38,7 @@
 
 import { getHeterogeneousAgentConfigOrThrow } from '../../config';
 import {
-  classifyCliQuotaMessage,
+  classifyCliQuotaRejection,
   CLI_SERVER_THROTTLE_PATTERNS,
   CLI_USER_RATE_LIMIT_PATTERNS,
 } from '../../errors/cliQuota';
@@ -889,7 +889,7 @@ const getRateLimitTerminalError = (
   // waiting for a reset never clears it, so it is a distinct taxonomy kind.
   // A `rate_limit_info`-only rejection (no quota wording in the text) is a
   // plan window by definition — that structured event only ever reports one.
-  const kind: HeteroErrorKind = classifyCliQuotaMessage(rawMessage)?.kind ?? 'usage_limit';
+  const { kind, rateLimitInfo: quotaInfo } = classifyCliQuotaRejection(rawMessage, rateLimitInfo);
 
   return {
     agentType,
@@ -898,7 +898,7 @@ const getRateLimitTerminalError = (
     details: { kind },
     error: rawMessage,
     message: rawMessage,
-    rateLimitInfo,
+    rateLimitInfo: quotaInfo,
     stderr: rawMessage,
   };
 };

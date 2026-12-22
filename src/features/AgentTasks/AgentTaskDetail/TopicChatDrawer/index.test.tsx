@@ -176,13 +176,6 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
     ) : null,
 }));
 
-vi.mock('next/dynamic', () => ({
-  default: () =>
-    function DynamicComponent({ children }: { children?: ReactNode }) {
-      return <>{children}</>;
-    },
-}));
-
 vi.mock('@/features/Conversation/ChatList', () => ({
   default: () => <div data-testid="chat-list" />,
 }));

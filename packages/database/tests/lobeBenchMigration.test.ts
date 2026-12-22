@@ -315,9 +315,21 @@ describe('LobeBench migration integration', () => {
         preservedTables.map(async (table) => (await client.query(`SELECT * FROM ${table}`)).rows),
       );
       await migrate(drizzle({ client }), { migrationsFolder });
+      // Later migrations may add columns to these tables; what must survive is
+      // every row with the values of the columns it already had.
+      const after = await Promise.all(
+        preservedTables.map(async (table) => (await client.query(`SELECT * FROM ${table}`)).rows),
+      );
       expect(
-        await Promise.all(
-          preservedTables.map(async (table) => (await client.query(`SELECT * FROM ${table}`)).rows),
+        after.map((rows, index) =>
+          rows.map((row) =>
+            Object.fromEntries(
+              Object.keys(before[index][0] ?? {}).map((column) => [
+                column,
+                (row as Record<string, unknown>)[column],
+              ]),
+            ),
+          ),
         ),
       ).toEqual(before);
       expect(

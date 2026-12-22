@@ -8,9 +8,9 @@ import {
   BotIcon,
   CheckCircleIcon,
   CheckSquareIcon,
+  DraftingCompassIcon,
   ExternalLinkIcon,
   FileTextIcon,
-  FrameIcon,
   TargetIcon,
 } from 'lucide-react';
 import type { MouseEvent } from 'react';
@@ -91,7 +91,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 const ENTITY_ICONS = {
   acceptance: BadgeCheckIcon,
   agent: BotIcon,
-  artboard: FrameIcon,
+  artboard: DraftingCompassIcon,
   document: FileTextIcon,
   goal: TargetIcon,
   task: CheckSquareIcon,
@@ -137,7 +137,6 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
   // Authored link text is never replaced; a failed read just leaves the URL.
   const shouldResolveTitle =
     reference.type !== 'route' &&
-    reference.type !== 'artboard' &&
     !reference.workspaceSlug &&
     (isBareLinkLabel(label, href) || isEntityIdLabel(label, reference));
   const { title: entityTitle } = useEntityPreview(reference, shouldResolveTitle);

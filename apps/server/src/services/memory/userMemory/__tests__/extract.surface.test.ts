@@ -9,13 +9,13 @@ import { MemoryExtractionExecutor, MemoryExtractionWorkflowService } from '../ex
 
 const privateConfig: MemoryExtractionPrivateConfig = {
   agentBenchmarkLoCoMo: { model: 'benchmark-1', provider: 'provider-b' },
+  agentConsolidation: { model: 'persona-1', provider: 'provider-s' },
   agentGateKeeper: { model: 'gate-1', provider: 'provider-g' },
   agentLayerExtractor: {
     contextLimit: 2048,
     layers: {
       activity: 'layer-act',
       context: 'layer-ctx',
-      experience: 'layer-exp',
       identity: 'layer-id',
       preference: 'layer-pref',
     },

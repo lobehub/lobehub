@@ -19,12 +19,12 @@ import {
   CloudIcon,
   HardDriveIcon,
   LaptopIcon,
-  MonitorOffIcon,
+  LockIcon,
   MonitorSmartphoneIcon,
   SettingsIcon,
   ZapIcon,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactElement, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
@@ -39,6 +39,7 @@ import {
   useCurrentMachine,
 } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { PrivateDeviceBlockPopover } from '@/features/DeviceManager/PrivateDeviceBlock';
 import {
   devicePoolForAgent,
   ExecutionTargetDeviceStatus,
@@ -51,11 +52,14 @@ import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTar
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
 import CloudMachineSummaryCard from './CloudMachineSummaryCard';
+import type { ExecutionScope } from './executionScope';
 
-type EnvironmentMode = 'cloud' | 'device' | 'none' | 'sandbox';
+type EnvironmentMode = 'auto' | 'cloud' | 'device' | 'none' | 'sandbox';
 
 const styles = stylex.create({
   card: {
@@ -91,6 +95,10 @@ const styles = stylex.create({
       'default': cssVar.colorFillQuaternary,
     },
     borderColor: cssVar.colorPrimary,
+  },
+  deviceRowLocked: {
+    borderStyle: 'dashed',
+    color: cssVar.colorTextTertiary,
   },
   deviceRowDisabled: {
     backgroundColor: {
@@ -233,11 +241,12 @@ const styles = stylex.create({
 interface AgentEnvironmentPanelProps {
   agentId: string;
   deviceId?: string;
+  executionScope?: ExecutionScope;
   isPending: boolean;
   isSelectable: boolean;
   /** The heterogeneous runtime; absent for a LobeHub agent. */
   providerType?: string;
-  target: DeviceExecutionTarget;
+  target?: DeviceExecutionTarget;
 }
 
 const resolveInitialMode = ({
@@ -245,17 +254,21 @@ const resolveInitialMode = ({
   target,
 }: {
   boundDevice?: DeviceListItem;
-  target: DeviceExecutionTarget;
-}): EnvironmentMode => {
+  target?: DeviceExecutionTarget;
+}): EnvironmentMode | null => {
+  if (!target) return null;
   if (target === 'device' && boundDevice && isManagedCloudDevice(boundDevice)) return 'cloud';
   if (target === 'sandbox') return 'sandbox';
+  if (target === 'auto') return 'auto';
+  // Only a heterogeneous device-only provider still resolves `none`: its
+  // pending selection, where no card is active until the user picks a device.
   if (target === 'none') return 'none';
   return 'device';
 };
 
 /**
  * Full-page visual execution-environment selector for an Agent:
- * lays out Cloud Machine, Cloud Sandbox, My Devices, and Chat Only as scannable
+ * lays out Auto-select (LobeHub agents only), Cloud Machine, Cloud Sandbox, and My Devices as scannable
  * decision cards, followed by the contextual configuration / summary panel for
  * the selected mode.
  */
@@ -264,6 +277,7 @@ const AgentEnvironmentPanel = ({
   deviceId,
   isPending,
   isSelectable,
+  executionScope,
   providerType,
   target,
 }: AgentEnvironmentPanelProps) => {
@@ -276,12 +290,14 @@ const AgentEnvironmentPanel = ({
   const isWorkspaceAgent = !!agent?.workspaceId;
   const scope = isWorkspaceAgent ? 'workspace' : 'personal';
   const { canManageAgent } = useAgentManagementAccess(agentId);
-  const selectExecutionTarget = useSelectExecutionTarget(agentId);
+  const selectExecutionTarget = useSelectExecutionTarget(agentId, { scope: executionScope });
+  const offersThisComputer = isDesktop && executionScope !== 'workspace';
   const agentDefaultDeviceName = agent ? agentDisplayName(agent, '') || undefined : undefined;
   const createVisibility = resolveAgentManagedDeviceVisibility({
     agentVisibility: agent?.visibility,
     canManageAgent,
     isWorkspaceAgent,
+    scope: executionScope,
   });
   const supportsSandbox = isHeterogeneousSandboxExecutionAvailable(providerType);
   const builtin = !providerType;
@@ -306,12 +322,15 @@ const AgentEnvironmentPanel = ({
     setPreviewState(mode ? { key: targetKey, mode } : null);
   const activeMode = previewState?.key === targetKey ? previewState.mode : derivedMode;
 
-  const privateDeviceBlock = getPrivateDeviceBlock({
-    canManageAgent,
-    isWorkspaceAgent,
-    selectionPolicy: agent?.agencyConfig?.executionTargetSelectionPolicy,
-    visibility: agent?.visibility,
-  });
+  const privateDeviceBlock =
+    executionScope === 'self'
+      ? undefined
+      : getPrivateDeviceBlock({
+          canManageAgent,
+          isWorkspaceAgent,
+          selectionPolicy: agent?.agencyConfig?.executionTargetSelectionPolicy,
+          visibility: agent?.visibility,
+        });
   const privateDeviceBlockedReason = privateDeviceBlock
     ? t(
         privateDeviceBlock === 'fixed'
@@ -322,6 +341,25 @@ const AgentEnvironmentPanel = ({
 
   const isDeviceBlocked = (device: DeviceListItem) =>
     device.scope === 'workspace' && device.visibility === 'private' && !!privateDeviceBlockedReason;
+
+  const currentUserId = useUserStore(userProfileSelectors.userId);
+  const agentName = agent ? agentDisplayName(agent, t('chat:untitledAgent')) : '';
+  const renderBlockedDevice = (device: DeviceListItem, trigger: ReactElement) =>
+    privateDeviceBlock ? (
+      <PrivateDeviceBlockPopover
+        agentId={agentId}
+        agentName={agentName}
+        block={privateDeviceBlock}
+        deviceId={device.deviceId}
+        deviceName={device.friendlyName || device.hostname || device.deviceId}
+        isEnroller={!!currentUserId && device.enroller?.userId === currentUserId}
+        key={device.deviceId}
+      >
+        {trigger}
+      </PrivateDeviceBlockPopover>
+    ) : (
+      trigger
+    );
 
   const pickableCloudDevices = cloudDevices.filter((d) => !isDeviceBlocked(d));
   const selectedCloudDevice =
@@ -359,6 +397,12 @@ const AgentEnvironmentPanel = ({
       return;
     }
 
+    if (mode === 'auto') {
+      setPreviewMode(null);
+      void selectExecutionTarget('auto');
+      return;
+    }
+
     if (mode === 'sandbox') {
       if (!supportsSandbox) return;
       setPreviewMode(null);
@@ -366,17 +410,10 @@ const AgentEnvironmentPanel = ({
       return;
     }
 
-    if (mode === 'none') {
-      if (!builtin) return;
-      setPreviewMode(null);
-      void selectExecutionTarget('none');
-      return;
-    }
-
     // mode === 'device'
     setPreviewMode('device');
-    if (target !== 'local' && target !== 'auto' && !(target === 'device' && !selectedCloudDevice)) {
-      if (isDesktop) {
+    if (target !== 'local' && !(target === 'device' && !selectedCloudDevice)) {
+      if (offersThisComputer) {
         setPreviewMode(null);
         void selectExecutionTarget('local');
       } else {
@@ -397,6 +434,17 @@ const AgentEnvironmentPanel = ({
     key: EnvironmentMode;
     title: string;
   }[] = [
+    // Auto-select is its own run mode, listed first like in the chat picker, not a row under My Devices.
+    ...(builtin
+      ? [
+          {
+            desc: t('chat:heteroAgent.executionTarget.autoDesc'),
+            icon: <ExecutionTargetIcon size={ICON_SIZE.md} target={'auto'} />,
+            key: 'auto' as const,
+            title: t('chat:heteroAgent.executionTarget.auto'),
+          },
+        ]
+      : []),
     {
       badge: (
         <Tag color={'info'} size={'small'} style={{ flex: 'none' }}>
@@ -432,16 +480,6 @@ const AgentEnvironmentPanel = ({
       key: 'device',
       title: t('settingAgent.envPage.modes.device.title'),
     },
-    ...(builtin
-      ? [
-          {
-            desc: t('settingAgent.envPage.modes.none.desc'),
-            icon: <Icon icon={MonitorOffIcon} size={ICON_SIZE.md} />,
-            key: 'none' as const,
-            title: t('settingAgent.envPage.modes.none.title'),
-          },
-        ]
-      : []),
   ];
 
   const renderDeviceRow = (device: DeviceListItem) => {
@@ -449,12 +487,13 @@ const AgentEnvironmentPanel = ({
     const wakeable = isWakeableManagedDevice(device);
     const blocked = isDeviceBlocked(device);
     const selected = target === 'device' && deviceId === device.deviceId;
-    const disabled = isPending || !isSelectable || !isConfirmed || blocked;
+    const disabled = isPending || !isSelectable || !isConfirmed;
+    const locked = blocked && !disabled;
     const label = isCurrentMachineDevice(device, currentMachine)
       ? `${device.friendlyName || device.hostname || device.deviceId} · ${t('device:picker.thisDevice')}`
       : device.friendlyName || device.hostname || device.deviceId;
 
-    return (
+    const row = (
       <button
         aria-checked={selected}
         disabled={disabled}
@@ -465,9 +504,10 @@ const AgentEnvironmentPanel = ({
           styles.deviceRow,
           selected && styles.deviceRowActive,
           disabled && styles.deviceRowDisabled,
+          locked && styles.deviceRowLocked,
         )}
         onClick={() => {
-          if (disabled) return;
+          if (disabled || locked) return;
           setPreviewMode(null);
           void selectExecutionTarget('device', device.deviceId);
         }}
@@ -486,7 +526,10 @@ const AgentEnvironmentPanel = ({
           </Text>
           <Text fontSize={12} type={'secondary'}>
             {blocked ? (
-              privateDeviceBlockedReason
+              <Flexbox horizontal align={'center'} as={'span'} gap={4}>
+                <Icon icon={LockIcon} />
+                {privateDeviceBlockedReason}
+              </Flexbox>
             ) : (
               <ExecutionTargetDeviceStatus
                 offlineLabel={t('chat:heteroAgent.executionTarget.offline')}
@@ -509,11 +552,13 @@ const AgentEnvironmentPanel = ({
         )}
       </button>
     );
+
+    return locked ? renderBlockedDevice(device, row) : row;
   };
 
   return (
     <Flexbox gap={16}>
-      {!isSelectable && (
+      {!executionScope && !isSelectable && (
         <Alert showIcon title={t('settingAgent.envPage.fixedNotice')} type={'info'} />
       )}
 
@@ -582,6 +627,9 @@ const AgentEnvironmentPanel = ({
               <CloudMachineSummaryCard
                 device={selectedCloudDevice}
                 devices={cloudDevices}
+                isDeviceDisabled={() => isPending || !isSelectable || !isConfirmed}
+                isDeviceLocked={isDeviceBlocked}
+                renderLockedDevice={renderBlockedDevice}
                 createAction={
                   canCreateAndBindCloudDevice ? (
                     <ManagedDeviceCreateEntry
@@ -597,9 +645,6 @@ const AgentEnvironmentPanel = ({
                       }}
                     />
                   ) : null
-                }
-                isDeviceDisabled={(d) =>
-                  isPending || !isSelectable || !isConfirmed || isDeviceBlocked(d)
                 }
                 onSelectDevice={(nextDeviceId) => {
                   setPreviewMode(null);
@@ -724,7 +769,7 @@ const AgentEnvironmentPanel = ({
           </Flexbox>
 
           <Flexbox gap={8} role={'radiogroup'}>
-            {isDesktop && (
+            {offersThisComputer && (
               <button
                 aria-checked={target === 'local'}
                 disabled={isPending || !isSelectable}
@@ -753,44 +798,6 @@ const AgentEnvironmentPanel = ({
                   </Text>
                 </Flexbox>
                 {target === 'local' && (
-                  <Icon
-                    icon={CheckIcon}
-                    size={ICON_SIZE.md}
-                    style={{ color: 'var(--lobe-color-primary)' }}
-                  />
-                )}
-              </button>
-            )}
-
-            {builtin && (
-              <button
-                aria-checked={target === 'auto'}
-                disabled={isPending || !isSelectable}
-                role={'radio'}
-                type={'button'}
-                {...stylex.props(
-                  styles.deviceRow,
-                  target === 'auto' && styles.deviceRowActive,
-                  (isPending || !isSelectable) && styles.deviceRowDisabled,
-                )}
-                onClick={() => {
-                  if (isPending || !isSelectable) return;
-                  setPreviewMode(null);
-                  void selectExecutionTarget('auto');
-                }}
-              >
-                <span {...stylex.props(styles.rowIcon)}>
-                  <ExecutionTargetIcon size={ICON_SIZE.sm} target={'auto'} />
-                </span>
-                <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-                  <Text fontSize={14} weight={500}>
-                    {t('chat:heteroAgent.executionTarget.auto')}
-                  </Text>
-                  <Text fontSize={12} type={'secondary'}>
-                    {t('chat:heteroAgent.executionTarget.autoDesc')}
-                  </Text>
-                </Flexbox>
-                {target === 'auto' && (
                   <Icon
                     icon={CheckIcon}
                     size={ICON_SIZE.md}

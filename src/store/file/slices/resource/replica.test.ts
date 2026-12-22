@@ -12,6 +12,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
 import { createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
+import type { MockInstance } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope, REPLICA_INDEX_KEY } from '@/libs/replica';
@@ -19,6 +20,7 @@ import { setScopedMutate } from '@/libs/swr/mutate';
 import { resourceService } from '@/services/resource';
 import { initialState } from '@/store/file/initialState';
 import { useFileStore } from '@/store/file/store';
+import { SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import type { ResourceListParams } from './projection';
@@ -78,7 +80,7 @@ describe('resourceList replica', () => {
   /** Storage rows written by a test, so each one is cleaned up after it. */
   const seededQueryKeys = new Set<string>([BASE_KEY]);
   let scope = '';
-  let querySpy: ReturnType<typeof vi.spyOn>;
+  let querySpy: MockInstance<typeof resourceService.queryResources>;
 
   const useScope = (next: string) => {
     scope = next;
@@ -386,7 +388,7 @@ describe('resourceList replica', () => {
     const sortedParams = normalizeResourceListParams({
       parentId: null,
       sorter: 'size',
-      sortType: 'asc',
+      sortType: SortType.Asc,
     })!;
     await seedPersisted(sortedParams, [row('cached-sorted')]);
 
@@ -400,7 +402,7 @@ describe('resourceList replica', () => {
         useFileStore((s) => s.useFetchResources)({
           parentId: null,
           sorter: props.sorter,
-          sortType: props.sorter ? 'asc' : undefined,
+          sortType: props.sorter ? SortType.Asc : undefined,
         }),
       { initialProps: {} as { sorter?: 'size' }, wrapper },
     );
@@ -435,6 +437,7 @@ describe('resourceList replica', () => {
         fileType: 'text/plain',
         name: 'New',
         parentId: 'folder-a',
+        size: 0,
         sourceType: 'file',
         url: '',
       });
@@ -503,7 +506,6 @@ describe('resourceList replica', () => {
         {
           fileType: 'text/plain',
           name: 'Uploading',
-          parentId: null,
           size: 3,
           sourceType: 'file',
           url: '',
@@ -572,7 +574,7 @@ describe('resourceList replica', () => {
     const sortedParams = normalizeResourceListParams({
       parentId: null,
       sorter: 'size',
-      sortType: 'asc',
+      sortType: SortType.Asc,
     })!;
     await seedPersisted(sortedParams, [row('cached-sorted')]);
 
@@ -586,7 +588,7 @@ describe('resourceList replica', () => {
         useFileStore((s) => s.useFetchResources)({
           parentId: null,
           sorter: props.sorter,
-          sortType: props.sorter ? 'asc' : undefined,
+          sortType: props.sorter ? SortType.Asc : undefined,
         }),
       { initialProps: {} as { sorter?: 'size' }, wrapper },
     );
@@ -598,7 +600,6 @@ describe('resourceList replica', () => {
         {
           fileType: 'text/plain',
           name: 'Uploading',
-          parentId: null,
           size: 3,
           sourceType: 'file',
           url: '',
@@ -634,7 +635,7 @@ describe('resourceList replica', () => {
         useFileStore((s) => s.useFetchResources)({
           parentId: null,
           sorter: props.sorter,
-          sortType: props.sorter ? 'asc' : undefined,
+          sortType: props.sorter ? SortType.Asc : undefined,
         }),
       { initialProps: {} as { sorter?: 'size' }, wrapper },
     );
@@ -646,7 +647,7 @@ describe('resourceList replica', () => {
       creating = useFileStore.getState().createResource({
         fileType: 'text/plain',
         name: 'New',
-        parentId: null,
+        size: 0,
         sourceType: 'file',
         url: '',
       });
@@ -750,6 +751,7 @@ describe('resourceList replica', () => {
         fileType: 'text/plain',
         name: 'New',
         parentId: 'folder-a',
+        size: 0,
         sourceType: 'file',
         url: '',
       });
@@ -846,7 +848,11 @@ describe('resourceList replica', () => {
     ['a bulk delete', () => useFileStore.getState().deleteResources(['gone'])],
   ])('drops %s from every persisted query variant', async (_label, runDelete) => {
     // The same row is cached under another sort the user is not viewing.
-    const sorted = normalizeResourceListParams({ ...BASE_INPUT, sorter: 'name', sortType: 'asc' })!;
+    const sorted = normalizeResourceListParams({
+      ...BASE_INPUT,
+      sorter: 'name',
+      sortType: SortType.Asc,
+    })!;
     await seedPersisted(sorted, [row('gone'), row('keep')]);
 
     querySpy.mockResolvedValue(page([row('gone'), row('keep')], 2));
@@ -866,7 +872,11 @@ describe('resourceList replica', () => {
   });
 
   it('evicts every persisted list variant after a select-all deletion by query', async () => {
-    const sorted = normalizeResourceListParams({ ...BASE_INPUT, sorter: 'name', sortType: 'asc' })!;
+    const sorted = normalizeResourceListParams({
+      ...BASE_INPUT,
+      sorter: 'name',
+      sortType: SortType.Asc,
+    })!;
     await seedPersisted(sorted, [row('gone')]);
 
     // The head answers once; the revalidation after the deletion fails.
@@ -940,7 +950,7 @@ describe('resourceList replica', () => {
     const sorted = normalizeResourceListParams({
       parentId: null,
       sorter: 'size',
-      sortType: 'asc',
+      sortType: SortType.Asc,
     })!;
     await seedPersisted(sorted, [row('cached-sorted')]);
 
@@ -958,7 +968,7 @@ describe('resourceList replica', () => {
         useFileStore((s) => s.useFetchResources)({
           parentId: null,
           sorter: props.sorter,
-          sortType: props.sorter ? 'asc' : undefined,
+          sortType: props.sorter ? SortType.Asc : undefined,
         }),
       { initialProps: {} as { sorter?: 'size' }, wrapper },
     );
@@ -969,7 +979,7 @@ describe('resourceList replica', () => {
       creating = useFileStore.getState().createResource({
         fileType: 'text/plain',
         name: 'New',
-        parentId: null,
+        size: 0,
         sourceType: 'file',
         url: '',
       });
@@ -992,7 +1002,11 @@ describe('resourceList replica', () => {
   });
 
   it('applies a confirmed rename to every persisted query variant', async () => {
-    const sorted = normalizeResourceListParams({ ...BASE_INPUT, sorter: 'name', sortType: 'asc' })!;
+    const sorted = normalizeResourceListParams({
+      ...BASE_INPUT,
+      sorter: 'name',
+      sortType: SortType.Asc,
+    })!;
     await seedPersisted(sorted, [row('doc'), row('other')]);
 
     querySpy.mockResolvedValue(page([row('doc')], 1));

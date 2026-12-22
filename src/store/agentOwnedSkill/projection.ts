@@ -17,6 +17,12 @@ export const agentOwnedSkillListResource = defineReplica<string, AgentOwnedSkill
   version: 1,
 });
 
+/**
+ * SWR key of every agent-owned skill the user can see, across agents: the list
+ * the skill page's sidebar reads. Revalidate it when a skill leaves an agent.
+ */
+export const ALL_AGENT_OWNED_SKILLS_SWR_KEY = 'agent-owned-skills-all';
+
 export interface AgentOwnedSkillParams {
   agentId: string;
   skillId: string;

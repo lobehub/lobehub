@@ -12,7 +12,7 @@ const LAST_AUTH_PROVIDER_KEY = 'lobehub:auth:last-provider:v1';
 
 /**
  * Sign in (or sign up, for a first-time account) through an OAuth/SSO provider. Shared by the
- * sign-in page and Lobot's sign-up page, so both continue to the same `callbackUrl`.
+ * sign-in page and an app's own sign-up page, so both continue to the same `callbackUrl`.
  */
 export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string } = {}) => {
   const [searchParams] = useSearchParams();

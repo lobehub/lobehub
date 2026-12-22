@@ -4,7 +4,12 @@ import type {
   ExtendParamsType,
   ResolvedReasoningEffortSettings,
 } from 'model-bank/aiModel';
-import { MODEL_REASONING_CONFIG_KEYS, resolveReasoningEffortLevel } from 'model-bank/aiModel';
+import {
+  MODEL_REASONING_CONFIG_KEYS,
+  pickReasoningConfig,
+  resolveChatImageResolutions,
+  resolveReasoningEffortLevel,
+} from 'model-bank/aiModel';
 
 import { isAdaptiveThinkingDefaultOnModel } from '../providers/anthropic/modelId';
 
@@ -29,18 +34,6 @@ export interface ResolveEffectiveReasoningChatConfigContext {
   subAgentReasoningOverrides?: AiModelReasoningConfig | null;
 }
 
-const pickReasoningFields = (config?: AiModelReasoningConfig | null): AiModelReasoningConfig => {
-  const result: AiModelReasoningConfig = {};
-  if (!config) return result;
-
-  for (const key of MODEL_REASONING_CONFIG_KEYS) {
-    const value = config[key];
-    if (value !== undefined) (result as Record<string, unknown>)[key] = value;
-  }
-
-  return result;
-};
-
 /**
  * Builds the effective chat config for reasoning-param resolution, shared by the
  * client chat service and the server agent runtime so both produce the same
@@ -56,8 +49,8 @@ export const resolveEffectiveReasoningChatConfig = (
 
   return {
     ...base,
-    ...pickReasoningFields(ctx.modelReasoningConfig),
-    ...pickReasoningFields(ctx.subAgentReasoningOverrides),
+    ...pickReasoningConfig(ctx.modelReasoningConfig),
+    ...pickReasoningConfig(ctx.subAgentReasoningOverrides),
   };
 };
 
@@ -115,7 +108,16 @@ export interface ApplyModelExtendParamsContext {
    * The model's supported extend params (`settings.extendParams` from its model card).
    */
   extendParams: ExtendParamsType[] | undefined;
+  /**
+   * The resolutions the model's card lists (`parameters.resolution.enum`); 1K / 2K / 4K when absent.
+   */
+  imageResolutions?: readonly string[] | null;
   model: string;
+  /**
+   * The user's saved choice for this model. Not an agent setting, so it is never
+   * read from `chatConfig`.
+   */
+  preserveThinking?: boolean;
   /**
    * The model's reasoning effort control with its default resolved
    * (`resolveReasoningEffortSettings`).
@@ -133,7 +135,13 @@ export interface ApplyModelExtendParamsContext {
  * to the model. Callers are responsible for looking up the `extendParams` list.
  */
 export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): ModelExtendParams => {
-  const { extendParams: modelExtendParams = [], chatConfig, reasoningEffort } = ctx;
+  const {
+    extendParams: modelExtendParams = [],
+    chatConfig,
+    imageResolutions,
+    preserveThinking,
+    reasoningEffort,
+  } = ctx;
   const extendParams: ModelExtendParams = {};
 
   if (modelExtendParams.length === 0 && !reasoningEffort) {
@@ -212,11 +220,8 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
   }
 
   // Preserve historical thinking content (provider support required)
-  if (
-    modelExtendParams.includes('preserveThinking') &&
-    typeof chatConfig.preserveThinking === 'boolean'
-  ) {
-    extendParams.preserveThinking = chatConfig.preserveThinking;
+  if (modelExtendParams.includes('preserveThinking') && typeof preserveThinking === 'boolean') {
+    extendParams.preserveThinking = preserveThinking;
   }
 
   // Text verbosity
@@ -279,7 +284,13 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams.imageAspectRatio = chatConfig.imageAspectRatio2;
   }
 
-  if (modelExtendParams.includes('imageResolution') && chatConfig.imageResolution) {
+  // One `imageResolution` is shared by every model of the agent: a level picked on another
+  // model (8K on Nano Banana 3) is dropped so the provider falls back to its default size.
+  if (
+    modelExtendParams.includes('imageResolution') &&
+    chatConfig.imageResolution &&
+    resolveChatImageResolutions(imageResolutions).includes(chatConfig.imageResolution)
+  ) {
     extendParams.imageResolution = chatConfig.imageResolution;
   }
 

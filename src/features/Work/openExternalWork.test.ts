@@ -11,6 +11,9 @@ vi.mock('@/store/global', () => ({
   useGlobalStore: { getState: () => globalState },
 }));
 
+const openAppLink = vi.hoisted(() => vi.fn(() => false));
+vi.mock('@/features/MCPApp/openAppLink', () => ({ openAppLink }));
+
 const PR_URL = 'https://github.com/lobehub/lobehub/pull/22293';
 
 describe('isSamePullRequestUrl', () => {
@@ -69,6 +72,14 @@ describe('openExternalWork', () => {
     expect(globalState.openWorkingSidebar).not.toHaveBeenCalled();
     expect(windowOpen).toHaveBeenCalledTimes(2);
     expect(windowOpen).toHaveBeenCalledWith(PR_URL, '_blank', 'noopener,noreferrer');
+  });
+
+  it('leaves the page to a connected app that opens the link', () => {
+    openAppLink.mockReturnValueOnce(true);
+    openExternalWork('https://docs.example.com/a/one');
+
+    expect(openAppLink).toHaveBeenCalledWith('https://docs.example.com/a/one');
+    expect(windowOpen).not.toHaveBeenCalled();
   });
 
   it('never opens a non-http(s) URL', () => {

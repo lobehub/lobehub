@@ -1,12 +1,12 @@
 import { A2uiManifest } from '@lobechat/builtin-tool-a2ui';
 import { AcceptanceEvidenceManifest } from '@lobechat/builtin-tool-acceptance-evidence';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
-import { AgentAccountManifest } from '@lobechat/builtin-tool-agent-account';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import {
   AgentManagementManifest,
   resolveAgentManagementManifest,
@@ -25,7 +25,7 @@ import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
-import { CredsManifest } from '@lobechat/builtin-tool-creds';
+import { CredsManifest, resolveCredsRestrictedManifest } from '@lobechat/builtin-tool-creds';
 import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
 import {
   GoalManifest,
@@ -174,10 +174,10 @@ export const groupSupervisorToolIds = [GroupManagementManifest.identifier];
 export const runtimeManagedToolIds = [
   McpEventsManifest.identifier,
   AttachmentsManifest.identifier,
-  // Enabled by a runtime rule (`hasIdentityAccount`) rather than by user
+  // Enabled by a runtime rule (`hasMailAccount`) rather than by user
   // selection: the identity/inbox state reaches the model as context, so this
   // tool only exists for an agent that actually owns an account.
-  AgentAccountManifest.identifier,
+  AgentEmailManifest.identifier,
   BrowserManifest.identifier,
   CloudSandboxManifest.identifier,
   KnowledgeBaseManifest.identifier,
@@ -451,14 +451,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: CredsManifest.identifier,
     manifest: CredsManifest,
+    resolveRestrictedManifest: resolveCredsRestrictedManifest,
     type: 'builtin',
   },
   {
     // Runtime-managed: enabled only when the agent owns an account, so it is
     // not a user-facing row and not an always-on tool.
     hidden: true,
-    identifier: AgentAccountManifest.identifier,
-    manifest: AgentAccountManifest,
+    identifier: AgentEmailManifest.identifier,
+    manifest: AgentEmailManifest,
     type: 'builtin',
   },
   {

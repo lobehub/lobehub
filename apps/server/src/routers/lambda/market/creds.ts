@@ -1,11 +1,14 @@
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import type { UserCredSummary } from '@lobechat/types';
 import { MarketAPIError, orgRefToPathSegment } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
+import { type CredentialChange, onCredentialChanged } from '@/business/server/credentialVault';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentModel } from '@/database/models/agent';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, requireMarketAuth, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { MarketService } from '@/server/services/market';
@@ -19,7 +22,10 @@ import {
   mergeCredsEnvListing,
   resolveInjectedEnvVarsByKey,
 } from '@/server/services/sandbox/credsEnv';
+import { SandboxExecutionBlockedError } from '@/server/services/sandbox/errors';
 import { resolveCredKey } from '@/server/utils/credKey';
+
+import { throwSandboxExecutionBlocked } from '../_helpers/sandboxExecutionBlocked';
 
 const log = debug('lambda-router:market:creds');
 
@@ -70,6 +76,26 @@ const credsProcedure = publicProcedure
     });
   });
 const credsManageProcedure = credsProcedure.use(withRbacPermission('workspace:update:all'));
+
+/**
+ * Tell the deployment a credential was deleted or its values replaced. Runs after the change
+ * succeeded and never fails it.
+ */
+const notifyCredentialChanged = async (
+  ctx: { userId?: string | null; workspaceId?: string | null },
+  change: Pick<CredentialChange, 'credentialId' | 'key' | 'reason'>,
+) => {
+  if (!ctx.userId) return;
+  try {
+    await onCredentialChanged({
+      ...change,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId ?? undefined,
+    });
+  } catch (error) {
+    log('onCredentialChanged error: %O', error);
+  }
+};
 
 /**
  * The active workspace's organization, for share operations that act on one
@@ -184,6 +210,7 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.delete(input.id);
         log('delete success');
+        await notifyCredentialChanged(ctx, { credentialId: input.id, reason: 'deleted' });
         return result;
       } catch (error) {
         log('delete error: %O', error);
@@ -204,6 +231,7 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.deleteByKey(input.key);
         log('deleteByKey success');
+        await notifyCredentialChanged(ctx, { key: input.key, reason: 'deleted' });
         return result;
       } catch (error) {
         log('deleteByKey error: %O', error);
@@ -378,60 +406,80 @@ export const credsRouter = router({
   inject: credsProcedure
     .input(
       z.object({
+        agentId: z.string().min(1).optional(),
         keys: z.array(z.string()),
         sandbox: z.boolean().optional().default(true),
         topicId: z.string(),
-        userId: z.string().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       log('inject input: %O', input);
 
-      try {
-        // The authenticated caller wins: the session is keyed by this id, and
-        // the placement and claim below are resolved for it.
-        const userId = ctx.userId || input.userId;
-        if (!userId) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: 'userId is required for credential injection',
-          });
-        }
+      // The session is keyed by the signed-in user, and the placement and
+      // claim below are resolved for them, so injection needs a session.
+      const userId = ctx.userId;
+      if (!userId) {
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'Sign in to inject credentials',
+        });
+      }
 
+      if (input.keys.some(isDeviceUnlockCredKey))
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'A device unlock password cannot be injected',
+        });
+
+      // A browser tool can resume after the agent settings changed. Check
+      // the actual injection keys again before creating a sandbox.
+      if (input.agentId) {
+        const policy = await new AgentModel(
+          ctx.serverDB,
+          userId,
+          ctx.workspaceId ?? undefined,
+        ).getAgentToolPolicy(input.agentId);
+        if (
+          !policy ||
+          input.keys.some((key) => policy.chatConfig?.disabledCredentialKeys?.includes(key))
+        )
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'Credential unavailable for this agent',
+          });
+      }
+
+      try {
         // Injection often creates the topic's sandbox, so it has to land where
         // the topic's tool calls run. Resolved here, as `execInSandbox` does,
         // rather than taken from the client: the browser cannot see the
         // topic's placement, and without the storage claim on the signed
         // identity Market ignores the mode and uses the throwaway runtime.
-        // Read as the authenticated caller only, so a request cannot resolve
-        // someone else's topic placement.
-        const sandbox =
-          input.sandbox && ctx.userId
-            ? await resolveSandboxSessionConfig({
-                forExecution: true,
-                // Direct client call, so the caller is always acting as themselves.
-                isShareVisitorRun: false,
-                serverDB: ctx.serverDB,
-                topicId: input.topicId,
-                userId: ctx.userId,
-                workspaceId: ctx.workspaceId ?? undefined,
-              })
-            : undefined;
+        const sandbox = input.sandbox
+          ? await resolveSandboxSessionConfig({
+              forExecution: true,
+              // Direct client call, so the caller is always acting as themselves.
+              isShareVisitorRun: false,
+              serverDB: ctx.serverDB,
+              topicId: input.topicId,
+              userId,
+              workspaceId: ctx.workspaceId ?? undefined,
+            })
+          : undefined;
 
         // The claim has to ride on the signed identity: Market reads the
         // entitlement off the trusted-client token, and `ctx.marketService`
         // was built before it was known.
-        const marketService =
-          sandbox?.claim && ctx.userId
-            ? new MarketService({
-                accessToken: ctx.marketAccessToken,
-                userInfo: {
-                  ...ctx.marketUserInfo,
-                  sandboxStorage: sandbox.claim,
-                  userId: ctx.userId,
-                },
-              })
-            : ctx.marketService;
+        const marketService = sandbox?.claim
+          ? new MarketService({
+              accessToken: ctx.marketAccessToken,
+              userInfo: {
+                ...ctx.marketUserInfo,
+                sandboxStorage: sandbox.claim,
+                userId,
+              },
+            })
+          : ctx.marketService;
 
         const result = await marketService.market.creds.inject({
           keys: input.keys,
@@ -477,6 +525,7 @@ export const credsRouter = router({
         return { ...result, envVarsByKey };
       } catch (error) {
         log('inject error: %O', error);
+        if (error instanceof SandboxExecutionBlockedError) throwSandboxExecutionBlocked(error);
         throw new TRPCError({
           cause: error,
           code: 'INTERNAL_SERVER_ERROR',
@@ -622,6 +671,8 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.update(id, data);
         log('update success');
+        if (data.values)
+          await notifyCredentialChanged(ctx, { credentialId: id, reason: 'rotated' });
         return result;
       } catch (error) {
         log('update error: %O', error);

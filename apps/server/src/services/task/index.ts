@@ -25,6 +25,7 @@ import { armScheduleOnCreate } from './armScheduleOnCreate';
 import type { TaskServiceDeps } from './deps';
 import { TaskDetailService } from './detail';
 import { resolveMissingTaskModelConfig } from './modelSnapshot';
+import { requestRunSkip } from './runSkip';
 import {
   updateStatus,
   updateStatusCascade,
@@ -536,6 +537,15 @@ export class TaskService {
     ...args: Parameters<typeof updateStatus> extends [unknown, ...infer A] ? A : never
   ): Promise<UpdateStatusResult> {
     return updateStatus(this.deps, ...args);
+  }
+
+  /**
+   * The running automation tick reports it had nothing to do; it settles as
+   * `skipped` (no success notification, not charged to `maxExecutions`) once it
+   * finishes. See {@link requestRunSkip}.
+   */
+  async requestRunSkip(input: { id: string; operationId: string }): Promise<TaskItem> {
+    return requestRunSkip(this.deps, input);
   }
 
   /**

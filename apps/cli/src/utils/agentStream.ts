@@ -1,4 +1,5 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import { delay } from 'es-toolkit';
 import pc from 'picocolors';
 
 import type { AgentRunOutcome } from './agentRunOutcome';
@@ -108,8 +109,6 @@ export function replayAgentEvents(
 const TERMINAL_HISTORY_GRACE_ATTEMPTS = 3;
 const TERMINAL_HISTORY_GRACE_DELAY_MS = 500;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const watchForStall = (
   timeoutMs: number,
   onStall: () => Promise<AgentRunOutcome | undefined>,
@@ -134,7 +133,7 @@ const watchForStall = (
         const readTerminal = onFinalCatchUp;
         for (let attempt = 0; attempt < TERMINAL_HISTORY_GRACE_ATTEMPTS; attempt++) {
           if (attempt > 0) {
-            await sleep(TERMINAL_HISTORY_GRACE_DELAY_MS);
+            await delay(TERMINAL_HISTORY_GRACE_DELAY_MS);
             if (stopped) return;
           }
           if (await readTerminal()) return;

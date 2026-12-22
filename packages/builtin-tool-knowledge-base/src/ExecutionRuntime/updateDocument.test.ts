@@ -12,7 +12,10 @@ const kbDoc = {
 const setup = (
   documents: Record<
     string,
-    Partial<typeof kbDoc> & { knowledgeBaseId?: string | null; parentId?: string | null }
+    Omit<Partial<typeof kbDoc>, 'knowledgeBaseId'> & {
+      knowledgeBaseId?: string | null;
+      parentId?: string | null;
+    }
   > = {
     docs_a: kbDoc,
   },
@@ -21,7 +24,11 @@ const setup = (
   const documentService = {
     createDocument: vi.fn(),
     getDocumentById: vi.fn(async (id: string) => documents[id] as any),
-    updateDocument: vi.fn(async ({ id }: { id: string }) => ({ id })),
+    updateDocument: vi.fn(
+      async ({ id }: { content?: string; id: string; parentId?: string; title?: string }) => ({
+        id,
+      }),
+    ),
   };
   const knowledgeBaseService = {
     addFilesToKnowledgeBase: vi.fn(),
@@ -209,8 +216,21 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const self = await runtime.updateDocument({ documentId: 'docs_a', parentId: 'docs_a' });
 
     expect(crossKb.success).toBe(false);
-    expect(crossKb.content).toContain('must be a folder or document in the same knowledge base');
+    expect(crossKb.content).toContain('must be a folder in the same knowledge base');
     expect(self.success).toBe(false);
+    expect(documentService.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it('refuses a document as the parent, since library documents only live in folders', async () => {
+    const { documentService, runtime } = setup({
+      docs_a: kbDoc,
+      docs_b: { fileType: 'custom/document', id: 'docs_b', knowledgeBaseId: 'kb_1' },
+    });
+
+    const result = await runtime.updateDocument({ documentId: 'docs_a', parentId: 'docs_b' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('is a document, not a folder');
     expect(documentService.updateDocument).not.toHaveBeenCalled();
   });
 
@@ -219,7 +239,7 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const { documentService, runtime } = setup({
       docs_a: kbDoc,
       docs_leaf: {
-        fileType: 'custom/document',
+        fileType: 'custom/folder',
         id: 'docs_leaf',
         knowledgeBaseId: 'kb_1',
         parentId: 'docs_section',

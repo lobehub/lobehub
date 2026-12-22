@@ -167,6 +167,8 @@ export default {
   'response.ModelContentModerationCooldownUntil':
     'The selected model and related models are temporarily unavailable due to content safety restrictions. Access is expected to resume at {{time}}. You can use a different model meanwhile.',
   'response.NoOpenAIAPIKey': 'OpenAI API key is empty, please add a custom OpenAI API key',
+  'response.OperationAbandonedDeviceStopped':
+    'The cloud device this reply was running on stopped, so the reply could not finish. What it already did is kept; continue to pick up where it left off.',
   'response.PluginApiNotFound':
     "Sorry, the API does not exist in the connector's manifest. Please check if your request method matches the connector manifest API",
   'response.PluginApiParamsError':
@@ -211,6 +213,8 @@ export default {
     'Image generation is temporarily paused due to repeated safety rejections. Try again later with safer prompts.',
   'response.ProviderImageContentModerationCooldownUntil':
     'Image generation is temporarily paused due to repeated safety rejections and is expected to resume at {{time}}. Revise your prompt before retrying.',
+  'response.ProviderImageContentModerationGroupCooldownUntil':
+    '{{group}} image models are paused due to repeated safety rejections and are expected to resume at {{time}}. Revise your prompt, or switch to another image model for now.',
   'response.ProviderImageContentModerationCooldownExpired':
     'This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.',
   'response.DeviceGatewayNotConfigured':
@@ -219,8 +223,6 @@ export default {
     "This agent's cloud device was deleted because its service period ended.",
   'response.ManagedDeviceFrozen':
     "This agent's cloud device is paused because its service period ended.",
-  'response.AccountPoolUnavailable':
-    'No account in the account pool can take this run right now. Check the pool, then try again.',
   'response.DeviceRejected': 'The device declined to start this run.',
   'response.DeviceResponseTimeout':
     "The device didn't respond in time. It may be offline or asleep, or it may still be starting this run. Check that the device is connected and whether this run is already in progress, then try again.",

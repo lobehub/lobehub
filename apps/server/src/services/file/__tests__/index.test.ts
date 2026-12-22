@@ -47,11 +47,6 @@ vi.mock('@/utils/uuid', () => ({
   nanoid: () => 'test-id',
 }));
 
-vi.mock('@lobechat/utils', async (importOriginal) => {
-  const actual: any = await importOriginal();
-  return { ...actual, uuid: () => 'test-uuid' };
-});
-
 describe('FileService', () => {
   let service: FileService;
   const recordTx = { name: 'record-tx' };
@@ -450,6 +445,8 @@ describe('FileService', () => {
         expect.any(Boolean),
         recordTx,
       );
+      // id comes from the schema's CSPRNG default, not a caller-minted value
+      expect(mockFileModel.create.mock.calls[0][0]).not.toHaveProperty('id');
     });
 
     it('should use explicit file type for non-image base64 uploads', async () => {
@@ -530,6 +527,8 @@ describe('FileService', () => {
       expect(mockFileModel.checkHash).toHaveBeenCalled();
       const createdRecord = mockFileModel.create.mock.calls[0][0];
       expect(createdRecord.fileHash.length).toBeGreaterThan(0);
+      // id comes from the schema's CSPRNG default, not a caller-minted value
+      expect(createdRecord).not.toHaveProperty('id');
     });
 
     it('preserves private visibility and page-editor source for rehosted images', async () => {
@@ -602,23 +601,21 @@ describe('FileService', () => {
       });
     });
 
-    it('should use custom id when provided', async () => {
+    // The file id is the `/f/:id` access secret, so it must come from the schema's CSPRNG
+    // default (`idGenerator('files')`), never from a caller-chosen value.
+    it('leaves the file id to the schema default', async () => {
       mockFileModel.checkHash.mockResolvedValue({ isExist: true });
-      mockFileModel.create.mockResolvedValue({ id: 'custom-id' });
+      mockFileModel.create.mockResolvedValue({ id: 'generated-id' });
 
-      const result = await service.createFileRecord({
+      await service.createFileRecord({
         fileHash: 'test-hash',
         fileType: 'image/png',
-        id: 'custom-id',
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
       });
 
-      expect(result).toEqual({
-        fileId: 'custom-id',
-        url: 'https://lobehub.com/f/custom-id',
-      });
+      expect(mockFileModel.create.mock.calls[0][0]).not.toHaveProperty('id');
     });
 
     it('should insert to global files when hash does not exist', async () => {

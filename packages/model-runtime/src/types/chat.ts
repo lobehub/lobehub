@@ -129,9 +129,9 @@ export interface ChatStreamPayload {
    */
   imageAspectRatio?: string;
   /**
-   * @title Image resolution for image generation (e.g., '512', '1K', '2K', '4K')
+   * @title Image resolution for image generation (e.g., '512', '1K', '2K', '4K', '8K')
    */
-  imageResolution?: '512' | '1K' | '2K' | '4K';
+  imageResolution?: '512' | '1K' | '2K' | '4K' | '8K';
   logprobs?: boolean;
   /**
    * @title Maximum length of generated text
@@ -292,6 +292,15 @@ export interface ChatCompletionTool {
   type: 'function';
 }
 
+export interface ProviderSafetyRating {
+  blocked?: boolean;
+  category: string;
+  probability?: string;
+  probabilityScore?: number;
+  severity?: string;
+  severityScore?: number;
+}
+
 export interface OnFinishData {
   error?: any;
   /**
@@ -314,6 +323,11 @@ export interface OnFinishData {
   routeAttempt?: RouteAttemptIdentity & {
     outcome?: 'completed' | 'empty' | 'interrupted' | 'cancelled' | 'failed';
   };
+  /**
+   * Content safety ratings reported by the upstream provider (e.g. Google Gemini `safetyRatings`).
+   * Server-side only: never streamed to clients or persisted on messages.
+   */
+  safetyRatings?: ProviderSafetyRating[];
   speed?: ModelPerformance;
   text: string;
   thinking?: string;

@@ -35,8 +35,12 @@ export const WORKSPACE_MIRRORED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   'projects',
   'resource',
   'settings',
+  // An agent-owned skill's own page.
+  'skills',
   'task',
   'tasks',
+  // A topic opened beside the Home sidebar.
+  'topic',
   'video',
 ]);
 

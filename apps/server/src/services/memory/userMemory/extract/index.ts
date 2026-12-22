@@ -3,6 +3,7 @@ import type {
   BenchmarkLocomoContextProvider,
   BenchmarkLocomoPart,
   MemoryExtractionJob,
+  MemoryExtractionLayer,
   MemoryExtractionResult,
   PersistedMemoryResult,
 } from '@lobechat/memory-user-memory';
@@ -56,7 +57,6 @@ import {
   buildBaseMetadata,
   persistActivityMemories,
   persistContextMemories,
-  persistExperienceMemories,
   persistIdentityMemories,
   persistPreferenceMemories,
 } from './persistLayers';
@@ -197,7 +197,6 @@ export class MemoryExtractionExecutor {
       normalizeLayerError: (...args) => this.normalizeLayerError(...args),
       persistActivityMemories: (...args) => this.persistActivityMemories(...args),
       persistContextMemories: (...args) => this.persistContextMemories(...args),
-      persistExperienceMemories: (...args) => this.persistExperienceMemories(...args),
       persistExtraction: (...args) => this.persistExtraction(...args),
       persistIdentityMemories: (...args) => this.persistIdentityMemories(...args),
       persistPreferenceMemories: (...args) => this.persistPreferenceMemories(...args),
@@ -304,27 +303,6 @@ export class MemoryExtractionExecutor {
     db: Awaited<ReturnType<typeof getServerDB>>,
   ) {
     return persistContextMemories(
-      this.context,
-      job,
-      messageIds,
-      result,
-      runtime,
-      model,
-      tokenLimit,
-      db,
-    );
-  }
-
-  async persistExperienceMemories(
-    job: MemoryExtractionJob,
-    messageIds: string[],
-    result: NonNullable<MemoryExtractionResult['outputs']['experience']>['data'],
-    runtime: ModelRuntime,
-    model: string,
-    tokenLimit: number | undefined,
-    db: Awaited<ReturnType<typeof getServerDB>>,
-  ) {
-    return persistExperienceMemories(
       this.context,
       job,
       messageIds,
@@ -562,11 +540,19 @@ export class MemoryExtractionExecutor {
     return recordJobMetrics(job, status, durationMs);
   }
 
-  private recordLayerEntries(job: MemoryExtractionJob, layer: LayersEnum, count: number) {
+  private recordLayerEntries(
+    job: MemoryExtractionJob,
+    layer: MemoryExtractionLayer,
+    count: number,
+  ) {
     return recordLayerEntries(job, layer, count);
   }
 
-  private normalizeLayerError(layer: LayersEnum, stage: 'extract' | 'persist', error: unknown) {
+  private normalizeLayerError(
+    layer: MemoryExtractionLayer,
+    stage: 'extract' | 'persist',
+    error: unknown,
+  ) {
     return normalizeLayerError(layer, stage, error);
   }
 

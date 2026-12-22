@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildPoolOptions } from './web-server';
+import { enablePoolMetrics, getRegisteredPools, MAIN_DB_POOL_NAME } from './poolMetrics';
+import { buildPoolOptions, getDBInstance } from './web-server';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('lobehub.dbPoolMetrics')];
+});
 
 describe('buildPoolOptions', () => {
   it('bounds the wait for a pool connection by default', () => {
@@ -30,5 +37,38 @@ describe('buildPoolOptions', () => {
       idle_in_transaction_session_timeout: 60_000,
       statement_timeout: 60_000,
     });
+  });
+});
+
+describe('getDBInstance pool metrics', () => {
+  const create = (driver: 'neon' | 'node') => {
+    vi.stubEnv('NODE_ENV', 'production');
+    return getDBInstance({
+      DATABASE_DRIVER: driver,
+      DATABASE_POOL_MAX: 3,
+      DATABASE_URL: 'postgres://user:pass@127.0.0.1:1/db',
+      KEY_VAULTS_SECRET: 'test-secret',
+    }) as unknown as { $client: { end: () => Promise<void> } };
+  };
+
+  it.each(['node', 'neon'] as const)(
+    'registers the %s main pool once metrics are on',
+    async (driver) => {
+      enablePoolMetrics();
+      const db = create(driver);
+
+      const [entry] = getRegisteredPools();
+      expect(getRegisteredPools()).toHaveLength(1);
+      expect(entry.name).toBe(MAIN_DB_POOL_NAME);
+      expect(entry.pool).toBe(db.$client);
+      expect(entry.pool.options?.max).toBe(3);
+      await db.$client.end();
+    },
+  );
+
+  it('leaves the pool alone while metrics are off', async () => {
+    const db = create('node');
+    expect(getRegisteredPools()).toEqual([]);
+    await db.$client.end();
   });
 });

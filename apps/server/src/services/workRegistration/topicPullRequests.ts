@@ -15,6 +15,11 @@ import { ScmChangeRequestModel } from '@/database/models/scm';
 import type { TopicModel } from '@/database/models/topic';
 import { parseGitPushResult, type WorkModel } from '@/database/models/work';
 import type { LobeChatDatabase } from '@/database/type';
+import {
+  createConversationViewFilter,
+  type TopicAccessRow,
+  topicViewRef,
+} from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { SCM_MAX_WAKES } from '@/server/services/scm/limits';
 
 import { createShellPullRequestLinking } from './pullRequestLinking';
@@ -89,6 +94,23 @@ type TopicPullRequestsParams = {
 };
 
 /**
+ * Keep the topics the viewer may `view`. Workspace ownership matches every
+ * member's topics, so a loaded row is not yet a visible one. Decided from the
+ * rows already in hand: one verdict per agent / group, no per-topic read.
+ */
+const filterViewableTopics = async <T extends TopicAccessRow>(
+  params: TopicPullRequestsParams,
+  rows: T[],
+): Promise<T[]> => {
+  const refs = rows.map(topicViewRef);
+  const visible = await createConversationViewFilter(
+    { db: params.db, userId: params.userId, workspaceId: params.workspaceId },
+    refs,
+  );
+  return rows.filter((_, index) => visible(refs[index]));
+};
+
+/**
  * Pull requests linked to each topic — its `github_pull_request` Work rows plus
  * the links kept on the topic (branch match, by hand), minus the ones removed
  * from it — latest link first, each with the GitHub App's state when an
@@ -109,7 +131,10 @@ export const listTopicsPullRequestsWithStatus = async (
   const topicIds = [...new Set(params.topicIds)];
   if (topicIds.length === 0) return result;
 
-  const visibleTopics = await params.topicModel.findByIds(topicIds);
+  const visibleTopics = await filterViewableTopics(
+    params,
+    await params.topicModel.findByIds(topicIds),
+  );
   const visibleIds = visibleTopics.map((topic) => topic.id);
   if (visibleIds.length === 0) return result;
   const worksByTopic = await params.workModel.listTopicsPullRequests(visibleIds);
@@ -163,7 +188,9 @@ export const listTopicsPullRequestsWithStatus = async (
         const topic = known.get(id);
         return topic ? [topic] : [];
       }),
-      ...(unknownOwnerIds.length > 0 ? await params.topicModel.findByIds(unknownOwnerIds) : []),
+      ...(unknownOwnerIds.length > 0
+        ? await filterViewableTopics(params, await params.topicModel.findByIds(unknownOwnerIds))
+        : []),
     ].map((topic) => [
       topic.id,
       { agentId: topic.agentId ?? null, id: topic.id, title: topic.title ?? null },

@@ -16,4 +16,9 @@ describe('lobeHubCliGuide', () => {
     expect(lobeHubCliGuide).toContain('`pnpm --package @lobehub/cli@latest dlx lh …`');
     expect(lobeHubCliGuide).toContain('`npx -y -p @lobehub/cli@latest lh …`');
   });
+
+  it('documents lh device context and automatic <device_agent_files> on lh device exec', () => {
+    expect(lobeHubCliGuide).toContain('`lh device context <deviceId> [path]`');
+    expect(lobeHubCliGuide).toContain('`<device_agent_files>`');
+  });
 });

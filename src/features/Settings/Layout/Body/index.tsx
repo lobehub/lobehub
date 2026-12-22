@@ -2,7 +2,7 @@
 
 import { Accordion, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { ArrowUpRight } from 'lucide-react';
-import { Fragment, memo, useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Link } from 'react-router';
 
 import { ICON_SIZE } from '@/const/iconSize';
@@ -44,9 +44,9 @@ const Body = memo(() => {
   const navigate = useWorkspaceAwareNavigate();
   const location = useActiveLocation();
 
-  // Only Memory lists its sub-pages here; other tabs keep their row active on `:sub`.
-  const activeSubSection =
-    activeTab === SettingsTabs.Memory ? location.pathname.split('/')[3] : undefined;
+  // The Memory group lists the memory pages; the bare `/settings/memory` is its settings form.
+  const activeMemorySection =
+    activeTab === SettingsTabs.Memory ? location.pathname.split('/')[3] || 'settings' : undefined;
 
   const { expandedGroups, onExpandedGroupsChange } = useExpandedSettingsGroups(
     scopeGroups,
@@ -65,13 +65,16 @@ const Body = memo(() => {
           items={scopeGroups.map((group) => ({
             key: group.key,
             title: <SectionTitle>{group.title}</SectionTitle>,
-            children: (
-              <Flexbox gap={1} paddingBlock={1}>
-                {group.items.map((item) => {
-                  const url = tabUrl(item.key);
-                  return (
-                    <Fragment key={item.key}>
+            children:
+              group.key === SettingsGroupKey.Memory ? (
+                <MemorySubNav activeSection={activeMemorySection} />
+              ) : (
+                <Flexbox gap={1} paddingBlock={1}>
+                  {group.items.map((item) => {
+                    const url = tabUrl(item.key);
+                    return (
                       <Link
+                        key={item.key}
                         to={url}
                         onClick={(e) => {
                           if (isModifierClick(e)) return;
@@ -80,7 +83,7 @@ const Body = memo(() => {
                         }}
                       >
                         <NavItem
-                          active={!item.href && activeTab === item.key && !activeSubSection}
+                          active={!item.href && activeTab === item.key}
                           icon={item.icon}
                           title={item.label}
                           slots={
@@ -98,14 +101,10 @@ const Body = memo(() => {
                           }
                         />
                       </Link>
-                      {item.key === SettingsTabs.Memory && activeTab === item.key && (
-                        <MemorySubNav activeSection={activeSubSection} />
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </Flexbox>
-            ),
+                    );
+                  })}
+                </Flexbox>
+              ),
           }))}
           onValueChange={(keys) => onExpandedGroupsChange(keys as SettingsGroupKey[])}
         />

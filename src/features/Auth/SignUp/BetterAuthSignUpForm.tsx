@@ -25,6 +25,8 @@ const INLINE_LINK_STYLE: CSSProperties = {
 const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 24px' };
 
 export interface BetterAuthSignUpFormProps {
+  /** Prompt before the "Sign in" link in the footer. Defaults to "Already have an account?". */
+  hasAccountText?: ReactNode;
   /** Application logo above the title. The title centers under it. */
   logo?: ReactNode;
   /**
@@ -39,6 +41,7 @@ export interface BetterAuthSignUpFormProps {
 }
 
 const BetterAuthSignUpForm = ({
+  hasAccountText,
   logo,
   renderProviders,
   submitText,
@@ -73,7 +76,7 @@ const BetterAuthSignUpForm = ({
 
   const footer = (
     <Text align={'center'} fontSize={13} type={'secondary'}>
-      {t('betterAuth.signup.hasAccount')}{' '}
+      {hasAccountText ?? t('betterAuth.signup.hasAccount')}{' '}
       <Link
         style={INLINE_LINK_STYLE}
         to={`/signin?${searchParams.toString()}`}

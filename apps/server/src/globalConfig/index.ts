@@ -1,7 +1,6 @@
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 import { parseToolNameMaxLength } from '@lobechat/const/plugin';
 import { ModelProvider } from 'model-bank';
-import urlJoin from 'url-join';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { composioEnv } from '@/config/composio';
@@ -16,7 +15,7 @@ import { knowledgeEnv } from '@/envs/knowledge';
 import { langfuseEnv } from '@/envs/langfuse';
 import { toolsEnv } from '@/envs/tools';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
-import { OIDC_ISSUER_PATH } from '@/libs/oidc-provider/routes';
+import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
 import {
@@ -222,6 +221,9 @@ export const getServerGlobalConfig = async () => {
     // then does the browser drop its own provider fallback for the one-shot relay.
     llmRelayAvailable: isLlmRelayDeploymentReady(),
 
+    // The host `/f/:id` links are built on (`getFileProxyUrl`), so the client
+    // recognizes them as this app's files.
+    ...(appEnv.LOBEHUB_URL ? { fileLinkOrigin: new URL(appEnv.LOBEHUB_URL).origin } : undefined),
     image: cleanObject({
       defaultImageNum: imageEnv.AI_IMAGE_DEFAULT_IMAGE_NUM,
     }),
@@ -229,8 +231,8 @@ export const getServerGlobalConfig = async () => {
       userMemory: cleanObject(getPublicMemoryExtractionConfig()),
     },
     oAuthSSOProviders: getBetterAuthSSOProviders(),
-    // Same derivation as the provider's own issuer (`libs/oidc-provider/provider.ts`).
-    ...(appEnv.APP_URL ? { oidcIssuer: urlJoin(appEnv.APP_URL, OIDC_ISSUER_PATH) } : undefined),
+    // The provider's own issuer (`libs/oidc-provider/issuer.ts`).
+    ...(appEnv.APP_URL ? { oidcIssuer: oidcIssuerUrl() } : undefined),
     sandbox: getSandboxDeployment(),
     systemAgent: {
       ...parseSystemAgent(appEnv.SYSTEM_AGENT),

@@ -276,18 +276,19 @@ export async function listListeningPorts(
     cwd?: string;
     deviceId: string;
     timeout?: number;
+    topicId?: string;
     userId: string;
     workspaceId?: string;
   },
 ): Promise<DeviceListeningPortsResult | undefined> {
-  const { cwd, deviceId, timeout = 10_000, userId, workspaceId } = params;
+  const { cwd, deviceId, timeout = 10_000, topicId, userId, workspaceId } = params;
   const client = getClient();
   if (!client) return undefined;
 
   try {
     const result = await client.invokeRpc<DeviceListeningPortsResult>(
       { deviceId, timeout, userId, workspaceId },
-      { method: 'listListeningPorts', params: { cwd } },
+      { method: 'listListeningPorts', params: { cwd, topicId } },
     );
     if (!result.success || !result.data) {
       log('listListeningPorts: failed for deviceId=%s', deviceId);

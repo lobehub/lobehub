@@ -8,10 +8,14 @@
  */
 export const TRACING_SCENARIOS = {
   AgentSignal: 'agent_signal',
+  ApiObjectsGenerate: 'api_objects_generate',
+  ApiTextGenerate: 'api_text_generate',
   AgentWelcome: 'agent_welcome',
   BotReplyOpener: 'bot_reply_opener',
   BotRetro: 'bot_retro',
   BotWakeClassifier: 'bot_wake_classifier',
+  BotWakeDecision: 'bot_wake_decision',
+  BotWakeDuty: 'bot_wake_duty',
   BuilderSuggestion: 'builder_suggestion',
   ChannelAwayDigest: 'channel_away_digest',
   ChannelDigest: 'channel_digest',

@@ -103,8 +103,6 @@ describe('getTrustedOrigins', () => {
     mocks.authEnv.AUTH_ADDITIONAL_TRUSTED_ORIGINS = undefined;
     mocks.authEnv.AUTH_TRUSTED_ORIGINS = undefined;
     process.env = { ...originalEnv };
-    delete process.env.VERCEL_BRANCH_URL;
-    delete process.env.VERCEL_URL;
   });
 
   afterEach(() => {
@@ -152,6 +150,17 @@ describe('getPasskeyOrigins', () => {
       'android:apk-key-hash:-sYXRdwJA3hvue3mKpYrOZ9zSPC7b4mbgzJmdZEDO5w',
       'android:apk-key-hash:GyE4XXJAZfUWIB3J0msEY8Mz8ZeragZmDj7wfmCCfuc',
       'android:apk-key-hash:G77UoK5DVuVYAXTEuaALDlq5Xg-pwGUYaM8fqj6PT9s',
+    ]);
+  });
+
+  it('should add other sites that serve the deployment, without repeating the web app', async () => {
+    const { getPasskeyOrigins } = await import('./config');
+
+    const origins = getPasskeyOrigins(['https://example.com', 'https://app.example.com']);
+
+    expect(origins?.filter((origin) => origin.startsWith('https:'))).toEqual([
+      'https://app.example.com',
+      'https://example.com',
     ]);
   });
 

@@ -134,10 +134,6 @@ export const AgentBuilderManifest: BuiltinToolManifest = {
                 description: 'Agent avatar (emoji or image URL)',
                 type: 'string',
               },
-              backgroundColor: {
-                description: 'Background color for the agent card',
-                type: 'string',
-              },
               description: {
                 description: 'Agent description',
                 type: 'string',

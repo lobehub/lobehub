@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
+import { SILENT_TRPC_ERROR_LOG_KEY } from '@/libs/trpc/utils/errorLogger';
 import { canManageResourcePermission, getResourceMeta } from '@/server/services/resourcePermission';
 
 import { resourcePermissionRouter } from '../resourcePermission';
@@ -129,6 +130,23 @@ describe('resourcePermissionRouter.setGeneralAccess', () => {
 
     expect(result.visibility).toBe('public');
   });
+
+  it('keeps logging NOT_FOUND on the write path', async () => {
+    getResourceMetaMock.mockResolvedValue({
+      userId: 'user_creator',
+      visibility: 'public',
+      workspaceId: 'ws_2',
+    } as any);
+
+    const error = await caller()
+      .setGeneralAccess({ accessLevel: 'use', resourceId: 'agent-1', resourceType: 'agent' })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      (error as { cause?: Record<string, unknown> }).cause?.[SILENT_TRPC_ERROR_LOG_KEY],
+    ).toBeUndefined();
+  });
 });
 
 describe('resourcePermissionRouter.getGeneralAccess', () => {
@@ -189,6 +207,32 @@ describe('resourcePermissionRouter.getGeneralAccess', () => {
     });
 
     expect(result.accessLevel).toBe('view');
+  });
+
+  // Clients ask about Agents outside the active workspace (cross-workspace
+  // channels); the expected NOT_FOUND must not flood the tRPC error log.
+  it.each([
+    [
+      'a resource from another workspace',
+      { userId: 'user_creator', visibility: 'public', workspaceId: 'ws_2' },
+    ],
+    ['a missing resource', undefined],
+    [
+      'a foreign private resource',
+      { userId: 'user_creator', visibility: 'private', workspaceId: 'ws_1' },
+    ],
+  ])('answers NOT_FOUND without error logging for %s', async (_label, meta) => {
+    getResourceMetaMock.mockResolvedValue(meta as any);
+
+    const error = await caller()
+      .getGeneralAccess({ resourceId: 'agent-1', resourceType: 'agent' })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ code: 'NOT_FOUND', message: 'Resource not found' });
+    expect((error as { cause?: Record<string, unknown> }).cause?.[SILENT_TRPC_ERROR_LOG_KEY]).toBe(
+      true,
+    );
+    expect(permissionModelMock.getAccessLevel).not.toHaveBeenCalled();
   });
 });
 

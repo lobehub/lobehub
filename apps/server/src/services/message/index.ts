@@ -1,4 +1,5 @@
 import {
+  collectCompressionResources,
   collectDocumentReads,
   contextReplayFileIds,
   type RevokedDocumentReads,
@@ -20,11 +21,12 @@ import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
 import pMap from 'p-map';
 
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
+import type { MessageRowCache } from '@/database/models/message';
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
-import { loadContextReplays, revokedContextSources } from '../contextReplay';
+import { loadContextReplays, logContextLoss, revokedContextSources } from '../contextReplay';
 import { FileService } from '../file';
 import { TrashService } from '../trash';
 import { resolveMessageFileUrls } from './resolveMessageFileUrls';
@@ -213,6 +215,8 @@ export class MessageService {
        * authorized may opt in.
        */
       allowShareVisitor?: boolean;
+      /** See `QueryMessagesOptions.rowCache`. */
+      rowCache?: MessageRowCache;
       /** Agent Share boundary for the Work summaries (see `MessageModel.query`). */
       workAccessScope?: WorkAccessScope;
     },
@@ -220,6 +224,7 @@ export class MessageService {
     return this.messageModel.query(params, {
       ...this.getQueryOptions(),
       ...(options?.allowShareVisitor && { allowShareVisitor: true }),
+      ...(options?.rowCache && { rowCache: options.rowCache }),
       ...(options?.workAccessScope && { workAccessScope: options.workAccessScope }),
     });
   }
@@ -599,7 +604,7 @@ export class MessageService {
       agentId: resolvedAgentId,
       topicId: options.topicId ?? undefined,
     };
-    const { snapshots } = await loadContextReplays(
+    const { invalidatedBy, snapshots } = await loadContextReplays(
       access,
       history.map((message) => message.id),
     );
@@ -607,7 +612,19 @@ export class MessageService {
       access,
       contextReplayFileIds(history).map((id) => `file:${id}`),
     );
-    if (Object.values(snapshots).some((snapshot) => snapshot.invalidated) || revokedFiles.length) {
+    const invalidatedSnapshots = Object.values(snapshots).filter(
+      (snapshot) => snapshot.invalidated,
+    ).length;
+    if (invalidatedSnapshots || revokedFiles.length) {
+      logContextLoss({
+        agentId: access.agentId,
+        event: 'compression_blocked',
+        invalidatedSnapshots,
+        sources: [...invalidatedBy, ...revokedFiles],
+        topicId: access.topicId,
+        userId: access.userId,
+        workspaceId: access.workspaceId,
+      });
       throw new Error('Compression source access has been revoked');
     }
 
@@ -782,6 +799,14 @@ export class MessageService {
       rawMessagesToSummarize,
       revokedSelectedReads,
     );
+    // The files, URLs and skills the summarized tool calls used, after older summaries'
+    // own lists: the model is pointed at them to re-read, since their contents leave
+    // the context with these messages. Built from the withheld copy, so a revoked
+    // document never shows up.
+    const resources = collectCompressionResources(
+      messagesToSummarize,
+      sourceGroups.map((group) => group.metadata?.resources),
+    );
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
@@ -789,6 +814,7 @@ export class MessageService {
       messageIds: selectedIds,
       metadata: {
         originalMessageCount: selectedIds.length,
+        ...(resources && { resources }),
         ...(withheldDocumentReads.length > 0 && { withheldDocumentReads }),
       },
       sourceGroupIds,

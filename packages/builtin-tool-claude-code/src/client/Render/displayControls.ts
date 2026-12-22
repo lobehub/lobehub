@@ -47,6 +47,23 @@ const hasUploadedImage = (pluginState?: unknown): boolean => {
 };
 
 /**
+ * True for Claude Code's plan-approval card: the `ExitPlanMode` permission
+ * request rides the AskUserQuestion row, its plan in the request arguments.
+ * Read from the arguments, which every execution path persists.
+ */
+export const isClaudeCodePlanApproval = (apiName: string, args?: string): boolean => {
+  if (apiName !== ClaudeCodeApiName.AskUserQuestion || !args?.includes('"exitPlan"')) return false;
+  try {
+    return (
+      (JSON.parse(args) as { claudeCodePermission?: { kind?: unknown } })?.claudeCodePermission
+        ?.kind === 'exitPlan'
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Display control for a CC tool, refined by the tool_result when the static map
  * alone can't decide.
  *
@@ -65,8 +82,13 @@ const hasUploadedImage = (pluginState?: unknown): boolean => {
 export const resolveClaudeCodeRenderDisplayControl = (
   apiName: string,
   pluginState?: unknown,
+  args?: string,
 ): RenderDisplayControl | undefined => {
   if (apiName === ClaudeCodeApiName.Read && hasUploadedImage(pluginState)) return 'expand';
+
+  // The plan is part of the conversation: once answered (approved, or "keep
+  // planning") it stays readable there instead of folding to a row.
+  if (isClaudeCodePlanApproval(apiName, args)) return 'expand';
 
   if (parseBrowserMcpApi(apiName) === 'screenshot' && hasUploadedImage(pluginState))
     return 'expand';

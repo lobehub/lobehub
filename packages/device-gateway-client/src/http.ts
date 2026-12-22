@@ -339,6 +339,8 @@ export class GatewayHttpClient {
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    builtinTools?: AgentRunRequestMessage['builtinTools'];
+    callerTools?: AgentRunRequestMessage['callerTools'];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
     codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
@@ -349,6 +351,8 @@ export class GatewayHttpClient {
     /** Redeemed by a managed device for the run's credentials; see the request message. */
     credentialTicket?: string;
     cwd?: string;
+    /** See `AgentRunRequestMessage.denyToolPermissions`. */
+    denyToolPermissions?: boolean;
     deviceId?: string;
     /** Image attachments forwarded into the `agent_run_request` message. */
     imageList?: Array<{ id?: string; url: string }>;
@@ -364,6 +368,7 @@ export class GatewayHttpClient {
      * it travels only in the request body, which no failure path here echoes.
      */
     runCredential?: AgentRunCredential;
+    runtimePrompt?: AgentRunRequestMessage['runtimePrompt'];
     systemContext?: string;
     /** See `AgentRunRequestMessage.systemPrompt`. */
     systemPrompt?: string;

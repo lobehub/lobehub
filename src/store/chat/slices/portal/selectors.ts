@@ -322,6 +322,7 @@ const acceptancePortalId = (s: ChatStoreState) =>
   getViewData(s, PortalViewType.Acceptance)?.acceptanceId;
 const acceptanceCheckPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.AcceptanceCheck);
 const browserPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.Browser);
+const deviceStreamPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.DeviceStream);
 const isPluginUIOpen = (id: string) => (s: ChatStoreState) =>
   toolMessageId(s) === id && showPortal(s);
 
@@ -431,6 +432,7 @@ export const chatPortalSelectors = {
 
   // Browser data
   browserPortal,
+  deviceStreamPortal,
 };
 
 export * from './selectors/thread';

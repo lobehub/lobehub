@@ -210,6 +210,7 @@ describe('AiAgentService.execAgent - share-visitor timezone resolution', () => {
       prompt: 'Hello',
       shareGate: {
         agentId: 'agent-1',
+        canUseDevice: false,
         shareConfig: { toolGrants: [] },
         shareId: 'share-1',
         visitorUserId: visitorId,

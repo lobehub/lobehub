@@ -13,6 +13,17 @@ const EDITABLE_ABILITIES = [
 ] as const;
 
 /**
+ * The user's changed choice on replaying earlier reasoning, or `undefined` when there
+ * is nothing to save: it was not touched, or the model no longer declares the param.
+ */
+export const pickPreserveThinkingChange = (values: FormValues): boolean | undefined => {
+  const settings = (values.settings ?? {}) as { extendParams?: string[] | null };
+  if (!settings.extendParams?.includes('preserveThinking')) return;
+
+  return typeof values.preserveThinking === 'boolean' ? values.preserveThinking : undefined;
+};
+
+/**
  * Pick only the fields rendered by the model config form.
  *
  * base-ui `form.getValues()` returns every initial value, not just the registered fields

@@ -371,8 +371,17 @@ export type BuiltinManifestResolver = (
 export interface BuiltinRestrictedManifestResolveContext {
   /** API names left after the runtime has applied its access policy. */
   allowedApiNames: readonly string[];
-  /** Policy boundary responsible for the reduced API surface. */
-  restriction: 'agentShare' | 'toolSelection';
+  /**
+   * `lobe-channel` API names offered this step. Set only with `unattended`, and empty outside a
+   * Channel run: the Channel's cards (a credential, a choice) are how an unattended run can still
+   * ask its requester, answered in a later turn.
+   */
+  channelApis?: readonly string[];
+  /**
+   * Policy boundary responsible for the reduced API surface. `unattended`: a run nobody can
+   * answer while it waits (headless or unattended) drops the APIs that always wait for a person.
+   */
+  restriction: 'agentShare' | 'toolSelection' | 'unattended';
 }
 
 /** Resolve a builtin-owned manifest for a known restricted API surface. */
@@ -541,6 +550,12 @@ export interface BuiltinServerRuntimeOutput {
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
   state?: any;
+  /**
+   * Whether to stop the current agent execution loop after this tool result instead
+   * of scheduling a follow-up LLM step (e.g. terminal account/workspace billing or
+   * freeze errors that render their own recovery card).
+   */
+  stop?: boolean;
   success: boolean;
   /**
    * The tool message this call already created for itself (e.g. a background

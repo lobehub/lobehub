@@ -1,5 +1,6 @@
+import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import type { AgentKnowledgeSpaceItem } from '@lobechat/types';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
 
 import {
   agentDocuments,
@@ -10,16 +11,37 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { isDedicatedToAgentWhere } from '../../utils/agentDocumentsOwnership';
+import { AGENT_SPACE_TYPE } from '../../utils/agentSpaceOwnership';
+import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
-const AGENT_SPACE_TYPE = 'agent';
 const DEFAULT_MIGRATION_BATCH_SIZE = 200;
 
 type Db = LobeChatDatabase | Transaction;
 
+/**
+ * Documents the agent wrote for itself through the ordinary create path: the
+ * same rows `AgentDocumentRepository.createWithTx` files into the space.
+ *
+ * Narrower than `isDedicatedToAgentWhere`: managed skill files (SKILL.md,
+ * scripts, versions) are dedicated to the agent too, but they are its
+ * configuration, not its output, and stay out of the space.
+ */
+const isOrdinaryDocumentOf = (agentId: string) =>
+  and(
+    eq(documents.sourceType, AGENT_DOCUMENT_SOURCE_TYPE),
+    // `starts_with`, not LIKE: agent ids contain `_`, a LIKE wildcard.
+    sql`starts_with(${documents.source}, ${`agent-document://${agentId}/`})`,
+  )!;
+
 export interface AgentSpaceMigrationResult {
   /** No dedicated document of this agent is left outside its space. */
   done: boolean;
+  /**
+   * Managed skill files taken back out of the space by this batch. An earlier
+   * migration filed them in; they split from their bundle there.
+   */
+  ejected: number;
   /** Documents moved into the space by this batch. */
   migrated: number;
   /** Another batch held the agent's lock, so this one did nothing. */
@@ -85,6 +107,8 @@ export class AgentSpaceRepository {
       .where(
         and(
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agents),
+          // A trashed agent's space waits in the bin with it.
+          notTrashed(agents.isDeleted),
           // A space keeps its own visibility, so listing it needs access to both.
           buildWorkspaceWhere(
             { userId: this.userId, workspaceId: this.workspaceId },
@@ -160,12 +184,13 @@ export class AgentSpaceRepository {
   }
 
   /**
-   * Moves one batch of the agent's dedicated documents into its space.
+   * Moves one batch of the agent's ordinary documents into its space, and takes
+   * managed skill files that an earlier migration filed there back out.
    *
    * Use when:
-   * - An agent is accessed and may still have documents outside its space. Callers
-   *   repeat until `done`; a repeat after completion is a cheap no-op, which also
-   *   picks up documents written by older server versions.
+   * - An agent runs or its documents are opened. Callers repeat until `done`; a
+   *   repeat after completion is a cheap no-op, which also picks up documents
+   *   written by older server versions.
    *
    * Expects:
    * - The caller has already authorized access to `agentId`.
@@ -182,7 +207,12 @@ export class AgentSpaceRepository {
       const { rows } = await trx.execute<{ locked: boolean }>(
         sql`SELECT pg_try_advisory_xact_lock(hashtext(${lockKey})::bigint) AS locked`,
       );
-      if (!rows[0]?.locked) return { done: false, migrated: 0, skipped: true };
+      if (!rows[0]?.locked) return { done: false, ejected: 0, migrated: 0, skipped: true };
+
+      const existingSpaceId = await this.findId(agentId, trx);
+      const ejected = existingSpaceId
+        ? await this.ejectSkillFilesWithTx(trx, agentId, existingSpaceId, limit)
+        : 0;
 
       const candidates = await trx
         .select({ id: documents.id })
@@ -193,17 +223,21 @@ export class AgentSpaceRepository {
             // Soft-deleted bindings are included so a restored document is already in place.
             eq(agentDocuments.agentId, agentId),
             isNull(documents.knowledgeBaseId),
-            isDedicatedToAgentWhere(agentId),
+            isOrdinaryDocumentOf(agentId),
           ),
         )
         .orderBy(asc(documents.id))
         .limit(limit);
 
-      // Agents without dedicated documents never get an empty space.
-      if (candidates.length === 0) return { done: true, migrated: 0, skipped: false };
+      const ejectDone = ejected < limit;
 
-      const spaceId = await this.ensureWithTx(trx, agentId);
-      if (!spaceId) return { done: false, migrated: 0, skipped: true };
+      // Agents without dedicated documents never get an empty space.
+      if (candidates.length === 0) {
+        return { done: ejectDone, ejected, migrated: 0, skipped: false };
+      }
+
+      const spaceId = existingSpaceId ?? (await this.ensureWithTx(trx, agentId));
+      if (!spaceId) return { done: false, ejected, migrated: 0, skipped: true };
 
       const migrated = await trx
         .update(documents)
@@ -220,7 +254,60 @@ export class AgentSpaceRepository {
         )
         .returning({ id: documents.id });
 
-      return { done: candidates.length < limit, migrated: migrated.length, skipped: false };
+      return {
+        done: ejectDone && candidates.length < limit,
+        ejected,
+        migrated: migrated.length,
+        skipped: false,
+      };
     });
+  }
+
+  /**
+   * Takes this agent's managed skill files out of its own space.
+   *
+   * The first runtime migration (behind `agent_knowledge_space`) moved every
+   * dedicated document, skill files included. A SKILL.md in the space is split
+   * from its bundle and reads as an orphan there, so it goes back to no library.
+   * Only the agent's own space is cleared: a library the user filed the file
+   * into, and anything that is not this agent's skill file, stay where they are.
+   */
+  private async ejectSkillFilesWithTx(
+    trx: Transaction,
+    agentId: string,
+    spaceId: string,
+    limit: number,
+  ): Promise<number> {
+    const misfiled = await trx
+      .select({ id: documents.id })
+      .from(agentDocuments)
+      .innerJoin(documents, eq(documents.id, agentDocuments.documentId))
+      .where(
+        and(
+          eq(agentDocuments.agentId, agentId),
+          eq(documents.knowledgeBaseId, spaceId),
+          isDedicatedToAgentWhere(agentId),
+          not(isOrdinaryDocumentOf(agentId)),
+        ),
+      )
+      .orderBy(asc(documents.id))
+      .limit(limit);
+    if (misfiled.length === 0) return 0;
+
+    const ejected = await trx
+      .update(documents)
+      .set({ knowledgeBaseId: null, updatedAt: documents.updatedAt as unknown as Date })
+      .where(
+        and(
+          inArray(
+            documents.id,
+            misfiled.map(({ id }) => id),
+          ),
+          eq(documents.knowledgeBaseId, spaceId),
+        ),
+      )
+      .returning({ id: documents.id });
+
+    return ejected.length;
   }
 }

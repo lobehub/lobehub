@@ -1,0 +1,140 @@
+/**
+ * Event loop stalls, as lobe-ops measures them (`src/server/observability/eventLoopLag.ts`): how
+ * late a timer due every `sampleIntervalMs` actually runs.
+ *
+ * @prometheus-io/client's default `nodejs_eventloop_lag_*` gauges cover the percentiles but reset on every
+ * scrape, and one synchronous stretch of a few seconds is a single sample that percentiles hide.
+ * These cover that:
+ * - `recentMaxSeconds`: the max of the last complete window and the current one, i.e. of the last
+ *   `windowMs`–`2 × windowMs`. Windows rotate on their own timer, never on a scrape, so scraping
+ *   more often than every `windowMs` never misses a stall and several scrapers see the same value.
+ * - `stalls` / `stallSeconds`: cumulative count and total length of samples at or above
+ *   `stallThresholdMs`, each also logged at warn with the requests in flight when it was seen.
+ */
+
+export const DEFAULT_SAMPLE_INTERVAL_MS = 10;
+export const DEFAULT_WINDOW_MS = 30_000;
+export const DEFAULT_STALL_THRESHOLD_MS = 500;
+
+export interface StallClock {
+  clearTimeout: (handle: unknown) => void;
+  /** Monotonic milliseconds. */
+  now: () => number;
+  setTimeout: (fn: () => void, ms: number) => unknown;
+}
+
+export interface EventLoopStallsOptions {
+  /**
+   * Agent step phases that ran during the stall (running now or ended at or after `sinceMs`, on
+   * the clock's milliseconds), for the stall log line.
+   */
+  agentPhases?: (sinceMs: number) => string[];
+  clock?: StallClock;
+  /** Requests open right now, for the stall log line. */
+  inFlight?: () => string[];
+  sampleIntervalMs?: number;
+  stallThresholdMs?: number;
+  warn: (message: string) => void;
+  windowMs?: number;
+}
+
+const systemClock: StallClock = {
+  clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+  now: () => performance.now(),
+  setTimeout: (fn, ms) => {
+    const timer = setTimeout(fn, ms);
+    // Sampling never keeps a finished process alive.
+    timer.unref();
+    return timer;
+  },
+};
+
+/** Milliseconds to seconds, kept to microseconds: finer digits are timer noise. */
+const toSeconds = (ms: number) => Math.round(ms * 1000) / 1e6;
+
+export const createEventLoopStalls = ({
+  agentPhases,
+  clock = systemClock,
+  inFlight,
+  sampleIntervalMs = DEFAULT_SAMPLE_INTERVAL_MS,
+  stallThresholdMs = DEFAULT_STALL_THRESHOLD_MS,
+  warn,
+  windowMs = DEFAULT_WINDOW_MS,
+}: EventLoopStallsOptions) => {
+  let currentMaxMs = 0;
+  let previousMaxMs = 0;
+  let windowStartedAt = 0;
+  let expectedAt = 0;
+  let timer: unknown;
+  let running = false;
+  let stalls = 0;
+  let stallMs = 0;
+
+  const openRequests = () => {
+    try {
+      return inFlight?.() ?? [];
+    } catch {
+      return [];
+    }
+  };
+
+  const phasesSince = (sinceMs: number) => {
+    try {
+      return agentPhases?.(sinceMs) ?? [];
+    } catch {
+      return [];
+    }
+  };
+
+  const schedule = () => {
+    expectedAt = clock.now() + sampleIntervalMs;
+    timer = clock.setTimeout(sample, sampleIntervalMs);
+  };
+
+  function sample() {
+    const now = clock.now();
+    const lagMs = Math.max(0, now - expectedAt);
+    if (lagMs > currentMaxMs) currentMaxMs = lagMs;
+    if (lagMs >= stallThresholdMs) {
+      stalls += 1;
+      stallMs += lagMs;
+      const open = openRequests();
+      // The loop was blocked from about the previous due time until now.
+      const phases = phasesSince(expectedAt - sampleIntervalMs);
+      warn(
+        `[metrics] event loop blocked for ${Math.round(lagMs)} ms (threshold ` +
+          `${stallThresholdMs} ms); in flight: ${open.length ? open.join(', ') : 'none'}` +
+          (phases.length ? `; agent phases: ${phases.join(', ')}` : ''),
+      );
+    }
+    if (now - windowStartedAt >= windowMs) {
+      previousMaxMs = currentMaxMs;
+      currentMaxMs = 0;
+      windowStartedAt = now;
+    }
+    if (running) schedule();
+  }
+
+  return {
+    snapshot: () => ({
+      recentMaxSeconds: toSeconds(Math.max(previousMaxMs, currentMaxMs)),
+      stallSeconds: toSeconds(stallMs),
+      stalls,
+      stallThresholdSeconds: stallThresholdMs / 1000,
+    }),
+    start() {
+      if (running) return;
+      running = true;
+      windowStartedAt = clock.now();
+      schedule();
+    },
+    stop() {
+      running = false;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+    },
+    windowMs,
+  };
+};
+
+export type EventLoopStalls = ReturnType<typeof createEventLoopStalls>;

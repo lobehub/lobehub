@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { advanceRuns } from '../rollup';
 import type { GoalTraceSummary, GoalTrajectory } from '../types';
 import type { IGoalTraceStore } from './types';
 
@@ -167,8 +168,11 @@ export function partialToTrajectory(
     },
     startedAt: partial.startedAt ?? Date.now(),
     title: partial.title ?? goalId,
-    totalAdvances: advances.length,
-    totalTicks: advances.reduce((sum, advance) => sum + advance.ticks.length, 0),
+    totalAdvances: advances.reduce((sum, advance) => sum + advanceRuns(advance), 0),
+    totalTicks: advances.reduce(
+      (sum, advance) => sum + advance.ticks.length * advanceRuns(advance),
+      0,
+    ),
     traceId: partial.traceId ?? goalId,
   };
 }

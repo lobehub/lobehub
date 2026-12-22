@@ -595,6 +595,7 @@ const PluginTag = memo<PluginTagProps>(
                     description,
                     icon: renderIcon(),
                     identifier,
+                    isSkill,
                     tag: kindLabel,
                     title,
                     tools: toolList,

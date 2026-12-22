@@ -8,15 +8,39 @@ import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serve
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
 import { credentialReference, findApprovedCredential } from './approval';
-import { findManagedCredentialOperation, issueManagedCredentialCommand } from './command';
+import {
+  issueManagedCredentialCommand,
+  type ManagedCredentialUnavailableReason,
+  resolveManagedCredentialOperation,
+} from './command';
 import { lookupManagedCredential } from './market';
-import { coveredByApprovalPolicy, credentialScope } from './policy';
+import { coveredByApprovalPolicy } from './policy';
+import { credentialSource } from './source';
 
 const fail = (message: string) => ({
   content: message,
   error: { kind: 'stop', message, type: 'ManagedCredentialUnavailable' },
   success: false,
 });
+
+type TargetUnavailableReason =
+  ManagedCredentialUnavailableReason | 'disabled' | 'notOnDevice' | 'scope' | 'visitor';
+
+// One actionable line per reason: a generic "select a managed computer" sends the
+// model off to work around a computer that is in fact managed.
+const UNAVAILABLE: Record<TargetUnavailableReason, string> = {
+  device:
+    'The selected computer is not a managed cloud computer in this space. Self-connected devices cannot receive saved credentials; select a managed cloud computer in the same space.',
+  disabled:
+    'The Credentials tool is not enabled for this agent, so this run cannot use saved credentials.',
+  notOnDevice:
+    'This run does not execute commands on a selected computer. Select a managed cloud computer for this conversation to use saved credentials there.',
+  run: 'This run can no longer use saved credentials on the selected computer: it has ended, or it belongs to another conversation or space. Ask in a new message to start a new run.',
+  scope:
+    'The selected computer belongs to a different space than this conversation. Select a managed cloud computer in the same space.',
+  service: 'Managed cloud computers are unavailable right now. Try again later.',
+  visitor: 'Saved credentials are not available to visitors of a shared agent.',
+};
 
 // Only a user-selected target (no auto-switching). Presence is checked on dispatch;
 // a metadata question never starts or contacts the device.
@@ -29,51 +53,58 @@ const target = async (ctx: ToolExecutionContext) => {
     topicId,
     userId,
   } = ctx;
+  const unavailable = (reason: TargetUnavailableReason) => ({ reason }) as const;
+  if (ctx.agentShareVisitor) return unavailable('visitor');
+  if (!db || !userId || !topicId || !operationId) return unavailable('run');
+  if (!ctx.enabledToolIds?.includes(CredsIdentifier)) return unavailable('disabled');
   if (
-    !db ||
-    !userId ||
     !deviceId ||
-    !topicId ||
-    !operationId ||
-    ctx.agentShareVisitor ||
-    !ctx.enabledToolIds?.includes(CredsIdentifier) ||
     plan?.target !== 'device' ||
     (plan.kind !== 'device' && plan.kind !== 'device-wakeable') ||
     plan.deviceId !== deviceId
   )
-    return;
+    return unavailable('notOnDevice');
   const workspaceId = await resolveContentWorkspaceId(ctx);
   if (
     (workspaceId && ctx.activeDeviceScope === 'personal') ||
     (!workspaceId && ctx.activeDeviceScope === 'workspace')
   )
-    return;
-  const operation = await findManagedCredentialOperation(db, {
+    return unavailable('scope');
+  const found = await resolveManagedCredentialOperation(db, {
     deviceId,
     operationId,
     topicId,
     userId,
     workspaceId,
   });
-  if (!operation) return;
-  return { address: { deviceId, userId, workspaceId }, db, operation, operationId, topicId };
+  if ('reason' in found) return unavailable(found.reason);
+  return {
+    address: { deviceId, userId, workspaceId },
+    db,
+    operation: found.operation,
+    operationId,
+    topicId,
+  };
 };
-
-const unsupported =
-  'Select a managed cloud computer in the same space with Credentials enabled. Self-connected devices cannot receive saved credentials.';
 
 export async function checkDeviceCredential(ctx: ToolExecutionContext, args: { key: string }) {
   try {
     const selected = await target(ctx);
-    if (!selected) return fail(unsupported);
+    if ('reason' in selected) return fail(UNAVAILABLE[selected.reason]);
     const { deviceId, userId, workspaceId } = selected.address;
-    const cred = await lookupManagedCredential(
+    const missing = 'No eligible environment credential was found in this space.';
+    const source = await credentialSource(selected.operation.metadata, {
+      key: args.key,
+      operationId: selected.operationId,
+      record: false,
       userId,
       workspaceId,
-      args.key,
-      credentialScope(selected.operation.metadata, args.key),
-    );
-    if (!cred) return fail('No eligible environment credential was found in this space.');
+    });
+    if (!source) return fail(missing);
+    const cred = await lookupManagedCredential(source.userId, workspaceId, args.key, source);
+    // A vault pinned to one credential resolves to that credential and no other.
+    if (!cred || (source.credentialId !== undefined && cred.id !== source.credentialId))
+      return fail(missing);
     const ref = {
       credentialId: cred.id,
       deviceId,
@@ -95,7 +126,7 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
   try {
     const ref = credentialReference.parse(args);
     const selected = await target(ctx);
-    if (!selected) return fail(unsupported);
+    if ('reason' in selected) return fail(UNAVAILABLE[selected.reason]);
     const { address, db, operation, operationId, topicId } = selected;
     const grant = findApprovedCredential(operation.metadata, { ...address, key: ref.key });
     const denied = 'This run has no matching approval.';
@@ -122,13 +153,23 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       // the selected computer and space right now.
       if (ref.deviceId !== address.deviceId || ref.workspaceId !== (address.workspaceId ?? null))
         return fail(denied);
+      const source = await credentialSource(operation.metadata, {
+        key: ref.key,
+        operationId,
+        record: true,
+        userId: address.userId,
+        workspaceId: address.workspaceId,
+      });
+      if (!source) return fail(denied);
       const cred = await lookupManagedCredential(
-        address.userId,
+        source.userId,
         address.workspaceId,
         ref.key,
-        credentialScope(operation.metadata, ref.key),
+        source,
       );
       if (cred?.id !== ref.credentialId) return fail(denied);
+      // A vault pinned to one credential resolves to that credential and no other.
+      if (source.credentialId !== undefined && cred.id !== source.credentialId) return fail(denied);
       const recorded = await new AgentOperationModel(
         db,
         address.userId,
@@ -160,7 +201,7 @@ export async function runWithDeviceCredential(ctx: ToolExecutionContext, args: u
     );
   try {
     const selected = await target(ctx);
-    if (!selected) return fail(unsupported);
+    if ('reason' in selected) return fail(UNAVAILABLE[selected.reason]);
     const { command, credentialKey: key } = parsed.data;
     const grant = findApprovedCredential(selected.operation.metadata, { ...selected.address, key });
     if (!grant)

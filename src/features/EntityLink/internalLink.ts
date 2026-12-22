@@ -30,6 +30,8 @@ const SPA_ROUTE_ROOTS = new Set([
   'page',
   'resource',
   'settings',
+  // An agent-owned skill's own page (`/skills/:id`).
+  'skills',
   'task',
   'tasks',
   'video',

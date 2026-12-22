@@ -108,13 +108,15 @@ jobs:
     name: Check Release Version
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       actions: read
       pull-requests: read
     outputs:
       cloud_ref: ${{ steps.cloud-ref.outputs.cloud_sha }}
       oss_sha: ${{ steps.cloud-ref.outputs.oss_sha }}
       sources_hash: ${{ steps.cloud-ref.outputs.sources_hash }}
+      sources_json: ${{ steps.cloud-ref.outputs.sources_json }}
+      write_sources: ${{ steps.cloud-ref.outputs.sources_hash != '' && (github.event_name == 'release' || inputs.release_mode == 'import' || !inputs.skip_github_release || !inputs.skip_s3_upload) }}
       build_required: ${{ steps.cloud-ref.outputs.build_required }}
       is_stable: ${{ steps.check.outputs.is_stable }}
       version: ${{ steps.check.outputs.version }}
@@ -203,7 +205,8 @@ jobs:
           CLOUD_OVERRIDE_REASON: ${{ inputs.cloud_override_reason || '' }}
           EVIDENCE_RUN_ID: ${{ inputs.evidence_run_id || '' }}
           EVIDENCE_RUN_ATTEMPT: ${{ inputs.evidence_run_attempt || '' }}
-          WRITE_SOURCES: ${{ github.event_name == 'release' || inputs.release_mode == 'import' || !inputs.skip_github_release || !inputs.skip_s3_upload }}
+          # lock-sources writes the record once the overlay type check passes.
+          WRITE_SOURCES: 'false'
           CLOUD_REPOSITORY: ${{ vars.OVERLAY_REPOSITORY }}
           CLOUD_TOKEN: ${{ steps.overlay-token.outputs.token }}
         run: |
@@ -322,11 +325,40 @@ jobs:
           overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
           overlay-token: ${{ steps.overlay-token.outputs.token }}
 
+  # Source records are create-only, so write one only after the overlay type check
+  # shows the paired Cloud compiles with this release; a failed check leaves the
+  # version unlocked for a rerun once Cloud is fixed.
+  lock-sources:
+    name: Lock release sources
+    needs: [check-stable, overlay-type-check]
+    if: >-
+      always() && needs.check-stable.result == 'success' && needs.check-stable.outputs.sources_hash != '' &&
+      (needs.overlay-type-check.result == 'success' || needs.overlay-type-check.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Persist source record
+        if: needs.check-stable.outputs.write_sources == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCES_JSON: ${{ needs.check-stable.outputs.sources_json }}
+          SOURCES_HASH: ${{ needs.check-stable.outputs.sources_hash }}
+        run: node .github/scripts/desktopReleaseCli.mjs persist
+
   # ============================================
   # 多平台构建
   # ============================================
   build:
-    needs: [check-stable, configure-build, overlay-type-check]
+    needs: [check-stable, configure-build, overlay-type-check, lock-sources]
     if: needs.check-stable.outputs.build_required == 'true'
     name: Build Desktop App
     runs-on: ${{ matrix.os }}

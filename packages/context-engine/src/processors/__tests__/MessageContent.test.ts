@@ -559,7 +559,7 @@ describe('MessageContentProcessor', () => {
         model: 'gpt-4',
         provider: 'openai',
       });
-      const fileItem = { fileType: 'text/csv', name: 'data.csv', size: content.length };
+      const fileItem = { fileType: 'text/csv', name: 'data.csv', size: content.length, url: '' };
 
       const result = await processor.process(
         createContext([

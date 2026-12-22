@@ -454,7 +454,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
   });
 
-  it('should not enable ImageGeneration in chat mode when model has native image output', () => {
+  it('suppresses pinned ImageGeneration when model has native image output (even with legacy enableAgentMode=false)', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: {
@@ -1005,7 +1005,7 @@ describe('createServerAgentToolsEngine', () => {
       expect(result.enabledToolIds).toContain(CloudSandboxManifest.identifier);
     });
 
-    it('should disable CloudSandbox when executionTarget is none', () => {
+    it('should enable CloudSandbox when a stored none falls back to auto', () => {
       const context = createMockContext();
       const engine = createServerAgentToolsEngine(context, {
         agentConfig: { agencyConfig: { executionTarget: 'none' } },
@@ -1015,7 +1015,7 @@ describe('createServerAgentToolsEngine', () => {
 
       const result = engine.generateToolsDetailed(serverToolInput([]));
 
-      expect(result.enabledToolIds).not.toContain(CloudSandboxManifest.identifier);
+      expect(result.enabledToolIds).toContain(CloudSandboxManifest.identifier);
     });
 
     it('should disable CloudSandbox when executionTarget is device (explicit device selection)', () => {
@@ -1108,7 +1108,7 @@ describe('createServerAgentToolsEngine', () => {
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
 
-    it('should disable RemoteDevice when executionTarget is none — 无设备 means NO device', () => {
+    it('should enable RemoteDevice when a stored none falls back to auto', () => {
       const context = createMockContext();
       const engine = createServerAgentToolsEngine(context, {
         agentConfig: {
@@ -1125,7 +1125,7 @@ describe('createServerAgentToolsEngine', () => {
         serverToolInput([RemoteDeviceManifest.identifier]),
       );
 
-      expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
+      expect(result.enabledToolIds).toContain(RemoteDeviceManifest.identifier);
     });
 
     it('should disable RemoteDevice when executionTarget is sandbox — sandbox and devices are mutually exclusive', () => {

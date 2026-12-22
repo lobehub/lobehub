@@ -21,7 +21,7 @@ app.post(
       'A tool that needs human approval (`requiresApproval` on the connector tool) is refused with `403 approval_required`: an API call cannot be approved. Only the user (in the app, or with a full-access key) can change a tool permission.',
       'A tool that ran but reported a failure answers 200 with `success: false`.',
     ].join('\n\n'),
-    errors: [404, 412, 502, 503],
+    errors: [404, 412, 503],
     operationId: 'tools.call',
     summary: 'Call a connector tool',
     tags: ['tools'],
