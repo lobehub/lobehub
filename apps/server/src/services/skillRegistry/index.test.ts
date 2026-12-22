@@ -270,6 +270,44 @@ describe('SkillRegistryService', () => {
     ]);
   });
 
+  it('refuses a retry that would overwrite a racing write to the same file without baseVersion', async () => {
+    const skill = await createBom();
+    const racing = service();
+    const model = (racing as unknown as { model: { publishVersion: (...args: any[]) => any } })
+      .model;
+    const publish = model.publishVersion;
+    let raced = false;
+    model.publishVersion = async (...args: any[]) => {
+      if (!raced) {
+        raced = true;
+        // A concurrent run rewrites the same file between this caller's read and publish.
+        await service().updateAgentSkill({
+          agentId,
+          files: { upsert: [{ content: 'print("theirs")', path: 'scripts/dedupe.py' }] },
+          target: { id: skill.id },
+        });
+      }
+      return publish(...args);
+    };
+
+    await expect(
+      racing.updateAgentSkill({
+        agentId,
+        files: { upsert: [{ content: 'print("mine")', path: 'scripts/dedupe.py' }] },
+        target: { id: skill.id },
+      }),
+    ).rejects.toMatchObject({
+      code: 'STALE',
+      message: expect.stringContaining('scripts/dedupe.py'),
+    });
+
+    const detail = await service().getAgentSkill(agentId, { id: skill.id }, { includeFiles: true });
+    expect(detail.latestVersion).toBe(2);
+    expect(detail.files).toEqual(
+      expect.arrayContaining([{ content: 'print("theirs")', path: 'scripts/dedupe.py' }]),
+    );
+  });
+
   it('rejects a taken name, unsafe paths and unknown agents', async () => {
     await createBom();
 

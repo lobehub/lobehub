@@ -398,10 +398,13 @@ export class SkillRegistryService {
     // edit is re-applied on the newer version as long as it touches nothing
     // that write changed, so concurrent runs editing different files of one
     // skill do not keep bouncing each other with STALE.
+    // The base is what the caller saw: the version just read when it names
+    // none. It must stay fixed across retries, or a retry would rebase onto the
+    // racing write unchecked and silently overwrite it.
+    const baseVersion = params.baseVersion ?? skill.latestVersion ?? 0;
     let target = skill;
     for (let attempt = 0; ; attempt++) {
       const latest = target.latestVersion ?? 0;
-      const baseVersion = params.baseVersion ?? latest;
       if (baseVersion !== latest) {
         const conflict = await this.findUpdateConflict(target, baseVersion, params);
         if (conflict)
