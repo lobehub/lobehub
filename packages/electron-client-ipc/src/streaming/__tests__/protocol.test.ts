@@ -37,6 +37,20 @@ describe('parseControlMessage', () => {
     ).toEqual({ type: 'windows', windows: [{ app: 'Safari', id: 7, title: 'Docs' }] });
   });
 
+  it('accepts quality limits, all optional, and refuses ones no encoder could follow', () => {
+    const parse = (quality: object) =>
+      parseControlMessage(JSON.stringify({ ...quality, type: 'quality' }));
+    expect(parse({})).toEqual({ type: 'quality' });
+    expect(parse({ maxBitrate: 5_000_000, maxShortSide: 1080 })).toEqual({
+      maxBitrate: 5_000_000,
+      maxShortSide: 1080,
+      type: 'quality',
+    });
+    expect(parse({ maxBitrate: 0 })).toBeUndefined();
+    expect(parse({ maxBitrate: 1e12 })).toBeUndefined();
+    expect(parse({ maxShortSide: 2 })).toBeUndefined();
+  });
+
   it("accepts the publisher's encoder report, with or without a known path", () => {
     expect(
       parseControlMessage(JSON.stringify({ bitrate: 40_000_000, link: 'lan', type: 'encoder' })),
