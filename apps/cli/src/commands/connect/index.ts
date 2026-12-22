@@ -31,7 +31,6 @@ import {
   appendLog,
   getLogPath,
   getRunningDaemonPid,
-  isProcessAlive,
   removePid,
   removeStatus,
   reportDaemonStartupReady,
@@ -41,7 +40,7 @@ import {
   writeStatus,
 } from '../../daemon/manager';
 import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
-import { listTasks } from '../../daemon/taskRegistry';
+import { createDesktopOtaHandover } from '../../daemon/otaHandover';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
 import {
@@ -85,17 +84,19 @@ import {
 } from '../../settings';
 import { closeBrowserSessions, resolveBrowserDevice } from '../../tools/browser';
 import { resolveComputerUseDevice } from '../../tools/computerUse';
-import { cleanupAllProcesses, getActiveShellCount } from '../../tools/shell';
+import { cleanupAllProcesses } from '../../tools/shell';
 import { log, setVerbose } from '../../utils/logger';
 import { loadPty } from '../../utils/pty';
 import { sweepLocalTraces } from '../../utils/traceMaintenance';
 import { restartConnector } from '../connectRestart';
 import { printConnectStatus } from '../connectStatus';
+import { createWork } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
 import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
+import { handleReplaced } from './replaced';
 import {
   bindWorkspaceShareAuthLifecycle,
   createMainGatewayTokenGetter,
@@ -614,15 +615,14 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     logger: { warn: (message) => info(message) },
   });
 
-  const countActiveTasks = () =>
-    getActiveShellCount() + listTasks().filter((task) => isProcessAlive(task.pid)).length;
+  const work = createWork({ client, shares: () => workspaceConnections.values(), terminals });
 
   const maintenance = new CliMaintenance({
-    activeTasks: countActiveTasks,
     daemon:
       !!options.daemonChild && !options.serviceChild && process.env.LOBEHUB_CONNECT_SERVICE !== '1',
     restartArgs: buildDaemonArgs(options).slice(1),
     shutdown: (exitCode) => shutdown(exitCode),
+    work,
   });
 
   const deviceControlDeps: DeviceControlDeps = {
@@ -657,7 +657,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => countActiveTasks() > 0 || client.activeTunnelCount > 0,
+        isBusy: () => work.count('agent run', 'shell') > 0 || client.activeTunnelCount > 0,
         logger: { debug },
       })
     : undefined;
@@ -678,6 +678,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     maintenance,
     nativeRuntimes,
     recordRequest,
+    work,
   };
 
   // Request handlers (system info / tool calls / device RPCs / agent runs) —
@@ -1082,16 +1083,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     process.exit(exitCode);
   });
 
-  // Another `lh connect` of this install (same persisted connection id) took
-  // over. The client no longer reconnects — doing so is what made the two trade
-  // the connection every second — so exit instead of sitting silently offline.
-  client.on('replaced', () => {
-    error(
-      `Another '${CLI_PRIMARY_BIN} connect' on this machine took over this device's gateway connection. Only one can be connected at a time; stopping this one.`,
-    );
-    cleanup();
-    process.exit(1);
+  // A daemon run through the desktop's OTA entry moves onto the CLI it installs, once nothing runs.
+  const onReplaced = (): void =>
+    handleReplaced({ cleanup, client, error, handover: otaHandover, info });
+  const otaHandover = createDesktopOtaHandover({
+    client,
+    log: info,
+    onKept: () => updateStatus(connectionStatus),
+    onTakenOver: onReplaced,
+    options,
+    work,
   });
+  client.on('replaced', onReplaced);
 
   // Handle errors
   client.on('error', (err) => {
@@ -1125,6 +1128,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // (bounded) before the socket closes, so the device page doesn't show the
   // final minutes as "not running".
   const shutdown = async (exitCode = 0) => {
+    otaHandover?.stop();
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),
