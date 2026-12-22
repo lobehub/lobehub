@@ -131,14 +131,20 @@ export const runControlRouter = router({
         );
         let stopped = 0;
         for (const runId of runIds) {
-          if (runId.startsWith('op_go_')) {
-            await stopLoopTurn(ctx.serverDB, runId, ctx.userId);
-            stopped += 1;
-            continue;
+          // One run that cannot be stopped must not leave the others running.
+          try {
+            const result = runId.startsWith('op_go_')
+              ? await stopLoopTurn(ctx.serverDB, runId, ctx.userId)
+              : await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
+            if (result.success) stopped += 1;
+            if (!runId.startsWith('op_go_') && isConfirmedStop(result))
+              await parkStoppedRun(ctx, runId, topicId);
+          } catch (error) {
+            console.error('[aiAgent.interruptTask] stopping a live run failed', {
+              error,
+              operationId: runId,
+            });
           }
-          const result = await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
-          if (result.success) stopped += 1;
-          if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
         }
         // `success: false` when a run could not be confirmed stopped (a device
         // process that did not answer): it stays live so the stop can be retried.
