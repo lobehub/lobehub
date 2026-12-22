@@ -29,6 +29,7 @@ describe('LobeOllamaAI', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.resetAllMocks();
   });
 
@@ -225,6 +226,51 @@ describe('LobeOllamaAI', () => {
         }),
       );
       expect(Ollama.prototype.list).toHaveBeenCalledOnce();
+    });
+
+    it('should throw OllamaCorsError when the browser request is blocked but Ollama is reachable', async () => {
+      vi.stubGlobal('window', {});
+      vi.stubGlobal('document', {});
+      const fetchMock = vi.fn().mockResolvedValue({ type: 'opaque' });
+      vi.stubGlobal('fetch', fetchMock);
+      vi.mocked(Ollama.prototype.chat).mockRejectedValue({ message: 'Failed to fetch' });
+
+      const payload = {
+        messages: [{ content: 'Hello', role: 'user' }],
+        model: 'model-id',
+      };
+
+      await expect(ollamaAI.chat(payload as any)).rejects.toMatchObject({
+        errorType: AgentRuntimeErrorType.OllamaCorsError,
+        provider: ModelProvider.Ollama,
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://example.com/api/tags',
+        expect.objectContaining({ mode: 'no-cors' }),
+      );
+      expect(Ollama.prototype.list).not.toHaveBeenCalled();
+    });
+
+    it('should still throw OllamaServiceUnavailable when the browser probe cannot reach Ollama', async () => {
+      vi.stubGlobal('window', {});
+      vi.stubGlobal('document', {});
+      const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      vi.stubGlobal('fetch', fetchMock);
+      vi.mocked(Ollama.prototype.chat).mockRejectedValue({ message: 'Failed to fetch' });
+
+      const payload = {
+        messages: [{ content: 'Hello', role: 'user' }],
+        model: 'model-id',
+      };
+
+      await expect(ollamaAI.chat(payload as any)).rejects.toEqual(
+        AgentRuntimeError.chat({
+          error: { message: 'please check whether your ollama service is available' },
+          errorType: AgentRuntimeErrorType.OllamaServiceUnavailable,
+          provider: ModelProvider.Ollama,
+        }),
+      );
+      expect(Ollama.prototype.list).not.toHaveBeenCalled();
     });
 
     it('should handle error with string error field', async () => {

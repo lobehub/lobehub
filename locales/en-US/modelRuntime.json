@@ -40,6 +40,7 @@
   "ModelRefusal": "The model declined to answer this request. Try rephrasing it or choose another model.",
   "NoAvailableChannel": "Sorry, the proxy or router has no available channel for the requested model. Please switch the channel/key configuration or try again later.",
   "OllamaBizError": "Error requesting Ollama service, please troubleshoot or retry based on the following information",
+  "OllamaCorsError": "Ollama is running, but the browser could not read its response. Configure OLLAMA_ORIGINS to allow cross-origin requests, then restart Ollama.",
   "OllamaServiceUnavailable": "Ollama service is unavailable. Please check if Ollama is running properly or if the cross-origin configuration of Ollama is set correctly.",
   "OperationInactivityTimeout": "This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.",
   "PermissionDenied": "Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.",

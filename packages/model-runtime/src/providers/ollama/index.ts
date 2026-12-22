@@ -43,6 +43,11 @@ export const params = {
   provider: ModelProvider.Ollama,
 };
 
+const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434';
+const PROBE_TIMEOUT = 5000;
+
+const isBrowser = () => typeof window !== 'undefined' && typeof document !== 'undefined';
+
 export class LobeOllamaAI implements LobeRuntimeAI {
   private client: Ollama;
 
@@ -165,11 +170,9 @@ export class LobeOllamaAI implements LobeRuntimeAI {
 
     const fetchErrorMessage = e.message?.toLowerCase();
     if (fetchErrorMessage === 'fetch failed' || fetchErrorMessage === 'failed to fetch') {
-      // A long-running chat request can fail even while the local Ollama service remains healthy.
-      // See https://github.com/lobehub/lobehub/issues/17316
-      try {
-        await this.client.list();
-      } catch {
+      const reachable = await this.isReachable();
+
+      if (!reachable) {
         return AgentRuntimeError.chat({
           error: {
             message: 'please check whether your ollama service is available',
@@ -179,6 +182,22 @@ export class LobeOllamaAI implements LobeRuntimeAI {
         });
       }
 
+      // In the browser the probe bypasses CORS response reading, so a resolved
+      // probe means Ollama is running and the real request was blocked instead.
+      if (isBrowser()) {
+        return AgentRuntimeError.chat({
+          error: {
+            ...errorDetail,
+            message:
+              'Ollama is running but the browser could not read its response. Check OLLAMA_ORIGINS and restart Ollama.',
+          },
+          errorType: AgentRuntimeErrorType.OllamaCorsError,
+          provider: ModelProvider.Ollama,
+        });
+      }
+
+      // A long-running chat request can fail even while the local Ollama service remains healthy.
+      // See https://github.com/lobehub/lobehub/issues/17316
       return AgentRuntimeError.chat({
         error: errorDetail,
         errorType: AgentRuntimeErrorType.ProviderNetworkError,
@@ -191,6 +210,35 @@ export class LobeOllamaAI implements LobeRuntimeAI {
       errorType: AgentRuntimeErrorType.OllamaBizError,
       provider: ModelProvider.Ollama,
     });
+  }
+
+  /**
+   * Whether the Ollama service responds. In the browser, reading `list()` is
+   * itself blocked by CORS, so an opaque `no-cors` probe tells "service down"
+   * apart from "service up but response blocked".
+   */
+  private async isReachable(): Promise<boolean> {
+    if (!isBrowser()) {
+      try {
+        await this.client.list();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    const host = (this.baseURL ?? DEFAULT_OLLAMA_HOST).replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT);
+
+    try {
+      await fetch(`${host}/api/tags`, { mode: 'no-cors', signal: controller.signal });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async embeddings(payload: EmbeddingsPayload): Promise<Embeddings[]> {

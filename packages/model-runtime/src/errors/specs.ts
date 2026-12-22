@@ -844,6 +844,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description:
       'The model is only reachable from the user device and no open LobeHub client picked up the request.',
   },
+  [AgentRuntimeErrorType.OllamaCorsError]: {
+    code: AgentRuntimeErrorType.OllamaCorsError,
+    numericId: 9008,
+    category: 'config',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 472,
+    retryable: false,
+    countAsFailure: false,
+    description:
+      'Ollama is running but the browser could not read its response (OLLAMA_ORIGINS / CORS).',
+  },
 };
 
 /**
