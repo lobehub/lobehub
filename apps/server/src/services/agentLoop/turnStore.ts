@@ -8,7 +8,7 @@ import {
   renewAgentRunSlot,
 } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
-import { toolRequests } from '@/database/models/agentTurn/toolRequests';
+import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
 import { waitDigest } from '@/database/models/agentTurn/waits';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -394,7 +394,7 @@ export class TurnStore {
           .where(
             and(
               eq(toolRequests.ownerTurn, turnId),
-              inArray(toolRequests.id, waitFor),
+              inArray(toolRequests.key, waitFor.map(actionKey)),
               inArray(toolRequests.status, ['pending', 'approved', 'claimed']),
             ),
           );

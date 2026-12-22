@@ -10,8 +10,9 @@ import { field, integerField, jsonField, taskData, taskId, taskTypes } from './t
 export const startInput = (turnId: string) =>
   and(
     eq(tasks.parentId, taskId('launch', turnId)),
-    eq(tasks.type, taskTypes.input),
-    eq(tasks.inferenceId, turnId),
+    // The launch parent key is the lookup. The other columns are guards.
+    // A rare task type or a new tenant may be absent from planner statistics.
+    sql`${tasks.type} is not distinct from ${taskTypes.input} and ${tasks.inferenceId} is not distinct from ${turnId}`,
     sql`${taskData}->>'kind'='start' and ${taskData}->>'seq'='1'`,
   );
 export const launchData = {

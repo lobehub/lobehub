@@ -4,7 +4,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import { TOOL_CALL_BURST_LIMIT } from '@lobechat/agent-runtime';
 import type { LoopActionDecision } from '@lobechat/types';
 import Ajv from 'ajv';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { requestReviews, resolveReview } from '@/database/models/agentTurn/approvals';
 import {
@@ -12,8 +12,8 @@ import {
   completeTool,
   dispatchKey,
   expireTools,
+  registeredTools,
   registerTools,
-  toolRequests,
   toolResults,
 } from '@/database/models/agentTurn/toolRequests';
 import { DeviceModel } from '@/database/models/device';
@@ -157,12 +157,7 @@ async function prepareRegistration(
     invalid();
   validateGroup(proposals);
   const digest = sha256(toBinary(RegisterRequestSchema, request));
-  const prior = await db
-    .select()
-    .from(toolRequests)
-    .where(
-      and(eq(toolRequests.originTurn, row.id), eq(toolRequests.registrationId, registrationId)),
-    );
+  const prior = await db.select().from(registeredTools(row.id, registrationId));
   if (prior.length) {
     const existing = new Map(prior.map((item) => [item.id, item]));
     if (
@@ -188,11 +183,8 @@ async function prepareRegistration(
     )
       revoked();
     verifyDelegation(plan, row.id, proposals[0].call);
-    const [previous] = await db
-      .select({ id: toolRequests.id })
-      .from(toolRequests)
-      .where(eq(toolRequests.originTurn, row.id))
-      .limit(1);
+    const group = registeredTools(row.id);
+    const [previous] = await db.select({ id: group.id }).from(group).limit(1);
     if (previous) reused();
   } else if (plan.delegatedCall) revoked();
   if (

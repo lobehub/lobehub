@@ -1,13 +1,19 @@
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import { commands } from '@/database/models/agentTurn/commands';
-import { changeTool, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
-import { agentLoopOutbox, agentOperations, agents, users } from '@/database/schemas';
+import {
+  actionKey,
+  changeTool,
+  registeredTools,
+  toolRequests,
+  toolResults,
+} from '@/database/models/agentTurn/toolRequests';
+import { agentLoopOutbox, agentOperations, agents, asyncTasks, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
@@ -21,7 +27,7 @@ import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
 import { storePlan } from './plan';
 import { sha256 } from './state';
-import { readPlan, withLockedTurn } from './transaction';
+import { readCommands, readPlan, withLockedTurn } from './transaction';
 import {
   acquireRequest,
   createAdmissionFixture,
@@ -354,6 +360,66 @@ describe('durable approval ordering', () => {
       ).toEqual([{ status: 'interrupted' }]);
     },
   );
+  it('rejects a second group with disjoint actions reusing the same registration ID', async () => {
+    const { turnId, request } = await propose();
+    const changed = create(RegisterRequestSchema, {
+      ...request,
+      proposals: [
+        {
+          ...request.proposals[0],
+          actionId: D,
+          dispatchId: 'second-dispatch',
+          call: { ...request.proposals[0].call!, id: 'new-call' },
+        },
+      ],
+    });
+    await expect(
+      withLockedTurn(db, deployment, turnId, (turn) => register(turn, changed)),
+    ).rejects.toMatchObject({ code: Code.AlreadyExists });
+    expect(await statuses()).toEqual([{ id: B, status: 'pending' }]);
+  });
+
+  it('matches a full cold replay to bounded suffix reads on either side of the window', async () => {
+    const { turnId } = await propose();
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      for (let i = 1; i <= 66; i++) {
+        await submitCommand(
+          turn,
+          { kind: 'steer', commandId: 'steer-' + i, text: 'instruction ' + i },
+          userId,
+        );
+      }
+      const all = await readCommands(turn, 1n);
+      expect(all).toHaveLength(66);
+      expect(all.at(-1)).toMatchObject({ seq: 67n, text: 'instruction 66' });
+      for (const applied of [2, 3, 4, 66, 67])
+        expect(await readCommands(turn, BigInt(applied))).toEqual(all.slice(applied - 1));
+    });
+  });
+  it('reads a contiguous command suffix across receipt storage formats and refuses a missing decision', async () => {
+    const { turnId, approve, sync } = await propose();
+    await approve(B);
+    await completeOnce(turnId, B);
+    const first = (await sync()).commands;
+    expect(first).toMatchObject([
+      { seq: 2n, kind: 'decision' },
+      { seq: 3n, kind: 'receipt', action: { receipt: { actionId: B } } },
+    ]);
+    const inputs = await db
+      .select({ id: commands.id, seq: commands.seq })
+      .from(commands)
+      .where(eq(commands.turnId, turnId))
+      .orderBy(commands.seq);
+    // Previous versions used the action as parent and stored no position.
+    await db
+      .update(asyncTasks)
+      .set({ parentId: actionKey(B), metadata: sql`${asyncTasks.metadata}-'resultKey'` })
+      .where(eq(asyncTasks.id, inputs[2].id));
+    expect((await sync()).commands).toEqual(first);
+    await db.delete(asyncTasks).where(eq(asyncTasks.id, inputs[1].id));
+    await expect(sync()).rejects.toMatchObject({ code: Code.InvalidArgument });
+  });
+
   it('prevents an old close after approval even when the wake is lost', async () => {
     const { turnId, approve, commit, sync } = await propose();
     expect((await approve(B)).result).toMatchObject({ acceptedSeq: 2 });
@@ -386,6 +452,11 @@ describe('durable approval ordering', () => {
     expect(source.id).toBeTruthy();
     expect(source.id).not.toBe(turnId);
     const next = source.id!;
+    const original = registeredTools(turnId, 'reg');
+    expect(await db.select({ owner: original.ownerTurn }).from(original)).toEqual([
+      { owner: next },
+    ]);
+    expect(await db.select().from(registeredTools(next, 'reg'))).toEqual([]);
     expect(await successors(turnId)).toEqual([{ seq: 2, ack: expect.any(Date) }]);
     // Losing acknowledgement after startup must not reserve another fee or run.
     await db

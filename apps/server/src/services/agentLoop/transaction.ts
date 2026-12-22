@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 
 import { launchData, startInput } from '@/database/models/agentTurn/authorization';
-import { commands } from '@/database/models/agentTurn/commands';
+import { commands, commandWindow } from '@/database/models/agentTurn/commands';
 import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import {
   agentOperations,
@@ -235,20 +235,32 @@ export async function readCurrentPlan(turn: LockedTurn) {
   return (await readCurrentPlanBundle(turn)).plan;
 }
 
-export async function readCommands({ db, row }: LockedTurn, lastApplied: bigint) {
+export async function readCommands({ db, row, state }: LockedTurn, lastApplied: bigint) {
   if (lastApplied > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
-  const inbox = await db
-    .select({
-      command: commands.command,
-      receipt: toolResults.receipt,
-      actionId: toolResults.actionId,
-    })
-    .from(commands)
-    .leftJoin(toolResults, eq(toolResults.id, commands.resultKey))
-    .where(and(eq(commands.turnId, row.id), gt(commands.seq, Math.max(1, Number(lastApplied)))))
-    .orderBy(commands.seq);
-  return inbox.map(({ command, receipt, actionId }) => {
+  const after = Math.max(1, Number(lastApplied));
+  if (after >= state.acceptedSeq) return [];
+  const expected = state.acceptedSeq - after;
+  const window = commandWindow(row.id, after + 1, state.acceptedSeq);
+  const read = (where: ReturnType<typeof commandWindow>) =>
+    db
+      .select({
+        seq: commands.seq,
+        command: commands.command,
+        receipt: toolResults.receipt,
+        actionId: toolResults.actionId,
+      })
+      .from(commands)
+      .leftJoin(toolResults, eq(toolResults.id, commands.resultKey))
+      .where(where ?? and(eq(commands.turnId, row.id), gt(commands.seq, after)))
+      .orderBy(commands.seq);
+  let inbox = await read(window);
+  // Read through older receipts (whose parent was the tool key) on a miss.
+  // Neither a stale cache nor a missing PG row may silently skip a decision.
+  if (window && inbox.length !== expected) inbox = await read(undefined);
+  if (inbox.length !== expected) invalid();
+  return inbox.map(({ command, receipt, actionId, seq }, index) => {
     const value = decode(CommandSchema, command);
+    if (seq !== after + index + 1 || value.seq !== BigInt(seq)) invalid();
     if (value.kind === 'receipt') {
       if (!value.action?.proposal || !receipt || value.action.proposal.actionId !== actionId)
         invalid();

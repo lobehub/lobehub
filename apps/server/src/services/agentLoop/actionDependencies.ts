@@ -1,6 +1,6 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
-import { toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
+import { registeredTools, toolResults } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type Proposal,
@@ -109,20 +109,15 @@ export async function checkParents(
   const dependencies = proposal.call?.dependsOn.length;
   const serial = definition.ordered || definition.serializeBy;
   if (!dependencies && !serial) return;
+  const group = registeredTools(stored.originTurn, stored.registrationId);
   const rows = await db
     .select({
-      status: toolRequests.status,
-      proposal: toolRequests.proposal,
+      status: group.status,
+      proposal: group.proposal,
       receipt: dependencies ? toolResults.receipt : sql<null>`null`,
     })
-    .from(toolRequests)
-    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
-    .where(
-      and(
-        eq(toolRequests.originTurn, stored.originTurn),
-        eq(toolRequests.registrationId, stored.registrationId),
-      ),
-    );
+    .from(group)
+    .leftJoin(toolResults, eq(group.key, toolResults.id));
   if (dependencies) requireReceipts(proposal, rows);
   if (!serial) return;
   for (const row of rows) {

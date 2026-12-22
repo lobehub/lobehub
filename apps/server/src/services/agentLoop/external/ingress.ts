@@ -1,7 +1,7 @@
 import { ConnectError } from '@connectrpc/connect';
 import { and, eq } from 'drizzle-orm';
 
-import { toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
+import { dispatchKey, toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
@@ -47,7 +47,13 @@ async function ingest(
   const [grant] = await db
     .select({ id: actions.id })
     .from(actions)
-    .where(and(eq(actions.ownerTurn, row.id), eq(actions.dispatchId, body.dispatchId)));
+    .where(
+      and(
+        eq(actions.ownerTurn, row.id),
+        eq(actions.dispatchKey, dispatchKey(body.dispatchId)),
+        eq(actions.dispatchId, body.dispatchId),
+      ),
+    );
   if (!grant) revoked();
   const stored = await lockAction(turn, grant.id);
   const { proposal } = asAction(stored);

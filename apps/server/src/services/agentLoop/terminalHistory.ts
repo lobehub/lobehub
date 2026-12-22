@@ -4,7 +4,12 @@ import { create } from '@bufbuild/protobuf';
 import { and, eq, inArray, lte } from 'drizzle-orm';
 
 import { commands } from '@/database/models/agentTurn/commands';
-import { actionColumns, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
+import {
+  actionColumns,
+  actionKey,
+  toolRequests,
+  toolResults,
+} from '@/database/models/agentTurn/toolRequests';
 import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
@@ -39,7 +44,7 @@ async function lastGroup({ db, row }: LockedTurn, run: RunRecord) {
     })
     .from(toolRequests)
     .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
-    .where(and(eq(toolRequests.ownerTurn, row.id), inArray(toolRequests.id, ids)));
+    .where(and(eq(toolRequests.ownerTurn, row.id), inArray(toolRequests.key, ids.map(actionKey))));
   const byId = new Map(records.map((item) => [item.action.id, item]));
   return calls.map((call, index) => {
     const id = ids[index];

@@ -1,5 +1,5 @@
 import type { LoopActionStatus } from '@lobechat/types';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 import { asyncTasks as tasks } from '../../schemas/asyncTask';
@@ -78,6 +78,20 @@ const actionFields = {
   createdAt: tasks.createdAt,
   updatedAt: tasks.updatedAt,
 };
+// Use the existing metadata GIN for the immutable registration identity.
+// Looking it up by the current owner would lose retries after succession.
+export const registeredTools = (originTurn: string, registrationId?: string) =>
+  new QueryBuilder()
+    .select(actionFields)
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.type, taskTypes.tool),
+        sql`${taskData} @> ${JSON.stringify({ originTurn, registrationId })}::jsonb`,
+      ),
+    )
+    .as('registered_tools');
+
 export const toolRequests = new QueryBuilder()
   .select(actionFields)
   .from(tasks)
@@ -99,7 +113,12 @@ export const toolResults = new QueryBuilder()
     acceptedSeq: integerField('acceptedSeq'),
   })
   .from(tasks)
-  .where(and(eq(tasks.type, taskTypes.tool), sql`jsonb_exists(${taskData},'receipt')`))
+  .where(
+    and(
+      sql`${tasks.type} is not distinct from ${taskTypes.tool}`,
+      sql`jsonb_exists(${taskData},'receipt')`,
+    ),
+  )
   .as('tool_results');
 
 export async function registerTools(db: LobeChatDatabase, owner: TaskOwner, jobs: Job[]) {
@@ -212,8 +231,8 @@ export async function completeTool(db: LobeChatDatabase, owner: TaskOwner, data:
       and(
         toolPredicate(actionId),
         eq(tasks.parentId, dispatchKey(dispatchId)),
-        eq(tasks.userId, owner.userId),
-        owner.workspaceId ? eq(tasks.workspaceId, owner.workspaceId) : isNull(tasks.workspaceId),
+        sql`${tasks.userId} is not distinct from ${owner.userId}`,
+        sql`${tasks.workspaceId} is not distinct from ${owner.workspaceId ?? null}`,
         sql`${taskData}->>'dispatchId'=${dispatchId} and not jsonb_exists(${taskData},'receipt')`,
       ),
     )

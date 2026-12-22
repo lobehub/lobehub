@@ -56,7 +56,7 @@ const deployment = {
 };
 
 async function record(
-  { db, measure, samples, timings }: Awaited<ReturnType<typeof probe>>,
+  { db, measure, samples, timings, plans }: Awaited<ReturnType<typeof probe>>,
   steps: number,
   bytes: number,
   repetition: number,
@@ -89,6 +89,8 @@ async function record(
   try {
     await db.insert(agents).values({ id: agentId, userId });
     const before = await samples();
+    const tags = { steps, bytes, workload, repetition };
+    await plans?.enabled(true);
     const { operationId: turnId, generation } = await measure(phases.admit, () =>
       send({ maxSteps: Math.max(500, steps) }),
     );
@@ -107,6 +109,9 @@ async function record(
     const stepMs: number[] = [];
     let seenSeq = 1n;
     for (let runNo = 1; runNo <= steps; runNo++) {
+      if (runNo === 1) plans?.report({ ...tags, runNo: 'start' }, phases);
+      const capture = !!plans && [1, 20, 200, 500, steps - 1, steps].includes(runNo);
+      if (plans) await plans.enabled(capture);
       const start = performance.now();
       const attemptId = 'attempt-' + runNo;
       const input = create(StreamModelRequestSchema, {
@@ -174,6 +179,7 @@ async function record(
         }).runs[0],
       );
       stepMs.push(performance.now() - start);
+      if (capture) plans?.report({ ...tags, runNo }, phases);
     }
     const commit = create(CommitRequestSchema, {
       turnId,
@@ -185,6 +191,10 @@ async function record(
       delta: { case: 'result', value: result },
     });
     await measure(phases.commit, () => store.commit(commit));
+    if (plans) {
+      plans.report({ ...tags, runNo: 'end' }, phases);
+      await plans.enabled(false);
+    }
     const after = await samples();
     const [saved] = await db
       .select({ n: count() })
@@ -203,7 +213,7 @@ async function record(
     expect(phases.dispatch.spine + phases.finalize.spine + phases.commit.spine).toBe(0);
     expect(phases.dispatch.received).toBeGreaterThan(0);
     console.info(
-      'TURN_PROFILE',
+      plans ? 'INSTRUMENTED_TURN' : 'TURN_PROFILE',
       JSON.stringify({
         steps,
         workload,
@@ -250,7 +260,9 @@ it.skipIf(process.env.LOOP_TURN_PROFILE !== '1' || process.env.TEST_SERVER_DB !=
       if (workload !== 'plain' && workload !== 'tool' && workload !== 'approval')
         throw new Error('Unknown workload');
       const sizes = [1, 3, 20, 50, 200, 300, 400, 500, 816].filter(
-        (n) => n <= Number(process.env.LOOP_PROFILE_MAX ?? 816),
+        (n) =>
+          n >= Number(process.env.LOOP_PROFILE_MIN ?? 1) &&
+          n <= Number(process.env.LOOP_PROFILE_MAX ?? 816),
       );
       if (!sizes.length) throw new Error('Empty matrix');
       for (let repetition = 1; repetition <= repeats; repetition++)

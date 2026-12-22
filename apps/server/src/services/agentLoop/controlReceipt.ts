@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { LoopControlHead, LoopControlReceipt } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { commands } from '@/database/models/agentTurn/commands';
+import { commands, commandWindow } from '@/database/models/agentTurn/commands';
 import { agentLoopOutbox as jobs, agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { liveOperationSource, loopAccessNotRevoked } from '@/database/utils/operationSource';
@@ -181,7 +181,7 @@ async function projection(db: LobeChatDatabase, turnId: string, receipt: LoopCon
     .from(commands)
     .where(
       and(
-        eq(commands.turnId, turnId),
+        commandWindow(turnId, head.acceptedSeq, head.acceptedSeq),
         eq(commands.seq, head.acceptedSeq),
         sql`length(${commands.command})<=131072`,
       ),

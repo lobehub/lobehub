@@ -175,7 +175,7 @@ export async function deliverChild(
     const [current] = await parent.db
       .select({ owner: toolRequests.ownerTurn })
       .from(toolRequests)
-      .where(eq(toolRequests.id, child.actionId));
+      .where(eq(toolRequests.key, actionKey(child.actionId)));
     if (current?.owner !== parent.row.id) return;
     try {
       await assertStillAuthorized(parent);

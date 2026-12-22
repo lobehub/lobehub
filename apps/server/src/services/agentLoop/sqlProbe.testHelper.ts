@@ -5,6 +5,8 @@ import { expect } from 'vitest';
 import * as schema from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
+import { attachPlans } from './sqlPlans.testHelper';
+
 type Wire = { bytesRead: number; bytesWritten: number };
 export function empty() {
   return { sql: 0, tx: 0, spine: 0, reads: 0, writes: 0, received: 0, sent: 0, ms: 0, calls: 0 };
@@ -22,6 +24,8 @@ export async function probe(connectionString: string) {
   const socket = (client as unknown as { connection: { stream: Wire } }).connection.stream;
   const [info] = (await client.query("select current_setting('is_superuser') as admin")).rows;
   if (info.admin === 'on') await client.query('SET track_wal_io_timing=on');
+  const plans =
+    process.env.LOOP_PROFILE_PLANS === '1' ? await attachPlans(client, pool) : undefined;
   client.release();
   let total = empty();
   const times = new Map<ReturnType<typeof empty>, number[]>();
@@ -79,6 +83,7 @@ export async function probe(connectionString: string) {
   }) as unknown as LobeChatDatabase;
   async function measure<T>(bucket: ReturnType<typeof empty>, fn: () => Promise<T>) {
     total = bucket;
+    plans?.phase(bucket);
     const { bytesRead, bytesWritten } = socket;
     const started = performance.now();
     try {
@@ -91,9 +96,10 @@ export async function probe(connectionString: string) {
       times.get(bucket)!.push(elapsed);
       bucket.received += socket.bytesRead - bytesRead;
       bucket.sent += socket.bytesWritten - bytesWritten;
+      plans?.phase();
       total = empty();
       expect(connects).toBe(1);
     }
   }
-  return { db, measure, samples, timings, close: () => pool.end() };
+  return { db, measure, samples, timings, plans, close: () => pool.end() };
 }
