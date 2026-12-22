@@ -1,28 +1,17 @@
 // Note: To make the code more logic and readable, we just disable the auto sort key eslint rule
 // DON'T REMOVE THE FIRST LINE
-import { TRACING_SCENARIOS } from '@lobechat/const';
+
 import {
-  chainSummaryTitle,
-  TOPIC_TITLE_JSON_SCHEMA,
-  TOPIC_TITLE_PROMPT_VERSION,
-} from '@lobechat/prompts';
-import {
-  type ChatTopicMetadata,
   type HeterogeneousReasoningEffort,
   type HeterogeneousSpeedMode,
-  type MessageMapScope,
-  RequestTrigger,
   type UIChatMessage,
   type UpdateTopicMetadataInput,
 } from '@lobechat/types';
-import { toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { t } from 'i18next';
 import type { AiModelReasoningConfig } from 'model-bank';
+import type { SWRResponse } from 'swr';
 import useSWR from 'swr';
-import { type SWRResponse } from 'swr';
 
-import { LOADING_FLAT } from '@/const/message';
 import {
   createReplicaSlice,
   linkReplicaEntity,
@@ -34,32 +23,15 @@ import { subscribeCacheScope } from '@/libs/replica/cacheScopeEvents';
 import { mutate } from '@/libs/swr';
 import { cronKeys, topicKeys } from '@/libs/swr/keys';
 import { getCacheScope } from '@/libs/swr/useCacheScope';
-import { aiChatService } from '@/services/aiChat';
-import { messageService } from '@/services/message';
 import type { TopicBatchDeleteScope } from '@/services/topic';
 import { topicService } from '@/services/topic';
-import { getAiInfraStoreState } from '@/store/aiInfra';
-import { aiModelSelectors } from '@/store/aiInfra/slices/aiModel/selectors';
-import { type ChatStore } from '@/store/chat';
-import { snapshotAgentModel, snapshotAgentReasoning } from '@/store/chat/utils/snapshotAgentModel';
+import type { ChatStore } from '@/store/chat';
 import { topicMapKey, type TopicMapScope } from '@/store/chat/utils/topicMapKey';
-import {
-  isAudioOnlyFirstUserMessage,
-  normalizeTopicTitleMessages,
-} from '@/store/chat/utils/topicTitle';
 import { useGlobalStore } from '@/store/global';
-import { getHomeStoreState } from '@/store/home';
-import { type StoreSetter } from '@/store/types';
-import { useUserStore } from '@/store/user';
-import {
-  systemAgentSelectors,
-  userGeneralSettingsSelectors,
-  userProfileSelectors,
-} from '@/store/user/selectors';
+import type { StoreSetter } from '@/store/types';
 import { type ChatTopic, type ChatTopicStatus, type CreateTopicParams } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
-import { displayMessageSelectors } from '../../message/selectors';
 import { type PendingNewTopicDirectory, type TopicData } from '../initialState';
 import { type PendingTopicStatusSource, PendingTopicStatusWrites } from '../pendingStatusWrites';
 import {
@@ -72,14 +44,18 @@ import {
   topicListResource,
   topicListViewFields,
 } from '../projection';
-import { type ChatTopicDispatch } from '../reducer';
+import type { ChatTopicDispatch } from '../reducer';
 import { topicSelectors } from '../selectors';
 import { createTopicDetailSlice, type RunWatch, useTopicDetailSync } from '../topicDetail';
+import { createTopicCreationActions } from './creation';
+import { persistTopicMetadata } from './metadata';
+import { createTopicModelPins } from './modelPins';
+import { createTopicRemovalActions, type RemoveUnstarredTopicOptions } from './removal';
+import { createTopicRunRecovery } from './runRecovery';
+import { createTopicSwitch, type SwitchTopicOptions } from './switchTopic';
+import { createTopicTitleActions } from './titles';
 
 const n = setNamespace('t');
-
-const STALE_RUNNING_TOPIC_TIMEOUT = 2 * 60 * 60 * 1000;
-const STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE = 500;
 
 /**
  * Max message prefetches fired per topic-list fetch for freshly-unread topics.
@@ -106,79 +82,8 @@ type CronTopicsGroupWithJobInfo = {
   topics: ChatTopic[];
 };
 
-type RunningTopicForWatchdog = Omit<ChatTopic, 'updatedAt'> & {
-  agentId?: string | null;
-  groupId?: string | null;
-  updatedAt: Date | number | string;
-};
-
-type TopicPatchScope = {
-  agentId?: string;
-  groupId?: string;
-  scope?: TopicMapScope;
-};
-
-/**
- * Options for switchTopic action
- */
-export interface SwitchTopicOptions {
-  /**
-   * Clear the _new key data even when switching to an existing topic
-   * This is useful when creating a new topic, where the _new key data should be cleared
-   * @default false
-   */
-  clearNewKey?: boolean;
-  /**
-   * The conversation whose `_new` bucket the cleanup should target. Send
-   * flows pass the conversation the send started from: when the navigation
-   * guard drops the switch, the user may be viewing a different agent/group,
-   * and cleaning up by current view would wipe that view's blank bucket
-   * instead of the send's own. Omit to clean by the current view (legacy).
-   */
-  clearNewKeyContext?: {
-    agentId: string;
-    groupId?: string | null;
-    scope?: MessageMapScope;
-  };
-  /**
-   * Only apply the switch while the active agent still matches. Send flows
-   * pin the agent they started from: the topic guard cannot tell two blank
-   * views apart (both have `activeTopicId === null`), so without this a send
-   * from agent A's blank view would adopt its minted topic while the user is
-   * on agent B's blank view. Omit the option to skip the check.
-   */
-  onlyIfActiveAgentId?: string | null;
-  /**
-   * Only apply the switch while the active group still matches — the
-   * group-scope counterpart of `onlyIfActiveAgentId`.
-   */
-  onlyIfActiveGroupId?: string | null;
-  /**
-   * Only apply the switch while the user is still on one of these conversation
-   * buckets. Send flows pass every bucket their conversation can currently live
-   * under — the client-minted topic id before the server confirms it, the
-   * persisted id after the re-key — so a continuation whose await the user
-   * navigated away from skips the switch instead of yanking the UI (and the
-   * URL) back to the sent topic. Include `null` to allow the blank
-   * new-conversation view. Omit the option to always apply the switch.
-   */
-  onlyIfActiveTopicIn?: ReadonlyArray<string | null>;
-  /**
-   * Explicit scope for clearing new key data
-   * If not provided, will be inferred from store state (activeGroupId)
-   */
-  scope?: MessageMapScope;
-  /**
-   * Skip refreshing messages after switching topic
-   * @default false
-   */
-  skipRefreshMessage?: boolean;
-}
-
-export interface RemoveUnstarredTopicOptions {
-  /** Restrict the bulk delete to topics created by the signed-in user. */
-  onlyOwn?: boolean;
-}
+export type { RemoveUnstarredTopicOptions } from './removal';
+export type { SwitchTopicOptions } from './switchTopic';
 
 type Setter = StoreSetter<ChatStore>;
 
@@ -189,15 +94,12 @@ export class ChatTopicActionImpl {
   readonly #get: () => ChatStore;
   readonly #set: Setter;
 
-  // Monotonic token for switchTopic. Each call increments it and captures a
-  // local copy; after awaited work, a mismatch means a newer switch has
-  // started and our continuation is stale — drop it rather than let it
-  // clobber the newer topic (see ).
-  #switchTopicEpoch = 0;
-
-  #staleRunningTopicCleanupInFlight = false;
-
-  #summarizingTopicTitleIds = new Set<string>();
+  readonly #creation;
+  readonly #titles;
+  readonly #modelPins;
+  readonly #recovery;
+  readonly #switchTopic;
+  readonly #removal;
 
   /**
    * Three local-first resources over the same entity, each owning ONE store
@@ -218,6 +120,21 @@ export class ChatTopicActionImpl {
     void _api;
     this.#set = set;
     this.#get = get;
+
+    this.#creation = createTopicCreationActions({ get, set });
+    this.#titles = createTopicTitleActions(get);
+    this.#modelPins = createTopicModelPins({ get, set });
+    this.#recovery = createTopicRunRecovery({
+      get,
+      pendingTopicStatusWrites: this.#pendingTopicStatusWrites,
+      updateTopicStatus: (params) => this.updateTopicStatus(params),
+    });
+    this.#switchTopic = createTopicSwitch({ get, set });
+    this.#removal = createTopicRemovalActions({
+      get,
+      removeTopicDetails: this.#removeTopicDetails,
+    });
+
     // In-flight first-send rows: kept across refetches, never persisted.
     const isClientOnly = (topic: ChatTopic) => get().creatingTopicIds.includes(topic.id);
     this.#topicList = createReplicaSlice(topicListResource, {
@@ -286,229 +203,22 @@ export class ChatTopicActionImpl {
   setPendingNewTopicModel = (value?: ChatStore['pendingNewTopicModel']): void =>
     this.#set({ pendingNewTopicModel: value }, false, n('setPendingNewTopicModel'));
 
-  openNewTopicOrSaveTopic = async (): Promise<void> => {
-    const { switchTopic, saveToTopic, refreshMessages, activeTopicId } = this.#get();
-    // An explicit new topic drops what a group "+" or a carried model staged: a plain conversation.
-    this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
-    const hasTopic = !!activeTopicId;
+  openNewTopicOrSaveTopic = (): Promise<void> => this.#creation.openNewTopicOrSaveTopic();
+  createTopic = (sessionId?: string): Promise<string | undefined> =>
+    this.#creation.createTopic(sessionId);
+  saveToTopic = (sessionId?: string): Promise<string | undefined> =>
+    this.#creation.saveToTopic(sessionId);
+  duplicateTopic = (id: string): Promise<void> => this.#creation.duplicateTopic(id);
+  forkTopic = (messageId: string): Promise<string | undefined> =>
+    this.#creation.forkTopic(messageId);
+  importTopic = (data: string): Promise<string | undefined> => this.#creation.importTopic(data);
+  internal_createTopic = (params: CreateTopicParams): Promise<string> =>
+    this.#creation.internal_createTopic(params);
 
-    if (hasTopic) switchTopic(null);
-    else {
-      // A send from the new-topic view may still be in flight (the `_new`
-      // context holds only optimistic tmp_* messages while the run itself
-      // creates the real topic). Saving here would archive those tmp ids into
-      // a spurious "Default Topic" and race the in-flight topic creation,
-      // leaving the real topic's loading state stuck until reload. Skip:
-      // the running send owns topic creation. Entry buttons are disabled via
-      // the same selector, so this guard only backstops hotkey/command paths.
-      if (topicSelectors.isNewTopicSendInFlight(this.#get())) return;
-
-      await saveToTopic();
-      refreshMessages();
-    }
-  };
-
-  createTopic = async (sessionId?: string): Promise<string | undefined> => {
-    const { activeAgentId, internal_createTopic } = this.#get();
-
-    const messages = displayMessageSelectors.activeDisplayMessages(this.#get());
-
-    this.#set({ creatingTopic: true }, false, n('creatingTopic/start'));
-    const targetSessionId = sessionId || activeAgentId;
-    const modelSnapshot = snapshotAgentModel(targetSessionId);
-    const reasoningSnapshot = await snapshotAgentReasoning(targetSessionId, modelSnapshot);
-    const topicId = await internal_createTopic({
-      ...modelSnapshot,
-      ...(reasoningSnapshot ? { metadata: reasoningSnapshot } : {}),
-      title: t('defaultTitle', { ns: 'topic' }),
-      messages: messages.map((m) => m.id),
-      sessionId: targetSessionId,
-    });
-    this.#set({ creatingTopic: false }, false, n('creatingTopic/end'));
-
-    return topicId;
-  };
-
-  saveToTopic = async (sessionId?: string): Promise<string | undefined> => {
-    // if there is no message, stop
-    const messages = displayMessageSelectors.activeDisplayMessages(this.#get());
-    if (messages.length === 0) return;
-
-    const { activeAgentId, summaryTopicTitle, internal_createTopic } = this.#get();
-    const targetSessionId = sessionId || activeAgentId;
-
-    // 1. create topic and bind these messages
-    const modelSnapshot = snapshotAgentModel(targetSessionId);
-    const reasoningSnapshot = await snapshotAgentReasoning(targetSessionId, modelSnapshot);
-    const topicId = await internal_createTopic({
-      ...modelSnapshot,
-      ...(reasoningSnapshot ? { metadata: reasoningSnapshot } : {}),
-      title: t('defaultTitle', { ns: 'topic' }),
-      messages: messages.map((m) => m.id),
-      sessionId: targetSessionId,
-    });
-
-    // 2. auto summary topic Title — fire-and-forget; the title streams into the
-    // row as it generates, no separate loading affordance needed.
-    void summaryTopicTitle(topicId, messages).catch((error) => {
-      console.error('[saveToTopic] Failed to summarize topic title:', error);
-    });
-
-    return topicId;
-  };
-
-  duplicateTopic = async (id: string): Promise<void> => {
-    const { refreshTopic, switchTopic } = this.#get();
-
-    const topic = topicSelectors.getTopicById(id)(this.#get());
-    if (!topic) return;
-
-    const newTitle = t('duplicateTitle', { ns: 'chat', title: topic?.title });
-
-    const loadingToast = toast.loading(t('duplicateLoading', { ns: 'topic' }));
-
-    const newTopicId = await topicService.cloneTopic(id, newTitle);
-    await refreshTopic();
-    loadingToast.close();
-    toast.success(t('duplicateSuccess', { ns: 'topic' }));
-
-    await switchTopic(newTopicId);
-  };
-
-  /**
-   * Fork the active topic from one of its messages: copy the conversation
-   * prefix (first message → `messageId`) into a separate new topic, then switch
-   * to it. The source topic keeps its full history untouched.
-   */
-  forkTopic = async (messageId: string): Promise<string | undefined> => {
-    const { activeTopicId, refreshTopic, switchTopic } = this.#get();
-    if (!activeTopicId) return;
-
-    const topic = topicSelectors.getTopicById(activeTopicId)(this.#get());
-
-    const loadingToast = toast.loading(t('forkLoading', { ns: 'topic' }));
-
-    try {
-      const newTopicId = await topicService.forkTopic({
-        id: activeTopicId,
-        messageId,
-        newTitle: t('forkTitle', { ns: 'topic', title: topic?.title ?? '' }),
-      });
-
-      await refreshTopic();
-      await switchTopic(newTopicId);
-      toast.success(t('forkSuccess', { ns: 'topic' }));
-
-      return newTopicId;
-    } catch (error) {
-      console.error('[forkTopic] Failed to fork topic:', error);
-      toast.error(t('forkFailed', { ns: 'topic' }));
-    } finally {
-      loadingToast.close();
-    }
-  };
-
-  importTopic = async (data: string): Promise<string | undefined> => {
-    const { activeAgentId, activeGroupId, refreshTopic, switchTopic } = this.#get();
-
-    if (!activeAgentId) return;
-
-    const loadingToast = toast.loading(t('importLoading', { ns: 'topic' }));
-
-    try {
-      const result = await topicService.importTopic({
-        agentId: activeAgentId,
-        data,
-        groupId: activeGroupId,
-      });
-
-      await refreshTopic();
-      loadingToast.close();
-      toast.success(t('importSuccess', { count: result.messageCount, ns: 'topic' }));
-
-      await switchTopic(result.topicId);
-
-      return result.topicId;
-    } catch (error) {
-      loadingToast.close();
-      toast.error(t('importError', { ns: 'topic' }));
-      console.error('[importTopic] Failed:', error);
-      return undefined;
-    }
-  };
-
-  summaryTopicTitle = async (topicId: string, messages: UIChatMessage[]): Promise<void> => {
-    const { internal_updateTopicTitleInSummary } = this.#get();
-    const topic =
-      topicSelectors.getTopicById(topicId)(this.#get()) ??
-      (await topicService.getTopicDetail(topicId));
-    if (!topic) return;
-
-    const messagesForTitle = normalizeTopicTitleMessages(messages);
-
-    // A voice-only first message has no text until the assistant responds. Do not
-    // replace the visible default title with a loading placeholder for an empty
-    // summary request; the run lifecycle retries with the completed reply.
-    const hasTextContent = messagesForTitle.some((message) => {
-      const content = message.content?.trim();
-      return !!content && !(message.role === 'assistant' && content === LOADING_FLAT);
-    });
-    if (!hasTextContent && isAudioOnlyFirstUserMessage(messagesForTitle)) return;
-    if (this.#summarizingTopicTitleIds.has(topicId)) return;
-
-    this.#summarizingTopicTitleIds.add(topicId);
-
-    // Keep an optimistic title like "阅读下面..." stable while AI rename runs;
-    // otherwise the sidebar flickers `title -> ... -> final title`.
-    const shouldShowPlaceholder = !topic.title || topic.title === LOADING_FLAT;
-
-    if (shouldShowPlaceholder) internal_updateTopicTitleInSummary(topicId, LOADING_FLAT);
-
-    const restorePreviousTitle = () => {
-      if (shouldShowPlaceholder) internal_updateTopicTitleInSummary(topicId, topic.title);
-    };
-
-    // Get current agent for topic
-    const { model, provider } = systemAgentSelectors.topic(useUserStore.getState());
-
-    // Structured generation, the same way `SystemAgentService.generateTopicTitle`
-    // does it: the chain asks for `TOPIC_TITLE_JSON_SCHEMA`, so read the title
-    // off the parsed object. Streaming a completion here used to write the raw
-    // answer to `topic.title`, which named topics `{"title":"简单问候"}`.
-    try {
-      const { data } = await aiChatService.generateJSON(
-        {
-          ...chainSummaryTitle(
-            messagesForTitle,
-            userGeneralSettingsSelectors.currentResponseLanguage(useUserStore.getState()),
-          ),
-          metadata: { topicId, trigger: RequestTrigger.TopicTitle },
-          model,
-          provider,
-          schema: TOPIC_TITLE_JSON_SCHEMA,
-          tracing: {
-            promptVersion: TOPIC_TITLE_PROMPT_VERSION,
-            scenario: TRACING_SCENARIOS.TopicTitle,
-            schemaName: TOPIC_TITLE_JSON_SCHEMA.name,
-            topicId,
-          },
-        },
-        new AbortController(),
-      );
-
-      const title = (data as { title?: string } | undefined)?.title?.trim();
-      // An empty result must not blank the title — the placeholder would
-      // otherwise stay in the sidebar forever.
-      if (!title) return restorePreviousTitle();
-
-      await this.#get().internal_updateTopic(topicId, { title });
-    } catch (error) {
-      console.error('[summaryTopicTitle] failed to generate a title:', error);
-      restorePreviousTitle();
-    } finally {
-      this.#summarizingTopicTitleIds.delete(topicId);
-    }
-  };
+  summaryTopicTitle = (topicId: string, messages: UIChatMessage[]): Promise<void> =>
+    this.#titles.summaryTopicTitle(topicId, messages);
+  autoRenameTopicTitle = (id: string, topicAgentId?: string): Promise<void> =>
+    this.#titles.autoRenameTopicTitle(id, topicAgentId);
 
   markTopicCompleted = async (id: string): Promise<void> => {
     await this.#get().internal_updateTopic(id, { completedAt: new Date(), status: 'completed' });
@@ -556,301 +266,36 @@ export class ChatTopicActionImpl {
     );
   };
 
-  updateTopicMetadata = async (id: string, metadata: UpdateTopicMetadataInput): Promise<void> => {
-    const topic = topicSelectors.getTopicById(id)(this.#get());
-    // A new engine binding is permanent. Do not route sends through it
-    // until the host has acknowledged this branch and its edit permissions.
-    if (!topic || metadata.harness === 'go-v1') {
-      await topicService.updateTopicMetadata(id, metadata);
-      const latest = topicSelectors.getTopicById(id)(this.#get());
-      if (metadata.harness === 'go-v1' && latest) {
-        this.#get().internal_dispatchTopic({
-          type: 'updateTopic',
-          id,
-          value: { metadata: { ...latest.metadata, ...metadata } },
-        });
-      }
-      await this.#get()
-        .refreshTopic()
-        .catch(() => undefined);
-      return;
-    }
-
-    // Optimistic update with merged metadata
-    const mergedMetadata = { ...topic.metadata, ...metadata };
-    this.#get().internal_dispatchTopic({
-      type: 'updateTopic',
-      id,
-      value: { metadata: mergedMetadata },
-    });
-
-    try {
-      await topicService.updateTopicMetadata(id, metadata);
-    } catch (error) {
-      this.#get().internal_dispatchTopic({
-        type: 'updateTopic',
-        id,
-        value: { metadata: topic.metadata },
-      });
-      throw error;
-    }
-    await this.#get()
-      .refreshTopic()
-      .catch(() => undefined);
-  };
+  updateTopicMetadata = (id: string, metadata: UpdateTopicMetadataInput): Promise<void> =>
+    persistTopicMetadata({ id, metadata }, this.#get);
 
   updateTopicTitle = async (id: string, title: string): Promise<void> => {
     await this.#get().internal_updateTopic(id, { title });
   };
 
-  /**
-   * Pin a model to a topic by writing the top-level `topics.model`/`provider`
-   * columns (the config source of truth), NOT metadata. Called when the user
-   * switches model while a topic is active so each topic keeps its own model
-   * (see the ChatInput Model control); generation + ChatInput display read it
-   * back via `topicSelectors.getTopicModelById`.
-   */
-  updateTopicModel = async (
-    id: string,
-    { model, provider }: { model: string; provider: string },
-  ): Promise<void> => {
-    await this.#enqueueTopicEffortWrite(id, async () => {
-      // The effort pin belongs to the model it was taken for (the param names
-      // are model-specific), so switching model re-snapshots it from the user's
-      // config for the new model — same "remembers what it started with" rule.
-      const reasoningConfig = await this.#get().internal_resolveTopicReasoningSnapshot({
-        model,
-        provider,
-      });
-      await this.#writeTopicModelPin(id, {
-        metadata: reasoningConfig ? { reasoningConfig } : undefined,
-        model,
-        provider,
-      });
-    });
-  };
-
-  /**
-   * Model + pin land in one server write (`topic.updateTopicModel`) so a run or
-   * a concurrent switch can never see the new model with the old model's pin.
-   * Optimistically mirrors the server merge: `reasoningConfig` is replaced,
-   * `heteroEffort` and `heteroSpeed` only when given.
-   */
-  #writeTopicModelPin = async (
-    id: string,
-    value: {
-      metadata?: Pick<ChatTopicMetadata, 'heteroEffort' | 'heteroSpeed' | 'reasoningConfig'>;
-      model: string;
-      provider: string;
-    },
-  ): Promise<void> => {
-    const { activeAgentId, activeGroupId } = this.#get();
-    const containerKey =
-      topicSelectors.getTopicContainerKeyById(id)(this.#get()) ??
-      topicMapKey({ agentId: activeAgentId, groupId: activeGroupId });
-    const previous = topicSelectors.getTopicById(id)(this.#get());
-    const { reasoningConfig: _stale, ...rest } = previous?.metadata ?? {};
-    this.#get().internal_dispatchTopic({
-      containerKey,
-      id,
-      type: 'updateTopic',
-      value: {
-        metadata: { ...rest, ...value.metadata },
-        model: value.model,
-        provider: value.provider,
-      },
-    });
-
-    try {
-      await topicService.updateTopicModel(id, value);
-    } catch (error) {
-      if (previous) {
-        this.#get().internal_dispatchTopic({
-          containerKey,
-          id,
-          type: 'updateTopic',
-          value: {
-            model: previous.model,
-            provider: previous.provider,
-            metadata: previous.metadata,
-          },
-        });
-      }
-      await this.#recoverTopicPinWrite(containerKey, error);
-    }
-    await this.#get().refreshTopic(containerKey);
-  };
-
-  /**
-   * Resolve the user-level reasoning config to pin for `model`, fetching it when
-   * not cached yet. Returns `undefined` for models without reasoning extend
-   * params (nothing to pin).
-   */
-  internal_resolveTopicReasoningSnapshot = async ({
-    model,
-    provider,
-  }: {
+  updateTopicModel = (id: string, value: { model: string; provider: string }): Promise<void> =>
+    this.#modelPins.updateTopicModel(id, value);
+  internal_resolveTopicReasoningSnapshot = (params: {
     model: string;
     provider: string;
-  }): Promise<AiModelReasoningConfig | undefined> => {
-    const aiInfraStore = getAiInfraStoreState();
-    if (!aiModelSelectors.isModelHasReasoningControls(model, provider)(aiInfraStore)) return;
-
-    await aiInfraStore.ensureModelReasoningConfig(model, provider);
-    return aiModelSelectors.modelReasoningPin(model, provider)(getAiInfraStoreState());
-  };
-
-  /**
-   * Change the reasoning effort / mode of one topic without touching the
-   * user-level model-instance config. The patch is merged over the topic's
-   * current pin (seeded with `base` — normally the user-level config — when the
-   * topic has no pin yet), so a topic that only ever changed its effort still
-   * keeps the user's reasoning mode.
-   */
-  updateTopicReasoningConfig = async (
+  }): Promise<AiModelReasoningConfig | undefined> =>
+    this.#modelPins.internal_resolveTopicReasoningSnapshot(params);
+  updateTopicReasoningConfig = (
     id: string,
     patch: AiModelReasoningConfig,
     base?: AiModelReasoningConfig,
-  ): Promise<void> => {
-    await this.#enqueueTopicEffortWrite(id, async () => {
-      const current = topicSelectors.getTopicById(id)(this.#get())?.metadata?.reasoningConfig;
-      await this.#writeTopicEffortPin(id, {
-        reasoningConfig: { ...(current ?? base), ...patch },
-      });
-    });
-  };
-
-  /** Pin a heterogeneous agent's reasoning effort to one topic (`metadata.heteroEffort`). */
-  updateTopicHeteroEffort = async (
+  ): Promise<void> => this.#modelPins.updateTopicReasoningConfig(id, patch, base);
+  updateTopicHeteroEffort = (id: string, effort: HeterogeneousReasoningEffort): Promise<void> =>
+    this.#modelPins.updateTopicHeteroEffort(id, effort);
+  updateTopicHeteroPin = (
     id: string,
-    effort: HeterogeneousReasoningEffort,
-  ): Promise<void> => {
-    await this.#enqueueTopicEffortWrite(id, () =>
-      this.#writeTopicEffortPin(id, { heteroEffort: effort }),
-    );
-  };
-
-  /**
-   * Apply a heterogeneous (Claude Code / Codex) model, effort and speed
-   * selection to one topic. When the selector pairs a model switch with an
-   * effort or speed reset (the new model does not support it) everything lands
-   * in the same write, so the topic never carries a model with a pin it cannot run.
-   */
-  updateTopicHeteroPin = async (
-    id: string,
-    {
-      effort,
-      model,
-      provider,
-      speed,
-    }: {
+    pin: {
       effort?: HeterogeneousReasoningEffort;
       model?: string;
       provider: string;
       speed?: HeterogeneousSpeedMode;
     },
-  ): Promise<void> => {
-    const metadata: Pick<ChatTopicMetadata, 'heteroEffort' | 'heteroSpeed'> = {
-      ...(effort === undefined ? {} : { heteroEffort: effort }),
-      ...(speed === undefined ? {} : { heteroSpeed: speed }),
-    };
-    const hasMetadata = Object.keys(metadata).length > 0;
-    if (model === undefined && !hasMetadata) return;
-
-    /** Model resets and later effort/speed selections must share one persistence order. */
-    await this.#enqueueTopicEffortWrite(id, () =>
-      model === undefined
-        ? this.#writeTopicEffortPin(id, metadata)
-        : this.#writeTopicModelPin(id, {
-            metadata: hasMetadata ? metadata : undefined,
-            model,
-            provider,
-          }),
-    );
-  };
-
-  #topicEffortWrites = new Map<string, Promise<void>>();
-
-  /** Serialize the full optimistic write/RPC/refresh cycle so earlier selections cannot land last. */
-  #enqueueTopicEffortWrite = async (id: string, write: () => Promise<void>): Promise<void> => {
-    const previous = this.#topicEffortWrites.get(id);
-    /** Failures already revalidate and toast; a rejected write must not poison the next selection. */
-    const pending = (previous ? previous.catch(() => {}) : Promise.resolve()).then(write);
-    this.#topicEffortWrites.set(id, pending);
-    this.#set(
-      (s) => ({
-        topicEffortUpdatingIds: s.topicEffortUpdatingIds.includes(id)
-          ? s.topicEffortUpdatingIds
-          : [...s.topicEffortUpdatingIds, id],
-      }),
-      false,
-      n('topicEffort/start'),
-    );
-    try {
-      await pending;
-    } finally {
-      if (this.#topicEffortWrites.get(id) === pending) {
-        this.#topicEffortWrites.delete(id);
-        this.#set(
-          (s) => ({ topicEffortUpdatingIds: s.topicEffortUpdatingIds.filter((key) => key !== id) }),
-          false,
-          n('topicEffort/end'),
-        );
-      }
-    }
-  };
-
-  /**
-   * `updateTopicMetadata` shows the new value optimistically and has no
-   * rollback, so a failed effort write would leave the picker (and client-side
-   * generation) on a value that was never persisted. Revalidate and tell the
-   * user, mirroring `updateModelReasoningConfig` for the user-level default.
-   */
-  #writeTopicEffortPin = async (
-    id: string,
-    metadata: Pick<ChatTopicMetadata, 'heteroEffort' | 'heteroSpeed' | 'reasoningConfig'>,
-  ): Promise<void> => {
-    const { activeAgentId, activeGroupId } = this.#get();
-    const containerKey =
-      topicSelectors.getTopicContainerKeyById(id)(this.#get()) ??
-      topicMapKey({ agentId: activeAgentId, groupId: activeGroupId });
-    const previous = topicSelectors.getTopicById(id)(this.#get());
-    if (!previous) return;
-    this.#get().internal_dispatchTopic({
-      containerKey,
-      id,
-      type: 'updateTopic',
-      value: { metadata: { ...previous.metadata, ...metadata } },
-    });
-    try {
-      await topicService.updateTopicMetadata(id, metadata);
-    } catch (error) {
-      if (previous) {
-        this.#get().internal_dispatchTopic({
-          containerKey,
-          id,
-          type: 'updateTopic',
-          value: { metadata: previous.metadata },
-        });
-      }
-      await this.#recoverTopicPinWrite(containerKey, error);
-    }
-    await this.#get().refreshTopic(containerKey);
-  };
-
-  /** Local rollback must survive an offline refresh and preserve the original write failure. */
-  #recoverTopicPinWrite = async (
-    containerKey: string | undefined,
-    error: unknown,
-  ): Promise<never> => {
-    toast.error(t('reasoningEffort.updateFailed', { ns: 'chat' }));
-    try {
-      await this.#get().refreshTopic(containerKey);
-    } catch (refreshError) {
-      console.error('[topicPin] Failed to revalidate after rollback:', refreshError);
-    }
-    throw error;
-  };
+  ): Promise<void> => this.#modelPins.updateTopicHeteroPin(id, pin);
 
   /** Optimistic status writes a refetch must not clobber — see {@link PendingTopicStatusWrites}. */
   #pendingTopicStatusWrites = new PendingTopicStatusWrites();
@@ -1054,192 +499,9 @@ export class ChatTopicActionImpl {
     );
   };
 
-  #getTopicUpdatedAt = (topic: RunningTopicForWatchdog): number | undefined => {
-    const timestamp =
-      typeof topic.updatedAt === 'number' ? topic.updatedAt : new Date(topic.updatedAt).getTime();
-
-    return Number.isFinite(timestamp) ? timestamp : undefined;
-  };
-
-  #hasAliveOperationForTopic = (topicId: string): boolean => {
-    const operations = Object.values(this.#get().operations);
-
-    return operations.some((operation) => {
-      if (operation.status !== 'running') return false;
-      if (operation.metadata.isAborting) return false;
-      if (operation.abortController.signal.aborted) return false;
-
-      return operation.context.topicId === topicId;
-    });
-  };
-
-  #getStaleRunningTopicPatchScope = (topic: RunningTopicForWatchdog): TopicPatchScope => {
-    const groupId = topic.groupId ?? undefined;
-
-    // Group main topic rows are persisted with the supervisor agentId, but the
-    // sidebar topic bucket is `group_${groupId}`. Patch that bucket explicitly
-    // instead of falling into `group_agent_${groupId}_${agentId}`.
-    if (groupId) return { groupId, scope: 'group' };
-
-    return { agentId: topic.agentId ?? undefined };
-  };
-
-  #clearStaleRunningOperationMetadata = async (
-    topic: RunningTopicForWatchdog,
-    patchScope: TopicPatchScope,
-  ): Promise<void> => {
-    if (!topic.metadata?.runningOperation) return;
-
-    const key = topicMapKey(patchScope);
-    const currentTopic = this.#get().topicDataMap[key]?.items.find((item) => item.id === topic.id);
-    const metadata = currentTopic?.metadata ?? topic.metadata;
-
-    await topicService.updateTopicMetadata(topic.id, { runningOperation: null });
-
-    this.#get().internal_dispatchTopic({
-      ...patchScope,
-      id: topic.id,
-      type: 'updateTopic',
-      value: { metadata: { ...metadata, runningOperation: null } },
-    });
-  };
-
-  cleanupStaleRunningTopics = async (): Promise<number> => {
-    if (this.#staleRunningTopicCleanupInFlight) return 0;
-
-    this.#staleRunningTopicCleanupInFlight = true;
-
-    try {
-      const runningTopics = (await topicService.queryTopics({
-        pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
-        statuses: ['running'],
-      })) as RunningTopicForWatchdog[];
-
-      const now = Date.now();
-      const staleTopics = runningTopics.filter((topic) => {
-        const updatedAt = this.#getTopicUpdatedAt(topic);
-        if (!updatedAt) return false;
-        if (now - updatedAt <= STALE_RUNNING_TOPIC_TIMEOUT) return false;
-
-        return !this.#hasAliveOperationForTopic(topic.id);
-      });
-
-      const cleanedResults = await Promise.all(
-        staleTopics.map(async (topic) => {
-          try {
-            const patchScope = this.#getStaleRunningTopicPatchScope(topic);
-
-            await this.#clearStaleRunningOperationMetadata(topic, patchScope);
-
-            await this.updateTopicStatus({
-              ...patchScope,
-              status: 'active',
-              topicId: topic.id,
-            });
-
-            return true;
-          } catch (err) {
-            console.error('[cleanupStaleRunningTopics] retire stale topic failed:', err);
-            return false;
-          }
-        }),
-      );
-
-      // Mirror sweep: a run the SERVER has already retired can still leave this
-      // tab holding a `running` local op — its terminal frame never landed (a
-      // lost socket, a hibernated DO buffer, or an intervention continuation
-      // dispatched on a new operation). Such a topic is idle on the server, so it
-      // never appears in the `statuses: ['running']` query above; derive the
-      // candidates from the local op map instead. Fire-and-forget: the sidebar
-      // should not wait on a per-topic server read.
-      void this.#get()
-        .settleAllUnbackedTopicRuns()
-        .catch((err) =>
-          console.error('[cleanupStaleRunningTopics] unbacked local run sweep failed:', err),
-        );
-
-      const cleanedCount = cleanedResults.filter(Boolean).length;
-
-      if (cleanedCount > 0) {
-        void getHomeStoreState().refreshAgentList?.();
-      }
-
-      return cleanedCount;
-    } catch (err) {
-      console.error('[cleanupStaleRunningTopics] failed:', err);
-      return 0;
-    } finally {
-      this.#staleRunningTopicCleanupInFlight = false;
-    }
-  };
-
-  /**
-   * Fold scheduled work's server-side transition into the topic map. The watcher
-   * calls this on entry and while the schedule is due. A dispatch also refreshes
-   * the transcript so gateway reconnect can anchor to the new assistant row.
-   */
-  syncScheduledTopicRun = async (topicId: string): Promise<boolean> => {
-    const stored = topicSelectors.getTopicById(topicId)(this.#get());
-    // Only a topic the store believes is parked needs syncing; anything else
-    // already has a live update path (or isn't loaded in the active bucket).
-    if (stored?.status !== 'scheduled') return false;
-
-    const fetched = await topicService.getTopicDetail(topicId);
-    if (!fetched) return false;
-
-    // Same funnel every other server-sourced row goes through. It matters most
-    // here: `updateTopicStatus` dispatches `scheduled` optimistically and
-    // persists afterwards, and that dispatch is what arms this watch — so this
-    // fetch routinely overtakes the write and answers with the PRE-schedule row.
-    // Unreconciled, folding it in would revert the schedule the user just made
-    // (the button reading as a no-op until pressed a second time). The pin is
-    // dropped when the persist fails, so a write that never reached the DB
-    // still reverts here.
-    const fresh = this.#pendingTopicStatusWrites.apply(fetched, 'server');
-    if (fresh.status !== fetched.status) return false;
-
-    // A first send can wait for its device before it starts creating the checkout.
-    const stillScheduled = fresh.status === 'scheduled' && !!fresh.metadata?.scheduledRun;
-    if (stillScheduled) {
-      const pending = fresh.metadata?.scheduledRun;
-      const previous = stored.metadata?.scheduledRun;
-      if (
-        pending?.kind !== 'worktree_start' ||
-        previous?.kind !== 'worktree_start' ||
-        !!pending.waitingForDevice === !!previous.waitingForDevice
-      )
-        return false;
-    }
-
-    // Re-check after the await: a topic/agent switch mid-flight means the
-    // active bucket no longer holds this row — don't patch a foreign bucket.
-    if (topicSelectors.getTopicById(topicId)(this.#get())?.status !== 'scheduled') return false;
-
-    this.#get().internal_dispatchTopic(
-      {
-        id: topicId,
-        type: 'updateTopic',
-        value: { metadata: fresh.metadata, status: fresh.status },
-      },
-      n('syncScheduledTopicRun'),
-    );
-
-    // The dispatcher also rewrote messages before handing off (cleared/deleted
-    // the failed step, created the continuation's placeholder), so the list
-    // must be refetched before the gateway reconnect anchors on it.
-    if (!stillScheduled) await this.#get().refreshMessages();
-
-    return true;
-  };
-
-  autoRenameTopicTitle = async (id: string, topicAgentId?: string): Promise<void> => {
-    const { activeAgentId, summaryTopicTitle } = this.#get();
-    const agentId = topicAgentId ?? activeAgentId;
-
-    const messages = await messageService.getMessages({ agentId, topicId: id });
-
-    await summaryTopicTitle(id, messages);
-  };
+  cleanupStaleRunningTopics = (): Promise<number> => this.#recovery.cleanupStaleRunningTopics();
+  syncScheduledTopicRun = (topicId: string): Promise<boolean> =>
+    this.#recovery.syncScheduledTopicRun(topicId);
 
   /**
    * One sidebar page (`cursor` = page index, `undefined` = head). The head
@@ -1431,205 +693,20 @@ export class ChatTopicActionImpl {
       },
     );
 
-  switchTopic = async (id?: string | null, options?: SwitchTopicOptions): Promise<void> => {
-    const opts = options ?? {};
+  switchTopic = (id?: string | null, options?: SwitchTopicOptions): Promise<void> =>
+    this.#switchTopic(id, options);
 
-    const { activeAgentId, activeGroupId } = this.#get();
-
-    // Clear the _new key data in the following cases:
-    // 1. When id is null or undefined (switching to empty topic state)
-    // 2. When clearNewKey option is explicitly true
-    // This prevents stale data from previous conversations showing up
-    // Note: Use == null to match both null and undefined
-    //
-    // Housekeeping runs BEFORE the navigation guard below: a send whose
-    // continuation is dropped because the user navigated away is still done
-    // with the blank conversation it came from — the cleanup targets that
-    // origin bucket (opts.clearNewKeyContext), never the view the user moved
-    // to. In the normal (unguarded) case origin and current view are the same
-    // conversation, so this is identical to cleaning up after the guard.
-    const shouldClearNewKey = !id || opts.clearNewKey;
-
-    if (shouldClearNewKey) {
-      this.#get().clearPortalStack();
-    }
-
-    const cleanupAgentId = opts.clearNewKeyContext?.agentId ?? activeAgentId;
-    const cleanupGroupId = opts.clearNewKeyContext?.groupId ?? activeGroupId;
-
-    if (shouldClearNewKey && cleanupAgentId) {
-      // Determine scope: use explicit scope, or infer from the cleanup group
-      const scope =
-        opts.clearNewKeyContext?.scope ?? opts.scope ?? (cleanupGroupId ? 'group' : 'main');
-
-      this.#get().replaceMessages([], {
-        context: {
-          agentId: cleanupAgentId,
-          groupId: cleanupGroupId,
-          scope,
-          topicId: null,
-        },
-        action: n('clearNewKeyData'),
-      });
-    }
-
-    // Send-flow continuation guard: if the caller requires the user to still
-    // be on a specific conversation and they've navigated elsewhere while the
-    // send's awaits were in flight, drop the switch instead of yanking the UI
-    // (and the URL, via ChatHydration's route sync) back to the sent topic.
-    // The topic id alone cannot tell two blank views apart — a null origin and
-    // a null destination look identical — so send flows also pin the agent and
-    // group they started from. The epoch token below cannot catch any of this
-    // — the user's switch happened in between, but this call is still the
-    // newest one. Runs before the epoch bump: a skipped switch must not
-    // invalidate a concurrent switch's pending revalidation.
-    if (opts.onlyIfActiveTopicIn) {
-      // `activeTopicId` uses `null` for "no topic" but is typed `string` and can
-      // hold `undefined`/`''` from callers that never went through switchTopic,
-      // so normalize before comparing — an unset field must still match an
-      // explicit `null` expectation (the blank new-conversation view).
-      const activeTopicId = this.#get().activeTopicId || null;
-      if (!opts.onlyIfActiveTopicIn.includes(activeTopicId)) return;
-    }
-    if (
-      opts.onlyIfActiveAgentId !== undefined &&
-      (activeAgentId ?? null) !== opts.onlyIfActiveAgentId
-    )
-      return;
-    if (
-      opts.onlyIfActiveGroupId !== undefined &&
-      (activeGroupId ?? null) !== opts.onlyIfActiveGroupId
-    )
-      return;
-
-    const epoch = ++this.#switchTopicEpoch;
-    // A real topic ends the blank conversation of the staged directory and model (after the guards).
-    if (id) this.#set({ pendingNewTopicDirectory: undefined, pendingNewTopicModel: undefined });
-
-    this.#set(
-      { activeTopicId: id || (null as any), activeThreadId: undefined },
-      false,
-      n('toggleTopic'),
-    );
-
-    if (activeAgentId) {
-      void this.#get().markTopicRead({ agentId: activeAgentId, topicId: id ?? null });
-    }
-
-    if (opts.skipRefreshMessage) return;
-
-    // Yield a microtask so any switchTopic calls queued behind us can run
-    // their sync bodies (and bump #switchTopicEpoch) before we commit to a
-    // revalidation. On the other side of the yield, an epoch mismatch means a
-    // newer switch has taken over — skip the redundant SWR mutate. Navigation
-    // uses a soft ensure so a completed or in-flight sidebar prefetch is not
-    // invalidated by the switch itself; explicit refresh signals still go
-    // through refreshMessages and advance the request generation.
-    await Promise.resolve();
-    if (epoch !== this.#switchTopicEpoch) return;
-
-    await this.#get().revalidateMessages();
-  };
-
-  removeSessionTopics = async (scope: TopicBatchDeleteScope = 'own'): Promise<void> => {
-    const { switchTopic, activeAgentId, refreshTopic } = this.#get();
-    if (!activeAgentId) return;
-
-    await topicService.removeTopicsByAgentId(activeAgentId, scope);
-    this.#removeTopicDetails((topic) => topic.sessionId === activeAgentId);
-    await refreshTopic();
-    // drop every deleted topic's message cache (all belong to this agent)
-    void this.#get().evictConversationMessages((ctx) => ctx.agentId === activeAgentId);
-
-    // switch to default topic
-    switchTopic(null);
-  };
-
-  removeGroupTopics = async (
-    groupId: string,
-    scope: TopicBatchDeleteScope = 'own',
-  ): Promise<void> => {
-    const { switchTopic, refreshTopic } = this.#get();
-
-    await topicService.removeTopicsByGroupId(groupId, scope);
-    // Topic detail rows don't carry their group id, so the safe invalidation
-    // boundary for a group-wide delete is the whole by-id detail cache.
-    this.#removeTopicDetails(() => true);
-    await refreshTopic();
-    // drop every deleted topic's message cache (all belong to this group)
-    void this.#get().evictConversationMessages((ctx) => ctx.groupId === groupId);
-
-    // switch to default topic
-    switchTopic(null);
-  };
-
-  removeAllTopics = async (): Promise<void> => {
-    const { refreshTopic } = this.#get();
-
-    await topicService.removeAllTopic();
-    this.#removeTopicDetails(() => true);
-    await refreshTopic();
-    // every topic is gone — wipe every persisted transcript
-    void this.#get().evictConversationMessages();
-  };
-
-  removeTopic = async (id: string, removeFiles?: boolean): Promise<void> => {
-    const { activeAgentId, activeGroupId, activeTopicId, switchTopic, refreshTopic } = this.#get();
-
-    // remove topic (and optionally its uploaded attachments)
-    await topicService.removeTopic(id, removeFiles);
-    this.#get().internal_dispatchTopic({ type: 'deleteTopic', id }, 'removeTopic');
-    // A project page deletes with no agent or group open and refreshes its own list.
-    if (activeAgentId || activeGroupId) await refreshTopic();
-    // drop the deleted topic's message cache so it doesn't orphan in IndexedDB
-    void this.#get().evictConversationMessages((ctx) => ctx.topicId === id);
-
-    // switch back to default topic
-    if (activeTopicId === id) switchTopic(null);
-  };
-
-  removeUnstarredTopic = async (options?: RemoveUnstarredTopicOptions): Promise<void> => {
-    const { refreshTopic, switchTopic } = this.#get();
-    const topics = topicSelectors.currentUnFavTopics(this.#get());
-    const currentUserId = userProfileSelectors.userId(useUserStore.getState());
-    const topicIds = topics
-      .filter((topic) => !options?.onlyOwn || (!!currentUserId && topic.userId === currentUserId))
-      .map((topic) => topic.id);
-
-    await topicService.batchRemoveTopics(topicIds);
-    topicIds.forEach((id) =>
-      this.#get().internal_dispatchTopic({ type: 'deleteTopic', id }, 'removeUnstarredTopic'),
-    );
-    await refreshTopic();
-    // drop the deleted topics' message caches
-    const removed = new Set(topicIds);
-    void this.#get().evictConversationMessages((ctx) => !!ctx.topicId && removed.has(ctx.topicId));
-
-    // Switch to default topic
-    switchTopic(null);
-  };
-
-  batchMoveTopicsToAgent = async (topicIds: string[], targetAgentId: string): Promise<void> => {
-    if (topicIds.length === 0) return;
-
-    const { activeTopicId, switchTopic, refreshTopic } = this.#get();
-
-    await topicService.batchMoveTopics(topicIds, targetAgentId);
-
-    // Moved topics leave the current agent's list — drop them locally so the UI
-    // updates immediately, then refetch to reconcile with the server.
-    topicIds.forEach((id) =>
-      this.#get().internal_dispatchTopic({ type: 'deleteTopic', id }, 'batchMoveTopicsToAgent'),
-    );
-    await refreshTopic();
-    // the moved topics' message cache is keyed by the old agent — drop it so the
-    // next view under the target agent refetches instead of reading a stale key
-    const moved = new Set(topicIds);
-    void this.#get().evictConversationMessages((ctx) => !!ctx.topicId && moved.has(ctx.topicId));
-
-    // If the active topic was moved away, fall back to the default topic.
-    if (activeTopicId && topicIds.includes(activeTopicId)) switchTopic(null);
-  };
+  removeSessionTopics = (scope: TopicBatchDeleteScope = 'own'): Promise<void> =>
+    this.#removal.removeSessionTopics(scope);
+  removeGroupTopics = (groupId: string, scope: TopicBatchDeleteScope = 'own'): Promise<void> =>
+    this.#removal.removeGroupTopics(groupId, scope);
+  removeAllTopics = (): Promise<void> => this.#removal.removeAllTopics();
+  removeTopic = (id: string, removeFiles?: boolean): Promise<void> =>
+    this.#removal.removeTopic(id, removeFiles);
+  removeUnstarredTopic = (options?: RemoveUnstarredTopicOptions): Promise<void> =>
+    this.#removal.removeUnstarredTopic(options);
+  batchMoveTopicsToAgent = (topicIds: string[], targetAgentId: string): Promise<void> =>
+    this.#removal.batchMoveTopicsToAgent(topicIds, targetAgentId);
 
   internal_updateTopicTitleInSummary = (id: string, title: string): void => {
     this.#get().internal_dispatchTopic(
@@ -1711,36 +788,6 @@ export class ChatTopicActionImpl {
       topicService.updateTopic(id, data),
     );
     await this.#get().refreshTopic(containerKey);
-  };
-
-  internal_createTopic = async (params: CreateTopicParams): Promise<string> => {
-    // A blank conversation opened from a project group's "+" carries the
-    // directory it belongs to — fold it into the create call so the row is born
-    // inside that project. Only for the agent it was staged on: a pending
-    // directory must never land on another agent's topic.
-    const pending = this.#get().pendingNewTopicDirectory;
-    const targetSessionId = params.sessionId ?? this.#get().activeAgentId;
-    const staged = pending?.agentId === targetSessionId ? pending : undefined;
-    const createParams: CreateTopicParams = staged
-      ? {
-          ...params,
-          ...(staged.projectWorkingDirectoryId
-            ? { projectWorkingDirectoryId: staged.projectWorkingDirectoryId }
-            : { projectId: staged.projectId }),
-        }
-      : params;
-
-    const tmpId = Date.now().toString();
-    this.#get().internal_dispatchTopic(
-      { type: 'addTopic', value: { ...createParams, id: tmpId } },
-      'internal_createTopic',
-    );
-
-    const topicId = await topicService.createTopic(createParams);
-    if (staged) this.#get().setPendingNewTopicDirectory();
-    await this.#get().refreshTopic();
-
-    return topicId;
   };
 
   #removeTopicDetails = (predicate: (topic: ChatTopic) => boolean): void => {
