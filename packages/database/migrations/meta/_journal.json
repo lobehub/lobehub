@@ -1789,8 +1789,15 @@
     {
       "idx": 255,
       "version": "7",
-      "when": 1797915027032,
-      "tag": "0255_video_frame_embeddings",
+      "when": 1797917592560,
+      "tag": "0255_user_sessions_revoked_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 256,
+      "version": "7",
+      "when": 1797938824153,
+      "tag": "0256_video_frame_embeddings",
       "breakpoints": true
     }
   ],

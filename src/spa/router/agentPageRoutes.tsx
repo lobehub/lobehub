@@ -24,6 +24,7 @@ import {
   agentSelfLearningRouteMeta,
   agentShareRouteMeta,
   agentShareVisitorTopicRouteMeta,
+  agentSkillDetailRouteMeta,
   agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
@@ -142,6 +143,27 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentSkillsRouteMeta },
     path: 'skills',
+  },
+  // One of the agent's own skills. It shares the document view's layout, whose
+  // sidebar switches between the agent's Documents and Skills.
+  {
+    children: [
+      {
+        element: dynamicElement(
+          () => import('@/routes/(main)/agent/skills/[skillId]'),
+          'Desktop > Chat > Skill Detail',
+        ),
+        handle: { meta: agentSkillDetailRouteMeta },
+        index: true,
+      },
+    ],
+    element: dynamicLayout(
+      () => import('@/routes/(main)/agent/docs/_layout'),
+      'Desktop > Chat > DocumentLayout',
+    ),
+    // The Documents tab paints from the persisted list, as on the document view.
+    loader: agentDocumentListLoader,
+    path: 'skills/:skillId',
   },
   {
     element: dynamicElement(

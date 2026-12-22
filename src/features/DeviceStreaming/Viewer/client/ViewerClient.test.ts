@@ -43,6 +43,24 @@ describe('ViewerClient source selection', () => {
   };
   const selects = () => sent.filter((message) => message.type === 'select');
 
+  it('keeps which Simulator a device body belongs to', async () => {
+    const body = {
+      buttons: [],
+      height: 910,
+      model: 'iPhone 17 Pro',
+      radius: 80,
+      screen: { height: 874, radius: 62, width: 402, x: 18, y: 18 },
+      width: 438,
+    };
+    await fromHost({ body, type: 'device-body', udid: 'A' });
+    expect(client.getSnapshot().body).toEqual({ body, udid: 'A' });
+  });
+
+  it('sends how far to open a foldable', async () => {
+    client.hinge.set(120);
+    await vi.waitFor(() => expect(sent).toContainEqual({ angle: 120, type: 'hinge' }));
+  });
+
   it('lets any source be chosen after one failed to open in place of the previous', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);
@@ -371,5 +389,95 @@ describe('ViewerClient lock screen, cursor and files', () => {
     const outcome = client.unlock('secret');
     host.postMessage({ reason: 'peer_closed', type: 'ended' });
     await expect(outcome).resolves.toBe('ended');
+  });
+});
+
+describe('ViewerClient clipboard sync', () => {
+  const DESKTOP = {
+    codec: 'hevc',
+    height: 2160,
+    source: { kind: 'display' },
+    type: 'selected',
+    width: 3840,
+  };
+  let host: MessagePort;
+  let client: ViewerClient;
+  let notices: Array<[notice: string, detail?: string]>;
+  let switches: boolean[];
+  let sent: Array<{ active?: boolean; type: string }>;
+
+  const setup = async (enabled: boolean) => {
+    vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: false }) });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const channel = new MessageChannel();
+    host = channel.port1;
+    sent = [];
+    notices = [];
+    switches = [];
+    host.onmessage = ({ data }) => sent.push(data);
+    client = new ViewerClient({
+      clipboardSync: { read: () => enabled, write: (value) => switches.push(value) },
+      onClipboardNotice: (...notice) => notices.push(notice),
+      probe: false,
+      viewerName: 'laptop',
+    });
+    client.connect();
+    window.dispatchEvent(
+      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
+    );
+    await vi.waitFor(() => expect(sent.some((message) => message.type === 'hello')).toBe(true));
+  };
+  const post = async (message: unknown) => {
+    host.postMessage(message);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const show = (message: unknown) => post({ message, type: 'control' });
+  const showDesktop = async () => {
+    await show({ display: { available: true }, simulators: [], type: 'sources' });
+    await show(DESKTOP);
+  };
+  const told = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return sent.filter((message) => message.type === 'clipboard-sync').map(({ active }) => active);
+  };
+
+  afterEach(() => {
+    client.dispose();
+    host.close();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('syncs while the window showing the desktop has focus', async () => {
+    await setup(true);
+    expect(await told()).toEqual([]);
+    await showDesktop();
+    expect(await told()).toEqual([true]);
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(await told()).toEqual([true, false]);
+    window.dispatchEvent(new FocusEvent('focus'));
+    expect(await told()).toEqual([true, false, true]);
+    await show({ ...DESKTOP, source: SIM });
+    expect(await told()).toEqual([true, false, true, false]);
+  });
+
+  it('stays off until switched on, and keeps the choice', async () => {
+    await setup(false);
+    await showDesktop();
+    expect(await told()).toEqual([]);
+    client.setClipboardSync(true);
+    expect(await told()).toEqual([true]);
+    client.setClipboardSync(false);
+    expect(await told()).toEqual([true, false]);
+    expect(switches).toEqual([true, false]);
+  });
+
+  it('says what could not be synced without ending a transfer the user asked for', async () => {
+    await setup(true);
+    await showDesktop();
+    client.fetchClipboard();
+    await post({ action: 'sync-failed', reason: 'too-large', type: 'clipboard' });
+    expect(notices).toEqual([['syncTooLarge', undefined]]);
+    expect(client.getSnapshot().clipboardBusy).toBe('fetch');
   });
 });

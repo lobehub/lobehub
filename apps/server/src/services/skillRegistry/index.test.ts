@@ -182,6 +182,132 @@ describe('SkillRegistryService', () => {
     ).rejects.toMatchObject({ code: 'STALE' });
   });
 
+  it('re-applies an update on a newer version that changed other files', async () => {
+    await createBom();
+    // Another run edits the rules after this caller read version 1.
+    await service().updateAgentSkill({
+      agentId,
+      files: { upsert: [{ content: '# Rules v2', path: 'references/rules.md' }] },
+      target: { name: 'bom-dedupe' },
+    });
+
+    const updated = await service().updateAgentSkill({
+      agentId,
+      baseVersion: 1,
+      description: 'Deduplicate BOM materials by part number',
+      files: { upsert: [{ content: 'print("v3")', path: 'scripts/dedupe.py' }] },
+      target: { name: 'bom-dedupe' },
+    });
+
+    expect(updated.latestVersion).toBe(3);
+    expect(updated.description).toBe('Deduplicate BOM materials by part number');
+    const detail = await service().getAgentSkill(
+      agentId,
+      { id: updated.id },
+      { includeFiles: true },
+    );
+    // Both writes survive: neither run's change is lost to the other.
+    expect(detail.files).toEqual(
+      expect.arrayContaining([
+        { content: '# Rules v2', path: 'references/rules.md' },
+        { content: 'print("v3")', path: 'scripts/dedupe.py' },
+      ]),
+    );
+  });
+
+  it('refuses an update to a file a newer version changed, naming the file', async () => {
+    await createBom();
+    await service().updateAgentSkill({
+      agentId,
+      files: { upsert: [{ content: 'print("v2")', path: 'scripts/dedupe.py' }] },
+      target: { name: 'bom-dedupe' },
+    });
+
+    await expect(
+      service().updateAgentSkill({
+        agentId,
+        baseVersion: 1,
+        files: { remove: ['scripts/dedupe.py'] },
+        target: { name: 'bom-dedupe' },
+      }),
+    ).rejects.toMatchObject({
+      code: 'STALE',
+      message: expect.stringContaining('scripts/dedupe.py'),
+    });
+  });
+
+  it('retries on a newer version when another write lands while publishing', async () => {
+    const skill = await createBom();
+    const racing = service();
+    const model = (racing as unknown as { model: { publishVersion: (...args: any[]) => any } })
+      .model;
+    const publish = model.publishVersion;
+    let raced = false;
+    model.publishVersion = async (...args: any[]) => {
+      if (!raced) {
+        raced = true;
+        // A concurrent run publishes version 2 between this caller's read and publish.
+        await service().updateAgentSkill({
+          agentId,
+          files: { upsert: [{ content: '# Rules v2', path: 'references/rules.md' }] },
+          target: { id: skill.id },
+        });
+      }
+      return publish(...args);
+    };
+
+    const updated = await racing.updateAgentSkill({
+      agentId,
+      files: { upsert: [{ content: 'print("v3")', path: 'scripts/dedupe.py' }] },
+      target: { id: skill.id },
+    });
+
+    expect(raced).toBe(true);
+    expect(updated.latestVersion).toBe(3);
+    expect(Object.keys(updated.resources ?? {}).sort()).toEqual([
+      'references/rules.md',
+      'scripts/dedupe.py',
+    ]);
+  });
+
+  it('refuses a retry that would overwrite a racing write to the same file without baseVersion', async () => {
+    const skill = await createBom();
+    const racing = service();
+    const model = (racing as unknown as { model: { publishVersion: (...args: any[]) => any } })
+      .model;
+    const publish = model.publishVersion;
+    let raced = false;
+    model.publishVersion = async (...args: any[]) => {
+      if (!raced) {
+        raced = true;
+        // A concurrent run rewrites the same file between this caller's read and publish.
+        await service().updateAgentSkill({
+          agentId,
+          files: { upsert: [{ content: 'print("theirs")', path: 'scripts/dedupe.py' }] },
+          target: { id: skill.id },
+        });
+      }
+      return publish(...args);
+    };
+
+    await expect(
+      racing.updateAgentSkill({
+        agentId,
+        files: { upsert: [{ content: 'print("mine")', path: 'scripts/dedupe.py' }] },
+        target: { id: skill.id },
+      }),
+    ).rejects.toMatchObject({
+      code: 'STALE',
+      message: expect.stringContaining('scripts/dedupe.py'),
+    });
+
+    const detail = await service().getAgentSkill(agentId, { id: skill.id }, { includeFiles: true });
+    expect(detail.latestVersion).toBe(2);
+    expect(detail.files).toEqual(
+      expect.arrayContaining([{ content: 'print("theirs")', path: 'scripts/dedupe.py' }]),
+    );
+  });
+
   it('rejects a taken name, unsafe paths and unknown agents', async () => {
     await createBom();
 

@@ -818,6 +818,22 @@ describe('AgentDocumentsGroup', () => {
     expect(openDocumentMock).not.toHaveBeenCalled();
   });
 
+  it('lights the open own skill on its page and routes to another own skill', () => {
+    useParamsMock.mockReturnValue({ aid: 'agent-1', skillId: 'owned-1' });
+    documentListMock.mockReturnValue(singleFileListState());
+    ownedSkills.list = [ownedSkill, { ...ownedSkill, id: 'owned-2', name: 'release-notes' }];
+
+    render(<AgentDocumentsGroup pageMode activeFilter="skills" openMode="route" />);
+
+    const rowOf = (name: string) => screen.getByText(name).closest('[role="button"]');
+    expect(rowOf('weekly-report')).toHaveAttribute('aria-current', 'page');
+    expect(rowOf('release-notes')).not.toHaveAttribute('aria-current');
+
+    fireEvent.click(screen.getByText('release-notes'));
+    expect(navigateMock).toHaveBeenCalledWith('/agent/agent-1/skills/owned-2');
+    expect(openOwnedSkillModalMock).not.toHaveBeenCalled();
+  });
+
   it('renders the document tree when switching to the Documents tab', () => {
     documentListMock.mockReturnValue(mixedDocumentListState());
 

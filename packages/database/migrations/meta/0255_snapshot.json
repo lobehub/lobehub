@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "334be3a4-c67c-4878-9856-f0c8c5706032",
+  "id": "fea52750-3ca4-4f26-b964-3d465acbcad8",
   "policies": {},
   "prevId": "5b41ca57-8403-4339-9aee-7300f85cbe2b",
   "roles": {},
@@ -39490,77 +39490,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.video_frame_embeddings": {
-      "name": "video_frame_embeddings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "chunk_id": {
-          "name": "chunk_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "embedding": {
-          "name": "embedding",
-          "type": "vector(768)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "video_frame_embeddings_chunk_id_unique": {
-          "name": "video_frame_embeddings_chunk_id_unique",
-          "columns": [
-            {
-              "expression": "chunk_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "video_frame_embeddings_chunk_id_chunks_id_fk": {
-          "name": "video_frame_embeddings_chunk_id_chunks_id_fk",
-          "tableFrom": "video_frame_embeddings",
-          "tableTo": "chunks",
-          "columnsFrom": ["chunk_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.rag_eval_dataset_records": {
       "name": "rag_eval_dataset_records",
       "schema": "",
@@ -49076,6 +49005,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "sessions_revoked_at": {
+          "name": "sessions_revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "accessed_at": {
           "name": "accessed_at",

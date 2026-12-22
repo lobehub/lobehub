@@ -16,7 +16,9 @@
     "test:update": "vitest -u"
   },
   "dependencies": {
-    "@lobechat/business-const": "workspace:*"
+    "@lobechat/business-const": "workspace:*",
+    "@lobechat/const": "workspace:*",
+    "@lobechat/shared-tool-ui": "workspace:*"
   },
   "devDependencies": {
     "@lobechat/types": "workspace:*"

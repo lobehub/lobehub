@@ -79,6 +79,11 @@ export interface AudioStats {
 export type VideoStreamEvent =
   /** A Simulator's framebuffer surface was (re)created. */
   | { height: number; surfaceId: number; type: 'surface'; width: number }
+  /**
+   * The display a foldable Simulator shows its picture on, at the start and after a fold. The
+   * frames of a `sideways` one are turned upright, but touches on it are in its own coordinates.
+   */
+  | { screenId: number; sideways: boolean; type: 'panel' }
   /** Display capture ended on its own: permission revoked, display gone. */
   | { message: string; type: 'stopped' };
 
@@ -105,10 +110,15 @@ export type SimulatorInputEvent = { type: 'hid-ready' } | { message: string; typ
 export interface SimulatorInput {
   button: (name: SimulatorButton, phase: PressPhase) => void;
   close: () => void;
+  /** Opens or closes a foldable Simulator: 0 is closed, 180 flat. Others ignore it. */
+  hinge: (degrees: number) => void;
   /** USB HID keyboard usage (page 0x07), e.g. 0x04 for A. */
   key: (usage: number, phase: PressPhase) => void;
-  /** One point for a finger, two for a pinch. Events sent before `hid-ready` are dropped. */
-  touch: (phase: TouchPhase, points: TouchPoint[]) => void;
+  /**
+   * One point for a finger, two for a pinch. Events sent before `hid-ready` are dropped. A
+   * foldable needs the id of the display it is showing.
+   */
+  touch: (phase: TouchPhase, points: TouchPoint[], screenId?: number) => void;
 }
 
 export type MouseButton = 'left' | 'middle' | 'right';
@@ -154,8 +164,30 @@ export function isSupported(): boolean;
  */
 export function readPasteboard(name?: string): (PasteboardContent & { data: Buffer }) | null;
 
-/** Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode. */
-export function writePasteboard(content: PasteboardContent, name?: string): void;
+/**
+ * `readPasteboard` for passing the clipboard on without anyone asking: also null for contents marked
+ * concealed (passwords) or transient, copied files, and what Universal Clipboard brought from another
+ * device.
+ */
+export function readSyncablePasteboard(
+  name?: string,
+): (PasteboardContent & { data: Buffer }) | null;
+
+/** Grows with every change of the clipboard. Reads no contents, so macOS never asks about it. */
+export function pasteboardChangeCount(name?: string): number;
+
+/** Whether macOS lets this process read the clipboard without asking the user each time. */
+export function pasteboardReadsSilently(name?: string): boolean;
+
+/**
+ * Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode.
+ * `currentHostOnly` keeps them from Universal Clipboard.
+ */
+export function writePasteboard(
+  content: PasteboardContent,
+  name?: string,
+  options?: { currentHostOnly?: boolean },
+): void;
 
 export function displayPermissions(): DisplayPermissions;
 
