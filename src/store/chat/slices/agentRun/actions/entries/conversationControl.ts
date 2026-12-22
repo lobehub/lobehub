@@ -7,6 +7,7 @@ import {
   type MessageMetadata,
   type UIChatMessage,
 } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -169,8 +170,7 @@ export class ConversationControlActionImpl {
         targets: sourceTargets,
       }),
     );
-    const resolutionRequestId =
-      this.#interventionResolutionRequestIds.get(resolutionKey) ?? globalThis.crypto.randomUUID();
+    const resolutionRequestId = this.#interventionResolutionRequestIds.get(resolutionKey) ?? uuid();
     this.#interventionResolutionRequestIds.set(resolutionKey, resolutionRequestId);
 
     const sourceParams = {
@@ -1734,8 +1734,7 @@ export class ConversationControlActionImpl {
           canonicalizeResolutionPayload({ actionType, payload: payload ?? {} }),
         );
         const resolutionKey = `${remoteOperationId}:${toolCallId}:${resolutionIntent}`;
-        const resolutionRequestId =
-          this.#heteroResolutionRequestIds.get(resolutionKey) ?? globalThis.crypto.randomUUID();
+        const resolutionRequestId = this.#heteroResolutionRequestIds.get(resolutionKey) ?? uuid();
         this.#heteroResolutionRequestIds.set(resolutionKey, resolutionRequestId);
         await submitRemoteHeteroIntervention(effectiveContext, {
           actionType,
