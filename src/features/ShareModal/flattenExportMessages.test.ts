@@ -116,6 +116,23 @@ describe('flattenExportMessages', () => {
     });
   });
 
+  it.each([
+    { content: '', contentLength: 18, expected: 'render' },
+    { content: '', contentLength: 0, expected: undefined },
+    { content: 'restored', contentLength: 8, expected: undefined },
+  ])(
+    'recovers the projection marker from a folded result ($contentLength)',
+    ({ content, contentLength, expected }) => {
+      const rows = rawMessages.map((m) =>
+        m.id === 'tool-1' ? { ...m, content, contentLength } : m,
+      );
+      const folded = parse(rows as Parameters<typeof parse>[0]).flatList as UIChatMessage[];
+      const toolRow = flattenExportMessages(folded).find((m) => m.id === 'tool-1');
+      expect(toolRow?.content).toBe(content);
+      expect(toolRow?.payloadOmitted).toBe(expected);
+    },
+  );
+
   it('builds the tool row from the folded result when the raw row is not loaded', () => {
     const flat = flattenExportMessages(displayMessages);
 

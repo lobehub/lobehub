@@ -15,12 +15,14 @@ interface PdfGenerationState {
   generatePdf: (params: PdfGenerationParams) => Promise<void>;
   loading: boolean;
   pdfData: string | null;
+  settledFor?: PdfGenerationParams;
 }
 
 export const usePdfGeneration = (): PdfGenerationState => {
   const [pdfData, setPdfData] = useState<string | null>(null);
   const [filename, setFilename] = useState<string>('chat-export.pdf');
   const [error, setError] = useState<string | null>(null);
+  const [settledFor, setSettledFor] = useState<PdfGenerationParams>();
   const [loading, setLoading] = useState(false);
 
   const runningRef = useRef(false);
@@ -60,9 +62,12 @@ export const usePdfGeneration = (): PdfGenerationState => {
         } catch (error) {
           if (pendingRef.current) continue;
 
+          setPdfData(null);
           console.error('Failed to generate PDF:', error);
           setError(error instanceof Error ? error.message : 'Failed to generate PDF');
         }
+
+        setSettledFor(next);
       }
 
       runningRef.current = false;
@@ -102,5 +107,6 @@ export const usePdfGeneration = (): PdfGenerationState => {
     generatePdf,
     loading,
     pdfData,
+    settledFor,
   };
 };

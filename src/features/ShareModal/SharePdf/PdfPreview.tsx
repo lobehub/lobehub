@@ -206,10 +206,11 @@ const openPdfFullscreenModal = (pdfDataUri: string, initialPage: number) =>
   });
 
 interface PdfPreviewProps {
+  isUpdating: boolean;
   pdfData: string | null;
 }
 
-const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
+const PdfPreview = memo<PdfPreviewProps>(({ isUpdating, pdfData }) => {
   const localStyles = styles;
   const { t } = useTranslation('chat');
   const isMobile = useIsMobile();
@@ -261,6 +262,7 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
     <div className={localStyles.containerWrapper}>
       <Button
         className={localStyles.expandButton}
+        disabled={isUpdating}
         icon={<Expand size={ICON_SIZE.md} />}
         size="small"
         variant="ghost"

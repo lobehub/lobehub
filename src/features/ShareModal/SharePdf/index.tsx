@@ -71,10 +71,19 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
   const [downloadError, setDownloadError] = useState<InlineErrorState | null>(null);
   const { t } = useTranslation(['chat', 'common']);
 
-  const { downloadPdf, error, isEmpty, loading, messageCount, pdfData, regenerate } =
-    useSharePdfExport(fieldValue, message);
+  const {
+    downloadPdf,
+    error,
+    isDownloadReady,
+    isEmpty,
+    isIncomplete,
+    messageCount,
+    pdfData,
+    regenerate,
+  } = useSharePdfExport(fieldValue, message);
 
   const handleDownload = async () => {
+    if (!isDownloadReady) return;
     setDownloadError(null);
     try {
       await downloadPdf();
@@ -84,13 +93,13 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
     }
   };
 
-  const showError = error && !loading;
+  const showError = isIncomplete || !!error;
 
   return (
     <ExportLayout
       actions={
         <Button
-          disabled={!pdfData || loading || !!error}
+          disabled={!isDownloadReady}
           icon={DownloadIcon}
           variant={'primary'}
           onClick={handleDownload}
@@ -106,8 +115,9 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
         )
       }
       overlay={
-        loading &&
-        pdfData && (
+        pdfData &&
+        !isDownloadReady &&
+        !showError && (
           <div aria-live={'polite'} className={styles.updating} role={'status'}>
             <span className={styles.updatingSpinner} />
             {t('shareModal.pdfUpdating')}
@@ -132,14 +142,18 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
         <Center height={'100%'} paddingBlock={48}>
           <Flexbox align={'center'} gap={12} style={{ maxWidth: 360, textAlign: 'center' }}>
             <Text strong>{t('shareModal.pdfGenerationError')}</Text>
-            <Text type={'secondary'}>{t('shareModal.pdfErrorDescription')}</Text>
+            <Text type={'secondary'}>
+              {isIncomplete
+                ? t('shareModal.pdfToolLoadError')
+                : t('shareModal.pdfErrorDescription')}
+            </Text>
             <Button icon={RotateCwIcon} onClick={regenerate}>
               {t('retry', { ns: 'common' })}
             </Button>
           </Flexbox>
         </Center>
       ) : (
-        <PdfPreview pdfData={pdfData} />
+        <PdfPreview isUpdating={!isDownloadReady} pdfData={pdfData} />
       )}
     </ExportLayout>
   );
