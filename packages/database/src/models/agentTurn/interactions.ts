@@ -1,7 +1,7 @@
 import { and, eq, isNull, lte, sql } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
-import { agentLoopOutbox as queue } from '../../schemas/agentLoop';
+import { agentLoopOutbox as queue, dueQueue } from '../../schemas/agentLoop';
 import { asyncTasks as tasks } from '../../schemas/asyncTask';
 import type { LobeChatDatabase } from '../../type';
 import { taskData, taskTypes } from './tasks';
@@ -85,7 +85,9 @@ async function reschedule(
     });
 }
 
-type Patch = Partial<Omit<Interaction, 'deploymentId' | 'actionId' | 'kind'>>;
+type Patch = Partial<Omit<Interaction, 'deploymentId' | 'actionId' | 'kind' | 'nextDue'>> & {
+  nextDue?: Date | null | 'now';
+};
 async function patch(
   db: LobeChatDatabase,
   id: string,
@@ -93,11 +95,18 @@ async function patch(
   mode: 'create' | 'app' | 'update',
   deploymentId?: string,
 ) {
+  // Both the private session and its due index use the database clock.
+  // Store an actual timestamp in JSON, never the symbolic input.
+  const payload = sql`${JSON.stringify(value)}::jsonb`;
+  const patchData =
+    value.nextDue === 'now'
+      ? sql`jsonb_set(${payload},'{nextDue}',to_jsonb(date_trunc('milliseconds',now())))`
+      : payload;
   const [result] = await db
     .update(tasks)
     .set({
       updatedAt: updatedAt ?? new Date(),
-      metadata: sql`jsonb_set(${taskData},'{interaction}',coalesce(${data},'{}'::jsonb)||${JSON.stringify(value)}::jsonb)`,
+      metadata: sql`jsonb_set(${taskData},'{interaction}',coalesce(${data},'{}'::jsonb)||${patchData})`,
     })
     .where(
       and(
@@ -179,6 +188,7 @@ export function dueInteractions(db: LobeChatDatabase, deployment: string, capaci
       and(
         eq(queue.deploymentId, deployment),
         eq(queue.kind, 'session'),
+        eq(dueQueue(queue), 'session'),
         isNull(queue.ackAt),
         lte(queue.nextAt, sql`now()`),
         eq(i.deploymentId, deployment),

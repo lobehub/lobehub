@@ -392,6 +392,18 @@ describe('immutable trace publication', () => {
     await drain();
     expect(objects.uploadStream).toHaveBeenCalledTimes(1);
   });
+  it('delivers immediately even if the exporter clock is ahead of PostgreSQL', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 15_000);
+      await appendTrace(db, deployment, bucket, batch(1, 2, 3));
+      await sealTrace(db, deployment, seal);
+      await drain();
+      expect(objects.uploadStream).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('schedules a snapshot even when the worker sealed before the operation committed', async () => {
     await db
       .update(agentOperations)

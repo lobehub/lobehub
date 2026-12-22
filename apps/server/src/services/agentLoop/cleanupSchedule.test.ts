@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 
-import { startCleanupPoll } from './cleanupSchedule';
+import { startQueuePoll } from './cleanupSchedule';
 
 it('keeps one batch in flight, continues a backlog, and backs off on idle or failure', async () => {
   vi.useFakeTimers();
@@ -13,7 +13,7 @@ it('keeps one batch in flight, continues a backlog, and backs off on idle or fai
       .mockResolvedValueOnce(false)
       .mockRejectedValueOnce(new Error('database'))
       .mockResolvedValue(false);
-    startCleanupPoll(drain, warn);
+    startQueuePoll(drain, warn);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(drain).toHaveBeenCalledTimes(1);
     pending.resolve(true);
@@ -31,6 +31,26 @@ it('keeps one batch in flight, continues a backlog, and backs off on idle or fai
     expect(drain).toHaveBeenCalledTimes(4);
   } finally {
     vi.clearAllTimers();
+    vi.useRealTimers();
+  }
+});
+
+it('continues a full queue without accelerating an idle queue and stops after one-time adoption', async () => {
+  vi.useFakeTimers();
+  try {
+    const busy = vi.fn().mockResolvedValueOnce(true).mockResolvedValue('done');
+    const idle = vi.fn().mockResolvedValue(false);
+    const warn = vi.fn();
+    startQueuePoll(busy, warn, 5000);
+    startQueuePoll(idle, warn, 5000);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(busy).toHaveBeenCalledTimes(2);
+    expect(idle).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4750);
+    expect(busy).toHaveBeenCalledTimes(2);
+    expect(idle).toHaveBeenCalledTimes(2);
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
     vi.useRealTimers();
   }
 });

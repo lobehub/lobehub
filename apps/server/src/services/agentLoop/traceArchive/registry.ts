@@ -57,8 +57,11 @@ export async function checkAt(
   deploymentId: string,
   turnId: string,
   revision: number,
-  nextAt: Date | null,
+  at: Date | 'now' | null,
 ) {
+  // The queue compares next_at against PostgreSQL now(). Even a few
+  // milliseconds of host skew must not defer a ready snapshot by a poll.
+  const nextAt = at === 'now' ? sql`now()` : at;
   const eventId = 'archive:' + turnId;
   if (!nextAt) {
     await db
@@ -152,8 +155,11 @@ export async function publishRoot(
       .returning({ id: op.id, completedAt: op.completedAt });
     if (!updated) return false;
     const schedule =
-      updated.completedAt && !retryAt && state !== 'incomplete' && next.coveredSeq
-        ? new Date()
+      updated.completedAt &&
+      state !== 'incomplete' &&
+      next.coveredSeq &&
+      (state === 'ready' || !retryAt)
+        ? 'now'
         : retryAt;
     await checkAt(tx, deploymentId, id, revision, schedule);
     await publishEvent(tx, deploymentId, id, { revision, state, event: 'revision' });

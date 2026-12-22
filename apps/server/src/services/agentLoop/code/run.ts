@@ -160,13 +160,7 @@ export async function resumeCode(scope: CodeRun, version: number) {
     const ready = await withLockedTurn(db, deployment, turnId, async (turn) => {
       const action = await lockAction(turn, actionId);
       const current = await lockSession(turn, actionId);
-      if (
-        !current ||
-        current.version !== version ||
-        current.kind !== 'code' ||
-        !current.nextDue ||
-        current.nextDue.getTime() > Date.now()
-      )
+      if (!current || current.version !== version || current.kind !== 'code' || !current.due)
         return;
       if (current.phase !== 'queued' || current.deadline.getTime() <= Date.now()) fenced();
       const input = await claimApproved(turn, action, current.round);

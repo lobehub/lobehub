@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "ef728379-13a4-40df-bf85-3d3d306db72d",
+  "id": "54188ee6-f548-4418-a3d6-deb92b994151",
   "policies": {},
   "prevId": "88f0aaea-da32-4408-8c37-a33b5aab14af",
   "roles": {},
@@ -7940,6 +7940,12 @@
               "expression": "deployment_id",
               "isExpression": false,
               "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(case\n    when \"kind\"='admission' and \"handoff\"->>'phase'='bound' then 'bound'\n    when \"kind\" in ('session','admission','archive','published','purge','repair','external-usage') then \"kind\"\n    else 'delivery' end)",
+              "asc": true,
+              "isExpression": true,
               "nulls": "last"
             },
             {

@@ -86,10 +86,6 @@ export interface LoopExternalUsage {
   };
 }
 
-/** Pending cleanup after permanent operation removal. */
-export type LoopCleanupKind = 'trace' | 'settle' | 'external-usage';
-
-/** Host-owned projection used when an independent worker acquires a turn. */
 /** Authored by a trusted Channel dispatcher. Never derived from a prompt,
  * tool invocation or a client-supplied app context. */
 export interface ChannelExecutionBinding {

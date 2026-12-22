@@ -20,8 +20,10 @@ import { FileS3 } from '@/server/modules/S3';
 import { freezeSettlement } from './admission';
 import { drainDeletedTurns, pruneDeliveries, pruneDetached } from './cleanup';
 import { deliverExternalUsage } from './external/usage';
+import { drainUsage } from './outbox';
 import { archiveRoot, digest, type TraceObjects } from './traceArchive/codec';
 import { trackPrefix } from './traceArchive/registry';
+import { retireTraces } from './traceArchive/retirement';
 
 const mocks = vi.hoisted(() => ({ slot: vi.fn(), fee: vi.fn(), usage: vi.fn() }));
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot: mocks.slot }));
@@ -141,10 +143,9 @@ async function bind(personal = false, id = turnId) {
     },
   });
 }
-const trace = (storage: TraceObjects = bucket) =>
-  drainDeletedTurns(db, deploymentId, 'trace', storage);
-const settle = () => drainDeletedTurns(db, deploymentId, 'settle');
-const deliver = () => drainDeletedTurns(db, deploymentId, 'external-usage');
+const trace = (storage: TraceObjects = bucket) => retireTraces(db, deploymentId, storage);
+const settle = () => drainDeletedTurns(db, deploymentId);
+const deliver = () => drainUsage(db, deploymentId);
 const finalSweep = async () => {
   await db
     .update(jobs)
@@ -181,7 +182,7 @@ describe('deletion obligations without triggers or cascading outbox keys', () =>
     await purgeWorkspace();
     await due();
     expect(JSON.stringify(await pending())).not.toContain(userId);
-    await drainDeletedTurns(db, 'other', 'trace', bucket);
+    await retireTraces(db, 'other', bucket);
     expect(files.size).toBe(69);
     vi.mocked(bucket.deleteFile).mockRejectedValueOnce(new Error('busy'));
     await trace();

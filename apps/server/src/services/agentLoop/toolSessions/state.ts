@@ -5,7 +5,7 @@ import {
 } from '@lobechat/mcp-elicitation/form';
 import { type LoopToolAnswer, loopToolInputSchema } from '@lobechat/types';
 import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import {
   changeInteraction,
@@ -35,6 +35,7 @@ export async function lockSession({ db, state }: LockedTurn, actionId: string) {
       binding: sessions.binding,
       deadline: sessions.deadline,
       nextDue: sessions.nextDue,
+      due: sql<boolean>`coalesce(${sessions.nextDue}<=now(),false)`,
       checkpoint: sessions.checkpoint,
       responseDigests: sessions.responseDigests,
     })
@@ -246,7 +247,7 @@ export async function answerInput(
       await changeInteraction(turn.db, actionId, {
         version,
         checkpoint,
-        nextDue: pause.legacySession ? current.deadline : new Date(),
+        nextDue: pause.legacySession ? current.deadline : 'now',
         phase: 'queued',
         responseDigests: { ...current.responseDigests, [key]: digest },
         updatedAt: new Date(),

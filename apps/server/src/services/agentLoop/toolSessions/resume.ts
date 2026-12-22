@@ -63,14 +63,7 @@ export async function closeSession(turn: LockedTurn, action: StoredAction, respo
 async function claim(turn: LockedTurn, due: Due) {
   const action = await lockAction(turn, due.actionId);
   const session = await lockSession(turn, action.id);
-  if (
-    !session ||
-    session.version !== due.version ||
-    !session.nextDue ||
-    session.nextDue.getTime() > Date.now() ||
-    session.kind !== 'mcp'
-  )
-    return;
+  if (!session || session.version !== due.version || !session.due || session.kind !== 'mcp') return;
   const cancelled = !!turn.state.stopRequested || action.status !== 'claimed';
   const expired = session.deadline.getTime() <= Date.now();
   if (

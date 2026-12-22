@@ -1,24 +1,26 @@
-import type { LoopCleanupKind } from '@lobechat/types';
 import { and, asc, eq, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { privateTask, taskWindow } from '@/database/models/agentTurn/tasks';
-import { agentLoopOutbox as jobs, agentOperations as op, asyncTasks } from '@/database/schemas';
+import {
+  agentLoopOutbox as jobs,
+  agentOperations as op,
+  asyncTasks,
+  dueQueue,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { attachedOperationSource, hasLoopState } from '@/database/utils/operationSource';
 
-import { cleanupBatchSize, startCleanupPoll } from './cleanupSchedule';
-import { deliverExternalUsage } from './external/usage';
-import { retireTraces } from './traceArchive/retirement';
+import { cleanupBatchSize, startQueuePoll } from './cleanupSchedule';
 import { retentionDays } from './traceArchive/revision';
 
-const live = sql`exists(select 1 from ${op} where ${op.id}=${jobs.turnId} and ${attachedOperationSource()} and ${hasLoopState()})`;
+const live = sql`coalesce((select ${attachedOperationSource()} and ${hasLoopState()} from ${op} where ${op.id}=${jobs.turnId}),false)`;
 
 // The independent row exists BEFORE a cascade. Claim it briefly, then do
 // external work without holding database locks. A newer receipt wins over
 // both a delayed ACK and an already claimed retry.
-async function claim(db: LobeChatDatabase, deployment: string, kind: 'settle' | 'external-usage') {
+async function claim(db: LobeChatDatabase, deployment: string) {
   const due = db.$with('due_loop_cleanup').as(
     db
       .select({ id: jobs.id })
@@ -26,11 +28,11 @@ async function claim(db: LobeChatDatabase, deployment: string, kind: 'settle' | 
       .where(
         and(
           eq(jobs.deploymentId, deployment),
+          eq(dueQueue(jobs), 'bound'),
           isNull(jobs.ackAt),
           lte(jobs.nextAt, sql`now()`),
-          kind === 'settle'
-            ? and(eq(jobs.kind, 'admission'), sql`${jobs.handoff}->>'phase'='bound'`)
-            : and(eq(jobs.kind, 'external-usage'), sql`not ${live}`),
+          eq(jobs.kind, 'admission'),
+          sql`${jobs.handoff}->>'phase'='bound'`,
         ),
       )
       .orderBy(asc(jobs.nextAt), asc(jobs.id))
@@ -47,7 +49,6 @@ async function claim(db: LobeChatDatabase, deployment: string, kind: 'settle' | 
     .where(inArray(jobs.id, db.select({ id: due.id }).from(due)))
     .returning({
       id: jobs.id,
-      acceptedSeq: jobs.acceptedSeq,
       attempts: jobs.attempts,
       turnId: jobs.turnId,
       handoff: jobs.handoff,
@@ -55,14 +56,8 @@ async function claim(db: LobeChatDatabase, deployment: string, kind: 'settle' | 
     });
 }
 
-export async function drainDeletedTurns(
-  db: LobeChatDatabase,
-  deployment: string,
-  kind: LoopCleanupKind,
-  storage?: Parameters<typeof retireTraces>[2],
-) {
-  if (kind === 'trace') return retireTraces(db, deployment, storage);
-  const batch = await claim(db, deployment, kind);
+export async function drainDeletedTurns(db: LobeChatDatabase, deployment: string) {
+  const batch = await claim(db, deployment);
   for (const job of batch) {
     const owned = and(eq(jobs.id, job.id), eq(jobs.attempts, job.attempts), isNull(jobs.ackAt));
     try {
@@ -71,10 +66,6 @@ export async function drainDeletedTurns(
           .update(jobs)
           .set({ attempts: 0, nextAt: sql`now()+interval '5 minutes'` })
           .where(owned);
-        continue;
-      }
-      if (kind === 'external-usage') {
-        await deliverExternalUsage(db, deployment, job);
         continue;
       }
       const h = job.handoff;
@@ -89,7 +80,7 @@ export async function drainDeletedTurns(
       });
       await db.update(jobs).set({ ackAt: new Date(), handoff: null }).where(owned);
     } catch {
-      console.warn('[AgentLoop] Deleted turn cleanup deferred', { kind, attempt: job.attempts });
+      console.warn('[AgentLoop] Deleted turn cleanup deferred', { attempt: job.attempts });
     }
   }
   return batch.length === cleanupBatchSize;
@@ -111,6 +102,8 @@ export async function pruneDeliveries(db: LobeChatDatabase, deployment: string) 
   return cleared.length === 128;
 }
 
+const taskAttached = sql<boolean>`coalesce((select ${attachedOperationSource()} and ${hasLoopState()} from ${op} where ${op.id}=${asyncTasks.inferenceId}),false)`;
+
 /** Bounded keyset repair for administrative deletes. Retain receipts in
  * trash, where restoration is still possible. Ordinary user and workspace
  * deletion already cascade to the original async tasks. */
@@ -118,8 +111,7 @@ export async function pruneDetached(db: LobeChatDatabase, after?: string) {
   const rows = await db
     .select({
       id: asyncTasks.id,
-      attached: sql<boolean>`exists(
-   select 1 from ${op} where ${op.id}=${asyncTasks.inferenceId} and ${attachedOperationSource()} and ${hasLoopState()})`,
+      attached: taskAttached,
     })
     .from(asyncTasks)
     .where(
@@ -134,13 +126,7 @@ export async function pruneDetached(db: LobeChatDatabase, after?: string) {
   if (removed.length)
     await db
       .delete(asyncTasks)
-      .where(
-        and(
-          privateTask(),
-          inArray(asyncTasks.id, removed),
-          sql`not exists(select 1 from ${op} where ${op.id}=${asyncTasks.inferenceId} and ${attachedOperationSource()} and ${hasLoopState()})`,
-        ),
-      );
+      .where(and(privateTask(), inArray(asyncTasks.id, removed), sql`not ${taskAttached}`));
   return rows.length === 128 ? rows.at(-1)!.id : undefined;
 }
 
@@ -188,8 +174,7 @@ export async function repairPage(db: LobeChatDatabase, deploymentId: string) {
 
 export function startDeletedTurnCleanup(db: LobeChatDatabase, deployment: string) {
   const failure = () => console.warn('[AgentLoop] Cleanup unavailable');
-  for (const kind of ['settle', 'external-usage'] as const)
-    startCleanupPoll(() => drainDeletedTurns(db, deployment, kind), failure);
-  startCleanupPoll(() => repairPage(db, deployment), failure);
-  startCleanupPoll(() => pruneDeliveries(db, deployment), failure);
+  startQueuePoll(() => drainDeletedTurns(db, deployment), failure);
+  startQueuePoll(() => repairPage(db, deployment), failure);
+  startQueuePoll(() => pruneDeliveries(db, deployment), failure);
 }

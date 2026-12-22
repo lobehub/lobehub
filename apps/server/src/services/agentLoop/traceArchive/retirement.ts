@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, lte, sql } from 'drizzle-orm';
 
-import { agentLoopOutbox as jobs, agentOperations as op } from '@/database/schemas';
+import { agentLoopOutbox as jobs, agentOperations as op, dueQueue } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
@@ -21,7 +21,7 @@ export async function discardRetiredUpload(
   if (owner?.retain && (!owner.head || owner.head.expiresAt > Date.now())) return;
   await db
     .update(jobs)
-    .set({ nextAt: new Date() })
+    .set({ nextAt: sql`now()` })
     .where(and(eq(jobs.turnId, operationId), eq(jobs.kind, 'purge'), isNull(jobs.ackAt)));
   // The pre-registered prefix is retried even if an object delete fails.
   await objects.deleteFile(key).catch(() => {});
@@ -33,6 +33,7 @@ export async function retireTraces(db: LobeChatDatabase, deployment: string, sto
     eq(jobs.deploymentId, deployment),
     eq(jobs.kind, 'purge'),
     isNull(jobs.ackAt),
+    eq(dueQueue(jobs), 'purge'),
     lte(jobs.nextAt, sql`now()`),
   );
   const batch = await db.select().from(jobs).where(ready).orderBy(asc(jobs.nextAt)).limit(16);
@@ -64,7 +65,7 @@ export async function retireTraces(db: LobeChatDatabase, deployment: string, sto
             attempts: job.attempts + 1,
             ...(purge && { handoff: { ...h, expiresAt: Math.min(expiry, Date.now()) } }),
             nextAt: purge
-              ? new Date(Date.now() + 120_000)
+              ? sql`now()+interval '2 minutes'`
               : new Date(Math.min(expiry, Date.now() + 300_000)),
           })
           .where(and(ready, eq(jobs.id, job.id), eq(jobs.attempts, job.attempts)))
@@ -95,12 +96,18 @@ export async function retireTraces(db: LobeChatDatabase, deployment: string, sto
       try {
         empty = await purgeTracePage(storage, h.prefix);
       } catch (error) {
-        await db.update(jobs).set({ nextAt: new Date() }).where(owned);
+        await db
+          .update(jobs)
+          .set({ nextAt: sql`now()` })
+          .where(owned);
         throw error;
       }
       if (!empty) {
         more = true;
-        await db.update(jobs).set({ nextAt: new Date() }).where(owned);
+        await db
+          .update(jobs)
+          .set({ nextAt: sql`now()` })
+          .where(owned);
       } else if (!h.recheckAt) {
         // Keep a hashed prefix through the longest allowed in-flight upload.
         const recheckAt = Date.now() + 3600_000;

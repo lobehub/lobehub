@@ -38,7 +38,7 @@ export async function scheduleArchiveCheck(
     if (!row?.retain || !state || state.tracePolicy !== 'full') {
       await db
         .update(jobs)
-        .set({ nextAt: new Date() })
+        .set({ nextAt: sql`now()` })
         .where(
           sql`${jobs.turnId}=${operationId} and ${jobs.deploymentId}=${deploymentId} and ${jobs.kind}='purge' and ${jobs.ackAt} is null`,
         );
@@ -89,7 +89,7 @@ export async function scheduleArchiveCheck(
             .where(eq(op.id, operationId))
             .for('update');
           if (current?.head?.revision === archive.revision)
-            await checkAt(tx, deploymentId, operationId, archive.revision, now);
+            await checkAt(tx, deploymentId, operationId, archive.revision, 'now');
         });
       }
       return;

@@ -89,8 +89,7 @@ export function contextService(deployment: LoopDeployment) {
   return createClient(ContextService, connect(deployment));
 }
 
-export async function enqueue(
-  db: LobeChatDatabase,
+export function pendingEvent(
   turnId: string,
   state: LoopState,
   kind: OutboxEvent['kind'],
@@ -104,39 +103,47 @@ export async function enqueue(
         : kind === 'final'
           ? finalEventId(turnId)
           : [turnId, kind, state.generation, seq].join(':');
-  await db
-    .insert(agentLoopOutbox)
-    .values({
-      acceptedSeq: seq,
-      deploymentId: state.deploymentId,
-      eventId,
-      generation: state.generation,
-      kind,
-      turnId,
-    })
-    .onConflictDoNothing();
+  return {
+    acceptedSeq: seq,
+    deploymentId: state.deploymentId,
+    eventId,
+    generation: state.generation,
+    kind,
+    turnId,
+  };
+}
+
+export function watchEvent(turnId: string, state: LoopState) {
+  return {
+    ...pendingEvent(turnId, state, 'watch'),
+    eventId: turnId + ':watch:' + state.generation,
+    nextAt: new Date(
+      state.leaseUntilMs ?? Date.now() + (state.branchId ? queueTimeoutMs : 60 * 60_000),
+    ),
+  };
+}
+
+export async function enqueue(
+  db: LobeChatDatabase,
+  turnId: string,
+  state: LoopState,
+  kind: OutboxEvent['kind'],
+  seq = state.acceptedSeq,
+) {
+  const event = pendingEvent(turnId, state, kind, seq);
+  await db.insert(agentLoopOutbox).values(event).onConflictDoNothing();
   if (kind === 'start' || kind === 'resume') await scheduleWatch(db, turnId, state);
-  return eventId;
+  return event.eventId;
 }
 
 export async function scheduleWatch(db: LobeChatDatabase, turnId: string, state: LoopState) {
-  const nextAt = new Date(
-    state.leaseUntilMs ?? Date.now() + (state.branchId ? queueTimeoutMs : 60 * 60_000),
-  );
+  const event = watchEvent(turnId, state);
   await db
     .insert(agentLoopOutbox)
-    .values({
-      turnId,
-      kind: 'watch',
-      nextAt,
-      deploymentId: state.deploymentId,
-      generation: state.generation,
-      acceptedSeq: state.acceptedSeq,
-      eventId: turnId + ':watch:' + state.generation,
-    })
+    .values(event)
     .onConflictDoUpdate({
       target: [agentLoopOutbox.deploymentId, agentLoopOutbox.eventId],
-      set: { nextAt },
+      set: { nextAt: event.nextAt },
     });
 }
 

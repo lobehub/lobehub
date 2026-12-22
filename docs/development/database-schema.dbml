@@ -898,7 +898,7 @@ table agent_loop_outbox {
     (deployment_id, ack_at) [name: 'agent_loop_outbox_retire']
     turn_id [name: 'agent_loop_outbox_turn']
     (deployment_id, ack_at) [name: 'agent_loop_outbox_publication']
-    (deployment_id, next_at, id) [name: 'agent_loop_outbox_due']
+    (deployment_id, kind, handoff, kind, kind, next_at, id) [name: 'agent_loop_outbox_due']
   }
 }
 

@@ -5,7 +5,7 @@ import type { AgentTraceOperation } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, asc, eq, isNull, lte, sql } from 'drizzle-orm';
 
-import { agentLoopOutbox as jobs, agentOperations } from '@/database/schemas';
+import { agentLoopOutbox as jobs, agentOperations, dueQueue } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
@@ -133,6 +133,7 @@ export async function drainArchives(
     eq(jobs.kind, 'archive'),
     eq(jobs.deploymentId, deploymentId),
     isNull(jobs.ackAt),
+    eq(dueQueue(jobs), 'archive'),
     lte(jobs.nextAt, sql`now()`),
   );
   const batch = await db.select().from(jobs).where(due).orderBy(asc(jobs.nextAt)).limit(8);
@@ -141,7 +142,7 @@ export async function drainArchives(
     try {
       const [claimed] = await db
         .update(jobs)
-        .set({ nextAt: new Date(Date.now() + 60000) })
+        .set({ nextAt: sql`now()+interval '1 minute'` })
         .where(and(due, owned))
         .returning({ id: jobs.id });
       if (!claimed) continue;
@@ -160,7 +161,8 @@ export async function drainArchives(
       console.warn('[AgentLoop] Trace maintenance deferred', { operationId: job.turnId });
     }
   }
-  await retireTraces(db, deploymentId, objects);
+  const more = await retireTraces(db, deploymentId, objects);
+  return more || batch.length === 8;
 }
 
 export { purgeTracePage } from './purge';

@@ -1,8 +1,16 @@
 import type { LoopExternalUsage, LoopHandoff } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { sql, type SQLWrapper } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { createdAt, timestamptz } from './_helpers';
+
+// Keep this expression identical in the partial index and every due scan.
+// A large trace cleanup backlog must not precede an interactive wake.
+export const dueQueue = (event: { kind: SQLWrapper; handoff: SQLWrapper }) =>
+  sql<string>`(case
+    when ${event.kind}='admission' and ${event.handoff}->>'phase'='bound' then 'bound'
+    when ${event.kind} in ('session','admission','archive','published','purge','repair','external-usage') then ${event.kind}
+    else 'delivery' end)`;
 
 /** Scheduled effects are admitted with their source change, then delivered at least once. */
 export const agentLoopOutbox = pgTable(
@@ -62,7 +70,7 @@ export const agentLoopOutbox = pgTable(
       .on(t.deploymentId, t.ackAt)
       .where(sql`${t.kind} = 'published' and ${t.ackAt} is not null`),
     index('agent_loop_outbox_due')
-      .on(t.deploymentId, t.nextAt, t.id)
+      .on(t.deploymentId, dueQueue(t), t.nextAt, t.id)
       .where(sql`${t.ackAt} is null`),
   ],
 );

@@ -213,7 +213,7 @@ export async function decideProxy(
     },
     phase: 'queued',
     version: current.version + 1,
-    nextDue: new Date(),
+    nextDue: 'now',
     updatedAt: new Date(),
   });
   turn.controlChanged = true;

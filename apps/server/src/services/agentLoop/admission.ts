@@ -7,7 +7,7 @@ import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { rebindAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
-import { agentLoopOutbox as grants, agentOperations } from '@/database/schemas';
+import { agentLoopOutbox as grants, agentOperations, dueQueue } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { hasLoopState } from '@/database/utils/operationSource';
 
@@ -172,10 +172,18 @@ export async function drainAdmissions(db: LobeChatDatabase, deploymentId: string
   const candidates = await db
     .select({ deploymentId: grants.deploymentId, holderId: holder, turnId: grants.turnId })
     .from(grants)
-    .where(and(eq(grants.deploymentId, deploymentId), pending(), lte(grants.nextAt, new Date())))
+    .where(
+      and(
+        eq(grants.deploymentId, deploymentId),
+        eq(dueQueue(grants), 'admission'),
+        pending(),
+        lte(grants.nextAt, sql`now()`),
+      ),
+    )
     .orderBy(grants.nextAt)
     .limit(16);
   for (const ticket of candidates) await compensate(db, ticket);
+  return candidates.length === 16;
 }
 
 export async function freezeSettlement(

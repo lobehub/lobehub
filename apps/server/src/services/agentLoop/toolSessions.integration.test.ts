@@ -6,6 +6,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
 import {
   changeInteraction,
+  dueInteractions,
   interactions as sessions,
 } from '@/database/models/agentTurn/interactions';
 import { actionKey, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
@@ -310,7 +311,7 @@ async function receipt() {
 }
 async function due(owner: string) {
   const { version } = await session();
-  await changeInteraction(db, actionId, { nextDue: new Date() });
+  await changeInteraction(db, actionId, { nextDue: 'now' });
   const run = () => resumeSession(db, deployment, { owner, version, actionId });
   await Promise.all([run(), run()]);
 }
@@ -360,6 +361,39 @@ describe('Durable private MCP continuation', () => {
     expect(await receipt()).toBeTruthy();
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
     expect((await submit()).duplicate).toBe(true);
+  });
+  it('queues a reply immediately across hosts with opposite clock skew', async () => {
+    server = await startDurableServer(({ params }) =>
+      params.inputResponses
+        ? { content: [{ type: 'text', text: 'ok' }] }
+        : {
+            resultType: 'input_required',
+            inputRequests: { prompt: challenge() },
+            requestState: 'private-request',
+          },
+    );
+    const { turnId, invoke } = await start();
+    await expect(invoke()).rejects.toThrow();
+    const ready = async () =>
+      (await dueInteractions(db, deployment.LOOP_DEPLOYMENT_ID, 16)).find(
+        (row) => row.actionId === actionId,
+      );
+    expect(await ready()).toBeUndefined();
+    const clock = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(clock + 5_000);
+      await answerInput(db, deployment, { userId }, actionId, response);
+      vi.setSystemTime(clock - 5_000);
+      const job = await ready();
+      expect(job).toMatchObject({ owner: turnId });
+      await resumeSession(db, deployment, job!);
+      expect((await session()).phase).toBe('closed');
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await ready()).toBeUndefined();
+    expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
   });
   it('binds every form and URL answer, never forwarding private URL content', async () => {
     const url = 'https://fixture.invalid/authorize?key=private-url';
