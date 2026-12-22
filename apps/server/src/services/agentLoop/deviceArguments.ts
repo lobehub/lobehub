@@ -6,9 +6,13 @@ import {
 import { isRecord } from '@lobechat/utils/object';
 
 import type { Proposal } from '@/server/modules/AgentLoop/proto/action_pb';
-import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
+import type { Plan, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
 import { WORKING_DIR_ARG } from '@/server/services/toolExecution/serverRuntimes/directoryArgument';
+import {
+  detectUnboundedSearch,
+  UNBOUNDED_SEARCH_ERROR_CODE,
+} from '@/server/services/toolExecution/serverRuntimes/unboundedSearch';
 
 import { type DeviceDirectory, directoryFeature } from './deviceDirectory';
 import { withinDirectory } from './devicePaths';
@@ -21,6 +25,27 @@ const fileOps: Partial<Record<string, string>> = {
   [LocalSystemApiName.writeFile]: 'path',
   [LocalSystemApiName.editFile]: 'file_path',
 };
+
+/** A device skill is also a shell command. Check the host-bound directory
+ * before creating an approval, but keep its private path off the tool card. */
+export function deviceSearchDenial(
+  tool: ToolDefinition,
+  args: Record<string, unknown>,
+  workingDirectory?: string,
+) {
+  if (
+    (tool.apiName !== LocalSystemApiName.runCommand && !deviceSkill(tool)) ||
+    typeof args.command !== 'string' ||
+    !detectUnboundedSearch(args.command, { workingDirectory })
+  )
+    return;
+  return {
+    blockedContent:
+      'Command not run. Search a specific project directory and exclude dependency and build folders, or ask the user which directory to use.',
+    blockedReason: UNBOUNDED_SEARCH_ERROR_CODE,
+    status: 'rejected' as const,
+  };
+}
 
 /** Restrict every path-bearing argument, including both sides of moves.
  * Relative paths are made absolute on the host so a daemon default cannot

@@ -30,7 +30,7 @@ import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
 import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
-import { deviceArguments } from './deviceArguments';
+import { deviceArguments, deviceSearchDenial } from './deviceArguments';
 import { deviceSkill } from './deviceSkill';
 import { DeviceSkillGrant } from './deviceSkillArchives';
 import { connection, records } from './execution';
@@ -88,6 +88,7 @@ export function parseArgs(value: string, schema: string) {
       !new Ajv({ strict: false, validateFormats: false }).validate(JSON.parse(schema), args)
     )
       invalid();
+    return args as Record<string, unknown>;
   } catch {
     invalid();
   }
@@ -257,7 +258,7 @@ export async function prepareRegistration(
           !grantableDeviceTool(tool))
       )
         revoked();
-      parseArgs(call.argumentsJson, tool.schemaJson);
+      const args = parseArgs(call.argumentsJson, tool.schemaJson);
       // This is a reservation under the same lock as the whole group. No
       // count is changed on a duplicate, validation failure or metadata probe.
       let limited = false;
@@ -278,8 +279,10 @@ export async function prepareRegistration(
       const precedingTodos = todo ? todoCallStreak : undefined;
       todoCallStreak = todo ? todoCallStreak + 1 : 0;
       if (tool.ordered || tool.serializeBy) orderedGroup = true;
+      let denial: ReturnType<typeof deviceSearchDenial>;
       if (!limited && tool.executor === 'device') {
         const wire = deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
+        if (wire) denial = deviceSearchDenial(tool, args, sources?.deviceDirectory?.path);
         if (isDeviceFileWrite(tool)) {
           if (!wire || !files) revoked();
           writes.push({ index, tool, wire });
@@ -303,7 +306,7 @@ export async function prepareRegistration(
               blockedContent:
                 'This tool reached its call limit. Use existing results or choose a different tool.',
             }
-          : await evaluateIntervention(plan, tool, call, turn)),
+          : (denial ?? (await evaluateIntervention(plan, tool, call, turn)))),
         version: 1,
         waitInTurn: tool.waitInTurn,
       };

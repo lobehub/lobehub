@@ -441,6 +441,44 @@ describe('authorized directory and approval', () => {
       expect((await readTool(db, turnId, actionId))!.dispatchedAt ?? null).toBeNull();
     },
   );
+  it.each(['runCommand', 'execScript'])(
+    'rejects a home-wide %s search before approval and on replay',
+    async (apiName) => {
+      const { claimOnce, current, registerOnce, turnId } = await setup(apiName, {
+        command: 'find ~ -name README.md',
+        description: 'Locate a README',
+      });
+      const result = (await registerOnce()).actions[0];
+      expect(result.status).toBe('rejected');
+      expect(result.decisionContent).toContain('Command not run');
+      expect(result.decisionContent).not.toContain(path);
+      expect((await current()).pendingActions).toHaveLength(0);
+      const cards = await db
+        .select({ content: messages.content, metadata: messages.metadata })
+        .from(messages)
+        .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')));
+      expect(cards).toMatchObject([
+        {
+          content: result.decisionContent,
+          metadata: { toolExecutionTimeMs: 0, toolResultSuccess: false },
+        },
+      ]);
+      await expect(claimOnce()).rejects.toThrow();
+      expect((await readTool(db, turnId, actionId))!.dispatchedAt ?? null).toBeNull();
+    },
+  );
+  it('allows relative searches inside the authorized topic directory', async () => {
+    const { claimOnce, decideOnce } = await setup('runCommand', {
+      command: 'find . -name README.md',
+      description: 'Locate a project README',
+      cwd: '/',
+    });
+    await decideOnce();
+    expect(JSON.parse((await claimOnce()).deviceArgumentsJson!)).toMatchObject({
+      command: 'find . -name README.md',
+      cwd: path,
+    });
+  });
   it('binds the command identity and sandbox on the host', async () => {
     const { decideOnce, claimOnce, turnId } = await setup('runCommand', {
       command: 'pwd',
