@@ -723,6 +723,38 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       expect(calls).toHaveLength(1);
     });
 
+    it('enqueues in the workspace the turn runs in', async () => {
+      service = new AiAgentService(mockDb, userId, { workspaceId: 'ws-1' });
+
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0][1]).toEqual({ agentId: 'agent-gate', userId, workspaceId: 'ws-1' });
+    });
+
+    it('enqueues a personal turn without a workspace', async () => {
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(calls[0][1].workspaceId).toBeUndefined();
+    });
+
+    it('logs a failed enqueue and still runs the turn', async () => {
+      const error = new Error('agent not found');
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(enqueueAgentSignalSourceEvent).mockRejectedValueOnce(error);
+
+      await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(mockCreateOperation).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          '[AgentSignal] Failed to enqueue the user message source event:',
+          error,
+        ),
+      );
+      consoleError.mockRestore();
+    });
+
     it('marks the first message of a conversation as the conversation root', async () => {
       const calls = await runWithAgent({ chatConfig: {}, slug: 'inbox' });
 

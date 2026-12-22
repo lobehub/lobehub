@@ -1031,6 +1031,9 @@ export const setupTurn = async (
       {
         agentId: resolvedAgentId,
         userId: deps.userId,
+        // The scope this turn runs in. Without it a workspace agent is looked up in the
+        // caller's personal scope, is not found, and the event is lost.
+        workspaceId: deps.workspaceId,
       },
       {
         // The agent row this turn already loaded, and the preference read it
@@ -1045,7 +1048,8 @@ export const setupTurn = async (
         userPreference: deps.runFacts?.userPreference(),
       },
     ).catch((error) => {
-      log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
+      // Never fails the turn, but the event is gone for good, so it must show in production logs.
+      console.error('[AgentSignal] Failed to enqueue the user message source event:', error);
     });
   }
 
