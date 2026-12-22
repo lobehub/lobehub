@@ -8,7 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, agentShares, topics, users } from '@/database/schemas';
-import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import {
+  emitAgentSignalSourceEvent,
+  enqueueAgentSignalSourceEvent,
+} from '@/server/services/agentSignal';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { shouldUseAgentS3Tracing } from '../agentRuntime/snapshotStore';
 import { createRunFacts } from '../aiAgent/runFacts';
@@ -136,6 +140,32 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
+});
+
+async function runAfterCommit() {
+  for (const [work] of vi.mocked(afterUnscoped).mock.calls) await work();
+}
+
+describe('Go admission signals', () => {
+  it.each([RequestTrigger.Chat, RequestTrigger.Cli])(
+    'enqueues a committed %s user message exactly once across a retry',
+    async (trigger) => {
+      const options = { interactiveStart: trigger === RequestTrigger.Chat, trigger };
+      const accepted = await send(options);
+      expect(await send(options)).toEqual(accepted);
+      expect(enqueueAgentSignalSourceEvent).not.toHaveBeenCalled();
+      await runAfterCommit();
+      expect(enqueueAgentSignalSourceEvent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ topicId, trigger }),
+          sourceId: 'msg_in_' + id,
+          sourceType: 'agent.user.message',
+        }),
+        { agentId, userId, workspaceId: undefined },
+        expect.objectContaining({ knownAgent: expect.objectContaining({ id: agentId }) }),
+      );
+    },
+  );
 });
 
 describe('Go completion signals', () => {
@@ -292,6 +322,8 @@ describe('Go completion signals', () => {
         trigger: RequestTrigger.AgentShare,
         shareGate: { ...share, agentId, visitorUserId, canUseDevice: false, shareConfig: {} },
       });
+      await runAfterCommit();
+      expect(enqueueAgentSignalSourceEvent).not.toHaveBeenCalled();
       expect(acquired.plan?.features).not.toContain('agent_signal.v1');
       await dispatch();
       await commit(1n);
