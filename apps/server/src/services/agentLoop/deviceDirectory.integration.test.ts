@@ -187,13 +187,9 @@ async function setup(
       sources.canUseDeviceSkill = true;
       sources.activatedSkills = activatedSkills;
     }
-    const input = {
-      resolvedAgentId: agentId,
-      agentConfig: { agencyConfig: { localSandbox: true } },
-    } as Parameters<typeof bindDeviceDirectory>[1];
     sources.deviceDirectory = await bindDeviceDirectory(
       { db: turn.db, userId },
-      input,
+      { localSandbox: true },
       { topicId, canUseDevice: true },
       plan.tools,
       plan.materials,
@@ -263,6 +259,49 @@ async function setup(
 }
 
 describe('authorized directory and approval', () => {
+  it.each([
+    { policy: 'fixed', pin: path + '/notes', expected: path },
+    { policy: 'member', pin: path + '/notes', expected: path + '/notes' },
+    { policy: 'member', pin: 'owner/repo', expected: path },
+  ] as const)(
+    'uses the $policy directory policy for file access and instructions with $pin',
+    async ({ policy, pin, expected }) => {
+      await db.insert(topics).values({
+        id: topicId,
+        agentId,
+        userId,
+        metadata: { boundDeviceId: deviceId, repos: ['owner/repo'], workingDirectory: pin },
+      });
+      const materials: Parameters<typeof bindDeviceDirectory>[4] = [];
+      const directory = await bindDeviceDirectory(
+        { db, userId },
+        {
+          boundDeviceId: deviceId,
+          executionTarget: 'device',
+          executionTargetSelectionPolicy: 'fixed',
+          workingDirectorySelectionPolicy: policy,
+          workingDirByDevice: { [deviceId]: path },
+        },
+        { topicId, canUseDevice: true },
+        [
+          create(ToolDefinitionSchema, {
+            namespace: LocalSystemIdentifier,
+            executor: 'device',
+            scopes: ['builtin', 'builtin'],
+            target: deviceId,
+          }),
+        ],
+        materials,
+        false,
+        new Set([deviceId]),
+      );
+      expect(directory?.path).toBe(expected);
+      expect(materials.map((item) => item.text)).toEqual(
+        expected === path ? ['directory notes'] : [],
+      );
+    },
+  );
+
   it.each([true, false])(
     'checks a failed Channel writer after retirement (late receipt=%s)',
     async (late) => {

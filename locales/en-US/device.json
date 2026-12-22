@@ -320,6 +320,8 @@
   "workingDirectory.filesEmpty": "No uncommitted changes",
   "workingDirectory.filesLoading": "Loading changes…",
   "workingDirectory.filesModified": "Modified",
+  "workingDirectory.fixed": "Fixed directory",
+  "workingDirectory.fixedTooltip": "The agent’s author fixed the working directory",
   "workingDirectory.folderUnreadable": "No permission to open this folder",
   "workingDirectory.foldersEmpty": "No subfolders. You can select this folder.",
   "workingDirectory.foldersLoadFailed": "Could not load folders. Check the device connection and folder permissions, then retry or enter a path manually.",

@@ -225,6 +225,46 @@ async function begin(fileIds?: string[]) {
 }
 
 describe('device-owned external sampling', () => {
+  it.each(['fixed', 'member'] as const)(
+    'honors the %s directory policy when preparing the native CLI session',
+    async (workingDirectorySelectionPolicy) => {
+      const source = '/home/user/repo';
+      const sessionPath = '/home/user/other';
+      const start = createAdmissionFixture(
+        db,
+        deployment,
+        userId,
+        agentId,
+        topicId,
+        'msg_ext_u',
+        'msg_ext_a',
+        {
+          agencyConfig: {
+            boundDeviceId: deviceId,
+            executionTarget: 'device',
+            executionTargetSelectionPolicy: 'fixed',
+            heterogeneousProvider: { type: 'codex' },
+            workingDirectorySelectionPolicy,
+            workingDirByDevice: { [deviceId]: source },
+          },
+        },
+      );
+      const { operationId } = await start({
+        appContext: {
+          initialTopicMetadata: { workingDirectoryConfig: { path: source, sessionPath } },
+        },
+        deviceId,
+        disableTools: false,
+      });
+      const request = acquireRequest(operationId);
+      request.capabilities.push('hetero.v1', 'device.v1');
+      const { plan } = await store.acquire(request);
+      expect(JSON.parse(plan!.delegatedCall!.argumentsJson).cwd).toBe(
+        workingDirectorySelectionPolicy === 'fixed' ? source : sessionPath,
+      );
+    },
+  );
+
   it('keeps a Channel delegate with no receipt or tool card unconfirmed after retirement', async () => {
     const { turnId, commit } = await begin();
     await db

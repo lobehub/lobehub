@@ -4,6 +4,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import {
   getWorkingDirSessionPath,
   isManagedCloudDevice,
+  isWorkingDirectorySelectionFixed,
   LocalExecutionHeterogeneousAgentTypeSchema,
   resolveHeterogeneousProviderTopicModel,
 } from '@lobechat/types';
@@ -92,8 +93,10 @@ export async function prepareExternal(
     deviceDefaultCwd: device.defaultCwd,
     deviceId,
     devicePlatform: device.platform,
+    fixedToAgentDirectory: isWorkingDirectorySelectionFixed(agentConfig.agencyConfig),
     initialWorkingDirectory: params.appContext?.initialTopicMetadata?.workingDirectory,
     initialWorkingDirectoryConfig: params.appContext?.initialTopicMetadata?.workingDirectoryConfig,
+    repos: topic.metadata?.repos ?? params.appContext?.initialTopicMetadata?.repos,
     topicDeviceId: topic.metadata?.boundDeviceId,
     topicWorkingDirectory: topic.metadata?.workingDirectory,
     topicWorkingDirectoryConfig: topic.metadata?.workingDirectoryConfig,

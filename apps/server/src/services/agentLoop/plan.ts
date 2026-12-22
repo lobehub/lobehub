@@ -489,7 +489,7 @@ async function prepareProjection(
   const finish = async (committing: PlanDeps) => {
     const deviceDirectory = await bindDeviceDirectory(
       committing,
-      input,
+      agentConfig.agencyConfig,
       turn,
       tools,
       workspace,

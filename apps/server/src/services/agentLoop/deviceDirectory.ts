@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { getWorkingDirEffectivePath } from '@lobechat/types';
+import { getWorkingDirEffectivePath, isWorkingDirectorySelectionFixed } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 
@@ -35,7 +35,7 @@ export function directoryStamp(
 ) {
   return sql<string | null>`(select jsonb_build_array(
      t.metadata->'boundDeviceId', t.metadata->'workingDirectory', t.metadata->'workingDirectoryConfig',
-     t.project_id,t.project_working_directory_id,
+     t.metadata->'repos',t.project_id,t.project_working_directory_id,
      d.id,d.visibility,d.platform,d.default_cwd,
      (select jsonb_agg(jsonb_build_array(dir->'path',dir->'sessionPath',dir->'git'->'activeWorktree',dir->'workspaceScannedAt'))
        from jsonb_array_elements(coalesce(d.working_dirs,'[]'::jsonb)) dir),
@@ -55,7 +55,7 @@ export function directoryStamp(
 
 export async function bindDeviceDirectory(
   { db, userId, workspaceId }: Pick<PlanDeps, 'db' | 'userId' | 'workspaceId'>,
-  input: Pick<PlanInput, 'agentConfig' | 'resolvedAgentId'>,
+  agencyConfig: PlanInput['agentConfig']['agencyConfig'],
   turn: Pick<PlanTurn, 'topicId' | 'canUseDevice'>,
   tools: ToolDefinition[],
   materials: Material[],
@@ -107,12 +107,13 @@ export async function bindDeviceDirectory(
     ? await new ProjectWorkingDirectoryModel(db, userId, workspaceId).resolveForTopic(turn.topicId)
     : undefined;
   if (binding.project && (!directory || directory.deviceId !== deviceId)) revoked();
-  const { agencyConfig } = input.agentConfig;
   const topic = binding.topic;
   const config = resolveDeviceWorkingDirectoryConfig({
     deviceId,
     deviceDefaultCwd: binding.defaultCwd,
     devicePlatform: binding.platform,
+    fixedToAgentDirectory: isWorkingDirectorySelectionFixed(agencyConfig),
+    repos: topic?.repos,
     topicDeviceId: topic?.boundDeviceId,
     topicWorkingDirectory: topic?.workingDirectory,
     topicWorkingDirectoryConfig: topic?.workingDirectoryConfig,
