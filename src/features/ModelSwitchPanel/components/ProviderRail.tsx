@@ -86,7 +86,7 @@ const styles = stylex.create({
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     display: 'flex',
-    flex: 1,
+    flex: '1',
     flexDirection: 'column',
     gap: densityTokens['--lobe-density-space2xs'],
     alignItems: 'center',
