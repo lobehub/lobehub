@@ -1,5 +1,7 @@
 import os from 'node:os';
 
+import type { DeviceIdentity } from '@lobechat/device-identity';
+
 import { getDesktopDeviceMetadata } from '@/utils/deviceMetadata';
 
 import type { DeviceRegistrar } from './gatewayConnectionHandlers';
@@ -13,7 +15,7 @@ import type { DeviceRegistrar } from './gatewayConnectionHandlers';
  */
 export const registerBeforeConnect = async (
   registrar: DeviceRegistrar | null,
-  identity: { deviceId: string; identitySource: string },
+  identity: DeviceIdentity,
   auth: { serverUrl: string; token: string },
   logger: { warn: (message: string) => void },
 ): Promise<Error | undefined> => {
