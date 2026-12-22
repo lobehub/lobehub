@@ -1,7 +1,7 @@
 'use client';
 
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
-import { memo, Suspense, useMemo } from 'react';
+import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessConversationAnalytics } from '@/business/client/hooks/useBusinessConversationAnalytics';
@@ -27,6 +27,7 @@ import {
 import SplitDropZone from '@/features/Conversation/SplitDropZone';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
+import { useHomeComposerHandoff } from '@/features/Home/composerHandoff';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useScheduledRunWatch } from '@/hooks/useScheduledRunWatch';
@@ -105,6 +106,10 @@ const Conversation = memo(() => {
   const { t } = useTranslation('chat');
   const context = useAgentContext();
   const messageDeepLink = useMessageDeepLink();
+  // A send from Home lands here: the composer slides down from where Home had it.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const messageViewportRef = useRef<HTMLDivElement>(null);
+  useHomeComposerHandoff(composerRef, messageViewportRef);
 
   // Get raw dbMessages from ChatStore for this context
   // ConversationStore will parse them internally to generate displayMessages
@@ -188,6 +193,7 @@ const Conversation = memo(() => {
         <Flexbox
           className={styles.messageViewport}
           flex={1}
+          ref={messageViewportRef}
           width={'100%'}
           style={{
             overflowX: 'hidden',
@@ -232,7 +238,9 @@ const Conversation = memo(() => {
       </SplitDropZone>
       {!isSubagentThread && !topicPending && (
         <MessageForwardFooter>
-          {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+          <div ref={composerRef} style={{ flex: 'none' }}>
+            {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+          </div>
         </MessageForwardFooter>
       )}
       {topicPending && (

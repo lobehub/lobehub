@@ -4,10 +4,12 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   ActivityIcon,
+  ArrowLeftIcon,
   ClipboardCopyIcon,
   ClipboardIcon,
   ClipboardPasteIcon,
   HouseIcon,
+  LayersIcon,
   LockIcon,
   SmartphoneIcon,
   Volume1Icon,
@@ -20,7 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { electronStylish } from '@/styles/electron';
 
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
-import { isDesktopValue } from './client/viewerState';
+import { isAndroidValue, isDesktopValue } from './client/viewerState';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
 
@@ -48,6 +50,7 @@ const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, stats
   const { clipboardBusy, connection, sound, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
   const simulator = live && !isDesktopValue(streaming);
+  const android = live && isAndroidValue(streaming);
 
   return (
     <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={2}>
@@ -88,16 +91,46 @@ const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, stats
           tooltipProps={{ placement: 'bottom' }}
         />
       </DropdownMenu>
+      {android && (
+        <>
+          <ActionIcon
+            icon={ArrowLeftIcon}
+            size={ACTION_SIZE}
+            title={t('streaming.keys.back')}
+            tooltipProps={{ placement: 'bottom' }}
+            onClick={() => viewer.pressButton('back')}
+          />
+          <ActionIcon
+            icon={HouseIcon}
+            size={ACTION_SIZE}
+            title={t('streaming.keys.home')}
+            tooltipProps={{ placement: 'bottom' }}
+            onClick={() => viewer.pressButton('home')}
+          />
+          <ActionIcon
+            icon={LayersIcon}
+            size={ACTION_SIZE}
+            title={t('streaming.keys.appSwitch')}
+            tooltipProps={{ placement: 'bottom' }}
+            onClick={() => viewer.pressButton('appSwitch')}
+          />
+        </>
+      )}
       {simulator && (
         <DropdownMenu
           placement={'bottomRight'}
           items={[
-            {
-              icon: <Icon icon={HouseIcon} />,
-              key: 'home',
-              label: t('streaming.keys.home'),
-              onClick: () => viewer.pressButton('home'),
-            },
+            // A phone has Home in the title bar already.
+            ...(android
+              ? []
+              : [
+                  {
+                    icon: <Icon icon={HouseIcon} />,
+                    key: 'home',
+                    label: t('streaming.keys.home'),
+                    onClick: () => viewer.pressButton('home'),
+                  },
+                ]),
             {
               icon: <Icon icon={LockIcon} />,
               key: 'lock',

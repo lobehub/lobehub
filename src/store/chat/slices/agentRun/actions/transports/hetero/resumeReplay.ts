@@ -1,6 +1,8 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import type { ChatTopicMetadata, HeteroSessionImportMessage, UIChatMessage } from '@lobechat/types';
 
+import { getHeteroSessionsInOtherWorkingDirectories } from '@/helpers/heteroSessionByWorkingDirectory';
+
 /**
  * Is a restored transcript worth paying for on this adapter?
  *
@@ -82,12 +84,18 @@ export const buildResumeReplayMessages = (
 
 /**
  * Whether a fresh local session on this topic must be handed its history,
- * because the native session holding it is not on this machine: a topic copied
- * by Codex edit-and-resend (`editedFrom`), or one moved here from another
- * machine whose session was not resumed (`heteroSessionCarryover`).
+ * because the native session holding it is not under `workingDirectory` on this
+ * machine: a topic copied by Codex edit-and-resend (`editedFrom`), one moved
+ * here from another machine (`heteroSessionCarryover`), or one that ran under
+ * another directory here and has no session of its own in this one.
  */
-export const hasHistoryElsewhere = (metadata: ChatTopicMetadata | undefined): boolean =>
-  !!metadata?.editedFrom || !!metadata?.heteroSessionCarryover;
+export const hasHistoryElsewhere = (
+  metadata: ChatTopicMetadata | undefined,
+  workingDirectory: string | undefined,
+): boolean =>
+  !!metadata?.editedFrom ||
+  !!metadata?.heteroSessionCarryover ||
+  getHeteroSessionsInOtherWorkingDirectories(metadata, workingDirectory).length > 0;
 
 /** Same limits as the gateway's `<previous_conversation>` fallback. */
 const EDITED_TOPIC_MAX_TURNS = 30;
@@ -98,9 +106,10 @@ const EDITED_TOPIC_ASSISTANT_MAX = 2048;
  * Serialize the copied ancestry of an edited topic for a fresh local run.
  *
  * Use when:
- * - {@link hasHistoryElsewhere}: a topic created by Codex edit-and-resend, or
- *   moved from another machine, starts without a native session here, so the
- *   CLI would otherwise see no history.
+ * - {@link hasHistoryElsewhere}: a topic created by Codex edit-and-resend,
+ *   moved from another machine, or switched to a directory it never ran in
+ *   starts without a native session here, so the CLI would otherwise see no
+ *   history.
  *
  * Expects:
  * - The topic's persisted rows and the assistant placeholder of this run,

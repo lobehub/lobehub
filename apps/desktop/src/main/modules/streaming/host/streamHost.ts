@@ -3,6 +3,8 @@
 // process; talks to it over process.parentPort (commands, signaling) and to a viewer window over a
 // MessagePort it is handed.
 import { execFileSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 
 import type {
   HostToViewerMessage,
@@ -20,6 +22,7 @@ import {
 } from '../transport/signaling';
 import type { HostCommand, HostEvent } from './hostCommands';
 import { type ConsentAnswer, PublisherController } from './publisherController';
+import { STREAM_TOOLS_DIR_ENV } from './shellModules';
 import { ViewerBridge } from './viewerBridge';
 
 const STATS_INTERVAL_MS = 500;
@@ -85,6 +88,10 @@ const startPublisher = (
   requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
 ) => {
   const controller = new PublisherController({
+    // The scrcpy server is staged next to this bundle at build time.
+    bundledDir: __dirname,
+    cacheDir:
+      process.env[STREAM_TOOLS_DIR_ENV] ?? path.join(os.tmpdir(), 'lobehub-streaming-tools'),
     developerDir,
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),

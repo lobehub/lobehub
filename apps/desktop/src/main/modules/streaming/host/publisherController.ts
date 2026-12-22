@@ -35,10 +35,13 @@ import {
   windowFrame,
 } from '@lobechat/electron-mac-stream';
 
-import { macClipboard, simulatorClipboard } from '../clipboard/backends';
+import { androidClipboard, macClipboard, simulatorClipboard } from '../clipboard/backends';
 import { ClipboardServer } from '../clipboard/endpoints';
 import { AimdController } from '../congestion/aimd';
 import { FileReceiver } from '../files/receiver';
+import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
+import { type AndroidInput, openAndroidStream } from '../sources/android/androidStream';
+import { ensureScrcpyServer } from '../sources/android/scrcpyServer';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
 import {
   bootSimulator,
@@ -51,6 +54,7 @@ import { fitWindowSize, toWindowEntries, windowResized } from '../sources/window
 import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
+import { applyAndroidInput } from './androidInputBridge';
 import { bitrateProfile, pacingFor } from './bitrate';
 import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
@@ -61,7 +65,13 @@ import { windowInput } from './windowInput';
 
 const ENCODER_REPORT_MS = 1000;
 
+/** A phone's picture is capped to this many pixels on its long side, and to this frame rate. */
+const ANDROID_MAX_SIZE = 1920;
+const ANDROID_MAX_FPS = 60;
+
 interface OpenedSource {
+  /** A phone's controls: its clipboard goes through them. */
+  android?: AndroidInput;
   applyInput?: (message: InputMessage) => void;
   closeInput: () => void;
   /** A window's app and title, for the streaming indicator. */
@@ -123,6 +133,8 @@ export class PublisherController {
   /** The viewer's sound switch, once it has used it. */
   private audioChoice?: boolean;
   private simulatorAudio?: ProcessAudio;
+  /** The streamed phone's controls, for its clipboard. */
+  private android?: AndroidInput;
   /** Identifies the tap being opened, so a stale one is dropped when the source moved on. */
   private audioToken?: object;
   private readonly cursor = new CursorWatch(currentCursor, (message) =>
@@ -145,7 +157,9 @@ export class PublisherController {
         ? macClipboard
         : this.current?.kind === 'simulator'
           ? simulatorClipboard(this.current.udid)
-          : undefined,
+          : this.current?.kind === 'android' && this.android
+            ? androidClipboard(this.android.setClipboard)
+            : undefined,
     send: (wire) => this.session.sendClipboard(wire),
   });
 
@@ -160,6 +174,10 @@ export class PublisherController {
 
   constructor(
     private readonly options: {
+      /** Where the host bundle ships its helpers: the scrcpy server pushed to a phone. */
+      bundledDir?: string;
+      /** Where a development build without that helper downloads it. */
+      cacheDir: string;
       /** Xcode's location; only a Simulator source needs it. */
       developerDir: () => string;
       iceServers: IceServerInput[];
@@ -195,8 +213,11 @@ export class PublisherController {
       authorize: (source) => this.authorize(source),
       boot: bootSimulator,
       display: () => ({ available: true }),
+      // A viewer that cannot show phones never makes this Mac run adb.
+      listAndroid: async () =>
+        this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
       listSimulators,
-      open: (source, simulator) => this.open(source, simulator),
+      open: (source, simulator, signal) => this.open(source, simulator, signal),
       sendControl: (message) => this.session.sendControl(message),
     });
   }
@@ -230,6 +251,8 @@ export class PublisherController {
       this.hello = message;
       this.options.onPublishing?.(message.viewerName, undefined);
       void this.sources.sendSources();
+      // Phones come and go (and get USB debugging allowed) while the viewer is open.
+      if (message.android) this.sources.watchPhones();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
     } else if (message.type === 'list-windows') {
@@ -253,7 +276,9 @@ export class PublisherController {
   }
 
   private audioEnabled() {
-    return this.current !== undefined && (this.audioChoice ?? this.current.kind !== 'simulator');
+    const kind = this.current?.kind;
+    if (kind === undefined || kind === 'android') return false; // a phone streams no sound yet
+    return this.audioChoice ?? kind !== 'simulator';
   }
 
   /** Window titles are the desktop's content: they are listed only once the desktop is allowed. */
@@ -318,9 +343,9 @@ export class PublisherController {
   }
 
   /**
-   * Simulators are the developer's own test devices and need no consent. The desktop and its
-   * windows do, once per session; the viewer sees it pending and the answer, and keeps any
-   * credential issued.
+   * Simulators are the developer's own test devices and need no consent. The desktop, its windows
+   * and a phone plugged into the Mac do, once per session; the viewer sees it pending and the
+   * answer, and keeps any credential issued.
    */
   private async authorize(source: StreamSource) {
     if (source.kind === 'simulator' || this.desktopAllowed) return true;
@@ -339,16 +364,26 @@ export class PublisherController {
   /**
    * Starts capture, encoding and input for `source`. A new encoder session opens with parameter
    * sets and an IDR, and the first frame's `selected` tells the viewer to reconfigure its decoder.
+   * A phone opens asynchronously: its helper is pushed and started over adb first.
    */
-  private open(source: StreamSource, simulator?: SimulatorEntry): ActiveSource {
-    const codec = this.hello?.decoders.hevc ? 'hevc' : 'h264';
+  private open(
+    source: StreamSource,
+    simulator: SimulatorEntry | undefined,
+    signal: AbortSignal,
+  ): ActiveSource | Promise<ActiveSource> {
+    // Phone encoders are uneven at HEVC; H.264 is the one every Android device has.
+    const codec = source.kind !== 'android' && this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
     this.link = this.session.link;
     this.session.setPacing(pacingFor(this.link));
     this.aimd = new AimdController(
-      bitrateProfile(source.kind === 'simulator' ? 'simulator' : 'display', this.link),
+      bitrateProfile(
+        source.kind === 'simulator' || source.kind === 'android' ? 'simulator' : 'display',
+        this.link,
+      ),
     );
     let size: { height: number; width: number } | undefined;
+    let active: ActiveSource | undefined;
     const handlers = {
       onEvent: (event: VideoStreamEvent) => {
         if (event.type !== 'stopped') return;
@@ -359,7 +394,9 @@ export class PublisherController {
         }
         // Input and the clipboard go with the picture: nothing reaches a Mac the viewer cannot see.
         // Deferred, so the capture is not closed from inside its own callback.
-        setImmediate(() => this.sources.release(active));
+        setImmediate(() => {
+          if (active) this.sources.release(active);
+        });
         this.sendError('source_stopped', event.message);
       },
       onFrame: (frame: EncodedVideoFrame) => {
@@ -375,16 +412,41 @@ export class PublisherController {
       },
     };
 
-    const opened =
+    const bind = (opened: OpenedSource) => {
+      active = this.activate(source, opened, simulator);
+      return active;
+    };
+    if (source.kind === 'android') {
+      return this.openAndroid(source.serial, handlers, signal).then((opened) => {
+        // Superseded while starting: close it without touching the newer source's stream and input.
+        if (signal.aborted) {
+          opened.stream.close();
+          opened.closeInput();
+          throw new SourceError('superseded', 'A newer source was selected.');
+        }
+        return bind(opened);
+      });
+    }
+    return bind(
       source.kind === 'display'
         ? this.openDisplay(codec, handlers)
         : source.kind === 'window'
           ? this.openWindow(source.windowId, codec, handlers)
-          : this.openSimulator(source.udid, codec, handlers);
+          : this.openSimulator(source.udid, codec, handlers),
+    );
+  }
+
+  /** Makes an opened capture the current source: input, cursor, sound and the indicator follow it. */
+  private activate(
+    source: StreamSource,
+    opened: OpenedSource,
+    simulator?: SimulatorEntry,
+  ): ActiveSource {
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
+    this.android = opened.android;
     this.current = source;
-    if (source.kind !== 'simulator') this.screenLock.watch();
+    if (source.kind === 'display' || source.kind === 'window') this.screenLock.watch();
     if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
     else this.cursor.stop();
     this.applyAudio();
@@ -393,11 +455,11 @@ export class PublisherController {
       viewerName,
       source.kind === 'display'
         ? source
-        : source.kind === 'window'
-          ? { kind: 'window', name: opened.name ?? '' }
+        : source.kind === 'window' || source.kind === 'android'
+          ? { kind: source.kind, name: opened.name ?? '' }
           : { kind: 'simulator', name: simulator?.name ?? source.udid },
     );
-    const active: ActiveSource = {
+    return {
       close: () => {
         opened.stopWatching?.();
         opened.stream.close();
@@ -408,11 +470,58 @@ export class PublisherController {
           this.current = undefined;
           this.stream = undefined;
           this.applyInput = undefined;
+          this.android = undefined;
           this.options.onPublishing?.(viewerName, undefined);
         }
       },
     };
-    return active;
+  }
+
+  private adbPath?: string;
+
+  /** The user's own adb (it is not bundled), found once per host. */
+  private async requireAdb() {
+    this.adbPath ??= await findAdb();
+    if (!this.adbPath) {
+      throw new SourceError(
+        'adb_missing',
+        'adb was not found on the streamed computer. Install Android Platform Tools there.',
+      );
+    }
+    return this.adbPath;
+  }
+
+  /** A phone on adb, mirrored and controlled through the scrcpy server. */
+  private async openAndroid(
+    serial: string,
+    handlers: Parameters<typeof openAndroidStream>[1],
+    signal: AbortSignal,
+  ): Promise<OpenedSource> {
+    const adb = await this.requireAdb();
+    const [serverPath, phones] = await Promise.all([
+      ensureScrcpyServer({ bundledDir: this.options.bundledDir, cacheDir: this.options.cacheDir }),
+      listAndroidDevices(adb),
+    ]);
+    const { input, stream } = await openAndroidStream(
+      {
+        adb: adbFor(adb, serial),
+        adbPath: adb,
+        bitRate: this.aimd.current,
+        maxFps: ANDROID_MAX_FPS,
+        maxSize: ANDROID_MAX_SIZE,
+        serial,
+        serverPath,
+      },
+      handlers,
+      signal,
+    );
+    return {
+      android: input,
+      applyInput: (message: InputMessage) => applyAndroidInput(input, message),
+      closeInput: () => input.close(),
+      name: phones.find((phone) => phone.serial === serial)?.model ?? serial,
+      stream,
+    };
   }
 
   private openSimulator(

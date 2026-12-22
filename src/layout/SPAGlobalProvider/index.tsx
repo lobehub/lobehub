@@ -40,7 +40,7 @@ registerNativeContextMenuInterceptor();
 
 // Read before the first render: the server already verified this session, so
 // the user-state request starts on mount instead of after the session check.
-const spaBootstrap = window.__SPA_BOOTSTRAP__;
+const spaBootstrap = typeof window === 'undefined' ? undefined : window.__SPA_BOOTSTRAP__;
 if (spaBootstrap) useUserStore.getState().adoptBootstrapIdentity(spaBootstrap.userState.userId);
 
 const DevDock = lazy(() => import('@/features/DevDock'));
