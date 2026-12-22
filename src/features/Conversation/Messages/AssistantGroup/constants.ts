@@ -150,9 +150,15 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   addContextMemory: 'workflow.toolDisplayName.addContextMemory',
   addIdentityMemory: 'workflow.toolDisplayName.addIdentityMemory',
   addPreferenceMemory: 'workflow.toolDisplayName.addPreferenceMemory',
+  removeActivityMemory: 'workflow.toolDisplayName.removeActivityMemory',
+  removeContextMemory: 'workflow.toolDisplayName.removeContextMemory',
   removeIdentityMemory: 'workflow.toolDisplayName.removeIdentityMemory',
+  removePreferenceMemory: 'workflow.toolDisplayName.removePreferenceMemory',
   searchUserMemory: 'workflow.toolDisplayName.searchUserMemory',
+  updateActivityMemory: 'workflow.toolDisplayName.updateActivityMemory',
+  updateContextMemory: 'workflow.toolDisplayName.updateContextMemory',
   updateIdentityMemory: 'workflow.toolDisplayName.updateIdentityMemory',
+  updatePreferenceMemory: 'workflow.toolDisplayName.updatePreferenceMemory',
 
   // Agent management
   callAgent: 'workflow.toolDisplayName.callAgent',

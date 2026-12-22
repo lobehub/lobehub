@@ -4,7 +4,11 @@ import {
   ContextMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
+  RemoveMemoryActionSchema,
+  UpdateActivityToolInputSchema,
+  UpdateContextToolInputSchema,
   UpdateIdentityToolInputSchema,
+  UpdatePreferenceToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
 import { formatMemorySearchResults } from '@lobechat/prompts';
 import type {
@@ -15,10 +19,16 @@ import type {
   BuiltinServerRuntimeOutput,
   QueryTaxonomyOptionsParams,
   QueryTaxonomyOptionsResult,
+  RemoveActivityMemoryResult,
+  RemoveContextMemoryResult,
   RemoveIdentityMemoryResult,
+  RemovePreferenceMemoryResult,
   SearchMemoryParams,
   SearchMemoryResult,
+  UpdateActivityMemoryResult,
+  UpdateContextMemoryResult,
   UpdateIdentityMemoryResult,
+  UpdatePreferenceMemoryResult,
 } from '@lobechat/types';
 import type { z } from 'zod';
 
@@ -36,13 +46,31 @@ export interface MemoryRuntimeService {
     params: z.infer<typeof PreferenceMemoryItemSchema>,
   ) => Promise<AddPreferenceMemoryResult>;
   queryTaxonomyOptions: (params: QueryTaxonomyOptionsParams) => Promise<QueryTaxonomyOptionsResult>;
+  removeActivityMemory: (
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+  ) => Promise<RemoveActivityMemoryResult>;
+  removeContextMemory: (
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+  ) => Promise<RemoveContextMemoryResult>;
   removeIdentityMemory: (
     params: z.infer<typeof RemoveIdentityActionSchema>,
   ) => Promise<RemoveIdentityMemoryResult>;
+  removePreferenceMemory: (
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+  ) => Promise<RemovePreferenceMemoryResult>;
   searchMemory: (params: SearchMemoryParams) => Promise<SearchMemoryResult>;
+  updateActivityMemory: (
+    params: z.output<typeof UpdateActivityToolInputSchema>,
+  ) => Promise<UpdateActivityMemoryResult>;
+  updateContextMemory: (
+    params: z.output<typeof UpdateContextToolInputSchema>,
+  ) => Promise<UpdateContextMemoryResult>;
   updateIdentityMemory: (
     params: z.output<typeof UpdateIdentityToolInputSchema>,
   ) => Promise<UpdateIdentityMemoryResult>;
+  updatePreferenceMemory: (
+    params: z.output<typeof UpdatePreferenceToolInputSchema>,
+  ) => Promise<UpdatePreferenceMemoryResult>;
 }
 
 export type MemoryToolPermission = 'read-only' | 'read-write';
@@ -56,6 +84,9 @@ const READ_ONLY_RESULT: BuiltinServerRuntimeOutput = {
   content: 'Memory tool is in read-only mode for this chat',
   success: false,
 };
+
+/** Layer-specific id key a write result reports, e.g. `contextId`. */
+type LayerIdKey = 'activityId' | 'contextId' | 'preferenceId';
 
 export class MemoryExecutionRuntime {
   private service: MemoryRuntimeService;
@@ -257,5 +288,140 @@ export class MemoryExecutionRuntime {
         success: false,
       };
     }
+  }
+  private async updateLayerMemory<T extends { id: string }>(options: {
+    apiName: string;
+    idKey: LayerIdKey;
+    label: string;
+    params: unknown;
+    parse: (params: unknown) => T;
+    run: (input: T) => Promise<{ message: string; success: boolean }>;
+  }): Promise<BuiltinServerRuntimeOutput> {
+    if (this.isReadOnly) return READ_ONLY_RESULT;
+    try {
+      const input = options.parse(options.params);
+      const result = await options.run(input);
+
+      if (!result.success) {
+        return { content: result.message, success: false };
+      }
+
+      return {
+        content: `${options.label} memory updated: ${input.id}`,
+        state: { [options.idKey]: input.id },
+        success: true,
+      };
+    } catch (e) {
+      return {
+        content: `${options.apiName} with error detail: ${(e as Error).message}`,
+        success: false,
+      };
+    }
+  }
+
+  private async removeLayerMemory(options: {
+    apiName: string;
+    idKey: LayerIdKey;
+    label: string;
+    params: z.infer<typeof RemoveMemoryActionSchema>;
+    run: (
+      input: z.infer<typeof RemoveMemoryActionSchema>,
+    ) => Promise<{ message: string; success: boolean }>;
+  }): Promise<BuiltinServerRuntimeOutput> {
+    if (this.isReadOnly) return READ_ONLY_RESULT;
+    try {
+      const input = RemoveMemoryActionSchema.parse(options.params);
+      const result = await options.run(input);
+
+      if (!result.success) {
+        return { content: result.message, success: false };
+      }
+
+      return {
+        content: `${options.label} memory removed: ${input.id}\nReason: ${input.reason}`,
+        state: { [options.idKey]: input.id, reason: input.reason },
+        success: true,
+      };
+    } catch (e) {
+      return {
+        content: `${options.apiName} with error detail: ${(e as Error).message}`,
+        success: false,
+      };
+    }
+  }
+
+  async updateContextMemory(
+    params: z.input<typeof UpdateContextToolInputSchema>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    return this.updateLayerMemory({
+      apiName: 'updateContextMemory',
+      idKey: 'contextId',
+      label: 'Context',
+      params,
+      parse: (value) => UpdateContextToolInputSchema.parse(value),
+      run: (input) => this.service.updateContextMemory(input),
+    });
+  }
+
+  async removeContextMemory(
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    return this.removeLayerMemory({
+      apiName: 'removeContextMemory',
+      idKey: 'contextId',
+      label: 'Context',
+      params,
+      run: (input) => this.service.removeContextMemory(input),
+    });
+  }
+
+  async updatePreferenceMemory(
+    params: z.input<typeof UpdatePreferenceToolInputSchema>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    return this.updateLayerMemory({
+      apiName: 'updatePreferenceMemory',
+      idKey: 'preferenceId',
+      label: 'Preference',
+      params,
+      parse: (value) => UpdatePreferenceToolInputSchema.parse(value),
+      run: (input) => this.service.updatePreferenceMemory(input),
+    });
+  }
+
+  async removePreferenceMemory(
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    return this.removeLayerMemory({
+      apiName: 'removePreferenceMemory',
+      idKey: 'preferenceId',
+      label: 'Preference',
+      params,
+      run: (input) => this.service.removePreferenceMemory(input),
+    });
+  }
+
+  async updateActivityMemory(
+    params: z.input<typeof UpdateActivityToolInputSchema>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    return this.updateLayerMemory({
+      apiName: 'updateActivityMemory',
+      idKey: 'activityId',
+      label: 'Activity',
+      params,
+      parse: (value) => UpdateActivityToolInputSchema.parse(value),
+      run: (input) => this.service.updateActivityMemory(input),
+    });
+  }
+
+  async removeActivityMemory(
+    params: z.infer<typeof RemoveMemoryActionSchema>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    return this.removeLayerMemory({
+      apiName: 'removeActivityMemory',
+      idKey: 'activityId',
+      label: 'Activity',
+      params,
+      run: (input) => this.service.removeActivityMemory(input),
+    });
   }
 }
