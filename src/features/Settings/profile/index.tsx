@@ -123,13 +123,6 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
             </>
           )}
 
-          {isLogin && !isDesktop && (
-            <>
-              <Divider style={{ margin: 0 }} />
-              <SignOutAllDevicesRow />
-            </>
-          )}
-
           {enableComposio && isServersInit && connectedServers.length > 0 && (
             <>
               <Divider style={{ margin: 0 }} />
@@ -143,6 +136,11 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
           )}
         </Flexbox>
       </Form.Group>
+      {isLogin && !isDesktop && (
+        <Form.Group collapsible={false} title={t('profile.security')} variant={'filled'}>
+          <SignOutAllDevicesRow />
+        </Form.Group>
+      )}
     </>
   );
 };

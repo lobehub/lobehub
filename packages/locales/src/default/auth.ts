@@ -465,6 +465,7 @@ export default {
   'profile.resetPasswordSent': 'Reset link sent to {{email}}',
   'profile.save': 'Save',
   'profile.saveError': 'Changes could not be saved',
+  'profile.security': 'Security',
   'profile.setPassword': 'Set password',
   'profile.signOutAllDevices.action': 'Sign out of all devices',
   'profile.signOutAllDevices.confirm': 'Sign out everywhere',
