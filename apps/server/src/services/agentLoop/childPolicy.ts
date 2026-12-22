@@ -8,15 +8,12 @@ import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import {
-  MaterialSchema,
-  type Plan,
-  type ToolDefinition,
-} from '@/server/modules/AgentLoop/proto/plan_pb';
+import { MaterialSchema, type Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
 import { DEFAULT_SUB_AGENT_MAX_STEPS } from '../aiAgent/subAgentStepBudget';
 import { asAction, lockAction } from './actionState';
+import { lockChildApprovals } from './childApprovals';
 import { childLinkSchema, type ChildSource } from './childTypes';
 import { loadSpine } from './history';
 import { appendCommand } from './inbox';
@@ -151,15 +148,6 @@ export async function childInvocation(
     maxDepth: plan.budget.maxDepth,
     maxRuns: Math.min(DEFAULT_SUB_AGENT_MAX_STEPS, plan.budget.maxRuns),
   };
-}
-
-export function lockChildApprovals(tools: ToolDefinition[]) {
-  for (const tool of tools) {
-    if (tool.approvalRequired && !tool.waitInTurn) {
-      tool.waitInTurn = true;
-      tool.version = version([tool.version, 'child-wait']);
-    }
-  }
 }
 
 export async function constrainChildPlan(

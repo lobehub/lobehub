@@ -12,7 +12,7 @@ import { createRunFacts } from '../aiAgent/runFacts';
 import { applyShareGateToAgentConfig } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { MarketService } from '../market';
-import { lockChildApprovals } from './childPolicy';
+import { lockChildApprovals } from './childApprovals';
 import { type PlanDeps, projectSources } from './plan';
 import { planServices } from './planServices';
 import { bindToolGrants, type HostSources, version } from './sources';

@@ -149,33 +149,32 @@ export function changeInteraction(db: LobeChatDatabase, id: string, update: Patc
   return patch(db, id, update, 'update');
 }
 
+// Call with the session cancellation transaction so receipts and wakeups commit together.
 export async function interruptInteractions(db: LobeChatDatabase, turnId: string) {
-  return db.transaction(async (tx) => {
-    const due = await tx
-      .update(tasks)
-      .set({
-        metadata: sql`jsonb_set(${taskData},'{interaction,nextDue}',to_jsonb(now()))`,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(tasks.type, taskTypes.tool),
-          eq(tasks.inferenceId, turnId),
-          present,
-          sql`${data}->>'phase'<>'closed'`,
-        ),
-      )
-      .returning({
-        key: columns.key,
-        owner: columns.owner,
-        actionId: columns.actionId,
-        version: columns.version,
-        nextDue: columns.nextDue,
-        deploymentId: columns.deploymentId,
-      });
-    for (const row of due) await reschedule(tx, row);
-    return due;
-  });
+  const due = await db
+    .update(tasks)
+    .set({
+      metadata: sql`jsonb_set(${taskData},'{interaction,nextDue}',to_jsonb(now()))`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(tasks.type, taskTypes.tool),
+        eq(tasks.inferenceId, turnId),
+        present,
+        sql`${data}->>'phase'<>'closed'`,
+      ),
+    )
+    .returning({
+      key: columns.key,
+      owner: columns.owner,
+      actionId: columns.actionId,
+      version: columns.version,
+      nextDue: columns.nextDue,
+      deploymentId: columns.deploymentId,
+    });
+  for (const row of due) await reschedule(db, row);
+  return due;
 }
 
 export function dueInteractions(db: LobeChatDatabase, deployment: string, capacity: number) {

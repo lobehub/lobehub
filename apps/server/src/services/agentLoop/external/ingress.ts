@@ -161,7 +161,13 @@ export async function receiveExternal(
               config,
               turnId,
               {
-                ...change('external', body.dispatchId + '/' + body.mode, actor, body),
+                ...change(
+                  'external',
+                  body.dispatchId + '/' + body.mode,
+                  actor.userId,
+                  actor.workspaceId ?? null,
+                  body,
+                ),
                 finish: body.mode !== 'claim',
               },
               apply,

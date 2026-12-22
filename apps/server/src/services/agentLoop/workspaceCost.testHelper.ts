@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import pMap from 'p-map';
 import { Pool } from 'pg';
 import { expect } from 'vitest';
 
@@ -108,42 +109,52 @@ export async function profileWorkspace(connectionString: string, base: LoopDeplo
     const gate = Promise.withResolvers<void>();
     let done = 0;
     const t0 = performance.now();
-    const attempts = await Promise.allSettled(
-      requests.map(async (req) => {
-        const begin = performance.now();
-        let accepted = begin;
-        const fixture = createTurnFixture({
-          db,
-          deployment,
-          store,
-          userId: req.userId,
-          send: async () => {
-            try {
-              const admitted = await req.send();
-              accepted = performance.now();
-              return admitted;
-            } finally {
-              if (++done === requests.length) gate.resolve();
-              // Keep the winner active while the remaining contenders arrive.
-              if (scenario !== 'independent') await gate.promise;
-            }
-          },
-        });
-        const run = await fixture();
-        const acquired = performance.now();
-        await run.dispatch();
-        const replied = performance.now();
-        await run.commit(1n);
-        return {
-          id: run.turnId,
-          req,
-          admit: accepted - begin,
-          acquire: acquired - accepted,
-          run: replied - acquired,
-          commit: performance.now() - replied,
-          total: performance.now() - begin,
-        };
-      }),
+    const runRequest = async (req: (typeof requests)[number]) => {
+      const begin = performance.now();
+      let accepted = begin;
+      const fixture = createTurnFixture({
+        db,
+        deployment,
+        store,
+        userId: req.userId,
+        send: async () => {
+          try {
+            const admitted = await req.send();
+            accepted = performance.now();
+            return admitted;
+          } finally {
+            if (++done === requests.length) gate.resolve();
+            // Keep the winner active while the remaining contenders arrive.
+            if (scenario !== 'independent') await gate.promise;
+          }
+        },
+      });
+      const run = await fixture();
+      const acquired = performance.now();
+      await run.dispatch();
+      const replied = performance.now();
+      await run.commit(1n);
+      return {
+        id: run.turnId,
+        req,
+        admit: accepted - begin,
+        acquire: acquired - accepted,
+        run: replied - acquired,
+        commit: performance.now() - replied,
+        total: performance.now() - begin,
+      };
+    };
+    // Every participant must reach the admission gate before any run can finish.
+    const attempts = await pMap(
+      requests,
+      async (req) => {
+        try {
+          return { status: 'fulfilled', value: await runRequest(req) } as const;
+        } catch (reason) {
+          return { status: 'rejected', reason } as const;
+        }
+      },
+      { concurrency: size },
     );
     const elapsedMs = performance.now() - t0;
     end = true;

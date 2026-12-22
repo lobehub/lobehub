@@ -213,7 +213,7 @@ const running = new Map<
 >();
 
 export async function cancelToolSessions(db: LobeChatDatabase, turnId: string) {
-  const due = await interruptInteractions(db, turnId);
+  const due = await db.transaction((tx) => interruptInteractions(tx, turnId));
   // Release a local reader or update even if all scheduler slots are busy.
   // The durable row remains authoritative for a new claimant on any host.
   for (const task of due) {

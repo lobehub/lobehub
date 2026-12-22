@@ -7,7 +7,7 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { expireAction } from './actions';
-import { lockChildApprovals } from './childPolicy';
+import { lockChildApprovals } from './childApprovals';
 import { directoryFeature } from './deviceDirectory';
 import { storePlan } from './plan';
 import { reproject } from './rebuild';

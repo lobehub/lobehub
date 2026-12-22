@@ -161,14 +161,17 @@ async function begin() {
     producerId: randomUUID(),
     sessionId: args.sessionId,
   };
-  const submit = (body: Record<string, unknown>, actor = userId) =>
-    receiveExternal(
+  // Device tRPC passes its full context. Drizzle holds circular references.
+  const submit = (body: Record<string, unknown>, actor = userId) => {
+    const context = { userId: actor, serverDB: db };
+    return receiveExternal(
       db,
       deployment,
       turnId,
-      { userId: actor },
+      context,
       externalInput.parse({ ...identity, ...body }),
     );
+  };
   const event = (
     sourceSeq: number,
     type: string,
