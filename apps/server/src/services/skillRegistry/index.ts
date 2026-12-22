@@ -26,6 +26,8 @@ import { skillRegistryStorage } from './storage';
 
 /** Storage reads one package rebuild runs at once. */
 const STORAGE_READ_CONCURRENCY = 5;
+/** Times an update is re-applied on a newer version before it gives up as STALE. */
+const UPDATE_REBASE_ATTEMPTS = 3;
 
 /** A file beside `SKILL.md`, by its path inside the package. */
 export interface SkillFileInput {
@@ -391,35 +393,94 @@ export class SkillRegistryService {
 
     const upserts = params.files?.upsert ?? [];
     assertFiles(upserts);
-    for (const path of params.files?.remove ?? [])
-      if (!skill.resources?.[path])
-        throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
 
-    const current = await this.readFiles(skill.resources);
-    const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
-    for (const path of params.files?.remove ?? []) byPath.delete(path);
-    for (const file of upserts) byPath.set(file.path, file.content);
-
-    const pkg = await this.buildPackage({
-      body: params.body ?? skill.content ?? '',
-      description: params.description ?? skill.description,
-      files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
-      name: skill.name,
-    });
-
+    // Another write may land between reading the skill and publishing. The
+    // edit is re-applied on the newer version as long as it touches nothing
+    // that write changed, so concurrent runs editing different files of one
+    // skill do not keep bouncing each other with STALE.
+    // The base is what the caller saw: the version just read when it names
+    // none. It must stay fixed across retries, or a retry would rebase onto the
+    // racing write unchecked and silently overwrite it.
     const baseVersion = params.baseVersion ?? skill.latestVersion ?? 0;
-    const result = await this.model.publishVersion(skill.id, baseVersion, {
-      ...pkg,
-      note: params.note,
-      origin: params.origin,
-    });
-    if (result === 'stale')
-      throw new SkillRegistryError(
-        'STALE',
-        `The skill changed since version ${baseVersion}; read it again and reapply the change.`,
-      );
-    if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
-    return result;
+    let target = skill;
+    for (let attempt = 0; ; attempt++) {
+      const latest = target.latestVersion ?? 0;
+      if (baseVersion !== latest) {
+        const conflict = await this.findUpdateConflict(target, baseVersion, params);
+        if (conflict)
+          throw new SkillRegistryError(
+            'STALE',
+            `The skill changed since version ${baseVersion} (${conflict} changed in version ${latest}); read it again and reapply the change.`,
+          );
+      }
+
+      for (const path of params.files?.remove ?? [])
+        if (!target.resources?.[path])
+          throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
+
+      const current = await this.readFiles(target.resources);
+      const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
+      for (const path of params.files?.remove ?? []) byPath.delete(path);
+      for (const file of upserts) byPath.set(file.path, file.content);
+
+      const pkg = await this.buildPackage({
+        body: params.body ?? target.content ?? '',
+        description: params.description ?? target.description,
+        files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
+        name: target.name,
+      });
+
+      const result = await this.model.publishVersion(target.id, latest, {
+        ...pkg,
+        note: params.note,
+        origin: params.origin,
+      });
+      if (result !== 'stale') {
+        if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);
+        return result;
+      }
+
+      const reread = await this.model.findOwned(params.agentId, { id: target.id });
+      if (!reread || attempt + 1 >= UPDATE_REBASE_ATTEMPTS)
+        throw new SkillRegistryError(
+          'STALE',
+          `The skill changed since version ${baseVersion}; read it again and reapply the change.`,
+        );
+      target = reread;
+    }
+  };
+
+  /**
+   * What an update based on `baseVersion` touches that a later version changed
+   * — the body, the description or one of the files it edits — or undefined
+   * when the update can be applied on top of `latest` as it is. A base version
+   * that cannot be read counts as a conflict.
+   */
+  private findUpdateConflict = async (
+    latest: RegistrySkill,
+    baseVersion: number,
+    params: { body?: string; description?: string; files?: SkillFileEdits },
+  ): Promise<string | undefined> => {
+    const base = await this.model.findVersion(latest.id, baseVersion);
+    if (!base) return `version ${baseVersion} is not available`;
+
+    if (params.body !== undefined && (base.content ?? '') !== (latest.content ?? ''))
+      return 'SKILL.md';
+    if (
+      params.description !== undefined &&
+      (base.manifest?.description ?? '') !== (latest.description ?? '')
+    )
+      return 'the description';
+
+    const paths = [
+      ...(params.files?.upsert ?? []).map((file) => file.path),
+      ...(params.files?.remove ?? []),
+    ];
+    for (const path of paths)
+      if (base.resources?.[path]?.fileHash !== latest.resources?.[path]?.fileHash)
+        return `"${path}"`;
+
+    return undefined;
   };
 
   /**

@@ -308,6 +308,7 @@ export default {
   'ModelSwitchPanel.providerRail': 'Model providers',
   'ModelSwitchPanel.removeFavorite': 'Remove from Favorites',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
+  'ModelSwitchPanel.settings': 'Model settings',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
   'MultiImagesUpload.actions.uploadMore': 'Click or drag to upload more',

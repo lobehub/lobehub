@@ -1,10 +1,10 @@
-import type { DeviceBoundAgentItem, WorkingDirEntry } from '@lobechat/types';
+import type { DeviceFixedAgentBindingItem, WorkingDirEntry } from '@lobechat/types';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { DeviceItem } from '../schemas';
-import { agents, devices, workspaces } from '../schemas';
+import { agents, devices, users, workspaces } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -135,27 +135,36 @@ export class DeviceModel {
 
   /**
    * The fixed public agents that keep this workspace device from being removed
-   * or made private, for the confirm dialog to name before the user commits.
-   * Uses the same predicate as {@link hasFixedAgentBinding} so private agents
-   * do not hold the device hostage; any non-visible rows are still filtered and
-   * only counted as defense in depth.
+   * or made private, for the dialog to name before the user commits — with
+   * each agent's creator (whom to ask) and whether the caller may unbind it
+   * themselves (creator or workspace primary owner, the policy-write gate of
+   * `agent.updateAgentConfig`). Uses the same predicate as
+   * {@link hasFixedAgentBinding} so private agents do not hold the device
+   * hostage; any non-visible rows are still filtered and only counted as
+   * defense in depth.
    */
   listFixedAgentBindings = async (
     deviceId: string,
-  ): Promise<{ agents: DeviceBoundAgentItem[]; hiddenCount: number }> => {
+  ): Promise<{ agents: DeviceFixedAgentBindingItem[]; hiddenCount: number }> => {
     if (!this.workspaceId) return { agents: [], hiddenCount: 0 };
 
     const rows = await this.db
       .select({
         avatar: agents.avatar,
         backgroundColor: agents.backgroundColor,
+        creatorAvatar: users.avatar,
+        creatorFullName: users.fullName,
+        creatorUsername: users.username,
         id: agents.id,
         name: agents.name,
+        primaryOwnerId: workspaces.primaryOwnerId,
         title: agents.title,
         userId: agents.userId,
         visibility: agents.visibility,
       })
       .from(agents)
+      .leftJoin(users, eq(users.id, agents.userId))
+      .leftJoin(workspaces, eq(workspaces.id, agents.workspaceId))
       .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
       .orderBy(desc(agents.updatedAt));
 
@@ -164,13 +173,20 @@ export class DeviceModel {
     );
 
     return {
-      agents: visible.map(({ avatar, backgroundColor, id, name, title, visibility }) => ({
-        avatar,
-        backgroundColor,
-        id,
-        name,
-        title,
-        visibility,
+      agents: visible.map((row) => ({
+        avatar: row.avatar,
+        backgroundColor: row.backgroundColor,
+        canUnbind: row.userId === this.userId || row.primaryOwnerId === this.userId,
+        creator: {
+          avatar: row.creatorAvatar ?? null,
+          fullName: row.creatorFullName ?? null,
+          userId: row.userId,
+          username: row.creatorUsername ?? null,
+        },
+        id: row.id,
+        name: row.name,
+        title: row.title,
+        visibility: row.visibility,
       })),
       hiddenCount: rows.length - visible.length,
     };

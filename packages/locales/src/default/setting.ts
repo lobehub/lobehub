@@ -1060,10 +1060,22 @@ export default {
   'devices.execGrants.revokeConfirmTitle': "Revoke {{name}}'s command access?",
   'devices.execGrants.title': 'Command access',
   'devices.fallbackBadge': 'Unstable identity',
+  'devices.fixedAgents.cleared':
+    'No workspace agent pins this device any more. Members of those agents now choose their own run device.',
+  'devices.fixedAgents.createdBy': 'Created by {{name}}',
+  'devices.fixedAgents.createdByYou': 'Created by you',
   'devices.fixedAgents.desc':
-    'These workspace agents use this device as their fixed run device. Change their run device first.',
+    'These workspace agents use this device as their fixed run device. Ask their creators to change it first.',
   'devices.fixedAgents.hidden_one': '1 more agent you don’t have access to',
   'devices.fixedAgents.hidden_other': '{{count}} more agents you don’t have access to',
+  'devices.fixedAgents.open': 'Open agent',
+  'devices.fixedAgents.unbind': 'Unbind',
+  'devices.fixedAgents.unbindAll_one': 'Unbind {{count}}',
+  'devices.fixedAgents.unbindAll_other': 'Unbind all {{count}}',
+  'devices.fixedAgents.unbindDesc':
+    'These workspace agents use this device as their fixed run device. Unbinding lets each member choose the run device; you can fix it again in the agent’s permissions.',
+  'devices.fixedAgents.unbindFailed':
+    'Couldn’t unbind some agents. Try again, or change them in the agent’s permissions.',
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
   'devices.health.cpu': 'CPU',

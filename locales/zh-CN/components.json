@@ -265,6 +265,7 @@
   "ModelSwitchPanel.providerRail": "模型服务商",
   "ModelSwitchPanel.removeFavorite": "取消收藏",
   "ModelSwitchPanel.searchPlaceholder": "搜索模型...",
+  "ModelSwitchPanel.settings": "模型设置",
   "ModelSwitchPanel.title": "模型",
   "ModelSwitchPanel.useModelFrom": "使用此模型来自：",
   "MultiImagesUpload.actions.uploadMore": "点击或拖拽上传更多",
