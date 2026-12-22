@@ -1,3 +1,4 @@
+import { OFFICIAL_CLOUD_URL, OFFICIAL_URL } from '@lobechat/const';
 import { IssuerMismatchError } from '@modelcontextprotocol/client';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -32,12 +33,17 @@ import type { RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-server:connector:oauth-callback');
 
-/** Origin allowed to receive the postMessage result (the app itself). */
-const targetOrigin = (): string => {
+// The official cloud serves one app on two hosts, and `APP_URL` names only one of them: a page
+// on the other would never receive the result.
+const OFFICIAL_ORIGINS = [OFFICIAL_URL, OFFICIAL_CLOUD_URL];
+
+const targetOrigins = (): string[] => {
   try {
-    return appEnv.APP_URL ? new URL(appEnv.APP_URL).origin : '*';
+    if (!appEnv.APP_URL) return ['*'];
+    const { origin } = new URL(appEnv.APP_URL);
+    return OFFICIAL_ORIGINS.includes(origin) ? OFFICIAL_ORIGINS : [origin];
   } catch {
-    return '*';
+    return ['*'];
   }
 };
 
@@ -88,7 +94,9 @@ const renderResultPage = (result: {
           // owner even when a provider's COOP policy severs window.opener.
           window.postMessage(${payload}, window.location.origin);
           if (window.opener) {
-            window.opener.postMessage(${payload}, ${jsonForScript(targetOrigin())});
+            ${jsonForScript(targetOrigins())}.forEach(function (origin) {
+              window.opener.postMessage(${payload}, origin);
+            });
           }
         } catch (e) {}
         ${result.success ? 'setTimeout(function () { window.close(); }, 300);' : ''}

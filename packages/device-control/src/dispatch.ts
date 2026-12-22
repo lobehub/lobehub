@@ -180,6 +180,12 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // One-time device secrets (ASC/1): signed requests out, sealed envelopes in, handles back.
+  'createDeviceSecretRequest',
+  'deliverDeviceSecret',
+  'typeDeviceSecret',
+  'cancelDeviceSecretRequest',
+  'pairDeviceSecretClient',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -193,6 +199,10 @@ export const CLI_UPDATE_UNSUPPORTED_MESSAGE =
   'This device client does not support remote CLI updates';
 
 export { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE };
+
+/** Why a client without the device secret broker (the CLI daemon) rejects those RPCs. */
+export const DEVICE_SECRET_UNSUPPORTED_MESSAGE =
+  'This device client does not support one-time secrets';
 
 /**
  * Run an agent-credential handler so its failure can never carry the secret
@@ -488,6 +498,24 @@ export const executeDeviceRpc = async (
       if (!deps.trashLocalFiles) throw new Error(TRASH_UNSUPPORTED_MESSAGE);
       await guardMutation(workspaceRoot, rest.paths);
       return deps.trashLocalFiles(rest);
+    }
+
+    case 'createDeviceSecretRequest':
+    case 'deliverDeviceSecret':
+    case 'typeDeviceSecret':
+    case 'cancelDeviceSecretRequest':
+    case 'pairDeviceSecretClient': {
+      const broker = deps.deviceSecret;
+      if (!broker) throw new Error(DEVICE_SECRET_UNSUPPORTED_MESSAGE);
+      if (method === 'createDeviceSecretRequest')
+        return broker.create(params as Parameters<typeof broker.create>[0]);
+      if (method === 'deliverDeviceSecret')
+        return broker.deliver(params as Parameters<typeof broker.deliver>[0]);
+      if (method === 'typeDeviceSecret')
+        return broker.type(params as Parameters<typeof broker.type>[0]);
+      if (method === 'pairDeviceSecretClient')
+        return broker.pair(params as Parameters<typeof broker.pair>[0]);
+      return broker.cancel(params as Parameters<typeof broker.cancel>[0]);
     }
 
     case 'getGitBranch': {

@@ -6,10 +6,16 @@
 # open-source business stubs and dry-runs the worker upload as a pure
 # compile/size guard. The production deploy lives in the overlay repository,
 # which carries its own verify-share workflow for PRs on its side.
+#
+# The share graph spans the conversation stack, so most PRs reach it. Those get
+# the build and the dry-run guard only; the preview is uploaded and commented
+# when apps/share or its build tooling changed, or when the PR carries the
+# `trigger:build-share` label — which also forces a build the inputs missed.
 name: Verify Share
 
 on:
-  pull_request: {}
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   actions: read
@@ -17,11 +23,14 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: verify-share-${{ github.event.pull_request.number }}
+  # Any other label starts a run whose job is skipped; its own group keeps it
+  # from cancelling a build in progress.
+  group: verify-share-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'trigger:build-share' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   verify:
+    if: github.event.action != 'labeled' || github.event.label.name == 'trigger:build-share'
     runs-on: ubuntu-latest
     env:
       SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
@@ -63,14 +72,17 @@ jobs:
             echo "no manifest artifact on last successful run"
           fi
 
+      # Without a manifest the script still builds, and still decides the preview
+      # from the changed paths.
       - name: Detect share input changes
         id: detect
         env:
+          BUILD_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'trigger:build-share') }}
           SHARE_MANIFEST: ${{ steps.manifest.outputs.path }}
         run: |
-          if [ -z "$SHARE_MANIFEST" ]; then
-            echo "no previous verify manifest — building"
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          if [ "$BUILD_LABEL" = 'true' ]; then
+            echo "trigger:build-share label — building with a preview"
+            printf 'should_build=true\nshould_preview=true\n' >> "$GITHUB_OUTPUT"
           else
             node apps/share/scripts/should-build.mjs \
               "origin/${{ github.base_ref }}" HEAD
@@ -186,8 +198,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
+          PREVIEW: ${{ steps.detect.outputs.should_preview == 'true' && env.SAME_REPO == 'true' }}
         run: |
-          if [ "$SAME_REPO" = 'true' ]; then
+          if [ "$PREVIEW" = 'true' ]; then
             set -- --preview-alias "pr${PR}" --tag "${HEAD_SHA::7}" \
               --message "PR-${PR} ${GITHUB_ACTOR} ${GITHUB_REPOSITORY}@${HEAD_SHA::7} run ${GITHUB_RUN_ID}"
           else
@@ -206,13 +219,13 @@ jobs:
             echo "::error::worker bundle ${gzip_kib} KiB gzip exceeds the 8 MiB guard (plan limit is 10 MiB)"
             exit 1
           fi
-          if [ "$SAME_REPO" = 'true' ]; then
+          if [ "$PREVIEW" = 'true' ]; then
             echo "Preview: https://pr${PR}-lobehub-share-preview.lobeobjects-tg.workers.dev" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: apps/share
 
       - name: Comment the preview URL
-        if: steps.detect.outputs.should_build == 'true' && env.SAME_REPO == 'true'
+        if: steps.detect.outputs.should_preview == 'true' && env.SAME_REPO == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

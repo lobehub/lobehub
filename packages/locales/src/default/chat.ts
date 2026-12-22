@@ -732,8 +732,6 @@ export default {
   'extendParams.enableReasoning.desc':
     'Let the model reason before answering. Use it for complex tasks.',
   'extendParams.enableReasoning.title': 'Enable deep thinking',
-  'extendParams.preserveThinking.desc':
-    'When enabled, assistant historical reasoning will be sent back as context for models. This may increase token usage.',
   'extendParams.preserveThinking.title': 'Preserve historical thinking',
   'extendParams.imageAspectRatio.title': 'Image aspect ratio',
   'extendParams.imageResolution.title': 'Image resolution',

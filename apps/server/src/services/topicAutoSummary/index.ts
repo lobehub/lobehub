@@ -32,13 +32,13 @@ const MAX_TRANSCRIPT_CHARS = 60_000;
 type SkipReason = 'disabled' | 'empty' | 'stale';
 
 export interface TopicAutoSummaryResult {
-  reason?: SkipReason | 'invalid-output' | 'no-executor' | 'provider-rejected';
+  reason?: SkipReason | 'deferred' | 'invalid-output' | 'no-executor' | 'provider-rejected';
   summarized: boolean;
 }
 
 export interface TopicAnalysisOutcome {
   analyzed: boolean;
-  reason?: SkipReason | 'invalid-output' | 'no-executor' | 'provider-rejected';
+  reason?: SkipReason | 'deferred' | 'invalid-output' | 'no-executor' | 'provider-rejected';
 }
 
 interface TopicContext {
@@ -80,9 +80,7 @@ const logFailure = (context: FailureContext, failure: TopicSummaryFailure) => {
     userId: context.userId,
     workspaceId: context.workspaceId,
   });
-  // A retryable failure fails the step and is retried; a settled one ends here.
-  if (failure.retryable) console.error(`[topic-auto-summary] ${line}`);
-  else console.warn(`[topic-auto-summary] ${line}`);
+  console.warn(`[topic-auto-summary] ${line}`);
 };
 
 export class TopicAutoSummaryService {
@@ -140,11 +138,12 @@ export class TopicAutoSummaryService {
       }
       const failure = classifyTopicSummaryFailure(error);
       logFailure(failureContext, failure);
-      if (failure.retryable) throw error;
-      // Retrying a settled failure only calls (and bills) the model again for
-      // the same answer. Without a summary the watermark never moves, so every
-      // dispatch run would also re-queue the topic: record the failure instead,
-      // and a new message makes the topic a candidate again.
+      // Throwing here would make the workflow endpoint answer 500 and have
+      // QStash replay the run, so every transient provider error became a 5xx.
+      // Return instead: the watermark stays put and the next dispatch run
+      // retries the topic. Settled failures are recorded so the dispatch stops
+      // re-queueing the topic until a new message arrives.
+      if (failure.retryable) return { reason: 'deferred', summarized: false };
       await this.markFailed(topicId, latest, failure.errorType);
       return {
         reason:
@@ -208,7 +207,7 @@ export class TopicAutoSummaryService {
       if (isClientOnlyModelError(error)) return { analyzed: false, reason: 'no-executor' };
       const failure = classifyTopicSummaryFailure(error);
       logFailure(this.failureContext('analyze', topicId, model, provider), failure);
-      if (failure.retryable) throw error;
+      if (failure.retryable) return { analyzed: false, reason: 'deferred' };
       // The summary step already moved the watermark, so a settled analysis
       // failure only needs to end the step without a retry.
       return {

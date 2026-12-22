@@ -26,6 +26,35 @@ export type ChannelDeviceGrantCard = ChannelDeviceGrantRequest & {
 };
 
 /**
+ * `metadata.deviceExecRequest` of the message an Agent posts in its direct conversation with a
+ * device's enroller when its run is refused `lh device exec` there for want of a grant. Only
+ * `requestId` (a `device_exec_grants` row) is authoritative; the rest is the server's snapshot at
+ * request time, so the card reads without the run. Decided with `device.decideDeviceExec`.
+ */
+export interface ChannelDeviceExecRequest {
+  /** The Agent whose run asked. */
+  agentName: string | null;
+  /** The command the run wanted to execute, cut to a short preview. */
+  command: string | null;
+  deviceId: string;
+  deviceName: string | null;
+  requesterName: string | null;
+  requesterUserId: string;
+  requestId: string;
+  /** The workspace the device belongs to; the decision is made in it. */
+  workspaceId: string;
+}
+
+/**
+ * An exec request card as its reader sees it. `approved` carries the grant's expiry; `expired`
+ * once the request was withdrawn, or the grant it became has since ended.
+ */
+export type ChannelDeviceExecRequestCard = ChannelDeviceExecRequest & {
+  expiresAt: Date | null;
+  status: 'approved' | 'expired' | 'pending' | 'rejected';
+};
+
+/**
  * Where a connector an Agent asks for comes from. Catalog sources (`lobehub`, `composio`,
  * `official`) connect through the flow the catalog owns; `custom` is an MCP server outside the
  * catalogs, connected by its URL.

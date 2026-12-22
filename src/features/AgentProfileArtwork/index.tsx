@@ -33,6 +33,7 @@ import {
   styleReferencesForArtworkStyle,
 } from '@/features/AgentArtworkStudio';
 import { useTransparentArtwork } from '@/features/AgentArtworkStudio/useTransparentArtwork';
+import { createAgentPersonaTab } from '@/features/ChiefAgent/PersonaTab';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
@@ -513,6 +514,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             )}
             customTabs={[
               createAgentCharacterTab(agentId),
+              createAgentPersonaTab(t('settingAgent.avatar.persona', { ns: 'setting' })),
               {
                 label: (
                   <Tooltip title={t('settingAgent.artwork.avatar.image')}>

@@ -48,6 +48,7 @@ import type {
   DeviceRegistrar,
   McpCallHandler,
   MessageApiHandler,
+  RpcConnectionScope,
   RpcHandler,
   ToolCallHandler,
   WorkspaceDeviceChecker,
@@ -669,7 +670,7 @@ export default class GatewayConnectionService extends ServiceModule {
    * scope skips global status broadcasting and refreshes its token by
    * re-minting a workspace connect token instead of refreshing the user token.
    */
-  private setupClientEvents(client: GatewayClient, scope?: { workspaceId: string }) {
+  private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -692,7 +693,7 @@ export default class GatewayConnectionService extends ServiceModule {
       void this.handleSystemInfoRequest(client, request);
     });
 
-    client.on('rpc_request', (request) => this.handleRpcRequest(client, request));
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
 
     client.on('agent_run_request', (request) => {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
@@ -859,7 +860,7 @@ export default class GatewayConnectionService extends ServiceModule {
     });
     this.workspaceTokens.set(client, token);
 
-    this.setupClientEvents(client, { workspaceId });
+    this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
 
     await client.connect();
@@ -1187,7 +1188,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Generic Device RPC ───
 
-  private async handleRpcRequest(client: GatewayClient, request: RpcRequestMessage) {
+  private async handleRpcRequest(
+    client: GatewayClient,
+    request: RpcRequestMessage,
+    scope?: RpcConnectionScope,
+  ) {
     const { method, params, requestId } = request;
     logger.info(`Received rpc_request: method=${method}, requestId=${requestId}`);
 
@@ -1200,7 +1205,7 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     try {
-      const data = await this.rpcHandler(method, params);
+      const data = await this.rpcHandler(method, params, scope);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));

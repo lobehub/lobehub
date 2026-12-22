@@ -36,6 +36,8 @@ import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managed
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
 import AuvService, { type AuvRunCommandParams } from '@/services/auvSrv';
 import { backfillDeviceArchitecture } from '@/services/deviceArchitectureBackfill';
+import DeviceSecretSrv from '@/services/deviceSecretSrv';
+import type { RpcConnectionScope } from '@/services/gatewayConnectionHandlers';
 import GatewayConnectionService, {
   type WorkspaceDeviceRegistration,
 } from '@/services/gatewayConnectionSrv';
@@ -47,11 +49,9 @@ import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
 import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
-import {
-  type AgentNotifyParams,
-  postAgentNotify,
-  postDeviceRegistration,
-} from './gatewayDeviceServerCalls';
+import { createDesktopDeviceRegistrar } from './gatewayDeviceRegistrar';
+import { withDeviceSecretExecutor } from './gatewayDeviceSecret';
+import { type AgentNotifyParams, postAgentNotify } from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import { GatewayRunSettlement } from './gatewayRunSettlement';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
@@ -236,10 +236,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
     // Wire up generic device RPC handler (server-internal method forwarding,
     // e.g. workspace-init scans — never surfaced to the agent)
-    srv.setRpcHandler((method, params) => this.executeDeviceRpc(method, params));
+    srv.setRpcHandler((method, params, scope) => this.executeDeviceRpc(method, params, scope));
 
     // Wire up device registrar (persists this device to the server registry)
-    srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
+    srv.setDeviceRegistrar(createDesktopDeviceRegistrar(this.app));
 
     // Back online: drain the worktree cleanups that waited for this device and
     // report its Codex and Claude logins.
@@ -249,6 +249,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
         getServerAuth: () => this.getServerAuth(),
         logger,
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+        registerWorkspaceSecretIdentity: (auth, workspace) =>
+          this.app.getService(DeviceSecretSrv)?.registerIdentity(auth, workspace),
         sweepOrphanRuns: () => this.gatewayRuns.sweep(),
       }),
     );
@@ -421,9 +423,17 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * Dispatch a server-internal device RPC by method name, via the dispatcher
    * the desktop and the CLI daemon share (`@lobechat/device-control`).
    */
-  private async executeDeviceRpc(method: string, params: unknown): Promise<unknown> {
+  private async executeDeviceRpc(
+    method: string,
+    params: unknown,
+    scope?: RpcConnectionScope,
+  ): Promise<unknown> {
     const { executeDeviceRpc: runDeviceRpc } = await import('@lobechat/device-control');
-    return runDeviceRpc(method, params, this.deviceControlDeps);
+    return runDeviceRpc(
+      method,
+      withDeviceSecretExecutor(method, params, scope),
+      this.deviceControlDeps,
+    );
   }
 
   /**

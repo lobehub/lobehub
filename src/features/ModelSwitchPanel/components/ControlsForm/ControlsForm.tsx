@@ -185,16 +185,6 @@ const ControlsForm = memo<ControlsFormProps>(
         name: 'enableReasoning',
       },
       {
-        children: <Switch disabled={disabled} size={'small'} />,
-        label: labelWithTooltip(
-          t('extendParams.preserveThinking.title'),
-          t('extendParams.preserveThinking.desc'),
-        ),
-        layout: 'horizontal',
-        minWidth: undefined,
-        name: 'preserveThinking',
-      },
-      {
         children: <Switch size={'small'} />,
         label: labelWithTooltip(
           t('extendParams.enableAdaptiveThinking.title'),

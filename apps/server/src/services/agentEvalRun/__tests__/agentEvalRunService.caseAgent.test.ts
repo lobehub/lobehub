@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentEvalBenchmarkModel, AgentEvalRunTopicModel } from '@/database/models/agentEval';
 import { agentEvalDatasets, agentEvalTestCases, agents, topics } from '@/database/schemas';
 import { AgentEvalRunService } from '@/server/services/agentEvalRun';
-import { CASE_AGENT_MODEL_REQUIRED } from '@/server/services/agentEvalRun/caseAgent';
+import {
+  CASE_AGENT_MODEL_REQUIRED,
+  contenderOverridesOf,
+} from '@/server/services/agentEvalRun/caseAgent';
 
 import { cleanupDB, serverDB, userId } from './_setup';
 
@@ -251,8 +254,34 @@ describe('AgentEvalRunService case Agents', () => {
     // The runtime takes reasoning effort from the account's saved per-model
     // defaults unless an override names it: the run must use what it records.
     expect(mockExecAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ chatConfigOverride: chatConfig }),
+      expect.objectContaining({ chatConfigOverride: chatConfig, preserveThinkingOverride: null }),
     );
+  });
+
+  it.each([
+    {
+      config: { chatConfig: { preserveThinking: true, reasoningEffort: 'high' }, model: 'm' },
+      expected: {
+        chatConfigOverride: { reasoningEffort: 'high' },
+        preserveThinkingOverride: true,
+      },
+    },
+    {
+      config: { chatConfig: { preserveThinking: false }, model: 'm' },
+      expected: { chatConfigOverride: {}, preserveThinkingOverride: false },
+    },
+    // No choice: a model-only run must not pick up the account's own setting.
+    {
+      config: { model: 'm' },
+      expected: { chatConfigOverride: undefined, preserveThinkingOverride: null },
+    },
+    // A run on an existing Agent behaves as that Agent does in chat.
+    {
+      config: {},
+      expected: { chatConfigOverride: undefined, preserveThinkingOverride: undefined },
+    },
+  ])('splits the overrides of $config', ({ config, expected }) => {
+    expect(contenderOverridesOf({ config })).toEqual(expected);
   });
 
   it('preserves base agent auto skills and disabled opt-outs when cloning a case Agent', async () => {

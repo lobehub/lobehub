@@ -2,7 +2,11 @@ import { isRecord } from '@lobechat/utils/object';
 
 import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
-import { ACP_PROTOCOL_VERSION, AcpAgentSession } from '../../core/acp/agentSession';
+import {
+  ACP_PROTOCOL_VERSION,
+  AcpAgentSession,
+  buildAcpFailureDetails,
+} from '../../core/acp/agentSession';
 import type {
   TraeAcpImagePromptBlock,
   TraeAcpPromptBlock,
@@ -318,7 +322,12 @@ export class DevinAcpSession extends AcpAgentSession<
 
   protected async onRunFailure(error: Error): Promise<void> {
     this.prompting = false;
-    await this.pushToPipeline({ message: error.message, type: 'devin_error' });
+    const details = buildAcpFailureDetails(error, isDevinAcpSessionNotFoundError(error));
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'devin_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 

@@ -917,6 +917,7 @@
   "lobehub.gemini-4-carbon.description": "Google 最强的 Gemini，Artificial Analysis 智能指数排名第一——可连续数天专注于高难度工程与安全任务，无依据断言约为 Argon 的一半，价格相同。",
   "lobehub.gemini-4-hydrogen.description": "Flash 速度的 Gemini 4，价格约为 Argon 的三分之一——Google 新的日常编码与智能体模型，编造内容比 Gemini 3.8 Flash 少 5 倍以上。",
   "lobehub.gemini-4-neon.description": "编码与智能体能力接近 Gemini 4 Carbon，速度达到 Flash 级别，标价比 Carbon 低 25%。",
+  "lobehub.gemini-helium.description": "Gemini 4 Hydrogen 的同价继任模型——输出 token 减少 40% 以上且编码与并行智能体表现更强，支持从 minimal 到 xhigh 的五档思考强度。",
   "lobehub.gemini-nano-banana-2.1.description": "Nano Banana 2 的继任者，单张图片价格约为其一半，文字渲染更清晰，多轮对话中的角色一致性更稳定。",
   "lobehub.gemini-nano-banana-2.1:image.description": "Nano Banana 2 的继任者，单张图片价格约为其一半，文字渲染更清晰，多轮对话中的角色一致性更稳定。",
   "lobehub.gemini-nano-banana-3.description": "Google 最精准的 Nano Banana：只改动单个对象，画面其余部分保持不变，价格与 Nano Banana 2.1 相同。",

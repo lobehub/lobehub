@@ -150,6 +150,7 @@ export const execAgentTurn = async (
     hooks,
     instructions,
     chatConfigOverride,
+    preserveThinkingOverride,
     toolModeOverride,
     model: modelOverride,
     provider: providerOverride,
@@ -326,6 +327,7 @@ export const execAgentTurn = async (
       {
         appContext,
         chatConfigOverride,
+        preserveThinkingOverride,
         agentConfigSnapshot: params.agentConfigSnapshot,
         snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
         identifier,

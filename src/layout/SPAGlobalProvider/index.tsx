@@ -2,7 +2,15 @@
 
 import { ContextMenuHost, ModalHost, ToastHost, TooltipGroup } from '@lobehub/ui';
 import { domMax, LazyMotion } from 'motion/react';
-import { Component, type CSSProperties, lazy, memo, type PropsWithChildren, Suspense } from 'react';
+import {
+  Component,
+  type CSSProperties,
+  lazy,
+  memo,
+  type PropsWithChildren,
+  Suspense,
+  useState,
+} from 'react';
 
 import { LobeAnalyticsProviderWrapper } from '@/components/Analytics/LobeAnalyticsProviderWrapper';
 import { DragUploadProvider } from '@/components/DragUploadZone/DragUploadProvider';
@@ -21,12 +29,20 @@ import StoreInitialization, {
 import { registerNativeContextMenuInterceptor } from '@/libs/contextMenu';
 import PrePaintSignal from '@/libs/replica/PrePaintSignal';
 import { usePostRenderReady } from '@/spa/atoms/app';
+import { readCachedRuntimeConfig } from '@/store/serverConfig/desktopCache';
 import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
+import { useUserStore } from '@/store/user';
 import type { SPAServerConfig } from '@/types/spaServerConfig';
 
 import Locale from './Locale';
 
 registerNativeContextMenuInterceptor();
+
+// Read before the first render: the server already verified this session, so
+// the user-state request starts on mount instead of after the session check.
+const spaBootstrap = window.__SPA_BOOTSTRAP__;
+if (spaBootstrap) useUserStore.getState().adoptBootstrapIdentity(spaBootstrap.userState.userId);
+
 const DevDock = lazy(() => import('@/features/DevDock'));
 const ImperativeMountHost = lazy(() => import('@/components/ImperativeMount'));
 const DynamicFavicon = lazy(() => import('@/layout/GlobalProvider/DynamicFavicon'));
@@ -76,6 +92,13 @@ DevDockLayout.displayName = 'DevDockLayout';
 const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
   const postRenderReady = usePostRenderReady();
   const serverConfig: SPAServerConfig | undefined = window.__SERVER_CONFIG__;
+  // The web renders the config into the page; desktop restores the one its last
+  // launch fetched for this user (identity comes from preload before render).
+  const [runtimeConfig] = useState(
+    () =>
+      spaBootstrap?.globalConfig ??
+      (isDesktop ? readCachedRuntimeConfig(useUserStore.getState().user?.id) : undefined),
+  );
 
   const locale = document.documentElement.lang || 'en-US';
   const isMobile =
@@ -128,6 +151,7 @@ const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
         <ServerConfigStoreProvider
           featureFlags={serverConfig?.featureFlags}
           isMobile={isMobile}
+          runtimeConfig={runtimeConfig}
           serverConfig={serverConfig?.config}
         >
           <QueryProvider>{content}</QueryProvider>
