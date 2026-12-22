@@ -105,7 +105,7 @@ beforeEach(async () => {
   relay.enabled = false;
   vi.stubEnv('KEY_VAULTS_SECRET', randomBytes(32).toString('base64'));
   await db.insert(users).values({ id: userId });
-  await db.insert(agents).values({ id: agentId, userId });
+  await db.insert(agents).values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' } });
   await db.insert(aiModels).values({
     id: model,
     providerId: provider,

@@ -33,7 +33,9 @@ import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { acceptLoopTurn } from '@/server/services/agentLoop/accept';
+import { hasPriorAdmission } from '@/server/services/agentLoop/admission';
 import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
+import { directCommandId } from '@/server/services/agentLoop/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
@@ -414,7 +416,17 @@ export const execAgentTurn = async (
         trigger === RequestTrigger.Openapi));
   const selected =
     !existingTopic && opensConversation && agentConfig.chatConfig?.newTopicHarness === 'go-v1';
+  // A lost reply must not turn the original Go command into a legacy
+  // send. This check also applies without client-provided topic IDs.
+  const retryKey =
+    existingTopic?.metadata?.harness !== 'go-v1' && !selected && opensConversation
+      ? directCommandId(params, resolvedAgentId, shareGate)
+      : undefined;
+  const replayOnly = retryKey
+    ? await hasPriorAdmission(deps, retryKey, readLoopDeployment()?.LOOP_DEPLOYMENT_ID)
+    : false;
   if (
+    replayOnly ||
     params.loopSource?.kind === 'child' ||
     existingTopic?.metadata?.harness === 'go-v1' ||
     selected
@@ -429,6 +441,7 @@ export const execAgentTurn = async (
         assistantAgentId,
         conversationAgentId,
         deployment: readLoopDeployment(),
+        replayOnly,
         autoSkillIds,
         disabledPluginIds,
         resolvedAgentId,

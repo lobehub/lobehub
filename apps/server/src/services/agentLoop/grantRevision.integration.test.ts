@@ -95,7 +95,9 @@ const fixture = createTurnFixture({ db, deployment, send, store, userId });
 beforeEach(async () => {
   catalog = ['a'];
   await db.insert(users).values({ id: userId });
-  await db.insert(agents).values({ id: agentId, userId, plugins: catalog });
+  await db
+    .insert(agents)
+    .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' }, plugins: catalog });
 });
 afterEach(async () => {
   await clearDeliveries(db, userId);

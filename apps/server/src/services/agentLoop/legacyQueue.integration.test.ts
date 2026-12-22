@@ -92,7 +92,9 @@ const deliveries = (id: string) =>
     .where(and(eq(agentLoopOutbox.turnId, id), eq(agentLoopOutbox.kind, 'legacy-queue')));
 beforeEach(async () => {
   await db.insert(users).values({ id: userId });
-  await db.insert(agents).values({ id: agentId, userId, systemRole: 'role' });
+  await db
+    .insert(agents)
+    .values({ id: agentId, userId, systemRole: 'role', chatConfig: { newTopicHarness: 'go-v1' } });
 });
 afterEach(async () => {
   await clearDeliveries(db, userId);

@@ -70,7 +70,9 @@ const steer = (turnId: string) =>
 describe.runIf(process.env.LOOP_TEST_CONTROL === '1')('PG → worker control handoff', () => {
   beforeEach(async () => {
     await db.insert(users).values({ id: userId });
-    await db.insert(agents).values({ id: agentId, userId });
+    await db
+      .insert(agents)
+      .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' } });
   });
   afterEach(async () => {
     await clearDeliveries(db, userId);

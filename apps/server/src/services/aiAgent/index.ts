@@ -576,6 +576,36 @@ export class AiAgentService {
       };
     }
 
+    // The turn's fact reader lives for this one call: the topic-start stage
+    // and the turn stages share its topic and settings reads.
+    const runFacts = createRunFacts({
+      db: this.db,
+      seededUserSettings: this.userSettingsSeed,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+
+    const requestedTopic = inputParams.appContext?.topicId;
+    if (
+      requestedTopic &&
+      (inputParams.commandId ||
+        inputParams.appContext?.newThread ||
+        inputParams.loopSource ||
+        inputParams.legacySteerDelivery ||
+        inputParams.reservedOperationId ||
+        inputParams.replacesOperationId ||
+        inputParams.interactiveStart)
+    ) {
+      const topic = await runFacts.topic(requestedTopic, () =>
+        this.topicModel.findById(requestedTopic),
+      );
+      // Go owns admission, thread creation and interruption. A retry must
+      // reach its receipt before any legacy reservation or supersession.
+      if (topic?.metadata?.harness === 'go-v1')
+        return this.execAgentWithApprovalRollback(inputParams, runFacts);
+      runFacts.invalidateTopic(requestedTopic);
+    }
+
     // Creating the thread here (rather than inside the turn) means a run that
     // asked for one is already a thread run by the time the reservation check
     // below reads `appContext.threadId` — same isolation as a follow-up inside
@@ -588,15 +618,6 @@ export class AiAgentService {
     // and refresh the sidebar; every return path below must carry it.
     const withCreatedThread = (result: ExecAgentResult): ExecAgentResult =>
       createdThreadId ? { ...result, createdThreadId } : result;
-
-    // The turn's fact reader lives for this one call: the topic-start stage
-    // and the turn stages share its topic and settings reads.
-    const runFacts = createRunFacts({
-      db: this.db,
-      seededUserSettings: this.userSettingsSeed,
-      userId: this.userId,
-      workspaceId: this.workspaceId,
-    });
 
     return withCreatedThread(
       await runWithTopicStart({ ...this.topicStartDeps, runFacts }, params, (p) =>

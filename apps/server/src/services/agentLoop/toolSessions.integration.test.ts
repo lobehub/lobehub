@@ -129,7 +129,9 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.stubEnv('KEY_VAULTS_SECRET', Buffer.alloc(32, 42).toString('base64'));
   await db.insert(users).values({ id: userId });
-  await db.insert(agents).values({ id: agentId, userId, plugins: [target] });
+  await db
+    .insert(agents)
+    .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' }, plugins: [target] });
 });
 afterEach(async () => {
   beforeRead = undefined;

@@ -601,7 +601,9 @@ export const setupTurn = async (
       // (sidebar row, message bucket). Absent → the model mints one as before.
       const newTopicParams = {
         agentId: resolvedAgentId,
-        creationContext: 'admitted-turn' as const,
+        // Gateway admission is atomic. The INSERT must see the actual
+        // Agent default even if discovery raced with a settings change.
+        creationContext: deps.operationId ? undefined : ('admitted-turn' as const),
         // Persist the group association when running inside a group conversation.
         // Without it the topic is created group-less and only shows under the
         // member agent's topic list — never in the group sidebar (which queries
@@ -646,6 +648,11 @@ export const setupTurn = async (
             clientIds?.topicId,
           )
         : await deps.topicModel.create(newTopicParams, clientIds?.topicId);
+      if (deps.operationId && newTopic.metadata?.harness !== 'go-v1')
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'The Agent default changed. Retry this send.',
+        });
       topicId = newTopic.id;
       log(
         'execAgent: created new topic %s with trigger %s, groupId %s, cronJobId %s',

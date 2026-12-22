@@ -1,3 +1,5 @@
+import type { AgentShareVisitorIds } from '@lobechat/types';
+
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { type Scope, scopeKey, sha256 } from './state';
 
@@ -12,4 +14,20 @@ export function hostCommandId(source: HostSource, agentId: string) {
 
 export function hostTurnId(owner: Scope, commandId: string) {
   return 'op_go_' + sha256(JSON.stringify([scopeKey(owner), owner.userId, commandId])).slice(0, 32);
+}
+
+export function directCommandId(
+  params: Pick<InternalExecAgentParams, 'loopSource' | 'commandId'>,
+  agentId: string,
+  visitor?: AgentShareVisitorIds,
+) {
+  if (params.loopSource) return hostCommandId(params.loopSource, agentId);
+  if (visitor && params.commandId) {
+    // Persist a stable key order even when the caller reconstructed the gate.
+    const { agentId, shareId, visitorUserId } = visitor;
+    return (
+      'share:' + sha256(JSON.stringify([{ agentId, shareId, visitorUserId }, params.commandId]))
+    );
+  }
+  return params.commandId;
 }

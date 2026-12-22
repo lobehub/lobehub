@@ -1,9 +1,12 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import { ThreadModel } from '@/database/models/thread';
 import { messages, threads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 
+import { resolveNewThread } from '../aiAgent/pipeline/newThread';
+import type { InternalExecAgentParams } from '../aiAgent/types';
 import { revoked, type Scope } from './state';
 
 export function visibleThread(scope: Scope, topicId: string) {
@@ -33,6 +36,47 @@ export async function readThread(
     .where(and(eq(threads.id, threadId), visibleThread(scope, topicId)));
   if (!thread) revoked();
   return thread;
+}
+
+/** Only a verified branch point can grant access to a parent thread.
+ * Use the same transaction as the command and the two new messages. */
+export async function createTurnThread(
+  db: LobeChatDatabase,
+  scope: Scope,
+  params: InternalExecAgentParams,
+) {
+  const topicId = params.appContext?.topicId;
+  const branch = params.appContext?.newThread;
+  if (!topicId || !branch || params.appContext?.threadId || params.createdThreadId) revoked();
+  if (branch.parentThreadId) await readThread(db, scope, topicId, branch.parentThreadId);
+  if (branch.sourceMessageId) {
+    const [source] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, branch.sourceMessageId),
+          eq(messages.topicId, topicId),
+          notTrashed(messages.isDeleted),
+          branch.parentThreadId
+            ? eq(messages.threadId, branch.parentThreadId)
+            : isNull(messages.threadId),
+          scope.workspaceId
+            ? eq(messages.workspaceId, scope.workspaceId)
+            : and(isNull(messages.workspaceId), eq(messages.userId, scope.userId)),
+        ),
+      )
+      .for('share');
+    if (!source) revoked();
+  } else if (branch.type !== 'standalone') revoked();
+  const { createdThreadId } = await resolveNewThread(
+    {
+      threadModel: new ThreadModel(db, scope.userId, scope.workspaceId ?? undefined),
+    },
+    params,
+  );
+  if (!createdThreadId) revoked();
+  return createdThreadId;
 }
 
 export function allowedParent(

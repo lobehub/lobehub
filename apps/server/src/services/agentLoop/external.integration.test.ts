@@ -96,7 +96,7 @@ const send = createAdmissionFixture(
 );
 beforeEach(async () => {
   await db.insert(users).values({ id: userId });
-  await db.insert(agents).values({ id: agentId, userId });
+  await db.insert(agents).values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' } });
   await db
     .insert(devices)
     .values({ deviceId, userId, identitySource: 'machine-id', platform: 'linux' });

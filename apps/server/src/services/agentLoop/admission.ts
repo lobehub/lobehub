@@ -7,13 +7,15 @@ import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { rebindAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
-import { commands } from '@/database/models/agentTurn/commands';
+import { commandKey, commands } from '@/database/models/agentTurn/commands';
 import { agentLoopOutbox as grants, agentOperations, dueQueue } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { hasLoopState } from '@/database/utils/operationSource';
 
 import { bindRunFee, claimRunFee, type RunFeeClaim } from '../aiAgent/pipeline/runFee';
 import { bindRunSlot, claimRunSlot, type RunSlotClaim } from '../aiAgent/pipeline/runSlot';
+import { hostTurnId } from './identity';
+import { type Scope, scopeKey } from './state';
 
 type Admission = {
   inputKey: string;
@@ -61,6 +63,43 @@ const bindReservation = () => ({
   handoff: decision('bound'),
   nextAt: sql`now()+interval '2 minutes'`,
 });
+
+// A new-topic retry can arrive after the Agent default has changed. Look
+// only for a binding here. The normal locked path must reauthorize the
+// original actor, visitor, topic, deployment and payload before returning it.
+export async function hasPriorAdmission(
+  scope: Scope & { db: LobeChatDatabase },
+  commandId: string,
+  deploymentId?: string,
+) {
+  const { db } = scope;
+  const key = commandKey(scopeKey(scope), commandId);
+  const receipts = db
+    .select({ id: commands.turnId })
+    .from(commands)
+    .where(eq(commands.id, key))
+    .unionAll(
+      db
+        .select({ id: agentOperations.id })
+        .from(agentOperations)
+        .where(and(eq(agentOperations.id, hostTurnId(scope, commandId)), hasLoopState())),
+    );
+  if (deploymentId)
+    receipts.unionAll(
+      db
+        .select({ id: grants.turnId })
+        .from(grants)
+        .where(
+          and(
+            eq(grants.deploymentId, deploymentId),
+            eq(grants.eventId, 'admit:' + key),
+            eq(grants.kind, 'admission'),
+            isNull(grants.ackAt),
+          ),
+        ),
+    );
+  return (await receipts).length > 0;
+}
 
 /** A recoverable release intent exists before contacting either external
  * reservation service. Its row lock fences compensation against promotion. */

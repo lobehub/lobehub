@@ -88,7 +88,9 @@ async function record(
   );
   await db.insert(users).values({ id: userId });
   try {
-    await db.insert(agents).values({ id: agentId, userId });
+    await db
+      .insert(agents)
+      .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' } });
     const before = await samples();
     const tags = { steps, bytes, workload, repetition };
     await plans?.enabled(true);

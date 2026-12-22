@@ -39,14 +39,14 @@ import { deliver, enqueue, scheduleWatch } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
 import { prepareExternal } from './external/plan';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
-import { hostCommandId, hostTurnId } from './identity';
+import { directCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
 import { planServices } from './planServices';
 import { controlFeature } from './protocol';
 import { resolveRelay } from './sender';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
-import { allowedParent, readThread } from './threadScope';
+import { allowedParent, createTurnThread, readThread } from './threadScope';
 import { assertStillAuthorized, readTurn, withLockedTurn, writeState } from './transaction';
 import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
@@ -62,6 +62,7 @@ export type Acceptance = Pick<
 > & {
   autoSkillIds?: string[];
   operationTaskId?: string;
+  replayOnly?: boolean;
   disabledPluginIds?: string[];
   deployment?: LoopDeployment;
   runFacts: RunFacts;
@@ -134,11 +135,7 @@ export async function acceptLoopTurn(
           params.clientIds?.userMessageId,
         ]),
       )
-    : loopSource
-      ? hostCommandId(loopSource, resolvedAgentId)
-      : agentShare && params.commandId
-        ? 'share:' + sha256(JSON.stringify([agentShare, params.commandId]))
-        : params.commandId;
+    : directCommandId(params, resolvedAgentId, agentShare);
   const deployment = requireLoopDeployment(input.deployment);
   // A reservation belongs to a host, never to the optimistic IDs in a
   // client request. An accepted operation keeps that exact ID throughout.
@@ -204,6 +201,12 @@ export async function acceptLoopTurn(
   )
     unsupported();
 
+  const newThread = !appContext?.threadId && appContext?.newThread;
+  if (
+    newThread &&
+    (!appContext?.topicId || loopSource || reserved || params.resume || params.parentMessageId)
+  )
+    unsupported();
   const operationId = reserved ?? hostTurnId(deps, commandId);
   const commandDigest = sha256(
     JSON.stringify([
@@ -227,6 +230,16 @@ export async function acceptLoopTurn(
       params.selectedSkillIds,
       params.deviceId,
       appContext?.threadId,
+      ...(newThread
+        ? [
+            {
+              type: newThread.type,
+              source: newThread.sourceMessageId,
+              parent: newThread.parentThreadId,
+              title: newThread.title,
+            },
+          ]
+        : []),
       ...(appContext?.projectId || appContext?.projectWorkingDirectoryId
         ? [
             {
@@ -260,6 +273,7 @@ export async function acceptLoopTurn(
       userId,
     },
     async (grant) => {
+      if (grant.fresh && input.replayOnly) conflict();
       const profile = grant.fresh ? await negotiate(deployment) : undefined;
       const supported = profile?.supported;
       if (supported && agentShare) requireFeatures(supported, ['visitor.v1']);
@@ -273,6 +287,7 @@ export async function acceptLoopTurn(
             userId: agentOperations.userId,
             createdAt: agentOperations.createdAt,
             topicId: agentOperations.topicId,
+            threadId: agentOperations.threadId,
             agentId: agentOperations.agentId,
             appContext: agentOperations.appContext,
           })
@@ -391,6 +406,7 @@ export async function acceptLoopTurn(
             (existing.workspaceId ?? undefined) !== workspaceId ||
             state.commandDigest !== commandDigest ||
             !existing.topicId ||
+            (newThread && !existing.threadId) ||
             !existing.appContext?.sourceMessageId ||
             existing.agentId !== resolvedAgentId
           )
@@ -399,6 +415,7 @@ export async function acceptLoopTurn(
             await readTurn(tx as unknown as LobeChatDatabase, deployment, operationId),
           );
           return {
+            createdThreadId: newThread ? (existing.threadId ?? undefined) : undefined,
             startPending: false,
             assistantMessageId: state.assistantMessageId,
             createdAt: existing.createdAt,
@@ -482,12 +499,16 @@ export async function acceptLoopTurn(
             )
             .for('update');
           if (bound?.metadata?.harness !== 'go-v1') unsupported();
-          if (!child && !appContext.threadId && bound.metadata.runningOperation) {
+          if (!child && !newThread && !appContext.threadId && bound.metadata.runningOperation) {
             if (webhook) throw new TopicStartReservationError('Webhook topic is already running.');
             conflict();
           }
         }
         if (appContext?.threadId && !appContext.topicId) unsupported();
+        const createdThreadId = newThread
+          ? await createTurnThread(db, deps, params)
+          : params.createdThreadId;
+        if (newThread) appContext = { ...appContext, threadId: createdThreadId };
         const selectedThread =
           !child && appContext?.threadId && appContext.topicId
             ? await readThread(db, { userId, workspaceId }, appContext.topicId, appContext.threadId)
@@ -549,7 +570,7 @@ export async function acceptLoopTurn(
             assistantAgentId: input.assistantAgentId,
             clientIds: preview?.ids ?? params.clientIds,
             attachedFileIds: params.fileIds,
-            createdThreadId: params.createdThreadId,
+            createdThreadId,
             parentMessageId: params.parentMessageId,
             requestedDeviceId: params.deviceId,
             reservedOperationId: reserved,
@@ -608,7 +629,7 @@ export async function acceptLoopTurn(
             getMarketService: (facts, options) => deps.getMarketService(facts, options),
             projectDevice,
           },
-          child ? { ...params, appContext } : params,
+          child || newThread ? { ...params, appContext } : params,
           { ...input, runFacts },
           turn,
           deployment,
@@ -764,6 +785,7 @@ export async function acceptLoopTurn(
         if (candidate) await confirmControl(db, operationId, state, candidate);
         await grant.bind(db);
         return {
+          createdThreadId,
           startPending: state.startPending,
           assistantMessageId: turn.assistantMessageId,
           createdAt: operation.createdAt,
@@ -812,6 +834,7 @@ export async function acceptLoopTurn(
     assistantMessageId: accepted.assistantMessageId,
     autoStarted: true,
     createdAt: accepted.createdAt.toISOString(),
+    ...(accepted.createdThreadId && { createdThreadId: accepted.createdThreadId }),
     engine: 'go-v1',
     generation: accepted.generation,
     historyRev: accepted.historyRev,
