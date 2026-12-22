@@ -15,6 +15,7 @@ import { DEDICATED_KNOWLEDGE_BASE_TYPES, DEFAULT_RESOURCE_ACCESS_LEVELS } from '
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
   getWorkspaceScopedPermissionMatches,
@@ -233,6 +234,15 @@ export const knowledgeBaseRouter = router({
       const additionalSize = await ctx.knowledgeBaseModel.countFileUsage(input.id);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.knowledgeBaseModel.countAuthoredDocuments?.(input.id)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });
@@ -513,6 +523,15 @@ export const knowledgeBaseRouter = router({
       const additionalSize = await ctx.knowledgeBaseModel.countFileUsage(input.id);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.knowledgeBaseModel.countAuthoredDocuments?.(input.id)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });

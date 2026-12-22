@@ -23,6 +23,7 @@ import {
   createDocumentFromInput,
   updateDocumentFromInput,
 } from '@/server/services/document/writeFlow';
+import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { getDocumentForViewer } from '@/server/services/documentAccess';
 import { FileService } from '@/server/services/file';
 import { resolvePageAccess } from '@/server/services/pageCollab';
@@ -117,6 +118,13 @@ const documentProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts)
 });
 
 export const documentRouter = router({
+  countAuthoredDocuments: documentProcedure
+    .use(withScopedPermission('document:read'))
+    .query(async ({ ctx }) => {
+      if (ctx.workspaceId) return 0;
+      return ctx.documentModel.countPersonalAuthoredDocuments();
+    }),
+
   createDocument: documentProcedure
     .use(withScopedPermission('document:create'))
     .input(
@@ -564,6 +572,15 @@ export const documentRouter = router({
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.documentModel.countAuthoredDocumentsInSubtree?.(input.documentId)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
 
       // The transfer rehomes every descendant document, anchored file, comment,
       // and like. A non-owner member may transfer their own root only when the
@@ -792,6 +809,15 @@ export const documentRouter = router({
       const additionalSize = await ctx.documentModel.countFileUsageInSubtree(input.documentId);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.documentModel.countAuthoredDocumentsInSubtree?.(input.documentId)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });

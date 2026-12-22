@@ -89,6 +89,11 @@ export default {
     'Pages you wrote are under My docs in the sidebar; pages teammates shared are under Shared docs.',
   'docs.mergeNotice.pages.title': 'Pages are in My docs',
   'docs.mergeNotice.title': 'Pages and resources now live in Library',
+  'docs.countLimit.dismiss': 'Dismiss',
+  'docs.countLimit.nearTitle': '{{used}} of {{limit}} documents used',
+  'docs.countLimit.reachedDescription':
+    'Existing documents stay editable. Upgrade or delete unused documents to create more.',
+  'docs.countLimit.reachedTitle': 'Document limit reached ({{used}} / {{limit}})',
   'docs.myDocs.empty': 'Create a page',
   'docs.myDocs.title': 'My docs',
   'docs.recentLibraries': 'Recent knowledge bases',

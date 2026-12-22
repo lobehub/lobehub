@@ -12,7 +12,10 @@ import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { WorkModel } from '@/database/models/work';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { assertDocumentWriteWithinLimit } from '@/server/services/document/writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinLimit,
+} from '@/server/services/document/writeLimit';
 import { NotebookRuntimeService } from '@/server/services/notebook';
 import {
   assertCanEditResource,
@@ -122,7 +125,20 @@ export const notebookRouter = router({
       });
       if (twin) return twin;
 
+      // User-authored notebook documents always live under `'api'` or `'topic'`
+      // source types so a client-supplied `'file'`/`'web'` value cannot disguise
+      // an authored row as an upload parse or crawl cache entry.
+      const sourceType = input.sourceType === 'topic' ? 'topic' : 'api';
+
       // Refuse before any row exists so a rejected write leaves nothing behind.
+      await assertDocumentCreateWithinCountLimit({
+        fileType: input.type,
+        getCurrentCount: () => ctx.documentModel.countPersonalAuthoredDocuments(),
+        source: 'user',
+        sourceType,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       await assertDocumentWriteWithinLimit({
         charCount: input.content.length,
         source: 'user',
@@ -137,7 +153,7 @@ export const notebookRouter = router({
         fileType: input.type,
         metadata: input.metadata,
         source: input.source,
-        sourceType: input.sourceType,
+        sourceType,
         title: input.title,
         totalCharCount: input.content.length,
         totalLineCount: input.content.split('\n').length,

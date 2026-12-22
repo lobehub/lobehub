@@ -1,7 +1,10 @@
 import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
-import { formatDocumentCharLimitMessage } from '@/server/services/document/writeLimit';
+import {
+  formatDocumentCharLimitMessage,
+  formatDocumentCountLimitMessage,
+} from '@/server/services/document/writeLimit';
 
 import { classifyToolError, getToolAccessDeniedError } from '../errorClassification';
 
@@ -37,6 +40,20 @@ describe('classifyToolError', () => {
     expect(result.message).toContain('123456');
     expect(result.message).toContain('100000');
     expect(result.message).toContain('split the content');
+  });
+
+  it('classifies a refused document creation past the total count limit as replan', () => {
+    const error = new TRPCError({
+      cause: { data: { actual: 500, code: 'DocumentCountLimitExceeded', limit: 200 } },
+      code: 'BAD_REQUEST',
+      message: formatDocumentCountLimitMessage({ actual: 500, limit: 200, plan: 'plus' }),
+    });
+
+    const result = classifyToolError(error);
+
+    expect(result.kind).toBe('replan');
+    expect(result.message).toContain('500 of 200');
+    expect(result.message).toContain('reply directly');
   });
 
   it('reads the code of an error a builtin runtime wrapped as its body', () => {
