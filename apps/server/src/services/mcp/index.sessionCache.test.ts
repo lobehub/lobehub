@@ -82,6 +82,22 @@ describe('MCPService cached sessions', () => {
     expect(MCPClient).toHaveBeenCalledTimes(5);
   });
 
+  it('keeps the session after an ordinary failure and replaces it only once it is dead', async () => {
+    const service = new MCPService();
+    const params = { name: 'stateful', type: 'http' as const, url: 'https://mcp.example.com' };
+    const list = () => service.listRawTools(params, { owner });
+    vi.mocked(MCPClient.prototype.listTools).mockRejectedValueOnce(new Error('Internal error'));
+    await expect(list()).rejects.toThrow('Internal error');
+    await list();
+    expect(MCPClient).toHaveBeenCalledTimes(1);
+    expect(MCPClient.prototype.disconnect).not.toHaveBeenCalled();
+
+    vi.mocked(MCPClient.prototype.listTools).mockRejectedValueOnce(new Error('NoValidSessionId'));
+    await list();
+    expect(MCPClient).toHaveBeenCalledTimes(2);
+    expect(MCPClient.prototype.disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps sessions apart for stdio servers that differ only in args', async () => {
     environment.isDesktop = true;
     const service = new MCPService();

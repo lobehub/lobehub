@@ -136,6 +136,15 @@ const isMcpToolFailure = (error: unknown): error is ProtocolError | SdkError =>
   (SdkError.isInstance(error) &&
     (error.code === SdkErrorCode.RequestTimeout || error.code === SdkErrorCode.ConnectionClosed));
 
+/** The server no longer knows this session and has not run the operation. */
+const canRunOnFreshSession = (error: unknown) =>
+  (error instanceof McpCallNotStartedError && error.retryable) ||
+  (error as Error).message === 'NoValidSessionId';
+
+const isDeadSession = (error: unknown) =>
+  canRunOnFreshSession(error) ||
+  (SdkError.isInstance(error) && error.code === SdkErrorCode.ConnectionClosed);
+
 export class MCPService {
   // Store instances of the custom MCPClient, keyed by serialized MCPClientParams
   private clients = new McpSessionPool();
@@ -185,9 +194,10 @@ export class MCPService {
    * When the remote MCP server restarts, the cached client keeps sending the
    * stale session id and the server rejects it (`-32000 / No valid session ID
    * provided`), surfaced by MCPClient as a `NoValidSessionId` error. On that
-   * error we discard the cached client (`skipCache`) and retry, so the next
-   * attempt re-initializes a fresh session transparently. Any other error bails
-   * immediately as a TRPCError without retrying.
+   * error we discard the cached client and retry, so the next attempt
+   * re-initializes a fresh session transparently. Any other error bails
+   * immediately as a TRPCError without retrying, and keeps the session unless
+   * its connection is closed.
    */
   private async withSessionRetry<T>(
     params: MCPClientParams,
@@ -221,7 +231,7 @@ export class MCPService {
           } catch (error) {
             // Forget *this* connection before retry; another caller may already
             // be using its replacement when the retry is scheduled.
-            retire = !(error instanceof McpInputRequiredError);
+            retire = isDeadSession(error);
             throw error;
           } finally {
             this.clients.release(client, retire);
@@ -232,10 +242,7 @@ export class MCPService {
             return undefined as T;
           }
           // Only retry for NoValidSessionId errors
-          if (
-            !(error instanceof McpCallNotStartedError && error.retryable) &&
-            (error as Error).message !== 'NoValidSessionId'
-          ) {
+          if (!canRunOnFreshSession(error)) {
             console.error('MCP operation failed:', {
               ...operationLog,
               error: getMCPErrorLogMetadata(error),

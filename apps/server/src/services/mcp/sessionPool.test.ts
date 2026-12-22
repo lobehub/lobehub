@@ -10,29 +10,34 @@ afterEach(() => {
 });
 
 describe('MCP session leases', () => {
-  it('deduplicates startup and releases only after all users finish and the session idles', async () => {
+  it('deduplicates startup and keeps an idle session for the next call', async () => {
     vi.useFakeTimers();
-    const pool = new McpSessionPool(1, 50);
+    const pool = new McpSessionPool();
     const open = vi.fn(async () => fresh());
     const [a, b] = await Promise.all([pool.acquire('key', open), pool.acquire('key', open)]);
     expect(a).toBe(b);
-    expect(open).toHaveBeenCalledTimes(1);
     pool.release(a);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(a.disconnect).not.toHaveBeenCalled();
-    await expect(pool.acquire('other', open)).rejects.toThrow('limit');
     pool.release(b);
-    await vi.advanceTimersByTimeAsync(49);
-    const c = await pool.acquire('key', open);
-    expect(c).toBe(a);
-    pool.release(c);
-    await vi.advanceTimersByTimeAsync(51);
-    expect(a.disconnect).toHaveBeenCalledTimes(1);
-    expect([...pool.values()]).toEqual([]);
+    // A stdio server or a stateful remote session outlives the call that opened it.
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(await pool.acquire('key', open)).toBe(a);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(a.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('neither refuses nor evicts sessions as more principals connect', async () => {
+    const pool = new McpSessionPool();
+    const first = await pool.acquire('0', async () => fresh());
+    pool.release(first);
+    const held = [];
+    for (let i = 1; i <= 200; i++) held.push(await pool.acquire(`${i}`, async () => fresh()));
+    expect(await pool.acquire('0', async () => fresh())).toBe(first);
+    expect(first.disconnect).not.toHaveBeenCalled();
+    expect(new Set(held).size).toBe(200);
   });
 
   it('retiring a stale session cannot remove the new generation', async () => {
-    const pool = new McpSessionPool(1);
+    const pool = new McpSessionPool();
     const open = async () => fresh();
     await expect(
       pool.acquire('x', async () => {
@@ -49,8 +54,6 @@ describe('MCP session leases', () => {
     expect(a.disconnect).toHaveBeenCalledOnce();
     expect([...pool.values()]).toEqual([c]);
     pool.release(c);
-    const d = await pool.acquire('y', open);
-    expect(c.disconnect).toHaveBeenCalledOnce();
-    pool.release(d, true);
+    expect(c.disconnect).not.toHaveBeenCalled();
   });
 });
