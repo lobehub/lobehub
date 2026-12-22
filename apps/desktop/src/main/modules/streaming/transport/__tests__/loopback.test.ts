@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { FileReceiver } from '../../files/receiver';
 import { FileSender } from '../../files/sender';
 import { PublisherSession } from '../publisherSession';
+import { relayOnlySignaling } from '../relayOnly';
 import { createLoopbackSignaling } from '../signaling';
 import { type ReceivedAccessUnit, type ReceivedAudioPacket, ViewerSession } from '../viewerSession';
 
@@ -248,6 +249,31 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
     expect(inputsDuringTransfer).toBeGreaterThan(0);
     await rm(directory, { force: true, recursive: true });
   }, 30_000);
+
+  it('never connects a relay-only viewer directly when there is no relay', async () => {
+    const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
+    const states: string[] = [];
+    const publisher = new PublisherSession({
+      iceServers: [],
+      onControl: () => {},
+      onInput: () => {},
+      onKeyframeRequest: () => {},
+      onStats: () => {},
+      signaling: publisherSignaling,
+    });
+    const viewer = new ViewerSession({
+      iceServers: [],
+      onAccessUnit: () => {},
+      onControl: () => {},
+      onStateChange: (state) => states.push(state),
+      signaling: relayOnlySignaling(viewerSignaling),
+    });
+    sessions.push(publisher, viewer);
+
+    // Without the filter the same two peers connect within about 60 ms.
+    await expect(waitUntil(() => states.includes('connected'), 1500)).rejects.toThrow('timed out');
+    expect(states).toContain('connecting');
+  });
 
   it('turns a viewer keyframe request into a publisher callback', async () => {
     const { keyframeRequests, viewer } = await connect();

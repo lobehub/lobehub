@@ -5,6 +5,7 @@ import { AppWindowIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRelayOnly } from '@/features/DeviceStreaming/useRelayOnly';
 import StreamViewer from '@/features/DeviceStreaming/Viewer';
 import type { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
 import { isDesktopValue } from '@/features/DeviceStreaming/Viewer/client/viewerState';
@@ -38,12 +39,13 @@ const PortalStream = memo<PortalStreamProps>(({ deviceId, deviceName, viewer }) 
   const { t } = useTranslation('device');
   const snapshot = useViewerSnapshot(viewer);
   const clearPortalStack = useChatStore((s) => s.clearPortalStack);
+  const relayOnly = useRelayOnly();
 
   const openInWindow = (deviceId: string) => {
     const udid =
       snapshot.streaming && !isDesktopValue(snapshot.streaming) ? snapshot.streaming : undefined;
     clearPortalStack();
-    void electronStreamingService.openStreamViewer({ deviceId, deviceName, udid });
+    void electronStreamingService.openStreamViewer({ deviceId, deviceName, relayOnly, udid });
   };
 
   return (
