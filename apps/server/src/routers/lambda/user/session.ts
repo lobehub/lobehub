@@ -1,10 +1,10 @@
 import { TRPCError } from '@trpc/server';
 
-import { router } from '@/libs/trpc/lambda';
+import { authedProcedure, router } from '@/libs/trpc/lambda';
+import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { signOutAllDevices } from '@/server/services/authSession';
 
 import { isPersonSession } from '../vault';
-import { userProcedure } from './procedures';
 
 export const sessionRouter = router({
   /**
@@ -12,7 +12,7 @@ export const sessionRouter = router({
    * Only the person can do this: API keys and LobeHub's own run tokens are refused, so an agent
    * cannot sign its owner out.
    */
-  signOutAllDevices: userProcedure.mutation(async ({ ctx }) => {
+  signOutAllDevices: authedProcedure.use(serverDatabase).mutation(async ({ ctx }) => {
     if (!isPersonSession(ctx)) {
       throw new TRPCError({
         code: 'FORBIDDEN',
