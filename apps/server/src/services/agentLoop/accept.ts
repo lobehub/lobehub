@@ -15,6 +15,7 @@ import {
 } from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
@@ -367,6 +368,16 @@ export async function acceptLoopTurn(
             ),
           );
         if (!owner) unsupported();
+        // The first check protects reservation. The second runs again on the
+        // transaction connection after slow discovery and before messages.
+        if (workspaceId)
+          await assertCanUseWorkspaceAgent({
+            db: tx,
+            userId,
+            workspaceId,
+            agentId: resolvedAgentId,
+            groupId: appContext?.groupId,
+          });
       }
       let preview: Awaited<ReturnType<typeof previewAdmission>>;
       if (grant.fresh) {

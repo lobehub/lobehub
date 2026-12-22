@@ -498,6 +498,8 @@ async function readPlanInputs(
         input.resolvedAgentId,
         deps.workspaceId,
         params.shareGate?.shareId,
+        params.appContext?.groupId,
+        turn.topicId,
       ),
     })
     .from(agents)

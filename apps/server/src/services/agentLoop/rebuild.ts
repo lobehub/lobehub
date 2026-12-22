@@ -56,7 +56,11 @@ export async function reproject(
       },
       {
         identifier: agentId,
-        appContext: { topicId, threadId: row.threadId ?? undefined },
+        appContext: {
+          topicId,
+          threadId: row.threadId ?? undefined,
+          groupId: row.chatGroupId ?? undefined,
+        },
         shareVisitorUserId: shareGate?.visitorUserId,
         throwIfExecutionAborted: async () => {},
       },
@@ -88,7 +92,11 @@ export async function reproject(
     deps,
     {
       agentId,
-      appContext: { topicId, threadId: row.threadId ?? undefined },
+      appContext: {
+        topicId,
+        threadId: row.threadId ?? undefined,
+        groupId: row.chatGroupId ?? undefined,
+      },
       additionalPluginIds: sources.additionalPluginIds,
       disableLocalSystem: sources.disableLocalSystem,
       disableTools: sources.disableTools,

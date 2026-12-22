@@ -192,7 +192,14 @@ export async function readPlanBundle(turn: LockedTurn) {
       directoryRevision: sql<
         string | null
       >`case when jsonb_exists(${launchData.hostSources}, 'deviceDirectory') then ${stamp} end`,
-      clock: sourceClock(row.userId, row.agentId, row.workspaceId, state.agentShare?.shareId),
+      clock: sourceClock(
+        row.userId,
+        row.agentId,
+        row.workspaceId,
+        state.agentShare?.shareId,
+        row.chatGroupId,
+        row.topicId,
+      ),
     })
     .from(asyncTasks)
     .where(startInput(row.id));

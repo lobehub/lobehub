@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { agentGrantStamp } from '@/database/models/agent/defaultHarness';
-import { confirmGrants } from '@/database/models/agentTurn/authorization';
+import { confirmGrants, workspaceGrantStamp } from '@/database/models/agentTurn/authorization';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
@@ -86,6 +86,8 @@ export function sourceClock(
   agentId: string,
   workspaceId?: string | null,
   shareId?: string,
+  groupId?: string | null,
+  topicId?: string | null,
 ) {
   const tools = workspaceId
     ? sql`workspace_id=${workspaceId}`
@@ -96,6 +98,7 @@ export function sourceClock(
     ? sql`(${tools} or (user_id=${userId} and workspace_id is null))`
     : tools;
   return sql<string>`jsonb_build_object('grants', jsonb_build_array(
+    ${workspaceId ? sql`${workspaceGrantStamp(userId, agentId, workspaceId, groupId, topicId)},` : sql``}
     (select ${agentGrantStamp(sql`a`)} from agents a
      where a.id=${agentId}),
     (select xmin::text from user_settings where id=${userId}),
