@@ -15,6 +15,7 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { change } from './controlReceipt';
 import { deliver, enqueue } from './delivery';
+import { currentUsage, type MeterStop } from './external/usage';
 import { writeOutcome } from './outcome';
 import { switchRoute } from './plan';
 import { resolveRelay } from './sender';
@@ -216,6 +217,7 @@ export async function stopOwnedTurn(
   turnId: string,
   owner: { userId: string; workspaceId?: string },
   scope: { topicId?: string; threadId?: string },
+  meter?: MeterStop,
 ) {
   const deployment = requireLoopDeployment();
   const accepted = await controlledTurn(
@@ -234,8 +236,11 @@ export async function stopOwnedTurn(
       )
         fenced();
       if (state.phase === 'committed' || state.stopRequested) return;
+      if (meter && !(await currentUsage(turn, meter))) return;
       return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, owner.userId);
     },
+    undefined,
+    meter?.serialize,
   );
   scheduleCommand(db, deployment, accepted?.eventId);
   return { success: true, operationId: turnId };

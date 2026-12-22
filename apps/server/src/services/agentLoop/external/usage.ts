@@ -30,6 +30,44 @@ const usageSchema = z.object({
   }),
 });
 
+const usageKey = (turnId: string, messageId: string) =>
+  'external-usage:' + sha256(JSON.stringify([turnId, messageId]));
+
+/** A provider stop can only act on the exact unacknowledged observation.
+ * The caller holds the operation lock used by ingest and the provider holds
+ * the original reservation through the command's commit. */
+export type MeterStop = {
+  expiresAt: Date;
+  messageId: string;
+  sourceSeq: number;
+  serialize: <T>(commit: () => Promise<T>) => Promise<T | undefined>;
+};
+
+export async function currentUsage({ db, row, state }: LockedTurn, meter: MeterStop) {
+  if (!state.external) return false;
+  const [pending] = await db
+    .select({ owner: outbox.handoff })
+    .from(outbox)
+    .where(
+      and(
+        eq(outbox.deploymentId, state.deploymentId),
+        eq(outbox.eventId, usageKey(row.id, meter.messageId)),
+        eq(outbox.turnId, row.id),
+        eq(outbox.kind, 'external-usage'),
+        eq(outbox.acceptedSeq, meter.sourceSeq),
+        eq(outbox.generation, state.generation),
+        isNull(outbox.ackAt),
+        sql`clock_timestamp() < ${meter.expiresAt.toISOString()}::timestamptz`,
+      ),
+    )
+    .for('update');
+  return (
+    pending?.owner?.kind === 'usage' &&
+    pending.owner.userId === row.userId &&
+    pending.owner.workspaceId === row.workspaceId
+  );
+}
+
 /** Cumulative counts only. A device cannot supply the billable actor, the
  * acceptance timestamp or the operation. Unknown nested fields never leave
  * the reducer, even when an adapter attaches additional private metadata. */
@@ -63,7 +101,7 @@ export async function enqueueExternalUsage(
       [...reports.values()].map((externalUsage) => ({
         acceptedSeq: sourceSeq,
         deploymentId: state.deploymentId,
-        eventId: 'external-usage:' + sha256(JSON.stringify([row.id, externalUsage.messageId])),
+        eventId: usageKey(row.id, externalUsage.messageId),
         externalUsage,
         handoff: { kind: 'usage' as const, userId: row.userId, workspaceId: row.workspaceId },
         generation: state.generation,
@@ -76,6 +114,7 @@ export async function enqueueExternalUsage(
       target: [outbox.deploymentId, outbox.eventId],
       set: {
         acceptedSeq: sourceSeq,
+        generation: state.generation,
         ackAt: null,
         attempts: 0,
         externalUsage: sql`excluded.external_usage`,

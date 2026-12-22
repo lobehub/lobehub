@@ -305,6 +305,57 @@ describe('device-owned external sampling', () => {
     expect(consumer).toHaveBeenCalledTimes(3);
   });
 
+  it('revalidates the exact pending quota observation under the producer lock before stopping', async () => {
+    const { turnId, submit, event } = await begin();
+    await submit({ mode: 'claim' });
+    const report = (seq: number, count: number) =>
+      event(seq, 'step_complete', {
+        phase: 'turn_metadata',
+        model: 'gpt-5',
+        provider: 'codex',
+        usage: { totalOutputTokens: count },
+      });
+    await submit({
+      mode: 'batch',
+      events: [event(1, 'stream_start', { newStep: false }), report(2, 100)],
+    });
+    for (const [name, value] of Object.entries(deployment)) vi.stubEnv(name, String(value));
+    const current = {
+      expiresAt: new Date(Date.now() + 60000),
+      sourceSeq: 3,
+      messageId: 'msg_external_assistant',
+      serialize: async <T>(commit: () => Promise<T>) => commit(),
+    };
+    try {
+      // A cheaper correction has reached the host but has yet to reach billing.
+      await stopOwnedTurn(
+        db,
+        turnId,
+        { userId },
+        {},
+        {
+          ...current,
+          sourceSeq: 2,
+          serialize: async (commit) => {
+            await submit({ mode: 'batch', events: [report(3, 20)] });
+            return commit();
+          },
+        },
+      );
+      for (const changed of [
+        { messageId: 'wrong-message' },
+        { expiresAt: new Date(0) },
+        { serialize: async () => undefined },
+      ])
+        await stopOwnedTurn(db, turnId, { userId }, {}, { ...current, ...changed });
+      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: false });
+      await stopOwnedTurn(db, turnId, { userId }, {}, current);
+      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('binds concurrent quota interrupts to the producer operation and never targets a replacement run', async () => {
     const { turnId, submit } = await begin();
     await submit({ mode: 'claim' });

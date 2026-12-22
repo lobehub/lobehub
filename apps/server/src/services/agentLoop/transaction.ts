@@ -109,11 +109,14 @@ export async function controlledTurn<T>(
   mutation: Change,
   callback: (turn: LockedTurn) => Promise<T>,
   authorize?: (turn: LockedTurn) => Promise<unknown>,
+  // A Cloud quota stop serializes the business commit with the live hold.
+  // No worker or Redis I/O runs while the subscription is locked.
+  serialize: NoInfer<(commit: () => Promise<T>) => Promise<T>> = (commit) => commit(),
 ) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const snapshot = await readTurn(db, deployment, turnId);
     const previous = snapshot.state.control;
-    if (!previous) return withLockedTurn(db, deployment, turnId, callback);
+    if (!previous) return serialize(() => withLockedTurn(db, deployment, turnId, callback));
     if (authorize) await authorize(snapshot);
     let candidate;
     try {
@@ -125,16 +128,18 @@ export async function controlledTurn<T>(
     }
     let publish: string | undefined;
     try {
-      const result = await withLockedTurn(db, deployment, turnId, async (turn) => {
-        const before = turn.state;
-        if (before.control?.ref !== previous.ref) throw new ChangedPredecessor();
-        const value = await callback(turn);
-        if (turn.controlChanged || turn.state !== before) {
-          const receipt = await confirmControl(turn.db, turnId, turn.state, candidate);
-          publish = receipt.head.ref;
-        }
-        return value;
-      });
+      const result = await serialize(() =>
+        withLockedTurn(db, deployment, turnId, async (turn) => {
+          const before = turn.state;
+          if (before.control?.ref !== previous.ref) throw new ChangedPredecessor();
+          const value = await callback(turn);
+          if (turn.controlChanged || turn.state !== before) {
+            const receipt = await confirmControl(turn.db, turnId, turn.state, candidate);
+            publish = receipt.head.ref;
+          }
+          return value;
+        }),
+      );
       await publishCommitted(db, deployment, turnId, publish);
       return result;
     } catch (error) {
