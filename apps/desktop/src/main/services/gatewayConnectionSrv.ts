@@ -31,8 +31,7 @@ import type {
   GatewayEndpointInfo,
 } from '@lobechat/electron-client-ipc';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
-import { assertFileGrant, getFileVersion } from '@lobechat/local-file-shell/file';
-import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
+import { getFileVersion } from '@lobechat/local-file-shell/file';
 import { powerSaveBlocker } from 'electron';
 
 import { isDev } from '@/const/env';
@@ -56,7 +55,6 @@ import type {
 } from './gatewayConnectionHandlers';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
-import { runGatewayMcpCall } from './gatewayMcpCall';
 import {
   describeResolutionFailure,
   displayedEndpoint,
@@ -72,6 +70,7 @@ import {
   WorkspaceTokenTracker,
 } from './gatewayTokenFreshness';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
+import { dispatchGatewayTool } from './gatewayToolDispatch';
 import { ServiceModule } from './index';
 
 export type { WorkspaceDeviceRegistration } from './gatewayConnectionHandlers';
@@ -1256,8 +1255,8 @@ export default class GatewayConnectionService extends ServiceModule {
     request: ToolCallRequestMessage,
     client: GatewayClient,
   ) => {
-    const { operationId, requestId, toolCall } = request;
-    const { apiName, arguments: argsStr, identifier, params, type } = toolCall;
+    const { requestId, toolCall } = request;
+    const { apiName, type } = toolCall;
 
     logger.info(
       `Received tool call: apiName=${apiName}, requestId=${requestId}, type=${type ?? 'tool'}`,
@@ -1267,23 +1266,12 @@ export default class GatewayConnectionService extends ServiceModule {
     const startedAt = performance.now();
 
     try {
-      const result = await executeDeviceOperation({ apiName, operationId }, async () => {
-        if (type === 'mcp') {
-          // Tunneled stdio MCP call: route to the local MCP client (spawns the
-          // stdio server). Routing is driven by the explicit `type` discriminator,
-          // not by sniffing the payload — the builtin local-system tool switch
-          // keys on `apiName` and has no MCP server context.
-          const mcpCall = { apiName, arguments: argsStr, identifier, params };
-          return runGatewayMcpCall(this.mcpCallHandler, client, mcpCall);
-        } else {
-          if (!this.toolCallHandler) {
-            throw new Error('No tool call handler configured');
-          }
-          const args = JSON.parse(argsStr);
-          if (client.handlesFileVersions) assertFileGrant(apiName, args);
-          return this.toolCallHandler(identifier, apiName, args);
-        }
-      });
+      const result = await dispatchGatewayTool(
+        request,
+        client,
+        this.toolCallHandler,
+        this.mcpCallHandler,
+      );
 
       const wireResult = toWireResult(result, Math.round(performance.now() - startedAt));
       const reply = await prepareToolCallReply({

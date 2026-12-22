@@ -1,19 +1,30 @@
 import { create } from '@bufbuild/protobuf';
 import { LocalSystemIdentifier, LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
+import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
 import { eq } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { actionKey, changeTool, toolRequests } from '@/database/models/agentTurn/toolRequests';
-import { agentOperations, agents, devices, topics, users } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  agentSkills,
+  asyncTasks,
+  devices,
+  globalFiles,
+  topics,
+  users,
+} from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { FileService } from '@/server/services/file';
 
-import { claim, decide, registerActionGroup } from './actions';
+import { claimForWorker, decide, registerActionGroup } from './actions';
 import { clearDeliveries } from './delivery.testHelper';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { storePlan } from './plan';
@@ -49,6 +60,7 @@ vi.mock('./capabilities', async (importOriginal) => ({
       'trace.v1',
       'device.v1',
       directoryFeature,
+      'skill.device.v1',
     ]),
   ),
 }));
@@ -108,6 +120,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  await db.delete(agentSkills).where(eq(agentSkills.userId, userId));
+  await db.delete(globalFiles).where(eq(globalFiles.creator, userId));
   await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
@@ -117,21 +132,25 @@ async function setup(
   apiName = 'readFile',
   args: Record<string, unknown> = { path: 'docs/info.txt', cwd: '/not-authorized' },
   directories = new Set([deviceId]),
+  activatedSkills?: { id: string; name: string }[],
 ) {
   const { turnId, dispatch } = await fixture();
   await dispatch();
   const argumentsJson = JSON.stringify(args);
   const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
-  const name = 'lobe-local-system____' + apiName + '____builtin';
+  const skill = apiName === 'execScript';
+  const namespace = skill ? SkillsIdentifier : LocalSystemIdentifier;
+  const name = namespace + '____' + apiName + '____builtin';
   const tool = create(ToolDefinitionSchema, {
     name,
-    namespace: LocalSystemIdentifier,
+    namespace,
     apiName,
     executor: 'device',
     target: deviceId,
-    scopes: ['builtin', 'builtin'],
+    scopes: ['builtin', 'builtin', ...(skill ? ['skill.device.v1'] : [])],
     schemaJson: JSON.stringify(
-      LocalSystemManifest.api.find((api) => api.name === apiName)!.parameters,
+      (skill ? SkillsManifest : LocalSystemManifest).api.find((api) => api.name === apiName)!
+        .parameters,
     ),
     approvalRequired: true,
     waitInTurn: true,
@@ -143,6 +162,13 @@ async function setup(
     if (!sources || !turn.state.branchId) throw new Error('missing fixture plan');
     plan.tools = [tool];
     plan.features.push(directoryFeature);
+    if (skill) {
+      plan.features.push('skill.device.v1');
+      sources.executionPlan = { target: 'local', kind: 'device', deviceId };
+      sources.canUseDevice = true;
+      sources.canUseDeviceSkill = true;
+      sources.activatedSkills = activatedSkills;
+    }
     const input = {
       resolvedAgentId: agentId,
       agentConfig: { agencyConfig: { localSandbox: true } },
@@ -196,21 +222,19 @@ async function setup(
       ),
     );
   const claimOnce = () =>
-    withLockedTurn(db, deployment, turnId, (turn) =>
-      claim(
-        turn,
-        deployment,
-        create(ClaimRequestSchema, {
-          turnId,
-          epoch: 1n,
-          version: 2n,
-          claimId: 'claim-dir',
-          executor: 'device',
-          target: deviceId,
-          actionId,
-          argsDigest,
-        }),
-      ),
+    claimForWorker(
+      db,
+      deployment,
+      create(ClaimRequestSchema, {
+        turnId,
+        epoch: 1n,
+        version: 2n,
+        claimId: 'claim-dir',
+        executor: 'device',
+        target: deviceId,
+        actionId,
+        argsDigest,
+      }),
     );
   const current = () =>
     withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
@@ -218,6 +242,99 @@ async function setup(
 }
 
 describe('authorized directory and approval', () => {
+  it.each([false, true])(
+    'signs a current skill only after claim commit (revoked %s)',
+    async (revoke) => {
+      const reference = { id: 'skill-directory', name: 'report' };
+      const hash = 'f'.repeat(64);
+      const url = 'https://local.test/signed?signature=private';
+      const sign = vi
+        .spyOn(FileService.prototype, 'getFullFileUrl')
+        .mockImplementation(async () => {
+          const [action] = await db
+            .select()
+            .from(toolRequests)
+            .where(eq(toolRequests.key, actionKey(actionId)));
+          expect(action.status).toBe('claimed');
+          return url;
+        });
+      await db.insert(globalFiles).values({
+        hashId: hash,
+        creator: userId,
+        size: 10,
+        fileType: 'application/zip',
+        url: 'files/report.zip',
+      });
+      await db.insert(agentSkills).values({
+        ...reference,
+        userId,
+        identifier: 'agent-skills:report',
+        description: 'report',
+        source: 'user',
+        ownerAgentId: agentId,
+        zipFileHash: hash,
+      });
+      const { claimOnce, decideOnce, turnId, current } = await setup(
+        'execScript',
+        { command: 'pwd', description: 'report' },
+        undefined,
+        [reference],
+      );
+      await decideOnce();
+      if (revoke)
+        await db
+          .update(agentSkills)
+          .set({ isDeleted: true })
+          .where(eq(agentSkills.id, reference.id));
+      expect(sign).not.toHaveBeenCalled();
+      if (revoke) {
+        await expect(claimOnce()).rejects.toBeInstanceOf(PlanChanged);
+        expect(sign).not.toHaveBeenCalled();
+        return;
+      }
+      const grant = await claimOnce();
+      expect(JSON.parse(grant.deviceArgumentsJson!).__loopSkill).toEqual([{ url, zipHash: hash }]);
+      expect((await claimOnce()).deviceArgumentsJson).toBeUndefined();
+      expect(sign).toHaveBeenCalledTimes(1);
+      const rows = await db.select().from(asyncTasks).where(eq(asyncTasks.inferenceId, turnId));
+      expect(
+        JSON.stringify([rows, await current(), grant.action], (_, value) =>
+          typeof value === 'bigint' ? String(value) : value,
+        ),
+      ).not.toContain('signature=private');
+    },
+  );
+  it('dispatches a skill only with a single-use host command and the approved directory', async () => {
+    const { claimOnce, decideOnce, current, turnId } = await setup('execScript', {
+      command: 'pwd',
+      description: 'Show the directory',
+    });
+    expect((await current()).pendingActions).toMatchObject([
+      { workingDirectory: path, executor: 'device', target: deviceId },
+    ]);
+    await expect(claimOnce()).rejects.toThrow();
+    await decideOnce();
+    const result = await claimOnce();
+    const args = JSON.parse(result.deviceArgumentsJson!);
+    expect(args).toMatchObject({
+      command: 'pwd',
+      cwd: path,
+      sandbox: true,
+      env: { LOBEHUB_OPERATION_ID: turnId },
+      __loopDirectory: { path },
+      __loopSkill: [],
+    });
+    expect(args).not.toHaveProperty('description');
+    expect((await claimOnce()).deviceArgumentsJson).toBeUndefined();
+  });
+  it.each(['cwd', 'env', 'sandbox', '__loopSkill', '__loopDirectory', 'credentialKey'])(
+    'does not allow a skill to supply %s',
+    async (key) => {
+      await expect(
+        setup('execScript', { command: 'pwd', description: 'Read directory', [key]: 'injected' }),
+      ).rejects.toThrow();
+    },
+  );
   it('reveals the effective path only to its owner and binds the claim without rewriting model arguments', async () => {
     const { decideOnce, claimOnce, current, argumentsJson } = await setup();
     expect((await current()).pendingActions).toMatchObject([

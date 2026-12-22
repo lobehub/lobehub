@@ -24,6 +24,7 @@ const createClient = () => {
   const client = {
     connectionStatus: 'connected',
     handlesFileVersions: false,
+    handlesLoopSkills: false,
     off: vi.fn(),
     on: vi.fn((event: string, handler: (...args: any[]) => Promise<void>) => {
       handlers[event] = handler;
@@ -96,6 +97,32 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it('runs an approved script only on an opted-in connection and keeps archive grants out of the shell', async () => {
+    const request = {
+      ...toolCallRequest({
+        identifier: 'lobe-device-skill',
+        arguments: JSON.stringify({ command: 'pwd', sandbox: false, __loopSkill: [] }),
+      }),
+      operationId: 'op',
+    };
+    await handlers.tool_call_request(request);
+    expect(executeToolCall).not.toHaveBeenCalled();
+    expect(client.sendToolCallResponse.mock.calls[0][0].result.success).toBe(false);
+    client.handlesLoopSkills = true;
+    await handlers.tool_call_request({ ...request, requestId: 'req-2' });
+    expect(executeToolCall).toHaveBeenCalledTimes(1);
+    const [api, args] = vi.mocked(executeToolCall).mock.calls[0];
+    expect(api).toBe('runCommand');
+    expect(JSON.parse(args)).toEqual({ command: 'pwd', sandbox: false });
+    await handlers.tool_call_request({ ...request, operationId: undefined });
+    await handlers.tool_call_request({
+      ...request,
+      toolCall: { ...request.toolCall, arguments: 'signed?secret=hidden' },
+    });
+    expect(executeToolCall).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(client.sendToolCallResponse.mock.calls)).not.toContain('secret=hidden');
   });
 
   it('runs a plain tool call, and one from an older server without a type, locally', async () => {

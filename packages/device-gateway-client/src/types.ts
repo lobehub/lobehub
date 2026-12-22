@@ -84,6 +84,7 @@ export interface DeviceCapabilities {
   loopFileVersionV1?: boolean;
   /** Redeems a durable MCP invocation at the authenticated host. */
   loopMcpV1?: boolean;
+  loopSkillV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
   /** Supports the gateway-routed create, write, read, resize and close operations. */

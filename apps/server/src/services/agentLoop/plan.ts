@@ -36,6 +36,7 @@ import { historicalSkills } from './builtinContext';
 import { includeCodeMode } from './code/definition';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
+import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
@@ -180,8 +181,14 @@ export function projectTools(
       (!canUseDevice || (bound && (bound.workspaceId ?? null) !== (workspaceId ?? null)))
     )
       return [];
+    const skill = !!selected && isSkillScript(identifier, apiName) && !onDevice;
+    if (skill && (!canUseDevice || binding.type !== 'builtin' || (source && source !== 'builtin')))
+      return [];
     const device =
-      onDevice || identifier === 'lobe-local-system' || identifier === 'lobe-remote-device';
+      skill ||
+      onDevice ||
+      identifier === 'lobe-local-system' ||
+      identifier === 'lobe-remote-device';
     if (
       device &&
       (!selected || !deployment.LOOP_DEVICE_GATEWAY_URL || !deployment.LOOP_DEVICE_RECEIPT_TOKEN)
@@ -206,6 +213,7 @@ export function projectTools(
       ? policy.readOnly
       : api?.annotations?.readOnlyHint === true || api?.readOnly === true;
     const approvalRequired =
+      skill ||
       (identifier === 'lobe-local-system' &&
         ['writeFile', 'editFile', 'moveFiles'].includes(apiName)) ||
       api?.humanIntervention === 'always' ||
@@ -234,7 +242,11 @@ export function projectTools(
         }),
       readOnly,
       schemaJson,
-      scopes: [source ?? 'builtin', binding.type, ...(onDevice ? ['mcp.device.v1'] : [])],
+      scopes: [
+        source ?? 'builtin',
+        binding.type,
+        ...(onDevice ? ['mcp.device.v1'] : skill ? [skillDeviceFeature] : []),
+      ],
       target,
       timeoutMs: child || executor === 'mcp' || executor === 'plugin' ? 1_800_000n : 120000n,
       // Pending MCP approvals are non-blocking on both transports. Once
@@ -272,6 +284,7 @@ async function prepareProjection(
     | 'canUseChildren'
     | 'canUseCode'
     | 'canUseDeviceMcp'
+    | 'canUseDeviceSkill'
     | 'delegation'
   > = {},
   activation?: Activation,
@@ -394,6 +407,16 @@ async function prepareProjection(
   ).filter((tool) => {
     if (tool.scopes[2] === 'mcp.device.v1') return deviceDiscovery.mcp.has(tool.target);
     if (tool.executor !== 'device') return true;
+    if (deviceSkill(tool))
+      return (
+        !!grants.canUseDeviceSkill &&
+        canBindDirectory &&
+        (grants.executionPlan?.kind === 'device' ||
+          grants.executionPlan?.kind === 'device-wakeable') &&
+        grants.executionPlan.deviceId === tool.target &&
+        deviceDiscovery.skills.has(tool.target) &&
+        !deviceDiscovery.shared.has(tool.target)
+      );
     if (tool.namespace === 'lobe-local-system' && !canBindDirectory) {
       if (params.requireDevice)
         throw new TRPCError({
@@ -547,6 +570,7 @@ async function readPlanInputs(
     delegation:
       external || !supported?.includes('child.v1') ? undefined : delegationSelection(params),
     canUseChildren: supported?.includes('child.v1') ?? false,
+    canUseDeviceSkill: supported?.includes(skillDeviceFeature) ?? false,
     canUseDeviceMcp: supported?.includes('mcp.device.v1') ?? false,
     canBindDirectory: supported?.includes(directoryFeature) ?? false,
     canUseSharedDevice: supported?.includes(workspaceDeviceFeature) ?? false,
@@ -692,6 +716,7 @@ export async function buildPlan(
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
     ...(tools.some((tool) => !!tool.deviceOwnerId) ? [workspaceDeviceFeature] : []),
     ...(deviceDirectory ? [directoryFeature] : []),
+    ...(tools.some(deviceSkill) ? [skillDeviceFeature] : []),
     ...(tools.some((tool) => tool.scopes[2] === 'mcp.device.v1') ? ['mcp.device.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'child') ? ['child.v1'] : []),
     ...(tools.some((tool) => tool.executor === 'code') ? ['code.v1'] : []),

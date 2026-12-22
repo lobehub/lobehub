@@ -429,6 +429,18 @@ export default class GatewayConnectionCtr extends ControllerModule {
     apiName: string,
     args: unknown,
   ): Promise<BuiltinServerRuntimeOutput> {
+    if (identifier === 'lobe-device-skill') {
+      if (apiName !== 'runCommand') throw new Error('Invalid device skill.');
+      const { runLoopSkill } = await import('@lobechat/device-control/skill-directory');
+      const output = await runLoopSkill(
+        args as Record<string, unknown>,
+        (checked) =>
+          this.getLocalSystemRuntime().executeToolCall(apiName, checked, { trustArgsCwd: true }),
+        this.localFileCtr.getSkillDirectoryDeps(),
+      );
+      if (!output) throw new Error('Device skill is unavailable.');
+      return output;
+    }
     if (identifier === AuvIdentifier) return this.executeAuvToolCall(apiName, args);
 
     // Browser is a renderer-resident tool: forward to the client executor via

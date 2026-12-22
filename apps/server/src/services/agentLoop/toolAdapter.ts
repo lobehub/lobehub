@@ -26,6 +26,7 @@ import { builtinContext, collectBuiltinEvidence } from './builtinContext';
 import { cancelNamedChild } from './childRuns';
 import { runCode } from './code/run';
 import { enqueueChild } from './delivery';
+import { isSkillScript } from './deviceSkill';
 import { refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
@@ -112,6 +113,9 @@ async function begin(
       tool.executor === 'adapter' && !isCatalogTool(tool)
         ? await builtinContext(turn, plan, tool, bundle.sources)
         : undefined;
+    // A stored adapter from a pre-capability plan must never call the old
+    // gateway or silently run a device command in a cloud sandbox.
+    if (context?.activeDeviceId && isSkillScript(tool.namespace, tool.apiName)) revoked();
     const dispatchedAt = new Date();
     await changeTool(tx, stored.id, { dispatchedAt }, turn.row.id);
     // Activating changes the same durable Plan the next Sync reads.

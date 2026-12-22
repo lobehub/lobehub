@@ -69,7 +69,13 @@ export async function negotiate(deployment: LoopDeployment) {
         reply.gateway.deviceAuthority === 'disabled'
           ? reply.supported.filter(
               (key) =>
-                !['device.v1', 'mcp.device.v1', 'hetero.v1', 'workspace-device.v1'].includes(key),
+                ![
+                  'device.v1',
+                  'mcp.device.v1',
+                  'skill.device.v1',
+                  'hetero.v1',
+                  'workspace-device.v1',
+                ].includes(key),
             )
           : [...reply.supported];
       return Object.freeze({

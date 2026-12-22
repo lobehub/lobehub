@@ -20,6 +20,7 @@ import {
 import { asAction, loadStoredActions, projectAction } from './actionState';
 import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
+import { deviceSkill } from './deviceSkill';
 import { externalHead } from './external/terminal';
 import { projectedContext as context, readParkedView } from './parkedView';
 import { type LockedTurn, revoked, type Scope } from './state';
@@ -58,7 +59,7 @@ async function ownerActions(turn: LockedTurn) {
           action.executor === 'device' &&
           action.target === directory.deviceId &&
           definition &&
-          grantableDeviceTool(definition) &&
+          (grantableDeviceTool(definition) || deviceSkill(definition)) &&
           definition.version === stored[index].proposal?.definitionVersion
         ) {
           action.workingDirectory = directory.path ?? null;

@@ -510,6 +510,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const client = new GatewayClient({
     issueLoopTicket,
     loopDirectoryV1: !!issueLoopTicket && !options.externalOnly,
+    loopSkillV1: !!issueLoopTicket && !options.externalOnly,
     loopFileVersionV1: !!issueLoopTicket && !options.externalOnly,
     terminalRpc: !!issueLoopTicket && !options.externalOnly,
     channel,
@@ -823,6 +824,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     const wsClient = new GatewayClient({
       issueLoopTicket,
       loopDirectoryV1: !!issueLoopTicket && !options.externalOnly,
+      loopSkillV1: !!issueLoopTicket && !options.externalOnly,
       loopFileVersionV1: !!issueLoopTicket && !options.externalOnly,
       terminalRpc: !!issueLoopTicket && !options.externalOnly,
       channel,

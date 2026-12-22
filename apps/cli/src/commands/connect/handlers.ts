@@ -190,7 +190,12 @@ export function bindGatewayClientHandlers(
         `[TOOL] ${toolCall.apiName}${operationId ? ` op=${operationId}` : ''} (${requestId})`,
       );
     } else {
-      log.toolCall(toolCall.apiName, requestId, toolCall.arguments, operationId);
+      log.toolCall(
+        toolCall.apiName,
+        requestId,
+        toolCall.identifier === 'lobe-device-skill' ? '{}' : toolCall.arguments,
+        operationId,
+      );
     }
 
     // Timed on the DEVICE's clock. The server can only see the whole dispatch
@@ -199,6 +204,27 @@ export function bindGatewayClientHandlers(
     const startedAt = performance.now();
     const dispatch = async () => {
       const type = toolCall.type ?? 'tool';
+      if (toolCall.identifier === 'lobe-device-skill') {
+        if (
+          !client.handlesLoopSkills ||
+          externalOnly ||
+          !operationId ||
+          type !== 'tool' ||
+          toolCall.apiName !== 'runCommand'
+        )
+          throw new Error('Unsupported device skill.');
+        const { runLoopSkill } = await import('@lobechat/device-control/skill-directory');
+        // Parse failures must not echo a signed archive link into the reply.
+        let input: Record<string, unknown>;
+        try {
+          input = JSON.parse(toolCall.arguments);
+        } catch {
+          throw new Error('Invalid device skill.');
+        }
+        return runLoopSkill(input, (args) =>
+          executeToolCall('runCommand', JSON.stringify(args), timeout, getToolAuth()),
+        );
+      }
       if (
         externalOnly &&
         (type !== 'tool' ||

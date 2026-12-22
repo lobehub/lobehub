@@ -12,6 +12,7 @@ import { WORKING_DIR_ARG } from '@/server/services/toolExecution/serverRuntimes/
 
 import { type DeviceDirectory, directoryFeature } from './deviceDirectory';
 import { withinDirectory } from './devicePaths';
+import { deviceSkill, skillDeviceFeature } from './deviceSkill';
 import { invalid, type LockedTurn, revoked } from './state';
 import { grantableDeviceTool } from './workspaceDevice';
 
@@ -55,9 +56,19 @@ export function deviceArguments(
   const call = proposal.call;
   const tool = plan.tools.find((item) => item.name === call?.name);
   if (!tool || !call) revoked();
-  if (tool.namespace !== LocalSystemIdentifier || tool.scopes[2] === 'mcp.device.v1') return;
+  const skill = deviceSkill(tool);
+  if (!skill && (tool.namespace !== LocalSystemIdentifier || tool.scopes[2] === 'mcp.device.v1'))
+    return;
   if (
-    !grantableDeviceTool(tool) ||
+    skill &&
+    (!plan.features.includes(skillDeviceFeature) ||
+      !tool.approvalRequired ||
+      directory?.ownerId !== turn.row.userId ||
+      (directory.sandbox && !directory.path))
+  )
+    revoked();
+  if (
+    (!skill && !grantableDeviceTool(tool)) ||
     !plan.features.includes(directoryFeature) ||
     !directory ||
     turn.state.agentShare ||
@@ -69,15 +80,19 @@ export function deviceArguments(
     tool.version !== proposal.definitionVersion
   )
     revoked();
-  const api = tool.apiName;
+  const api = skill ? LocalSystemApiName.runCommand : tool.apiName;
   const schema = LocalSystemManifest.api.find((item) => item.name === api)?.parameters;
   const input: unknown = JSON.parse(call.argumentsJson);
   if (!schema?.properties || !isRecord(input)) invalid();
   // No host field, hidden scan request, credential, sandbox switch or cwd
   // may enter the wire from the model's extensible JSON object.
-  const args = Object.fromEntries(
-    Object.entries(input).filter(([key]) => Object.hasOwn(schema.properties!, key)),
-  );
+  if (skill && Object.keys(input).some((key) => key !== 'command' && key !== 'description'))
+    invalid();
+  const args: Record<string, unknown> = skill
+    ? { command: input.command, __loopSkill: [] }
+    : Object.fromEntries(
+        Object.entries(input).filter(([key]) => Object.hasOwn(schema.properties!, key)),
+      );
   if (resourceVersion && !directory.path) revoked();
   if (directory.path) {
     if (!directory.registeredRoot) revoked();

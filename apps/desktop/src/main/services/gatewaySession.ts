@@ -74,6 +74,7 @@ export function gatewayCapabilities(
   return {
     issueLoopTicket,
     loopDirectoryV1: !!issueLoopTicket && tools,
+    loopSkillV1: !!issueLoopTicket && tools,
     loopFileVersionV1: !!issueLoopTicket && tools && rpc,
     terminalRpc: !!issueLoopTicket && rpc,
   };

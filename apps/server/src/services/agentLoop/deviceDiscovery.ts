@@ -14,6 +14,7 @@ import { type WorkspaceDeviceGrant, workspaceDeviceGrant } from './workspaceDevi
 
 const deviceCapabilities = z
   .object({
+    loopSkillV1: z.boolean().optional(),
     loopMcpV1: z.boolean().optional(),
     loopDirectoryV1: z.boolean().optional(),
     loopFileVersionV1: z.boolean().optional(),
@@ -84,12 +85,14 @@ export function loopDeviceDiscovery(
     ['go', 'edge'].includes(gateway.deviceAuthority) &&
     gateway.deviceRouteVersion > 0n
   );
+  const skills = new Set<string>();
   const mcp = new Set<string>();
   const directories = new Set<string>();
   const fileVersions = new Set<string>();
   const shared = new Map<string, WorkspaceDeviceGrant>();
   async function read(): Promise<DevicePool> {
     shared.clear();
+    skills.clear();
     mcp.clear();
     directories.clear();
     fileVersions.clear();
@@ -136,12 +139,17 @@ export function loopDeviceDiscovery(
       userId,
       targetUser,
       workspaceId,
-      { directories, fileVersions, mcp: grant ? undefined : mcp },
+      {
+        directories,
+        fileVersions,
+        skills: grant ? undefined : skills,
+        mcp: grant ? undefined : mcp,
+      },
     );
     if (grant && online.length) shared.set(online[0].deviceId, grant);
     return { online, sleepingCloud: [], soleOwnDeviceId: resolveSoleOwnDeviceId(online) };
   }
-  return { configured, read, mcp, shared, directories, fileVersions };
+  return { configured, read, mcp, shared, directories, fileVersions, skills };
 }
 
 export type RegisteredDevice = Pick<
@@ -168,6 +176,7 @@ export async function registeredPresence(
   projection?: {
     directories?: Set<string>;
     fileVersions?: Set<string>;
+    skills?: Set<string>;
     mcp?: Set<string>;
     picker?: boolean;
   },
@@ -207,6 +216,8 @@ export async function registeredPresence(
       if (caps.data.loopDirectoryV1) projection?.directories?.add(item.deviceId);
       if (caps.data.loopDirectoryV1 && caps.data.loopFileVersionV1)
         projection?.fileVersions?.add(item.deviceId);
+      if (caps.data.loopDirectoryV1 && caps.data.loopSkillV1)
+        projection?.skills?.add(item.deviceId);
       if (caps.data.loopMcpV1) projection?.mcp?.add(item.deviceId);
       const channel = projection?.picker && caps.data.loopPtyV1;
       online.push({

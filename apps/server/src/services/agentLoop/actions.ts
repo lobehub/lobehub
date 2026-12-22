@@ -43,6 +43,8 @@ import { change } from './controlReceipt';
 import { scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
 import { deviceArguments } from './deviceArguments';
+import { deviceSkill } from './deviceSkill';
+import { DeviceSkillGrant } from './deviceSkillArchives';
 import { verifyDelegation } from './external/plan';
 import { validateExternalReceipt } from './external/terminal';
 import { FileVersionBatch, requireResourceVersion } from './fileVersion';
@@ -319,11 +321,28 @@ async function prepareRegistration(
   });
 }
 
+export async function claimForWorker(
+  db: LobeChatDatabase,
+  config: LoopDeployment,
+  request: ClaimRequest,
+) {
+  const skill = new DeviceSkillGrant(db);
+  const result = await controlledTurn(
+    db,
+    config,
+    request.turnId,
+    change('claim', request.actionId + '/' + request.claimId, request),
+    (turn) => claim(turn, config, request, false, skill),
+  );
+  return skill.attach(result);
+}
+
 export async function claim(
   turn: LockedTurn,
   config: LoopDeployment,
   request: ClaimRequest,
   browser = false,
+  skill?: DeviceSkillGrant,
 ) {
   const { db, row, state } = turn;
   if (browser) {
@@ -402,6 +421,10 @@ export async function claim(
   )
     fenced();
   await checkParents(db, stored, proposal, definition, plan.tools);
+  if (deviceSkill(definition)) {
+    if (!skill) revoked();
+    await skill.capture(turn, plan, definition, sources);
+  }
   const updated = await changeTool(
     db,
     stored.id,

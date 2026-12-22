@@ -74,8 +74,14 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       gatewayUrl: 'https://mock.test',
       loopDirectoryV1: true,
       loopFileVersionV1: true,
+      loopSkillV1: true,
     });
-    client.setCapabilities({ loopFileVersionV1: true, loopDirectoryV1: true, terminalRpc: true });
+    client.setCapabilities({
+      loopFileVersionV1: true,
+      loopSkillV1: true,
+      loopDirectoryV1: true,
+      terminalRpc: true,
+    });
     expect(client.handlesFileVersions).toBe(false);
     await client.connect();
     await vi.advanceTimersByTimeAsync(1);
@@ -102,6 +108,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       issueLoopTicket,
       loopDirectoryV1: true,
       loopFileVersionV1: true,
+      loopSkillV1: true,
       terminalRpc: true,
       token: 'account-secret',
       tokenType: 'apiKey',
@@ -121,6 +128,7 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       capabilities: {
         loopDirectoryV1: true,
         loopFileVersionV1: true,
+        loopSkillV1: true,
         loopMcpV1: true,
         terminalRpc: true,
       },

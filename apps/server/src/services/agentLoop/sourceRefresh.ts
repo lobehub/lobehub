@@ -9,6 +9,7 @@ import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb'
 import { expireAction } from './actions';
 import { lockChildApprovals } from './childApprovals';
 import { directoryFeature } from './deviceDirectory';
+import { deviceSkill, skillDeviceFeature } from './deviceSkill';
 import { storePlan } from './plan';
 import { reproject } from './rebuild';
 import { bindToolGrants, recordPlanChange, version } from './sources';
@@ -86,6 +87,7 @@ export async function refreshPlan(
         'child.v1',
         'code.v1',
         'mcp.device.v1',
+        skillDeviceFeature,
         workspaceDeviceFeature,
         directoryFeature,
       ].includes(f),
@@ -94,6 +96,7 @@ export async function refreshPlan(
   if (tools.some((tool) => tool.executor === 'device')) features.push('device.v1');
   if (tools.some((tool) => !!tool.deviceOwnerId)) features.push(workspaceDeviceFeature);
   if (deviceDirectory) features.push(directoryFeature);
+  if (tools.some(deviceSkill)) features.push(skillDeviceFeature);
   if (tools.some((tool) => tool.executor === 'child')) features.push('child.v1');
   if (tools.some((tool) => tool.executor === 'code')) features.push('code.v1');
   if (tools.some((tool) => tool.scopes[2] === 'mcp.device.v1')) features.push('mcp.device.v1');

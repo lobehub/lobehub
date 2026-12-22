@@ -113,7 +113,7 @@ export const prepareSkillDirectory = async (
 
       await writeFile(
         path.join(stagingDir, '.prepared'),
-        JSON.stringify({ preparedAt: Date.now(), url, zipHash }),
+        JSON.stringify({ preparedAt: Date.now(), zipHash }),
         'utf8',
       );
 
@@ -142,3 +142,67 @@ export const prepareSkillDirectory = async (
     if (inflightPrepares.get(extractedDir) === task) inflightPrepares.delete(extractedDir);
   }
 };
+
+/** A ticketed device validates the approved directory before touching the
+ * archive cache. Only the normalized shell arguments reach the executor.
+ * Commands can read a prepared bundle, but retain the granted sandbox root. */
+export async function runLoopSkill<T>(
+  input: Record<string, unknown>,
+  run: (args: Record<string, unknown>) => Promise<T>,
+  deps: SkillDirectoryDeps = {},
+): Promise<T> {
+  const { __loopSkill: archives, ...args } = input;
+  const fail = (): never => {
+    throw new Error('Device skill is unavailable.');
+  };
+  if (
+    !Array.isArray(archives) ||
+    archives.length > 32 ||
+    typeof args.command !== 'string' ||
+    !args.command.trim() ||
+    typeof args.sandbox !== 'boolean' ||
+    ((args.sandbox || args.cwd !== undefined) && !args.__loopDirectory) ||
+    Object.hasOwn(args, 'sandboxRoot') ||
+    Object.hasOwn(args, 'credentialKey')
+  )
+    return fail();
+  const entries = archives.map((value: unknown) => {
+    if (!value || typeof value !== 'object' || !('url' in value) || !('zipHash' in value))
+      return fail();
+    const { url, zipHash } = value;
+    if (
+      typeof url !== 'string' ||
+      typeof zipHash !== 'string' ||
+      !/^\w[\w-]{0,255}$/.test(zipHash) ||
+      !URL.canParse(url)
+    )
+      return fail();
+    const target = new URL(url);
+    if (
+      target.username ||
+      target.password ||
+      target.hash ||
+      !(
+        target.protocol === 'https:' ||
+        (target.protocol === 'http:' &&
+          ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
+      )
+    )
+      return fail();
+    return { url, zipHash };
+  });
+  const { withDeviceDirectory } = await import('@lobechat/local-file-shell/file');
+  return withDeviceDirectory('runCommand', args, async (checked) => {
+    const result = { ...checked };
+    if (checked.sandbox === true) {
+      if (!checked.cwd) return fail();
+      result.sandboxRoot = checked.cwd;
+    }
+    for (const archive of entries) {
+      const prepared = await prepareSkillDirectory(archive, deps);
+      if (!prepared.success || !prepared.extractedDir) return fail();
+      result.cwd = prepared.extractedDir;
+    }
+    return run(result);
+  });
+}

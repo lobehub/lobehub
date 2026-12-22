@@ -15,6 +15,7 @@ import {
 import { resolveDeviceWorkingDirectoryConfig } from '@/server/services/aiAgent/resolveDeviceWorkingDirectory';
 
 import { canonicalDeviceRoot, containsDevicePath } from './devicePaths';
+import { deviceSkill } from './deviceSkill';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
 import { type HostSources, version } from './sources';
 import { revoked, sha256 } from './state';
@@ -61,7 +62,7 @@ export async function bindDeviceDirectory(
   local: boolean,
   directories: ReadonlySet<string>,
 ): Promise<DeviceDirectory | undefined> {
-  const fileTools = tools.filter(grantableDeviceTool);
+  const fileTools = tools.filter((t) => grantableDeviceTool(t) || deviceSkill(t));
   if (!fileTools.length) return;
   if (!turn.canUseDevice) revoked();
   const { target: deviceId, deviceOwnerId } = fileTools[0];

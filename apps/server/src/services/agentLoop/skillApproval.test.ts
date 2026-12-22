@@ -8,17 +8,36 @@ import { describe, expect, it } from 'vitest';
 
 import { projectTools } from './plan';
 
-function project(manifest: BuiltinToolManifest) {
+function project(manifest: BuiltinToolManifest, deviceId?: string) {
   const discovery = {
     tools: generateToolsFromManifest(manifest),
     toolExecutorMap: {},
     toolManifestMap: { [manifest.identifier]: manifest },
     toolSourceMap: {},
   } as unknown as Parameters<typeof projectTools>[0];
-  return projectTools(discovery, {} as Parameters<typeof projectTools>[1]);
+  return projectTools(
+    discovery,
+    {
+      LOOP_DEVICE_GATEWAY_URL: 'http://localhost',
+      LOOP_DEVICE_RECEIPT_TOKEN: 'k'.repeat(32),
+    } as Parameters<typeof projectTools>[1],
+    deviceId,
+  );
 }
 
 describe('agent skill authoring policy', () => {
+  it('routes script execution to the selected device under explicit approval', () => {
+    const script = (deviceId?: string) =>
+      project(SkillsManifest, deviceId).find((tool) => tool.apiName === 'execScript');
+    expect(script()).toMatchObject({ executor: 'adapter' });
+    expect(script('dev')).toMatchObject({
+      executor: 'device',
+      target: 'dev',
+      approvalRequired: true,
+      waitInTurn: true,
+      scopes: ['builtin', 'builtin', 'skill.device.v1'],
+    });
+  });
   it('only auto-runs the two explicit authoring reads', () => {
     const tools = project(SkillsManifest);
     expect(
