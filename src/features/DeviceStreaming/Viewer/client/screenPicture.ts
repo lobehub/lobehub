@@ -1,7 +1,7 @@
 import {
   type Group,
   Matrix4,
-  MeshBasicMaterial,
+  MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   type Texture,
@@ -19,36 +19,69 @@ export type PictureShape = Omit<Size, 'radius'> & { radius: CornerRadii };
 const MIP_BIAS = '-1.0';
 
 const ROUND_CORNERS = `
-  vec4 sampledDiffuseColor = texture2D(map, vMapUv, ${MIP_BIAS});
-  vec2 fromCentre = (vMapUv - 0.5) * pictureSize;
+  vec2 fromCentre = (vEmissiveMapUv - 0.5) * pictureSize;
   float radius = fromCentre.y > 0.0
     ? (fromCentre.x > 0.0 ? cornerRadii.x : cornerRadii.y)
     : (fromCentre.x > 0.0 ? cornerRadii.w : cornerRadii.z);
   vec2 corner = abs(fromCentre) - pictureSize * 0.5 + radius;
   float outside = length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.0) - radius;
-  diffuseColor *= sampledDiffuseColor;
   diffuseColor.a *= clamp(0.5 - outside / fwidth(outside), 0.0, 1.0);
 `;
 
-/** The streamed picture, with corners that can grow from square to the display's own. */
-export const createPictureMaterial = (map: Texture) => {
+const PICTURE = `
+  totalEmissiveRadiance = texture2D(emissiveMap, vEmissiveMapUv, ${MIP_BIAS}).rgb;
+`;
+
+// Only the softboxes are mirrored, not the lamps, which would be dots. Straight on, the glass is as
+// clear as the picture without it.
+const GLASS = `
+  float away = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+  reflectedLight.directSpecular = vec3(0.0);
+  reflectedLight.indirectSpecular *= glass * smoothstep(0.01, 0.12, away);
+`;
+
+const UNIFORMS = `
+uniform vec4 cornerRadii;
+uniform float glass;
+uniform vec2 pictureSize;
+void main() {
+`;
+
+/**
+ * The streamed picture, glowing behind the glass of the display it is in: flat, it has neither the
+ * display's corners nor any reflections.
+ */
+export const createPictureMaterial = (picture: Texture) => {
   const uniforms = {
     cornerRadii: { value: new Vector4() },
+    glass: { value: 0 },
     pictureSize: { value: new Vector2(1, 1) },
   };
-  const material = new MeshBasicMaterial({ map, toneMapped: false, transparent: true });
+  const material = new MeshStandardMaterial({
+    color: 0,
+    // Soft reflections would show steps on a plain dark picture.
+    dithering: true,
+    emissive: 0xff_ff_ff,
+    emissiveMap: picture,
+    roughness: 0.05,
+    toneMapped: false,
+    transparent: true,
+  });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        'void main() {',
-        () => 'uniform vec4 cornerRadii;\nuniform vec2 pictureSize;\nvoid main() {',
-      )
-      .replace('#include <map_fragment>', () => ROUND_CORNERS);
+      .replace('void main() {', () => UNIFORMS)
+      .replace('#include <map_fragment>', () => ROUND_CORNERS)
+      .replace('#include <emissivemap_fragment>', () => PICTURE)
+      .replace('#include <lights_fragment_end>', (end) => end + GLASS);
   };
-  const shape = ({ height, radius, width }: PictureShape, roundness: number) => {
+  const shape = (
+    { height, radius, width }: PictureShape,
+    { gloss, roundness }: { gloss: number; roundness: number },
+  ) => {
     uniforms.pictureSize.value.set(width, height);
     uniforms.cornerRadii.value.set(...radius).multiplyScalar(roundness);
+    uniforms.glass.value = gloss * roundness;
   };
   return { material, shape };
 };

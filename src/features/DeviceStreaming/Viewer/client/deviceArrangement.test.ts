@@ -1,7 +1,9 @@
 import type { DeviceBody } from '@lobechat/electron-client-ipc/streaming';
-import { Box3, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { buildAppleFoldable } from './appleFoldable';
+import { createAppleModel } from './appleModel.fixture';
 import { arrangeDevice, type Arrangement, FIELD_OF_VIEW } from './deviceArrangement';
 import { buildDevice } from './deviceMesh';
 import type { ScreenSurface } from './deviceParts';
@@ -52,8 +54,9 @@ const setup = (
   angle = 0,
   towardOuter = 0,
   unfolded = angle > 60,
+  build = buildFoldable,
 ) => {
-  const foldable = body.fold ? buildFoldable(body as FoldableBody, glass) : undefined;
+  const foldable = body.fold ? build(body as FoldableBody, glass) : undefined;
   foldable?.showOn(unfolded ? 'inner' : 'outer');
   const device = foldable ?? buildDevice(body, glass);
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 100, 20_000);
@@ -74,6 +77,9 @@ const setup = (
   return { at, camera, device };
 };
 
+const buildXcodes: typeof buildFoldable = (body, picture) =>
+  buildAppleFoldable(body, createAppleModel(), picture);
+
 const corners = ({ height, mesh, width }: ScreenSurface) =>
   [-1, 1].flatMap((x) =>
     [-1, 1].map((y) =>
@@ -91,6 +97,10 @@ const CASES = [
   { name: 'a half-open foldable', scene: () => setup(duo, 90) },
   { name: 'a foldable at 120 degrees', scene: () => setup(duo, 120) },
   { name: 'an open foldable', scene: () => setup(duo, 180) },
+  { name: "Xcode's foldable closed", scene: () => setup(duo, 0, 0, false, buildXcodes) },
+  { name: "Xcode's foldable ajar", scene: () => setup(duo, 55, 1, false, buildXcodes) },
+  { name: "Xcode's foldable half open", scene: () => setup(duo, 90, 0, true, buildXcodes) },
+  { name: "Xcode's foldable open", scene: () => setup(duo, 180, 0, true, buildXcodes) },
 ];
 
 describe.each(CASES)('arrangeDevice with $name', ({ scene }) => {
@@ -109,7 +119,7 @@ describe.each(CASES)('arrangeDevice with $name', ({ scene }) => {
       expect(Math.min(...points.map(({ y }) => y))).toBeCloseTo(-up, 4);
 
       device.group.traverse((part) => {
-        if (device.lit.some(({ mesh }) => mesh === part) || !('geometry' in part)) return;
+        if (!(part instanceof Mesh) || part.material === glass) return;
         const box = new Box3().setFromObject(part);
         for (const x of [box.min.x, box.max.x])
           for (const y of [box.min.y, box.max.y]) {
