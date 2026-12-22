@@ -16,6 +16,12 @@ export interface HarnessLaunchArgsParams {
    * before `extraArgs` so a caller can still override them.
    */
   configArgs?: readonly string[];
+  /**
+   * (Codex) Directory the run happens in. `exec resume` otherwise keeps the
+   * thread's saved cwd, so a session moved to another directory or worktree
+   * would keep working in the old one.
+   */
+  cwd?: string;
   /** Session and caller args, appended after the harness's preset flags. */
   extraArgs: readonly string[];
   /** Stream partial deltas (Claude Code, CodeBuddy). */
