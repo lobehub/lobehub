@@ -27,6 +27,7 @@ import { preloadDeviceScene } from './client/loadDeviceScene';
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import { isAndroidValue, isDesktopValue } from './client/viewerState';
 import FoldAction from './FoldAction';
+import QualityAction from './QualityAction';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
 
@@ -43,6 +44,8 @@ const dotTone = stylex.create({
 
 interface ViewerActionsProps {
   bodyShown?: boolean;
+  /** The streamed device's name. */
+  deviceName: string;
   foldable: boolean;
   onToggleBody: () => void;
   onToggleStats: () => void;
@@ -53,9 +56,18 @@ interface ViewerActionsProps {
 
 /** The title bar's controls right of the source picker. */
 const ViewerActions = memo<ViewerActionsProps>((props) => {
-  const { bodyShown, foldable, onToggleBody, onToggleStats, snapshot, statsOpen, viewer } = props;
+  const {
+    bodyShown,
+    deviceName,
+    foldable,
+    onToggleBody,
+    onToggleStats,
+    snapshot,
+    statsOpen,
+    viewer,
+  } = props;
   const { t } = useTranslation('device');
-  const { clipboardBusy, clipboardSync, connection, sound, streaming } = snapshot;
+  const { clipboardBusy, clipboardSync, connection, quality, sound, sources, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
   const simulator = live && !isDesktopValue(streaming);
   const syncOffered = clipboardSync !== undefined && !simulator;
@@ -195,6 +207,16 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
             tooltipProps={{ placement: 'bottom' }}
           />
         </DropdownMenu>
+      )}
+      {quality && (
+        <QualityAction
+          deviceName={deviceName}
+          disabled={!live || snapshot.consentPending}
+          quality={quality}
+          resizable={!simulator}
+          supported={sources && sources.quality === true}
+          onChange={(patch) => viewer.setQuality(patch)}
+        />
       )}
       <ActionIcon
         active={statsOpen}

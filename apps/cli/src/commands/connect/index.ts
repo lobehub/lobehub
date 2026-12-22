@@ -50,6 +50,8 @@ import { drainManagedWorktreeCleanups } from '../../device/managedWorktreeCleanu
 import { disposeDeviceMcp, listDeviceMcpTools, readDeviceMcpUiResource } from '../../device/mcp';
 import { resolveDevicePlatform } from '../../device/platform';
 import {
+  describeRegistrationFailure,
+  isOwnDeviceLimitError,
   mintWorkspaceConnectToken,
   registerDevice,
   registerWorkspaceDevice,
@@ -1150,14 +1152,12 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       else await registerDevice(auth, identity);
     } catch (err) {
       // Workspace-mode registration is AUTHORITATIVE, not best-effort: the
-      // `devices` row is what carries the (default-private) visibility marker
-      // that hides this machine from other members. Connecting without it —
-      // whether the server refused the id (another member's PRIVATE
-      // enrollment → CONFLICT) or the write simply failed transiently — would
-      // join the workspace pool as an unregistered transient that everyone
-      // can see, so abort before connecting.
-      if (workspaceId) {
-        error(`Workspace device registration failed: ${(err as Error).message}`);
+      // `devices` row carries the (default-private) visibility marker that
+      // hides this machine from other members, so connecting without it would
+      // join the pool as an unregistered transient everyone can see. A full
+      // plan stops a personal connect too: the account may not add a device.
+      if (workspaceId || isOwnDeviceLimitError(err)) {
+        error(describeRegistrationFailure(err, auth.serverUrl, workspaceId));
         cleanup();
         process.exit(getWorkspaceFailureExitCode(err));
       }
