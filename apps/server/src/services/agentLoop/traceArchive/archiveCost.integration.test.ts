@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 
@@ -31,7 +31,15 @@ const deployment: LoopDeployment = {
   LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
 };
 
-const phase = () => ({ ...empty(), gets: 0, puts: 0, downloaded: 0, uploaded: 0 });
+const phase = () => ({
+  ...empty(),
+  gets: 0,
+  puts: 0,
+  directoryGets: 0,
+  directoryPuts: 0,
+  downloaded: 0,
+  uploaded: 0,
+});
 type Phase = ReturnType<typeof phase>;
 
 // Measure payloads at the bucket API. Retries, auth headers and multipart
@@ -43,12 +51,14 @@ function observe(s3: FileS3, stats: Phase): TraceObjects {
     async getFileByteArray(...args) {
       const bytes = await s3.getFileByteArray(...args);
       stats.gets++;
+      if (args[0].includes('/directory-')) stats.directoryGets++;
       stats.downloaded += bytes.byteLength;
       return bytes;
     },
     async uploadBuffer(...args) {
       const result = await s3.uploadBuffer(...args);
       stats.puts++;
+      if (args[0].includes('/directory-')) stats.directoryPuts++;
       stats.uploaded += args[1].byteLength;
       return result;
     },
@@ -100,6 +110,7 @@ async function profile(
           assistantMessageId: 'assistant',
           commandDigest: 'test',
           deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+          generation: 1,
           epoch,
           pending: false,
           phase: 'committed',
@@ -129,10 +140,15 @@ async function profile(
       );
       expect(ack.coveredSeq).toBe(batch.steps.at(-1)!.seq);
     }
-    expect(phases.append.gets).toBe(names.length);
-    expect(phases.append.puts).toBe(names.length);
+    expect(phases.append.gets - phases.append.directoryGets).toBe(names.length);
+    expect(phases.append.puts - phases.append.directoryPuts).toBe(names.length);
     const final = await measure(phases.seal, () =>
-      sealTrace(db, deployment, { ...seal, operationId, turnId: operationId }),
+      sealTrace(
+        db,
+        deployment,
+        { ...seal, operationId, turnId: operationId },
+        observe(s3, phases.seal),
+      ),
     );
     expect(final.state).toBe('ready');
     const byIndex = (p: Phase, stepIndex: number, compareTo?: number) =>
@@ -144,14 +160,14 @@ async function profile(
     expect(last.step.contextEngine?.output).toHaveLength(steps);
     expect(pair.step).toEqual(last.step);
     expect(pair.comparison).toEqual(first.step);
-    expect(phases.first.gets).toBe(1);
-    expect(phases.last.gets).toBe(names.length);
-    expect(phases.pair.gets).toBe(names.length);
+    expect(phases.first.gets - phases.first.directoryGets).toBe(1);
+    expect(phases.last.gets - phases.last.directoryGets).toBe(names.length);
+    expect(phases.pair.gets - phases.pair.directoryGets).toBe(names.length);
     const snapshot = await measure(phases.export, () =>
       exportTrace(db, op, observe(s3, phases.export)),
     );
     const archived = await s3.getFileByteArray(snapshot);
-    expect(phases.export.gets).toBe(names.length);
+    expect(phases.export.gets - phases.export.directoryGets).toBe(names.length);
     expect(archived.byteLength).toBe(phases.export.uploaded);
     const expanded = zstdDecompressSync(archived);
     const file: ExecutionSnapshot = JSON.parse(expanded.toString());
@@ -174,6 +190,38 @@ async function profile(
       .from(agentOperations)
       .where(eq(agentOperations.id, operationId));
     expect(stats.rows).toBe(1);
+    // Optional synthetic fixture for the independent DC decoder. The profile
+    // owns this random prefix and uses the loopback-only bucket checked below.
+    if (process.env.LOOP_PROFILE_SHARE_DIRECTORY === '1' && repetition === 1) {
+      const target = path.join(dir, 'archive');
+      await mkdir(target, { mode: 0o700 });
+      const [record] = await db
+        .select({
+          head: sql<unknown>`${agentOperations.metadata}->'loopTrace'`,
+          key: agentOperations.traceS3Key,
+        })
+        .from(agentOperations)
+        .where(eq(agentOperations.id, operationId));
+      await writeFile(
+        path.join(target, 'owner.json'),
+        JSON.stringify({
+          ...record,
+          operationId,
+          userId,
+          prefix,
+          deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+        }),
+        { flag: 'wx', mode: 0o600 },
+      );
+      for (const key of await s3.listFileKeys(prefix)) {
+        if (!key.startsWith(prefix) || !key.endsWith('.zst'))
+          throw new Error('Invalid synthetic archive');
+        await writeFile(path.join(target, path.basename(key)), await s3.getFileByteArray(key), {
+          flag: 'wx',
+          mode: 0o600,
+        });
+      }
+    }
     expect(stats.directoryBytes).toBeLessThan(1024);
     console.info(
       'ARCHIVE_PROFILE',

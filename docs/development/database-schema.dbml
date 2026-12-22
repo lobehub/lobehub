@@ -895,8 +895,9 @@ table agent_loop_outbox {
 
   indexes {
     (deployment_id, event_id) [name: 'agent_loop_outbox_event', unique]
-    ack_at [name: 'agent_loop_outbox_retire']
+    (deployment_id, ack_at) [name: 'agent_loop_outbox_retire']
     turn_id [name: 'agent_loop_outbox_turn']
+    (deployment_id, ack_at) [name: 'agent_loop_outbox_publication']
     (deployment_id, next_at, id) [name: 'agent_loop_outbox_due']
   }
 }

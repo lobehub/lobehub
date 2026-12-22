@@ -12,6 +12,7 @@ export type Summary = {
   revision: number;
   state: string;
   covered: number;
+  received: number;
   expected: number | null;
   expiresAt: number;
 };
@@ -95,8 +96,8 @@ export async function publishEvent(
 ) {
   const { revision, event } = publication;
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${deploymentId},422))`);
-  const cursor = sql`greatest(date_trunc('milliseconds',clock_timestamp()),
-  (select ack_at + interval '1 millisecond' from agent_loop_outbox
+  const cursor = sql`greatest(clock_timestamp(),
+  (select ack_at + interval '1 microsecond' from agent_loop_outbox
    where deployment_id=${deploymentId} and ack_at is not null and kind='published' order by ack_at desc limit 1))`;
   await db
     .insert(jobs)
@@ -127,6 +128,7 @@ export async function publishRoot(
     revision,
     state,
     covered: next.coveredSeq,
+    received: next.receivedSeq,
     expected: next.expectedSeq,
     expiresAt: next.expiresAt.getTime(),
   };

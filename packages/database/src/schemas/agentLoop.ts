@@ -55,9 +55,12 @@ export const agentLoopOutbox = pgTable(
   (t) => [
     uniqueIndex('agent_loop_outbox_event').on(t.deploymentId, t.eventId),
     index('agent_loop_outbox_retire')
-      .on(t.ackAt)
+      .on(t.deploymentId, t.ackAt)
       .where(sql`${t.ackAt} is not null`),
     index('agent_loop_outbox_turn').on(t.turnId),
+    index('agent_loop_outbox_publication')
+      .on(t.deploymentId, t.ackAt)
+      .where(sql`${t.kind} = 'published' and ${t.ackAt} is not null`),
     index('agent_loop_outbox_due')
       .on(t.deploymentId, t.nextAt, t.id)
       .where(sql`${t.ackAt} is null`),

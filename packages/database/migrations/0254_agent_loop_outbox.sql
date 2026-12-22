@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS "agent_loop_outbox" (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_loop_outbox_event" ON "agent_loop_outbox" USING btree ("deployment_id","event_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "agent_loop_outbox_retire" ON "agent_loop_outbox" USING btree ("ack_at") WHERE "agent_loop_outbox"."ack_at" is not null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_outbox_retire" ON "agent_loop_outbox" USING btree ("deployment_id","ack_at") WHERE "agent_loop_outbox"."ack_at" is not null;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_outbox_turn" ON "agent_loop_outbox" USING btree ("turn_id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "agent_loop_outbox_publication" ON "agent_loop_outbox" USING btree ("deployment_id","ack_at") WHERE "agent_loop_outbox"."kind" = 'published' and "agent_loop_outbox"."ack_at" is not null;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_loop_outbox_due" ON "agent_loop_outbox" USING btree ("deployment_id","next_at","id") WHERE "agent_loop_outbox"."ack_at" is null;
