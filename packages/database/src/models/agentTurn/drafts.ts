@@ -22,7 +22,7 @@ export async function saveDrafts(
   available as (select t.id, d.draft from ${tasks} t join input d on t.id=d.id
     where t.type=${taskTypes.model} and t.inference_id=${turnId} and t.status <> 'dispatched'),
   changed as (update ${tasks} t set metadata=jsonb_set(t.metadata,'{draft}',a.draft)
-    from available a where t.id=a.id and t.metadata->'draft' is distinct from a.draft)
+    from available a where t.id=a.id and coalesce(t.metadata->'draft', 'null'::jsonb) <> a.draft)
   select count(distinct id) as matched from available`);
   if (Number(result.rows[0]?.matched) !== items.length)
     throw new Error('Missing or duplicate draft attempt');
