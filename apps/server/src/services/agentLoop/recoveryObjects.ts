@@ -130,6 +130,21 @@ export async function storeSnapshot(
   if (!reserved) return ref;
   const { id, info } = reserved;
   const key = snapshotKey(deploymentId, turnId, info);
+  // A process can be suspended after reserving the key. Do not start a
+  // fresh PUT if a sweeper has taken it or the reservation has timed out.
+  const [live] = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        activeSnapshots(turnId, deploymentId),
+        eq(jobs.id, id),
+        eq(jobs.attempts, 0),
+        sql`${jobs.nextAt}>clock_timestamp()`,
+        unexpired,
+      ),
+    );
+  if (!live) fenced();
   await objects.uploadBuffer(
     key,
     Buffer.from(body),
@@ -155,7 +170,7 @@ export async function storeSnapshot(
     if (newer) fenced();
     const [published] = await turn.db
       .update(jobs)
-      .set({ handoff: { ...info, ready: true }, nextAt: new Date(info.expiresAt) })
+      .set({ handoff: { ...info, ready: true, uploaded: true }, nextAt: new Date(info.expiresAt) })
       .where(
         and(
           eq(jobs.id, id),

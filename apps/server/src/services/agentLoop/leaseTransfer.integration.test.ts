@@ -1,5 +1,5 @@
 import { create, toBinary } from '@bufbuild/protobuf';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -399,6 +399,51 @@ describe('short-lived recovery objects', () => {
     ]);
     await expect(fetchSnapshot(db, deployment, ref(2), objects)).rejects.toThrow('STALE_EPOCH');
   });
+  it('rechecks a late PUT after a successful delete of the still-empty key', async () => {
+    const { files, objects, io } = memory();
+    await store.acquire(claim(1));
+    io.uploadBuffer.mockImplementationOnce(async (key, body) => {
+      const [reserved] = await pending('snapshot');
+      if (reserved.handoff?.kind !== 'snapshot') throw new Error('reservation missing');
+      // Expire the reservation while S3 is still processing the request.
+      await db
+        .update(agentLoopOutbox)
+        .set({ attempts: 1 })
+        .where(eq(agentLoopOutbox.id, reserved.id));
+      await deleteSnapshot(db, deployment, reserved.id, id, reserved.handoff, objects);
+      expect(files.size).toBe(0);
+      files.set(key, body);
+      throw new Error('response lost');
+    });
+    await expect(storeSnapshot(db, deployment, object(), objects)).rejects.toThrow('response lost');
+    expect(files.size).toBe(1);
+    const [ticket] = await pending('snapshot');
+    expect(ticket?.handoff).toMatchObject({
+      kind: 'snapshot',
+      ready: false,
+      recheckAt: expect.any(Number),
+    });
+    if (ticket.handoff?.kind !== 'snapshot') throw new Error('locator lost');
+    await deleteSnapshot(db, deployment, ticket.id, id, ticket.handoff, objects);
+    expect(io.deleteFile).toHaveBeenCalledTimes(1);
+    await recheck(ticket.id, objects);
+    expect(files.size).toBe(0);
+    expect(await pending('snapshot')).toEqual([]);
+  });
+
+  async function recheck(rowId: string, objects: FileS3) {
+    await db
+      .update(agentLoopOutbox)
+      .set({
+        handoff: sql`jsonb_set(${agentLoopOutbox.handoff},'{recheckAt}','1'::jsonb)`,
+        nextAt: new Date(0),
+      })
+      .where(eq(agentLoopOutbox.id, rowId));
+    const [ticket] = await pending('snapshot');
+    if (ticket.handoff?.kind !== 'snapshot') throw new Error('missing rescan');
+    await deleteSnapshot(db, deployment, ticket.id, id, ticket.handoff, objects);
+  }
+
   it('keeps a cleanup ticket when deletion races the upload; stale bytes never become readable', async () => {
     const { files, objects, io } = memory();
     await store.acquire(claim(1));
@@ -414,6 +459,7 @@ describe('short-lived recovery objects', () => {
     if (row.handoff?.kind !== 'snapshot') throw new Error('Missing cleanup');
     await deleteSnapshot(db, deployment, row.id, id, row.handoff, objects);
     expect(files.size).toBe(0);
+    await recheck(row.id, objects);
     expect(await pending('snapshot')).toEqual([]);
     await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, id));
   });

@@ -64,6 +64,8 @@ export type LoopHandoff =
       digest: string;
       expiresAt: number;
       ready: boolean;
+      uploaded?: true;
+      recheckAt?: number;
     }
   | { kind: 'repair'; after?: string }
   | { kind: 'wait'; parkId: string; epoch: number }

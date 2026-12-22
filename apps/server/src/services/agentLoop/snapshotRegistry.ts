@@ -78,18 +78,39 @@ export async function deleteSnapshot(
   );
   const [owned] = await db
     .update(jobs)
-    .set({ handoff: { ...info, ready: false } })
+    .set({
+      handoff: sql`${jobs.handoff} || '{"ready":false}'::jsonb`,
+      attempts: sql`greatest(1,${jobs.attempts})`,
+    })
     .where(
       and(
         condition,
+        sql`coalesce((${jobs.handoff}->>'recheckAt')::bigint,0)<=extract(epoch from clock_timestamp())*1000`,
         sql`(not ${ready} or (${jobs.handoff}->>'expiresAt')::bigint<=extract(epoch from clock_timestamp())*1000)`,
       ),
     )
-    .returning({ id: jobs.id });
+    .returning({ entry: jobs.handoff, attempt: jobs.attempts });
   if (!owned) return;
+  if (owned.entry?.kind !== 'snapshot') fenced();
+  const { uploaded, recheckAt } = owned.entry;
+  const current = and(condition, eq(jobs.attempts, owned.attempt));
   await objects.deleteFile(key, { abortSignal: AbortSignal.timeout(10000) });
+  if (!uploaded && !recheckAt) {
+    // DELETE of an empty key can succeed while a timed-out PUT is in flight.
+    // Retain the private locator through its write window, then delete again.
+    // Confirmed uploads have no in-flight writer and need only one DELETE.
+    const when = Math.max(owned.entry.expiresAt, Date.now()) + 10 * 60_000;
+    await db
+      .update(jobs)
+      .set({
+        handoff: sql`${jobs.handoff} || jsonb_build_object('recheckAt',${when}::bigint)`,
+        nextAt: new Date(when),
+      })
+      .where(and(current, sql`not jsonb_exists(${jobs.handoff},'recheckAt')`));
+    return;
+  }
   await db
     .update(jobs)
     .set({ ackAt: sql`now()`, handoff: null })
-    .where(condition);
+    .where(current);
 }
