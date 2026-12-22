@@ -76,6 +76,23 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     expect(executeToolCall).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the work queue busy between the tool calls of a conversation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const work = createWork();
+      bindGatewayClientHandlers(client as unknown as GatewayClient, createContext(work));
+      await handlers.tool_call_request(toolCallRequest({ type: 'tool' }));
+
+      // An MCP session opened by one call has to be there for the next.
+      vi.setSystemTime(Date.now() + 29 * 60 * 1000);
+      expect(work.running()).toEqual(['tool session']);
+      vi.setSystemTime(Date.now() + 60 * 1000);
+      expect(work.tryClose()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('runs a tunneled MCP call on the MCP runtime, not the same-named local tool', async () => {
     const params = {
       args: ['--stdio'],
@@ -246,11 +263,11 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
     await flush();
     // The command is over, its result is not delivered yet.
     expect(client.reportToolCallCompletion).toHaveBeenCalledTimes(1);
-    expect(work.tryClose()).toBe(false);
+    expect(work.running()).toContain('completion report');
 
     deliver({ operationId: 'op-1', status: 'delivered', toolCallId: 'call-1' });
     await flush();
-    expect(work.tryClose()).toBe(true);
+    expect(work.running()).not.toContain('completion report');
   });
 
   it('answers as before when the server did not ask for a late result', async () => {

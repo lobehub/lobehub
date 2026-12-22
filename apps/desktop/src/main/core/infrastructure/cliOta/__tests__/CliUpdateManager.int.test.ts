@@ -363,6 +363,23 @@ describe('CliUpdateManager', () => {
       await pass(HOUR);
       expect(pointer()).toMatchObject({ blacklist: ['1.1.0'], current: '1.2.0' });
     });
+
+    it.each(['the app keeps running', 'the app is relaunched'])(
+      'keeps looking for the fix every hour while there is none, when %s',
+      async (when) => {
+        serve(release('1.1.0'));
+        let pass = await launch();
+        mkdirSync(path.join(otaRoot(), 'failed'), { recursive: true });
+        writeFileSync(path.join(otaRoot(), 'failed', '1.1.0'), 'SyntaxError');
+        if (when === 'the app is relaunched') pass = await launch();
+        else await pass(HOUR);
+        expect(pointer()).toMatchObject({ blacklist: ['1.1.0'], current: null });
+
+        serve(release('1.2.0'));
+        await pass(HOUR);
+        expect(pointer().current).toBe('1.2.0');
+      },
+    );
   });
 
   it('is disabled without a shell', async () => {

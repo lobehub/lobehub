@@ -1,6 +1,7 @@
 import { isProcessAlive } from '../../daemon/manager';
 import { listTasks } from '../../daemon/taskRegistry';
 import { WorkQueue } from '../../daemon/workQueue';
+import { getUndeliveredTaskCount } from '../../tools/heteroTask';
 import { getActiveShellCount } from '../../tools/shell';
 
 interface TunnelConnection {
@@ -19,7 +20,8 @@ export const createWork = ({
   terminals: { readonly liveCount: number };
 }) =>
   new WorkQueue({
-    'agent run': () => listTasks().filter((task) => isProcessAlive(task.pid)).length,
+    'agent run': () =>
+      listTasks().filter((task) => isProcessAlive(task.pid)).length + getUndeliveredTaskCount(),
     'shell': () => getActiveShellCount(),
     'terminal': () => terminals.liveCount,
     'tunnel': () =>

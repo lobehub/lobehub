@@ -26,8 +26,8 @@ import { getLogPath } from './manager';
 import type { WorkKind, WorkQueue } from './workQueue';
 
 /**
- * What a restart someone asked for waits on. Open terminals, tunnels and undelivered command
- * results could hold it back for hours, so it cuts them; the automatic handover waits for those too.
+ * What a restart someone asked for waits on. Everything else in the queue could hold it back for
+ * hours, such as an open terminal, so it cuts that; the automatic handover waits for all of it.
  */
 const RESTART_WAITS_FOR: WorkKind[] = ['agent run', 'exec session', 'request', 'shell'];
 

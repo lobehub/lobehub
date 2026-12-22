@@ -144,6 +144,8 @@ export class CliUpdateManager {
     if (!this.enabled) return;
     rmSync(path.join(this.otaRoot, 'staging'), { force: true, recursive: true });
     const failed = await this.collectLoadFailures();
+    // The check that installed it must not hold back the one that finds its fix.
+    if (failed.length) rmSync(path.join(this.otaRoot, CLI_LAST_CHECK), { force: true });
     this.pointer = await this.reconcilePointer({
       ...this.pointer,
       blacklist: [...new Set([...this.pointer.blacklist, ...failed])],
@@ -195,7 +197,8 @@ export class CliUpdateManager {
 
   /**
    * Scheduled checks (launch, hourly, back online) skip on stable while the last one is recent.
-   * A failed check does not count, and a version that failed to load is replaced right away.
+   * A failed check does not count, nor does one whose release failed to load here, so the fix for
+   * it is picked up within the hour.
    * `lh update` calls `checkForUpdates` directly, so it is never held back.
    */
   private checkWhenDue() {
@@ -211,7 +214,8 @@ export class CliUpdateManager {
     try {
       const last = JSON.parse(readFileSync(path.join(this.otaRoot, CLI_LAST_CHECK), 'utf8'));
       const elapsed = Date.now() - last.at;
-      return last.outcome !== 'failed' && elapsed >= 0 && elapsed < gap;
+      const settled = last.outcome !== 'failed' && last.outcome !== 'blacklisted';
+      return settled && elapsed >= 0 && elapsed < gap;
     } catch {
       return false;
     }

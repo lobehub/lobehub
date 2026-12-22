@@ -81,6 +81,13 @@ const MAINTENANCE_RPC_METHODS: ReadonlySet<string> = new Set([
   'restartCli',
 ]);
 
+/**
+ * How long after its last tool call a conversation may still count on what this process keeps for
+ * it: MCP sessions with their state, output of finished commands, operation scopes. As long as
+ * the device's MCP runtime keeps an idle session.
+ */
+const TOOL_SESSION_IDLE_MS = 30 * 60 * 1000;
+
 const EXTERNAL_ONLY_REFUSAL =
   'This device is connected for external agents only (lh connect external); it does not run other remote operations.';
 
@@ -196,6 +203,7 @@ export function bindGatewayClientHandlers(
       state: undefined,
       success: false,
     }));
+    work.keepFor('tool session', TOOL_SESSION_IDLE_MS);
     endActivity?.();
     const executionTimeMs = Math.round(performance.now() - startedAt);
 

@@ -1,10 +1,11 @@
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { OtaHandover, type OtaHandoverOptions } from './otaHandover';
+import { OtaHandover, type OtaHandoverOptions, type Successor } from './otaHandover';
 import { WorkQueue } from './workQueue';
 
 let root: string;
@@ -26,6 +27,23 @@ const touchPointer = async (seconds: number) => {
   await utimes(path.join(root, 'pointer.json'), at, at);
 };
 
+/** A daemon process that runs until it is killed or `exit` is called. */
+class FakeDaemon extends EventEmitter {
+  exitCode: number | null = null;
+  readonly pid = 4242;
+  signalCode: NodeJS.Signals | null = null;
+  readonly kill = vi.fn((signal: NodeJS.Signals) => {
+    this.signalCode = signal;
+    queueMicrotask(() => this.emit('exit'));
+    return true;
+  });
+
+  exit(code: number) {
+    this.exitCode = code;
+    this.emit('exit');
+  }
+}
+
 const setup = (overrides: Partial<OtaHandoverOptions> = {}) => {
   const state = { connected: true, next: '1.1.0' as string | undefined, terminals: 0 };
   const work = new WorkQueue({
@@ -34,27 +52,31 @@ const setup = (overrides: Partial<OtaHandoverOptions> = {}) => {
     'terminal': () => state.terminals,
     'tunnel': () => 0,
   });
+  const next = new FakeDaemon();
   const options = {
-    abandon: vi.fn(async () => {}),
     currentVersion: '1.0.0',
     entry,
     executable: process.execPath,
     isConnected: () => state.connected,
     log: vi.fn(),
+    onKept: vi.fn(),
     otaRoot: root,
     readVersion: vi.fn(async () => state.next),
-    startDaemon: vi.fn(async () => 4242),
+    recordDaemon: vi.fn(),
+    startDaemon: vi.fn(async (onSpawn: (daemon: Successor) => void) => {
+      onSpawn(next as unknown as Successor);
+    }),
     takeoverTimeoutMs: 10,
     work,
     ...overrides,
   };
-  return { handover: new OtaHandover(options), options, state, work };
+  return { handover: new OtaHandover(options), next, options, state, work };
 };
 
 describe('OtaHandover', () => {
   it('starts the next daemon only once the work queue is empty', async () => {
     const { handover, options, state, work } = setup({
-      startDaemon: vi.fn(() => new Promise<number>(() => {})),
+      startDaemon: vi.fn(() => new Promise<void>(() => {})),
     });
     const endExecSession = work.hold('exec session');
     state.terminals = 1;
@@ -78,7 +100,6 @@ describe('OtaHandover', () => {
     state.terminals = 0;
     void handover.tick();
     await vi.waitFor(() => expect(options.startDaemon).toHaveBeenCalledTimes(1));
-    expect(handover.inHandover).toBe(true);
     await expect(work.run('request', async () => 'ran')).rejects.toThrow('updating or restarting');
     // The pointer did not move, so the version is not read again.
     expect(options.readVersion).toHaveBeenCalledTimes(1);
@@ -101,35 +122,93 @@ describe('OtaHandover', () => {
     work.close();
     await handover.tick();
     expect(options.startDaemon).not.toHaveBeenCalled();
-    expect(handover.inHandover).toBe(false);
+  });
+
+  it('hands the pid file over once the next daemon has the connection', async () => {
+    const { handover, next, options } = setup({ takeoverTimeoutMs: 60_000 });
+    void handover.tick();
+    await vi.waitFor(() => expect(options.startDaemon).toHaveBeenCalledTimes(1));
+    // Until then a stop has to reach the daemon that is connected.
+    expect(options.recordDaemon).not.toHaveBeenCalled();
+
+    expect(handover.onReplaced()).toBe('successor');
+    expect(options.recordDaemon).toHaveBeenCalledWith(next.pid);
+
+    // This process exits now; that must not take the next daemon with it.
+    handover.stop();
+    expect(next.kill).not.toHaveBeenCalled();
+  });
+
+  it('kills the next daemon when this one is stopped during the switch', async () => {
+    const { handover, next, options } = setup({ takeoverTimeoutMs: 60_000 });
+    void handover.tick();
+    await vi.waitFor(() => expect(options.startDaemon).toHaveBeenCalledTimes(1));
+
+    handover.stop();
+    expect(next.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(options.recordDaemon).not.toHaveBeenCalled();
   });
 
   it('keeps the connection and skips the version when the next daemon never takes over', async () => {
-    const { handover, options, work } = setup();
+    const { handover, next, options, work } = setup();
     await handover.tick();
 
-    expect(options.startDaemon).toHaveBeenCalledTimes(1);
-    expect(options.abandon).toHaveBeenCalledWith(4242);
+    expect(next.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(options.onKept).toHaveBeenCalledTimes(1);
     expect(work.closed).toBe(false);
-    expect(handover.inHandover).toBe(false);
 
     await handover.tick();
     expect(options.startDaemon).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the connection when the next daemon fails to start', async () => {
+  it('goes on at once when the next daemon dies after its preflight', async () => {
+    const { handover, next, options, work } = setup({ takeoverTimeoutMs: 60_000 });
+    const tick = handover.tick();
+    await vi.waitFor(() => expect(work.closed).toBe(true));
+    next.exit(1);
+    await tick;
+
+    expect(work.closed).toBe(false);
+    expect(options.onKept).toHaveBeenCalledTimes(1);
+    expect(next.kill).not.toHaveBeenCalled();
+    expect(options.log).toHaveBeenLastCalledWith(
+      'Kept CLI 1.0.0; switching to 1.1.0 failed: the next daemon exited',
+    );
+  });
+
+  it('keeps the connection and kills the next daemon when its preflight times out', async () => {
+    const next = new FakeDaemon();
     const { handover, options, work } = setup({
-      startDaemon: vi.fn(async () => {
+      startDaemon: vi.fn(async (onSpawn: (daemon: Successor) => void) => {
+        onSpawn(next as unknown as Successor);
         throw new Error('Daemon startup timed out.');
       }),
     });
     await handover.tick();
 
-    expect(options.abandon).toHaveBeenCalledWith(undefined);
+    expect(next.kill).toHaveBeenCalledWith('SIGKILL');
     expect(work.closed).toBe(false);
     expect(options.log).toHaveBeenLastCalledWith(
       'Kept CLI 1.0.0; switching to 1.1.0 failed: Daemon startup timed out.',
     );
+  });
+
+  it('takes the connection back from a next daemon that got it and failed', async () => {
+    const { handover } = setup();
+    expect(handover.onReplaced()).toBe('other');
+    await handover.tick();
+    // The gateway reports the takeover after the next daemon is already gone.
+    expect(handover.onReplaced()).toBe('failed-successor');
+  });
+
+  it('reads the version again after a read that failed', async () => {
+    const { handover, options } = setup();
+    options.readVersion.mockRejectedValueOnce(new Error('timed out'));
+    await handover.tick();
+    expect(options.startDaemon).not.toHaveBeenCalled();
+
+    await handover.tick();
+    expect(options.startDaemon).toHaveBeenCalledTimes(1);
   });
 
   it('tries a newer install after a failed one', async () => {

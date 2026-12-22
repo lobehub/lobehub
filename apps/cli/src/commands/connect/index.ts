@@ -96,6 +96,7 @@ import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
+import { handleReplaced } from './replaced';
 import {
   bindWorkspaceShareAuthLifecycle,
   createMainGatewayTokenGetter,
@@ -1083,20 +1084,16 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   });
 
   // A daemon run through the desktop's OTA entry moves onto the CLI it installs, once nothing runs.
-  const otaHandover = createDesktopOtaHandover({ client, log: info, options, work });
-
-  // Another `lh connect` of this install (same persisted connection id) took
-  // over. The client no longer reconnects — doing so is what made the two trade
-  // the connection every second — so exit instead of sitting silently offline.
-  client.on('replaced', () => {
-    if (otaHandover?.inHandover) info('The updated CLI took over this connection; stopping.');
-    else
-      error(
-        `Another '${CLI_PRIMARY_BIN} connect' on this machine took over this device's gateway connection. Only one can be connected at a time; stopping this one.`,
-      );
-    cleanup();
-    process.exit(otaHandover?.inHandover ? 0 : 1);
+  const otaHandover = createDesktopOtaHandover({
+    client,
+    log: info,
+    onKept: () => updateStatus(connectionStatus),
+    options,
+    work,
   });
+  client.on('replaced', () =>
+    handleReplaced({ cleanup, client, error, handover: otaHandover, info }),
+  );
 
   // Handle errors
   client.on('error', (err) => {
@@ -1130,6 +1127,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // (bounded) before the socket closes, so the device page doesn't show the
   // final minutes as "not running".
   const shutdown = async (exitCode = 0) => {
+    otaHandover?.stop();
     await Promise.all([
       metricsSampler?.stop({ flushTimeoutMs: SHUTDOWN_METRICS_FLUSH_MS }),
       closeBrowserSessions(browser),

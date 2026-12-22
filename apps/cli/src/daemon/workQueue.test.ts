@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type WorkKind, WorkQueue } from './workQueue';
 
@@ -14,6 +14,24 @@ const setup = () => {
 };
 
 describe('WorkQueue', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stays busy until a kept entry runs out, counted from the last time it was kept', () => {
+    vi.useFakeTimers({ now: 0, toFake: ['Date'] });
+    const { work } = setup();
+    work.keepFor('tool session', 1000);
+    vi.setSystemTime(900);
+    work.keepFor('tool session', 1000);
+    expect(work.count('tool session')).toBe(1);
+
+    vi.setSystemTime(1500);
+    expect(work.tryClose()).toBe(false);
+    vi.setSystemTime(1900);
+    expect(work.tryClose()).toBe(true);
+  });
+
   it.each(['completion report', 'exec session', 'request'] as const)(
     'closes only after a running %s ended',
     (kind) => {
