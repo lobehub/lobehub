@@ -48,6 +48,27 @@ export const interactions = new QueryBuilder()
   .where(and(eq(tasks.type, taskTypes.tool), present))
   .as('interactions');
 
+// The action and its current interaction live on the same async task. Check
+// both deadlines in the status query, without loading the encrypted prompt.
+// A tool owner can change on continuation, so use inferenceId, not originTurn.
+export function hasPendingToolInput(turnId: string, deploymentId: string) {
+  return sql<boolean>`exists (
+    select 1 from ${tasks}
+    where ${tasks.type} = ${taskTypes.tool}
+      and ${tasks.inferenceId} = ${turnId}
+      and ${tasks.status} in ('pending', 'claimed')
+      and (${taskData}->>'deadline')::timestamptz > now()
+      and (
+        ${tasks.status} = 'pending'
+        or (
+          ${data}->>'deploymentId' = ${deploymentId}
+          and ${data}->>'phase' = 'input'
+          and (${data}->>'deadline')::timestamptz > now()
+        )
+      )
+  )`;
+}
+
 const eventId = (key: string) => 'session:' + key;
 async function reschedule(
   db: LobeChatDatabase,

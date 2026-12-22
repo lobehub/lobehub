@@ -6,10 +6,12 @@ import { expect, vi } from 'vitest';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { RegisterRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
+import { ParkRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   AcquireRequestSchema,
   CommitRequestSchema,
   ModelResultSchema,
+  RecoveryDeltaSchema,
   StreamModelRequestSchema,
   TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
@@ -23,6 +25,33 @@ import { storePlan } from './plan';
 import { sha256 } from './state';
 import { readPlan, withLockedTurn } from './transaction';
 import type { TurnStore } from './turnStore';
+
+export function createParkFixture(turnId: string, actionId: string) {
+  const checkpoint = toBinary(
+    RecoveryDeltaSchema,
+    create(RecoveryDeltaSchema, {
+      historyRev: 1n,
+      runs: [{ runNo: 1, attemptId: 'model-1', response: { content: 'waiting for approval' } }],
+      viewSeq: 4n,
+    }),
+  );
+  const park = create(ParkRequestSchema, {
+    turnId,
+    epoch: 1n,
+    historyRev: 1n,
+    seenSeq: 1n,
+    parkId: 'park',
+    waitFor: [actionId],
+    deadlineMs: BigInt(Date.now() + 120000),
+    recovery: {
+      checkpoint,
+      digest: Buffer.from(sha256(checkpoint), 'hex'),
+      lastApplied: 1n,
+      nextRun: 2,
+    },
+  });
+  return { park, checkpoint };
+}
 
 export function workerProfile(supported: string[], version = 7n) {
   return {

@@ -1,9 +1,9 @@
 import type { ModelUsage } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
+import { hasPendingToolInput } from '@/database/models/agentTurn/interactions';
 import { messageLinks } from '@/database/models/agentTurn/messageLinks';
 import { modelRequests } from '@/database/models/agentTurn/modelRequests';
-import { toolRequests } from '@/database/models/agentTurn/toolRequests';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { readableOperationSource } from '@/database/utils/operationSource';
@@ -66,6 +66,7 @@ export async function loopOperationStatus(
   const owner = (await authorizeProjection(turn, caller)) === 'owner';
   const { state, row } = turn;
   const done = state.phase === 'committed';
+  const parked = state.phase === 'parked';
   const reconcile = owner && done && !!state.branchId && !!state.needsReconciliation;
   const receipts = receiptSummary(db, operationId, reconcile);
   const [stats] = await db
@@ -77,14 +78,16 @@ export async function loopOperationStatus(
       attempts: receipts.attempts,
       latest: receipts.latest,
       messages: sql<number>`(select count(distinct ${messageLinks.messageId})::int from ${messageLinks} where ${messageLinks.topicId}=${row.topicId} and ${messageLinks.turnId}=${operationId})`,
-      approval: sql<boolean>`exists(select 1 from ${toolRequests} where ${toolRequests.ownerTurn}=${operationId} and ${toolRequests.status}='pending' and ${toolRequests.deadline}>now())`,
+      needsHumanInput:
+        owner && parked && !state.external
+          ? hasPendingToolInput(operationId, state.deploymentId)
+          : sql<boolean>`false`,
     })
     .from(agentOperations)
     .crossJoin(receipts)
     .where(and(eq(agentOperations.id, operationId), readableOperationSource()));
   if (!stats) return null;
-  const parked = state.phase === 'parked';
-  const needsHumanInput = owner && !done && parked && stats.approval;
+  const { needsHumanInput } = stats;
   const status = done
     ? row.status
     : needsHumanInput

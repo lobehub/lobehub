@@ -16,6 +16,7 @@ import { requestReviews, resolveReview } from '../agentTurn/approvals';
 import {
   changeInteraction,
   dueInteractions,
+  hasPendingToolInput,
   interruptInteractions,
   putInteraction,
 } from '../agentTurn/interactions';
@@ -171,6 +172,53 @@ describe('tool receipts across ownership changes', () => {
     ]);
     expect(JSON.stringify(reviews)).not.toContain('private proposal');
   });
+
+  it.each(['mcp', 'code'] as const)(
+    'counts only a live %s prompt on a claimed tool of the current owner and deployment',
+    async (kind) => {
+      const deploymentId = 'db-tool-test';
+      const id = 'needs-input';
+      const deadline = new Date(Date.now() + 60_000);
+      const expired = new Date(0);
+      const waiting = async (ownerTurn = turnId, deployment = deploymentId) => {
+        const [row] = await db
+          .select({ pending: hasPendingToolInput(ownerTurn, deployment) })
+          .from(agentOperations)
+          .where(eq(agentOperations.id, turnId));
+        return row.pending;
+      };
+
+      await registerTools(db, owner, [{ ...job(id), executor: kind }]);
+      expect(await waiting()).toBe(true);
+      await changeTool(db, id, { status: 'claimed', dispatchedAt: new Date() });
+      expect(await waiting()).toBe(false);
+      await putInteraction(db, {
+        actionId: id,
+        binding: 'actor',
+        deploymentId,
+        kind,
+        version: 1,
+        round: 1,
+        phase: 'input',
+        responseDigests: {},
+        deadline,
+      });
+      expect(await waiting()).toBe(true);
+      expect(await waiting(turnId, 'other')).toBe(false);
+      await changeTool(db, id, { ownerTurn: 'successor' }, turnId);
+      expect(await waiting()).toBe(false);
+      expect(await waiting('successor')).toBe(true);
+      await changeInteraction(db, id, { phase: 'poll' });
+      expect(await waiting('successor')).toBe(false);
+      await changeInteraction(db, id, { phase: 'input', deadline: expired });
+      expect(await waiting('successor')).toBe(false);
+      await changeInteraction(db, id, { deadline });
+      await changeTool(db, id, { deadline: expired });
+      expect(await waiting('successor')).toBe(false);
+      await changeTool(db, id, { deadline, status: 'completed' });
+      expect(await waiting('successor')).toBe(false);
+    },
+  );
 
   it('only wakes the current deployment and session generation, and retires the timer on close', async () => {
     const session = {

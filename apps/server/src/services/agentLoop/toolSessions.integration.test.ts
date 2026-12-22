@@ -40,6 +40,7 @@ import { resumeCode } from './code/run';
 import { clearDeliveries } from './delivery.testHelper';
 import { persistHistory } from './history';
 import { submitCommand } from './inbox';
+import { loopOperationStatus } from './operationStatus';
 import { storePlan } from './plan';
 import { decode, sha256 } from './state';
 import { invokeTool } from './toolAdapter';
@@ -48,7 +49,12 @@ import { deviceMcpProof, redeemDeviceMcp } from './toolSessions/device';
 import { cancelToolSessions, drainToolSessions, resumeSession } from './toolSessions/resume';
 import { answerInput, getInput } from './toolSessions/state';
 import { readPlan, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import {
+  createAdmissionFixture,
+  createParkFixture,
+  createTurnFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 import { pendingActions } from './views';
 
@@ -324,6 +330,37 @@ const response = {
   responses: { prompt: { action: 'accept' as const, content: { answer: 'private-answer' } } },
 };
 describe('Durable private MCP continuation', () => {
+  it('reports a private MCP prompt only while the owner can answer a parked turn', async () => {
+    server = await startDurableServer(() => ({
+      inputRequests: { prompt: challenge() },
+      requestState: 'private-prompt',
+      resultType: 'input_required',
+    }));
+    const { turnId } = await start();
+    const status = () => loopOperationStatus(db, deployment, { userId }, turnId);
+    expect(await status()).toMatchObject({
+      currentState: { status: 'running' },
+      needsHumanInput: false,
+    });
+    await store.park(createParkFixture(turnId, actionId).park);
+    const pending = await pendingActions(db, deployment, { userId }, { topicId });
+    expect(pending.items).toMatchObject([{ action: { actionId, inputRequired: true } }]);
+    const waiting = await status();
+    expect(waiting).toMatchObject({
+      currentState: { status: 'waiting_for_human' },
+      needsHumanInput: true,
+    });
+    expect(JSON.stringify(waiting)).not.toContain('private-prompt');
+    await expect(
+      loopOperationStatus(db, deployment, { userId: 'other' }, turnId),
+    ).rejects.toThrow();
+    await answerInput(db, deployment, { userId }, actionId, response);
+    expect(await status()).toMatchObject({
+      currentState: { status: 'waiting_for_async_tool' },
+      needsHumanInput: false,
+    });
+  });
+
   it('only the owner can respond once to one round, no lost reply can duplicate the external call', async () => {
     server = await startDurableServer(({ params }) =>
       params.inputResponses

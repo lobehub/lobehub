@@ -44,11 +44,10 @@ import {
 } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
 import { ClaimRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
-import { ParkRequestSchema, SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   CommitRequestSchema,
   ModelResultSchema,
-  RecoveryDeltaSchema,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import {
@@ -76,6 +75,7 @@ import { withLockedTurn, writeState } from './transaction';
 import {
   acquireRequest,
   createAdmissionFixture,
+  createParkFixture,
   createTurnFixture,
   registerBrowserFixture,
   workerProfile,
@@ -667,30 +667,12 @@ describe('coordinated multi-run turn', () => {
 
   it('parks, restores with a new epoch, binds the grant and accepts a result once', async () => {
     const { turnId, actionId, argsDigest, acquired, dispatch } = await registerBrowserAction();
-    const checkpoint = toBinary(
-      RecoveryDeltaSchema,
-      create(RecoveryDeltaSchema, {
-        historyRev: 1n,
-        runs: [{ runNo: 1, attemptId: 'model-1', response: { content: 'waiting for approval' } }],
-        viewSeq: 4n,
-      }),
-    );
-    const park = create(ParkRequestSchema, {
-      turnId,
-      epoch: 1n,
-      historyRev: 1n,
-      seenSeq: 1n,
-      parkId: 'park',
-      waitFor: [actionId],
-      deadlineMs: BigInt(Date.now() + 120000),
-      recovery: {
-        checkpoint,
-        digest: Buffer.from(sha256(checkpoint), 'hex'),
-        lastApplied: 1n,
-        nextRun: 2,
-      },
-    });
+    const { park, checkpoint } = createParkFixture(turnId, actionId);
     await store.park(park);
+    expect(await loopOperationStatus(db, deployment, { userId }, turnId)).toMatchObject({
+      currentState: { status: 'waiting_for_human' },
+      needsHumanInput: true,
+    });
     const [parkedHead] = await db
       .select({ metadata: agentOperations.metadata })
       .from(agentOperations)
