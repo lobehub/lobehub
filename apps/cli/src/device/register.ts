@@ -39,6 +39,14 @@ export function resolveDeviceIdentity(
 }
 
 /**
+ * Whether a registration was refused because the account (or workspace)
+ * already has as many own devices as its plan allows.
+ */
+export const isOwnDeviceLimitError = (error: unknown): boolean =>
+  (error as { data?: { errorData?: { code?: unknown } } } | null)?.data?.errorData?.code ===
+  'OwnDeviceLimitReached';
+
+/**
  * Register this device in the server registry. Shared by `lh login` (so the
  * device row exists right after auth) and `lh connect` (so the row exists
  * before the WS opens). Best-effort by contract: callers should wrap this in a

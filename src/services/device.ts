@@ -139,6 +139,11 @@ class DeviceService {
   }
 
   /** Running-topic count and the members behind it, for every device in the list. */
+  /** Own devices in the active pool against the plan limit; `limit: null` = no limit. */
+  getOwnDeviceQuota(): Promise<{ count: number; limit: number | null }> {
+    return lambdaClient.device.getOwnDeviceQuota.query();
+  }
+
   getRunningSummary(): Promise<DeviceRunningSummary[]> {
     return lambdaClient.device.getRunningSummary.query();
   }
