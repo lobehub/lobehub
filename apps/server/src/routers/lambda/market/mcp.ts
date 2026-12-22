@@ -17,6 +17,7 @@ import { isTrustedClientEnabled, type TrustedClientUserInfo } from '@/libs/trust
 import { MarketService } from '@/server/services/market';
 
 import { mapMarketError } from './marketError';
+import { marketPathParam } from './pathParam';
 
 const log = debug('lambda-router:market:mcp');
 
@@ -185,7 +186,7 @@ export const mcpRouter = router({
   claimPlugin: marketPersonalProcedure
     .input(
       z.object({
-        identifier: z.string().trim().min(1),
+        identifier: marketPathParam,
         repositoryUrl: httpUrlSchema.optional(),
       }),
     )
@@ -203,7 +204,7 @@ export const mcpRouter = router({
     }),
 
   deletePlugin: marketPersonalProcedure
-    .input(z.object({ identifier: z.string().trim().min(1) }))
+    .input(z.object({ identifier: marketPathParam }))
     .mutation(async ({ input, ctx }) => {
       log('deletePlugin input: %O', input);
 
@@ -290,7 +291,7 @@ export const mcpRouter = router({
     }),
 
   refreshPlugin: marketPersonalProcedure
-    .input(z.object({ identifier: z.string().trim().min(1) }))
+    .input(z.object({ identifier: marketPathParam }))
     .mutation(async ({ input, ctx }) => {
       log('refreshPlugin input: %O', input);
 
@@ -351,7 +352,7 @@ export const mcpRouter = router({
   updatePluginStatus: marketPersonalProcedure
     .input(
       z.object({
-        identifier: z.string().trim().min(1),
+        identifier: marketPathParam,
         status: z.enum(['published', 'unpublished']),
       }),
     )
