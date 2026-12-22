@@ -393,7 +393,7 @@ export const uploadRouter = router({
             userId: ctx.userId,
             workspaceId: ctx.workspaceId,
           }),
-        { source: FileSource.PageEditor, visibility: 'private' },
+        { owner: { type: 'document' }, source: FileSource.PageEditor, visibility: 'private' },
       );
       return { fileId: result.fileId, url: result.url };
     }),

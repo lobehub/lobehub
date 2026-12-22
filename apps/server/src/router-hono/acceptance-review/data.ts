@@ -67,7 +67,11 @@ export const uploadScreenshot = async (
         userId,
         workspaceId: workspaceId ?? undefined,
       }),
-    { source: FileSource.Acceptance, visibility: 'private' },
+    {
+      owner: { kind: 'acceptance', type: 'other' },
+      source: FileSource.Acceptance,
+      visibility: 'private',
+    },
   );
   return fileId;
 };

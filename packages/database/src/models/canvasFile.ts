@@ -84,8 +84,10 @@ export class CanvasFileModel {
           {
             fileHash: item.hash,
             fileType: item.contentType,
-            metadata: { canvasId },
+            metadata: { canvasId, ownerKind: 'canvas' },
             name: item.name,
+            ownerId: canvasId,
+            ownerType: 'other' as const,
             size: item.size,
             source: FileSource.Canvas,
             url: item.url,

@@ -1,4 +1,4 @@
-import type { FileAccessScope, QueryFileListParams } from '@lobechat/types';
+import type { FileAccessScope, FileOwner, QueryFileListParams } from '@lobechat/types';
 import {
   FileSource,
   FilesTabs,
@@ -112,9 +112,17 @@ export class FileModel {
   }
 
   create = async (
-    params: Omit<NewFile, 'id' | 'userId'> & {
+    {
+      owner,
+      ...params
+    }: Omit<NewFile, 'id' | 'ownerId' | 'ownerType' | 'userId'> & {
       id?: string;
       knowledgeBaseId?: string;
+      /**
+       * What the file belongs to. Upload paths require it (`FileService`, the
+       * `file.createFile` procedure); a row written without one is treated as library.
+       */
+      owner?: FileOwner;
       parentId?: string;
     },
     insertToGlobalFiles?: boolean,
@@ -156,7 +164,17 @@ export class FileModel {
         .values(
           buildWorkspacePayload(
             { userId: this.userId, workspaceId: this.workspaceId },
-            { ...params },
+            {
+              ...params,
+              metadata: owner?.kind
+                ? {
+                    ...(params.metadata as Record<string, unknown> | undefined),
+                    ownerKind: owner.kind,
+                  }
+                : params.metadata,
+              ownerId: owner?.id ?? null,
+              ownerType: owner?.type ?? null,
+            },
           ),
         )
         .returning()) as FileItem[];
