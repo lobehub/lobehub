@@ -159,6 +159,13 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 - 默认值：-
 - 示例：`https://device-gateway.example.com` 或 `http://your_server_ip:8788`
 
+### `EDGE_URL`
+
+- 类型：可选
+- 描述：边缘函数使用的公开地址，这个域名只提供边缘函数，不提供完整应用。文件链接（`/f/:id`）会优先用它拼接，所以它的 `/f/:id` 必须直接返回文件本身。优先级高于 `LOBEHUB_URL`。
+- 默认值：`LOBEHUB_URL`
+- 示例：`https://edge.example.com`
+
 ### `LOBEHUB_URL`
 
 - 类型：可选
