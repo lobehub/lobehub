@@ -9,11 +9,13 @@ import { AiAgentService } from '../aiAgent';
 import { drainAdmissions } from './admission';
 import { cancelChildren, cancelExpiredChild, deliverChild, launchChild } from './childRuns';
 import { startDeletedTurnCleanup } from './cleanup';
+import { publishControl, reconcileControls } from './controlReceipt';
 import { deliverDeadline } from './deadlines';
 import { acknowledge, deliver, enqueue, scheduleWatch } from './delivery';
 import { deliverExternalUsage } from './external/usage';
 import { deliverCompletion } from './hostHooks';
 import { drainLegacyQueue } from './legacyQueue';
+import { deleteSnapshot } from './snapshotRegistry';
 import { loopState } from './state';
 import { startSuccessor } from './successor';
 import { cancelToolSessions, drainToolSessions } from './toolSessions/resume';
@@ -89,6 +91,16 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
         event.kind === 'purge'
       )
         continue;
+      if (event.kind === 'snapshot') {
+        if (event.handoff?.kind !== 'snapshot') throw new Error('Missing snapshot locator');
+        await deleteSnapshot(db, deployment, event.id, event.turnId, event.handoff);
+        continue;
+      }
+      if (event.kind === 'control') {
+        if (event.handoff?.kind !== 'control') throw new Error('Invalid control receipt');
+        await publishControl(db, deployment, event.turnId, event.handoff.head.ref);
+        continue;
+      }
       if (event.kind === 'external-usage') {
         await deliverExternalUsage(db, deployment.LOOP_DEPLOYMENT_ID, event);
         continue;
@@ -139,6 +151,8 @@ export async function drainOutbox(db: LobeChatDatabase, deployment: LoopDeployme
   await drainToolSessions(db, deployment);
   await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
   await drainLoopTraces(db, deployment);
+  // The indexed PG retry queue remains available during a Redis outage.
+  await reconcileControls(db, deployment).catch(() => undefined);
 }
 
 /** One-time compatibility path for turns admitted by the first worker

@@ -7,6 +7,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ViewService } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ContextService, DispatchService } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { ControlService } from '@/server/modules/AgentLoop/proto/recovery_pb';
 import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import {
@@ -74,6 +75,10 @@ function connect(deployment: LoopDeployment) {
     readMaxBytes: 8 * 1024 * 1024,
     useBinaryFormat: true,
   });
+}
+
+export function controlService(deployment: LoopDeployment) {
+  return createClient(ControlService, connect(deployment));
 }
 
 export function viewService(deployment: LoopDeployment) {
@@ -168,6 +173,8 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
   if (
     !event ||
     event.kind === 'repair' ||
+    event.kind === 'control' ||
+    event.kind === 'snapshot' ||
     event.kind === 'archive' ||
     event.kind === 'published' ||
     event.kind === 'session' ||

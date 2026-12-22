@@ -25,7 +25,37 @@ export type LoopReservation = {
 
 /** Only information needed to complete a pending cross-store delivery.
  * Never include chat contents, compiled plans, diagnostics or a checkpoint. */
+export type LoopControlHead = {
+  revision: number;
+  ref: string;
+  epoch: number;
+  generation: number;
+  acceptedSeq: number;
+};
+
+export type LoopControlReceipt = {
+  kind: 'control';
+  partition: string;
+  change: string;
+  requestKey: string;
+  digest: string;
+  previous: LoopControlHead;
+  head: LoopControlHead;
+  phase: string;
+};
+
 export type LoopHandoff =
+  | LoopControlReceipt
+  | {
+      kind: 'snapshot';
+      partition: string;
+      epoch: number;
+      claim: string;
+      revision: number;
+      digest: string;
+      expiresAt: number;
+      ready: boolean;
+    }
   | { kind: 'repair'; after?: string }
   | { kind: 'wait'; parkId: string; epoch: number }
   | { kind: 'action'; actionId: string }

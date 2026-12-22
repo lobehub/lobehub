@@ -17,7 +17,15 @@ export const queueTimeoutMs = 120_000;
 
 /** The head holds only ownership, revision counters and identifiers. Large
  * plans, checkpoints, commands and diagnostics are stored independently. */
+export const controlHeadSchema = z.object({
+  acceptedSeq: z.number().int().positive(),
+  epoch: z.number().int().nonnegative(),
+  generation: z.number().int().positive(),
+  ref: z.string().regex(/^[a-f0-9]{64}$/),
+  revision: z.number().int().positive(),
+});
 const stateSchema = z.object({
+  control: controlHeadSchema.optional(),
   acceptedSeq: z.number().int().positive().default(1),
   // Only APIs with an explicit cap have counters. Scope is this operation,
   // independent of argument rewrites, route changes and worker ownership.
@@ -116,6 +124,7 @@ const stateSchema = z.object({
 
 export type LoopState = z.infer<typeof stateSchema>;
 export type LockedTurn = {
+  controlChanged?: boolean;
   deployment?: LoopDeployment;
   db: LobeChatDatabase;
   row: AgentTurnHead;

@@ -25,12 +25,8 @@ type Admission = {
 type Ticket = Pick<Admission, 'deploymentId' | 'turnId'> & { holderId: string };
 type Grant = {
   fresh: boolean;
-  reserve: (
-    tx: LobeChatDatabase,
-    model?: string,
-    provider?: string,
-    agentShare?: AgentShareVisitorIds,
-  ) => Promise<void>;
+  check: (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) => void;
+  reserve: (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) => Promise<void>;
   bind: (tx: LobeChatDatabase) => Promise<void>;
 };
 
@@ -224,38 +220,61 @@ export async function withAdmission<T>(
   input: Admission,
   perform: (grant: Grant) => Promise<T>,
 ) {
-  const ticket = await prepare(db, input);
+  const [accepted] = await db
+    .select({ id: agentOperations.id })
+    .from(agentOperations)
+    .where(and(eq(agentOperations.id, input.turnId), hasLoopState()));
+  const ticket = accepted ? undefined : await prepare(db, input);
   const fee: RunFeeClaim = {},
     slot: RunSlotClaim = {};
   let contacted = false;
   let bound = false;
+  let route: string | undefined;
+  const identity = (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) =>
+    JSON.stringify([model, provider, agentShare]);
   const { turnId, userId } = input;
   const grant: Grant = {
     fresh: !!ticket,
-    reserve: async (tx, model, provider, agentShare) => {
-      if (!ticket || contacted) unavailable();
-      const [locked] = await tx
-        .select({ id: grants.turnId })
-        .from(grants)
-        .where(matches(ticket))
-        .for('update');
-      if (!locked) unavailable();
-      contacted = true;
-      const holderId = ticket.holderId;
-      await claimRunSlot(slot, { userId, policy: input.slotMode, holderId });
-      await claimRunFee(fee, {
-        userId,
-        hold: input.holdRequested,
-        agentShare,
-        model,
-        provider,
-        holderId,
-      });
+    check: (model, provider, agentShare) => {
+      if (!ticket || !contacted || route !== identity(model, provider, agentShare)) unavailable();
     },
+    // Lock only this provisional ticket. A slow external hold must never
+    // pin an operation, branch or topic, or be refunded concurrently.
+    reserve: async (model, provider, agentShare) =>
+      db.transaction(async (tx) => {
+        if (!ticket || contacted) unavailable();
+        const [locked] = await tx
+          .select({ id: grants.turnId })
+          .from(grants)
+          .where(matches(ticket))
+          .for('update');
+        if (!locked) unavailable();
+        const [committed] = await tx
+          .select({ id: agentOperations.id })
+          .from(agentOperations)
+          .where(and(eq(agentOperations.id, turnId), hasLoopState()));
+        if (committed) unavailable();
+        contacted = true;
+        const holderId = ticket.holderId;
+        await claimRunSlot(slot, { userId, policy: input.slotMode, holderId });
+        await claimRunFee(fee, {
+          userId,
+          hold: input.holdRequested,
+          agentShare,
+          model,
+          provider,
+          holderId,
+        });
+        await bindRunSlot(slot, userId, turnId);
+        await bindRunFee(fee, userId, turnId);
+        route = identity(model, provider, agentShare);
+        await tx
+          .update(grants)
+          .set({ nextAt: sql`now()+interval '2 minutes'` })
+          .where(matches(ticket));
+      }),
     bind: async (tx) => {
-      if (!ticket || !contacted || bound) unavailable();
-      await bindRunSlot(slot, userId, turnId);
-      await bindRunFee(fee, userId, turnId);
+      if (!ticket || !route || bound) unavailable();
       const [owned] = await tx
         .update(grants)
         .set(bindReservation())

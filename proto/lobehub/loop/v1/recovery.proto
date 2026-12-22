@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package lobehub.loop.v1;
+
+option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
+
+// Authenticated host -> worker. This service cannot start a turn, authorize
+// a dispatch, change a fee or return an accepted decision to a client.
+// PostgreSQL commits the decision. Redis holds the bounded execution copy.
+service ControlService {
+  rpc Prepare(ControlIntent) returns (PreparedControl);
+  rpc Publish(ControlReceipt) returns (ControlHead);
+  rpc Inspect(ControlLookup) returns (ControlPage);
+  rpc ClaimPending(PendingRequest) returns (PendingControls);
+  rpc Release(ControlRelease) returns (ControlReleased);
+}
+
+message ControlKey {
+  string deployment_id = 1;
+  // Hash of the authenticated user or workspace scope, never a route hint.
+  string partition = 2;
+  string turn_id = 3;
+}
+
+message ControlHead {
+  uint64 revision = 1;
+  string ref = 2;
+  uint64 epoch = 3;
+  uint64 generation = 4;
+  uint64 accepted_seq = 5;
+}
+
+message ControlIntent {
+  ControlKey key = 1;
+  ControlHead previous = 2;
+  string kind = 3;
+  // Stable command or effect identity and request digest, both SHA-256 hex.
+  string request_key = 4;
+  string digest = 5;
+  // Hash of the immutable prepared identity including the predecessor.
+  string ref = 6;
+}
+
+message PreparedControl {
+  string ref = 1;
+  bool duplicate = 2;
+  int64 expires_at_ms = 3;
+}
+
+message ControlReceipt {
+  // Repeated here so an expired preparation can be reconstructed from the
+  // host's durable delivery. Only the host may publish an accepted receipt.
+  ControlIntent intent = 1;
+  ControlHead head = 2;
+  string phase = 3;
+  // Optional bounded Command projection. Never contains tool credentials.
+  bytes command = 4;
+  // Replace an obsolete cache with the current PG-confirmed head on a miss.
+  bool restore = 5;
+}
+
+message ControlLookup {
+  ControlKey key = 1;
+  uint64 after_seq = 2;
+  uint32 limit = 3;
+  string request_key = 4;
+}
+
+message ControlPage {
+  ControlHead head = 1;
+  repeated bytes commands = 2;
+  bool missing_prefix = 3;
+  string accepted_digest = 4;
+}
+
+message PendingRequest {
+  string deployment_id = 1;
+  // A bounded, deployment-local scheduling shard, never a query by tenant.
+  uint32 shard = 2;
+  uint32 limit = 3;
+}
+
+message PendingControls {
+  repeated ControlIntent items = 1;
+}
+
+message ControlRelease {
+  ControlKey key = 1;
+  // Exact head fences cleanup racing a new owner or generation.
+  ControlHead through = 2;
+}
+
+message ControlReleased {
+  bool removed = 1;
+}
+
+// Authenticated worker -> host. Temporary, private recovery data is kept
+// independently of diagnostics. No method grants the caller dispatch rights.
+service RecoveryObjectService {
+  rpc Store(RecoveryObject) returns (RecoveryObjectRef);
+  rpc Fetch(RecoveryObjectRef) returns (RecoveryObject);
+}
+
+message RecoveryObjectRef {
+  string turn_id = 1;
+  uint64 generation = 2;
+  uint64 epoch = 3;
+  string worker_id = 4;
+  string claim_id = 5;
+  uint64 revision = 6;
+  string digest = 7;
+}
+
+message RecoveryObject {
+  RecoveryObjectRef ref = 1;
+  bytes body = 2;
+}

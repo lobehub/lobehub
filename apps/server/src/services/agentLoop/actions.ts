@@ -38,6 +38,7 @@ import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
+import { change } from './controlReceipt';
 import { scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
 import { deviceArguments } from './deviceArguments';
@@ -60,8 +61,8 @@ import { queueSuccessor } from './successor';
 import { retainApp } from './toolSessions/app';
 import {
   assertStillAuthorized,
+  controlledTurn,
   readCurrentPlanBundle,
-  withLockedTurn,
   writeState,
 } from './transaction';
 import {
@@ -119,7 +120,17 @@ export async function registerActionGroup(
 ) {
   const batch = new FileVersionBatch();
   const enter = (files: FileVersionBatch) =>
-    withLockedTurn(db, config, request.turnId, (turn) => prepareRegistration(turn, request, files));
+    controlledTurn(
+      db,
+      config,
+      request.turnId,
+      {
+        kind: 'register',
+        id: request.turnId + '/' + request.registrationId,
+        digest: sha256(toBinary(RegisterRequestSchema, request)),
+      },
+      (turn) => prepareRegistration(turn, request, files),
+    );
   const first = await enter(batch);
   if (first) return first;
   const confirmed = await enter(await batch.read(config));
@@ -282,6 +293,7 @@ async function prepareRegistration(
     if (files.needed) return;
   }
   const inserted = await registerTools(db, row, values);
+  turn.controlChanged = true;
   if (inserted.length !== proposals.length) reused();
   await requestReviews(
     db,
@@ -416,6 +428,7 @@ export async function claim(
     },
     row.id,
   );
+  turn.controlChanged = true;
   return response(updated, false);
 }
 
@@ -497,6 +510,33 @@ export function makeReceipt(
   });
 }
 
+// The transport receipt id and timings can differ for the same effect.
+// The authenticated PG receipt remains authoritative for executor-specific
+// canonicalization and dispatch ownership.
+export function receiptChange(
+  actionId: string,
+  body?: { dispatchId: string; status: string; resultJson: string },
+) {
+  if (!body) invalid();
+  const { dispatchId, status, resultJson } = body;
+  let value;
+  try {
+    value = JSON.parse(resultJson);
+  } catch {
+    invalid();
+  }
+  const content = typeof value?.success === 'boolean' ? canonicalDevice(value) : resultJson;
+  return { ...change('receipt', dispatchId, actionId, dispatchId, status, content), finish: true };
+}
+
+function canonicalDevice(value: Record<string, unknown>) {
+  return JSON.stringify([value.success, value.content, value.error, value.state], (_key, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : item,
+  );
+}
+
 export async function record(
   turn: LockedTurn,
   stored: StoredAction,
@@ -526,15 +566,7 @@ export async function record(
       // The direct reply and gateway callback can serialize the same fields
       // in different orders and observe different network timings.
       if (!value || typeof value.success !== 'boolean') invalid();
-      canonical = JSON.stringify(
-        [value.success, value.content, value.error, value.state],
-        (_key, item) =>
-          item && typeof item === 'object' && !Array.isArray(item)
-            ? Object.fromEntries(
-                Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-              )
-            : item,
-      );
+      canonical = canonicalDevice(value);
     }
   } catch {
     invalid();
@@ -566,6 +598,7 @@ export async function record(
   )
     fenced();
   if (app && !evidenceOnly && status === 'completed') await retainApp(turn, stored, app);
+  turn.controlChanged = true;
   const encoded = encode(ReceiptSchema, receipt);
   const updated = await changeTool(
     db,
@@ -612,18 +645,24 @@ export async function receive(
   app?: McpAppResult,
   adapterStream?: AbortSignal,
 ) {
-  const result = await withLockedTurn(db, config, input.turnId, async (turn) => {
-    const stored = await lockAction(turn, input.actionId);
-    if (!input.receipt || input.epoch !== BigInt(stored.claimedEpoch ?? -1)) fenced();
-    verifyGrant(config, stored, input.grant);
-    return record(
-      turn,
-      stored,
-      input.receipt,
-      app,
-      adapterStream ? { epoch: input.epoch, signal: adapterStream } : undefined,
-    );
-  });
+  const result = await controlledTurn(
+    db,
+    config,
+    input.turnId,
+    receiptChange(input.actionId, input.receipt),
+    async (turn) => {
+      const stored = await lockAction(turn, input.actionId);
+      if (!input.receipt || input.epoch !== BigInt(stored.claimedEpoch ?? -1)) fenced();
+      verifyGrant(config, stored, input.grant);
+      return record(
+        turn,
+        stored,
+        input.receipt,
+        app,
+        adapterStream ? { epoch: input.epoch, signal: adapterStream } : undefined,
+      );
+    },
+  );
   scheduleCommand(db, config, result.eventId);
   return result.response;
 }
@@ -634,6 +673,7 @@ export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline
   for (const action of expired)
     if (action.executor === 'child' && action.dispatchedAt)
       await enqueueChild(turn, action.id, true);
+  if (expired.length) turn.controlChanged = true;
   if (state.phase === 'committed') return;
   for (const action of expired) {
     const command = create(CommandSchema, {

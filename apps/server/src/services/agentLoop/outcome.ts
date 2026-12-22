@@ -21,6 +21,7 @@ import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
 import { retireLease } from './leaseTransfer';
 import { forgetPlan } from './planProjection';
+import { retireSnapshots } from './snapshotRegistry';
 import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
 import { scheduleFollowUps } from './successor';
 import { policyNotice } from './terminalHistory';
@@ -306,6 +307,7 @@ export async function writeOutcome(
   if (state.hasHooks || state.webhookWake?.channel || hasServerHook('onComplete'))
     await enqueue(db, row.id, finished, 'hook');
   forgetPlan(turn);
+  if (state.checkpointStoreId) await retireSnapshots(db, row.id, state.deploymentId);
   turn.state = finished;
   return finished;
 }

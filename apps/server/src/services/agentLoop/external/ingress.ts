@@ -7,9 +7,10 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { makeReceipt, record } from '../actions';
 import { asAction, lockAction } from '../actionState';
+import { change } from '../controlReceipt';
 import { scheduleCommand } from '../inbox';
 import { fenced, invalid, type LockedTurn, reused, revoked, type Scope } from '../state';
-import { assertStillAuthorized, withLockedTurn, writeState } from '../transaction';
+import { assertStillAuthorized, controlledTurn, withLockedTurn, writeState } from '../transaction';
 import { delegatedCallId } from './plan';
 import { projectExternal } from './projection';
 import { type ExternalFinishReason, externalHead, terminalPayload } from './terminal';
@@ -143,9 +144,30 @@ export async function receiveExternal(
     const deliveries: UsageDelivery[] = [];
     let ack: Ack;
     try {
-      ack = await withLockedTurn(db, config, turnId, (turn) =>
-        ingest(turn, actor, body, slice, deliveries),
-      );
+      const apply = (turn: LockedTurn) => ingest(turn, actor, body, slice, deliveries);
+      // Event batches have their own monotonic producer sequence. Only
+      // transitions that change control or close the action need a handoff.
+      ack =
+        body.mode === 'batch' || body.mode === 'probe'
+          ? await withLockedTurn(db, config, turnId, apply)
+          : await controlledTurn(
+              db,
+              config,
+              turnId,
+              {
+                ...change('external', body.dispatchId + '/' + body.mode, actor, body),
+                finish: body.mode !== 'claim',
+              },
+              apply,
+              async (snapshot) => {
+                if (
+                  snapshot.row.userId !== actor.userId ||
+                  (snapshot.row.workspaceId ?? null) !== (actor.workspaceId ?? null)
+                )
+                  revoked();
+                await assertStillAuthorized(snapshot);
+              },
+            );
     } catch (error) {
       if (error instanceof ConnectError) throw error;
       // No database error detail or untrusted output escapes the host.

@@ -13,13 +13,14 @@ import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/co
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { change } from './controlReceipt';
 import { deliver, enqueue } from './delivery';
 import { writeOutcome } from './outcome';
 import { switchRoute } from './plan';
 import { resolveRelay } from './sender';
 import { attemptIdFor, encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
 import { queueSuccessor } from './successor';
-import { assertStillAuthorized, readPlan, withLockedTurn, writeState } from './transaction';
+import { assertStillAuthorized, controlledTurn, readPlan, writeState } from './transaction';
 
 export async function replay(
   turn: LockedTurn,
@@ -186,18 +187,24 @@ export async function stopLoopTurn(
   visitor?: { shareId: string; topicId: string },
 ) {
   const deployment = requireLoopDeployment();
-  const accepted = await withLockedTurn(db, deployment, turnId, async (turn) => {
-    if (
-      visitor
-        ? turn.state.agentShare?.shareId !== visitor.shareId ||
-          turn.state.agentShare.visitorUserId !== actorId ||
-          turn.row.topicId !== visitor.topicId
-        : !!turn.state.agentShare
-    )
-      fenced();
-    if (turn.state.phase === 'committed' || turn.state.stopRequested) return;
-    return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, actorId);
-  });
+  const accepted = await controlledTurn(
+    db,
+    deployment,
+    turnId,
+    { ...change('stop', turnId, turnId), finish: true },
+    async (turn) => {
+      if (
+        visitor
+          ? turn.state.agentShare?.shareId !== visitor.shareId ||
+            turn.state.agentShare.visitorUserId !== actorId ||
+            turn.row.topicId !== visitor.topicId
+          : !!turn.state.agentShare
+      )
+        fenced();
+      if (turn.state.phase === 'committed' || turn.state.stopRequested) return;
+      return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, actorId);
+    },
+  );
   scheduleCommand(db, deployment, accepted?.eventId);
   return { success: true, operationId: turnId };
 }
@@ -211,19 +218,25 @@ export async function stopOwnedTurn(
   scope: { topicId?: string; threadId?: string },
 ) {
   const deployment = requireLoopDeployment();
-  const accepted = await withLockedTurn(db, deployment, turnId, async (turn) => {
-    const { row, state } = turn;
-    if (
-      row.userId !== owner.userId ||
-      (row.workspaceId ?? undefined) !== owner.workspaceId ||
-      state.agentShare ||
-      (scope.topicId && scope.topicId !== row.topicId) ||
-      (scope.threadId && scope.threadId !== row.threadId)
-    )
-      fenced();
-    if (state.phase === 'committed' || state.stopRequested) return;
-    return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, owner.userId);
-  });
+  const accepted = await controlledTurn(
+    db,
+    deployment,
+    turnId,
+    { ...change('stop', turnId, turnId), finish: true },
+    async (turn) => {
+      const { row, state } = turn;
+      if (
+        row.userId !== owner.userId ||
+        (row.workspaceId ?? undefined) !== owner.workspaceId ||
+        state.agentShare ||
+        (scope.topicId && scope.topicId !== row.topicId) ||
+        (scope.threadId && scope.threadId !== row.threadId)
+      )
+        fenced();
+      if (state.phase === 'committed' || state.stopRequested) return;
+      return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, owner.userId);
+    },
+  );
   scheduleCommand(db, deployment, accepted?.eventId);
   return { success: true, operationId: turnId };
 }

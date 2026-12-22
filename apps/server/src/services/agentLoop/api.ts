@@ -25,11 +25,12 @@ import {
 } from '@/server/routers/lambda/device/guards';
 import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
-import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
+import { claim, decide, makeReceipt, receiptChange, record, verifyGrant } from './actions';
 import { actionOwner, lockAction } from './actionState';
 import { recordBrowserTiming } from './browserTiming';
 import { decideProxy, proxyOwner } from './code/ledger';
 import { contextSummary } from './contextSummary';
+import { change } from './controlReceipt';
 import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
@@ -38,7 +39,7 @@ import { refreshPlan } from './sourceRefresh';
 import { revoked } from './state';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
-import { readPlan, readTurn, withLockedTurn } from './transaction';
+import { controlledTurn, readPlan, readTurn } from './transaction';
 import { authorizeProjection, pendingActions, snapshot } from './views';
 import { workspaceDeviceGrant } from './workspaceDevice';
 
@@ -127,15 +128,25 @@ export const loopApi = router({
     .input(z.object({ turnId: id, body: loopCommandInputSchema }))
     .mutation(async ({ ctx, input }) => {
       const config = requireLoopDeployment();
-      const accepted = await withLockedTurn(ctx.serverDB, config, input.turnId, async (turn) => {
-        await authorizeProjection(turn, ctx, true);
-        const outcome = await submitCommand(turn, input.body, ctx.userId);
-        // A route switch changes the explicit activation and instruction
-        // surface. Publish the matching projection before a preview can see it.
-        if (input.body.kind === 'switch' && !outcome.result.duplicate)
-          await refreshPlan(turn, config);
-        return outcome;
-      });
+      const accepted = await controlledTurn(
+        ctx.serverDB,
+        config,
+        input.turnId,
+        {
+          ...change('input', input.body.commandId, ctx.userId, input.body),
+          finish: input.body.kind === 'stop',
+        },
+        async (turn) => {
+          await authorizeProjection(turn, ctx, true);
+          const outcome = await submitCommand(turn, input.body, ctx.userId);
+          // A route switch changes the explicit activation and instruction
+          // surface. Publish the matching projection before a preview can see it.
+          if (input.body.kind === 'switch' && !outcome.result.duplicate)
+            await refreshPlan(turn, config);
+          return outcome;
+        },
+        (snapshot) => authorizeProjection(snapshot, ctx, true),
+      );
       scheduleCommand(ctx.serverDB, config, accepted.eventId);
       return accepted.result;
     }),
@@ -155,16 +166,34 @@ export const loopApi = router({
       const config = requireLoopDeployment();
       if (/^code_[a-f0-9]{64}$/.test(input.actionId)) {
         const { owner, parent } = await proxyOwner(ctx.serverDB, input.actionId);
-        return withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
-          if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
-          return decideProxy(turn, parent, input.actionId, input.body, ctx.userId);
-        });
+        return controlledTurn(
+          ctx.serverDB,
+          config,
+          owner,
+          change('input', input.body.commandId, ctx.userId, input),
+          async (turn) => {
+            if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+            return decideProxy(turn, parent, input.actionId, input.body, ctx.userId);
+          },
+          async (snapshot) => {
+            if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();
+          },
+        );
       }
       const owner = await actionOwner(ctx.serverDB, input.actionId);
-      const accepted = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
-        if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
-        return decide(turn, input.actionId, input.body, ctx.userId);
-      });
+      const accepted = await controlledTurn(
+        ctx.serverDB,
+        config,
+        owner,
+        change('input', input.body.commandId, ctx.userId, input),
+        async (turn) => {
+          if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+          return decide(turn, input.actionId, input.body, ctx.userId);
+        },
+        async (snapshot) => {
+          if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();
+        },
+      );
       scheduleCommand(ctx.serverDB, config, accepted.eventId);
       return accepted.result;
     }),
@@ -173,44 +202,53 @@ export const loopApi = router({
     .mutation(async ({ ctx, input }) => {
       const config = requireLoopDeployment();
       const owner = await actionOwner(ctx.serverDB, input.actionId);
-      const result = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
-        if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
-        const { claimId, argsDigest, target, version } = input.body;
-        const accepted = await claim(
-          turn,
-          config,
-          create(ClaimRequestSchema, {
-            turnId: owner,
-            epoch: BigInt(turn.state.epoch),
-            actionId: input.actionId,
-            executor: 'browser',
-            claimId,
-            argsDigest: Buffer.from(argsDigest, 'hex'),
-            target,
-            version: BigInt(version),
-          }),
-          true,
-        );
-        const definition = (await readPlan(turn)).tools.find(
-          (t) => t.name === accepted.action?.proposal?.call?.name,
-        );
-        const call = accepted.action?.proposal?.call;
-        if (!call || !definition) revoked();
-        return {
-          ...accepted,
-          browserTool: accepted.alreadyDispatched
-            ? undefined
-            : {
-                apiName: definition.apiName,
-                identifier: definition.namespace,
-                arguments: call.argumentsJson,
-                callId: call.id,
-                agentId: turn.row.agentId,
-                topicId: turn.row.topicId,
-                assistantMessageId: turn.state.assistantMessageId,
-              },
-        };
-      });
+      const result = await controlledTurn(
+        ctx.serverDB,
+        config,
+        owner,
+        change('claim', input.actionId + '/' + input.body.claimId, ctx.userId, input),
+        async (turn) => {
+          if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+          const { claimId, argsDigest, target, version } = input.body;
+          const accepted = await claim(
+            turn,
+            config,
+            create(ClaimRequestSchema, {
+              turnId: owner,
+              epoch: BigInt(turn.state.epoch),
+              actionId: input.actionId,
+              executor: 'browser',
+              claimId,
+              argsDigest: Buffer.from(argsDigest, 'hex'),
+              target,
+              version: BigInt(version),
+            }),
+            true,
+          );
+          const definition = (await readPlan(turn)).tools.find(
+            (t) => t.name === accepted.action?.proposal?.call?.name,
+          );
+          const call = accepted.action?.proposal?.call;
+          if (!call || !definition) revoked();
+          return {
+            ...accepted,
+            browserTool: accepted.alreadyDispatched
+              ? undefined
+              : {
+                  apiName: definition.apiName,
+                  identifier: definition.namespace,
+                  arguments: call.argumentsJson,
+                  callId: call.id,
+                  agentId: turn.row.agentId,
+                  topicId: turn.row.topicId,
+                  assistantMessageId: turn.state.assistantMessageId,
+                },
+          };
+        },
+        async (snapshot) => {
+          if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();
+        },
+      );
       return loopActionClaimResultSchema.parse({
         ...result,
         expiresAtMs: Number(result.expiresAtMs),
@@ -221,26 +259,35 @@ export const loopApi = router({
     .mutation(async ({ ctx, input }) => {
       const config = requireLoopDeployment();
       const owner = await actionOwner(ctx.serverDB, input.actionId);
-      const result = await withLockedTurn(ctx.serverDB, config, owner, async (turn) => {
-        if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
-        const stored = await lockAction(turn, input.actionId);
-        if (stored.executor !== 'browser') revoked();
-        const body = input.body;
-        verifyGrant(config, stored, body.grant);
-        return record(
-          turn,
-          stored,
-          makeReceipt(
-            input.actionId,
-            body.dispatchId,
-            body.receiptId,
-            body.status,
-            body.resultJson,
-            body.startedAtMs,
-            body.finishedAtMs,
-          ),
-        );
-      });
+      const result = await controlledTurn(
+        ctx.serverDB,
+        config,
+        owner,
+        receiptChange(input.actionId, input.body),
+        async (turn) => {
+          if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
+          const stored = await lockAction(turn, input.actionId);
+          if (stored.executor !== 'browser') revoked();
+          const body = input.body;
+          verifyGrant(config, stored, body.grant);
+          return record(
+            turn,
+            stored,
+            makeReceipt(
+              input.actionId,
+              body.dispatchId,
+              body.receiptId,
+              body.status,
+              body.resultJson,
+              body.startedAtMs,
+              body.finishedAtMs,
+            ),
+          );
+        },
+        async (snapshot) => {
+          if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();
+        },
+      );
       scheduleCommand(ctx.serverDB, config, result.eventId);
       const { response } = result;
       return loopReceiptResultSchema.parse({

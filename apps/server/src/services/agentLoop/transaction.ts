@@ -23,9 +23,17 @@ import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/wor
 
 import { directoryChanged } from './agentDirectory';
 import { childThreadScope } from './childThread';
+import {
+  type Change,
+  confirmControl,
+  publishCommitted,
+  publishControl,
+  stage,
+} from './controlReceipt';
 import { directoryStamp } from './deviceDirectory';
 import { planProjection } from './planProjection';
 import { rebuild } from './rebuild';
+import { retireSnapshots } from './snapshotRegistry';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
   decode,
@@ -89,6 +97,52 @@ export function withLockedTurn<T>(
   );
 }
 
+class ChangedPredecessor extends Error {}
+
+/** Prepare outside the DB transaction. A loser of the head CAS retries only
+ * its read and preparation. It never re-enters an effectful callback. */
+export async function controlledTurn<T>(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  mutation: Change,
+  callback: (turn: LockedTurn) => Promise<T>,
+  authorize?: (turn: LockedTurn) => Promise<unknown>,
+) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const snapshot = await readTurn(db, deployment, turnId);
+    const previous = snapshot.state.control;
+    if (!previous) return withLockedTurn(db, deployment, turnId, callback);
+    if (authorize) await authorize(snapshot);
+    let candidate;
+    try {
+      candidate = await stage(deployment, snapshot.row, turnId, mutation, previous);
+    } catch (error) {
+      if (!(error instanceof ConnectError) || error.code !== Code.Aborted) throw error;
+      await publishControl(db, deployment, turnId, previous.ref);
+      continue;
+    }
+    let publish: string | undefined;
+    try {
+      const result = await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const before = turn.state;
+        if (before.control?.ref !== previous.ref) throw new ChangedPredecessor();
+        const value = await callback(turn);
+        if (turn.controlChanged || turn.state !== before) {
+          const receipt = await confirmControl(turn.db, turnId, turn.state, candidate);
+          publish = receipt.head.ref;
+        }
+        return value;
+      });
+      await publishCommitted(db, deployment, turnId, publish);
+      return result;
+    } catch (error) {
+      if (!(error instanceof ChangedPredecessor)) throw error;
+    }
+  }
+  throw new ConnectError('Concurrent control update', Code.Aborted);
+}
+
 export async function writeState(turn: LockedTurn, state: LoopState, toolCalls = 0) {
   const { db, row } = turn;
   await db
@@ -99,6 +153,12 @@ export async function writeState(turn: LockedTurn, state: LoopState, toolCalls =
       updatedAt: new Date(),
     })
     .where(eq(agentOperations.id, row.id));
+  if (
+    state.checkpointStoreId &&
+    state.phase !== turn.state.phase &&
+    (state.phase === 'parked' || state.phase === 'committed')
+  )
+    await retireSnapshots(db, row.id, state.deploymentId);
   turn.state = state;
 }
 

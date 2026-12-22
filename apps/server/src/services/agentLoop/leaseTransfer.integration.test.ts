@@ -13,10 +13,17 @@ import {
   ModelResultSchema,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
+import {
+  RecoveryObjectRefSchema,
+  RecoveryObjectSchema,
+} from '@/server/modules/AgentLoop/proto/recovery_pb';
+import { FileS3 } from '@/server/modules/S3';
 
 import { clearDeliveries } from './delivery.testHelper';
 import { submitCommand } from './inbox';
 import { sharedLeaseMs } from './leaseTransfer';
+import { fetchSnapshot, storeSnapshot } from './recoveryObjects';
+import { deleteSnapshot, snapshotKey } from './snapshotRegistry';
 import { sha256 } from './state';
 import { withLockedTurn, writeState } from './transaction';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
@@ -88,7 +95,7 @@ const expire = async () =>
     writeState(turn, { ...turn.state, leaseUntilMs: Date.now() - 2000 }),
   );
 const state = async () => withLockedTurn(db, deployment, id, async (turn) => turn.state);
-const pending = async (kind: 'resume' | 'watch') =>
+const pending = async (kind: 'resume' | 'watch' | 'snapshot') =>
   db
     .select()
     .from(agentLoopOutbox)
@@ -331,4 +338,109 @@ describe('lease ownership across worker processes', () => {
     expect(await state()).toMatchObject({ phase: 'committed', generation: 1, pending: false });
     expect(await pending('resume')).toHaveLength(0);
   });
+});
+
+describe('short-lived recovery objects', () => {
+  const ref = (generation = 1) =>
+    create(RecoveryObjectRefSchema, {
+      turnId: id,
+      epoch: BigInt(generation),
+      generation: BigInt(generation),
+      workerId: 'worker-' + generation,
+      claimId: 'claim-' + generation,
+    });
+  function object(revision = 1n) {
+    const body = Buffer.from('opaque sealed checkpoint ' + String(revision));
+    return create(RecoveryObjectSchema, {
+      body,
+      ref: { ...ref(), revision, digest: sha256(body) },
+    });
+  }
+  function memory() {
+    const files = new Map<string, Buffer>();
+    const io = {
+      uploadBuffer: vi.fn(async (path: string, b: Buffer) => {
+        files.set(path, b);
+      }),
+      getFileByteArray: vi.fn(async (path: string) => files.get(path) ?? Buffer.from('')),
+      deleteFile: vi.fn(async (path: string) => {
+        files.delete(path);
+      }),
+    };
+    return { files, io, objects: io as unknown as FileS3 };
+  }
+  it('only the next confirmed owner can load a matching previous sealed checkpoint', async () => {
+    const { files, objects, io } = memory();
+    await store.acquire(claim(1));
+    const input = object();
+    await storeSnapshot(db, deployment, input, objects);
+    await storeSnapshot(db, deployment, input, objects);
+    expect(io.uploadBuffer).toHaveBeenCalledTimes(1);
+    await expect(fetchSnapshot(db, deployment, ref(), objects)).rejects.toThrow('STALE_EPOCH');
+    await storeSnapshot(db, deployment, object(2n), objects);
+    await expire();
+    await store.expire(id, 1);
+    const next = await store.acquire(claim(2));
+    await expect(
+      fetchSnapshot(db, deployment, { ...ref(2), workerId: 'wrong' }, objects),
+    ).rejects.toThrow('STALE_EPOCH');
+    const loaded = await fetchSnapshot(db, deployment, ref(2), objects);
+    expect(loaded.ref?.revision).toBe(2n);
+    expect(loaded.body).toEqual(object(2n).body);
+    await expect(storeSnapshot(db, deployment, input, objects)).rejects.toThrow('STALE_EPOCH');
+    for (const key of files.keys()) files.set(key, Buffer.from('damaged'));
+    await expect(fetchSnapshot(db, deployment, ref(2), objects)).rejects.toThrow(
+      'Invalid recovery',
+    );
+    await store.sync(sync(next, true));
+    expect((await pending('snapshot')).map((r) => r.handoff)).toMatchObject([
+      { ready: false },
+      { ready: false },
+    ]);
+    await expect(fetchSnapshot(db, deployment, ref(2), objects)).rejects.toThrow('STALE_EPOCH');
+  });
+  it('keeps a cleanup ticket when deletion races the upload; stale bytes never become readable', async () => {
+    const { files, objects, io } = memory();
+    await store.acquire(claim(1));
+    io.uploadBuffer.mockImplementationOnce(async (path, body) => {
+      await db.delete(agentOperations).where(eq(agentOperations.id, id));
+      files.set(path, body);
+    });
+    await expect(storeSnapshot(db, deployment, object(), objects)).rejects.toThrow(
+      'Turn not found',
+    );
+    const [row] = await pending('snapshot');
+    expect(row.handoff).toMatchObject({ kind: 'snapshot', ready: false });
+    if (row.handoff?.kind !== 'snapshot') throw new Error('Missing cleanup');
+    await deleteSnapshot(db, deployment, row.id, id, row.handoff, objects);
+    expect(files.size).toBe(0);
+    expect(await pending('snapshot')).toEqual([]);
+    await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, id));
+  });
+  it.runIf(process.env.LOOP_TEST_LOCAL_S3 === '1')(
+    'round-trips a private recovery object, retires it on transfer and removes it',
+    async () => {
+      for (const endpoint of [process.env.S3_ENDPOINT, process.env.S3_INTERNAL_ENDPOINT]) {
+        if (endpoint && !['localhost', '127.0.0.1'].includes(new URL(endpoint).hostname))
+          throw new Error('Local S3 required');
+      }
+      if (!process.env.S3_ENDPOINT) throw new Error('Local S3 required');
+      const objects = new FileS3();
+      await store.acquire(claim(1));
+      const input = object();
+      await storeSnapshot(db, deployment, input, objects);
+      await expire();
+      await store.expire(id, 1);
+      const next = await store.acquire(claim(2));
+      const loaded = await fetchSnapshot(db, deployment, ref(2), objects);
+      expect(Buffer.from(loaded.body)).toEqual(Buffer.from(input.body));
+      await store.sync(sync(next, true));
+      const [row] = await pending('snapshot');
+      if (row.handoff?.kind !== 'snapshot') throw new Error('Missing cleanup');
+      const path = snapshotKey(deployment.LOOP_DEPLOYMENT_ID, id, row.handoff);
+      expect(path.startsWith('agent-recovery/v1/')).toBe(true);
+      await deleteSnapshot(db, deployment, row.id, id, row.handoff, objects);
+      await expect(objects.getFileByteArray(path)).rejects.toThrow();
+    },
+  );
 });

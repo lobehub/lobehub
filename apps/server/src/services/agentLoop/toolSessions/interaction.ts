@@ -13,8 +13,9 @@ import type { McpContinuation, McpInteraction } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { lockAction } from '../actionState';
+import { change } from '../controlReceipt';
 import { fenced, invalid } from '../state';
-import { assertStillAuthorized, withLockedTurn } from '../transaction';
+import { assertStillAuthorized, controlledTurn, withLockedTurn } from '../transaction';
 import { open } from './privateState';
 import { active, lockSession, putPause } from './state';
 
@@ -29,8 +30,12 @@ export function interactionFor(
   let round = resume?.checkpoint?.round ?? 0;
   let version = expectedVersion;
   const suspend: McpInteraction['suspend'] = async (pause) => {
-    version = await withLockedTurn(db, deployment, turnId, async (turn) =>
-      putPause(turn, await lockAction(turn, actionId), pause, version),
+    version = await controlledTurn(
+      db,
+      deployment,
+      turnId,
+      change('pause', actionId + '/' + (version ?? 0), version, pause),
+      async (turn) => putPause(turn, await lockAction(turn, actionId), pause, version),
     );
   };
   return {

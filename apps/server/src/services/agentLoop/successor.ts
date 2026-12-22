@@ -15,8 +15,10 @@ import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/co
 
 import { withAdmission } from './admission';
 import { negotiate, requireFeatures } from './capabilities';
+import { confirmControl, publishCommitted, stage } from './controlReceipt';
 import { enqueue } from './delivery';
 import { storePlan } from './plan';
+import { controlFeature } from './protocol';
 import {
   decode,
   encode,
@@ -28,7 +30,13 @@ import {
   scopeKey,
   sha256,
 } from './state';
-import { assertStillAuthorized, readPlanBundle, withLockedTurn, writeState } from './transaction';
+import {
+  assertStillAuthorized,
+  readPlanBundle,
+  readTurn,
+  withLockedTurn,
+  writeState,
+} from './transaction';
 
 /** Follow-ups and decisions arriving after the seal never change its revision.
  * Their durable command is also the unique cause for the next turn. */
@@ -117,7 +125,20 @@ export async function startSuccessor(
       // A successor is a distinct operation. Probe before taking the parent
       // lock, leaving previous turns and delivered actions on their own routes.
       const profile = grant.fresh ? await negotiate(deployment) : undefined;
-      return withLockedTurn(db, deployment, origin, async (turn) => {
+      const candidate = profile?.supported.includes(controlFeature)
+        ? await stage(deployment, source, turnId, {
+            kind: 'start',
+            id: turnId,
+            digest: source.digest,
+          })
+        : undefined;
+      if (grant.fresh) {
+        const snapshot = await readTurn(db, deployment, origin);
+        await assertStillAuthorized(snapshot);
+        const { plan } = await readPlanBundle(snapshot);
+        await grant.reserve(plan.route?.model, plan.route?.provider);
+      }
+      const result = await withLockedTurn(db, deployment, origin, async (turn) => {
         const { db: tx, row, state } = turn;
         if (!row.topicId || !row.agentId || state.phase !== 'committed' || !state.branchId)
           return true;
@@ -197,7 +218,7 @@ export async function startSuccessor(
           )
           .limit(1);
         if (!tail) fenced();
-        await grant.reserve(tx, plan.route?.model, plan.route?.provider);
+        grant.check(plan.route?.model, plan.route?.provider);
         const startedAt = new Date(Math.max(Date.now(), tail.createdAt.getTime() + 1));
         let sourceMessageId = tail.id;
         if (command.kind === 'followUp') {
@@ -342,10 +363,13 @@ export async function startSuccessor(
           );
           if (!saved) fenced();
         }
+        if (candidate) await confirmControl(tx, turnId, next, candidate);
         await grant.bind(tx);
         await enqueue(tx, turnId, next, 'start');
         return true;
       });
+      await publishCommitted(db, deployment, turnId, candidate?.ref);
+      return result;
     },
   );
 }

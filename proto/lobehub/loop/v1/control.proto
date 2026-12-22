@@ -61,6 +61,10 @@ message SyncRequest {
   string worker_id = 6;
   // Acknowledge import before any new side effect can be reserved.
   TransferReceipt transfer = 7;
+  // Supplied only for a verified, contiguous command cache. The host
+  // decides under the operation lock whether this exact prefix is current.
+  string cached_control_ref = 8;
+  uint64 cached_through = 9;
 }
 
 message LeaseTransfer {
@@ -89,6 +93,8 @@ message SyncResponse {
   string invalidate_from = 5;
   int64 lease_until_ms = 6;
   bool revoked = 7;
+  // On an empty or stale cache this stays false and commands are returned.
+  bool use_cached_commands = 8;
 }
 
 message Recovery {

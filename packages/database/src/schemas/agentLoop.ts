@@ -37,6 +37,8 @@ export const agentLoopOutbox = pgTable(
         | 'session'
         | 'deadline'
         | 'admission'
+        | 'control'
+        | 'snapshot'
         | 'repair'
         | 'purge'
       >()

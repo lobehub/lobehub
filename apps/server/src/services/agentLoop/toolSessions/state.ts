@@ -18,8 +18,9 @@ import type { McpContinuation, McpPause } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { actionOwner, lockAction, type StoredAction } from '../actionState';
+import { change } from '../controlReceipt';
 import { fenced, invalid, type LockedTurn, reused, revoked, type Scope, sha256 } from '../state';
-import { assertStillAuthorized, withLockedTurn } from '../transaction';
+import { assertStillAuthorized, controlledTurn, withLockedTurn } from '../transaction';
 import { authorizeProjection } from '../views';
 import { open, seal } from './privateState';
 
@@ -144,6 +145,7 @@ export async function putPause(
   };
   if (current) await changeInteraction(turn.db, action.id, values);
   else await putInteraction(turn.db, { ...values, actionId: action.id, deploymentId, kind: 'mcp' });
+  turn.controlChanged = true;
   return version;
 }
 
@@ -190,60 +192,71 @@ export async function answerInput(
   body: LoopToolAnswer,
 ) {
   const turnId = await actionOwner(db, actionId);
-  return withLockedTurn(db, deployment, turnId, async (turn) => {
-    checkOwner(turn, actor);
-    await authorizeProjection(turn, actor, true);
-    const action = await lockAction(turn, actionId);
-    const current = await lockSession(turn, actionId);
-    if (!current || current.kind !== 'mcp') fenced();
-    const key = sha256(body.commandId),
-      digest = sha256(JSON.stringify([actionId, actor.userId, body]));
-    const recorded = current.responseDigests[key];
-    if (recorded) {
-      if (recorded !== digest) reused();
-      return { accepted: true, duplicate: true, version: body.version + 1 };
-    }
-    active(turn, action);
-    if (
-      current.phase !== 'input' ||
-      current.version !== body.version ||
-      current.round !== body.round ||
-      current.deadline.getTime() <= Date.now()
-    )
-      fenced();
-    const pause = await open<McpPause>(
-      turn.state.deploymentId,
-      actionId,
-      current.version,
-      current.checkpoint,
-    );
-    if (!pause.checkpoint) fenced();
-    const requests = requestsOf(pause.checkpoint);
-    if (Object.keys(requests).length !== Object.keys(body.responses).length) invalid();
-    const entries = Object.entries(requests).map(([key, request]) => {
-      const answer = body.responses[key] as ElicitResult;
+  return controlledTurn(
+    db,
+    deployment,
+    turnId,
+    change('input', body.commandId, actionId, actor.userId, body),
+    async (turn) => {
+      checkOwner(turn, actor);
+      await authorizeProjection(turn, actor, true);
+      const action = await lockAction(turn, actionId);
+      const current = await lockSession(turn, actionId);
+      if (!current || current.kind !== 'mcp') fenced();
+      const key = sha256(body.commandId),
+        digest = sha256(JSON.stringify([actionId, actor.userId, body]));
+      const recorded = current.responseDigests[key];
+      if (recorded) {
+        if (recorded !== digest) reused();
+        return { accepted: true, duplicate: true, version: body.version + 1 };
+      }
+      active(turn, action);
       if (
-        !Object.hasOwn(body.responses, key) ||
-        !answer ||
-        validateMcpElicitationResponse(request, answer).length
+        current.phase !== 'input' ||
+        current.version !== body.version ||
+        current.round !== body.round ||
+        current.deadline.getTime() <= Date.now()
       )
-        invalid();
-      return [key, answer] as const;
-    });
-    const continuation: McpContinuation = {
-      ...pause,
-      continuation: { ...pause.checkpoint, inputResponses: Object.fromEntries(entries) },
-    };
-    const version = current.version + 1;
-    const checkpoint = await seal(turn.state.deploymentId, actionId, version, continuation);
-    await changeInteraction(turn.db, actionId, {
-      version,
-      checkpoint,
-      nextDue: pause.legacySession ? current.deadline : new Date(),
-      phase: 'queued',
-      responseDigests: { ...current.responseDigests, [key]: digest },
-      updatedAt: new Date(),
-    });
-    return { accepted: true, duplicate: false, version };
-  });
+        fenced();
+      const pause = await open<McpPause>(
+        turn.state.deploymentId,
+        actionId,
+        current.version,
+        current.checkpoint,
+      );
+      if (!pause.checkpoint) fenced();
+      const requests = requestsOf(pause.checkpoint);
+      if (Object.keys(requests).length !== Object.keys(body.responses).length) invalid();
+      const entries = Object.entries(requests).map(([key, request]) => {
+        const answer = body.responses[key] as ElicitResult;
+        if (
+          !Object.hasOwn(body.responses, key) ||
+          !answer ||
+          validateMcpElicitationResponse(request, answer).length
+        )
+          invalid();
+        return [key, answer] as const;
+      });
+      const continuation: McpContinuation = {
+        ...pause,
+        continuation: { ...pause.checkpoint, inputResponses: Object.fromEntries(entries) },
+      };
+      const version = current.version + 1;
+      const checkpoint = await seal(turn.state.deploymentId, actionId, version, continuation);
+      await changeInteraction(turn.db, actionId, {
+        version,
+        checkpoint,
+        nextDue: pause.legacySession ? current.deadline : new Date(),
+        phase: 'queued',
+        responseDigests: { ...current.responseDigests, [key]: digest },
+        updatedAt: new Date(),
+      });
+      turn.controlChanged = true;
+      return { accepted: true, duplicate: false, version };
+    },
+    async (snapshot) => {
+      checkOwner(snapshot, actor);
+      await authorizeProjection(snapshot, actor, true);
+    },
+  );
 }

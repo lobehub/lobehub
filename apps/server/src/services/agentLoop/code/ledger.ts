@@ -216,6 +216,7 @@ export async function decideProxy(
     nextDue: new Date(),
     updatedAt: new Date(),
   });
+  turn.controlChanged = true;
   return { acceptedSeq, duplicate: false, turnId: turn.row.id };
 }
 

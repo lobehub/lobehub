@@ -32,6 +32,7 @@ import { verifyFiles } from './attachments';
 import { negotiate, requireFeatures } from './capabilities';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
+import { confirmControl, publishCommitted, stage } from './controlReceipt';
 import { deliver, enqueue, scheduleWatch } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
 import { prepareExternal } from './external/plan';
@@ -40,10 +41,11 @@ import { hostCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
 import { buildPlan, reserveBranch, storePlan } from './plan';
 import { planServices } from './planServices';
+import { controlFeature } from './protocol';
 import { resolveRelay } from './sender';
 import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
 import { allowedParent, readThread } from './threadScope';
-import { withLockedTurn, writeState } from './transaction';
+import { assertStillAuthorized, readTurn, withLockedTurn, writeState } from './transaction';
 import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
@@ -258,11 +260,8 @@ export async function acceptLoopTurn(
       const profile = grant.fresh ? await negotiate(deployment) : undefined;
       const supported = profile?.supported;
       if (supported && agentShare) requireFeatures(supported, ['visitor.v1']);
-      return deps.db.transaction(async (tx) => {
-        // Serialize only this user's command, including its first insert. A retry
-        // observes the existing receipt before touching concurrency or fee holds.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
-        const [existing] = await tx
+      async function existingOperation(db: LobeChatDatabase, lock: boolean) {
+        const query = db
           .select({
             metadata: agentOperations.metadata,
             workspaceId: agentOperations.workspaceId,
@@ -275,8 +274,8 @@ export async function acceptLoopTurn(
             appContext: agentOperations.appContext,
           })
           .from(agentOperations)
-          .where(eq(agentOperations.id, operationId))
-          .for('update');
+          .where(eq(agentOperations.id, operationId));
+        const [existing] = await (lock ? query.for('update') : query);
         if (
           reserved &&
           (!existing ||
@@ -290,17 +289,62 @@ export async function acceptLoopTurn(
         const consumeReservation = !!reserved && existing && !existing.metadata?.loop;
         if (consumeReservation && (existing.status !== 'idle' || existing.trigger !== 'channel'))
           conflict();
+        return { existing, consumeReservation };
+      }
+      // A channel reservation can be retired before admission begins. A
+      // second check under its row lock fences a concurrent cancellation.
+      if (grant.fresh && reserved) await existingOperation(deps.db, false);
+      const candidate = supported?.includes(controlFeature)
+        ? await stage(deployment, { userId, workspaceId }, operationId, {
+            kind: 'input',
+            id: commandId,
+            digest: commandDigest,
+          })
+        : undefined;
+      const hostContext = grant.fresh ? await sealHostHooks(operationId, params.hooks) : undefined;
+      const options = agentShare ? { includeShareVisitor: true } : undefined;
+      async function startingModel(topicModel: TopicModel) {
+        return resolveRunStartingModel(
+          { topicModel },
+          {
+            agentConfig,
+            modelOverride: params.model,
+            providerOverride: params.provider,
+            resolvedAgentId,
+            topicId: appContext?.topicId,
+          },
+        );
+      }
+      if (grant.fresh) {
+        const initial = await startingModel(
+          new TopicModel(deps.db, userId, workspaceId, undefined, options),
+        );
+        if (appContext?.topicId && initial.topic?.metadata?.harness !== 'go-v1') unsupported();
+        await grant.reserve(initial.model, initial.provider, agentShare);
+      }
+      const result = await deps.db.transaction(async (tx) => {
+        // Serialize only this user's command, including its first insert. A retry
+        // observes the existing receipt before touching concurrency or fee holds.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
+        const { existing, consumeReservation } = await existingOperation(
+          tx as unknown as LobeChatDatabase,
+          true,
+        );
         if (existing && !consumeReservation) {
           const state = loopState(existing, deployment.LOOP_DEPLOYMENT_ID);
           if (
             !state ||
             existing.userId !== userId ||
+            (existing.workspaceId ?? undefined) !== workspaceId ||
             state.commandDigest !== commandDigest ||
             !existing.topicId ||
             !existing.appContext?.sourceMessageId ||
             existing.agentId !== resolvedAgentId
           )
             conflict();
+          await assertStillAuthorized(
+            await readTurn(tx as unknown as LobeChatDatabase, deployment, operationId),
+          );
           return {
             startPending: false,
             assistantMessageId: state.assistantMessageId,
@@ -327,7 +371,6 @@ export async function acceptLoopTurn(
             ),
           );
         if (!owner) unsupported();
-        const hostContext = await sealHostHooks(operationId, params.hooks);
 
         const db = tx as unknown as LobeChatDatabase;
         // A plan is built while the topic is locked. Lazy user preference
@@ -366,7 +409,7 @@ export async function acceptLoopTurn(
               params.sourceOperationId,
             )));
         assertAgentRelayHop(agentSender);
-        const options = agentShare ? { includeShareVisitor: true } : undefined;
+
         const topicModel = new TopicModel(db, userId, workspaceId, undefined, options);
         if (appContext?.topicId) {
           const [bound] = await tx
@@ -397,17 +440,8 @@ export async function acceptLoopTurn(
           !child && appContext?.threadId && appContext.topicId
             ? await readThread(db, { userId, workspaceId }, appContext.topicId, appContext.threadId)
             : undefined;
-        const starting = await resolveRunStartingModel(
-          { topicModel },
-          {
-            agentConfig,
-            modelOverride: params.model,
-            providerOverride: params.provider,
-            resolvedAgentId,
-            topicId: appContext?.topicId,
-          },
-        );
-        await grant.reserve(db, starting.model, starting.provider, agentShare);
+        const starting = await startingModel(topicModel);
+        grant.check(starting.model, starting.provider, agentShare);
         if (params.parentMessageId) {
           if (!appContext?.topicId) unsupported();
           const [parent] = await tx
@@ -671,6 +705,7 @@ export async function acceptLoopTurn(
           );
           if (!saved) conflict();
         }
+        if (candidate) await confirmControl(db, operationId, state, candidate);
         await grant.bind(db);
         return {
           startPending: state.startPending,
@@ -684,6 +719,8 @@ export async function acceptLoopTurn(
           eventId,
         };
       });
+      await publishCommitted(deps.db, deployment, operationId, candidate?.ref);
+      return result;
     },
   );
   runSlot.handedOff = true;

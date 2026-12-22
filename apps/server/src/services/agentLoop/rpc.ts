@@ -10,10 +10,12 @@ import { AdapterService, TurnService } from '@/server/modules/AgentLoop/proto/lo
 import { hostPhase, hostStream } from '@/server/utils/loopHostObservation';
 
 import { claim, receive, registerActionGroup } from './actions';
+import { change } from './controlReceipt';
 import { streamModel } from './modelAdapter';
+import { registerRecovery } from './recoveryObjects';
 import { invokeTool } from './toolAdapter';
 import { registerLoopTrace } from './trace';
-import { withLockedTurn } from './transaction';
+import { controlledTurn } from './transaction';
 import { TurnStore } from './turnStore';
 
 const sanitize: Interceptor = (next) => async (request) => {
@@ -37,12 +39,19 @@ export function createLoopHandlers(db: LobeChatDatabase, deployment: LoopDeploym
     writeMaxBytes: 8 * 1024 * 1024,
   });
   registerLoopTrace(router, db, deployment);
+  registerRecovery(router, db, deployment);
   router.service(ActionService, {
     register: (request) =>
       hostPhase('action.register', () => registerActionGroup(db, deployment, request)),
     claim: (request) =>
       hostPhase('action.claim', () =>
-        withLockedTurn(db, deployment, request.turnId, (turn) => claim(turn, deployment, request)),
+        controlledTurn(
+          db,
+          deployment,
+          request.turnId,
+          change('claim', request.actionId + '/' + request.claimId, request),
+          (turn) => claim(turn, deployment, request),
+        ),
       ),
     recordReceipt: (request) => hostPhase('action.receipt', () => receive(db, deployment, request)),
   });

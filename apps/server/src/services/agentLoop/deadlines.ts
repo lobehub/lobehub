@@ -8,8 +8,9 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { expireAction } from './actions';
 import { actionOwner } from './actionState';
+import { change } from './controlReceipt';
 import { type LockedTurn, sha256 } from './state';
-import { withLockedTurn } from './transaction';
+import { controlledTurn } from './transaction';
 
 type Alarm = Extract<LoopHandoff, { kind: 'action' | 'wait' }>;
 function alarm({ row, state }: LockedTurn, nextAt: Date, handoff: Alarm) {
@@ -49,26 +50,38 @@ export async function deliverDeadline(
   alarm: LoopHandoff | null,
 ) {
   if (alarm?.kind === 'wait') {
-    await withLockedTurn(db, config, turnId, async (turn) => {
-      if (
-        turn.state.phase !== 'parked' ||
-        turn.state.epoch !== alarm.epoch ||
-        turn.state.parkId !== alarm.parkId
-      )
-        return;
-      const [row] = await turn.db
-        .select({ ids: waits.waitFor })
-        .from(waits)
-        .where(and(eq(waits.id, waitKey(turnId, alarm.parkId)), eq(waits.active, true)));
-      if (!row) throw new Error('Missing wait receipt');
-      await expireAction(turn, row.ids, true);
-    });
+    await controlledTurn(
+      db,
+      config,
+      turnId,
+      { ...change('deadline', turnId + '/' + alarm.parkId, alarm), finish: true },
+      async (turn) => {
+        if (
+          turn.state.phase !== 'parked' ||
+          turn.state.epoch !== alarm.epoch ||
+          turn.state.parkId !== alarm.parkId
+        )
+          return;
+        const [row] = await turn.db
+          .select({ ids: waits.waitFor })
+          .from(waits)
+          .where(and(eq(waits.id, waitKey(turnId, alarm.parkId)), eq(waits.active, true)));
+        if (!row) throw new Error('Missing wait receipt');
+        await expireAction(turn, row.ids, true);
+      },
+    );
   } else if (alarm?.kind === 'action') {
     const id = await actionOwner(db, alarm.actionId);
-    await withLockedTurn(db, config, id, async (turn) => {
-      if ((await actionOwner(turn.db, alarm.actionId)) !== id)
-        throw new Error('Action transferred');
-      await expireAction(turn, [alarm.actionId]);
-    });
+    await controlledTurn(
+      db,
+      config,
+      id,
+      { ...change('deadline', turnId + '/' + alarm.actionId, alarm), finish: true },
+      async (turn) => {
+        if ((await actionOwner(turn.db, alarm.actionId)) !== id)
+          throw new Error('Action transferred');
+        await expireAction(turn, [alarm.actionId]);
+      },
+    );
   } else throw new Error('Invalid deadline');
 }

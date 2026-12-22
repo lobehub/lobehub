@@ -9,6 +9,7 @@ import {
 import type { AcquireRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { enqueue } from './delivery';
+import { retireSnapshots } from './snapshotRegistry';
 import { fenced, invalid, type LockedTurn, type LoopState, queueTimeoutMs } from './state';
 import { writeState } from './transaction';
 
@@ -122,6 +123,10 @@ export async function acknowledgeTransfer(turn: LockedTurn, receipt: TransferRec
     (!receipt.recovered && seq !== state.traceSeq)
   )
     fenced();
+  await retireSnapshots(turn.db, turn.row.id, state.deploymentId, {
+    generation: state.generation,
+    revision: 0,
+  });
   await writeState(turn, {
     ...state,
     traceSeq: seq,
