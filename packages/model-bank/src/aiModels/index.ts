@@ -67,6 +67,7 @@ import { default as replicate } from './replicate';
 import { default as sambanova } from './sambanova';
 import { default as search1api } from './search1api';
 import { default as sensenova } from './sensenova';
+import { default as sidehop } from './sidehop';
 import { default as siliconcloud } from './siliconcloud';
 import { default as spark } from './spark';
 import { default as stepfun } from './stepfun';
@@ -185,6 +186,7 @@ const staticModelMap: ModelsMap = {
   sambanova,
   search1api,
   sensenova,
+  sidehop,
   siliconcloud,
   spark,
   stepfun,
@@ -329,6 +331,7 @@ export { default as replicate } from './replicate';
 export { default as sambanova } from './sambanova';
 export { default as search1api } from './search1api';
 export { default as sensenova } from './sensenova';
+export { default as sidehop } from './sidehop';
 export { default as siliconcloud } from './siliconcloud';
 export { default as spark } from './spark';
 export { default as stepfun } from './stepfun';

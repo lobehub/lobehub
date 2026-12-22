@@ -68,6 +68,7 @@ import ReplicateProvider from './replicate';
 import SambaNovaProvider from './sambanova';
 import Search1APIProvider from './search1api';
 import SenseNovaProvider from './sensenova';
+import SidehopProvider from './sidehop';
 import SiliconCloudProvider from './siliconcloud';
 import SparkProvider from './spark';
 import StepfunProvider from './stepfun';
@@ -230,6 +231,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   QiniuProvider,
   ReplicateProvider,
   NebiusProvider,
+  SidehopProvider,
   CometAPIProvider,
   VercelAIGatewayProvider,
   CerebrasProvider,
@@ -394,6 +396,7 @@ export { default as ReplicateProviderCard } from './replicate';
 export { default as SambaNovaProviderCard } from './sambanova';
 export { default as Search1APIProviderCard } from './search1api';
 export { default as SenseNovaProviderCard } from './sensenova';
+export { default as SidehopProviderCard } from './sidehop';
 export { default as SiliconCloudProviderCard } from './siliconcloud';
 export { default as SparkProviderCard } from './spark';
 export { default as StepfunProviderCard } from './stepfun';
