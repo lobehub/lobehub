@@ -94,7 +94,7 @@ export const AgentBuilderManifest: BuiltinToolManifest = {
               },
               model: {
                 description:
-                  'The AI model identifier (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022", "gemini-1.5-pro")',
+                  'The AI model identifier, exactly as getAvailableModels returns it. Set provider together with it.',
                 type: 'string',
               },
               openingMessage: {

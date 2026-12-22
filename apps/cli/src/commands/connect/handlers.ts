@@ -21,6 +21,7 @@ import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 import type { resolveToken } from '../../auth/resolveToken';
 import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
+import type { WorkQueue } from '../../daemon/workQueue';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { runDelegatedAgent } from '../../device/delegatedRun';
@@ -63,6 +64,8 @@ export interface GatewayHandlerContext {
   /** Process-wide native runtime probe, shared by every gateway connection. */
   nativeRuntimes: RuntimeProbeCache;
   recordRequest: () => void;
+  /** Everything this process runs goes through here, so a CLI update never cuts it. */
+  work: WorkQueue;
 }
 
 /**
@@ -87,6 +90,13 @@ const MAINTENANCE_RPC_METHODS: ReadonlySet<string> = new Set([
   'restartCli',
 ]);
 
+/**
+ * How long after its last tool call a conversation may still count on what this process keeps for
+ * it: MCP sessions with their state, output of finished commands, operation scopes. As long as
+ * the device's MCP runtime keeps an idle session.
+ */
+const TOOL_SESSION_IDLE_MS = 30 * 60 * 1000;
+
 const EXTERNAL_ONLY_REFUSAL =
   'This device is connected for external agents only (lh connect external); it does not run other remote operations.';
 
@@ -108,6 +118,7 @@ export function bindGatewayClientHandlers(
     isDaemonChild,
     maintenance,
     recordRequest,
+    work,
   } = ctx;
 
   // Each connection owns its own opaque request IDs. A cancellation is
@@ -143,7 +154,7 @@ export function bindGatewayClientHandlers(
         activeMcp.set(requestId, stop);
         const connection = watchConnectionLoss(client);
         try {
-          await maintenance.run(() =>
+          await work.run('request', () =>
             runDeviceMcp(request, {
               deviceId,
               client,
@@ -170,7 +181,7 @@ export function bindGatewayClientHandlers(
         const deviceId = client.currentDeviceId;
         if (!ctx.delegated || externalOnly || !deviceId)
           throw new Error('External execution disabled');
-        await maintenance.run(() =>
+        await work.run('request', () =>
           runDelegatedAgent(request, {
             client,
             deviceId,
@@ -283,13 +294,14 @@ export function bindGatewayClientHandlers(
           : executeToolCall(toolCall.apiName, toolCall.arguments, timeout, getToolAuth());
     };
     const result = await executeDeviceOperation({ apiName: toolCall.apiName, operationId }, () =>
-      maintenance.run(dispatch),
+      work.run('request', dispatch),
     ).catch((err: Error) => ({
       content: '',
       error: err.message,
       state: undefined,
       success: false,
     }));
+    work.keepFor('tool session', TOOL_SESSION_IDLE_MS);
     endActivity?.();
     const executionTimeMs = Math.round(performance.now() - startedAt);
 
@@ -313,6 +325,7 @@ export function bindGatewayClientHandlers(
       {
         getReporter: () => client,
         getToolAuth,
+        hold: () => work.hold('completion report'),
         logger: {
           error: (...args) => error(args.join(' ')),
           info: (...args) =>
@@ -349,7 +362,7 @@ export function bindGatewayClientHandlers(
           ? getFileVersion(params)
           : executeDeviceRpc(method, params, deps);
       const isMaintenance = ['getCliUpdateState', 'checkCliUpdate', 'restartCli'].includes(method);
-      const data = await (isMaintenance ? run() : maintenance.run(run));
+      const data = await (isMaintenance ? run() : work.run('request', run));
       client.sendRpcResponse({ requestId, result: { data, success: true } });
       if (method === 'restartCli') maintenance.afterResponse();
     } catch (err) {
@@ -385,11 +398,11 @@ export function bindGatewayClientHandlers(
     }
     try {
       const { serverUrl, token } = getAuth();
-      const credentials = request.credentialTicket
-        ? await redeemRunCredentials(request.credentialTicket, serverUrl, token)
-        : undefined;
-      const ack = await maintenance.run(() =>
-        spawnHeteroAgentRun(
+      const ack = await work.run('request', async () => {
+        const credentials = request.credentialTicket
+          ? await redeemRunCredentials(request.credentialTicket, serverUrl, token)
+          : undefined;
+        return spawnHeteroAgentRun(
           {
             agentId: request.agentId,
             agentType: request.agentType,
@@ -420,8 +433,8 @@ export function bindGatewayClientHandlers(
             workspaceId: request.ingestWorkspaceId ?? request.workspaceId ?? connectionWorkspaceId,
           },
           { error, info },
-        ),
-      );
+        );
+      });
       client.sendAgentRunAck({ operationId: request.operationId, ...ack });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -444,7 +457,9 @@ export function bindGatewayClientHandlers(
     }
     const endActivity = activity?.begin();
     try {
-      await handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+      await work.run('exec session', () =>
+        handleExecSessionOpen(client.getGatewayUrl(), request, { error, info }),
+      );
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       error(`exec_session_open failed: ${reason}`);

@@ -11,6 +11,7 @@ import { GatewayClient, type ToolCallRequestMessage } from '@lobechat/device-gat
 import { describe, expect, it, vi } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
 
+import { WorkQueue } from '../../daemon/workQueue';
 import { disposeDeviceMcp } from '../../device/mcp';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 
@@ -185,6 +186,12 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() },
   });
   const done = vi.fn();
+  const work = new WorkQueue({
+    'agent run': () => 0,
+    'shell': () => 0,
+    'terminal': () => 0,
+    'tunnel': () => 0,
+  });
   const ctx = {
     delegated: true,
     getAuth,
@@ -192,7 +199,7 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     info: vi.fn(),
     error: vi.fn(),
     recordRequest: vi.fn(),
-    maintenance: { run: (task: () => Promise<void>) => task() },
+    work,
     activity: { begin: () => done },
   } as unknown as GatewayHandlerContext;
   bindGatewayClientHandlers(client, ctx, 'workspace');
@@ -203,6 +210,7 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
   };
   await connect();
   return {
+    work,
     seen,
     frames,
     cancelled,
@@ -244,15 +252,19 @@ describe('device MCP cancellation', () => {
       await vi.waitFor(async () => expect(await events()).toHaveLength(1), { timeout: 5000 });
       const [start] = await events();
       expect(start).toMatch(/^started:.+$/);
+      expect(run.work.running()).toEqual(['request']);
+      expect(run.work.tryClose()).toBe(false);
       run.send({ type: 'tool_call_cancel', requestId: 'opaque-id' });
       await vi.waitFor(() => expect(run.done).toBe(2), { timeout: 2500 });
       expect(run.seen).toEqual(['redeem']);
+      expect(run.work.running()).toEqual([]);
       expect(await events()).toEqual([start, start.replace('started:', 'cancelled:')]);
       await run.disconnect();
       await run.connect();
       run.send(call);
       await vi.waitFor(() => expect(run.done).toBe(3), { timeout: 1500 });
       expect(run.seen).toEqual(['redeem', 'redeem']);
+      expect(run.work.tryClose()).toBe(true);
       expect(await events()).toHaveLength(2);
       expect(run.frames).toHaveLength(0);
     } finally {

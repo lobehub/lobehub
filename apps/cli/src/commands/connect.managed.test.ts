@@ -201,8 +201,8 @@ describe('connect --managed', () => {
         connect: vi.fn().mockResolvedValue(undefined),
         connectionStatus: 'connecting',
         currentDeviceId: opts.deviceId,
-        getGatewayUrl: () => opts.gatewayUrl,
         disconnect: vi.fn(),
+        getGatewayUrl: () => opts.gatewayUrl,
         on: vi.fn((event: string, handler: (...args: any[]) => any) => {
           handlers[event] = handler;
         }),

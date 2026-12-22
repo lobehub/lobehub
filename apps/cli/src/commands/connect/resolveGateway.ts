@@ -1,4 +1,10 @@
-import { deviceGatewayServerKey, isLoopDeviceGateway } from '@lobechat/device-gateway-client';
+import {
+  deviceGatewayServerKey,
+  isLoopDeviceGateway,
+  type IssueLoopDeviceTicket,
+  type LoopDeviceCredential,
+  requestLoopTicket,
+} from '@lobechat/device-gateway-client';
 
 import {
   describeDeviceGateway,
@@ -50,4 +56,33 @@ export const resolveConnectGateway = async ({
       `Saved ${redactUrlCredentials(endpoint.url)} as the device gateway for ${deviceGatewayServerKey(serverUrl) ?? 'this server'}. Later runs use it ahead of the server's own address.`,
     );
   return { description, endpoint, loop };
+};
+
+/** Share capabilities across connections, but read refreshed credentials and mint a new ticket on every dial. */
+export const createLoopGatewayOptions = ({
+  externalOnly,
+  getAuth,
+  getFreshMainToken,
+  loop,
+}: {
+  externalOnly?: boolean;
+  getAuth: () => LoopDeviceCredential;
+  getFreshMainToken: () => Promise<string | undefined>;
+  loop: boolean;
+}) => {
+  const issueLoopTicket: IssueLoopDeviceTicket | undefined = loop
+    ? async (id, workspace) => {
+        if (getAuth().tokenType === 'jwt' && !(await getFreshMainToken()))
+          throw new Error('No current account token for device ticket');
+        return requestLoopTicket(getAuth(), { deviceId: id, kind: 'device' }, workspace);
+      }
+    : undefined;
+  const localTools = loop && !externalOnly;
+  return {
+    issueLoopTicket,
+    loopDirectoryV1: localTools,
+    loopFileVersionV1: localTools,
+    loopSkillV1: localTools,
+    terminalRpc: localTools,
+  };
 };
