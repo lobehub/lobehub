@@ -30,7 +30,7 @@ export const PasskeyUpgradeStep = ({
       subtitle={
         replacesOld
           ? t('betterAuth.signin.passkey.upgrade.description')
-          : t('betterAuth.signin.passkey.upgrade.descriptionOtherDevice')
+          : t('betterAuth.signin.passkey.upgrade.descriptionKeepOld')
       }
     >
       <Flexbox gap={12}>

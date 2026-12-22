@@ -217,15 +217,15 @@ export default {
   'betterAuth.signin.passkey.button': 'Sign in with a passkey',
   'betterAuth.signin.passkey.failed':
     "Verification wasn't completed. Try again or sign in another way.",
-  'betterAuth.signin.passkey.upgrade.create': 'Create new passkey',
+  'betterAuth.signin.passkey.upgrade.create': 'Upgrade now',
   'betterAuth.signin.passkey.upgrade.description':
-    'You signed in with an older passkey. Create a new one so you can sign in directly next time. It replaces the older one, so update the mobile app on your phones too.',
-  'betterAuth.signin.passkey.upgrade.descriptionOtherDevice':
-    'You signed in with an older passkey from another device. Create one on this device so you can sign in directly next time. The older one stays, so that device can still use it.',
+    "You're using an older version of our passkeys. Upgrade to sign in directly and securely next time. The old one will be deleted, so update the mobile app on your phones too.",
+  'betterAuth.signin.passkey.upgrade.descriptionKeepOld':
+    "You're using an older version of our passkeys. Upgrade to sign in here directly and securely next time. The old one keeps working.",
   'betterAuth.signin.passkey.upgrade.failed':
     "The new passkey wasn't created. Try again, or skip for now.",
   'betterAuth.signin.passkey.upgrade.skip': 'Skip for now',
-  'betterAuth.signin.passkey.upgrade.title': 'Create a new passkey',
+  'betterAuth.signin.passkey.upgrade.title': 'Upgrade your passkey',
   'betterAuth.signin.passkey.useLegacy': 'Use a passkey created earlier in the mobile app',
   'betterAuth.signin.passwordPlaceholder': 'Enter your password',
   'betterAuth.signin.passwordStep.subtitle': 'Enter your password to continue',
