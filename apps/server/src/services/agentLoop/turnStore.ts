@@ -563,15 +563,16 @@ export class TurnStore {
       },
     );
     releasePrefix(request);
-    if (!committed) {
-      await this.settle(turnId);
-      revoked();
-    }
+    // The outcome is durable and its settlement is queued. Billing trouble
+    // must not make the worker treat a confirmed Commit as failed.
+    await this.settle(turnId).catch(() =>
+      console.warn('[AgentLoop] Settlement deferred', { turnId }),
+    );
+    if (!committed) revoked();
     if (startedAtMs !== undefined) {
       hostSpan('turn.wall', startedAtMs, Date.now());
       hostSpan('turn.wait', 0, committed.waitDurationMs);
     }
-    await this.settle(turnId);
     return create(CommitResponseSchema, {
       committedRevision: BigInt(committed.historyRev),
       summaryJson: committed.summaryJson,

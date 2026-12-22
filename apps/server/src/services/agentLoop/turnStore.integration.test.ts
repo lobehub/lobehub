@@ -356,11 +356,14 @@ describe('durable single-model turn', () => {
       expect(await current()).toMatchObject({ pending: false });
     },
   );
-  it('recovers failed settlement without touching the provider or losing the answer', async () => {
+  it('acknowledges a confirmed Commit and recovers its failed settlement from the queue', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await store.acquire(acquire);
     await store.dispatch(dispatch);
     vi.mocked(settleAgentRunFee).mockRejectedValueOnce(new Error('temporary failure'));
-    await expect(store.commit(commit())).rejects.toThrow('temporary failure');
+    expect(await store.commit(commit())).toMatchObject({ committedRevision: 2n });
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
     expect(await current()).toMatchObject({
       pending: true,
       phase: 'committed',
