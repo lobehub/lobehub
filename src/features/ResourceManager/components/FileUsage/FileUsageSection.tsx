@@ -3,19 +3,14 @@
 import { cssVar, Flexbox, Skeleton, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-import { useClientDataSWR } from '@/libs/swr';
-import { fileService } from '@/services/file';
-
 import FileUsageList from './FileUsageList';
-
-export const fileUsagesSWRKey = (fileId: string) => ['file.usages', fileId] as const;
+import { fileUsageSelectors, useFetchFileUsages, useFileUsageStore } from './store';
 
 /** "Used in": the places that use a file, for deciding whether it is still needed. */
 const FileUsageSection = ({ fileId }: { fileId: string }) => {
   const { t } = useTranslation('file');
-  const { data, error, isLoading } = useClientDataSWR(fileUsagesSWRKey(fileId), () =>
-    fileService.getFileUsages(fileId),
-  );
+  const { error } = useFetchFileUsages(fileId);
+  const data = useFileUsageStore(fileUsageSelectors.usages(fileId));
 
   const total = data ? data.items.length + data.hiddenCount : undefined;
 
@@ -26,12 +21,12 @@ const FileUsageSection = ({ fileId }: { fileId: string }) => {
           ? t('detail.usage.titleWithCount', { count: data.items.length })
           : t('detail.usage.title')}
       </Text>
-      {isLoading ? (
+      {!data && !error ? (
         <Flexbox gap={8}>
           <Skeleton height={52} width={'100%'} />
           <Skeleton height={52} width={'100%'} />
         </Flexbox>
-      ) : error || !data ? (
+      ) : !data ? (
         <Text color={cssVar.colorTextSecondary}>{t('detail.usage.loadFailed')}</Text>
       ) : total === 0 ? (
         <Text color={cssVar.colorTextSecondary}>{t('detail.usage.empty')}</Text>
