@@ -70,6 +70,8 @@ vi.mock('@/libs/oidc-provider/jwt', () => ({
 
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: vi.fn().mockResolvedValue(undefined),
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 
 vi.mock('@/envs/auth', () => ({
@@ -103,7 +105,9 @@ describe('checkAuth', () => {
 
     await checkAuth(mockHandler)(oidcRequest, mockOptions);
 
-    expect(assertOIDCUserActive).toHaveBeenCalledWith(expect.any(Object), 'oidc-user');
+    expect(assertOIDCUserActive).toHaveBeenCalledWith(expect.any(Object), 'oidc-user', {
+      issuedAt: undefined,
+    });
     expect(mockHandler).toHaveBeenCalledWith(
       expect.any(Request),
       expect.objectContaining({

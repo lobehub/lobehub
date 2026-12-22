@@ -111,6 +111,18 @@ export class UserService {
     return lambdaClient.user.updateInterests.mutate(interests);
   };
 
+  listSessions = async () => {
+    return lambdaClient.user.listSessions.query();
+  };
+
+  revokeSession = async (id: string) => {
+    return lambdaClient.user.revokeSession.mutate({ id });
+  };
+
+  signOutAllDevices = async () => {
+    return lambdaClient.user.signOutAllDevices.mutate();
+  };
+
   updateFullName = async (fullName: string) => {
     return lambdaClient.user.updateFullName.mutate(fullName);
   };

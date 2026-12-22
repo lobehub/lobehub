@@ -75,6 +75,8 @@ vi.mock('@/libs/oidc-provider/jwt', () => ({ validateOIDCJWT: mockValidateJWT })
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: mockAssertActive,
   isOIDCUserInactiveError: (error: unknown) => error instanceof InactiveError,
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 vi.mock('@/database/models/workspace', () => ({
   WorkspaceModel: vi.fn(function () {
@@ -188,7 +190,7 @@ describe('connector OAuth callback account check', () => {
     expect(mockValidateJWT).toHaveBeenCalledWith('desktop-token', {
       pathname: '/oauth/connector/callback',
     });
-    expect(mockAssertActive).toHaveBeenCalledWith({}, 'u1');
+    expect(mockAssertActive).toHaveBeenCalledWith({}, 'u1', { issuedAt: undefined });
   });
 
   it('rejects an access token of another account', async () => {
