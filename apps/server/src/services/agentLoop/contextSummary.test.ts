@@ -96,7 +96,7 @@ describe('read-only context preview', () => {
     const turn = fixture('parked');
     delete turn.state.contextJson;
     deps.parkedContext.mockResolvedValue(JSON.parse(contextJson('sent')));
-    const route = { runNo: 2, model: 'prior', provider: 'provider' };
+    const route = { iterationNo: 2, model: 'prior', provider: 'provider' };
     const attempts = [
       { ...route, attemptId: 'first', attemptNo: 1, status: 'completed', input: 10, cached: 5 },
       { ...route, attemptId: 'next', attemptNo: 2, status: 'unknown', total: 11 },

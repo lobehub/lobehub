@@ -369,7 +369,7 @@ describe('provider channel isolation', () => {
           ...request,
           attemptId: 'model-2',
           requestKey: 'request2',
-          runNo: 2,
+          iterationNo: 2,
           planDigest: 'digest2',
           messages: [
             ...request.messages,
@@ -615,8 +615,8 @@ describe('authorized plan reads', () => {
   it('never moves an existing attempt backwards on a retry with a used request key', async () => {
     const { turnId, request, dispatch } = await fixture();
     await dispatch();
-    await dispatch({ ...request, attemptId: 'new-attempt', requestKey: 'new-key', runNo: 2 });
-    await expect(dispatch({ ...request, attemptId: 'another', runNo: 3 })).rejects.toThrow();
+    await dispatch({ ...request, attemptId: 'new-attempt', requestKey: 'new-key', iterationNo: 2 });
+    await expect(dispatch({ ...request, attemptId: 'another', iterationNo: 3 })).rejects.toThrow();
     const [operation] = await db
       .select({ metadata: agentOperations.metadata })
       .from(agentOperations)

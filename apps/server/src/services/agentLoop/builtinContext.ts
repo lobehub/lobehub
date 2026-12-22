@@ -41,7 +41,7 @@ export function historicalSkills(turn: PlanTurn, userId: string, workspace: bool
 export function collectBuiltinEvidence(
   tool: ToolDefinition,
   callId: string,
-  runNo: number,
+  iterationNo: number,
   result: ToolExecutionResult,
 ): BuiltinEvidence | undefined {
   if (
@@ -60,7 +60,7 @@ export function collectBuiltinEvidence(
         identifier: tool.namespace,
         apiName: tool.apiName,
         callId,
-        runNo,
+        iterationNo,
         intent: result.workRegistration,
       }
     : undefined;

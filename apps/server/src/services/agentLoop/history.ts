@@ -64,7 +64,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     // Persisted rows belong to a previous generation or to a read-only
     // preview. Matching a provider name and route alone cannot prove that
     // the original signed prefix, policy and parent chain still match.
-    // Only the worker's in-flight run records can supply private state.
+    // Only the worker's in-flight iteration records can supply private state.
     history.push(
       create(ModelMessageSchema, {
         role,
@@ -126,7 +126,7 @@ type UsageEvidence = Awaited<ReturnType<typeof summarizeAttempts>>;
 type Write = {
   message: ModelMessage;
   run?: RunRecord;
-  runNo: number;
+  iterationNo: number;
   toolStatus?: string;
   usage?: ModelUsage;
 };
@@ -135,26 +135,26 @@ function records(result: ModelResult, evidence: UsageEvidence | undefined): Writ
   const writes: Write[] = [];
   let last = 0;
   for (const run of result.runs) {
-    if (run.runNo <= last) invalid();
-    last = run.runNo;
+    if (run.iterationNo <= last) invalid();
+    last = run.iterationNo;
     const attempt = evidence?.attempts.get(run.attemptId);
     if (
       attempt &&
       (attempt.model !== run.model ||
         attempt.provider !== run.provider ||
-        attempt.runNo !== run.runNo)
+        attempt.iterationNo !== run.iterationNo)
     )
       fenced();
     for (const message of run.inputs) {
       if (!['tool', 'user'].includes(message.role)) invalid();
-      writes.push({ message, runNo: run.runNo });
+      writes.push({ message, iterationNo: run.iterationNo });
     }
     if (!run.response) continue;
     if (run.response.role !== 'assistant') invalid();
     writes.push({
       message: run.response,
       run,
-      runNo: run.runNo,
+      iterationNo: run.iterationNo,
       usage: attempt?.usage ?? parseUsage(run.usage),
     });
   }
@@ -165,7 +165,7 @@ function records(result: ModelResult, evidence: UsageEvidence | undefined): Writ
         reasoning: result.reasoning,
         role: 'assistant',
       }),
-      runNo: Math.max(1, last),
+      iterationNo: Math.max(1, last),
       usage: evidence?.usage ?? parseUsage(result.usage),
     });
   return writes;
@@ -239,11 +239,11 @@ export async function persistHistory(
     .for('update');
   if (!placeholder) return;
   const notifications = new Map<number, ModelMessage[]>();
-  const writes = records(result, evidence).filter(({ message, runNo }) => {
+  const writes = records(result, evidence).filter(({ message, iterationNo }) => {
     if (message.role !== 'user' || !message.name) return true;
-    const events = notifications.get(runNo) ?? [];
+    const events = notifications.get(iterationNo) ?? [];
     events.push(message);
-    notifications.set(runNo, events);
+    notifications.set(iterationNo, events);
     return false;
   });
   await closeHistory(turn, result, writes);
@@ -267,9 +267,9 @@ export async function persistHistory(
   let parentId = source;
   let first = true;
   const lastAssistant = writes.findLastIndex((item) => item.message.role === 'assistant');
-  for (const [index, { message, run, runNo, toolStatus, usage }] of writes.entries()) {
+  for (const [index, { message, run, iterationNo, toolStatus, usage }] of writes.entries()) {
     const { role, content, reasoning } = message;
-    const logicalId = message.id || [role, runNo, index].join(':');
+    const logicalId = message.id || [role, iterationNo, index].join(':');
     const placeholderRow = role === 'assistant' && first;
     const id = placeholderRow
       ? state.assistantMessageId
@@ -287,12 +287,12 @@ export async function persistHistory(
       calls.set(tool.id, tool);
       return tool;
     });
-    const events = role === 'assistant' && run ? notifications.get(runNo) : undefined;
+    const events = role === 'assistant' && run ? notifications.get(iterationNo) : undefined;
     const display = role === 'tool' ? toolDisplay(content, toolStatus) : undefined;
     const metadata = {
       ...(state.branchId && {
         loopLink: link(
-          { logicalId, runNo, turnId: row.id },
+          { logicalId, iterationNo, turnId: row.id },
           events?.map((e) => e.id),
         ),
       }),
@@ -367,7 +367,7 @@ export async function persistHistory(
     }
     parentId = id;
   }
-  // Bound the number of SQL bind variables for long runs.
+  // Bound the number of SQL bind variables for long turns.
   for (let i = 0; i < inserts.length; i += 500)
     await db.insert(messages).values(inserts.slice(i, i + 500));
   for (let i = 0; i < plugins.length; i += 500)

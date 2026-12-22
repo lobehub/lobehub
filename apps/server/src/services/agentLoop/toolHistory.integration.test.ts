@@ -150,7 +150,7 @@ async function complete(value = result, delayed = false, reason = '', consumed =
       finishReason: reason,
       runs: [
         {
-          runNo: 1,
+          iterationNo: 1,
           attemptId: 'first',
           actionIds: [actionId],
           response: { role: 'assistant', id: 'first', toolCalls: [call] },
@@ -158,7 +158,7 @@ async function complete(value = result, delayed = false, reason = '', consumed =
         ...(!reason || consumed
           ? [
               {
-                runNo: 2,
+                iterationNo: 2,
                 attemptId: 'second',
                 inputs: [
                   {
@@ -176,7 +176,7 @@ async function complete(value = result, delayed = false, reason = '', consumed =
         ...(delayed
           ? [
               {
-                runNo: 3,
+                iterationNo: 3,
                 attemptId: 'third',
                 inputs: [
                   { role: 'user', name: call.name, id: actionId + '/3', content: 'runtime event' },
@@ -214,7 +214,7 @@ describe('durable tool inputs', () => {
       finishReason: 'max_steps',
       runs: [
         {
-          runNo: 1,
+          iterationNo: 1,
           attemptId: 'first',
           response: { role: 'assistant', id: 'first', toolCalls: [call] },
         },

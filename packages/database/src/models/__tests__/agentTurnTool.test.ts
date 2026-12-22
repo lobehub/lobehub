@@ -162,7 +162,7 @@ describe('tool receipts across ownership changes', () => {
           callId: 'call-' + item.id,
           deadline: item.deadline,
           registrationDigest: item.registrationDigest,
-          runNo: 2,
+          iterationNo: 2,
         })),
       );
     });
@@ -325,7 +325,7 @@ it('keeps ordered event links in the existing message and refuses to rebind anot
   const topicId = 'topic-db-tool';
   await db.insert(topics).values({ id: topicId, ...owner });
   const base = { ...owner, topicId, role: 'assistant' };
-  const entry = { turnId, logicalId: 'assistant', runNo: 2 };
+  const entry = { turnId, logicalId: 'assistant', iterationNo: 2 };
   const external = { ...entry, logicalId: 'external', messageId: 'msg-db-external' };
   await db.insert(messages).values([
     { ...base, id: 'msg-db-1', metadata: { loopLink: link(entry, ['later', 'earlier']) } },

@@ -220,7 +220,7 @@ describe('grant revision', () => {
             actionId,
             originTurn: turnId,
             ownerTurn: turnId,
-            runNo: 1,
+            iterationNo: 1,
             dispatchId: 'dispatch',
             target: tool.target,
             definitionVersion: tool.version,

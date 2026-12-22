@@ -151,7 +151,7 @@ async function begin(
       context,
       activationReceipt,
       actionId: stored.id,
-      runNo: proposal.runNo,
+      iterationNo: proposal.iterationNo,
       call: proposal.call,
       deadline: stored.expiresAt.getTime(),
       tool,
@@ -224,7 +224,7 @@ async function execute(
       ...input.context,
     },
   );
-  evidence(collectBuiltinEvidence(tool, call.id, input.runNo, result));
+  evidence(collectBuiltinEvidence(tool, call.id, input.iterationNo, result));
   return {
     success: result.success,
     content: result.content,

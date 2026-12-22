@@ -139,7 +139,7 @@ async function propose(ids = [B], policy?: { maxCallsPerOperation?: number; orde
       originTurn: turnId,
       ownerTurn: turnId,
       target: 'reader',
-      runNo: 1,
+      iterationNo: 1,
       deadlineMs: BigInt(Date.now() + 120000),
       definitionVersion: 1n,
       dispatchId: 'dispatch-' + actionId,
@@ -248,7 +248,7 @@ describe('manifest constraints', () => {
               {
                 ...request.proposals[0],
                 actionId: D + index,
-                runNo: index,
+                iterationNo: index,
                 attemptId: 'model-' + index,
                 argsDigest: Buffer.from(sha256(arg), 'hex'),
                 dispatchId: 'dispatch-' + D + index,

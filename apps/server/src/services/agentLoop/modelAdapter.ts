@@ -201,7 +201,7 @@ async function callModel(
             evidenceVersion: 1,
             operationId,
             requestKey: input.requestKey,
-            runNo: input.runNo,
+            iterationNo: input.iterationNo,
             userId,
             workspaceId: owner.workspaceId,
           })),
@@ -262,8 +262,8 @@ async function callModel(
     totalTokens: boundary.usage?.totalTokens,
     stepCost: boundary.usage?.cost,
     stepType: 'call_llm',
-    stepIndex: input.runNo,
-    totalSteps: input.runNo,
+    stepIndex: input.iterationNo,
+    totalSteps: input.iterationNo,
   } satisfies Parameters<typeof notifyStep>[2];
   await hostPhase('adapter.notify', () => notifyStep(db, !!owner.hasHooks, data)).catch(() =>
     console.warn('[AgentLoop] Progress delivery failed', { operationId }),

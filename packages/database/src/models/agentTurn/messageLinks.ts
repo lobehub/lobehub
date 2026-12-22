@@ -5,12 +5,17 @@ import { messages as m } from '../../schemas/message';
 import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
 
-export type MessageLink = { turnId: string; runNo: number; logicalId: string; messageId: string };
+export type MessageLink = {
+  turnId: string;
+  iterationNo: number;
+  logicalId: string;
+  messageId: string;
+};
 export function link(
-  { turnId, runNo, logicalId }: Omit<MessageLink, 'messageId'>,
+  { turnId, iterationNo, logicalId }: Omit<MessageLink, 'messageId'>,
   events: string[] = [],
 ) {
-  return { turnId, runNo, ids: [logicalId, ...events.map((id) => 'event:' + id)] };
+  return { turnId, iterationNo, ids: [logicalId, ...events.map((id) => 'event:' + id)] };
 }
 
 // One bounded link per visible message. Ordinality preserves the original order
@@ -25,9 +30,9 @@ export const messageLinks = new QueryBuilder()
     userId: m.userId,
     logicalId: sql<string>`notification.logical_id`.as('logical_id'),
     position: sql<number>`notification.position::int`.as('position'),
-    runNo:
-      sql<number>`(case when ${anchor}->>'runNo' ~ '^[0-9]{1,9}$' then (${anchor}->>'runNo')::int end)`.as(
-        'run_no',
+    iterationNo:
+      sql<number>`(case when ${anchor}->>'iterationNo' ~ '^[0-9]{1,9}$' then (${anchor}->>'iterationNo')::int end)`.as(
+        'iteration_no',
       ),
     turnId: sql<string>`${anchor}->>'turnId'`.as('turn_id'),
   })

@@ -57,7 +57,7 @@ describe.each(['anthropic', 'openai', 'chat'])('native %s action boundary', (pro
       provider,
       model,
       planDigest: 'source',
-      runNo: 1,
+      iterationNo: 1,
       messages: [{ role: 'user', content: 'test' }],
       plan: {
         route: { model, provider, capabilities: ['text', 'tools'] },

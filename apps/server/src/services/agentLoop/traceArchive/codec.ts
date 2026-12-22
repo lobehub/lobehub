@@ -28,7 +28,7 @@ export type TraceObjects = Pick<
 >;
 
 export type Step = StepSnapshot & {
-  loop: { attemptId?: string; actionId?: string; runNo: number; schema: string };
+  loop: { attemptId?: string; actionId?: string; iterationNo: number; schema: string };
 };
 
 const stepSchema = z.looseObject({
@@ -38,7 +38,7 @@ const stepSchema = z.looseObject({
   loop: z.looseObject({
     actionId: z.string().optional(),
     attemptId: z.string().optional(),
-    runNo: z.number().int().positive(),
+    iterationNo: z.number().int().positive(),
     schema: z.literal(schema),
   }),
   messagesBaseline: z.array(z.unknown()).optional(),
@@ -145,7 +145,7 @@ export function encodeBatch(batch: TraceBatch, tenant: string, signalTopic?: str
       parsed.completedAt !== Number(item.endMs) ||
       parsed.completedAt < parsed.startedAt ||
       parsed.completedAt > 8_640_000_000_000_000 ||
-      parsed.loop.runNo !== item.runNo ||
+      parsed.loop.iterationNo !== item.iterationNo ||
       (parsed.loop.attemptId ?? '') !== item.attemptId ||
       (parsed.loop.actionId ?? '') !== item.actionId
     )
@@ -166,7 +166,7 @@ export function encodeBatch(batch: TraceBatch, tenant: string, signalTopic?: str
       objectOffset: offset,
       operationId: batch.operationId,
       poolIndex,
-      runNo: item.runNo,
+      iterationNo: item.iterationNo,
       seq,
       sizeBytes: bytes.byteLength,
       startedAt: new Date(parsed.startedAt),

@@ -217,7 +217,7 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
             definitionVersion: tool.version,
             originTurn: turnId,
             ownerTurn: turnId,
-            runNo: 1,
+            iterationNo: 1,
             target: tool.target,
             deadlineMs: BigInt(Date.now() + 120000),
             argsDigest,
@@ -287,7 +287,7 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
       requestKey: 'request-2',
       model: acquired.model,
       provider: acquired.provider,
-      runNo: 2,
+      iterationNo: 2,
       plan: step.plan ?? plan,
       planDigest: 'digest2',
     });
@@ -301,14 +301,14 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
       causeId: plan.causeId,
       runs: [
         {
-          runNo: 1,
+          iterationNo: 1,
           attemptId: 'model-1',
           model: acquired.model,
           provider: acquired.provider,
           response: { id: 'first', role: 'assistant', toolCalls: [call] },
         },
         {
-          runNo: 2,
+          iterationNo: 2,
           attemptId: 'model-2',
           model: acquired.model,
           provider: acquired.provider,

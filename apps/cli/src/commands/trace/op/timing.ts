@@ -106,7 +106,7 @@ function renderTiming(data: LoopOperationTiming) {
   if (!data.attempts.length) console.log('No recorded model attempts.');
   for (const row of data.attempts) {
     console.log(
-      `\nRun ${row.runNo}, epoch ${row.epoch}  ${row.attemptId}  ${singleLine(row.provider)}/${singleLine(row.model)}  ${row.status}`,
+      `\nIteration ${row.iterationNo}, epoch ${row.epoch}  ${row.attemptId}  ${singleLine(row.provider)}/${singleLine(row.model)}  ${row.status}`,
     );
     console.log(`Reserved: ${new Date(row.reservedAtMs).toISOString()}`);
     if (row.completedAtMs !== undefined)
@@ -131,7 +131,7 @@ function renderTiming(data: LoopOperationTiming) {
 export function registerOpTimingCommand(op: Command) {
   op.command('timing <operation-or-message-id>')
     .description('Show browser, server and model attempt timing without downloading a trace')
-    .option('--operation <id>', 'Choose one operation when a message maps to multiple runs')
+    .option('--operation <id>', 'Choose one operation when a message maps to multiple turns')
     .option('--json', 'Print observed timings as JSON')
     .action(async (target: string, options: Options) => {
       const client = await getTrpcClient();

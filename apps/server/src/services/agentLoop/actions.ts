@@ -180,7 +180,7 @@ async function prepareRegistration(
   if (state.external) {
     if (
       proposals.length !== 1 ||
-      proposals[0].runNo !== 1 ||
+      proposals[0].iterationNo !== 1 ||
       proposals[0].target !== state.external.deviceId ||
       !plan.budget ||
       proposals[0].deadlineMs > plan.budget.deadlineMs
@@ -312,7 +312,7 @@ async function prepareRegistration(
               actionId: v.id,
               registrationDigest: digest,
               deadline: v.deadline,
-              runNo: proposals[i].runNo,
+              iterationNo: proposals[i].iterationNo,
               apiName: proposals[i].call!.name,
               callId: proposals[i].call!.id,
             },

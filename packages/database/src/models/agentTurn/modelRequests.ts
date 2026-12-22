@@ -24,7 +24,7 @@ type ModelRequest = {
   attemptId: string;
   requestKey: string;
   epoch: number;
-  runNo: number;
+  iterationNo: number;
   model: string;
   provider: string;
   digest: string;
@@ -49,7 +49,7 @@ export const modelRequests = new QueryBuilder()
     attemptId: field<string>('attemptId'),
     requestKey: field<string>('requestKey'),
     epoch: integerField('epoch'),
-    runNo: integerField('runNo'),
+    iterationNo: integerField('iterationNo'),
     model: field<string>('model'),
     provider: field<string>('provider'),
     digest: field<string>('digest'),
@@ -116,7 +116,7 @@ export async function completeRequest(
           sql`${taskData}->>'epoch'=${String(keys.epoch)}`,
         ),
       )
-      .returning({ step: integerField('runNo') }),
+      .returning({ step: integerField('iterationNo') }),
   );
   // Update progress using the just-accepted receipt only. Late receipts are
   // evidence for reconciliation but cannot advance a new owner's progress.

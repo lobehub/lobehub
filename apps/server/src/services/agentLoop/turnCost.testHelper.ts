@@ -34,7 +34,7 @@ type Profile = Pick<Awaited<ReturnType<typeof probe>>, 'db' | 'measure'> & {
   historyRev: bigint;
   versions: Plan['versions'];
   call: { id: string; name: string; argumentsJson: string };
-  runNo: number;
+  iterationNo: number;
   approval: boolean;
   lastApplied: bigint;
   phases: ReturnType<typeof actionPhases>;
@@ -54,18 +54,18 @@ export async function runBrowserAction(input: Profile) {
     historyRev,
     versions,
     call,
-    runNo,
+    iterationNo,
     approval,
     lastApplied,
     phases,
   } = input;
-  const actionId = turnId + '-action-' + runNo,
+  const actionId = turnId + '-action-' + iterationNo,
     dispatchId = actionId + '-dispatch';
   const argsDigest = Buffer.from(sha256(call.argumentsJson), 'hex');
   const registration = create(RegisterRequestSchema, {
     turnId,
     epoch,
-    registrationId: 'reg-' + runNo,
+    registrationId: 'reg-' + iterationNo,
     versions,
     proposals: [
       {
@@ -74,7 +74,7 @@ export async function runBrowserAction(input: Profile) {
         originTurn: turnId,
         ownerTurn: turnId,
         target: 'reader',
-        runNo,
+        iterationNo,
         deadlineMs: BigInt(Date.now() + 120000),
         definitionVersion: 1n,
         argsDigest,

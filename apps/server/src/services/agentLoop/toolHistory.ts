@@ -199,7 +199,7 @@ export async function restoreToolResults(
     .leftJoin(messagePlugins, eq(messagePlugins.id, messageLinks.messageId))
     .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
     .where(and(inArray(messageLinks.messageId, marked), historyAccess(scope)))
-    .orderBy(messageLinks.runNo, messageLinks.position);
+    .orderBy(messageLinks.iterationNo, messageLinks.position);
   const anchors = new Map(history.map((message) => [message.id, message]));
   const before = new Map<string, ModelMessage[]>();
   const selected = events.flatMap((event) => {

@@ -80,8 +80,8 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       input.requestKey.length > 512 ||
       !input.attemptId ||
       input.attemptId.length > 512 ||
-      !input.runNo ||
-      input.runNo > (budget?.maxRuns ?? 0) ||
+      !input.iterationNo ||
+      input.iterationNo > (budget?.maxRuns ?? 0) ||
       !input.planDigest ||
       input.planDigest.length > 256
     )
@@ -118,7 +118,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
             model: route.model,
             provider: route.provider,
             requestKey: input.requestKey,
-            runNo: input.runNo,
+            iterationNo: input.iterationNo,
             status: 'dispatched',
             turnId: row.id,
           }),
@@ -197,7 +197,7 @@ export async function summarizeAttempts({ db, row }: LockedTurn) {
       attemptId: modelRequests.attemptId,
       model: modelRequests.model,
       provider: modelRequests.provider,
-      runNo: modelRequests.runNo,
+      iterationNo: modelRequests.iterationNo,
       status: modelRequests.status,
       usage: modelRequests.usage,
     })

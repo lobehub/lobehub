@@ -12,7 +12,7 @@ const proposal = (id: string, dependsOn: string[] = [], attemptId = 'attempt') =
     actionId: 'a-' + id,
     dispatchId: 'd-' + id,
     attemptId,
-    runNo: 2,
+    iterationNo: 2,
     call: { name: 'tool', id, argumentsJson: '{}', dependsOn },
   });
 const a = proposal('first'),
@@ -100,7 +100,7 @@ describe('manifest order', () => {
   it('orders all sequential APIs in one response only', () => {
     const todos = { ...ordered, namespace: 'tasks', apiName: 'clear' };
     expect(orderedAfter(todos, later, ordered, first)).toBe(true);
-    for (const patch of [{ originTurn: 'other' }, { runNo: 3 }, { attemptId: 'other' }]) {
+    for (const patch of [{ originTurn: 'other' }, { iterationNo: 3 }, { attemptId: 'other' }]) {
       expect(orderedAfter(todos, { ...later, ...patch }, ordered, first)).toBe(false);
     }
     expect(orderedAfter(todos, later, resource, first)).toBe(false);

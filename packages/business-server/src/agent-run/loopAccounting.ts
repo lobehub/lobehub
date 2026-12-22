@@ -6,9 +6,9 @@ export interface LoopAttemptAttribution {
   deploymentId: string;
   epoch: number;
   evidenceVersion: number;
+  iterationNo: number;
   operationId: string;
   requestKey: string;
-  runNo: number;
   userId: string;
   workspaceId?: string;
 }

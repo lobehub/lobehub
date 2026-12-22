@@ -50,13 +50,13 @@ export async function operationTiming(
       model: a.model,
       provider: a.provider,
       reservedAt: a.createdAt,
-      runNo: a.runNo,
+      iterationNo: a.iterationNo,
       status: a.status,
       timing: a.timing,
     })
     .from(a)
     .where(eq(a.turnId, operation.id))
-    .orderBy(asc(a.epoch), asc(a.runNo), asc(a.createdAt), asc(a.attemptId))
+    .orderBy(asc(a.epoch), asc(a.iterationNo), asc(a.createdAt), asc(a.attemptId))
     .offset(page.offset)
     .limit(page.limit + 1);
   return {

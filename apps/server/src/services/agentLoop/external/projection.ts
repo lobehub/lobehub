@@ -125,17 +125,17 @@ export async function projectExternal(
     return { sourceSeq, resyncSnapshots: outcome.resyncSnapshots };
   const projected = delegated.states.get(row.id);
   if (!projected) fenced();
-  const runNo = projected.lastStepIndex + 1;
+  const iterationNo = projected.lastStepIndex + 1;
   const mappings = [...delegated.createdAssistants].map((messageId) => ({
     messageId,
     logicalId: 'external-assistant:' + messageId,
     turnId: row.id,
-    runNo,
+    iterationNo,
   }));
   for (const [id, messageId] of projected.toolMsgIdByCallId) {
     if (delegated.toolIndex.get(id) === messageId) continue;
     if (!id || id.length > 512 || delegated.toolIndex.has(id)) reused();
-    mappings.push({ turnId: row.id, messageId, logicalId: toolPrefix + id, runNo });
+    mappings.push({ turnId: row.id, messageId, logicalId: toolPrefix + id, iterationNo });
   }
   await bindExternalMessages(db, row, mappings);
   const committedSeq = fresh.at(-1)!.sourceSeq;

@@ -27,14 +27,16 @@ export async function registerBuiltinWorks(
   if (!intents.length) return;
   // Advance the measured prefix once, even for many versions. A document
   // created by run 1 must not inherit the token cost of run 2's answer.
-  const attempts = Array.from(evidence?.attempts.values() ?? []).sort((a, b) => a.runNo - b.runNo);
+  const attempts = Array.from(evidence?.attempts.values() ?? []).sort(
+    (a, b) => a.iterationNo - b.iterationNo,
+  );
   let cursor = 0;
   let cumulative: { cost?: Cost; usage?: Usage } = {};
-  intents.sort((a, b) => a.data.runNo - b.data.runNo);
+  intents.sort((a, b) => a.data.iterationNo - b.data.iterationNo);
   for (const { data, actionId } of intents) {
     const card = cards.get(actionId);
     if (!card || card.toolCallId !== data.callId) continue;
-    while (cursor < attempts.length && attempts[cursor].runNo <= data.runNo) {
+    while (cursor < attempts.length && attempts[cursor].iterationNo <= data.iterationNo) {
       const attempt = attempts[cursor++];
       if (attempt.usage)
         cumulative = UsageCounter.accumulateLLM({

@@ -39,7 +39,10 @@ export const LoopAttempts = ({
           <Flexbox gap={2} key={item.attemptId} style={{ overflowWrap: 'anywhere' }}>
             <Flexbox horizontal gap={4} justify={'space-between'} wrap={'wrap'}>
               <Text weight={500}>
-                {t('loop.context.attempt.run', { run: item.runNo, attempt: item.attemptNo })}
+                {t('loop.context.attempt.iteration', {
+                  iterationNo: item.iterationNo,
+                  attempt: item.attemptNo,
+                })}
               </Text>
               <Text type={item.status === 'completed' ? 'secondary' : 'warning'}>
                 {t(statusLabels[item.status])}

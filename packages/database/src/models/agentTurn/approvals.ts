@@ -18,7 +18,7 @@ type Approval = {
   callId: string;
   deadline: Date;
   registrationDigest: string;
-  runNo: number;
+  iterationNo: number;
 };
 const key = (operation: string, id: string) => taskId('review', operation, id);
 const revision = (actionId: string, digest: string) =>
@@ -43,7 +43,7 @@ export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending
       activityKey: id,
       itemCount: 1,
       itemIndex: 0,
-      stepIndex: Math.max(0, p.runNo - 1),
+      stepIndex: Math.max(0, p.iterationNo - 1),
       sealed: true,
       toolCallId: p.callId,
       interactionKind: 'tool_approval',

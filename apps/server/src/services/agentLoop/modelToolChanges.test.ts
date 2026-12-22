@@ -119,7 +119,7 @@ function fixture(mode: AnchorMode, tracePolicy = 'full') {
     provider,
     model,
     systemRole: 'rules',
-    runNo: 1,
+    iterationNo: 1,
     plan: {
       features: [toolAnchorFeature],
       generation: 1n,
@@ -207,7 +207,7 @@ function fixture(mode: AnchorMode, tracePolicy = 'full') {
           name: 'lookup',
         }),
       ];
-      input.runNo++;
+      input.iterationNo++;
     }
     return {
       body: requests[0],
@@ -264,7 +264,7 @@ describe.each(['additional_tools', 'tool_search', 'tool_addition'] as const)(
                 body.input!.findIndex((item) => item.type === 'function_call_output'),
               ).toBeLessThan(body.input!.indexOf(delta[0]));
             }
-            expect(f.input.runNo).toBe(step + 1);
+            expect(f.input.iterationNo).toBe(step + 1);
           }
           f.plan.tools[1] = { ...tool('read', 3n), description: 'replacement' };
           const replaced = await f.send();

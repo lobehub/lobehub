@@ -22,7 +22,7 @@ type Options = {
 
 export function registerTraceQueries(op: Command) {
   op.command('find <message-id>')
-    .description('Look up runs by a chat message ID, including branches and continuations')
+    .description('Look up turns by a chat message ID, including branches and continuations')
     .option('--topic <id>', 'Restrict lookup to one topic')
     .option('--json', 'Print the operation mappings as JSON')
     .action(async (messageId: string, options: Options) => {
@@ -77,18 +77,18 @@ export function registerTraceQueries(op: Command) {
         data.items.map(
           (step: {
             stepIndex: number;
-            runNo: number;
+            iterationNo: number;
             stepType: string;
             completedAt: Date | string;
             startedAt: Date | string;
           }) => [
             String(step.stepIndex),
-            String(step.runNo),
+            String(step.iterationNo),
             step.stepType,
             String(new Date(step.completedAt).getTime() - new Date(step.startedAt).getTime()),
           ],
         ),
-        ['STEP', 'RUN', 'TYPE', 'MS'],
+        ['STEP', 'ITERATION', 'TYPE', 'MS'],
       );
       if (data.nextOffset !== undefined)
         console.log(`Next page: --version ${data.version} --offset ${data.nextOffset}`);

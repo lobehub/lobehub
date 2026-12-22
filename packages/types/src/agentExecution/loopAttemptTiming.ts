@@ -32,7 +32,7 @@ export interface LoopOperationTiming {
     model: string;
     provider: string;
     reservedAtMs: number;
-    runNo: number;
+    iterationNo: number;
     status: string;
     timing?: LoopAttemptTiming;
   }[];

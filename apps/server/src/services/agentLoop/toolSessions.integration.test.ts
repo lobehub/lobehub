@@ -245,7 +245,7 @@ async function start(source?: string, immediate = false, deviceId?: string) {
             originTurn: turnId,
             ownerTurn: turnId,
             target: tool.target,
-            runNo: 1,
+            iterationNo: 1,
             deadlineMs: BigInt(Date.now() + 120000),
             definitionVersion: tool.version,
             dispatchId,
@@ -885,12 +885,12 @@ describe('authorized MCP App views', () => {
           create(ModelResultSchema, {
             runs: [
               {
-                runNo: 1,
+                iterationNo: 1,
                 attemptId: 'first',
                 response: { role: 'assistant', id: 'first', toolCalls: [call] },
               },
               {
-                runNo: 2,
+                iterationNo: 2,
                 attemptId: 'second',
                 inputs: [
                   {

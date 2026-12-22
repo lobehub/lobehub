@@ -50,14 +50,14 @@ it.runIf(!!checkout)(
   'checks native proposals and directory updates through the Go worker',
   async () => {
     let request!: StreamModelRequest;
-    const requests: { mode: string; count: number; run: number; delta: boolean }[] = [];
+    const requests: { mode: string; count: number; iterationNo: number; delta: boolean }[] = [];
     const directories: string[] = [];
     const policies: string[] = [];
-    const matrix: { route: string; run: number; wire: string }[] = [];
+    const matrix: { route: string; iterationNo: number; wire: string }[] = [];
     const summary = () =>
-      matrix.map(({ route, run, wire }) => [
+      matrix.map(({ route, iterationNo, wire }) => [
         route,
-        run,
+        iterationNo,
         Buffer.byteLength(wire),
         wire.includes('"type":"additional_tools"'),
         wire.match(/version-\d+/g)?.sort(),
@@ -68,7 +68,7 @@ it.runIf(!!checkout)(
       const body = Buffer.concat(chunks).toString();
       const scenario = request.plan!.route!.routeRef;
       if (scenario.startsWith('matrix-')) {
-        matrix.push({ route: scenario, run: request.runNo, wire: body });
+        matrix.push({ route: scenario, iterationNo: request.iterationNo, wire: body });
         if (matrix.length === 2 && body.includes('"type":"additional_tools"')) {
           res.writeHead(400, { 'content-type': 'application/json' });
           res.end(
@@ -96,9 +96,9 @@ it.runIf(!!checkout)(
           );
           return;
         }
-        return reply(res, request.provider, request.runNo === 4 ? 'text' : 'function', {
-          name: request.runNo === 1 ? 'lookup' : 'read',
-          ordinal: request.runNo,
+        return reply(res, request.provider, request.iterationNo === 4 ? 'text' : 'function', {
+          name: request.iterationNo === 1 ? 'lookup' : 'read',
+          ordinal: request.iterationNo,
         });
       }
       const mode = scenario.replace(/^reject_/, '');
@@ -110,7 +110,12 @@ it.runIf(!!checkout)(
         '"type":"' + (mode === 'tool_search' ? 'tool_search_output' : mode) + '"',
       );
       if (changes)
-        requests.push({ mode, count: JSON.parse(body).tools?.length, run: request.runNo, delta });
+        requests.push({
+          mode,
+          count: JSON.parse(body).tools?.length,
+          iterationNo: request.iterationNo,
+          delta,
+        });
       if (changes && scenario.startsWith('reject_') && delta) {
         res.writeHead(400, { 'content-type': 'application/json' });
         res.end(
@@ -126,7 +131,11 @@ it.runIf(!!checkout)(
         reply(
           res,
           request.provider,
-          request.runNo > 1 ? 'text' : changes || material ? 'function' : (scenario as Scenario),
+          request.iterationNo > 1
+            ? 'text'
+            : changes || material
+              ? 'function'
+              : (scenario as Scenario),
         );
     });
     const handlers = createLoopHandlers({} as LobeChatDatabase, {} as LoopDeployment);
@@ -155,7 +164,7 @@ it.runIf(!!checkout)(
       const serviceURL = await listen(endpoint);
       vi.spyOn(TurnStore.prototype, 'dispatch').mockImplementation(async (input) => {
         request = input;
-        if (input.runNo === 1) releasePrefix(input);
+        if (input.iterationNo === 1) releasePrefix(input);
         const mode = input.plan!.route!.routeRef;
         vi.stubEnv(
           'OPENAI_RESPONSES_TOOL_ANCHORING',
@@ -227,7 +236,7 @@ it.runIf(!!checkout)(
         ['matrix-b', 3, expect.any(Number), false, ['version-9']],
         ['matrix-a-return', 4, expect.any(Number), false, ['version-10']],
       ]);
-      for (const [i, { wire, run, route }] of matrix.entries()) {
+      for (const [i, { wire, iterationNo, route }] of matrix.entries()) {
         // Check what the SDK sent, including a strict tool pair for an
         // unfinished child and a single later notification upon its return.
         const payload = JSON.parse(wire) as {
@@ -254,12 +263,12 @@ it.runIf(!!checkout)(
             ? ['tool_use', 'tool_result']
             : ['function_call', 'function_call_output'];
         expect(pairs).toEqual(
-          Array.from({ length: run - 1 }, (_, n) =>
+          Array.from({ length: iterationNo - 1 }, (_, n) =>
             kinds.map((kind) => [kind, 'use_' + (n + 1)]),
           ).flat(),
         );
-        expect(wire.match(/late-child-42/g) ?? []).toHaveLength(run === 4 ? 1 : 0);
-        expect(wire.match(/running/g) ?? []).toHaveLength(run >= 3 ? 1 : 0);
+        expect(wire.match(/late-child-42/g) ?? []).toHaveLength(iterationNo === 4 ? 1 : 0);
+        expect(wire.match(/running/g) ?? []).toHaveLength(iterationNo >= 3 ? 1 : 0);
         expect(/private_response_handle|private_message|previous_response_id/.test(wire)).toBe(
           false,
         );
@@ -287,8 +296,10 @@ it.runIf(!!checkout)(
         expect(policies[offset + 1]).not.toMatch(/old-rule|identity-v4|guide-a\.md/);
       }
       for (const mode of ['additional_tools', 'tool_search', 'tool_addition']) {
-        const run = requests.filter((r) => r.mode === mode).map((r) => [r.run, r.count, r.delta]);
-        expect(run).toEqual([
+        const iterations = requests
+          .filter((r) => r.mode === mode)
+          .map((r) => [r.iterationNo, r.count, r.delta]);
+        expect(iterations).toEqual([
           [1, 1, false],
           [2, 1, true],
           [1, 1, false],

@@ -488,7 +488,7 @@ describe('context attempt history', () => {
     requestKey: 'request-' + n,
     digest: 'private digest',
     epoch: 1,
-    runNo: 1,
+    iterationNo: 1,
     model: 'model',
     provider: 'provider',
     createdAt: new Date(10_000 + n),
@@ -498,8 +498,8 @@ describe('context attempt history', () => {
     await db
       .insert(asyncTasks)
       .values(
-        [row(1), row(2), { ...row(3), runNo: 2 }, { ...row(4), runNo: 2 }].map((value) =>
-          requestTask({ userId: 'user' }, value),
+        [row(1), row(2), { ...row(3), iterationNo: 2 }, { ...row(4), iterationNo: 2 }].map(
+          (value) => requestTask({ userId: 'user' }, value),
         ),
       );
     const req = (n: number) =>
@@ -533,9 +533,9 @@ describe('context attempt history', () => {
     const { attempts, moreAttempts } = await read();
     expect(moreAttempts).toBe(false);
     expect(attempts).toMatchObject([
-      { runNo: 1, attemptNo: 1, status: 'rejected' },
+      { iterationNo: 1, attemptNo: 1, status: 'rejected' },
       {
-        runNo: 1,
+        iterationNo: 1,
         attemptNo: 2,
         status: 'completed',
         input: 900,
@@ -544,8 +544,8 @@ describe('context attempt history', () => {
         total: 1000,
         sentAtMs: 1234,
       },
-      { runNo: 2, attemptNo: 1, status: 'unknown', total: 73 },
-      { runNo: 2, attemptNo: 2, status: 'reserved' },
+      { iterationNo: 2, attemptNo: 1, status: 'unknown', total: 73 },
+      { iterationNo: 2, attemptNo: 2, status: 'reserved' },
     ]);
     expect(attempts[2].input).toBeUndefined();
     expect(attempts[2].output).toBeUndefined();

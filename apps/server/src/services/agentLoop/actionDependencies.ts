@@ -24,7 +24,7 @@ export function validateGroup(proposals: Proposal[]) {
     if (
       !p.call?.id ||
       p.attemptId !== first.attemptId ||
-      p.runNo !== first.runNo ||
+      p.iterationNo !== first.iterationNo ||
       calls.has(p.call.id) ||
       actions.has(p.actionId) ||
       dispatches.has(p.dispatchId)
@@ -49,7 +49,7 @@ export function requireReceipts(
     if (
       !parent.call ||
       parent.attemptId !== proposal.attemptId ||
-      parent.runNo !== proposal.runNo ||
+      parent.iterationNo !== proposal.iterationNo ||
       !needed.has(parent.call.id)
     )
       continue;
@@ -83,7 +83,7 @@ export function orderedAfter(
     !proposal.call ||
     !earlier.call ||
     proposal.attemptId !== earlier.attemptId ||
-    proposal.runNo !== earlier.runNo ||
+    proposal.iterationNo !== earlier.iterationNo ||
     proposal.originTurn !== earlier.originTurn ||
     proposal.call.index <= earlier.call.index
   )

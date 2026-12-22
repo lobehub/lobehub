@@ -191,7 +191,7 @@ describe('route usage', () => {
 
 describe('model attempts in the context panel', () => {
   it('keeps each retry independent, including missing counts and actual zeros', () => {
-    const route = { provider: 'p', model: 'm', runNo: 8 };
+    const route = { provider: 'p', model: 'm', iterationNo: 8 };
     const { container, getByText } = render(
       <LoopAttempts
         more
@@ -210,8 +210,8 @@ describe('model attempts in the context panel', () => {
       />,
     );
     expect(getByText('loop.context.attempt.more 2')).toBeTruthy();
-    expect(getByText('loop.context.attempt.run 8 1')).toBeTruthy();
-    expect(getByText('loop.context.attempt.run 8 2')).toBeTruthy();
+    expect(getByText('loop.context.attempt.iteration 8 1')).toBeTruthy();
+    expect(getByText('loop.context.attempt.iteration 8 2')).toBeTruthy();
     expect(getByText('loop.context.attempt.rejected')).toBeTruthy();
     expect(getByText('loop.context.attempt.unknown')).toBeTruthy();
     expect(container.textContent).toContain(

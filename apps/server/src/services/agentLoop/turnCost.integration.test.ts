@@ -111,12 +111,12 @@ async function record(
     const usage = create(TokenUsageSchema, { inputTokens: 2n, outputTokens: 3n, totalTokens: 5n });
     const stepMs: number[] = [];
     let seenSeq = 1n;
-    for (let runNo = 1; runNo <= steps; runNo++) {
-      if (runNo === 1) plans?.report({ ...tags, runNo: 'start' }, phases);
-      const capture = !!plans && [1, 20, 200, 500, steps - 1, steps].includes(runNo);
+    for (let iterationNo = 1; iterationNo <= steps; iterationNo++) {
+      if (iterationNo === 1) plans?.report({ ...tags, iterationNo: 'start' }, phases);
+      const capture = !!plans && [1, 20, 200, 500, steps - 1, steps].includes(iterationNo);
       if (plans) await plans.enabled(capture);
       const start = performance.now();
-      const attemptId = 'attempt-' + runNo;
+      const attemptId = 'attempt-' + iterationNo;
       const input = create(StreamModelRequestSchema, {
         turnId,
         epoch,
@@ -125,16 +125,16 @@ async function record(
         model,
         attemptId,
         messages: acquired.messages,
-        runNo,
-        planDigest: 'digest-' + runNo,
-        requestKey: 'key-' + runNo,
+        iterationNo,
+        planDigest: 'digest-' + iterationNo,
+        requestKey: 'key-' + iterationNo,
       });
       await measure(phases.dispatch, () => store.dispatch(input));
       await measure(phases.finalize, () => finalizeAttempt(db, input, 'completed', usage));
       result.attemptId = attemptId;
-      result.outputText = 'answer-' + runNo;
-      const calls = tool && runNo < steps;
-      const call = { id: 'call-' + runNo, name: 'read', argumentsJson: '{}' };
+      result.outputText = 'answer-' + iterationNo;
+      const calls = tool && iterationNo < steps;
+      const call = { id: 'call-' + iterationNo, name: 'read', argumentsJson: '{}' };
       if (calls)
         seenSeq = await runBrowserAction({
           db,
@@ -147,7 +147,7 @@ async function record(
           historyRev,
           versions: plan.versions,
           call,
-          runNo,
+          iterationNo,
           approval,
           lastApplied: seenSeq,
           phases: actions,
@@ -156,23 +156,23 @@ async function record(
         create(ModelResultSchema, {
           runs: [
             {
-              runNo,
+              iterationNo,
               attemptId,
               provider,
               model,
               inputs:
-                tool && runNo > 1
+                tool && iterationNo > 1
                   ? [
                       {
                         role: 'tool',
-                        toolCallId: 'call-' + (runNo - 1),
+                        toolCallId: 'call-' + (iterationNo - 1),
                         content: 'read',
-                        id: 'tool-' + (runNo - 1),
+                        id: 'tool-' + (iterationNo - 1),
                       },
                     ]
                   : [],
               response: {
-                id: 'reply-' + runNo,
+                id: 'reply-' + iterationNo,
                 role: 'assistant',
                 content: result.outputText,
                 toolCalls: calls ? [call] : [],
@@ -182,7 +182,7 @@ async function record(
         }).runs[0],
       );
       stepMs.push(performance.now() - start);
-      if (capture) plans?.report({ ...tags, runNo }, phases);
+      if (capture) plans?.report({ ...tags, iterationNo }, phases);
     }
     const commit = create(CommitRequestSchema, {
       turnId,
@@ -195,7 +195,7 @@ async function record(
     });
     await measure(phases.commit, () => store.commit(commit));
     if (plans) {
-      plans.report({ ...tags, runNo: 'end' }, phases);
+      plans.report({ ...tags, iterationNo: 'end' }, phases);
       await plans.enabled(false);
     }
     const after = await samples();

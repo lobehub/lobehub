@@ -29,7 +29,7 @@ export type ToolBaseline = {
   calls: string[];
   revision: string;
   definitions: Record<string, string>;
-  run: number;
+  iterationNo: number;
   scope: string;
 };
 export type PriorTools = { messages: ModelMessage[]; tools?: ToolBaseline };
@@ -184,7 +184,7 @@ export class ToolChanges {
       calls: [],
       revision,
       definitions,
-      run: input.runNo,
+      iterationNo: input.iterationNo,
       scope,
     });
     if (
@@ -196,7 +196,7 @@ export class ToolChanges {
     }
     const baseline = prior?.tools;
     if (!prior || !baseline) return next;
-    if (baseline.scope !== scope || baseline.run + 1 !== input.runNo) {
+    if (baseline.scope !== scope || baseline.iterationNo + 1 !== input.iterationNo) {
       next.#reason = 'scope_changed';
       return next;
     }

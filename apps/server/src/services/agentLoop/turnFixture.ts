@@ -31,7 +31,9 @@ export function createParkFixture(turnId: string, actionId: string) {
     RecoveryDeltaSchema,
     create(RecoveryDeltaSchema, {
       historyRev: 1n,
-      runs: [{ runNo: 1, attemptId: 'model-1', response: { content: 'waiting for approval' } }],
+      runs: [
+        { iterationNo: 1, attemptId: 'model-1', response: { content: 'waiting for approval' } },
+      ],
       viewSeq: 4n,
     }),
   );
@@ -181,7 +183,7 @@ export function createTurnFixture({
       plan: acquired.plan,
       planDigest: 'digest1',
       requestKey: 'request1',
-      runNo: 1,
+      iterationNo: 1,
     });
     const dispatch = async (input = request) => {
       await store.dispatch(input);
@@ -210,7 +212,7 @@ export function createTurnFixture({
         causeId: acquired.plan?.causeId ?? 'command',
         runs: [
           {
-            runNo: 1,
+            iterationNo: 1,
             attemptId: 'model-1',
             provider: acquired.provider,
             model: acquired.model,
@@ -261,7 +263,7 @@ export async function registerBrowserFixture(
         originTurn: turnId,
         ownerTurn: turnId,
         target: 'reader',
-        runNo: 1,
+        iterationNo: 1,
         deadlineMs: BigInt(Date.now() + 120000),
         definitionVersion: 1n,
         dispatchId: 'dispatch',

@@ -114,7 +114,7 @@ describe('one model request per provider attempt', () => {
     model: 'test',
     provider: 'local',
     digest: 'd1',
-    runNo: 1,
+    iterationNo: 1,
     status: 'dispatched' as const,
   };
   const keys = { turnId, attemptId: first.attemptId, epoch: BigInt(first.epoch) };
@@ -128,6 +128,11 @@ describe('one model request per provider attempt', () => {
     (await db.select().from(agentOperations).where(eq(agentOperations.id, turnId)))[0];
   it('counts only the first accepted receipt and removes transient drafts on commit', async () => {
     await db.insert(asyncTasks).values(requestTask(owner, first));
+    const [saved] = await db
+      .select({ metadata: asyncTasks.metadata })
+      .from(asyncTasks)
+      .where(eq(asyncTasks.inferenceId, turnId));
+    expect(saved.metadata).toMatchObject({ attemptId: first.attemptId, iterationNo: 1 });
     expect(await hasDispatch(db, turnId, first.requestKey)).toBe(true);
     expect(await hasDispatch(db, 'another', first.requestKey)).toBe(false);
     const draft = { attemptId: first.attemptId, wire: 'draft-1' };
@@ -146,7 +151,7 @@ describe('one model request per provider attempt', () => {
         ...first,
         attemptId: 'second',
         requestKey: 'request-2',
-        runNo: 2,
+        iterationNo: 2,
         status: 'completed',
       }),
     );

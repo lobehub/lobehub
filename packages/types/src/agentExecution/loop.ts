@@ -174,7 +174,7 @@ export const loopContextAttemptSchema = z.object({
   model: id,
   output: seq.optional(),
   provider: id,
-  runNo: seq,
+  iterationNo: seq,
   sentAtMs: seq.optional(),
   status: z.enum(['reserved', 'not_sent', 'rejected', 'completed', 'failed', 'unknown']),
   total: seq.optional(),

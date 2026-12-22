@@ -33,7 +33,7 @@ export const makeStep = (seq: number, override: object = {}) => {
     JSON.stringify({
       completedAt: startedAt + 42,
       executionTimeMs: 42,
-      loop: { runNo: seq, schema },
+      loop: { iterationNo: seq, schema },
       messagesDelta: [{ content: 'step-' + seq, role: 'assistant' }],
       startedAt,
       stepIndex: seq - 1,
@@ -47,7 +47,7 @@ export const makeStep = (seq: number, override: object = {}) => {
     digest: Buffer.from(digest(payload), 'hex'),
     endMs: BigInt(startedAt + 42),
     payload,
-    runNo: seq,
+    iterationNo: seq,
     seq: BigInt(seq),
     startMs: BigInt(startedAt),
     type: 'call_llm',

@@ -33,7 +33,7 @@ const page = {
 };
 const attempt = {
   attemptId: 'attempt',
-  runNo: 2,
+  iterationNo: 2,
   epoch: 1,
   model: 'm',
   provider: 'p',
@@ -121,6 +121,7 @@ describe('trace op timing', () => {
     });
     const result = await invoke('op_a');
     expect(mocks.find).not.toHaveBeenCalled();
+    expect(result).toContain('Iteration 2, epoch 1');
     expect(result).toMatch(/Request started\s+0/);
     expect(result).toMatch(/Recorded wait: 0 ms/);
     expect(result).toMatch(/First provider output.*193/);

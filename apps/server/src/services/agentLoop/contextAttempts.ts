@@ -8,7 +8,7 @@ import { projectedContext } from './parkedView';
 import type { LockedTurn } from './state';
 
 // Fetch bounded metadata only on an explicit panel read. Row numbers are
-// per model run and assigned before LIMIT, even across a recovered epoch.
+// per iteration and assigned before LIMIT, even across a recovered epoch.
 const visible = 8;
 const counter = (value?: number) =>
   value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -17,12 +17,12 @@ export async function recentAttempts({ db, row, state }: LockedTurn) {
   const rows = await db
     .select({
       attemptId: attempts.attemptId,
-      attemptNo: sql<number>`row_number() over (partition by ${attempts.runNo}
+      attemptNo: sql<number>`row_number() over (partition by ${attempts.iterationNo}
         order by ${attempts.epoch}, ${attempts.createdAt}, ${attempts.attemptId})`.mapWith(Number),
       disposition: attempts.disposition,
       model: attempts.model,
       provider: attempts.provider,
-      runNo: attempts.runNo,
+      iterationNo: attempts.iterationNo,
       sentAtMs: sql<number | null>`${attempts.timing}->>'providerSentAtMs'`.mapWith(Number),
       status: attempts.status,
       usage: attempts.usage,
@@ -35,7 +35,8 @@ export async function recentAttempts({ db, row, state }: LockedTurn) {
     .slice(0, visible)
     .reverse()
     .map((item) => {
-      const { attemptNo, attemptId, disposition, model, provider, runNo, status, usage } = item;
+      const { attemptNo, attemptId, disposition, model, provider, iterationNo, status, usage } =
+        item;
       const result =
         status === 'dispatched'
           ? state.phase === 'committed'
@@ -47,7 +48,7 @@ export async function recentAttempts({ db, row, state }: LockedTurn) {
       return {
         attemptId,
         attemptNo,
-        runNo,
+        iterationNo,
         model,
         provider,
         status: result,

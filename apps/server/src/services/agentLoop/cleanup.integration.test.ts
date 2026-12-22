@@ -401,7 +401,7 @@ describe('deletion obligations independent of the operation lifetime', () => {
           epoch: 1,
           model: 'm',
           provider: 'p',
-          runNo: 1,
+          iterationNo: 1,
           requestKey: 'request',
           digest: 'digest',
           status: 'unknown',

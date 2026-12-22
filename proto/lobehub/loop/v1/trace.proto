@@ -13,7 +13,7 @@ service TraceService {
 
 message TraceStep {
   uint64 seq = 1;
-  uint32 run_no = 2;
+  uint32 iteration_no = 2;
   string type = 3;
   string attempt_id = 4;
   string action_id = 5;

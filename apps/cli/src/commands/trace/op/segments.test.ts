@@ -17,6 +17,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('trace queries', () => {
+  it('shows the iteration independently of the logical trace step', async () => {
+    const program = new Command();
+    registerTraceQueries(program);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mock.index.mockResolvedValueOnce({
+      data: {
+        version: 1,
+        state: 'ready',
+        covered: 1,
+        items: [
+          {
+            stepIndex: 5,
+            iterationNo: 3,
+            stepType: 'call_tool',
+            startedAt: new Date(11),
+            completedAt: new Date(60),
+          },
+        ],
+      },
+    });
+    await program.parseAsync(['index', 'op_test'], { from: 'user' });
+    const output = log.mock.calls.flat().join(' ');
+    expect(output).toContain('ITERATION');
+    expect(output).toMatch(/5\D+3\D+call_tool\D+49/);
+  });
   it('surfaces confirmed storage loss even when the operator pinned an older index', async () => {
     const program = new Command();
     registerTraceQueries(program);

@@ -1414,7 +1414,7 @@ export default {
   'loop.context.attempt.rejected': 'Rejected by provider',
   'loop.context.attempt.reserved': 'Reserved · awaiting confirmation',
   'loop.context.attempt.unknown': 'Outcome unknown',
-  'loop.context.attempt.run': 'Run {{run}} · Attempt {{attempt}}',
+  'loop.context.attempt.iteration': 'Iteration {{iterationNo}} · Attempt {{attempt}}',
   'loop.context.attempt.summary': 'Model attempts',
   'loop.context.attempt.more': 'Showing the {{count}} most recent attempts.',
   'loop.context.attempt.counts': 'Input {{input}} · Output {{output}}',

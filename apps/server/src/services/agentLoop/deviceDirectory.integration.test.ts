@@ -207,7 +207,7 @@ async function setup(
           originTurn: turnId,
           ownerTurn: turnId,
           target: deviceId,
-          runNo: 1,
+          iterationNo: 1,
           deadlineMs: BigInt(Date.now() + 60000),
           definitionVersion: tool.version,
           dispatchId: 'dispatch-dir',

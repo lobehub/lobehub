@@ -429,7 +429,7 @@ describe('share projection', () => {
 
 const fixture = createTurnFixture({ db, userId, store, deployment, send });
 
-describe('coordinated multi-run turn', () => {
+describe('coordinated multi-iteration turn', () => {
   it('loads authorized instructions, keeps source versions, and fences a removed instruction before any dispatch', async () => {
     const docs = new AgentDocumentModel(db, userId);
     const doc = await docs.create(agentId, 'IDENTITY.md', 'private identity', {
@@ -742,7 +742,7 @@ describe('coordinated multi-run turn', () => {
       model: acquired.model,
       provider: acquired.provider,
       plan: resumed.plan,
-      runNo: 2,
+      iterationNo: 2,
       requestKey: 'request2',
       planDigest: 'digest2',
     });
@@ -753,7 +753,7 @@ describe('coordinated multi-run turn', () => {
       finishReason: 'stop',
       runs: [
         {
-          runNo: 1,
+          iterationNo: 1,
           attemptId: 'model-1',
           model: model.model,
           provider: model.provider,
@@ -764,7 +764,7 @@ describe('coordinated multi-run turn', () => {
           },
         },
         {
-          runNo: 2,
+          iterationNo: 2,
           attemptId: 'model-2',
           model: model.model,
           provider: model.provider,

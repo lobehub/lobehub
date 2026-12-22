@@ -127,7 +127,7 @@ message StreamModelRequest {
   repeated ModelMessage messages = 6;
   string system_role = 7;
   Plan plan = 8;
-  uint32 run_no = 9;
+  uint32 iteration_no = 9;
   string request_key = 10;
   string base_digest = 11;
   uint32 retain_prefix = 12;
@@ -217,7 +217,7 @@ message ConflictDetail {
 }
 
 message RunRecord {
-  uint32 run_no = 1;
+  uint32 iteration_no = 1;
   string attempt_id = 2;
   string provider = 3;
   string model = 4;

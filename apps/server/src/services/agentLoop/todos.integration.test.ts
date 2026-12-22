@@ -120,13 +120,13 @@ async function start(options?: Parameters<typeof send>[0]) {
   const { turnId, acquired, dispatch } = session;
   await dispatch();
   const plan = acquired.plan!;
-  let runNo = 0;
+  let iterationNo = 0;
   const batch = async (...mutations: Mutation[]) => {
-    runNo++;
+    iterationNo++;
     const entries = mutations.map(([apiName, args], index) => {
       const tool = plan.tools.find((t) => t.namespace === 'lobe-agent' && t.apiName === apiName)!;
       expect(tool).toMatchObject({ ordered: true, executor: 'adapter' });
-      const key = turnId + '-' + runNo + '-' + index;
+      const key = turnId + '-' + iterationNo + '-' + index;
       const argumentsJson = JSON.stringify(args);
       return {
         tool,
@@ -136,7 +136,7 @@ async function start(options?: Parameters<typeof send>[0]) {
           definitionVersion: tool.version,
           originTurn: turnId,
           ownerTurn: turnId,
-          runNo,
+          iterationNo,
           target: tool.target,
           deadlineMs: BigInt(Date.now() + 120000),
           argsDigest: Buffer.from(sha256(argumentsJson), 'hex'),
@@ -147,7 +147,7 @@ async function start(options?: Parameters<typeof send>[0]) {
     const registration = create(RegisterRequestSchema, {
       turnId,
       epoch: 1n,
-      registrationId: 'batch-' + runNo,
+      registrationId: 'batch-' + iterationNo,
       versions: plan.versions,
       proposals: entries.map(({ proposal }) => proposal),
     });
@@ -210,7 +210,7 @@ async function start(options?: Parameters<typeof send>[0]) {
 }
 
 describe('ordered todo tools without a plan document', () => {
-  it('uses the previous successful list in the batch and in later runs, including an explicit clear', async () => {
+  it('uses the previous successful list in the batch and in later iterations, including an explicit clear', async () => {
     const { batch } = await start();
     const [created, updated] = await batch(add('first'), begin);
     expect(created.state.todos.items).toEqual([{ text: 'first', status: 'todo' }]);

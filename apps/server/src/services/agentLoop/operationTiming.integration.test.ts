@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 describe('operation timing evidence', () => {
-  it('pages retries and repeated runs without a snapshot or provider secrets', async () => {
+  it('pages retries and multiple iterations without a snapshot or provider secrets', async () => {
     const browser = {
       requestMs: 5,
       responseMs: 61,
@@ -54,7 +54,7 @@ describe('operation timing evidence', () => {
           turnId: id,
           requestKey: 'dispatch-' + n,
           epoch: n === 3 ? 2 : 1,
-          runNo: 1,
+          iterationNo: n === 3 ? 2 : 1,
           model: 'test',
           provider: 'local',
           createdAt: new Date(200 + n),
@@ -82,17 +82,18 @@ describe('operation timing evidence', () => {
       attempts: [
         {
           attemptId: 'try-1',
+          iterationNo: 1,
           status: 'failed',
           timing: { providerSentAtMs: 206, providerResponseAtMs: 220 },
         },
-        { attemptId: 'try-2', reservedAtMs: 202 },
+        { attemptId: 'try-2', iterationNo: 1, reservedAtMs: 202 },
       ],
     });
     expect(page.attempts[1].timing).toBeUndefined();
     expect(page.attempts[0].timing?.firstTextAtMs).toBeUndefined();
     expect(JSON.stringify(page)).not.toContain('never-return');
     const last = await operationTiming(db, op, { offset: page.nextOffset!, limit: 2 });
-    expect(last.attempts).toMatchObject([{ epoch: 2, attemptId: 'try-3' }]);
+    expect(last.attempts).toMatchObject([{ epoch: 2, attemptId: 'try-3', iterationNo: 2 }]);
     expect(last.nextOffset).toBeUndefined();
   });
 });

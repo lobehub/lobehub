@@ -21,7 +21,7 @@ import {
 
 import { decode, fenced, type LockedTurn, sha256 } from './state';
 
-type Entry = { message: ModelMessage; run?: RunRecord; runNo: number; toolStatus?: string };
+type Entry = { message: ModelMessage; run?: RunRecord; iterationNo: number; toolStatus?: string };
 
 export function policyNotice(reason: string) {
   if (reason === 'tool_call_repeat_limit')
@@ -120,14 +120,15 @@ export async function closeHistory(turn: LockedTurn, result: ModelResult, entrie
   const index = entries.findLastIndex(({ message }) => message.role === 'assistant');
   const last = entries[index];
   if (!last) return;
-  const runNo = last.runNo;
+  const iterationNo = last.iterationNo;
   if (
     last.run &&
     last.message.toolCalls.length &&
     !entries.slice(index + 1).some(({ message }) => message.role === 'tool')
   ) {
     const tools = await lastGroup(turn, last.run);
-    if (tools.length) entries.splice(index + 1, 0, ...tools.map((tool) => ({ ...tool, runNo })));
+    if (tools.length)
+      entries.splice(index + 1, 0, ...tools.map((tool) => ({ ...tool, iterationNo })));
     // A malformed or over-budget proposal never registered. Keep the raw
     // provider output in the trace without inventing a tool in chat history.
     else last.message = create(ModelMessageSchema, { ...last.message, toolCalls: [] });
@@ -153,7 +154,7 @@ export async function closeHistory(turn: LockedTurn, result: ModelResult, entrie
       if (seen.has(command.messageId)) continue;
       seen.add(command.messageId);
       entries.push({
-        runNo,
+        iterationNo,
         message: create(ModelMessageSchema, {
           role: 'user',
           id: command.messageId,
@@ -164,11 +165,11 @@ export async function closeHistory(turn: LockedTurn, result: ModelResult, entrie
   }
   if (index !== entries.length - 1) {
     entries.push({
-      runNo,
+      iterationNo,
       message: create(ModelMessageSchema, {
         role: 'assistant',
         content: explanation ?? '',
-        id: 'terminal/' + runNo,
+        id: 'terminal/' + iterationNo,
       }),
     });
   } else if (explanation) {
