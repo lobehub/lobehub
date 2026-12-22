@@ -1,4 +1,5 @@
 import type { ChatModelCard } from '@lobechat/types';
+import { isOnServerSide } from '@lobechat/utils/env';
 import { ModelProvider } from 'model-bank';
 import type { ChatResponse, Tool } from 'ollama/browser';
 import { Ollama } from 'ollama/browser';
@@ -45,8 +46,6 @@ export const params = {
 
 const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434';
 const PROBE_TIMEOUT = 5000;
-
-const isBrowser = () => typeof window !== 'undefined' && typeof document !== 'undefined';
 
 export class LobeOllamaAI implements LobeRuntimeAI {
   private client: Ollama;
@@ -184,7 +183,7 @@ export class LobeOllamaAI implements LobeRuntimeAI {
 
       // In the browser the probe bypasses CORS response reading, so a resolved
       // probe means Ollama is running and the real request was blocked instead.
-      if (isBrowser()) {
+      if (!isOnServerSide) {
         return AgentRuntimeError.chat({
           error: {
             ...errorDetail,
@@ -218,7 +217,7 @@ export class LobeOllamaAI implements LobeRuntimeAI {
    * apart from "service up but response blocked".
    */
   private async isReachable(): Promise<boolean> {
-    if (!isBrowser()) {
+    if (isOnServerSide) {
       try {
         await this.client.list();
         return true;
