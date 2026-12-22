@@ -7,6 +7,7 @@ import { removeRouter } from './remove';
 import { transferRouter } from './transfer';
 import { updateRouter } from './update';
 import { uploadRouter } from './upload';
+import { usagesRouter } from './usages';
 
 export const fileRouter = mergeRouters(
   uploadRouter,
@@ -16,6 +17,7 @@ export const fileRouter = mergeRouters(
   orphansRouter,
   updateRouter,
   transferRouter,
+  usagesRouter,
 );
 
 export type FileRouter = typeof fileRouter;

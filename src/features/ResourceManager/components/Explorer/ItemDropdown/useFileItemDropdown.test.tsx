@@ -94,7 +94,12 @@ vi.mock('@/store/tree', () => ({
   }),
 }));
 
-vi.mock('@/services/file', () => ({ fileService: { getFile: mocks.getFile } }));
+vi.mock('@/services/file', () => ({
+  fileService: {
+    getFile: mocks.getFile,
+    getFileUsages: vi.fn(async () => ({ hiddenCount: 0, items: [] })),
+  },
+}));
 vi.mock('@/utils/client/downloadFile', () => ({ downloadFile: mocks.downloadFile }));
 
 const { useFileItemDropdown } = await import('./useFileItemDropdown');

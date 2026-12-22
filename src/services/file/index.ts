@@ -15,6 +15,9 @@ import {
   type UploadFileParams,
 } from '@/types/files';
 
+/** Files one `countFileUsages` request covers; matches the server's cap. */
+const FILE_USAGE_COUNT_CHUNK = 200;
+
 interface CreateFileParams extends Omit<UploadFileParams, 'hash' | 'url'> {
   conversationAgentId?: string;
   /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
@@ -88,6 +91,25 @@ export class FileService {
 
   removeFiles = async (ids: string[]): Promise<void> => {
     await lambdaClient.file.removeFiles.mutate({ ids });
+  };
+
+  /** The places a file is used in that the caller can open, and how many others there are. */
+  getFileUsages = async (id: string) => lambdaClient.file.getFileUsages.query({ id });
+
+  /**
+   * Places using each file, visible to the caller or not; unused files are absent.
+   * Split into requests the server accepts, so any selection size works.
+   */
+  countFileUsages = async (ids: string[]): Promise<Record<string, number>> => {
+    const unique = [...new Set(ids)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += FILE_USAGE_COUNT_CHUNK) {
+      chunks.push(unique.slice(i, i + FILE_USAGE_COUNT_CHUNK));
+    }
+    const results = await Promise.all(
+      chunks.map((chunk) => lambdaClient.file.countFileUsages.query({ ids: chunk })),
+    );
+    return Object.assign({}, ...results);
   };
 
   /** The caller's unlinked files: uploads whose owner is gone but that still count toward storage. */

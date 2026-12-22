@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import RepoIcon from '@/components/LibIcon';
+import { confirmDeleteFiles } from '@/features/ResourceManager/components/FileUsage/confirmDelete';
 import { useKnowledgeBaseListContext } from '@/features/ResourceManager/components/KnowledgeBaseListProvider';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal';
@@ -201,20 +202,16 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
             return;
           }
 
-          confirmModal({
-            cancelText: t('cancel', { ns: 'common' }),
+          await confirmDeleteFiles({
             content: t(
               selectAllState === 'all'
                 ? 'FileManager.actions.confirmDeleteAllFiles'
                 : 'FileManager.actions.confirmDeleteMultiFiles',
               { count: selectCount },
             ),
-            okButtonProps: {
-              danger: true,
-            },
-            okText: t('delete', { ns: 'common' }),
+            count: selectCount,
             onOk: handleDelete,
-            title: t('delete', { ns: 'common' }),
+            resolveIds: resolveSelectedResourceIds,
           });
         },
       },
