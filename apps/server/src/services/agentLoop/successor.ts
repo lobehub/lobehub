@@ -384,7 +384,13 @@ export async function startSuccessor(
           if (!saved) fenced();
         }
         if (candidate) await confirmControl(tx, turnId, next, candidate);
-        await grant.bind(tx);
+        await grant.bind(tx, {
+          id: branch.id,
+          generation,
+          workspaceId: row.workspaceId,
+          topicId: row.topicId,
+          threadId: row.threadId,
+        });
         await enqueue(tx, turnId, next, 'start');
         return true;
       });

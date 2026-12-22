@@ -1,6 +1,6 @@
 import { RequestTrigger, ThreadType } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
@@ -16,11 +16,13 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 
 import { AiAgentService } from '../aiAgent';
 import * as legacySetup from '../aiAgent/pipeline/turnSetup';
 import { hasPriorAdmission } from './admission';
 import { negotiate } from './capabilities';
+import { drainDeletedTurns } from './cleanup';
 import { clearDeliveries } from './delivery.testHelper';
 import * as materials from './materials';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
@@ -282,6 +284,57 @@ describe('engine selection through the public service', () => {
     expect(await db.select().from(topics).where(eq(topics.userId, userId))).toEqual([]);
     expect(await db.select().from(messages).where(eq(messages.userId, userId))).toEqual([]);
   });
+  it.each(['topic', 'thread', 'newer'])(
+    'retires only the deleted operation branch (%s)',
+    async (kind) => {
+      await db
+        .insert(topics)
+        .values({ id: topicId, userId, agentId, metadata: { harness: 'go-v1' } });
+      if (kind === 'thread')
+        await db
+          .insert(messages)
+          .values({ id: userMessageId, role: 'user', topicId, userId, content: 'base' });
+      const appContext = {
+        topicId,
+        ...(kind === 'thread' && {
+          newThread: { sourceMessageId: userMessageId, type: ThreadType.Continuation },
+        }),
+      };
+      const exec = (commandId: string) =>
+        new AiAgentService(db, userId).execAgent({ ...request, commandId, appContext });
+      const { operationId, createdThreadId } = await exec('missing-op-' + kind);
+      onTestFinished(async () => {
+        await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, operationId));
+      });
+      const head = () => branchHead(db, { userId }, topicId, createdThreadId);
+      const before = await head();
+      expect(before?.activeTurnId).toBe(operationId);
+      await db.delete(agentOperations).where(eq(agentOperations.id, operationId));
+      if (kind === 'newer') {
+        const next = { ...before!, generation: before!.generation + 1, activeTurnId: 'successor' };
+        await writeBranch(db, { userId }, topicId, createdThreadId, before!, next);
+        await db
+          .update(topics)
+          .set({
+            metadata: sql`jsonb_set(${topics.metadata},'{runningOperation,operationId}','"successor"'::jsonb)`,
+          })
+          .where(eq(topics.id, topicId));
+      }
+      await db
+        .update(agentLoopOutbox)
+        .set({ nextAt: new Date(0) })
+        .where(eq(agentLoopOutbox.turnId, operationId));
+      await drainDeletedTurns(db, deployment.LOOP_DEPLOYMENT_ID);
+      expect((await head())?.activeTurnId).toBe(kind === 'newer' ? 'successor' : null);
+      const [source] = await db.select().from(topics).where(eq(topics.id, topicId));
+      if (kind === 'newer')
+        expect(source.metadata?.runningOperation?.operationId).toBe('successor');
+      if (kind === 'topic') {
+        expect(source.metadata?.runningOperation).toBeNull();
+        expect((await exec('next')).operationId).not.toBe(operationId);
+      }
+    },
+  );
   it('returns the original thread for retries and rolls back failed branches', async () => {
     await db
       .insert(topics)

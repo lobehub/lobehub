@@ -322,6 +322,25 @@ describe('durable single-model turn', () => {
     },
   );
 
+  it.skipIf(process.env.TEST_SERVER_DB !== '1')(
+    'settles against a frozen receipt without holding the operation across databases',
+    async () => {
+      await store.acquire(acquire);
+      await store.dispatch(dispatch);
+      vi.mocked(settleAgentRunFee).mockImplementationOnce(async () => {
+        // A quota transaction can already own the Cloud hold and must be able
+        // to lock this operation to decide whether a stop still applies.
+        const [source] = await db
+          .select()
+          .from(agentOperations)
+          .where(eq(agentOperations.id, 'turn'))
+          .for('update', { noWait: true });
+        expect(loopState(source, 'loop-test')).toMatchObject({ pending: true, phase: 'committed' });
+      });
+      await store.commit(commit());
+      expect(loopState(await operation(), 'loop-test')).toMatchObject({ pending: false });
+    },
+  );
   it('recovers failed settlement without touching the provider or losing the answer', async () => {
     await store.acquire(acquire);
     await store.dispatch(dispatch);

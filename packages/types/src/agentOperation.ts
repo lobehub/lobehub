@@ -18,7 +18,16 @@ export type LoopReservation = {
   slotMode: 'enforced' | 'counted' | 'exempt';
   holdRequested: boolean;
   phase: 'preparing' | 'bound' | 'released' | 'needs_review' | 'settled';
-  lastError?: 'RELEASE_FAILED' | null;
+  lastError?: 'RELEASE_FAILED' | 'TIMING_MISSING' | null;
+  detachedAt?: string;
+  /** The branch generation at admission. Lease generations can advance independently. */
+  branch?: {
+    id: string;
+    generation: number;
+    topicId: string;
+    threadId?: string | null;
+    workspaceId?: string | null;
+  };
   reason?: string;
   durationMs?: number;
 };

@@ -794,7 +794,13 @@ export async function acceptLoopTurn(
           if (!saved) conflict();
         }
         if (candidate) await confirmControl(db, operationId, state, candidate);
-        await grant.bind(db);
+        await grant.bind(db, {
+          id: branch.id,
+          generation: branch.generation,
+          workspaceId,
+          topicId: turn.topicId,
+          threadId: appContext?.threadId,
+        });
         return {
           createdThreadId,
           startPending: state.startPending,

@@ -10,6 +10,7 @@ import {
   dueQueue,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { detachMissingTurn } from '@/database/utils/loopBranch';
 import { attachedOperationSource, hasLoopState } from '@/database/utils/operationSource';
 
 import { cleanupBatchSize, startQueuePoll } from './cleanupSchedule';
@@ -71,7 +72,21 @@ export async function drainDeletedTurns(db: LobeChatDatabase, deployment: string
       const h = job.handoff;
       if (h?.kind !== 'reservation' || h.phase !== 'bound')
         throw new Error('Missing bound admission');
+      await detachMissingTurn(db, job.turnId, h);
       if (h.slotMode !== 'exempt') await releaseAgentRunSlot(h.userId, job.turnId);
+      if (h.holdRequested && (!h.reason || h.durationMs === undefined)) {
+        // No duration survived. Neither a charge nor a refund is justified.
+        // Keep the original reservation key available for reconciliation.
+        await db
+          .update(jobs)
+          .set({
+            handoff: sql`${jobs.handoff} || '{"lastError":"TIMING_MISSING"}'::jsonb`,
+            nextAt: sql`now()+interval '1 day'`,
+          })
+          .where(owned);
+        console.warn('[AgentLoop] Missing interruption evidence', { job: job.id });
+        continue;
+      }
       await settleAgentRunFee({
         operationId: job.turnId,
         userId: h.userId,

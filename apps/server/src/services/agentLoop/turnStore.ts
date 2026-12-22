@@ -73,6 +73,7 @@ import {
   assertStillAuthorized,
   controlledTurn,
   readCommands,
+  readTurn,
   withLockedTurn,
   writeState,
 } from './transaction';
@@ -549,21 +550,36 @@ export class TurnStore {
   }
 
   async settle(turnId: string) {
-    await this.locked(turnId, async (turn) => {
-      const { row, state } = turn;
-      if (!state.pending || state.phase !== 'committed') return;
-      if (usesSlot(turn)) await releaseAgentRunSlot(row.userId, row.id);
-      await settleAgentRunFee({
-        durationMs:
-          row.processingTimeMs === null
-            ? undefined
-            : Math.max(0, row.processingTimeMs - (state.waitDurationMs ?? 0)),
-        operationId: row.id,
-        reason: state.billingReason ?? row.status,
-        userId: row.userId,
-      });
-      if (state.branchId) await markSettled(turn.db, row.id);
-      await writeState(turn, { ...state, pending: false });
+    // The seal freezes the amount and reason. A Cloud quota check can hold
+    // the billing lock while it conditionally submits a stop to the host.
+    // Never take that same lock from inside an operation transaction.
+    const sealed = await readTurn(this.db, this.deployment, turnId);
+    const { row, state } = sealed;
+    if (!state.pending || state.phase !== 'committed') return;
+    if (usesSlot(sealed)) await releaseAgentRunSlot(row.userId, row.id);
+    await settleAgentRunFee({
+      durationMs:
+        row.processingTimeMs === null
+          ? undefined
+          : Math.max(0, row.processingTimeMs - (state.waitDurationMs ?? 0)),
+      operationId: row.id,
+      reason: state.billingReason ?? row.status,
+      userId: row.userId,
+    });
+    // External settlement is idempotent by operation. ACK only that exact
+    // seal and retain any approval or follow-up received during the call.
+    await this.locked(turnId, async (current) => {
+      if (!current.state.pending) return;
+      if (
+        current.state.phase !== 'committed' ||
+        current.row.userId !== row.userId ||
+        current.state.commandDigest !== state.commandDigest ||
+        current.state.commitId !== state.commitId ||
+        current.state.commitDigest !== state.commitDigest
+      )
+        fenced();
+      if (current.state.branchId) await markSettled(current.db, row.id);
+      await writeState(current, { ...current.state, pending: false });
     });
   }
 

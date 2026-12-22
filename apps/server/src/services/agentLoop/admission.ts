@@ -31,7 +31,7 @@ type Grant = {
   fresh: boolean;
   check: (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) => void;
   reserve: (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) => Promise<void>;
-  bind: (tx: LobeChatDatabase) => Promise<void>;
+  bind: (tx: LobeChatDatabase, branch: NonNullable<LoopReservation['branch']>) => Promise<void>;
 };
 
 function unavailable(): never {
@@ -59,8 +59,8 @@ const matches = ({ turnId, holderId, deploymentId }: Ticket) =>
   );
 const decision = (next: LoopReservation['phase'], error?: string) =>
   sql`${grants.handoff} || ${JSON.stringify({ phase: next, lastError: error ?? null })}::jsonb`;
-const bindReservation = () => ({
-  handoff: decision('bound'),
+const bindReservation = (branch?: LoopReservation['branch']) => ({
+  handoff: sql`${decision('bound')} || ${JSON.stringify({ branch })}::jsonb`,
   nextAt: sql`now()+interval '2 minutes'`,
 });
 
@@ -182,6 +182,8 @@ async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true
       // the committed loop metadata proves that the hold was bound.
       .where(and(eq(agentOperations.id, turnId), hasLoopState()));
     if (committed) {
+      // A bound ticket already has its immutable admission generation.
+      // Never replace it with the (possibly advanced) lease generation.
       await tx.update(grants).set(bindReservation()).where(matches(ticket));
       return;
     }
@@ -252,6 +254,7 @@ export async function freezeSettlement(
         eq(grants.turnId, turnId),
         eq(grants.kind, 'admission'),
         eq(phase, 'bound'),
+        sql`not jsonb_exists(${grants.handoff},'detachedAt')`,
         isNull(grants.ackAt),
       ),
     );
@@ -336,11 +339,11 @@ export async function withAdmission<T>(
           .set({ nextAt: sql`now()+interval '2 minutes'` })
           .where(matches(ticket));
       }),
-    bind: async (tx) => {
+    bind: async (tx, branch) => {
       if (!ticket || !route || bound) unavailable();
       const [owned] = await tx
         .update(grants)
-        .set(bindReservation())
+        .set(bindReservation(branch))
         .where(matches(ticket))
         .returning({ id: grants.turnId });
       if (!owned) unavailable();

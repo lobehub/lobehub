@@ -171,7 +171,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, ownerId));
   await db.delete(jobs).where(deployment);
 });
-describe('deletion obligations without triggers or cascading outbox keys', () => {
+describe('deletion obligations independent of the operation lifetime', () => {
   it('keeps only an anonymous prefix, retries storage and fences a late PUT after cascade', async () => {
     await admit();
     await archive();
@@ -283,6 +283,80 @@ describe('deletion obligations without triggers or cascading outbox keys', () =>
     expect(await settle()).toBe(false);
     expect(mocks.fee).toHaveBeenCalledTimes(11);
     expect(await pending()).toEqual([]);
+  });
+  it.each(['active', 'resumed', 'delete-topic', 'cascade'])(
+    'freezes billable runtime at the deletion boundary (%s)',
+    async (mode) => {
+      const personal = mode !== 'cascade';
+      const resumed = mode === 'resumed';
+      await admit(
+        { phase: 'dispatched', pending: true, waitDurationMs: resumed ? 60_000 : 0 },
+        personal,
+      );
+      await bind(personal);
+      if (resumed) await freezeSettlement(db, turnId, 'interrupted', 1_000, true);
+      await db
+        .update(ops)
+        .set({
+          startedAt: sql`clock_timestamp() - ${resumed ? 100 : 40} * interval '1 second'`,
+          processingTimeMs: null,
+          status: 'idle',
+        })
+        .where(eq(ops.id, turnId));
+      if (mode === 'cascade') await purgeWorkspace();
+      else if (mode === 'delete-topic') await db.delete(topics).where(eq(topics.id, topicId));
+      else await db.delete(ops).where(eq(ops.id, turnId));
+      await due();
+      await settle();
+      expect(mocks.fee).toHaveBeenCalledTimes(1);
+      const [receipt] = mocks.fee.mock.calls[0];
+      expect(receipt).toMatchObject({ reason: 'interrupted', operationId: turnId, userId });
+      expect(receipt.durationMs).toBeGreaterThanOrEqual(39_900);
+      expect(receipt.durationMs).toBeLessThan(50_000);
+    },
+  );
+  it('rolls back deletion evidence and preserves the earliest confirmed interruption', async () => {
+    await admit({ phase: 'claimed', pending: true, waitDurationMs: 0 }, true);
+    await bind(true);
+    await db
+      .update(ops)
+      .set({ startedAt: sql`clock_timestamp() - interval '1 second'`, status: 'idle' })
+      .where(eq(ops.id, turnId));
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.delete(ops).where(eq(ops.id, turnId));
+        throw new Error('rollback');
+      }),
+    ).rejects.toThrow('rollback');
+    expect((await pending())[0].handoff).not.toHaveProperty('detachedAt');
+    await db.delete(topics).where(eq(topics.id, topicId));
+    const detached = (await pending())[0].handoff;
+    expect(detached).toMatchObject({ reason: 'interrupted', detachedAt: expect.any(String) });
+    await db.update(ops).set({ startedAt: createdAt }).where(eq(ops.id, turnId));
+    await db.delete(ops).where(eq(ops.id, turnId));
+    expect((await pending())[0].handoff).toEqual(detached);
+    await due();
+    await settle();
+    expect(mocks.fee.mock.calls[0][0].durationMs).toBeLessThan(30_000);
+  });
+  it('does not reuse a park receipt after a resumed operation loses its clock', async () => {
+    await admit({ phase: 'dispatched', pending: true }, true);
+    await bind(true);
+    await freezeSettlement(db, turnId, 'interrupted', 75, true);
+    await db.update(ops).set({ startedAt: null }).where(eq(ops.id, turnId));
+    await db.delete(ops).where(eq(ops.id, turnId));
+    await due();
+    await settle();
+    expect(mocks.fee).not.toHaveBeenCalled();
+    expect((await pending())[0].handoff).toMatchObject({ lastError: 'TIMING_MISSING' });
+  });
+  it('keeps an unprovable fee pending instead of treating it as a zero duration', async () => {
+    await bind(true);
+    await settle();
+    expect(mocks.fee).not.toHaveBeenCalled();
+    expect(await pending()).toMatchObject([
+      { handoff: { kind: 'reservation', lastError: 'TIMING_MISSING' } },
+    ]);
   });
   it('releases the slot and preserves confirmed runtime excluding active and completed waits', async () => {
     await admit({ phase: 'parked', pending: true }, true);
