@@ -24,7 +24,7 @@ import InterestsRow from './features/InterestsRow';
 import PasswordRow from './features/PasswordRow';
 import ProfileRow from './features/ProfileRow';
 import SessionList from './features/SessionList';
-import SignOutAllDevicesRow from './features/SignOutAllDevicesRow';
+import SignOutAllDevicesButton from './features/SignOutAllDevicesButton';
 import SSOProvidersList from './features/SSOProvidersList';
 import UsernameRow from './features/UsernameRow';
 
@@ -138,12 +138,13 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
         </Flexbox>
       </Form.Group>
       {isLogin && !isDesktop && (
-        <Form.Group collapsible={false} title={t('profile.security')} variant={'filled'}>
-          <Flexbox>
-            <SessionList />
-            <Divider style={{ margin: 0 }} />
-            <SignOutAllDevicesRow />
-          </Flexbox>
+        <Form.Group
+          collapsible={false}
+          extra={<SignOutAllDevicesButton />}
+          title={t('profile.sessions.title')}
+          variant={'filled'}
+        >
+          <SessionList />
         </Form.Group>
       )}
     </>

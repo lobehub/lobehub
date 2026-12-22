@@ -13,8 +13,6 @@ import { useClientDataSWR } from '@/libs/swr';
 import { userService } from '@/services/user';
 import { useUserStore } from '@/store/user';
 
-import ProfileRow from './ProfileRow';
-
 dayjs.extend(relativeTime);
 
 const SESSIONS_KEY = 'user-auth-sessions';
@@ -108,26 +106,26 @@ SessionRow.displayName = 'SessionRow';
  * sign-ins are app authorizations, ended by "sign out of all devices".
  */
 const SessionList = memo(() => {
-  const { t } = useTranslation('auth');
   const { data, isLoading, mutate } = useClientDataSWR(SESSIONS_KEY, () =>
     userService.listSessions(),
   );
 
-  return (
-    <ProfileRow anchor={'profile-sessions'} label={t('profile.sessions.title')}>
-      {isLoading || !data ? (
+  if (isLoading || !data)
+    return (
+      <Flexbox paddingBlock={12}>
         <SkeletonBar height={22} width={240} />
-      ) : (
-        <Flexbox flex={1} style={{ minWidth: 0 }}>
-          {data.map((session, index) => (
-            <Fragment key={session.id}>
-              {index > 0 && <Divider style={{ margin: 0 }} />}
-              <SessionRow session={session} onRevoked={() => void mutate()} />
-            </Fragment>
-          ))}
-        </Flexbox>
-      )}
-    </ProfileRow>
+      </Flexbox>
+    );
+
+  return (
+    <Flexbox>
+      {data.map((session, index) => (
+        <Fragment key={session.id}>
+          {index > 0 && <Divider style={{ margin: 0 }} />}
+          <SessionRow session={session} onRevoked={() => void mutate()} />
+        </Fragment>
+      ))}
+    </Flexbox>
   );
 });
 
