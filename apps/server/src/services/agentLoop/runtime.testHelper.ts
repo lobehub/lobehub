@@ -149,6 +149,8 @@ const client = {
     },
     append: async ({ turnId, command, digest }) => {
       const head = inspect(turnId!);
+      // The service cannot queue a command for a turn it never started.
+      if (!head.found) throw new ConnectError('turn is absent', Code.NotFound);
       const prior = actions(turnId!).get(command!.commandId!);
       if (prior && prior.digest !== (digest ?? ''))
         throw new ConnectError('KEY_REUSED', Code.AlreadyExists);
@@ -162,8 +164,6 @@ const client = {
         if (cmd.kind === 'stop') head.stopRequested = true;
         if (cmd.kind === 'switch') head.latestSwitch = cmd;
         actions(turnId!).set(cmd.commandId, { command: cmd, digest: digest ?? '' });
-        head.found = true;
-        mock.heads.set(turnId!, head);
       }
       return {
         phase: head.phase,

@@ -201,7 +201,7 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
     deliveries(turnId).filter((item) => item.eventId === childStartPrefix + actionId),
   ).toHaveLength(1);
   const source = { kind: 'child' as const, sourceId: actionId, parentTurn: turnId, dispatchId };
-  const run = async () => {
+  const admit = async () => {
     const start = delegate
       ? createAdmissionFixture(
           db,
@@ -224,9 +224,13 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
     const retry = vi.fn(exec);
     await launchChild(db, deployment, turnId, childStartPrefix + actionId, retry);
     expect(retry).not.toHaveBeenCalled();
+    return { start, params };
+  };
+  const run = async () => {
+    const { start, params } = await admit();
     return createTurnFixture({ db, deployment, userId, store, send: start })(false, params);
   };
-  return { source, turnId, run, root };
+  return { source, turnId, admit, run, root };
 }
 
 describe('child operation admission and delivery', () => {
@@ -312,6 +316,50 @@ describe('child operation admission and delivery', () => {
       stopRequested: true,
       acceptedSeq: 2,
     });
+  });
+  it.each(['waiting_for_human', 'waiting_for_client', 'waiting_for_async_tool'] as const)(
+    'stops a child that is parked in %s when its parent is cancelled',
+    async (status) => {
+      const { turnId, run } = await dispatchChild(true);
+      const child = await run();
+      await db.update(agentOperations).set({ status }).where(eq(agentOperations.id, child.turnId));
+      await cancelChildren(db, deployment, turnId);
+      expect((await readTurn(db, deployment, child.turnId)).state.stopRequested).toBe(true);
+    },
+  );
+  it('closes a child that the worker never started and reports it to the parent', async () => {
+    const { turnId, admit } = await dispatchChild();
+    // Admitted in PostgreSQL, but the first Start never reached the worker.
+    await admit();
+    await cancelChildren(db, deployment, turnId);
+    const [child] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.parentOperationId, turnId));
+    expect(child.status).toBe('interrupted');
+    const [thread] = await db.select().from(threads).where(eq(threads.id, child.threadId!));
+    expect(thread.status).toBe(ThreadStatus.Cancel);
+    expect(deliveries(child.id).map((item) => item.kind)).toContain('child-complete');
+    await deliverChild(db, deployment, child.id);
+    expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
+      status: 'cancelled',
+    });
+    await cancelChildren(db, deployment, turnId);
+  });
+  it('retries a cancellation the worker could not accept without holding back siblings', async () => {
+    const { turnId, run } = await dispatchChild(true);
+    const child = await run();
+    const missing = 'op_go_' + 'c'.repeat(32);
+    const [row] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, child.turnId));
+    // Its execution namespace is gone, so only reconciliation may close it.
+    await db.insert(agentOperations).values({ ...row, id: missing, createdAt: new Date(0) });
+    await expect(cancelChildren(db, deployment, turnId)).rejects.toMatchObject({
+      code: Code.Unavailable,
+    });
+    expect((await readTurn(db, deployment, child.turnId)).state.stopRequested).toBe(true);
   });
   it('rejects a forged parent, mismatched dispatch and exhausted ancestry', async () => {
     await expect(send({ parentOperationId: 'op_go_forged' })).rejects.toMatchObject({
