@@ -13,8 +13,21 @@ import { agentSignalService } from '@/services/agentSignal';
 import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
 
-/** How often a running capture re-checks its topic state. */
+/** How often a running capture re-checks its topic state, at first and once it runs long. */
 const RUNNING_REFRESH_MS = 5000;
+const LONG_RUNNING_REFRESH_MS = 30_000;
+const LONG_RUNNING_AFTER_MS = 3 * 60_000;
+/** Past this the bar stops polling; reopening the conversation checks again. */
+const REFRESH_TIMEOUT_MS = 30 * 60_000;
+
+/** Poll interval for a capture state: backs off, then stops; settled states never poll. */
+const getRefreshInterval = (state?: TopicSkillCaptureState) => {
+  if (state?.status !== 'running') return 0;
+  const elapsed = Date.now() - new Date(state.at).getTime();
+  if (elapsed > REFRESH_TIMEOUT_MS) return 0;
+
+  return elapsed > LONG_RUNNING_AFTER_MS ? LONG_RUNNING_REFRESH_MS : RUNNING_REFRESH_MS;
+};
 /** Tools named in the offer, so the sentence stays one line on desktop. */
 const OFFER_TOOL_LIMIT = 3;
 
@@ -59,7 +72,8 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, revision, topicId
     ['skill-capture-suggestion', agentId, topicId, revision],
     () => agentSignalService.getSkillCaptureSuggestion({ agentId, topicId }),
     {
-      refreshInterval: (latest) => (latest?.state?.status === 'running' ? RUNNING_REFRESH_MS : 0),
+      refreshInterval: (latest) => getRefreshInterval(latest?.state),
+      refreshWhenHidden: false,
       revalidateOnFocus: false,
     },
   );

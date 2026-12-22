@@ -1,8 +1,9 @@
 import { messagePlugins, messages, topics } from '@lobechat/database/schemas';
-import type { TopicSkillCaptureState } from '@lobechat/types';
+import { isAgentOperationInFlight, type TopicSkillCaptureState } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertAgentUsableBy } from '@/database/utils/agent-access';
@@ -27,6 +28,17 @@ import {
 const MAX_EXTRA_SOURCES = 2;
 /** Tools named in the suggestion copy. */
 const SUGGESTION_TOOL_LIMIT = 5;
+/**
+ * How long a `running` state may lack a live run behind it: covers dispatch before the
+ * operation exists, and the gap between a run finishing and its outcome being recorded.
+ */
+const RUNNING_GRACE_MS = 2 * 60_000;
+/** Completion reasons of a run that only paused; its outcome is still to come. */
+const PAUSED_REASONS = new Set([
+  'waiting_for_async_tool',
+  'waiting_for_client',
+  'waiting_for_human',
+]);
 
 export interface SkillCaptureSuggestion {
   /** True when the entry should be offered: no state yet and the workflow repeats. */
@@ -163,10 +175,35 @@ export class SkillCaptureService {
     return new Map(rows.flatMap((row) => (row.state ? [[row.id, row.state] as const] : [])));
   }
 
+  /**
+   * Turns a stored `running` state into `failed` once no run stands behind it. A run that
+   * errors or is abandoned never reaches {@link recordCompletion}, so without this the entry
+   * would shimmer forever with no way to retry. Derived on read; nothing is written.
+   */
+  private async settleState(
+    state: TopicSkillCaptureState | undefined,
+  ): Promise<TopicSkillCaptureState | undefined> {
+    if (state?.status !== 'running') return state;
+
+    const operation = state.operationId
+      ? await new AgentOperationModel(this.db, this.userId, this.workspaceId).findById(
+          state.operationId,
+        )
+      : undefined;
+    // The inactivity watchdog settles a stuck operation, so an in-flight one is trusted.
+    if (operation && isAgentOperationInFlight(operation.status)) return state;
+
+    const failed: TopicSkillCaptureState = { ...state, status: 'failed' };
+    if (operation && operation.status !== 'done') return failed;
+
+    const since = operation?.completedAt?.getTime() ?? new Date(state.at).getTime();
+    return Date.now() - since > RUNNING_GRACE_MS ? failed : state;
+  }
+
   private async resolve(agentId: string, topicId: string): Promise<SuggestionDetail> {
     const [current] = await this.listWorkflows(agentId, { topicId });
     const states = await this.readStates([topicId]);
-    const state = states.get(topicId);
+    const state = await this.settleState(states.get(topicId));
     if (!current) return { ...EMPTY, ...(state ? { state } : {}) };
 
     const tools = current.toolKeys.slice(0, SUGGESTION_TOOL_LIMIT);
@@ -275,7 +312,9 @@ export class SkillCaptureService {
         onlyIf: (metadata) =>
           !metadata?.skillCapture ||
           metadata.skillCapture.status === 'failed' ||
-          metadata.skillCapture.status === 'dismissed',
+          metadata.skillCapture.status === 'dismissed' ||
+          // Stored as `running` but settled as failed on read: retry exactly that attempt.
+          metadata.skillCapture.at === detail.state?.at,
       },
     );
     if (claimed.length === 0) {
@@ -347,10 +386,15 @@ export class SkillCaptureService {
    *
    * Use when:
    * - A skill-management run marked `trigger: 'user'` completes
+   *
+   * Expects:
+   * - `reason` is the run's completion reason; a pause records nothing, and a run cut short
+   *   (interrupted, step limit) without a skill is a failure, not "already covered"
    */
-  recordCompletion = async (selfIteration: SelfIterationCompletionPayload) => {
+  recordCompletion = async (selfIteration: SelfIterationCompletionPayload, reason?: string) => {
     const { marker } = selfIteration;
     if (marker.kind !== 'skill' || marker.trigger !== 'user' || !marker.topicId) return;
+    if (reason && PAUSED_REASONS.has(reason)) return;
 
     const skill = selfIteration.mutations.map((item) => readSkillMutation(item.data)).find(Boolean);
     const topicId = marker.topicId;
@@ -363,7 +407,7 @@ export class SkillCaptureService {
         skillCapture: {
           ...previous,
           at: new Date().toISOString(),
-          status: 'done',
+          status: skill || !reason || reason === 'done' ? 'done' : 'failed',
           ...skill,
         },
       },

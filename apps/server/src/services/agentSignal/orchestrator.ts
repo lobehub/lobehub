@@ -135,7 +135,7 @@ const createPolicyOptions = (
               context.db,
               context.userId,
               context.workspaceId,
-            ).recordCompletion(input.selfIteration);
+            ).recordCompletion(input.selfIteration, input.reason);
           } catch (error) {
             console.error('[AgentSignal] failed to record the skill capture outcome', error);
           }

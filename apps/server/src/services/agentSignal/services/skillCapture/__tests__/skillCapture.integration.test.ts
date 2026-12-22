@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agents, messagePlugins, messages, topics } from '@lobechat/database/schemas';
+import {
+  agentOperations,
+  agents,
+  messagePlugins,
+  messages,
+  topics,
+} from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +117,8 @@ describe('SkillCaptureService', () => {
   });
 
   afterEach(async () => {
+    // Operation rows outlive their user.
+    await db.delete(agentOperations).where(eq(agentOperations.id, 'op-skill'));
     await cleanupTestUser(db, userId);
     await cleanupTestUser(db, strangerId);
   });
@@ -212,6 +220,49 @@ describe('SkillCaptureService', () => {
         skillTitle: 'Daily report',
         status: 'done',
       });
+    });
+
+    /**
+     * ROOT CAUSE: a run that errors emits `agent.execution.failed`, which records nothing, so
+     * the entry stayed `running` forever and could not be retried.
+     */
+    it.each(['error', 'abandoned', 'interrupted'] as const)(
+      'reads a run that ended as %s as failed, and lets the user retry it',
+      async (status) => {
+        await seedTopic('t1', WORKFLOW);
+        await db.insert(agentOperations).values({ id: 'op-skill', status: 'running', userId });
+        const service = new SkillCaptureService(db, userId);
+
+        await service.capture(agentId, 't1');
+        expect((await service.getSuggestion(agentId, 't1')).state?.status).toBe('running');
+
+        await db.update(agentOperations).set({ status }).where(eq(agentOperations.id, 'op-skill'));
+        expect((await service.getSuggestion(agentId, 't1')).state?.status).toBe('failed');
+
+        await service.capture(agentId, 't1');
+        expect(mocks.enqueueSelfIterationRun).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('records a pause as nothing, and a run cut short without a skill as failed', async () => {
+      await seedTopic('t1', WORKFLOW);
+      const service = new SkillCaptureService(db, userId);
+      await service.capture(agentId, 't1');
+      const completion = {
+        artifacts: [],
+        marker: { agentId, kind: 'skill' as const, topicId: 't1', trigger: 'user' as const },
+        mutations: [],
+        userId,
+      };
+      const readStatus = async () =>
+        (await db.select().from(topics).where(eq(topics.id, 't1')))[0].metadata?.skillCapture
+          ?.status;
+
+      await service.recordCompletion(completion, 'waiting_for_async_tool');
+      expect(await readStatus()).toBe('running');
+
+      await service.recordCompletion(completion, 'interrupted');
+      expect(await readStatus()).toBe('failed');
     });
 
     it('dismissing hides the entry for the workflow', async () => {
