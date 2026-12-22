@@ -51,7 +51,7 @@ Three passes — precedent, outward, inward:
 
 1. List the behavior units this diff introduces.
 2. For each, `rg` the repo with action + context keyword combos (e.g. `window.open` + popup, `setInterval` + poll, `JSON.parse` + storage).
-3. Default reuse sources to check first: `packages/utils/`, `src/utils/`, `src/hooks/`, `src/lib/`, `*/store/selectors/`, sibling directories of the changed files.
+3. Default reuse sources to check first: `packages/utils/`, `src/utils/`, `src/hooks/`, `src/libs/`, `*/store/selectors/`, sibling directories of the changed files.
 4. Open every hit and compare behavioral equivalence: same input → same output/side effect. Name/parameter differences still count as equivalent; syntactic similarity with different semantics does not.
 5. Report only with `existing_implementations` filled (`file:line` or `file:line-range`, ≥ 1 entry).
 
