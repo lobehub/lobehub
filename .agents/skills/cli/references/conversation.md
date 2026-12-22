@@ -71,7 +71,7 @@ Manage chat messages within topics.
 
 **Source**: `apps/cli/src/commands/message.ts`
 
-To read a topic's messages (including tool calls: `toolCallId`, `tools`, `pluginError`), use `lh topic view <id> --json`. There is no `lh message list`.
+To read a topic's messages (including tool calls: `toolCallId`, `tools`, `pluginError`), use `lh topic view <id> --json`.
 
 ### `lh message search <keywords>`
 

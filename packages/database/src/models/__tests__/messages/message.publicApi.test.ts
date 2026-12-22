@@ -72,6 +72,7 @@ const PUBLIC_INSTANCE_METHODS = [
   'listToolCallIndexByTopic',
   'purgeMessages',
   'query',
+  'queryAll',
   'queryByIds',
   'queryByKeyword',
   'queryBySessionId',
