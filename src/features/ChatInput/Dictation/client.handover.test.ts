@@ -249,6 +249,34 @@ describe('RealtimeDictationClient session handover', () => {
     expect(client.getSnapshot().status).toBe('listening');
   });
 
+  it('never sends audio to a relieved session after its session.end', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { client, emitFrames, sockets } = createFixture();
+    const starting = client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await starting;
+
+    emitFrames(DICTATION_ROTATION.hardHandoverFrames - 1);
+    // The network backs up just as the hard handover fires.
+    sockets[0].bufferedAmount = Number.MAX_SAFE_INTEGER;
+    emitFrames(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets[1].controls).toContain('session.start');
+
+    await vi.advanceTimersByTimeAsync(1500);
+    sockets[0].bufferedAmount = 0;
+    await vi.advanceTimersByTimeAsync(100);
+
+    const endIndex = sockets[0].sent.findIndex(
+      (data) => typeof data === 'string' && data.includes('session.end'),
+    );
+    expect(endIndex).toBeGreaterThan(-1);
+    expect(sockets[0].sent.slice(endIndex + 1).some((data) => typeof data !== 'string')).toBe(
+      false,
+    );
+    await client.cancel();
+  });
+
   it('keeps a relieved session’s unfinished words when it never sends its final', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { client, editor, emitFrames, sockets } = createFixture();

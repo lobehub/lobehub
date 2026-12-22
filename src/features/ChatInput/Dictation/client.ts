@@ -614,7 +614,9 @@ export class RealtimeDictationClient {
 
     void queue
       .waitForEmpty(1000)
-      .catch(() => undefined)
+      // A backlog still stuck after a second is dropped, so the queue can never
+      // deliver audio behind session.end; the next session already has the mic.
+      .catch(() => queue.dispose())
       .then(() => {
         if (entry.done || socket.readyState !== SOCKET_OPEN) return;
         socket.send(
