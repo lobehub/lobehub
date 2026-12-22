@@ -86,6 +86,7 @@ export * from './message';
 export * from './meta';
 export * from './metric';
 export * from './notification';
+export * from './operationAnalysis';
 export * from './plugins';
 export * from './project';
 export * from './rag';

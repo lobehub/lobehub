@@ -4,13 +4,17 @@ import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 /**
  * How the background summary should treat a failed model call.
  *
+ * Both outcomes end the workflow step normally: throwing here would make the
+ * Upstash serve handler answer 500 and have QStash replay the whole run, which
+ * turned ordinary provider hiccups into a steady stream of 5xx responses.
+ *
  * - `retryable`: the same request may succeed later (timeout, network, 429,
- *   5xx). The workflow step fails and Upstash retries it a bounded number of
- *   times.
+ *   5xx). The topic's watermark is left untouched, so the next dispatch run
+ *   picks it up again.
  * - `settled`: the same request will fail the same way on every attempt (4xx,
- *   bad credentials, no quota, unparsable structured output). Retrying only
- *   calls, and possibly bills, the model again, so the step ends normally and
- *   the topic is marked failed until a new message arrives.
+ *   bad credentials, no quota, provider content filter, unparsable structured
+ *   output). Retrying only calls, and possibly bills, the model again, so the
+ *   topic is marked failed until a new message arrives.
  */
 export interface TopicSummaryFailure {
   /** Stable label for logs and the failure marker, e.g. `InvalidProviderAPIKey` or `HTTP_400`. */
@@ -39,6 +43,14 @@ const SETTLED_REQUEST_ERRORS = new Set<string>([
   ChatErrorType.LobeHubModelDeprecated,
 ]);
 const SETTLED_CATEGORIES = new Set(['auth', 'config', 'quota']);
+
+/**
+ * Provider refusals that arrive without an HTTP status or a normalized error
+ * type. DeepSeek's content filter answers the summary call with a bare
+ * `Request blocked.` message; the same transcript is blocked again on every
+ * attempt, so it is settled rather than deferred.
+ */
+const SETTLED_MESSAGE_PATTERN = /^request blocked\b/i;
 
 /**
  * 4xx statuses that may still succeed on a later attempt: request timeout,
@@ -144,6 +156,8 @@ export const classifyTopicSummaryFailure = (error: unknown): TopicSummaryFailure
     const retryable = status >= 500 || RETRYABLE_CLIENT_STATUSES.has(status);
     return failure(errorType ?? `HTTP_${status}`, retryable);
   }
+
+  if (message && SETTLED_MESSAGE_PATTERN.test(message)) return failure('RequestBlocked', false);
 
   if (name && TRANSIENT_ERROR_NAMES.has(name)) return failure(name, true);
 

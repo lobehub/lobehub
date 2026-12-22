@@ -299,6 +299,26 @@ describe('Home sidebar body', () => {
     expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
   });
 
+  it('adds Skills and Memory to More, after Generation, for a layout saved before them', () => {
+    mocks.navLayout.bottomMenuItems = [
+      { key: 'image', title: 'Generation', url: '/image' },
+      { key: 'skills', title: 'Skills', url: '/skills' },
+      { activeTab: 'memory', key: 'memories', title: 'Memory', url: '/memory' },
+      { key: 'community', title: 'Marketplace', url: '/community' },
+    ];
+    mocks.globalState.status.sidebarItems = ['image', 'community', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = [
+      CHANNELS_HIDDEN_BY_DEFAULT,
+      'image',
+      GENERATION_IN_MORE_BY_DEFAULT,
+    ];
+
+    render(<Body />);
+
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Generation,Skills,Memory');
+    expect(screen.getByText('Marketplace')).toBeInTheDocument();
+  });
+
   it('keeps Channels between adjacent sections in the same spacing group with its own accordion', () => {
     mocks.globalState.status.sidebarItems = ['agent', 'recents'];
 

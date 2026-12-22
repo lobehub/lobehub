@@ -3,9 +3,13 @@
 import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+
+import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
+import DeviceStage from './DeviceStage';
+import FileTransfers from './FileTransfers';
 import SourcePicker from './SourcePicker';
 import StageOverlay from './StageOverlay';
 import StatsPanel from './StatsPanel';
@@ -16,6 +20,7 @@ import WindowPicker from './WindowPicker';
 
 /** How long after a pick the picker's trigger may still take focus back from the picture. */
 const PICK_REFOCUS_WINDOW_MS = 1000;
+const DEVICE_BODY_STORAGE_KEY = 'stream-viewer-device-body';
 
 const styles = stylex.create({
   canvas: {
@@ -28,6 +33,8 @@ const styles = stylex.create({
     outlineOffset: '-2px',
     touchAction: 'none',
   },
+  // The device drawn below shows the picture; this keeps taking pointer and keys over it.
+  canvasOverDevice: { position: 'relative', opacity: 0 },
   root: {
     overflow: 'hidden',
     backgroundColor: cssVar.colorBgLayout,
@@ -60,6 +67,16 @@ const StreamViewer = memo<StreamViewerProps>(
   ({ close, deviceId, name, probe = false, renderTitleBar, simulatorsOnly, snapshot, viewer }) => {
     const [statsOpen, setStatsOpen] = useState(probe);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const [bodyWanted, setBodyWanted] = useLocalStorageState(DEVICE_BODY_STORAGE_KEY, false);
+    const [deviceShown, setDeviceShown] = useState(false);
+    // Only the button plays the reveal; a device that was left on is there from the start.
+    const [revealing, setRevealing] = useState(false);
+    const onDeviceShownChange = useCallback((shown: boolean) => {
+      setDeviceShown(shown);
+      if (shown) setRevealing(false);
+    }, []);
+    const body =
+      snapshot.body && snapshot.body.udid === snapshot.streaming ? snapshot.body.body : undefined;
 
     useEffect(() => viewer.attachCanvas(canvasRef.current!), [viewer]);
     useRemoteCursor(canvasRef, snapshot);
@@ -84,10 +101,17 @@ const StreamViewer = memo<StreamViewerProps>(
         {renderTitleBar({
           actions: (
             <ViewerActions
+              bodyShown={body && bodyWanted}
+              deviceName={name}
+              foldable={!!body?.fold}
               snapshot={snapshot}
               statsOpen={statsOpen}
               viewer={viewer}
               onToggleStats={() => setStatsOpen((open) => !open)}
+              onToggleBody={() => {
+                setRevealing(!bodyWanted && !deviceShown);
+                setBodyWanted(!bodyWanted);
+              }}
             />
           ),
           picker: (
@@ -114,11 +138,23 @@ const StreamViewer = memo<StreamViewerProps>(
           ),
         })}
         <div {...stylex.props(styles.stage)}>
+          {body && (bodyWanted || deviceShown) && (
+            <DeviceStage
+              body={body}
+              framed={bodyWanted}
+              key={snapshot.streaming}
+              pictureRef={canvasRef}
+              reveal={revealing}
+              shown={deviceShown}
+              viewer={viewer}
+              onShownChange={onDeviceShownChange}
+            />
+          )}
           <canvas
             data-testid={'stream-canvas'}
             ref={canvasRef}
             tabIndex={0}
-            {...stylex.props(styles.canvas)}
+            {...stylex.props(styles.canvas, deviceShown && styles.canvasOverDevice)}
           />
           <StageOverlay
             closeLabel={close.label}
@@ -126,8 +162,20 @@ const StreamViewer = memo<StreamViewerProps>(
             deviceName={name}
             snapshot={snapshot}
             onClose={close.onClose}
+            onReopenSource={(value) => {
+              viewer.reopenSource(value);
+              canvasRef.current?.focus();
+            }}
           />
           <UnlockPanel deviceId={deviceId} deviceName={name} snapshot={snapshot} viewer={viewer} />
+          {!simulatorsOnly && (
+            <FileTransfers
+              deviceName={name}
+              snapshot={snapshot}
+              viewer={viewer}
+              onDropped={() => canvasRef.current?.focus()}
+            />
+          )}
           {statsOpen && <StatsPanel stats={snapshot.stats} />}
         </div>
       </Flexbox>

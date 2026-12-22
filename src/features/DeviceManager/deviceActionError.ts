@@ -8,15 +8,42 @@ import { t } from 'i18next';
 export const DEVICE_BOUND_TO_FIXED_AGENT = 'DeviceBoundToFixedAgent';
 
 /**
+ * Server refusal raised by `assertOwnDeviceSlot` when a new device would take
+ * the personal or workspace pool past the devices its plan allows.
+ */
+export const OWN_DEVICE_LIMIT_REACHED = 'OwnDeviceLimitReached';
+
+interface DeviceErrorData {
+  code?: unknown;
+  limit?: unknown;
+  scope?: unknown;
+}
+
+const readErrorData = (error: unknown): DeviceErrorData | undefined =>
+  (error as { data?: { errorData?: DeviceErrorData } } | null)?.data?.errorData;
+
+/** Copy for a full device pool, or `undefined` for any other error. */
+const getOwnDeviceLimitMessage = (data: DeviceErrorData | undefined): string | undefined => {
+  if (data?.code !== OWN_DEVICE_LIMIT_REACHED) return undefined;
+  const key =
+    data.scope === 'workspace'
+      ? 'devices.errors.workspaceDeviceLimitReached'
+      : 'devices.errors.ownDeviceLimitReached';
+  return t(key, { limit: data.limit, ns: 'setting' });
+};
+
+/**
  * Toast copy for a failed device-management mutation (publish / make private /
  * remove / share). Known refusals map to localized, actionable copy; other
  * server messages are user-facing and shown verbatim, with a generic fallback
  * when the error carries none (e.g. a network failure without a message).
  */
 export const getDeviceActionErrorMessage = (error: unknown): string => {
-  const data = (error as { data?: { errorData?: { code?: unknown } } } | null)?.data;
-  if (data?.errorData?.code === DEVICE_BOUND_TO_FIXED_AGENT)
+  const data = readErrorData(error);
+  if (data?.code === DEVICE_BOUND_TO_FIXED_AGENT)
     return t('devices.errors.boundToFixedAgent', { ns: 'setting' });
+  const limitMessage = getOwnDeviceLimitMessage(data);
+  if (limitMessage) return limitMessage;
 
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === 'string' && message.trim()) return message;
@@ -27,6 +54,8 @@ export const getDeviceActionErrorMessage = (error: unknown): string => {
 export interface DeviceShareErrorView {
   /** Raw server message, folded behind "Show details" */
   detail?: string;
+  /** Set when the refusal is a full device pool, so the dialog can offer an upgrade. */
+  ownDeviceLimitScope?: 'personal' | 'workspace';
   /** One actionable line shown beside the Share button */
   summary: string;
 }
@@ -41,9 +70,14 @@ export const getDeviceShareErrorView = (
   error: unknown,
   workspaceName: string,
 ): DeviceShareErrorView => {
-  const data = (error as { data?: { errorData?: { code?: unknown } } } | null)?.data;
-  if (data?.errorData?.code === DEVICE_BOUND_TO_FIXED_AGENT)
+  const data = readErrorData(error);
+  if (data?.code === DEVICE_BOUND_TO_FIXED_AGENT)
     return { summary: t('devices.errors.boundToFixedAgent', { ns: 'setting' }) };
+  const limitMessage = getOwnDeviceLimitMessage(data);
+  if (limitMessage) {
+    const ownDeviceLimitScope = data?.scope === 'workspace' ? 'workspace' : 'personal';
+    return { ownDeviceLimitScope, summary: limitMessage };
+  }
 
   const message = (error as { message?: unknown } | null)?.message;
   return {

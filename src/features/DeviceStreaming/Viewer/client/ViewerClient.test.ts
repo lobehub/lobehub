@@ -43,6 +43,24 @@ describe('ViewerClient source selection', () => {
   };
   const selects = () => sent.filter((message) => message.type === 'select');
 
+  it('keeps which Simulator a device body belongs to', async () => {
+    const body = {
+      buttons: [],
+      height: 910,
+      model: 'iPhone 17 Pro',
+      radius: 80,
+      screen: { height: 874, radius: 62, width: 402, x: 18, y: 18 },
+      width: 438,
+    };
+    await fromHost({ body, type: 'device-body', udid: 'A' });
+    expect(client.getSnapshot().body).toEqual({ body, udid: 'A' });
+  });
+
+  it('sends how far to open a foldable', async () => {
+    client.hinge.set(120);
+    await vi.waitFor(() => expect(sent).toContainEqual({ angle: 120, type: 'hinge' }));
+  });
+
   it('lets any source be chosen after one failed to open in place of the previous', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);
@@ -62,6 +80,25 @@ describe('ViewerClient source selection', () => {
         .slice(1)
         .map((message) => message.source),
     ).toEqual([{ kind: 'display' }, SIM]);
+  });
+
+  it('asks for the desktop as soon as the Mac lists its sources', async () => {
+    await fromHost({ display: { available: true }, simulators: [], type: 'sources' });
+    await vi.waitFor(() => expect(selects()).toHaveLength(1));
+    expect(selects()[0].source).toEqual({ kind: 'display' });
+  });
+
+  it('asks for the desktop again after it was refused or a permission was missing', async () => {
+    client.selectSource(DISPLAY_SOURCE);
+    await fromHost({ code: 'consent_denied', message: 'refused', type: 'error' });
+    client.reopenSource(DISPLAY_SOURCE);
+    expect(client.getSnapshot()).toMatchObject({ error: undefined, selected: DISPLAY_SOURCE });
+
+    // View only: the desktop streams and is still chosen, so picking it again would do nothing.
+    await fromHost({ code: 'input_unavailable', message: 'no accessibility', type: 'error' });
+    client.reopenSource(DISPLAY_SOURCE);
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(client.getSnapshot().error).toBeUndefined();
   });
 
   it('goes back to the source still streaming when viewing the desktop is refused', async () => {
@@ -115,7 +152,7 @@ describe('ViewerClient source selection', () => {
   });
 
   it('ends the session when the stream host goes away without saying so', async () => {
-    await fromHost({ displays: [], simulators: [], type: 'sources' });
+    await fromHost({ display: { available: false }, simulators: [], type: 'sources' });
     host.close();
     await vi.waitFor(() =>
       expect(client.getSnapshot()).toMatchObject({ connection: 'ended', endReason: 'host_exited' }),
@@ -230,9 +267,9 @@ describe('ViewerClient source selection', () => {
   });
 });
 
-describe('ViewerClient lock screen and cursor', () => {
+describe('ViewerClient lock screen, cursor and files', () => {
   let host: MessagePort;
-  let sent: Array<{ password?: string; type: string }>;
+  let sent: Array<{ id?: number; password?: string; path?: string; type: string }>;
   let client: ViewerClient;
 
   beforeEach(async () => {
@@ -259,6 +296,49 @@ describe('ViewerClient lock screen and cursor', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const unlocks = () => sent.filter((message) => message.type === 'unlock');
+
+  it('follows each dropped file until it is saved, and cancels one that is removed', async () => {
+    const files = () => client.getSnapshot().files;
+    client.sendFiles([
+      { name: 'a.txt', path: '/a.txt' },
+      { name: 'web.png', path: null },
+      { name: 'b.txt', path: '/b.txt' },
+    ]);
+    expect(files().map(({ state }) => state)).toEqual(['queued', 'failed', 'queued']);
+    const [a, web, b] = files();
+    await vi.waitFor(() =>
+      expect(sent.filter(({ type }) => type === 'file-send')).toEqual([
+        { id: a.id, path: '/a.txt', type: 'file-send' },
+        { id: b.id, path: '/b.txt', type: 'file-send' },
+      ]),
+    );
+
+    host.postMessage({ type: 'file', update: { id: a.id, savedAs: 'a 2.txt', state: 'done' } });
+    await vi.waitFor(() =>
+      expect(files()[0]).toEqual({ id: a.id, name: 'a.txt', savedAs: 'a 2.txt', state: 'done' }),
+    );
+    client.removeFile(web.id);
+    client.removeFile(b.id);
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ id: b.id, type: 'file-cancel' }));
+    expect(sent.filter(({ type }) => type === 'file-cancel')).toHaveLength(1);
+    expect(files().map(({ id }) => id)).toEqual([a.id]);
+  });
+
+  it('fails files still on their way when the view ends, and keeps the saved ones', async () => {
+    client.sendFiles([
+      { name: 'a.txt', path: '/a.txt' },
+      { name: 'b.txt', path: '/b.txt' },
+    ]);
+    const [a] = client.getSnapshot().files;
+    host.postMessage({ type: 'file', update: { id: a.id, savedAs: 'a.txt', state: 'done' } });
+    host.postMessage({ reason: 'peer_closed', type: 'ended' });
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().files).toMatchObject([
+        { state: 'done' },
+        { reason: 'ended', state: 'failed' },
+      ]),
+    );
+  });
 
   it('follows the lock screen of the streamed Mac', async () => {
     expect(client.getSnapshot().screenLocked).toBe(false);
@@ -309,5 +389,95 @@ describe('ViewerClient lock screen and cursor', () => {
     const outcome = client.unlock('secret');
     host.postMessage({ reason: 'peer_closed', type: 'ended' });
     await expect(outcome).resolves.toBe('ended');
+  });
+});
+
+describe('ViewerClient clipboard sync', () => {
+  const DESKTOP = {
+    codec: 'hevc',
+    height: 2160,
+    source: { kind: 'display' },
+    type: 'selected',
+    width: 3840,
+  };
+  let host: MessagePort;
+  let client: ViewerClient;
+  let notices: Array<[notice: string, detail?: string]>;
+  let switches: boolean[];
+  let sent: Array<{ active?: boolean; type: string }>;
+
+  const setup = async (enabled: boolean) => {
+    vi.stubGlobal('VideoDecoder', { isConfigSupported: async () => ({ supported: false }) });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const channel = new MessageChannel();
+    host = channel.port1;
+    sent = [];
+    notices = [];
+    switches = [];
+    host.onmessage = ({ data }) => sent.push(data);
+    client = new ViewerClient({
+      clipboardSync: { read: () => enabled, write: (value) => switches.push(value) },
+      onClipboardNotice: (...notice) => notices.push(notice),
+      probe: false,
+      viewerName: 'laptop',
+    });
+    client.connect();
+    window.dispatchEvent(
+      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
+    );
+    await vi.waitFor(() => expect(sent.some((message) => message.type === 'hello')).toBe(true));
+  };
+  const post = async (message: unknown) => {
+    host.postMessage(message);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const show = (message: unknown) => post({ message, type: 'control' });
+  const showDesktop = async () => {
+    await show({ display: { available: true }, simulators: [], type: 'sources' });
+    await show(DESKTOP);
+  };
+  const told = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return sent.filter((message) => message.type === 'clipboard-sync').map(({ active }) => active);
+  };
+
+  afterEach(() => {
+    client.dispose();
+    host.close();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('syncs while the window showing the desktop has focus', async () => {
+    await setup(true);
+    expect(await told()).toEqual([]);
+    await showDesktop();
+    expect(await told()).toEqual([true]);
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(await told()).toEqual([true, false]);
+    window.dispatchEvent(new FocusEvent('focus'));
+    expect(await told()).toEqual([true, false, true]);
+    await show({ ...DESKTOP, source: SIM });
+    expect(await told()).toEqual([true, false, true, false]);
+  });
+
+  it('stays off until switched on, and keeps the choice', async () => {
+    await setup(false);
+    await showDesktop();
+    expect(await told()).toEqual([]);
+    client.setClipboardSync(true);
+    expect(await told()).toEqual([true]);
+    client.setClipboardSync(false);
+    expect(await told()).toEqual([true, false]);
+    expect(switches).toEqual([true, false]);
+  });
+
+  it('says what could not be synced without ending a transfer the user asked for', async () => {
+    await setup(true);
+    await showDesktop();
+    client.fetchClipboard();
+    await post({ action: 'sync-failed', reason: 'too-large', type: 'clipboard' });
+    expect(notices).toEqual([['syncTooLarge', undefined]]);
+    expect(client.getSnapshot().clipboardBusy).toBe('fetch');
   });
 });

@@ -2,6 +2,7 @@ import nodeDataChannel, { type DataChannelInitConfig, type PeerConnection } from
 
 import type { IceServerInput } from './iceServers';
 import { toRtcIceServers } from './iceServers';
+import { classifyLink } from './link';
 import type { SignalingChannel } from './signaling';
 
 export const VIDEO_MID = 'video';
@@ -16,6 +17,7 @@ export const RTP_MAX_FRAGMENT = 1200;
 export const CHANNELS = {
   clipboard: { label: 'clipboard', init: {} },
   control: { label: 'control', init: {} },
+  files: { label: 'files', init: {} },
   input: { label: 'input', init: {} },
   // A late pointer move is worthless; an `up` that never arrives strands a finger, so only moves
   // ride this channel.
@@ -44,6 +46,14 @@ export const createPeer = (
     close: () => {
       unsubscribe();
       pc.close();
+    },
+    /** The kind of path ICE settled on, once it has. */
+    link: () => {
+      try {
+        return classifyLink(pc.getSelectedCandidatePair());
+      } catch {
+        return undefined;
+      }
     },
     pc,
   };

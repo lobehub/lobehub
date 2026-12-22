@@ -1022,9 +1022,17 @@ export default {
   'devices.empty.methodDesktop.title': 'Connect via desktop',
   'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
+  'devices.ownQuota.full': 'Limit reached: new devices will not connect.',
+  'devices.ownQuota.usage': 'Your devices: {{count}} of {{limit}}',
+  'devices.ownQuota.workspaceUsage': 'Workspace devices: {{count}} of {{limit}}',
+  'devices.errors.ownDeviceLimitReached':
+    'Your plan allows {{limit}} devices and all are in use. Remove a device you no longer use, or upgrade your plan.',
+  'devices.errors.workspaceDeviceLimitReached':
+    "This workspace's plan allows {{limit}} devices and all are in use. Remove a device from the workspace, or upgrade the workspace plan.",
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',
+  'devices.execGrants.approve': 'Approve',
   'devices.execGrants.desc':
     'The enroller, workspace owners and admins can always run commands on this device. Any other member needs a grant, whether they run commands themselves or through their agents.',
   'devices.execGrants.empty': 'No member has been granted access yet.',
@@ -1050,16 +1058,31 @@ export default {
   'devices.execGrants.modal.title': 'Grant command access',
   'devices.execGrants.neverUsed': 'Not used yet',
   'devices.execGrants.noExpiry': 'No expiry',
+  'devices.execGrants.pending': 'Waiting for approval',
+  'devices.execGrants.reject': 'Reject',
+  'devices.execGrants.requestedAt': 'Asked {{time}}',
   'devices.execGrants.revoke': 'Revoke',
   'devices.execGrants.revokeConfirmDesc':
     '{{name}} can no longer run commands on this device. Commands already running are not stopped.',
   'devices.execGrants.revokeConfirmTitle': "Revoke {{name}}'s command access?",
   'devices.execGrants.title': 'Command access',
   'devices.fallbackBadge': 'Unstable identity',
+  'devices.fixedAgents.cleared':
+    'No workspace agent pins this device any more. Members of those agents now choose their own run device.',
+  'devices.fixedAgents.createdBy': 'Created by {{name}}',
+  'devices.fixedAgents.createdByYou': 'Created by you',
   'devices.fixedAgents.desc':
-    'These workspace agents use this device as their fixed run device. Change their run device first.',
+    'These workspace agents use this device as their fixed run device. Ask their creators to change it first.',
   'devices.fixedAgents.hidden_one': '1 more agent you don’t have access to',
   'devices.fixedAgents.hidden_other': '{{count}} more agents you don’t have access to',
+  'devices.fixedAgents.open': 'Open agent',
+  'devices.fixedAgents.unbind': 'Unbind',
+  'devices.fixedAgents.unbindAll_one': 'Unbind {{count}}',
+  'devices.fixedAgents.unbindAll_other': 'Unbind all {{count}}',
+  'devices.fixedAgents.unbindDesc':
+    'These workspace agents use this device as their fixed run device. Unbinding lets each member choose the run device; you can fix it again in the agent’s permissions.',
+  'devices.fixedAgents.unbindFailed':
+    'Couldn’t unbind some agents. Try again, or change them in the agent’s permissions.',
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
   'devices.health.cpu': 'CPU',
@@ -1489,6 +1512,7 @@ export default {
   'plugin.settings.title': '{{id}} connector configuration',
   'plugin.settings.tooltip': 'Connector configuration',
   'plugin.store': 'Skill store',
+  'settingAgent.avatar.persona': 'Illustration',
   'settingAgent.avatar.sizeExceeded': 'Image size exceeds 1MB limit, please choose a smaller image',
   'settingAgent.avatar.title': 'Avatar',
   'settingAgent.artwork.avatar.generating': 'Creating an image that matches this agent…',

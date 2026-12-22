@@ -271,11 +271,15 @@ describe('getSidebarTopicListParams', () => {
 });
 
 describe('normalizeSidebarTopicSources', () => {
+  it('defaults to chat, channel, and bot when unset', () => {
+    expect(normalizeSidebarTopicSources(undefined)).toEqual(['chat', 'channel', 'bot']);
+  });
+
   it('keeps the Channel source next to a topic-list source', () => {
     expect(normalizeSidebarTopicSources(['bot', 'channel'])).toEqual(['channel', 'bot']);
   });
 
   it('falls back to the default when only the Channel source is stored', () => {
-    expect(normalizeSidebarTopicSources(['channel'])).toEqual(['chat', 'bot']);
+    expect(normalizeSidebarTopicSources(['channel'])).toEqual(['chat', 'channel', 'bot']);
   });
 });

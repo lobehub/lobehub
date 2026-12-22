@@ -4,7 +4,7 @@ import { RequestTrigger } from '@lobechat/types';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { AgentEvalRunWorkflow } from '@/server/workflows/agentEvalRun';
 
-import { contenderChatConfigOf, resolveTopicAgentId } from './caseAgent';
+import { contenderOverridesOf, resolveTopicAgentId } from './caseAgent';
 import { withResolvedEnvironment } from './caseEnvironment';
 import { recordTrajectoryCompletion } from './completion';
 import { assertCaseConnectorBindings } from './connectorBindings';
@@ -146,7 +146,7 @@ async function executeTrajectoryCore(
       // Eval dialogue must not feed Agent Signal (feedback, self-iteration, Memory writes).
       appContext: { suppressSignal: true, topicId },
       autoStart: true,
-      chatConfigOverride: contenderChatConfigOf(run),
+      ...contenderOverridesOf(run),
       ...(params.deviceId && { deviceId: params.deviceId }),
       trigger: RequestTrigger.Eval,
       hooks: [

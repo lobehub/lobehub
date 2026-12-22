@@ -400,7 +400,7 @@ describe('user memory query layer', () => {
       expect(contextSpy).not.toHaveBeenCalled();
     });
 
-    it('runs one lexical and one semantic retrieval per layer even with multiple queries', async () => {
+    it('runs one lexical retrieval per query and one semantic retrieval per layer', async () => {
       const queryModel = Reflect.get(memoryModel, 'queryModel') as {
         searchActivitiesLexical: (...args: unknown[]) => Promise<unknown[]>;
         searchActivitiesSemantic: (...args: unknown[]) => Promise<unknown[]>;
@@ -421,8 +421,31 @@ describe('user memory query layer', () => {
         ],
       );
 
-      expect(lexicalSpy).toHaveBeenCalledOnce();
+      expect(lexicalSpy).toHaveBeenCalledTimes(3);
+      expect(lexicalSpy.mock.calls.map(([query]) => query)).toEqual([
+        'atlas roadmap',
+        'dependency review',
+        'migration plan',
+      ]);
       expect(semanticSpy).toHaveBeenCalledOnce();
+    });
+
+    it('caps the lexical retrievals per layer at five queries', async () => {
+      const queryModel = Reflect.get(memoryModel, 'queryModel') as {
+        searchActivitiesLexical: (...args: unknown[]) => Promise<unknown[]>;
+      };
+      const lexicalSpy = vi.spyOn(queryModel, 'searchActivitiesLexical').mockResolvedValue([]);
+
+      await memoryModel.searchMemory(
+        {
+          layers: [LayersEnum.Activity],
+          queries: Array.from({ length: 8 }, (_, index) => `query ${index}`),
+          topK: { activities: 2, contexts: 0, identities: 0, preferences: 0 },
+        },
+        [[0.1, 0.2, 0.3]],
+      );
+
+      expect(lexicalSpy).toHaveBeenCalledTimes(5);
     });
 
     it('skips the lexical leg for long context when semantic retrieval is available', async () => {

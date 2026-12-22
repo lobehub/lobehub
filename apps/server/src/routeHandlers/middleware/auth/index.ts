@@ -9,7 +9,7 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import type { LobeChatDatabase } from '@/database/type';
 import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import { extractTraceContext, injectActiveTraceHeaders } from '@/libs/observability/traceparent';
-import { assertOIDCUserActive } from '@/libs/oidc-provider/access-control';
+import { assertOIDCUserActive, revocableIssuedAt } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import {
   HETERO_OPERATION_JWT_PURPOSE,
@@ -92,7 +92,9 @@ export const checkAuth =
       if (oidcAuthorization) {
         const oidc = await validateOIDCJWT(oidcAuthorization);
         userId = oidc.userId;
-        await assertOIDCUserActive(serverDB, userId);
+        await assertOIDCUserActive(serverDB, userId, {
+          issuedAt: revocableIssuedAt(oidc.tokenData),
+        });
         // A device run's caller token works here only in the run's workspace
         // while the run lasts, the same as on the tRPC routes.
         if (oidc.tokenData?.purpose === HETERO_OPERATION_JWT_PURPOSE) {

@@ -7,22 +7,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TopicConversation from './index';
 
 const mocks = vi.hoisted(() => ({
+  location: { hash: '', pathname: '/topic/tpc_1', search: '' },
+  owner: { agentId: 'agent-a', kind: 'agent' } as { agentId: string; kind: 'agent' } | undefined,
   paneAgentId: 'agent-a' as string | undefined,
-  owner: { agentId: 'agent-a', kind: 'agent' } as const,
+  params: { topicId: 'tpc_1' } as { topicId?: string },
+  useTopicOwner: vi.fn(),
 }));
 
 vi.mock('react-router', () => ({
-  Navigate: () => null,
-  useLocation: () => ({ hash: '', search: '' }),
-  useParams: () => ({ topicId: 'tpc_1' }),
+  Navigate: ({ to }: { to: unknown }) => <div data-testid="navigate">{JSON.stringify(to)}</div>,
+  useLocation: () => mocks.location,
+  useParams: () => mocks.params,
 }));
 vi.mock('./useTopicOwner', () => ({
-  useTopicOwner: () => ({
-    error: undefined,
-    missing: false,
-    owner: mocks.owner,
-    revalidate: vi.fn(),
-  }),
+  useTopicOwner: (...args: unknown[]) => {
+    mocks.useTopicOwner(...args);
+    return { error: undefined, missing: false, owner: mocks.owner, revalidate: vi.fn() };
+  },
 }));
 vi.mock('@/features/Conversation/useAgentConversationCoordinate', () => ({
   useAgentConversationCoordinate: () => [mocks.paneAgentId, 'tpc_1', null],
@@ -50,7 +51,11 @@ vi.mock('@/components/Skeleton/Conversation/Segment', () => ({
 
 describe('TopicConversation', () => {
   beforeEach(() => {
+    mocks.location = { hash: '', pathname: '/topic/tpc_1', search: '' };
+    mocks.owner = { agentId: 'agent-a', kind: 'agent' };
     mocks.paneAgentId = 'agent-a';
+    mocks.params = { topicId: 'tpc_1' };
+    mocks.useTopicOwner.mockReset();
   });
 
   it("renders once the pane's own coordinate carries the topic's agent", () => {
@@ -75,5 +80,27 @@ describe('TopicConversation', () => {
     render(<TopicConversation />);
 
     expect(screen.getByTestId('skeleton')).toBeInTheDocument();
+  });
+
+  /** @example A Home send opens `/topic?agent=` before the server has created the topic. */
+  it("renders a Home send's draft for the agent its query names", () => {
+    mocks.location = { hash: '', pathname: '/topic', search: '?agent=agent-a' };
+    mocks.params = {};
+
+    render(<TopicConversation />);
+
+    expect(mocks.useTopicOwner).toHaveBeenCalledWith(undefined, 'agent-a');
+    expect(screen.getByTestId('conversation')).toBeInTheDocument();
+  });
+
+  it('leaves a bare /topic with no agent', () => {
+    mocks.location = { hash: '', pathname: '/topic', search: '' };
+    mocks.owner = undefined;
+    mocks.params = {};
+
+    render(<TopicConversation />);
+
+    expect(screen.getByTestId('navigate')).toBeInTheDocument();
+    expect(screen.queryByTestId('conversation')).not.toBeInTheDocument();
   });
 });

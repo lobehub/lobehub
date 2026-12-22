@@ -14,9 +14,9 @@ import { routeMeta } from '@/spa/router/routeMeta';
 import { dynamicElement } from '@/utils/router';
 
 /**
- * Memory sections. Desktop mounts them under `/settings/memory`
- * ({@link settingsMemoryChildren}); mobile keeps them at `/memory`
- * (`mobileWorkspaceRoutes.tsx`), where they open full screen.
+ * Memory sections at `/memory/<section>`, on desktop (with the section sidebar)
+ * and on mobile (`mobileWorkspaceRoutes.tsx`, full screen). Desktop also lists
+ * them in Settings ({@link settingsMemoryChildren}).
  */
 export const memoryChildren: RouteObject[] = [
   {
@@ -121,23 +121,12 @@ const MEMORY_OVERVIEW_SEGMENT = 'overview';
 const settingsMemorySegment = (route: RouteObject) =>
   route.index ? MEMORY_OVERVIEW_SEGMENT : route.path!;
 
-const settingsMemoryPath = (route: RouteObject) =>
-  `/settings/memory/${settingsMemorySegment(route)}`;
-
 /** The sections as desktop mounts them, under `/settings/memory/<section>`. */
 export const settingsMemoryChildren: RouteObject[] = memoryChildren.map((route) =>
   route.index
     ? { element: route.element, handle: route.handle, path: MEMORY_OVERVIEW_SEGMENT }
     : route,
 );
-
-/** Desktop `/memory/*`: old links and bookmarks forward to the Settings sections. */
-export const legacyMemoryRedirects: RouteObject[] = memoryChildren.map((route) => {
-  const element = <LegacyMemoryRedirect to={settingsMemoryPath(route)} />;
-  return route.index
-    ? { element, handle: route.handle, index: true }
-    : { element, handle: route.handle, path: route.path };
-});
 
 /** Mobile `/settings/memory/<section>`: a shared link opens the mobile page. */
 export const mobileSettingsMemoryRedirects: RouteObject[] = memoryChildren.map((route) => ({

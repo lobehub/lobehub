@@ -69,6 +69,8 @@ vi.mock('@/libs/oidc-provider/jwt', () => ({
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: mockAssertOIDCUserActive,
   isOIDCUserInactiveError: mockIsOIDCUserInactiveError,
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 
 vi.mock('@/utils/apiKey', async (importOriginal) => {
@@ -510,7 +512,9 @@ describe('createLambdaContext', () => {
 
     expect(context.userId).toBe('oidc-user');
     expect(context.oidcAuth?.sub).toBe('oidc-user');
-    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(expect.any(Object), 'oidc-user');
+    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(expect.any(Object), 'oidc-user', {
+      issuedAt: undefined,
+    });
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 

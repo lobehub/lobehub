@@ -133,6 +133,19 @@ describe('mobile share visitors page', () => {
   });
 });
 
+describe('mobile agent skill page', () => {
+  it.each(['/agent/agt_1/skills/skl_1', '/acme/agent/agt_1/skills/skl_1'])(
+    'gives %s the shell back header and drawer',
+    (url) => {
+      const route = matchRoutes(mobileRoutes, url)?.at(-1)?.route;
+
+      expect(route?.index).toBe(true);
+      expect((route?.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBe(true);
+      expect(getRouteMetaFromHandle(route?.handle)?.titleKey).toBeDefined();
+    },
+  );
+});
+
 describe('mobile Marketplace skill and connector pages', () => {
   it.each([
     ['/marketplace/mcp/installed', 'mcp/installed'],

@@ -743,8 +743,6 @@ export default {
   'extendParams.enableReasoning.desc':
     'Let the model reason before answering. Use it for complex tasks.',
   'extendParams.enableReasoning.title': 'Enable deep thinking',
-  'extendParams.preserveThinking.desc':
-    'When enabled, assistant historical reasoning will be sent back as context for models. This may increase token usage.',
   'extendParams.preserveThinking.title': 'Preserve historical thinking',
   'extendParams.imageAspectRatio.title': 'Image aspect ratio',
   'extendParams.imageResolution.title': 'Image resolution',
@@ -1024,6 +1022,7 @@ export default {
   'heteroAgent.modelSelector.reasoning.low': 'Low',
   'heteroAgent.modelSelector.reasoning.max': 'Max',
   'heteroAgent.modelSelector.reasoning.medium': 'Medium',
+  'heteroAgent.modelSelector.reasoning.none': 'None',
   'heteroAgent.modelSelector.reasoning.ultra': 'Ultra',
   'heteroAgent.modelSelector.reasoning.xhigh': 'Extra high',
   'heteroAgent.modelSelector.source.agent': 'Agent default',
@@ -1074,8 +1073,8 @@ export default {
     'Picked up {{count}} local agent runs that the app restart interrupted.',
   'heteroAgent.switchCwd.cancel': 'Cancel',
   'heteroAgent.switchCwd.content':
-    'Agent sessions are pinned to a working directory. Switching will start a new session for this topic — chat messages stay, but the previous session context cannot be resumed.',
-  'heteroAgent.switchCwd.ok': 'Switch and start new session',
+    'The agent session is kept in the current working directory. After switching, the previous context is restored when you send the first message in the new directory, but the restore may be lossy. Paths mentioned earlier still point to the previous directory.',
+  'heteroAgent.switchCwd.ok': 'Switch directory',
   'heteroAgent.switchCwd.title': 'Switch working directory?',
   'heteroAgent.cloudNotConfigured.action': 'Configure',
   'heteroAgent.cloudNotConfigured.desc':
@@ -1570,7 +1569,7 @@ export default {
   'antigravityInstallGuide.afterInstall':
     'After installing, run `agy` and sign in with your Google account, then retry your message or click Re-detect in System tools.',
   'antigravityInstallGuide.desc':
-    'Antigravity needs the native agy CLI with stream-json support. Follow the install guide for your operating system and make sure the `agy` command is available.',
+    'Install or update the Antigravity CLI for your operating system. Run `agy acp --help` to check for ACP support.',
   'antigravityInstallGuide.menuNotification.title': 'Antigravity CLI not found',
   'antigravityInstallGuide.reason': 'LobeHub could not start Antigravity: {{message}}',
   'antigravityInstallGuide.title': 'Install Antigravity CLI',
@@ -4184,11 +4183,14 @@ export default {
   'voiceDictation.finalizing': 'Finishing dictation…',
   'voiceDictation.listening': 'Listening…',
   'voiceDictation.otherAudioModeActive': 'Finish the voice message recording first.',
+  'voiceDictation.remaining': '{{time}} left',
   'voiceDictation.replyInProgress': 'Wait for the current response to finish before dictating.',
   'voiceDictation.requestingPermission': 'Requesting microphone access…',
   'voiceDictation.retry': 'Retry dictation',
   'voiceDictation.statusLabel': 'Realtime dictation',
   'voiceDictation.stop': 'Finish dictation',
+  'voiceDictation.timerHint':
+    'Dictation stops on its own after {{limit}} and keeps your text. {{remaining}} left.',
   'voiceMessage.action': 'Send voice message',
   'voiceMessage.cancel': 'Cancel recording',
   'voiceMessage.cancelUpload': 'Cancel voice message upload',
@@ -4335,9 +4337,11 @@ export default {
   'workingPanel.browser.loading': 'Loading page',
   'workingPanel.browser.title': 'Browser',
   'workingPanel.browser.tool.click': 'Clicked element',
+  'workingPanel.browser.tool.closeTab': 'Closed tab',
   'workingPanel.browser.tool.elements_one': '{{count}} element',
   'workingPanel.browser.tool.elements_other': '{{count}} elements',
   'workingPanel.browser.tool.fill': 'Filled input',
+  'workingPanel.browser.tool.listTabs': 'Listed tabs',
   'workingPanel.browser.tool.navigate': 'Opened page',
   'workingPanel.browser.tool.press': 'Pressed key',
   'workingPanel.browser.tool.readPage': 'Read page text',
@@ -4345,6 +4349,7 @@ export default {
   'workingPanel.browser.tool.scroll': 'Scrolled page',
   'workingPanel.browser.tool.setViewport': 'Set viewport',
   'workingPanel.browser.tool.snapshot': 'Read page elements',
+  'workingPanel.browser.tool.switchTab': 'Switched tab',
   'workingPanel.claudeMemory.copyPath': 'Copy path',
   'workingPanel.claudeMemory.copyPathSuccess': 'Path copied',
   'workingPanel.claudeMemory.empty.description':

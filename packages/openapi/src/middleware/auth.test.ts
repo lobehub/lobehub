@@ -60,6 +60,8 @@ vi.mock('@/envs/auth', () => ({
 
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: mockAssertOIDCUserActive,
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 
 vi.mock('@/libs/oidc-provider/jwt', () => ({
@@ -137,7 +139,9 @@ describe('OpenAPI auth middleware', () => {
       allowScopedTokens: true,
       pathname: '/protected',
     });
-    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'oidc-user');
+    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'oidc-user', {
+      issuedAt: undefined,
+    });
   });
 
   it('does not accept an operation token on ordinary OpenAPI routes', async () => {
@@ -170,7 +174,9 @@ describe('OpenAPI auth middleware', () => {
     });
 
     expect(response.status).toBe(401);
-    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'banned-user');
+    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'banned-user', {
+      issuedAt: undefined,
+    });
   });
 
   it('should expose the workspace scope of an API Key to downstream middleware', async () => {

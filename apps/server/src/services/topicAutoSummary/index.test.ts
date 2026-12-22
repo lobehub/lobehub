@@ -206,14 +206,20 @@ describe('TopicAutoSummaryService', () => {
     'RateLimitExceeded',
     'ProviderBizError',
     'InvalidRequestFormat',
-  ])('rethrows a retryable or unclassified %s without recording a failure', async (errorType) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.generateObject.mockRejectedValue({ errorType });
-    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+  ])(
+    'defers a retryable or unclassified %s to the next dispatch without failing the workflow',
+    async (errorType) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mocks.generateObject.mockRejectedValue({ errorType });
+      const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
-    await expect(service.summarize('topic-1')).rejects.toMatchObject({ errorType });
-    expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
-  });
+      const result = await service.summarize('topic-1');
+
+      expect(result).toEqual({ reason: 'deferred', summarized: false });
+      expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+      expect(mocks.updateSummaryIfCurrent).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [400, undefined, 'HTTP_400'],
@@ -279,24 +285,46 @@ describe('TopicAutoSummaryService', () => {
     expect(mocks.updateSummaryIfCurrent).not.toHaveBeenCalled();
   });
 
-  it('logs and rethrows a timeout so the step retries it', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('logs and defers a timeout instead of failing the workflow step', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.generateObject.mockRejectedValue(new OpenAI.APIConnectionTimeoutError());
     const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
-    await expect(service.summarize('topic-1')).rejects.toThrow('Request timed out.');
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ reason: 'deferred', summarized: false });
     expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
-    expect(error.mock.calls[0][0]).toContain('"errorType":"APIConnectionTimeoutError"');
-    expect(error.mock.calls[0][0]).toContain('"topicId":"topic-1"');
-    expect(error.mock.calls[0][0]).toContain('"retryable":true');
+    expect(warn.mock.calls[0][0]).toContain('"errorType":"APIConnectionTimeoutError"');
+    expect(warn.mock.calls[0][0]).toContain('"topicId":"topic-1"');
+    expect(warn.mock.calls[0][0]).toContain('"retryable":true');
   });
 
-  it('still fails the step on any other generation error', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('defers any other generation error to the next dispatch', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.generateObject.mockRejectedValue(new Error('provider down'));
     const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
-    await expect(service.summarize('topic-1', { force: true })).rejects.toThrow('provider down');
+    const result = await service.summarize('topic-1', { force: true });
+
+    expect(result).toEqual({ reason: 'deferred', summarized: false });
+    expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+  });
+
+  it('settles a provider Request blocked refusal without retrying it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.generateObject.mockRejectedValue({
+      errorType: 'UnknownError',
+      message: 'Request blocked.',
+      provider: 'deepseek',
+    });
+    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ reason: 'provider-rejected', summarized: false });
+    expect(mocks.markSummaryFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'RequestBlocked', topicId: 'topic-1' }),
+    );
   });
 
   describe('analyze', () => {
@@ -390,7 +418,7 @@ describe('TopicAutoSummaryService', () => {
       expect(result).toEqual({ analyzed: false, reason: 'stale' });
     });
 
-    it('skips device-only models, settles final failures and rethrows the rest for a retry', async () => {
+    it('skips device-only models, settles final failures and defers the rest', async () => {
       mocks.analyzeTopic.mockRejectedValueOnce({
         errorType: 'ClientLlmExecutorUnavailable',
       });
@@ -422,11 +450,12 @@ describe('TopicAutoSummaryService', () => {
         reason: 'invalid-output',
       });
 
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
       mocks.analyzeTopic.mockRejectedValueOnce(new Error('provider down'));
-      await expect(
-        new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1'),
-      ).rejects.toThrow('provider down');
+      expect(await new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1')).toEqual({
+        analyzed: false,
+        reason: 'deferred',
+      });
       expect(mocks.saveTopicAnalysis).not.toHaveBeenCalled();
     });
   });

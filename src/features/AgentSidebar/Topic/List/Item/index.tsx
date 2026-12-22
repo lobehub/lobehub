@@ -48,6 +48,8 @@ import { getWorkingDirectoryName } from '@/helpers/workingDirectoryPath';
 import { useTopicOnlyMine } from '@/hooks/useTopicOnlyMine';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { useBriefStore } from '@/store/brief';
+import { briefListSelectors } from '@/store/brief/selectors';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -388,12 +390,16 @@ const TopicItemRow = memo<TopicItemRowProps>(
     // server's run marker while the persisted status is still `active`.
     const isRunning = isTopicRunningOnServer({ metadata, runStartedAt, status });
     const isScheduled = status === 'scheduled';
-    const isWaitingForHuman = status === 'waitingForHuman';
     // Post-visible-output tail: the user-visible answer is complete but the run
     // is still doing terminal bookkeeping (unread persist, title summary) —
     // #16518 intentionally masks the running icon during this window.
     const isMaskedRunningTail = isRunning && hasLocalRunningRuntime && !isRuntimeVisiblyRunning;
     const shouldShowRunningIcon = isLoading || (isRunning && !isMaskedRunningTail);
+    // The run ended, but it left a decision on the home page. Once the agent
+    // works again the spinner is the truer state.
+    const hasOpenDecision = useBriefStore(briefListSelectors.hasOpenDecision(id));
+    const isWaitingForHuman =
+      status === 'waitingForHuman' || (hasOpenDecision && !shouldShowRunningIcon);
 
     // By-status grouping mixes topics from different projects, so surface each
     // topic's working directory as a muted second line. Data is already on the

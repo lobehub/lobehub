@@ -47,6 +47,7 @@ export interface ViewerSessionOptions {
   onControl: (message: ControlMessage) => void;
   /** The control channel opened: the first moment a hello can reach the publisher. */
   onControlOpen?: () => void;
+  onFiles?: (raw: ArrayBuffer | Buffer | string) => void;
   onStateChange?: (state: string) => void;
   signaling: SignalingChannel;
 }
@@ -107,6 +108,7 @@ export class ViewerSession {
       if (!name) return;
       this.channels.set(name, channel);
       if (name === 'clipboard') channel.onMessage((raw) => options.onClipboard?.(raw));
+      if (name === 'files') channel.onMessage((raw) => options.onFiles?.(raw));
       if (name === 'control') {
         if (channel.isOpen()) queueMicrotask(() => options.onControlOpen?.());
         else channel.onOpen(() => options.onControlOpen?.());
@@ -131,6 +133,11 @@ export class ViewerSession {
     return this.channels.get('control')?.isOpen() ?? false;
   }
 
+  /** The kind of path ICE settled on, once it has. */
+  get link() {
+    return this.peer.link();
+  }
+
   sendControl(message: ControlMessage) {
     const channel = this.channels.get('control');
     if (!this.closed && channel?.isOpen()) channel.sendMessage(JSON.stringify(message));
@@ -138,6 +145,18 @@ export class ViewerSession {
 
   sendClipboard(wire: Buffer | string) {
     const channel = this.channels.get('clipboard');
+    if (this.closed || !channel?.isOpen()) return;
+    if (typeof wire === 'string') channel.sendMessage(wire);
+    else channel.sendMessageBinary(wire);
+  }
+
+  /** False with a publisher that predates the files channel. */
+  get filesOpen() {
+    return !this.closed && (this.channels.get('files')?.isOpen() ?? false);
+  }
+
+  sendFiles(wire: Buffer | string) {
+    const channel = this.channels.get('files');
     if (this.closed || !channel?.isOpen()) return;
     if (typeof wire === 'string') channel.sendMessage(wire);
     else channel.sendMessageBinary(wire);

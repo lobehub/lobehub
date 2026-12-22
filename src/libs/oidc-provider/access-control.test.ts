@@ -10,9 +10,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assertOIDCUserActive,
+  isIssuedBeforeSessionsRevoked,
   isOIDCUserInactiveError,
   OIDC_USER_INACTIVE_ERROR_MESSAGE,
   OIDCUserInactiveError,
+  revocableIssuedAt,
   revokeOIDCArtifactsByUserId,
 } from './access-control';
 
@@ -55,7 +57,12 @@ describe('OIDC access control', () => {
 
   describe('assertOIDCUserActive', () => {
     const createDb = (
-      rows: Array<{ banExpires: Date | null; banned: boolean | null; id: string }>,
+      rows: Array<{
+        banExpires: Date | null;
+        banned: boolean | null;
+        id: string;
+        sessionsRevokedAt?: Date | null;
+      }>,
     ) => {
       const limit = vi.fn().mockResolvedValue(rows);
       const where = vi.fn(() => ({ limit }));
@@ -130,9 +137,75 @@ describe('OIDC access control', () => {
       });
     });
 
+    it('rejects a token issued before the user signed out of all devices', async () => {
+      const sessionsRevokedAt = new Date('2026-12-22T05:00:00.000Z');
+      const { db } = createDb([
+        { banExpires: null, banned: false, id: 'user-1', sessionsRevokedAt },
+      ]);
+
+      await expect(
+        assertOIDCUserActive(
+          db as unknown as Parameters<typeof assertOIDCUserActive>[0],
+          'user-1',
+          {
+            issuedAt: sessionsRevokedAt.getTime() / 1000 - 60,
+          },
+        ),
+      ).rejects.toBeInstanceOf(OIDCUserInactiveError);
+    });
+
+    it('passes a token issued after the user signed out of all devices', async () => {
+      const sessionsRevokedAt = new Date('2026-12-22T05:00:00.000Z');
+      const { db } = createDb([
+        { banExpires: null, banned: false, id: 'user-1', sessionsRevokedAt },
+      ]);
+
+      await expect(
+        assertOIDCUserActive(
+          db as unknown as Parameters<typeof assertOIDCUserActive>[0],
+          'user-1',
+          {
+            issuedAt: sessionsRevokedAt.getTime() / 1000 + 60,
+          },
+        ),
+      ).resolves.toBeUndefined();
+    });
+
     it('identifies the domain inactive-user error', () => {
       expect(isOIDCUserInactiveError(new OIDCUserInactiveError())).toBe(true);
       expect(isOIDCUserInactiveError(new Error(OIDC_USER_INACTIVE_ERROR_MESSAGE))).toBe(false);
+    });
+  });
+
+  describe('isIssuedBeforeSessionsRevoked', () => {
+    const revokedAt = new Date('2026-12-22T05:00:00.600Z');
+    const revokedSecond = Math.floor(revokedAt.getTime() / 1000);
+
+    it('ignores users who never signed out everywhere', () => {
+      expect(isIssuedBeforeSessionsRevoked(revokedSecond - 100, null)).toBe(false);
+    });
+
+    it('ignores tokens without iat', () => {
+      expect(isIssuedBeforeSessionsRevoked(undefined, revokedAt)).toBe(false);
+    });
+
+    it('rejects tokens from an earlier second', () => {
+      expect(isIssuedBeforeSessionsRevoked(revokedSecond - 1, revokedAt)).toBe(true);
+    });
+
+    it('keeps tokens minted in the same second, so an immediate sign-in works', () => {
+      expect(isIssuedBeforeSessionsRevoked(revokedSecond, revokedAt)).toBe(false);
+    });
+  });
+
+  describe('revocableIssuedAt', () => {
+    it('returns iat for tokens a client got through the OIDC flows', () => {
+      expect(revocableIssuedAt({ iat: 100 })).toBe(100);
+    });
+
+    it('skips tokens LobeHub minted for itself', () => {
+      expect(revocableIssuedAt({ iat: 100, purpose: 'cli-sandbox' })).toBeUndefined();
+      expect(revocableIssuedAt({ iat: 100, purpose: 'hetero-operation' })).toBeUndefined();
     });
   });
 });

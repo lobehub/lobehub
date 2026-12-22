@@ -51,6 +51,8 @@ describe('resolveResourceRoute', () => {
 
   it.each([
     ['/resource/all', '/resource/drive'],
+    ['/resource/sandbox-storage', '/resource/drive'],
+    ['/team/resource/sandbox-storage', '/resource/drive'],
     ['/resource/images', '/resource/drive/images'],
     ['/team/resource/documents', '/resource/drive/documents'],
     ['/resource/page', '/resource'],
@@ -88,10 +90,13 @@ describe('resolveDocsSection', () => {
     ['/resource/library', 'library'],
     ['/resource/library/kb-1/folder', 'library'],
     ['/resource/works', 'works'],
-    ['/resource/sandbox-storage', 'sandboxStorage'],
-    ['/team/resource/sandbox-storage', 'sandboxStorage'],
   ])('maps %s to %s', (pathname, section) => {
     expect(resolveDocsSection(pathname)).toBe(section);
+  });
+
+  it('returns null for retired sandbox-storage paths', () => {
+    expect(resolveDocsSection('/resource/sandbox-storage')).toBeNull();
+    expect(resolveDocsSection('/team/resource/sandbox-storage')).toBeNull();
   });
 
   it('treats business Works routes as part of Works', () => {

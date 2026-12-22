@@ -1,22 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRelayOnly } from '@/features/DeviceStreaming/useRelayOnly';
+import { qualityPreference } from '@/features/DeviceStreaming/Viewer/client/qualityPreference';
 import { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
 import { toastClipboardNotice } from '@/features/DeviceStreaming/Viewer/useViewerClient';
 import { electronStreamingService } from '@/services/electron/streaming';
 import { useElectronStore } from '@/store/electron';
 
 /**
- * A session streaming `deviceId` into this page for as long as the caller is mounted. A new
- * session starts when the device or preferred Simulator changes; the old one ends.
+ * A session streaming `deviceId` (this Mac when absent) into this page for as long as the caller is
+ * mounted and `enabled`. A new session starts when the device or preferred Simulator changes; the
+ * old one ends.
  */
-export const usePortalStream = (deviceId: string, preferredUdid?: string) => {
+export const usePortalStream = (options: {
+  deviceId?: string;
+  enabled: boolean;
+  preferredUdid?: string;
+}) => {
+  const { deviceId, enabled, preferredUdid } = options;
   const { t } = useTranslation('device');
   const tRef = useRef(t);
   tRef.current = t;
   const viewerName = useElectronStore((s) => s.gatewayDeviceInfo?.hostname) || 'LobeHub Desktop';
   const viewerNameRef = useRef(viewerName);
   viewerNameRef.current = viewerName;
+  // This Mac's own Simulators never leave it, so there is no relay to force.
+  const relayOnly = useRelayOnly() && !!deviceId;
   const [state, setState] = useState<{ error?: string; viewer?: ViewerClient }>({});
 
   useEffect(() => {
@@ -24,9 +34,9 @@ export const usePortalStream = (deviceId: string, preferredUdid?: string) => {
     let viewer: ViewerClient | undefined;
     let sessionId: string | undefined;
     setState({});
-    if (!deviceId) return;
+    if (!enabled) return;
 
-    electronStreamingService.openStreamPortal({ deviceId }).then(
+    electronStreamingService.openStreamPortal({ deviceId, relayOnly }).then(
       (result) => {
         sessionId = result.sessionId;
         if (cancelled) {
@@ -37,6 +47,8 @@ export const usePortalStream = (deviceId: string, preferredUdid?: string) => {
           onClipboardNotice: (notice, detail) => toastClipboardNotice(tRef.current, notice, detail),
           preferredUdid,
           probe: false,
+          quality: deviceId ? qualityPreference(deviceId) : undefined,
+          simulatorsOnly: true,
           viewerName: viewerNameRef.current,
         });
         viewer.connect();
@@ -52,7 +64,7 @@ export const usePortalStream = (deviceId: string, preferredUdid?: string) => {
       viewer?.dispose();
       if (sessionId) void electronStreamingService.closeStreamPortal(sessionId).catch(() => {});
     };
-  }, [deviceId, preferredUdid]);
+  }, [deviceId, enabled, preferredUdid, relayOnly]);
 
   return state;
 };

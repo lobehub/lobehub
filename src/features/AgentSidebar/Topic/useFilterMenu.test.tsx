@@ -21,8 +21,8 @@ vi.mock('./hooks/useAgentTopicSources', () => ({
   useAgentTopicSources: () => ({ sources: sourcesMock.sources, updateSources: updateSourcesMock }),
 }));
 
-vi.mock('@/hooks/useChannelsEnabled', () => ({
-  useChannelsEnabled: () => sourcesMock.channelsEnabled,
+vi.mock('@/hooks/useChannelSidebarEnabled', () => ({
+  useChannelSidebarEnabled: () => sourcesMock.channelsEnabled,
 }));
 const workspaceMock = vi.hoisted(() => ({
   hasActiveWorkspace: false,
@@ -189,14 +189,14 @@ describe('useTopicFilterDropdownMenu group modes', () => {
       expect(updateSourcesMock).toHaveBeenCalledWith(['chat']);
     });
 
-    it('is hidden while channels are off, keeping a stored pick', () => {
+    it('is hidden while Channels are off in the outer sidebar, keeping a default or stored pick', () => {
       sourcesMock.channelsEnabled = false;
-      sourcesMock.sources = ['chat', 'channel'];
+      sourcesMock.sources = ['chat', 'channel', 'bot'];
 
       expect(option('source-channel')).toBeUndefined();
       expect(sourceOptions().label).toBe('filter.bySource');
-      option('source-bot').onClick();
-      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+      option('source-webhook').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot', 'webhook']);
     });
   });
 });

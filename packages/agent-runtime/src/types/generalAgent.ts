@@ -46,10 +46,11 @@ export interface GeneralAgentCallLLMResultPayload {
   hasToolsCalling: boolean;
   /**
    * The calls in `toolsCalling` that exceed their API's
-   * `maxCallsPerOperation`, with the limit they hit. The agent answers them
-   * with a rejected tool result instead of dispatching them.
+   * `maxCallsPerOperation`, with the limit they hit, or (`kind: 'stale'`)
+   * that keep returning the same result with nothing new in between. The
+   * agent answers them with a rejected tool result instead of dispatching them.
    */
-  overBudgetToolCalls?: Array<{ id: string; limit: number }>;
+  overBudgetToolCalls?: Array<{ id: string; kind?: 'stale'; limit: number }>;
   parentMessageId: string;
   result: { content: string; tool_calls: MessageToolCall[] };
   toolsCalling: ChatToolPayload[];
