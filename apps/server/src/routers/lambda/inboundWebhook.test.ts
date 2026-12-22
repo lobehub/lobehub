@@ -46,6 +46,7 @@ vi.mock('@/libs/trpc/lambda', async () => {
   return {
     authedProcedure: trpc.procedure,
     mergeRouters: trpc.mergeRouters,
+    publicProcedure: trpc.procedure,
     router: trpc.router,
   };
 });
