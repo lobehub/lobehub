@@ -12,7 +12,7 @@ import {
   AGENT_INTERVENTION_INVALID_REVIEW_TOKEN_HASH,
   HASH_PATTERN,
 } from './constants';
-import { type AgentInterventionContext, ownership } from './context';
+import { type AgentInterventionContext, isStandardSource, ownership } from './context';
 import type {
   AgentInterventionOperationIdentity,
   CreateAgentInterventionBatchParams,
@@ -43,7 +43,7 @@ export const createBatchInTransaction = async (
 ): Promise<AgentInterventionItem[]> => {
   const mcp = ctx.family === 'mcp';
   if (
-    (params.source === 'mcp') !== mcp ||
+    (mcp ? params.source !== 'mcp' : !isStandardSource(params.source)) ||
     params.items.some(
       (item) => (item.sanitizedRequest.customDetail?.kind === 'mcp_elicitation') !== mcp,
     )
