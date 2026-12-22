@@ -27,6 +27,7 @@ import { uploadDeviceImageRead } from './deviceImageRead';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
+import { buildUnboundedSearchResult, detectUnboundedSearch } from './unboundedSearch';
 import { withoutDeviceReplay } from './withoutDeviceReplay';
 
 /**
@@ -114,6 +115,19 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           Object.hasOwn(args, 'credentialKey')
         ) {
           return runWithDeviceCredential(context, args);
+        }
+        // A home- or system-wide search holds the run for minutes and the
+        // approval blacklist does not stop it in an auto-run session, so it
+        // is answered here, before it reaches the device.
+        if (api.name === LocalSystemApiName.runCommand && typeof args?.command === 'string') {
+          const search = detectUnboundedSearch(args.command, {
+            workingDirectory: context.workingDirectory,
+          });
+          if (search) {
+            return buildUnboundedSearchResult(search, {
+              workingDirectory: context.workingDirectory,
+            });
+          }
         }
         // Inject the device-bound cwd/scope when the model didn't supply one
         // or explicitly passed `.` (a relative reference that resolves to
