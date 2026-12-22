@@ -57,6 +57,29 @@ const deploymentSchema = z
     return new Set(secrets).size === secrets.length;
   });
 
+// Read access can be provisioned before Go admission. Never make the DC
+// credential a substitute for an execution, administrative or device grant.
+export function traceReadService(env: Record<string, string | undefined> = process.env) {
+  const token = secret.safeParse(env.LOOP_TRACE_READ_TOKEN);
+  const deploymentId = deploymentSchema.shape.LOOP_DEPLOYMENT_ID.safeParse(env.LOOP_DEPLOYMENT_ID);
+  if (
+    !token.success ||
+    !deploymentId.success ||
+    [
+      env.LOOP_GATEWAY_JWT_SECRET,
+      env.LOOP_ADMIN_TOKEN,
+      env.LOOP_SERVICE_TOKEN,
+      env.LOOP_DEVICE_RECEIPT_TOKEN,
+      env.LOOP_DEVICE_GRANT_TOKEN,
+      env.DEVICE_GATEWAY_SERVICE_TOKEN,
+      env.LOOP_GATEWAY_ADMIN_TOKEN,
+      env.AGENT_GATEWAY_SERVICE_TOKEN,
+    ].includes(token.data)
+  )
+    return;
+  return { token: token.data, deploymentId: deploymentId.data };
+}
+
 export type LoopDeployment = z.infer<typeof deploymentSchema>;
 
 /**

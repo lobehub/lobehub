@@ -9,7 +9,11 @@ import { z } from 'zod';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { createLambdaContext } from '@/libs/trpc/lambda/context';
-import { type LoopDeployment, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import {
+  type LoopDeployment,
+  readLoopDeployment,
+  traceReadService,
+} from '@/server/modules/AgentLoop/configuration';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
@@ -21,6 +25,10 @@ import {
   resolveTerminalGrant,
   terminalGrantInput,
 } from '@/server/services/agentLoop/terminalGrant';
+import {
+  authorizeTraceReads,
+  traceAccessInput,
+} from '@/server/services/agentLoop/traceArchive/authority';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
@@ -153,7 +161,6 @@ const app = new Hono();
 app.use('*', noStore());
 app.use('*', bodyLimit({ maxSize: 8 * 1024 * 1024 }));
 app.use('*', async (c, next) => {
-  if (!readLoopDeployment()) return c.notFound();
   if (
     c.req.method === 'POST' &&
     !/^application\/json(?:;|$)/i.test(c.req.header('content-type') ?? '')
@@ -163,6 +170,17 @@ app.use('*', async (c, next) => {
   return next();
 });
 app.onError((error, c) => failure(error, c));
+
+// A DC read is separately provisioned. A legacy-only host needs neither a
+// running Go gateway nor a turn-control credential to check its own traces.
+app.post('/internal/trace-access', bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
+  const config = traceReadService();
+  if (!config || !authenticated(c, config.token)) return c.json({ error: 'Forbidden' }, 403);
+  const input = traceAccessInput.parse(await c.req.json());
+  if (input.deploymentId !== config.deploymentId) return c.json({ error: 'Forbidden' }, 403);
+  return c.json(await authorizeTraceReads(await getServerDB(), input));
+});
+app.use('*', async (c, next) => (readLoopDeployment() ? next() : c.notFound()));
 
 app.post('/internal/device-grant', bodyLimit({ maxSize: 2048 }), async (c) => {
   const config = readLoopDeployment();
