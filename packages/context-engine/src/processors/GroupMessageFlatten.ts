@@ -79,6 +79,9 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
               arguments: tool.arguments,
               id: tool.id,
               identifier: tool.identifier,
+              ...(tool.thoughtSignature !== undefined && {
+                thoughtSignature: tool.thoughtSignature,
+              }),
               type: tool.type,
             }));
           }

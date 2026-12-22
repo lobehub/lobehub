@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PipelineContext } from '../../types';
 import { GroupMessageFlattenProcessor } from '../GroupMessageFlatten';
+import { ToolCallProcessor } from '../ToolCall';
 
 describe('GroupMessageFlattenProcessor', () => {
   const createContext = (messages: any[]): PipelineContext => ({
@@ -740,6 +741,79 @@ describe('GroupMessageFlattenProcessor', () => {
         ['a3', T0],
         ['t3', T0],
       ]);
+    });
+
+    it('should preserve tool.thoughtSignature through GroupMessageFlattenProcessor and ToolCallProcessor', async () => {
+      const flattenProcessor = new GroupMessageFlattenProcessor();
+      const toolCallProcessor = new ToolCallProcessor({
+        model: 'gemini-3-pro-preview',
+        provider: 'google',
+      });
+
+      const input: any[] = [
+        {
+          children: [
+            {
+              content: '',
+              id: 'asst-1',
+              tools: [
+                {
+                  apiName: 'getWeather',
+                  arguments: '{"city":"Tokyo"}',
+                  id: 'call_1',
+                  identifier: 'weather',
+                  result: {
+                    content: '{"temp":22}',
+                    id: 'tool-1',
+                  },
+                  thoughtSignature: 'v1:scoped-gemini-thought-sig-abc',
+                  type: 'builtin',
+                },
+                {
+                  apiName: 'getTime',
+                  arguments: '{"tz":"Asia/Tokyo"}',
+                  id: 'call_2',
+                  identifier: 'clock',
+                  result: {
+                    content: '14:00',
+                    id: 'tool-2',
+                  },
+                  type: 'builtin',
+                },
+              ],
+            },
+          ],
+          content: '',
+          id: 'group-1',
+          role: 'assistantGroup',
+        },
+      ];
+
+      const flattened = await flattenProcessor.process(createContext(input));
+      expect(flattened.messages[0].tools).toEqual([
+        {
+          apiName: 'getWeather',
+          arguments: '{"city":"Tokyo"}',
+          id: 'call_1',
+          identifier: 'weather',
+          thoughtSignature: 'v1:scoped-gemini-thought-sig-abc',
+          type: 'builtin',
+        },
+        {
+          apiName: 'getTime',
+          arguments: '{"tz":"Asia/Tokyo"}',
+          id: 'call_2',
+          identifier: 'clock',
+          type: 'builtin',
+        },
+      ]);
+      expect('thoughtSignature' in flattened.messages[0].tools[1]).toBe(false);
+
+      const afterToolCall = await toolCallProcessor.process(flattened);
+      expect(afterToolCall.messages[0].tool_calls[0].thoughtSignature).toBe(
+        'v1:scoped-gemini-thought-sig-abc',
+      );
+      expect(afterToolCall.messages[0].tool_calls[1].thoughtSignature).toBeUndefined();
     });
   });
 });
