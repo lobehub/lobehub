@@ -4180,7 +4180,7 @@ export default {
   'voiceDictation.statusLabel': 'Realtime dictation',
   'voiceDictation.stop': 'Finish dictation',
   'voiceDictation.timerHint':
-    'Dictation stops on its own after {{limit}} and keeps your text. {{remaining}} left.',
+    'Dictation stops on its own after {{limit}} and keeps your text ({{remaining}} left). Click the text to finish here, or press Esc to discard this dictation.',
   'voiceMessage.action': 'Send voice message',
   'voiceMessage.cancel': 'Cancel recording',
   'voiceMessage.cancelUpload': 'Cancel voice message upload',

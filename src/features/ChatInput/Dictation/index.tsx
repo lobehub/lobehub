@@ -4,7 +4,7 @@ import { Spin, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Mic, RotateCcw, X } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { memo, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -151,9 +151,26 @@ const Dictation = memo(() => {
   const handleStart = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       preserveFocusOnActivation(event);
+      // A mouse press dictates into the composer, so the caret must stay visible there.
+      if (event.detail !== 0) editor?.focus();
       start();
     },
-    [preserveFocusOnActivation, start],
+    [editor, preserveFocusOnActivation, start],
+  );
+
+  // Clicking a dictation control must not pull focus (and the caret) out of the editor.
+  const keepEditorFocus = useCallback((event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+  }, []);
+
+  const handleControlsKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Escape' || status === 'idle' || status === 'error') return;
+      event.preventDefault();
+      event.stopPropagation();
+      void client?.discard();
+    },
+    [client, status],
   );
 
   const handleStop = useCallback(
@@ -212,6 +229,7 @@ const Dictation = memo(() => {
         onClick={handleStart}
         onFocus={prefetch}
         onKeyDown={(event) => handleKeyboardActivation(event, start)}
+        onMouseDown={keepEditorFocus}
         onPointerDown={prefetch}
         onPointerEnter={prefetch}
       />
@@ -238,6 +256,7 @@ const Dictation = memo(() => {
         data-status="listening"
         data-testid="voice-dictation-controls"
         role="group"
+        onKeyDown={handleControlsKeyDown}
       >
         <span aria-live="polite" {...stylex.props(styles.listeningStatus)} role="status">
           {statusText}
@@ -254,6 +273,7 @@ const Dictation = memo(() => {
           style={{ borderRadius: '50%' }}
           title={t('voiceDictation.stop')}
           onClick={handleStop}
+          onMouseDown={keepEditorFocus}
           onKeyDown={(event) =>
             handleKeyboardActivation(event, () => {
               void client?.stop();
@@ -268,6 +288,7 @@ const Dictation = memo(() => {
           ref={cancelRef}
           title={t('voiceDictation.cancel')}
           onClick={handleCancel}
+          onMouseDown={keepEditorFocus}
           onKeyDown={(event) =>
             handleKeyboardActivation(event, () => {
               void client?.cancel();
@@ -285,6 +306,7 @@ const Dictation = memo(() => {
       data-status={status}
       data-testid="voice-dictation-controls"
       role="group"
+      onKeyDown={handleControlsKeyDown}
     >
       <div {...stylex.props(styles.controls)}>
         <span aria-live="polite" {...stylex.props(styles.status)} role="status">
@@ -299,6 +321,7 @@ const Dictation = memo(() => {
             title={t('voiceDictation.retry')}
             onClick={handleStart}
             onKeyDown={(event) => handleKeyboardActivation(event, start)}
+            onMouseDown={keepEditorFocus}
             onPointerDown={prefetch}
           />
         ) : status !== 'error' ? (
@@ -313,6 +336,7 @@ const Dictation = memo(() => {
         ref={cancelRef}
         title={status === 'error' ? t('voiceDictation.dismiss') : t('voiceDictation.cancel')}
         onClick={status === 'error' ? handleDismiss : handleCancel}
+        onMouseDown={keepEditorFocus}
         onKeyDown={(event) =>
           handleKeyboardActivation(event, () => {
             if (status === 'error') {

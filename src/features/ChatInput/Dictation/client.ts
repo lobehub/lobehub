@@ -41,6 +41,8 @@ export interface RealtimeDictationDependencies {
   createWebSocket: (url: string) => RealtimeAsrWebSocket;
   editor: DictationEditorAdapter;
   now?: () => number;
+  /** A dictation the user finished (stop, a click into the text, or the time limit). */
+  onCompleted?: (text: string) => void;
   onTiming?: (timing: RealtimeDictationTiming) => void;
   requestMicrophone: () => Promise<MediaStream>;
   wallClockNow?: () => number;
@@ -76,6 +78,7 @@ export class RealtimeDictationClient {
   #closingSocket = false;
   #connectTimer?: ReturnType<typeof setTimeout>;
   #deferred = false;
+  #discardText = false;
   /** The live session completed; waiting for relieved sessions to deliver their last words. */
   #draining = false;
   #editorFinalized = false;
@@ -131,11 +134,18 @@ export class RealtimeDictationClient {
     this.#startedAt = startedAt;
     const runId = ++this.#runId;
     this.#editorFinalized = false;
+    this.#discardText = false;
     this.#terminalTransition = false;
     this.#timings = {};
-    const anchor = this.#dependencies.editor.begin(() => {
-      void this.cancel('audio_interruption');
-    });
+    const anchor = this.#dependencies.editor.begin(
+      () => {
+        void this.cancel('audio_interruption');
+      },
+      {
+        onEscape: () => void this.discard(),
+        onPlaceCaret: () => void this.stop(),
+      },
+    );
     if (!anchor) {
       this.#setError('AUDIO_CAPTURE_FAILED', true);
       return;
@@ -251,6 +261,13 @@ export class RealtimeDictationClient {
     this.#queue?.dispose();
     this.#socket.send(JSON.stringify({ reason, type: 'session.cancel' }));
     this.#startFinalTimer();
+  }
+
+  /** Cancel and take back everything this dictation typed. */
+  async discard() {
+    if (this.#snapshot.status === 'idle') return;
+    this.#discardText = true;
+    await this.cancel('user_cancelled');
   }
 
   async dispose() {
@@ -634,8 +651,16 @@ export class RealtimeDictationClient {
       await Promise.all(retiring);
       if (runId !== this.#runId) return;
     }
-    this.#finalizeEditor();
-    await this.#complete();
+    const text = this.#finalizeEditor();
+    const completing = this.#complete();
+    if (text) {
+      try {
+        this.#dependencies.onCompleted?.(text);
+      } catch (error) {
+        void error;
+      }
+    }
+    await completing;
   }
 
   #wallClockNow() {
@@ -770,7 +795,9 @@ export class RealtimeDictationClient {
     if (this.#editorFinalized) return;
     this.#editorFinalized = true;
     this.#transcript?.discardPartial();
-    this.#dependencies.editor.finalize(this.#dictatedText());
+    const text = this.#discardText ? '' : this.#dictatedText();
+    this.#dependencies.editor.finalize(text);
+    return text;
   }
 
   #setSnapshot(snapshot: RealtimeDictationSnapshot) {
