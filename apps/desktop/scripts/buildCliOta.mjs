@@ -16,6 +16,12 @@ import { fileURLToPath } from 'node:url';
 import { constants, zstdCompressSync } from 'node:zlib';
 
 export const CHANNELS = ['stable', 'beta', 'canary', 'nightly'];
+/**
+ * The desktop channels that follow each CLI npm dist-tag. Every CLI release is `latest` for now,
+ * so all channels take it. Once the CLI has more tags, move a channel to its tag here: each
+ * channel reads its own feed, so shipped desktops need no change.
+ */
+export const CHANNELS_BY_TAG = { latest: CHANNELS };
 /** Raise with the desktop's CLI_HOST_API when a CLI starts relying on something new from it. */
 export const DEFAULT_MIN_HOST_API = 1;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
@@ -42,7 +48,8 @@ export const minNodeOf = (range) => {
 const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex');
 
 export function buildCliOta({
-  channels = CHANNELS,
+  tag = 'latest',
+  channels = CHANNELS_BY_TAG[tag],
   cliDir,
   minHostApi = DEFAULT_MIN_HOST_API,
   objectsBaseUrl,
@@ -54,6 +61,7 @@ export function buildCliOta({
   if (!(objectsBaseUrl ?? '').startsWith('https://'))
     throw new Error('buildCliOta: --objects-base-url must be https');
   if (!(rollout >= 0 && rollout <= 1)) throw new Error('buildCliOta: rollout must be in [0, 1]');
+  if (!channels) throw new Error(`buildCliOta: no desktop channel follows the CLI tag "${tag}"`);
   const unknown = channels.filter((channel) => !CHANNELS.includes(channel));
   if (unknown.length || !channels.length)
     throw new Error(`buildCliOta: invalid channels: ${channels.join(',')}`);
@@ -115,6 +123,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     out: path.resolve(arg('out') ?? 'release/cli-ota'),
     privateKeyPem: process.env.RENDERER_OTA_PRIVATE_KEY,
     rollout: arg('rollout') ? Number(arg('rollout')) : undefined,
+    tag: arg('tag'),
   });
   console.log(`cli ota: ${version} built`);
 }

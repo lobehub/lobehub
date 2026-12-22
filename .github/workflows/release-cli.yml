@@ -72,6 +72,9 @@ jobs:
     name: Publish CLI
     if: github.repository == 'lobehub/lobehub' && github.ref == 'refs/heads/canary'
     runs-on: ubuntu-latest
+    env:
+      # npm dist-tag of this release; buildCliOta.mjs maps it to the desktop channels that take it.
+      CLI_DIST_TAG: latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -133,7 +136,7 @@ jobs:
 
       - name: Publish to npm
         if: steps.release.outputs.publish == 'true'
-        run: npm publish ./lobehub-cli-*.tgz --provenance --access public --tag latest
+        run: npm publish ./lobehub-cli-*.tgz --provenance --access public --tag "$CLI_DIST_TAG"
         working-directory: apps/cli
 
       - name: Verify npm publication
@@ -161,6 +164,7 @@ jobs:
           esac
           node apps/desktop/scripts/buildCliOta.mjs \
             --cli-dir=apps/cli \
+            --tag="$CLI_DIST_TAG" \
             --objects-base-url="$BASE/cli/objects" \
             --out="$RUNNER_TEMP/cli-ota"
           echo "skipped=false" >> "$GITHUB_OUTPUT"

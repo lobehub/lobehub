@@ -6,7 +6,7 @@ import { zstdDecompressSync } from 'node:zlib';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildCliOta, canonicalJson, minNodeOf } from '../buildCliOta.mjs';
+import { buildCliOta, canonicalJson, CHANNELS, minNodeOf } from '../buildCliOta.mjs';
 import { canonicalJson as desktopCanonicalJson } from '../buildRendererManifest.mjs';
 
 let root;
@@ -77,6 +77,12 @@ describe('buildCliOta', () => {
         ),
       ),
     ).toEqual({ name: '@lobehub/cli', type: 'module', version: '0.0.500' });
+  });
+
+  it('builds the channels that follow the released CLI tag', () => {
+    const { manifests } = build({ channels: undefined, tag: 'latest' });
+    expect(Object.keys(manifests).sort()).toEqual([...CHANNELS].sort());
+    expect(() => build({ channels: undefined, tag: 'next' })).toThrow(/tag "next"/);
   });
 
   it('signs the same canonical form the desktop verifies', () => {
