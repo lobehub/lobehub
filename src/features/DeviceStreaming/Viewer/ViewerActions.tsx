@@ -11,6 +11,8 @@ import {
   HouseIcon,
   LayersIcon,
   LockIcon,
+  RefreshCwIcon,
+  Rotate3dIcon,
   SmartphoneIcon,
   Volume1Icon,
   Volume2Icon,
@@ -21,8 +23,10 @@ import { useTranslation } from 'react-i18next';
 
 import { electronStylish } from '@/styles/electron';
 
+import { preloadDeviceScene } from './client/loadDeviceScene';
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import { isAndroidValue, isDesktopValue } from './client/viewerState';
+import FoldAction from './FoldAction';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
 
@@ -38,6 +42,9 @@ const dotTone = stylex.create({
 });
 
 interface ViewerActionsProps {
+  bodyShown?: boolean;
+  foldable: boolean;
+  onToggleBody: () => void;
   onToggleStats: () => void;
   snapshot: ViewerSnapshot;
   statsOpen: boolean;
@@ -45,11 +52,13 @@ interface ViewerActionsProps {
 }
 
 /** The title bar's controls right of the source picker. */
-const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, statsOpen, viewer }) => {
+const ViewerActions = memo<ViewerActionsProps>((props) => {
+  const { bodyShown, foldable, onToggleBody, onToggleStats, snapshot, statsOpen, viewer } = props;
   const { t } = useTranslation('device');
-  const { clipboardBusy, connection, sound, streaming } = snapshot;
+  const { clipboardBusy, clipboardSync, connection, sound, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
   const simulator = live && !isDesktopValue(streaming);
+  const syncOffered = clipboardSync !== undefined && !simulator;
   const android = live && isAndroidValue(streaming);
 
   return (
@@ -80,9 +89,23 @@ const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, stats
             label: t('streaming.clipboard.fetch'),
             onClick: () => viewer.fetchClipboard(),
           },
+          ...(syncOffered
+            ? [
+                { type: 'divider' as const },
+                {
+                  checked: clipboardSync,
+                  icon: <Icon icon={RefreshCwIcon} />,
+                  key: 'sync',
+                  label: t('streaming.clipboard.sync'),
+                  onCheckedChange: (checked: boolean) => viewer.setClipboardSync(checked),
+                  type: 'switch' as const,
+                },
+              ]
+            : []),
         ]}
       >
         <ActionIcon
+          active={live && syncOffered && clipboardSync}
           disabled={!live || clipboardBusy !== undefined}
           icon={ClipboardIcon}
           loading={clipboardBusy !== undefined}
@@ -116,6 +139,20 @@ const ViewerActions = memo<ViewerActionsProps>(({ onToggleStats, snapshot, stats
           />
         </>
       )}
+      {simulator && bodyShown !== undefined && (
+        <ActionIcon
+          active={bodyShown}
+          aria-label={t(bodyShown ? 'streaming.body.hide' : 'streaming.body.show')}
+          aria-pressed={bodyShown}
+          icon={Rotate3dIcon}
+          size={ACTION_SIZE}
+          title={t(bodyShown ? 'streaming.body.hide' : 'streaming.body.show')}
+          tooltipProps={{ placement: 'bottom' }}
+          onClick={onToggleBody}
+          onMouseEnter={preloadDeviceScene}
+        />
+      )}
+      {simulator && foldable && <FoldAction hinge={viewer.hinge} />}
       {simulator && (
         <DropdownMenu
           placement={'bottomRight'}

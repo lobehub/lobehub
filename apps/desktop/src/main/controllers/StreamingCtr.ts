@@ -46,9 +46,12 @@ export default class StreamingCtr extends ControllerModule {
     return this.streaming.openViewer(params);
   }
 
-  /** Streams another Mac of this account into the calling page's Portal; ends its previous one. */
+  /**
+   * Streams another Mac of this account, or this one without `deviceId`, into the calling page's
+   * Portal; ends its previous one.
+   */
   @IpcMethod()
-  async openStreamPortal(params: { deviceId: string }): Promise<{ sessionId: string }> {
+  async openStreamPortal(params: { deviceId?: string }): Promise<{ sessionId: string }> {
     const sender = getIpcContext()?.sender;
     if (!sender) throw new Error('openStreamPortal needs a calling page');
     return this.streaming.openPortalViewer(sender, params.deviceId);

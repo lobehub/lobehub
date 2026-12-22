@@ -28,6 +28,7 @@ import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
+import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
@@ -244,10 +245,15 @@ export class StreamingRuntime {
       suspendShortcuts: () => app.shortcutManager.suspend(),
     });
 
+    const localSessions = new LocalSessions({ createHost: forkStreamHost });
     this.portalViewers = new PortalViewers({
-      closeSession: (sessionId) => this.sessions.close(sessionId, 'viewer_closed'),
+      closeSession: (sessionId) => {
+        this.sessions.close(sessionId, 'viewer_closed');
+        localSessions.close(sessionId, 'viewer_closed');
+      },
       createChannel: () => new MessageChannelMain(),
-      openSession: (deviceId) => this.sessions.openViewer(deviceId),
+      openSession: (deviceId) =>
+        deviceId ? this.sessions.openViewer(deviceId) : localSessions.open(),
     });
   }
 
@@ -265,8 +271,11 @@ export class StreamingRuntime {
     });
   }
 
-  /** Streams `deviceId` into `page` (the Portal of an app window), ending its previous session. */
-  openPortalViewer(page: WebContents, deviceId: string) {
+  /**
+   * Streams `deviceId`, or this Mac when absent, into `page` (the Portal of an app window), ending
+   * its previous session.
+   */
+  openPortalViewer(page: WebContents, deviceId?: string) {
     return this.portalViewers.open(page, deviceId);
   }
 

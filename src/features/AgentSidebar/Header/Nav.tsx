@@ -1,7 +1,7 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { BotPromptIcon } from '@lobehub/ui/icons';
+import { BotPromptIcon, SkillsIcon } from '@lobehub/ui/icons';
 import {
   CalendarClockIcon,
   DnaIcon,
@@ -12,6 +12,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import { buildAgentSkillPath } from '@/features/AgentDocumentPage/navigation';
+import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { isMacDesktop } from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate/useSelfLearningSurface';
@@ -21,6 +23,11 @@ import { usePermission } from '@/hooks/usePermission';
 import { useQueryRoute } from '@/hooks/useQueryRoute';
 import { useActionSWR } from '@/libs/swr';
 import { topicActionKeys } from '@/libs/swr/keys';
+import {
+  agentOwnedSkillActions,
+  agentOwnedSkillSelectors,
+  useAgentOwnedSkillStore,
+} from '@/store/agentOwnedSkill';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
@@ -28,6 +35,7 @@ import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { resolveAgentTaskNavEntry } from './agentTaskNavEntry';
 import { isAgentProfileRoute } from './isAgentProfileRoute';
+import { isAgentSkillPageRoute } from './isAgentSkillPageRoute';
 
 interface NavProps {
   onOpenProfile: () => void;
@@ -58,6 +66,14 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
   // Self-evolving lives in the profile group; it stays here only where that group
   // cannot reach it: members with no profile entry, and the mobile Segmented.
   const showSelfLearningEntry = enableSelfLearning && (!showProfile || isMobileSurface());
+
+  // The Skills entry opens the agent's first own skill; with none yet, the profile
+  // Skills tab where skills are added.
+  agentOwnedSkillActions.useFetchSkillList(agentId);
+  const firstSkillId = useAgentOwnedSkillStore(
+    (s) => agentOwnedSkillSelectors.getSkillList(agentId)(s)?.[0]?.id,
+  );
+  const isSkillPageActive = isAgentSkillPageRoute(pathname);
 
   const { mutate } = useActionSWR(topicActionKeys.openNewOrSave(), openNewTopicOrSaveTopic);
   const handleNewTopic = () => {
@@ -126,6 +142,21 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
           router.push(urlJoin('/agent', agentId!, 'tasks'), {
             query: { collection: 'scheduled' },
           });
+        }}
+      />
+      <NavItem
+        active={isSkillPageActive}
+        icon={SkillsIcon}
+        title={t('tab.skills')}
+        onClick={() => {
+          if (!agentId) return;
+          switchTopic(null, { skipRefreshMessage: true });
+          router.push(
+            firstSkillId
+              ? buildAgentSkillPath(agentId, firstSkillId)
+              : buildAgentProfileTabPath(agentId, 'skills'),
+            { query: { collection: null } },
+          );
         }}
       />
     </Flexbox>

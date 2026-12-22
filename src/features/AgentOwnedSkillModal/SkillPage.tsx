@@ -1,9 +1,8 @@
 'use client';
 
-import { Center, Empty, Flexbox } from '@lobehub/ui';
+import { Center, Empty } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
@@ -11,9 +10,7 @@ import Loading from '@/components/Loading/CircleLoading';
 import { useClientDataSWR } from '@/libs/swr';
 import { agentSkillService } from '@/services/skill';
 
-import AgentOwnedSkillDetailContent from './DetailContent';
-import AgentOwnedSkillDetailHeader from './DetailHeader';
-import { createDetailViewStore } from './viewStore';
+import AgentOwnedSkillPageBody from './SkillPageBody';
 
 /**
  * One of an agent's own skills on a page of its own (`/skills/:id`): the link a
@@ -23,7 +20,6 @@ import { createDetailViewStore } from './viewStore';
 const AgentOwnedSkillPage = memo(() => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation('chat');
-  const viewStore = useMemo(() => createDetailViewStore(), [id]);
   const { data, error } = useClientDataSWR(id ? ['agent-owned-skill-locate', id] : null, () =>
     agentSkillService.locateAgentOwned(id!),
   );
@@ -37,25 +33,7 @@ const AgentOwnedSkillPage = memo(() => {
   if (!data) return <Loading />;
 
   return (
-    <Flexbox height={'100%'} style={{ minHeight: 0 }} width={'100%'}>
-      <Flexbox
-        paddingBlock={12}
-        paddingInline={16}
-        style={{ borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}` }}
-      >
-        <AgentOwnedSkillDetailHeader
-          agentId={data.agentId}
-          fallbackTitle={data.name}
-          skillId={data.id}
-          viewStore={viewStore}
-        />
-      </Flexbox>
-      <AgentOwnedSkillDetailContent
-        agentId={data.agentId}
-        skillId={data.id}
-        viewStore={viewStore}
-      />
-    </Flexbox>
+    <AgentOwnedSkillPageBody agentId={data.agentId} fallbackTitle={data.name} skillId={data.id} />
   );
 });
 

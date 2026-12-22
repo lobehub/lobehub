@@ -1,13 +1,23 @@
 import type { InputMessage } from '@lobechat/electron-client-ipc/streaming';
-import type { SimulatorInput } from '@lobechat/electron-mac-stream';
+import type { SimulatorInput, VideoStreamEvent } from '@lobechat/electron-mac-stream';
 
 import { hidUsageForCode } from '../input/hidUsages';
 
+/** The display a foldable shows its picture on. */
+export type SimulatorPanel = Omit<Extract<VideoStreamEvent, { type: 'panel' }>, 'type'>;
+
 /** Applies a validated viewer input message to a Simulator; mouse input has no Simulator meaning. */
-export const applySimulatorInput = (input: SimulatorInput, message: InputMessage) => {
+export const applySimulatorInput = (
+  input: SimulatorInput,
+  message: InputMessage,
+  panel?: SimulatorPanel,
+) => {
   switch (message.t) {
     case 'touch': {
-      input.touch(message.phase, message.points);
+      const points = panel?.sideways
+        ? message.points.map(({ x, y }) => ({ x: y, y: 1 - x }))
+        : message.points;
+      input.touch(message.phase, points, panel?.screenId);
       break;
     }
     case 'button': {

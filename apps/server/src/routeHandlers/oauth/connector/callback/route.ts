@@ -10,7 +10,11 @@ import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { serverDB } from '@/database/server';
 import { appEnv } from '@/envs/app';
 import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
-import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
+import {
+  assertOIDCUserActive,
+  isOIDCUserInactiveError,
+  revocableIssuedAt,
+} from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
@@ -129,7 +133,9 @@ const resolveCallbackUserId = async (req: RouteRequest): Promise<string | null> 
       });
       // Tokens minted for a narrower purpose (device runs and the like) do not act as the user here.
       if (tokenData.purpose) return null;
-      await assertOIDCUserActive(serverDB, userId);
+      await assertOIDCUserActive(serverDB, userId, {
+        issuedAt: revocableIssuedAt(tokenData),
+      });
       return userId;
     } catch (error) {
       if (!(error instanceof TRPCError) && !isOIDCUserInactiveError(error)) throw error;

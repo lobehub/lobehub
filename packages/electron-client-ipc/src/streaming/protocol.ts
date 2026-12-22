@@ -44,6 +44,39 @@ const windowEntry = z.object({
 });
 export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
+const points = z.number().finite().min(0).max(8192);
+
+const deviceScreenSchema = z.object({
+  height: points.positive(),
+  radius: points,
+  width: points.positive(),
+  x: points,
+  y: points,
+});
+
+const deviceBodySchema = z.object({
+  buttons: z
+    .array(z.object({ length: points, offset: points, side: z.enum(['left', 'right', 'top']) }))
+    .max(16),
+  // A foldable opened flat; everything else describes it closed, with its hinge on the left.
+  fold: z
+    .object({
+      height: points.positive(),
+      hingeRadius: points,
+      screen: deviceScreenSchema,
+      width: points.positive(),
+    })
+    .optional(),
+  height: points.positive(),
+  homeButton: z.object({ diameter: points, y: points }).optional(),
+  // The device type, e.g. `iPhone 17 Pro`: a Simulator's own name is the user's to choose.
+  model: z.string().max(200),
+  radius: points,
+  screen: deviceScreenSchema,
+  width: points.positive(),
+});
+export type DeviceBody = z.infer<typeof deviceBodySchema>;
+
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
   z.object({
@@ -71,6 +104,8 @@ const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher: the sound switch; publisher → viewer: whether sound is now on.
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
   z.object({ type: z.literal('bye') }),
+  // viewer → publisher: how far a foldable Simulator is opened, 0 closed and 180 flat
+  z.object({ angle: z.number().min(0).max(180), type: z.literal('hinge') }),
   // viewer → publisher
   z.object({ password: z.string().min(1).max(512), type: z.literal('unlock') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
@@ -93,6 +128,7 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('selected'),
     width: z.number().int().positive(),
   }),
+  z.object({ body: deviceBodySchema, type: z.literal('device-body'), udid: z.string().min(1) }),
   z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
   z.object({
     bitrate: z.number().int().positive(),

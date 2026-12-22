@@ -124,8 +124,11 @@ export type PortalViewData =
       type: PortalViewType.Browser;
     }
   | { runId?: string; type: PortalViewType.DashboardWidget; widgetId: string }
-  /** A Simulator of another Mac of this account, streamed live; `udid` picks which one. */
-  | { deviceId: string; deviceName?: string; type: PortalViewType.DeviceStream; udid?: string }
+  /**
+   * A Simulator streamed live; `udid` picks which one. `deviceId` is another Mac of this account,
+   * absent for this Mac.
+   */
+  | { deviceId?: string; deviceName?: string; type: PortalViewType.DeviceStream; udid?: string }
   | { agentDocumentId?: string; documentId: string; type: PortalViewType.Document }
   | { type: PortalViewType.Notebook }
   | {
