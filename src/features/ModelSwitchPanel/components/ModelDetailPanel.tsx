@@ -215,6 +215,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
 
     const sections: ReactNode[] = [];
 
+    // Benchmarks
     if (hasRating) {
       sections.push(
         <AccordionItem key="rating" value="rating">
@@ -276,6 +277,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
       );
     }
 
+    // Context Length
     if (contextWindowLabel) {
       sections.push(
         <AccordionItem disabled key="context" value="context">
@@ -290,6 +292,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
       );
     }
 
+    // Abilities
     if (hasAbilities) {
       sections.push(
         <AccordionItem key="abilities" value="abilities">
@@ -341,6 +344,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
       );
     }
 
+    // Pricing
     if (hasPricing && (formatPrice || approximatePriceLabel)) {
       sections.push(
         <AccordionItem key="pricing" value="pricing">
@@ -433,6 +437,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
             {description}
           </Text>
         )}
+        {/* Sections */}
         {sections.length > 0 && (
           <AccordionRoot
             indicatorPlacement="inline"
