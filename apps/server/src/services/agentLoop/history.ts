@@ -1,13 +1,12 @@
 import { create } from '@bufbuild/protobuf';
 import { LOADING_FLAT } from '@lobechat/const';
-import { resolveHistoryCount } from '@lobechat/mecha';
 import {
   type ChatToolPayload,
   type DBMessageItem,
   type MessagePluginItem,
   type ModelUsage,
 } from '@lobechat/types';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { link } from '@/database/models/agentTurn/messageLinks';
 import { messagePlugins, messages, threads } from '@/database/schemas';
@@ -25,11 +24,10 @@ import { parseUsage, type summarizeAttempts } from './attempts';
 import { registerBuiltinWorks } from './builtinWork';
 import { composerContent } from './composerContent';
 import { messageTimestamp } from './environment';
-import { countHistoryOmissions, type HistoryOmissions } from './historyOmissions';
-import { readSpine } from './spineRows';
+import { countHistoryOmissions } from './historyOmissions';
+import { messageScope, readSelectedHistory, type SpineSource } from './spineRows';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 import { closeHistory } from './terminalHistory';
-import { threadedSpine } from './threadScope';
 import {
   initialToolContent,
   projectNotification,
@@ -38,92 +36,9 @@ import {
 } from './toolHistory';
 import { toolAppIds } from './toolSessions/app';
 
-type SpineSource = {
-  db: LockedTurn['db'];
-  historyOmissions?: HistoryOmissions;
-  /** Captured by manual compression only. Never part of the persisted Plan. */
-  selectionVersions?: Map<string, string>;
-  /** Empty standalone previews can expose only the explicit source, even if a tool. */
-  sourceOnly?: boolean;
-  /** An empty thread may inherit its selected source, never the source's later children. */
-  inheritedBoundary?: boolean;
-  row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
-    Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
-  state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
-};
-const scope = ({ row }: SpineSource) =>
-  row.workspaceId
-    ? eq(messages.workspaceId, row.workspaceId)
-    : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
-
-/** Walk the chosen parent chain in the database. In particular, sibling
- * regenerations and other workspace topics never enter the model request. */
-export async function readSelectedHistory(
-  turn: SpineSource,
-  selectedHead?: string,
-  projection: 'messages' | 'todos' = 'messages',
-) {
-  const { db, row, state } = turn;
-  const head = selectedHead ?? row.appContext?.sourceMessageId;
-  if (!row.topicId || !head) fenced();
-  const extended = !!state.branchId || !!selectedHead;
-  // A preview head has no new user message yet. A real send includes that
-  // message in addition to the configured number of historical messages.
-  const count = selectedHead ? state.historyCount : resolveHistoryCount(state.historyCount);
-  const limit = Math.max(
-    selectedHead ? 0 : 1,
-    Math.min(turn.sourceOnly ? 1 : 2147483647, count ?? 2147483647),
-  );
-  if (!limit) return [];
-  if (state.child && !row.threadId) fenced();
-  const where = and(
-    scope(turn),
-    eq(messages.topicId, row.topicId),
-    notTrashed(messages.isDeleted),
-    state.child
-      ? eq(messages.threadId, row.threadId!)
-      : row.threadId
-        ? undefined
-        : isNull(messages.threadId),
-  )!;
-  // A history limit may land halfway through parallel results. Extend only
-  // along the authorized parent chain, through the remaining tool rows and
-  // their assistant. A matching call ID on a sibling is never a parent.
-  const extend = extended && !turn.sourceOnly;
-  const chain =
-    row.threadId && !state.child
-      ? threadedSpine({ ...row, topicId: row.topicId }, row.threadId, head, limit, extend)
-      : sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path) AS (
-    SELECT id,parent_id,role,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
-    UNION ALL
-    SELECT messages.id,messages.parent_id,messages.role,chain.depth+1,chain.path||messages.id
-      FROM ${messages} JOIN chain ON messages.id=chain.parent_id
-      WHERE ${where} AND NOT messages.id=ANY(chain.path)
-        AND (chain.depth<${limit} OR
-          (${extend} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
-  ) SELECT id,parent_id FROM chain`;
-  const rows = await readSpine(db, {
-    actor: row.userId,
-    projection,
-    chain,
-    extend,
-    head,
-    inheritedBoundary: !!turn.inheritedBoundary,
-    limit,
-    omissions: !!turn.historyOmissions,
-    versions: turn.selectionVersions,
-    where,
-  });
-  if (!extended && rows.at(-1)?.role !== 'user') fenced();
-  return rows;
-}
-
 export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {
   const { db, row, state } = turn;
-  const head = selectedHead ?? row.appContext?.sourceMessageId;
-  if (!row.topicId || !head) fenced();
-  const extended = !!state.branchId || !!selectedHead;
-  const rows = await readSelectedHistory(turn, selectedHead);
+  const { extended, head, rows, topicId } = await readSelectedHistory(turn, { selectedHead });
   if (!rows.length) return [];
   const history: ModelMessage[] = [];
   const marked: string[] = [];
@@ -185,7 +100,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
       countHistoryOmissions(turn.historyOmissions, rows, new Set(history.map((m) => m.id)));
     const attached = await readAttachments(
       db,
-      { ...row, topicId: row.topicId, agentShare: state.agentShare },
+      { ...row, topicId, agentShare: state.agentShare },
       history.map((item) => item.id),
     );
     const byMessage = new Map(history.map((item) => [item.id, item]));
@@ -202,7 +117,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   }
   return restoreToolResults(db, history, marked, {
     ...row,
-    topicId: row.topicId,
+    topicId,
     agentShare: state.agentShare,
   });
 }
@@ -305,7 +220,7 @@ export async function persistHistory(
   const where = and(
     eq(messages.id, state.assistantMessageId),
     eq(messages.topicId, row.topicId),
-    scope(turn),
+    messageScope(turn),
     eq(messages.role, 'assistant'),
     eq(messages.parentId, source),
     notTrashed(messages.isDeleted),

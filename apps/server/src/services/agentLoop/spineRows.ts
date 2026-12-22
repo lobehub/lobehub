@@ -1,11 +1,15 @@
+import { resolveHistoryCount } from '@lobechat/mecha';
 import type { TopicTranscriptMessage } from '@lobechat/types';
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { selectInlineToolResults } from '@/database/utils/inlineToolResults';
+import { notTrashed } from '@/database/utils/softDelete';
 
-import { fenced } from './state';
+import type { HistoryOmissions } from './historyOmissions';
+import { fenced, type LockedTurn } from './state';
+import { threadedSpine } from './threadScope';
 
 export const selectionVersion = sql<string>`${messages}.xmin::text || '/' || coalesce(${messagePlugins}.xmin::text, '')`;
 
@@ -89,7 +93,7 @@ function completesExchange(history: Row[], limit: number) {
   return false;
 }
 
-export async function readSpine(db: LobeChatDatabase, options: Options): Promise<Row[]> {
+async function readSpine(db: LobeChatDatabase, options: Options): Promise<Row[]> {
   const { chain, extend, head, limit, versions, where } = options;
   const rows = await db
     .select({
@@ -180,4 +184,91 @@ async function withInlineResults(db: LobeChatDatabase, options: Options, rows: R
     if (extra.length) after.set(retained.at(-1)?.id ?? assistant.id, extra);
   }
   return after.size ? rows.flatMap((row) => [row, ...(after.get(row.id) ?? [])]) : rows;
+}
+
+export type SpineSource = {
+  db: LockedTurn['db'];
+  historyOmissions?: HistoryOmissions;
+  /** Captured by manual compression only. Never part of the persisted Plan. */
+  selectionVersions?: Map<string, string>;
+  /** Empty standalone previews can expose only the explicit source, even if a tool. */
+  sourceOnly?: boolean;
+  /** An empty thread may inherit its selected source, never the source's later children. */
+  inheritedBoundary?: boolean;
+  row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
+    Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
+  state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
+};
+
+export const messageScope = ({ row }: SpineSource) =>
+  row.workspaceId
+    ? eq(messages.workspaceId, row.workspaceId)
+    : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
+
+/** Walk the chosen parent chain in the database. In particular, sibling
+ * regenerations and other workspace topics never enter the model request. */
+export async function readSelectedHistory(
+  turn: SpineSource,
+  {
+    selectedHead,
+    projection = 'messages',
+  }: {
+    selectedHead?: string;
+    projection?: Options['projection'];
+  },
+) {
+  const { db, row, state } = turn;
+  const { topicId } = row;
+  const head = selectedHead ?? row.appContext?.sourceMessageId;
+  if (!topicId || !head) fenced();
+  const extended = !!state.branchId || !!selectedHead;
+  // A preview head has no new user message yet. A real send includes that
+  // message in addition to the configured number of historical messages.
+  const count = selectedHead ? state.historyCount : resolveHistoryCount(state.historyCount);
+  const limit = Math.max(
+    selectedHead ? 0 : 1,
+    Math.min(turn.sourceOnly ? 1 : 2147483647, count ?? 2147483647),
+  );
+  if (!limit) return { extended, head, rows: [], topicId };
+  if (state.child && !row.threadId) fenced();
+  const where = and(
+    messageScope(turn),
+    eq(messages.topicId, topicId),
+    notTrashed(messages.isDeleted),
+    state.child
+      ? eq(messages.threadId, row.threadId!)
+      : row.threadId
+        ? undefined
+        : isNull(messages.threadId),
+  )!;
+  // A history limit may land halfway through parallel results. Extend only
+  // along the authorized parent chain, through the remaining tool rows and
+  // their assistant. A matching call ID on a sibling is never a parent.
+  const extend = extended && !turn.sourceOnly;
+  const chain =
+    row.threadId && !state.child
+      ? threadedSpine({ ...row, topicId }, row.threadId, head, limit, extend)
+      : sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path) AS (
+    SELECT id,parent_id,role,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
+    UNION ALL
+    SELECT messages.id,messages.parent_id,messages.role,chain.depth+1,chain.path||messages.id
+      FROM ${messages} JOIN chain ON messages.id=chain.parent_id
+      WHERE ${where} AND NOT messages.id=ANY(chain.path)
+        AND (chain.depth<${limit} OR
+          (${extend} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
+  ) SELECT id,parent_id FROM chain`;
+  const rows = await readSpine(db, {
+    actor: row.userId,
+    projection,
+    chain,
+    extend,
+    head,
+    inheritedBoundary: !!turn.inheritedBoundary,
+    limit,
+    omissions: !!turn.historyOmissions,
+    versions: turn.selectionVersions,
+    where,
+  });
+  if (!extended && rows.at(-1)?.role !== 'user') fenced();
+  return { extended, head, rows, topicId };
 }

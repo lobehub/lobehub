@@ -20,9 +20,9 @@ import type { Plan, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan
 
 import { resolveTurnProjectId } from '../aiAgent/pipeline/topicProject';
 import type { ToolExecutionResult } from '../toolExecution/types';
-import { readSelectedHistory } from './history';
 import type { PlanTurn } from './plan';
 import type { HostSources } from './sources';
+import { readSelectedHistory } from './spineRows';
 import { decode, fenced, type LockedTurn, revoked, sha256 } from './state';
 
 function skillRef(skill?: Record<string, unknown> | StepActivatedSkill) {
@@ -151,7 +151,7 @@ async function currentTodos(turn: LockedTurn) {
     return todos.items;
   }
 
-  const selected = await readSelectedHistory(turn, undefined, 'todos');
+  const { rows: selected } = await readSelectedHistory(turn, { projection: 'todos' });
   for (let i = selected.length - 1; i >= 0; i--) {
     const item = selected[i];
     if (!item.todo || !isTodoMutationCall(item.identifier ?? undefined, item.apiName ?? undefined))
