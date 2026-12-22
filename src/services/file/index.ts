@@ -124,6 +124,10 @@ export class FileService {
     limit?: number;
   }) => lambdaClient.file.listAttachments.query(params);
 
+  /** 存到云盘: makes the caller's own attachments library material; returns the ids that moved. */
+  moveFilesToLibrary = async (ids: string[]) =>
+    lambdaClient.file.moveFilesToLibrary.mutate({ ids });
+
   /** How many files each 附件与生成 tab holds and how much storage they take. */
   getAttachmentCounts = async () => lambdaClient.file.attachmentCounts.query();
 

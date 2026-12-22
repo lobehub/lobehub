@@ -179,6 +179,21 @@ describe('the Drive lists only library files', () => {
   });
 });
 
+describe('FileModel.moveToLibrary', () => {
+  it("moves the uploader's attachments to the library, never another member's", async () => {
+    await insertFiles([
+      { id: 'mine', ownerId: 'msg_1', ownerType: 'message' },
+      { id: 'theirs', ownerId: 'msg_2', ownerType: 'message', userId: otherUserId },
+    ]);
+
+    const moved = await new FileModel(serverDB, userId).moveToLibrary(['mine', 'theirs']);
+
+    expect(moved).toEqual(['mine']);
+    expect(await stored('mine')).toMatchObject({ ownerId: null, ownerType: 'library' });
+    expect(await stored('theirs')).toMatchObject({ ownerId: 'msg_2', ownerType: 'message' });
+  });
+});
+
 describe('binding attachments when their message is created', () => {
   it('binds the message attachments the message carries', async () => {
     await insertFiles([

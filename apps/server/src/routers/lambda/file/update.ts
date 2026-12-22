@@ -14,6 +14,12 @@ import { assertFileNotInRestrictedKnowledgeBase } from '../_helpers/knowledgeBas
 import { fileProcedure, resolveAccessibleParentDocument } from './procedures';
 
 export const updateRouter = router({
+  /** 存到云盘: the caller's own attachments become library material; returns the ids that moved. */
+  moveFilesToLibrary: fileProcedure
+    .use(withScopedPermission('file:update'))
+    .input(z.object({ ids: z.array(z.string()).min(1).max(200) }))
+    .mutation(({ ctx, input }) => ctx.fileModel.moveToLibrary([...new Set(input.ids)])),
+
   updateFile: fileProcedure
     .use(withScopedPermission('file:update'))
     .input(

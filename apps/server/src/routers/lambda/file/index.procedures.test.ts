@@ -41,6 +41,7 @@ function expected(): Array<
     ['homeItems', 'query', 12],
     ['listAttachments', 'query', 12],
     ['listOrphanedFiles', 'query', 11],
+    ['moveFilesToLibrary', 'mutation', 13],
     ['publishFileToWorkspace', 'mutation', 13],
     ['recentFiles', 'query', 12],
     ['recentPages', 'query', 12],

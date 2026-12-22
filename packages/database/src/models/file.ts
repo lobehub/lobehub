@@ -203,6 +203,32 @@ export class FileModel {
     return { id: result.id };
   };
 
+  /**
+   * 存到云盘: makes attachments the caller uploaded library material, so they
+   * list in the Drive. Only the uploader can move a file; another member's
+   * attachment stays theirs.
+   *
+   * @returns the ids that moved
+   */
+  moveToLibrary = async (fileIds: string[]): Promise<string[]> => {
+    if (fileIds.length === 0) return [];
+
+    const rows = await this.db
+      .update(files)
+      .set({ ownerId: null, ownerType: 'library' })
+      .where(
+        and(
+          this.ownership(),
+          inArray(files.id, fileIds),
+          eq(files.userId, this.userId),
+          ne(files.ownerType, 'library'),
+        ),
+      )
+      .returning({ id: files.id });
+
+    return rows.map((row) => row.id);
+  };
+
   createGlobalFile = async (file: Omit<NewGlobalFile, 'id' | 'userId'>) => {
     return this.db
       .insert(globalFiles)
