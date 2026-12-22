@@ -321,6 +321,8 @@ export default {
   'unlock.addProxyUrl': 'Add OpenAI proxy URL (optional)',
   'unlock.apiKey.description': 'Enter your {{name}} API key to start the session',
   'unlock.apiKey.imageGenerationDescription': 'Enter your {{name}} API key to start generating',
+  'unlock.apiKey.lobebaseDescription':
+    'Sign in with LobeBase to connect automatically, or enter your API key in settings',
   'unlock.apiKey.title': 'Use custom {{name}} API key',
   'unlock.closeMessage': 'Close message',
   'unlock.comfyui.description': 'Enter valid {{name}} credentials to start generating images.',
@@ -337,6 +339,7 @@ export default {
     'The application encryption has been enabled by the administrator. Enter the application password to unlock the application. The password only needs to be filled in once.',
   'unlock.password.placeholder': 'Please enter password',
   'unlock.password.title': 'Enter password to unlock application',
+  'unlock.signInWithLobeBase': 'Sign in with LobeBase',
   'unlock.tabs.apiKey': 'Custom API key',
   'unlock.tabs.password': 'Password',
   'unlock.visitWebsite': 'Visit Website',

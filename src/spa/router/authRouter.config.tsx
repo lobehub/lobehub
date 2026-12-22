@@ -127,6 +127,10 @@ export const authRoutes: RouteObject[] = [
         path: 'oauth/device/success',
       },
       {
+        element: lazyElement(() => import('@/routes/auth/oauth/callback/lobebase')),
+        path: 'oauth/callback/lobebase',
+      },
+      {
         element: lazyElement(() => import('@/routes/auth/oauth/callback/success')),
         path: 'oauth/callback/success',
       },

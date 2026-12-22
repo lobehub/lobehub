@@ -17,6 +17,10 @@ const GitHub = dynamic(() => import('./github'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
+const LobeBase = dynamic(() => import('./lobebase'), {
+  loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
+  ssr: false,
+});
 const Ollama = dynamic(() => import('./ollama'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
@@ -90,6 +94,9 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
     }
     case 'github': {
       return <GitHub />;
+    }
+    case 'lobebase': {
+      return <LobeBase />;
     }
     case 'ollama': {
       return <Ollama />;

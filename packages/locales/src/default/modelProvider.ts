@@ -441,6 +441,12 @@ export default {
     'Select the region for Vertex AI service. Some models like Gemini 2.5 are only available in specific regions (e.g., global)',
   'vertexai.region.placeholder': 'Select region',
   'vertexai.region.title': 'Vertex AI region',
+  'lobebase.oauth.connect': 'Sign in with LobeBase',
+  'lobebase.oauth.connected': 'Connected to LobeBase',
+  'lobebase.oauth.error': 'LobeBase sign-in failed. Please try again.',
+  'lobebase.oauth.popupClosed': 'Sign-in window was closed before authorization completed.',
+  'lobebase.oauth.reconnect': 'Reconnect LobeBase',
+  'lobebase.oauth.timeout': 'LobeBase sign-in timed out. Please try again.',
   'zeroone.title': '01.AI Zero One Everything',
   'zhipu.title': 'Zhipu',
 };

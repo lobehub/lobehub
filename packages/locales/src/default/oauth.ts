@@ -155,6 +155,14 @@ export default {
     'An attempt has been made to open the desktop application. If it does not open automatically, please switch manually. You can close this browser window later.',
   'handoff.title.processing': 'Authorization in progress...',
   'handoff.title.success': 'Authorization completed',
+  'lobebase.callback.back': 'Return to LobeHub',
+  'lobebase.callback.closeWindow': 'Close window',
+  'lobebase.callback.completing': 'Completing LobeBase authorization...',
+  'lobebase.callback.desktopSuccess':
+    'Authorized. You can close this tab and return to LobeHub Desktop.',
+  'lobebase.callback.errorTitle': 'LobeBase authorization failed',
+  'lobebase.callback.missingParams': 'Missing authorization code or state parameter.',
+  'lobebase.callback.redirecting': 'Connected to LobeBase, returning to LobeHub...',
   'login.button': 'Confirm sign in',
   'login.description':
     'The application {{clientName}} is requesting to use your account for sign-in',

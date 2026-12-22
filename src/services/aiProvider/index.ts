@@ -52,6 +52,18 @@ export class AiProviderService {
   getAiProviderRuntimeState = async (isLogin?: boolean): Promise<AiProviderRuntimeState> => {
     return lambdaClient.aiProvider.getAiProviderRuntimeState.query({ isLogin });
   };
+
+  getLobeBaseOAuthConfig = async () => {
+    return lambdaClient.aiProvider.getLobeBaseOAuthConfig.query();
+  };
+
+  exchangeLobeBaseOAuthCode = async (params: {
+    callbackUrl: string;
+    code: string;
+    codeVerifier: string;
+  }) => {
+    return lambdaClient.aiProvider.exchangeLobeBaseOAuthCode.mutate(params);
+  };
 }
 
 export const aiProviderService = new AiProviderService();

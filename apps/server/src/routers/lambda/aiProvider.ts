@@ -7,6 +7,8 @@ import {
 } from '@lobechat/heterogeneous-agents';
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import debug from 'debug';
+import { ModelProvider } from 'model-bank/modelProvider';
 import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { z } from 'zod';
 
@@ -17,15 +19,23 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
+import { OAuthHandoffModel } from '@/database/models/oauthHandoff';
 import { UserModel } from '@/database/models/user';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
-import { router } from '@/libs/trpc/lambda';
+import { getLLMConfig } from '@/envs/llm';
+import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerGlobalConfig } from '@/server/globalConfig';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
+import {
+  exchangeLobeBaseOAuthCode,
+  LobeBaseOAuthExchangeError,
+  resolveLobeBaseOAuthBaseUrl,
+} from '@/server/services/lobebaseOAuth';
+import { after } from '@/server/utils/scheduleAfterResponse';
 import { type AiProviderDetailItem, type AiProviderRuntimeState } from '@/types/aiProvider';
 import {
   CreateAiProviderSchema,
@@ -33,6 +43,36 @@ import {
   UpdateAiProviderSchema,
 } from '@/types/aiProvider';
 import { type ProviderConfig } from '@/types/user/settings';
+
+const logLobeBaseOAuth = debug('lobe-server:lobebase-oauth');
+
+const LOBEBASE_DESKTOP_HANDOFF_CLIENT = 'lobebase-desktop';
+
+const exchangeLobeBaseOAuthCodeSchema = z.object({
+  callbackUrl: z.string().url().max(2048),
+  code: z.string().min(1).max(512),
+  codeVerifier: z.string().min(43).max(128),
+});
+
+const submitLobeBaseOAuthHandoffSchema = z
+  .object({
+    code: z.string().min(1).max(512).optional(),
+    error: z.string().min(1).max(512).optional(),
+    state: z.string().regex(/^[\w-]{16,128}$/, 'Invalid OAuth state format'),
+  })
+  .refine((value) => Boolean(value.code || value.error), {
+    message: 'Either code or error must be provided',
+  });
+
+const publicHandoffProcedure = publicProcedure.use(serverDatabase).use(async (opts) => {
+  const { ctx } = opts;
+
+  return opts.next({
+    ctx: {
+      oauthHandoffModel: new OAuthHandoffModel(ctx.serverDB),
+    },
+  });
+});
 
 const aiProviderProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -191,6 +231,69 @@ export const aiProviderRouter = router({
       }
     }),
 
+  exchangeLobeBaseOAuthCode: aiProviderProcedure
+    .use(withScopedPermission('ai_provider:update'))
+    .use(requireWorkspaceRoleWhenScoped('admin'))
+    .input(exchangeLobeBaseOAuthCodeSchema)
+    .mutation(async ({ input, ctx }) => {
+      try {
+        const exchanged = await exchangeLobeBaseOAuthCode({
+          baseUrl: getLLMConfig().LOBEBASE_OAUTH_BASE_URL,
+          callbackUrl: input.callbackUrl,
+          code: input.code,
+          codeVerifier: input.codeVerifier,
+        });
+
+        // Persist the minted Gateway API key directly into encrypted keyVaults
+        // without returning the plaintext secret back to the browser.
+        await ctx.aiProviderModel.updateConfig(
+          ModelProvider.LobeBase,
+          { keyVaults: { apiKey: exchanged.key } },
+          ctx.gateKeeper.encrypt,
+          KeyVaultsGateKeeper.getUserKeyVaults,
+        );
+        await ctx.aiProviderModel.toggleProviderEnabled(ModelProvider.LobeBase, true);
+
+        logLobeBaseOAuth(
+          'Saved LobeBase OAuth key for user=%s workspace=%s keyId=%s orgId=%s',
+          ctx.userId,
+          ctx.workspaceId ?? 'personal',
+          exchanged.keyId ?? 'unknown',
+          exchanged.organizationId ?? 'unknown',
+        );
+
+        return {
+          keyId: exchanged.keyId,
+          keyName: exchanged.keyName,
+          organizationId: exchanged.organizationId,
+          organizationName: exchanged.organizationName,
+        };
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        if (error instanceof LobeBaseOAuthExchangeError) {
+          const code =
+            error.status === 400
+              ? 'BAD_REQUEST'
+              : error.status === 403
+                ? 'FORBIDDEN'
+                : error.status === 429
+                  ? 'TOO_MANY_REQUESTS'
+                  : 'INTERNAL_SERVER_ERROR';
+          throw new TRPCError({
+            cause: error,
+            code,
+            message: error.description || error.errorCode,
+          });
+        }
+        logLobeBaseOAuth('[aiProvider:exchangeLobeBaseOAuthCode] unexpected error: %O', error);
+        throw new TRPCError({
+          cause: error,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Failed to complete LobeBase authorization',
+        });
+      }
+    }),
+
   getAiProviderById: aiProviderProcedure
     .input(z.object({ id: z.string() }))
 
@@ -242,6 +345,10 @@ export const aiProviderRouter = router({
 
       return { ...state, providerBindingAgentTypes };
     }),
+
+  getLobeBaseOAuthConfig: aiProviderProcedure.query(() => ({
+    authorizeBaseUrl: resolveLobeBaseOAuthBaseUrl(getLLMConfig().LOBEBASE_OAUTH_BASE_URL),
+  })),
 
   /**
    * Narrow credential-bearing endpoint for Desktop-local heterogeneous-agent
@@ -298,6 +405,33 @@ export const aiProviderRouter = router({
     .input(z.object({ id: z.string() }))
     .mutation(async ({ input, ctx }) => {
       return ctx.aiProviderModel.delete(input.id);
+    }),
+
+  submitLobeBaseOAuthHandoff: publicHandoffProcedure
+    .input(submitLobeBaseOAuthHandoffSchema)
+    .mutation(async ({ input, ctx }) => {
+      const payload = input.code
+        ? { code: input.code, state: input.state }
+        : { error: input.error, state: input.state };
+
+      const created = await ctx.oauthHandoffModel.create({
+        client: LOBEBASE_DESKTOP_HANDOFF_CLIENT,
+        id: input.state,
+        payload,
+      });
+
+      if (!created) {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'Authorization handoff state already exists',
+        });
+      }
+
+      after(async () => {
+        await ctx.oauthHandoffModel.cleanupExpired();
+      });
+
+      return { success: true };
     }),
 
   toggleProviderEnabled: aiProviderProcedure

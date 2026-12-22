@@ -27,6 +27,7 @@ const PUBLIC_PAGE_PATTERNS = [
   '/auth-error',
   '/verify-email',
   '/reset-password',
+  '/oauth/callback/lobebase',
   '/oauth/consent/(.*)',
   '/market-auth-callback',
   '/share(.*)',

@@ -6,10 +6,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
+import { OAuthHandoffModel } from '@/database/models/oauthHandoff';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
+import { getLLMConfig } from '@/envs/llm';
 import { getServerGlobalConfig } from '@/server/globalConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import type * as LobeBaseOAuth from '@/server/services/lobebaseOAuth';
+import {
+  exchangeLobeBaseOAuthCode,
+  LobeBaseOAuthExchangeError,
+} from '@/server/services/lobebaseOAuth';
 import { type AiProviderDetailItem, type AiProviderRuntimeState } from '@/types/aiProvider';
 
 import { aiProviderRouter } from '../aiProvider';
@@ -25,7 +32,23 @@ vi.mock('@/server/modules/KeyVaultsEncrypt');
 vi.mock('@/database/repositories/aiInfra');
 vi.mock('@/database/models/aiModel');
 vi.mock('@/database/models/aiProvider');
+vi.mock('@/database/models/oauthHandoff');
 vi.mock('@/database/models/user');
+vi.mock('@/envs/llm', () => ({
+  getLLMConfig: vi.fn(() => ({})),
+}));
+vi.mock('@/server/services/lobebaseOAuth', async (importOriginal) => {
+  const actual = await importOriginal<typeof LobeBaseOAuth>();
+  return {
+    ...actual,
+    exchangeLobeBaseOAuthCode: vi.fn(),
+  };
+});
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({
+  after: vi.fn((fn: () => unknown) => {
+    void fn();
+  }),
+}));
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
 }));
@@ -650,6 +673,144 @@ describe('aiProviderRouter', () => {
       await caller.updateAiProviderOrder({ sortMap });
 
       expect(mockUpdateOrder).toHaveBeenCalledWith(sortMap);
+    });
+  });
+
+  describe('LobeBase OAuth', () => {
+    it('returns the configured LobeBase OAuth base URL or defaults to https://lobebase.com', async () => {
+      const caller = aiProviderRouter.createCaller(createMockContext());
+
+      vi.mocked(getLLMConfig).mockReturnValue({} as any);
+      expect(await caller.getLobeBaseOAuthConfig()).toEqual({
+        authorizeBaseUrl: 'https://lobebase.com',
+      });
+
+      vi.mocked(getLLMConfig).mockReturnValue({
+        LOBEBASE_OAUTH_BASE_URL: 'https://staging.lobebase.com/',
+      } as any);
+      expect(await caller.getLobeBaseOAuthConfig()).toEqual({
+        authorizeBaseUrl: 'https://staging.lobebase.com',
+      });
+    });
+
+    it('exchanges the code, encrypts the API key into keyVaults, enables lobebase, and omits plaintext key from response', async () => {
+      const mockUpdateConfig = vi.fn();
+      const mockToggleEnabled = vi.fn();
+      vi.mocked(AiProviderModel).prototype.updateConfig = mockUpdateConfig;
+      vi.mocked(AiProviderModel).prototype.toggleProviderEnabled = mockToggleEnabled;
+      vi.mocked(getLLMConfig).mockReturnValue({
+        LOBEBASE_OAUTH_BASE_URL: 'https://lobebase.com',
+      } as any);
+      vi.mocked(exchangeLobeBaseOAuthCode).mockResolvedValue({
+        key: 'sk-lb-secret-key',
+        keyId: 'key_123',
+        keyName: 'LobeHub · my-lobe.example.com',
+        organizationId: 'org_1',
+        organizationName: 'Personal',
+      });
+
+      const caller = aiProviderRouter.createCaller(createMockContext());
+      const result = await caller.exchangeLobeBaseOAuthCode({
+        callbackUrl: 'https://my-lobe.example.com/oauth/callback/lobebase',
+        code: 'lbc_abc',
+        codeVerifier: 'v'.repeat(43),
+      });
+
+      expect(exchangeLobeBaseOAuthCode).toHaveBeenCalledWith({
+        baseUrl: 'https://lobebase.com',
+        callbackUrl: 'https://my-lobe.example.com/oauth/callback/lobebase',
+        code: 'lbc_abc',
+        codeVerifier: 'v'.repeat(43),
+      });
+      expect(mockUpdateConfig).toHaveBeenCalledWith(
+        'lobebase',
+        { keyVaults: { apiKey: 'sk-lb-secret-key' } },
+        mockGateKeeper.encrypt,
+        KeyVaultsGateKeeper.getUserKeyVaults,
+      );
+      expect(mockToggleEnabled).toHaveBeenCalledWith('lobebase', true);
+      expect(result).toEqual({
+        keyId: 'key_123',
+        keyName: 'LobeHub · my-lobe.example.com',
+        organizationId: 'org_1',
+        organizationName: 'Personal',
+      });
+      expect(JSON.stringify(result)).not.toContain('sk-lb-secret-key');
+    });
+
+    it('maps upstream 400 invalid_grant to BAD_REQUEST TRPCError', async () => {
+      vi.mocked(exchangeLobeBaseOAuthCode).mockRejectedValue(
+        new LobeBaseOAuthExchangeError({
+          description: 'Authorization code expired',
+          errorCode: 'invalid_grant',
+          status: 400,
+        }),
+      );
+
+      const caller = aiProviderRouter.createCaller(createMockContext());
+
+      await expect(
+        caller.exchangeLobeBaseOAuthCode({
+          callbackUrl: 'https://my-lobe.example.com/oauth/callback/lobebase',
+          code: 'expired',
+          codeVerifier: 'v'.repeat(43),
+        }),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: 'Authorization code expired',
+      });
+    });
+
+    it('stores a desktop OAuth handoff record and cleans up expired entries', async () => {
+      const mockCreate = vi.fn().mockResolvedValue({ id: 'a'.repeat(32) });
+      const mockCleanup = vi.fn().mockResolvedValue(0);
+      vi.mocked(OAuthHandoffModel).prototype.create = mockCreate;
+      vi.mocked(OAuthHandoffModel).prototype.cleanupExpired = mockCleanup;
+
+      const caller = aiProviderRouter.createCaller({} as any);
+      const state = 'a'.repeat(32);
+      const result = await caller.submitLobeBaseOAuthHandoff({
+        code: 'lbc_desktop_1',
+        state,
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(mockCreate).toHaveBeenCalledWith({
+        client: 'lobebase-desktop',
+        id: state,
+        payload: { code: 'lbc_desktop_1', state },
+      });
+      expect(mockCleanup).toHaveBeenCalled();
+    });
+
+    it('stores a desktop error handoff and rejects duplicate state with CONFLICT', async () => {
+      const state = 'b'.repeat(32);
+      const mockCreate = vi
+        .fn()
+        .mockResolvedValueOnce({ id: state })
+        .mockResolvedValueOnce(undefined);
+      vi.mocked(OAuthHandoffModel).prototype.create = mockCreate;
+      vi.mocked(OAuthHandoffModel).prototype.cleanupExpired = vi.fn().mockResolvedValue(0);
+
+      const caller = aiProviderRouter.createCaller({} as any);
+      expect(
+        await caller.submitLobeBaseOAuthHandoff({
+          error: 'access_denied',
+          state,
+        }),
+      ).toEqual({ success: true });
+      expect(mockCreate).toHaveBeenCalledWith({
+        client: 'lobebase-desktop',
+        id: state,
+        payload: { error: 'access_denied', state },
+      });
+
+      await expect(
+        caller.submitLobeBaseOAuthHandoff({
+          code: 'duplicate',
+          state,
+        }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
     });
   });
 });
