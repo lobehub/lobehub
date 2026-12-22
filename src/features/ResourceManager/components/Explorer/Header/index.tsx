@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useFileBatchTransferActions } from '@/business/client/hooks/useFileBatchTransferActions';
 import NavHeader from '@/features/NavHeader';
+import { confirmDeleteFiles } from '@/features/ResourceManager/components/FileUsage/confirmDelete';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { getExplorerSelectedCount } from '@/features/ResourceManager/store/selectors';
 import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal';
@@ -39,6 +40,7 @@ const Header = memo(() => {
     libraryId,
     category,
     onActionClick,
+    resolveSelectedResourceIds,
     selectAllState,
     selectFileIds,
     selectionTotal,
@@ -47,6 +49,7 @@ const Header = memo(() => {
     s.libraryId,
     s.category,
     s.onActionClick,
+    s.resolveSelectedResourceIds,
     s.selectAllState,
     s.selectedFileIds,
     s.selectionTotal,
@@ -150,22 +153,16 @@ const Header = memo(() => {
             return;
           }
 
-          confirmModal({
-            cancelText: t('cancel', { ns: 'common' }),
+          void confirmDeleteFiles({
             content: t(
               selectAllState === 'all'
                 ? 'FileManager.actions.confirmDeleteAllFiles'
                 : 'FileManager.actions.confirmDeleteMultiFiles',
               { count: selectCount },
             ),
-            okButtonProps: {
-              danger: true,
-            },
-            okText: t('delete', { ns: 'common' }),
-            onOk: async () => {
-              await handleDelete();
-            },
-            title: t('delete', { ns: 'common' }),
+            count: selectCount,
+            onOk: handleDelete,
+            resolveIds: resolveSelectedResourceIds,
           });
         }}
       />

@@ -27,10 +27,12 @@ function expected(): Array<
   return [
     ['checkFileHash', 'mutation', 14],
     ['copyEntityToWorkspace', 'mutation', 13],
+    ['countFileUsages', 'query', 12],
     ['createFile', 'mutation', 13],
     ['deleteKnowledgeItemsByQuery', 'mutation', 13],
     ['findById', 'query', 12],
     ['getFileItemById', 'query', 12],
+    ['getFileUsages', 'query', 12],
     ['getFiles', 'query', 12],
     ['getKnowledgeItemStatusesByIds', 'query', 12],
     ['getKnowledgeItems', 'query', 12],
