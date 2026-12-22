@@ -18,8 +18,9 @@
  *   `rg`, `fd` and `ag` honour .gitignore, so they are fine there.
  *
  * A relative path is judged against where the command runs: the run's working
- * directory, or the home folder when the run has none (the device's fallback),
- * updated by `cd` segments earlier in the same command line.
+ * directory (which may itself be a home folder), or the home folder when the
+ * run has none (the device's fallback), updated by `cd` segments earlier in the
+ * same command line. `rg` and `ag` fed by a pipe read that instead of walking.
  *
  * This is a guard against the common shapes, not a shell interpreter: quoted
  * text, `;`/`&&`/`||`/`|` chains, env prefixes, common wrappers and
@@ -144,13 +145,32 @@ const withoutRedirections = (segment: Word[]): Word[] => {
   return words;
 };
 
-const splitSegments = (tokens: Array<Word | string>): Word[][] => {
-  const segments: Word[][] = [[]];
+interface Segment {
+  /** Whether stdin comes from a pipe or a file. */
+  hasInput: boolean;
+  words: Word[];
+}
+
+const readsFile = (word: Word) => !word.quoted && /^\d*</.test(word.text);
+
+const splitSegments = (tokens: Array<Word | string>): Segment[] => {
+  const segments: Segment[] = [{ hasInput: false, words: [] }];
   for (const token of tokens) {
-    if (typeof token === 'string') segments.push([]);
-    else segments.at(-1)!.push(token);
+    const current = segments.at(-1)!;
+    if (typeof token !== 'string') {
+      current.words.push(token);
+      continue;
+    }
+    // `… | (rg x)`: the group inherits the pipe.
+    const keepsInput = token === '(' && current.words.length === 0 && current.hasInput;
+    segments.push({ hasInput: token === '|' || token === '|&' || keepsInput, words: [] });
   }
-  return segments.map(withoutRedirections).filter((segment) => segment.length > 0);
+  return segments
+    .map(({ hasInput, words }) => ({
+      hasInput: hasInput || words.some(readsFile),
+      words: withoutRedirections(words),
+    }))
+    .filter(({ words }) => words.length > 0);
 };
 
 const HOME_REFERENCES = new Set(['$HOME', '${HOME}']);
@@ -173,6 +193,14 @@ const isBroadPath = (word: Word): boolean => {
   if (/^%(?:userprofile|homepath)%$/i.test(value)) return true;
   return false;
 };
+
+/** Where the run's commands start. Without a directory the device uses the home folder. */
+const locateWorkingDirectory = (workingDirectory?: string): Location =>
+  !workingDirectory || isBroadPath({ text: workingDirectory, tildeExpands: true })
+    ? 'broad'
+    : 'bounded';
+
+const CURRENT_DIRECTORY: Word = { text: '.', tildeExpands: false };
 
 const isWholeDirectory = (value: string) => value === '.' || value === './';
 
@@ -228,7 +256,7 @@ const checkFind = (args: Word[], cwd: Location): UnboundedSearch | undefined => 
     roots.push(args[index]);
     index++;
   }
-  if (roots.length === 0) roots.push({ text: '.', tildeExpands: false });
+  if (roots.length === 0) roots.push(CURRENT_DIRECTORY);
 
   const maxDepthAt = args.findIndex((word) => word.text === '-maxdepth');
   const maxDepth = maxDepthAt === -1 ? undefined : Number(args[maxDepthAt + 1]?.text);
@@ -239,19 +267,26 @@ const checkFind = (args: Word[], cwd: Location): UnboundedSearch | undefined => 
   if (broad) return { program: 'find', reason: 'broad-root', root: broad.text };
 };
 
-/** grep options whose value is the next word when not attached. */
-const GREP_OPTIONS_WITH_VALUE = new Set(['e', 'f', 'm', 'A', 'B', 'C', 'd', 'D']);
+interface ParsedArgs {
+  /** Every option given, by its short letter or long name, with its value if it takes one. */
+  options: Map<string, Word[]>;
+  positionals: Word[];
+}
 
-const checkGrep = (
-  program: string,
-  args: Word[],
-  cwd: Location,
-  workingDirectory?: string,
-): UnboundedSearch | undefined => {
-  let recursive = program === 'rgrep';
-  let hasPatternOption = false;
-  let excludesDirs = false;
+/** Whether an option takes a value; `next` is the word a detached value would be. */
+type TakesValue = (name: string, next?: Word) => boolean;
+
+/**
+ * Separate options (with their values) from positionals, so an option's value
+ * is never read as the pattern or a search root. `stopAt` names options whose
+ * remaining words belong to another command (`fd -x`).
+ */
+const parseArgs = (args: Word[], takesValue: TakesValue, stopAt?: Set<string>): ParsedArgs => {
+  const options: ParsedArgs['options'] = new Map();
   const positionals: Word[] = [];
+  const record = (name: string, value?: Word) => {
+    options.set(name, [...(options.get(name) ?? []), ...(value ? [value] : [])]);
+  };
 
   for (let index = 0; index < args.length; index++) {
     const { text } = args[index];
@@ -259,66 +294,147 @@ const checkGrep = (
       positionals.push(...args.slice(index + 1));
       break;
     }
-    if (text.startsWith('--')) {
-      const [name, value] = text.slice(2).split('=', 2);
-      if (name === 'recursive' || name === 'dereference-recursive') recursive = true;
-      if (name === 'directories' && value === 'recurse') recursive = true;
-      if (name === 'exclude-dir') excludesDirs = true;
-      if (name === 'regexp' || name === 'file') hasPatternOption = true;
-      if (
-        value === undefined &&
-        ['regexp', 'file', 'exclude-dir', 'include', 'exclude'].includes(name)
-      )
-        index++;
+    // A lone `-` is stdin, not an option.
+    if (!text.startsWith('-') || text === '-') {
+      positionals.push(args[index]);
       continue;
     }
-    if (text.startsWith('-') && text.length > 1) {
-      const flags = text.slice(1);
-      for (let at = 0; at < flags.length; at++) {
-        const flag = flags[at];
-        if (flag === 'r' || flag === 'R') recursive = true;
-        if (GREP_OPTIONS_WITH_VALUE.has(flag)) {
-          if (flag === 'e' || flag === 'f') hasPatternOption = true;
-          const attached = flags.slice(at + 1);
-          if (flag === 'd' && (attached || args[index + 1]?.text) === 'recurse') recursive = true;
-          if (!attached) index++;
-          break;
-        }
-      }
-      continue;
-    }
-    positionals.push(args[index]);
-  }
 
+    if (text.startsWith('--')) {
+      const equals = text.indexOf('=');
+      const name = text.slice(2, equals === -1 ? undefined : equals);
+      if (stopAt?.has(name)) break;
+      if (equals !== -1) record(name, { text: text.slice(equals + 1), tildeExpands: false });
+      else if (takesValue(name, args[index + 1])) record(name, args[++index]);
+      else record(name);
+      continue;
+    }
+
+    let stopped = false;
+    for (let at = 1; at < text.length; at++) {
+      const name = text[at];
+      if (stopAt?.has(name)) {
+        stopped = true;
+        break;
+      }
+      const attached = text.slice(at + 1);
+      if (!takesValue(name, attached ? undefined : args[index + 1])) {
+        record(name);
+        continue;
+      }
+      record(name, attached ? { text: attached, tildeExpands: false } : args[++index]);
+      break;
+    }
+    if (stopped) break;
+  }
+  return { options, positionals };
+};
+
+const hasAny = ({ options }: ParsedArgs, names: string[]) =>
+  names.some((name) => options.has(name));
+
+const valuesOf = ({ options }: ParsedArgs, names: string[]) =>
+  names.flatMap((name) => options.get(name) ?? []);
+
+const oneOf = (names: string): TakesValue => {
+  const set = new Set(names.split(/\s+/));
+  return (name) => set.has(name);
+};
+
+const GREP_TAKES_VALUE = oneOf(
+  'e f m A B C d D regexp file max-count after-context before-context context directories devices include exclude exclude-dir exclude-from binary-files label group-separator',
+);
+
+const checkGrep = (
+  program: string,
+  args: Word[],
+  cwd: Location,
+  workingDirectory?: string,
+): UnboundedSearch | undefined => {
+  const parsed = parseArgs(args, GREP_TAKES_VALUE);
+  const recursive =
+    program === 'rgrep' ||
+    hasAny(parsed, ['r', 'R', 'recursive', 'dereference-recursive']) ||
+    valuesOf(parsed, ['d', 'directories']).some(({ text }) => text === 'recurse');
   if (!recursive) return;
-  const roots = hasPatternOption ? positionals : positionals.slice(1);
-  if (roots.length === 0) roots.push({ text: '.', tildeExpands: false });
+
+  const hasPatternOption = hasAny(parsed, ['e', 'f', 'regexp', 'file']);
+  const roots = hasPatternOption ? parsed.positionals : parsed.positionals.slice(1);
+  if (roots.length === 0) roots.push(CURRENT_DIRECTORY);
 
   const label = `${program} -r`;
   const broad = roots.find((root) => locate(root, cwd) === 'broad');
   if (broad) return { program: label, reason: 'broad-root', root: broad.text };
 
-  if (excludesDirs) return;
+  if (hasAny(parsed, ['exclude-dir'])) return;
   const whole = roots.find(
     (root) => isWholeDirectory(root.text) || isSameDirectory(root.text, workingDirectory),
   );
   if (whole) return { program: label, reason: 'no-exclude', root: whole.text };
 };
 
-/** rg / fd / ag honour .gitignore, so only a home- or root-wide walk is refused. */
-const checkIgnoreAwareSearch = (
+const RG_TAKES_VALUE = oneOf(
+  'e f E m j g d t T A B C M r regexp file pre pre-glob dfa-size-limit encoding engine max-count regex-size-limit threads glob iglob ignore-file max-depth maxdepth max-filesize type type-not type-add type-clear after-context before-context color colors context context-separator field-context-separator field-match-separator hostname-bin hyperlink-format max-columns path-separator replace sort sortr generate',
+);
+
+const AG_TAKES_VALUE = oneOf(
+  'A B G g m p W ackmate-dir-filter color-line-number color-match color-path depth filename-pattern file-search-regex ignore ignore-dir left-context right-context max-count pager path-to-ignore width workers',
+);
+
+const FD_TAKES_VALUE = oneOf(
+  'd E t e S o c j C and max-depth maxdepth min-depth exact-depth exclude type extension size changed-within change-newer-than newer changed-after changed-before change-older-than older owner format batch-size ignore-file color ignore-contain threads max-buffer-time max-results base-directory path-separator search-path',
+);
+
+/** The words after these are the command `fd` runs per match. */
+const FD_EXEC_OPTIONS = new Set(['x', 'X', 'exec', 'exec-batch']);
+
+/** What `rg` / `ag` walk: nothing when they only print information or read stdin. */
+const contentSearchRoots = (program: string, args: Word[], hasInput: boolean): Word[] => {
+  const isRg = program === 'rg';
+  const parsed = parseArgs(
+    args,
+    isRg
+      ? RG_TAKES_VALUE
+      : // `ag -C` takes its count only when a number follows.
+        (name, next) => (name === 'C' ? /^\d+$/.test(next?.text ?? '') : AG_TAKES_VALUE(name)),
+  );
+  const listsFiles = hasAny(parsed, isRg ? ['files'] : ['g', 'filename-pattern']);
+  const hasPatternOption = listsFiles || (isRg && hasAny(parsed, ['e', 'f', 'regexp', 'file']));
+  // No pattern at all: `--version`, `--type-list`, or a usage error.
+  if (!hasPatternOption && parsed.positionals.length === 0) return [];
+
+  const roots = hasPatternOption ? parsed.positionals : parsed.positionals.slice(1);
+  if (roots.length > 0) return roots;
+  return hasInput && !listsFiles ? [] : [CURRENT_DIRECTORY];
+};
+
+/** rg / ag honour .gitignore, so only a home- or root-wide walk is refused. */
+const checkContentSearch = (
   program: string,
   args: Word[],
   cwd: Location,
+  hasInput: boolean,
 ): UnboundedSearch | undefined => {
-  const listsFiles = program === 'rg' && args.some((word) => word.text === '--files');
-  const hasPatternOption = args.some((word) => /^(?:-e|--regexp|-f|--file)(?:=|$)/.test(word.text));
-  const positionals = args.filter((word) => !word.text.startsWith('-'));
-  const roots = listsFiles || hasPatternOption ? positionals : positionals.slice(1);
-  if (roots.length === 0) roots.push({ text: '.', tildeExpands: false });
-
-  const broad = roots.find((root) => locate(root, cwd) === 'broad');
+  const broad = contentSearchRoots(program, args, hasInput).find(
+    (root) => locate(root, cwd) === 'broad',
+  );
   if (broad) return { program, reason: 'broad-root', root: broad.text };
+};
+
+/** fd honours .gitignore too. Its `-e` is a file extension, not a pattern. */
+const checkFd = (program: string, args: Word[], cwd: Location): UnboundedSearch | undefined => {
+  const parsed = parseArgs(args, FD_TAKES_VALUE, FD_EXEC_OPTIONS);
+  if (hasAny(parsed, ['h', 'help', 'V', 'version'])) return;
+
+  const base = valuesOf(parsed, ['C', 'base-directory']).at(-1);
+  const from = base ? locate(base, cwd) : cwd;
+  const roots = [...parsed.positionals.slice(1), ...valuesOf(parsed, ['search-path'])];
+  if (roots.length === 0) roots.push(CURRENT_DIRECTORY);
+
+  const broad = roots.find((root) => locate(root, from) === 'broad');
+  if (!broad) return;
+  const root = base && isWholeDirectory(broad.text) ? base : broad;
+  return { program, reason: 'broad-root', root: root.text };
 };
 
 const nextLocation = (args: Word[], current: Location, context: ShellContext): Location => {
@@ -341,7 +457,7 @@ const scan = (
 ): UnboundedSearch | undefined => {
   let cwd = context.base;
 
-  for (const segment of splitSegments(tokenize(command))) {
+  for (const { hasInput, words: segment } of splitSegments(tokenize(command))) {
     const words = unwrap(segment);
     if (words.length === 0) continue;
     const program = programName(words[0]);
@@ -366,8 +482,9 @@ const scan = (
     if (program === 'find' || program === 'gfind') found = checkFind(args, cwd);
     else if (['grep', 'egrep', 'fgrep', 'ggrep', 'rgrep'].includes(program))
       found = checkGrep(program, args, cwd, context.workingDirectory);
-    else if (['rg', 'fd', 'fdfind', 'ag'].includes(program))
-      found = checkIgnoreAwareSearch(program, args, cwd);
+    else if (program === 'rg' || program === 'ag')
+      found = checkContentSearch(program, args, cwd, hasInput);
+    else if (program === 'fd' || program === 'fdfind') found = checkFd(program, args, cwd);
     if (found) return found;
   }
 };
@@ -381,15 +498,20 @@ export const detectUnboundedSearch = (
   command: string,
   { workingDirectory }: { workingDirectory?: string } = {},
 ): UnboundedSearch | undefined =>
-  scan(command, { base: workingDirectory ? 'bounded' : 'broad', workingDirectory }, 0);
+  scan(command, { base: locateWorkingDirectory(workingDirectory), workingDirectory }, 0);
 
 export const buildUnboundedSearchResult = (
   search: UnboundedSearch,
   { workingDirectory }: { workingDirectory?: string } = {},
 ): { content: string; error: { code: string; message: string }; success: false } => {
-  const where = workingDirectory
-    ? `The working directory is ${workingDirectory}; search inside it.`
-    : 'This run has no working directory. Do not scan the home folder to find a project: ask the user which directory to use.';
+  const where =
+    workingDirectory && locateWorkingDirectory(workingDirectory) === 'bounded'
+      ? `The working directory is ${workingDirectory}; search inside it.`
+      : `${
+          workingDirectory
+            ? `The working directory is ${workingDirectory}, which is too broad to search as a whole.`
+            : 'This run has no working directory.'
+        } Do not scan the home folder to find a project: name a specific directory, or ask the user which directory to use.`;
   const problem =
     search.reason === 'broad-root'
       ? `\`${search.program}\` from \`${search.root}\` walks the whole home folder or file system, which takes minutes.`

@@ -111,6 +111,105 @@ describe('detectUnboundedSearch', () => {
   });
 });
 
+describe('option values are not search roots', () => {
+  it.each([
+    ['rg -e / src'],
+    ['rg -e /'],
+    ['rg --regexp / src'],
+    ['rg -ne / src'],
+    ['rg -f / src'],
+    ['rg -g "*.ts" -r / TODO src'],
+    ['rg -C 3 / src'],
+    ['ag -G / TODO src'],
+    ['ag -C TODO src'],
+    ['fd -E / config src'],
+    ['fd -e ts . src -x ls /'],
+    ['grep -r --max-count 1 / src'],
+    ['grep -rn -A 3 / src'],
+  ])('lets %s run in a project', (command) => {
+    expect(detectUnboundedSearch(command, { workingDirectory: REPO })).toBeUndefined();
+  });
+
+  it.each([
+    ['rg -e TODO'],
+    ['rg -eTODO'],
+    ['rg --regexp=TODO'],
+    ['rg -f patterns.txt'],
+    ['rg -t ts TODO'],
+    ['rg -g "*.ts" TODO'],
+    ['rg --max-count 1 TODO'],
+    ['ag --depth 9 TODO'],
+    ['ag -g vercel'],
+    ['fd -e ts'],
+    ['fd -t d vercel'],
+    ['fd'],
+    ['grep -r --max-count 1 TODO'],
+  ])('sees the implicit home-wide root of %s without a working directory', (command) => {
+    expect(detectUnboundedSearch(command)).toMatchObject({ reason: 'broad-root', root: '.' });
+  });
+
+  it.each([
+    ['rg -t ts TODO ~'],
+    ['rg -e TODO -- ~'],
+    ['fd -e ts . ~'],
+    ['fd --search-path ~ vercel'],
+    ['fd -C ~ vercel'],
+  ])('still refuses the explicit home root in %s', (command) => {
+    expect(detectUnboundedSearch(command, { workingDirectory: REPO })?.reason).toBe('broad-root');
+  });
+});
+
+describe('a working directory that is itself broad', () => {
+  it.each([
+    ['find . -name x', '/Users/me'],
+    ['find . -name x', '/Users/me/'],
+    ['rg TODO .', '/'],
+    ['rg TODO', '/home/me'],
+    ['grep -rn --exclude-dir=.git TODO .', '/root'],
+    ['bash -c "find . -name x"', '/Users/me'],
+    ['find . -name x', 'C:\\Users\\me'],
+  ])('refuses %s in %s', (command, workingDirectory) => {
+    expect(detectUnboundedSearch(command, { workingDirectory })?.reason).toBe('broad-root');
+  });
+
+  it.each([['find CodeProjects/app -name x'], ['cd CodeProjects/app && rg TODO'], ['ls -la']])(
+    'lets %s run from the home folder',
+    (command) => {
+      expect(detectUnboundedSearch(command, { workingDirectory: '/Users/me' })).toBeUndefined();
+    },
+  );
+
+  it('does not tell the model to search inside it', () => {
+    const { content } = buildUnboundedSearchResult(
+      { program: 'find', reason: 'broad-root', root: '.' },
+      { workingDirectory: '/Users/me' },
+    );
+
+    expect(content).not.toContain('search inside it');
+    expect(content).toContain('ask the user which directory to use');
+  });
+});
+
+describe('searches that walk nothing', () => {
+  it.each([
+    ['vercel env ls | rg preview'],
+    ['cat ~/.zshrc | ag alias'],
+    ['cat a.txt | (rg foo)'],
+    ['rg foo < notes.txt'],
+    ['rg foo -'],
+    ['rg --version'],
+    ['rg --type-list'],
+    ['fd --version'],
+  ])('lets %s run without a working directory', (command) => {
+    expect(detectUnboundedSearch(command)).toBeUndefined();
+  });
+
+  it('still refuses a root named after a pipe', () => {
+    expect(detectUnboundedSearch('echo x | rg foo ~')?.reason).toBe('broad-root');
+    expect(detectUnboundedSearch('echo x | true; rg foo')?.reason).toBe('broad-root');
+  });
+});
+
 describe('buildUnboundedSearchResult', () => {
   it('names the working directory and the tools to use instead', () => {
     const result = buildUnboundedSearchResult(
