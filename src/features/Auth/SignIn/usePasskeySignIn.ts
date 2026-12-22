@@ -104,9 +104,9 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
       }
       if (kind === 'legacy' && 'webauthn' in result) {
         const { authenticatorAttachment, id } = result.webauthn.response;
-        // `cross-platform` is another device, such as a phone by QR code. The new passkey is created
-        // on this one, so that phone still needs its own.
-        setReplacedCredential(authenticatorAttachment === 'cross-platform' ? undefined : id);
+        // The new passkey is created on this device. One used from elsewhere, such as a phone by QR
+        // code, is still needed there, and browsers may not tell where it is.
+        setReplacedCredential(authenticatorAttachment === 'platform' ? id : undefined);
       }
     } catch (error) {
       console.error('Passkey sign in error:', error);

@@ -206,10 +206,13 @@ describe('usePasskeySignIn', () => {
       expect(window.location.href).toBe('/agent/a');
     });
 
-    it('keeps a passkey that was used from another device, such as a phone by QR code', async () => {
+    it.each([
+      ['on another device, such as a phone by QR code', 'cross-platform'],
+      ['somewhere the browser does not tell', undefined],
+    ])('keeps a passkey that is %s', async (_, authenticatorAttachment) => {
       mocks.legacySignIn.mockResolvedValue({
         ...success,
-        webauthn: { response: { authenticatorAttachment: 'cross-platform', id: 'cred-old' } },
+        webauthn: { response: { authenticatorAttachment, id: 'cred-old' } },
       });
       mocks.addPasskey.mockResolvedValue({ data: {}, error: null });
       const { result } = render();
