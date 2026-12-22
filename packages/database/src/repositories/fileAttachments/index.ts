@@ -95,7 +95,11 @@ export class FileAttachmentRepository {
       notAgentShareFile(files.metadata),
     );
 
-  /** Newest first; a category narrows to one owner type. */
+  /**
+   * Newest first; a category narrows to one owner type. Ordered and paged on
+   * `created_at` truncated to milliseconds, the precision the cursor carries:
+   * rows written in one transaction differ only below it.
+   */
   list = async ({
     category = 'all',
     cursor,
@@ -106,6 +110,7 @@ export class FileAttachmentRepository {
     limit: number;
   }): Promise<AttachmentPage> => {
     const after = cursor ? decodeCursor(cursor) : undefined;
+    const createdAtMs = sql`date_trunc('milliseconds', ${files.createdAt})`;
     const rows = await this.db
       .select({
         createdAt: files.createdAt,
@@ -124,13 +129,13 @@ export class FileAttachmentRepository {
           category === 'all' ? undefined : eq(files.ownerType, CATEGORY_OWNER_TYPE[category]),
           after
             ? or(
-                lt(files.createdAt, after.createdAt),
-                and(eq(files.createdAt, after.createdAt), lt(files.id, after.id)),
+                lt(createdAtMs, after.createdAt),
+                and(eq(createdAtMs, after.createdAt), lt(files.id, after.id)),
               )
             : undefined,
         ),
       )
-      .orderBy(desc(files.createdAt), desc(files.id))
+      .orderBy(desc(createdAtMs), desc(files.id))
       .limit(limit + 1);
 
     const items = rows.slice(0, limit);

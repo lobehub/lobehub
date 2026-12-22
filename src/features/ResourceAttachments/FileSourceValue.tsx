@@ -21,7 +21,8 @@ interface FileSourceValueProps {
 
 /**
  * The 来源 of a file in its detail: the Drive, or the kind of place it was
- * uploaded for. An uploader can move their attachment into the Drive.
+ * uploaded for. An uploader can move their attachment into the Drive, except a
+ * file a system object keeps.
  */
 const FileSourceValue = memo<FileSourceValueProps>(({ fileId, ownerType, userId }) => {
   const { t } = useTranslation('file');
@@ -35,7 +36,8 @@ const FileSourceValue = memo<FileSourceValueProps>(({ fileId, ownerType, userId 
   return (
     <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
       <span>{t(`attachments.category.${category}`)}</span>
-      {userId === currentUserId && (
+      {/* A system object's file (artboard, recording, skill…) stays with that object. */}
+      {userId === currentUserId && category !== 'other' && (
         <Button
           icon={<Icon icon={HardDriveIcon} />}
           loading={saving}

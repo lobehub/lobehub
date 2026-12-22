@@ -210,6 +210,12 @@ export const uploadRouter = router({
             : 'private'))
         : undefined;
 
+      // Filing into a knowledge base or a folder makes the upload library material.
+      const owner: FileOwner =
+        input.knowledgeBaseId || resolvedParentId
+          ? LIBRARY_FILE_OWNER
+          : (input.owner ?? LIBRARY_FILE_OWNER);
+
       if (latestUpload?.status === 'settled') {
         const settledFile = latestUpload.fileId
           ? await ctx.fileModel.findById(latestUpload.fileId)
@@ -227,7 +233,12 @@ export const uploadRouter = router({
           (settledFile.source ?? undefined) === fileSource &&
           settledFile.url === input.url &&
           (!ctx.workspaceId || settledFile.visibility === resolvedVisibility) &&
-          isEqual(settledFile.metadata, metadata ?? null);
+          // The same bytes uploaded for another owner are a new file, not a retry.
+          (settledFile.ownerType ?? LIBRARY_FILE_OWNER.type) === owner.type &&
+          isEqual(
+            settledFile.metadata,
+            owner.kind ? { ...metadata, ownerKind: owner.kind } : (metadata ?? null),
+          );
 
         if (isRetry) {
           return {
@@ -326,12 +337,6 @@ export const uploadRouter = router({
             trx,
           );
         }
-
-        // Filing into a knowledge base or a folder makes the upload library material.
-        const owner: FileOwner =
-          input.knowledgeBaseId || resolvedParentId
-            ? LIBRARY_FILE_OWNER
-            : (input.owner ?? LIBRARY_FILE_OWNER);
 
         const createFile = () =>
           ctx.fileModel.create(

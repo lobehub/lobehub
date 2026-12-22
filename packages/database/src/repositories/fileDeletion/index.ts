@@ -133,7 +133,10 @@ export class FileDeletionRepository {
           trx,
           fileList.map(({ id }) => id),
         );
-        fileList = fileList.filter(({ id }) => !referencedIds.has(id));
+        // A file the user saved to the Drive is theirs now, not transient output.
+        fileList = fileList.filter(
+          ({ id, ownerType }) => !referencedIds.has(id) && ownerType !== 'library',
+        );
       }
 
       return this.deleteRows(trx, fileList, removeGlobalFile);

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { FileSource } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -191,6 +192,62 @@ describe('FileModel.moveToLibrary', () => {
     expect(moved).toEqual(['mine']);
     expect(await stored('mine')).toMatchObject({ ownerId: null, ownerType: 'library' });
     expect(await stored('theirs')).toMatchObject({ ownerId: 'msg_2', ownerType: 'message' });
+  });
+
+  it('lists a saved tool-result or agent-document file in the Drive', async () => {
+    await insertFiles([
+      { id: 'tool-shot', ownerType: 'message', source: FileSource.ToolResult },
+      { id: 'agent-upload', ownerType: 'document', source: FileSource.AgentDocument },
+    ]);
+
+    await new FileModel(serverDB, userId).moveToLibrary(['tool-shot', 'agent-upload']);
+
+    const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+    expect(ids(await new FileModel(serverDB, userId).query({}))).toEqual([
+      'agent-upload',
+      'tool-shot',
+    ]);
+    expect(ids(await new KnowledgeRepo(serverDB, userId).query({}))).toEqual([
+      'agent-upload',
+      'tool-shot',
+    ]);
+  });
+
+  it("keeps a saved file when its former owner's cleanup runs", async () => {
+    await insertFiles([
+      { id: 'agent-upload', ownerType: 'document', source: FileSource.AgentDocument },
+      { id: 'generated', ownerType: 'generation', source: FileSource.ImageGeneration },
+    ]);
+    const model = new FileModel(serverDB, userId);
+    await model.moveToLibrary(['agent-upload', 'generated']);
+
+    // Deleting the agent document reclaims its upload by source; deleting the
+    // generation reclaims its files once nothing references them.
+    await model.deleteUnreferenced('agent-upload', { source: FileSource.AgentDocument });
+    await model.deleteMany(['generated'], true, { onlyUnreferenced: true });
+
+    expect(await stored('agent-upload')).toBeDefined();
+    expect(await stored('generated')).toMatchObject({
+      ownerType: 'library',
+      source: FileSource.ImageGeneration,
+    });
+  });
+
+  it('leaves files that belong to a system object, such as an artboard', async () => {
+    await insertFiles([
+      {
+        id: 'artboard-file',
+        metadata: { ownerKind: 'artboard' },
+        ownerType: 'other',
+        source: FileSource.Artboard,
+      },
+    ]);
+
+    expect(await new FileModel(serverDB, userId).moveToLibrary(['artboard-file'])).toEqual([]);
+    expect(await stored('artboard-file')).toMatchObject({
+      ownerType: 'other',
+      source: FileSource.Artboard,
+    });
   });
 });
 

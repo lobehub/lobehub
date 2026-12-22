@@ -3,6 +3,7 @@ import {
   FileSource,
   FilesTabs,
   getAgentShareFileProvenance,
+  LIBRARY_HIDDEN_FILE_SOURCES,
   ordinaryFileAccessScope,
   SortType,
 } from '@lobechat/types';
@@ -19,6 +20,7 @@ import {
   like,
   ne,
   notExists,
+  notInArray,
   or,
   sql,
   sum,
@@ -208,6 +210,12 @@ export class FileModel {
    * list in the Drive. Only the uploader can move a file; another member's
    * attachment stays theirs.
    *
+   * A source that hides a file from the library also ties it to its former
+   * owner's cleanup (an agent document's upload, a tool result), so it is
+   * cleared; a generated file keeps its source and is protected by its owner
+   * type instead. Files of a system object (`other`: artboards, canvases,
+   * recordings, skills…) stay with it: that object finds them by source.
+   *
    * @returns the ids that moved
    */
   moveToLibrary = async (fileIds: string[]): Promise<string[]> => {
@@ -215,13 +223,17 @@ export class FileModel {
 
     const rows = await this.db
       .update(files)
-      .set({ ownerId: null, ownerType: 'library' })
+      .set({
+        ownerId: null,
+        ownerType: 'library',
+        source: sql`CASE WHEN ${inArray(files.source, LIBRARY_HIDDEN_FILE_SOURCES)} THEN NULL ELSE ${files.source} END`,
+      })
       .where(
         and(
           this.ownership(),
           inArray(files.id, fileIds),
           eq(files.userId, this.userId),
-          ne(files.ownerType, 'library'),
+          notInArray(files.ownerType, ['library', 'other']),
         ),
       )
       .returning({ id: files.id });

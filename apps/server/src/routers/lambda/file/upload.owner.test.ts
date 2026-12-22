@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   return {
     checkHash: vi.fn(),
     create: vi.fn(),
+    findById: vi.fn(),
     findKnowledgeBase: vi.fn(),
     serverDB: {
       transaction: vi.fn(async (callback: (trx: unknown) => unknown) => callback(transaction)),
@@ -34,8 +35,7 @@ vi.mock('@/database/repositories/knowledge', () => ({ KnowledgeRepo: vi.fn() }))
 vi.mock('@/server/services/document', () => ({ DocumentService: vi.fn() }));
 vi.mock('@/database/models/file', () => ({
   FileModel: vi.fn(function () {
-    const findById = vi.fn().mockResolvedValue({ fileHash: upload.hash });
-    return { checkHash: mocks.checkHash, create: mocks.create, findById };
+    return { checkHash: mocks.checkHash, create: mocks.create, findById: mocks.findById };
   }),
 }));
 vi.mock('@/server/services/file', () => ({
@@ -80,6 +80,30 @@ describe('uploadRouter.createFile owner', () => {
     mocks.checkHash.mockResolvedValue({ isExist: false });
     mocks.create.mockResolvedValue({ id: 'file-1' });
     mocks.findKnowledgeBase.mockResolvedValue({ id: 'kb-1', userId: 'user-1' });
+    mocks.findById.mockResolvedValue({ fileHash: upload.hash });
+  });
+
+  it('files the same bytes again for a new owner instead of returning the earlier upload', async () => {
+    // The same object was uploaded into a chat; uploading it into the Drive is
+    // not a retry of that upload, even though every other field matches.
+    mocks.checkHash.mockResolvedValue({ isExist: true, url: upload.url });
+    mocks.findById.mockResolvedValue({
+      fileHash: upload.hash,
+      fileType: upload.fileType,
+      id: 'settled-file-id',
+      metadata: upload.metadata,
+      name: upload.name,
+      ownerType: 'message',
+      parentId: null,
+      size: upload.size,
+      source: null,
+      url: upload.url,
+    });
+
+    const result = await caller().createFile({ ...upload, owner: { type: 'library' } });
+
+    expect(result.id).toBe('file-1');
+    expect(storedOwner()).toEqual({ type: 'library' });
   });
 
   it('stores the owner the upload names, with its kind', async () => {

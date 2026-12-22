@@ -79,17 +79,24 @@ const AttachmentRow = memo<{ item: AttachmentListItem }>(({ item }) => {
   const placeText = describeAttachmentPlace(item, { locale: i18n.language, t });
   const placePath = item.place ? fileUsagePath(item.place, { channelsEnabled }) : undefined;
 
+  // A system object's file (artboard, recording, skill…) stays with that object.
+  const canSaveToDrive = item.ownerType !== 'other';
+
   const menuItems = useMemo<ItemType[]>(
     () => [
-      {
-        icon: <Icon icon={HardDriveIcon} />,
-        key: 'saveToDrive',
-        label: t('attachments.saveToDrive'),
-        onClick: ({ domEvent }) => {
-          domEvent.stopPropagation();
-          void saveAttachmentToDrive(item.id);
-        },
-      },
+      ...(canSaveToDrive
+        ? [
+            {
+              icon: <Icon icon={HardDriveIcon} />,
+              key: 'saveToDrive',
+              label: t('attachments.saveToDrive'),
+              onClick: ({ domEvent }) => {
+                domEvent.stopPropagation();
+                void saveAttachmentToDrive(item.id);
+              },
+            } satisfies ItemType,
+          ]
+        : []),
       {
         icon: <Icon icon={DownloadIcon} />,
         key: 'download',
@@ -118,7 +125,7 @@ const AttachmentRow = memo<{ item: AttachmentListItem }>(({ item }) => {
         },
       },
     ],
-    [item.id, item.name, item.url, t],
+    [canSaveToDrive, item.id, item.name, item.url, t],
   );
 
   return (

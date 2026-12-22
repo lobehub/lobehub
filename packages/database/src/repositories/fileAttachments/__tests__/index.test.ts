@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
@@ -118,5 +119,23 @@ describe('FileAttachmentRepository', () => {
     }
 
     expect(seen).toEqual(['same-time-b', 'same-time-a', 'chat']);
+  });
+
+  it('keeps rows within one millisecond across a page boundary', async () => {
+    // Rows written together (one transaction) differ only below the millisecond.
+    await addFile('micro-a', {
+      createdAt: sql`'2026-06-01T08:10:00.123456Z'::timestamptz` as unknown as Date,
+      ownerType: 'message',
+    });
+    await addFile('micro-b', {
+      createdAt: sql`'2026-06-01T08:10:00.123789Z'::timestamptz` as unknown as Date,
+      ownerType: 'message',
+    });
+    const repo = new FileAttachmentRepository(db, userId);
+
+    const first = await repo.list({ category: 'chat', limit: 1 });
+    const second = await repo.list({ category: 'chat', cursor: first.nextCursor!, limit: 1 });
+
+    expect([...ids(first.items), ...ids(second.items)].sort()).toEqual(['micro-a', 'micro-b']);
   });
 });
