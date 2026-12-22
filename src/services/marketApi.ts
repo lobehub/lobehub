@@ -208,7 +208,7 @@ export class MarketApiService {
    */
   getSkillDownloadUrl(identifier: string): string {
     const marketBaseUrl = process.env.NEXT_PUBLIC_MARKET_BASE_URL || 'https://market.lobehub.com';
-    return `${marketBaseUrl}/api/v1/skills/${identifier}/download`;
+    return `${marketBaseUrl}/api/v1/skills/${encodeURIComponent(identifier)}/download`;
   }
 
   /**
