@@ -111,6 +111,10 @@ export class UserService {
     return lambdaClient.user.updateInterests.mutate(interests);
   };
 
+  signOutAllDevices = async () => {
+    return lambdaClient.user.signOutAllDevices.mutate();
+  };
+
   updateFullName = async (fullName: string) => {
     return lambdaClient.user.updateFullName.mutate(fullName);
   };

@@ -47,6 +47,7 @@ function expected(): Array<
     ['setHeteroPermissionModeDir', 'mutation', 11],
     ['setHeteroPlanModeDir', 'mutation', 11],
     ['setWorktreeModeDir', 'mutation', 11],
+    ['signOutAllDevices', 'mutation', 10],
     ['startOnboardingUnderstanding', 'mutation', 14],
     ['updateAvatar', 'mutation', 11],
     ['updateFullName', 'mutation', 11],

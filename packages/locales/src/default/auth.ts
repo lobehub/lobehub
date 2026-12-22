@@ -466,6 +466,13 @@ export default {
   'profile.save': 'Save',
   'profile.saveError': 'Changes could not be saved',
   'profile.setPassword': 'Set password',
+  'profile.signOutAllDevices.action': 'Sign out of all devices',
+  'profile.signOutAllDevices.confirm': 'Sign out everywhere',
+  'profile.signOutAllDevices.description':
+    'Ends every session on the web, desktop and mobile apps, the CLI and connected apps, including this one. Use it if you think someone else has access to your account.',
+  'profile.signOutAllDevices.error': 'Could not sign out of all devices. Please try again.',
+  'profile.signOutAllDevices.label': 'Sessions',
+  'profile.signOutAllDevices.title': 'Sign out of all devices?',
   'profile.sso.link.button': 'Connect account',
   'profile.sso.link.success': 'Account linked successfully',
   'profile.sso.loading': 'Loading linked third-party accounts',

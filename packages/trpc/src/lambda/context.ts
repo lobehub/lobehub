@@ -15,7 +15,11 @@ import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { normalizeWorkspaceId } from '@/database/utils/workspace';
 import { authEnv, LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import { extractTraceContext } from '@/libs/observability/traceparent';
-import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
+import {
+  assertOIDCUserActive,
+  isOIDCUserInactiveError,
+  revocableIssuedAt,
+} from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import {
   type LlmRelayRequest,
@@ -399,7 +403,9 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
         };
         userId = tokenInfo.userId;
         const db = await getServerDB();
-        await assertOIDCUserActive(db, userId);
+        await assertOIDCUserActive(db, userId, {
+          issuedAt: revocableIssuedAt(tokenInfo.tokenData),
+        });
         log('OIDC authentication successful, userId: %s', userId);
 
         const oidcClientId =

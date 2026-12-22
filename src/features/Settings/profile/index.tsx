@@ -23,6 +23,7 @@ import FullNameRow from './features/FullNameRow';
 import InterestsRow from './features/InterestsRow';
 import PasswordRow from './features/PasswordRow';
 import ProfileRow from './features/ProfileRow';
+import SignOutAllDevicesRow from './features/SignOutAllDevicesRow';
 import SSOProvidersList from './features/SSOProvidersList';
 import UsernameRow from './features/UsernameRow';
 
@@ -119,6 +120,13 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
                   <SkeletonBar height={22} width={120} />
                 )}
               </ProfileRow>
+            </>
+          )}
+
+          {isLogin && !isDesktop && (
+            <>
+              <Divider style={{ margin: 0 }} />
+              <SignOutAllDevicesRow />
             </>
           )}
 
