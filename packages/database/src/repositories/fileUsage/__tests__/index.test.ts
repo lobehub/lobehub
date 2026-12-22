@@ -409,13 +409,13 @@ describe('FileUsageRepository.countUsages', () => {
     await attachToMessage('used', 'm3', 'mine', { workspaceId });
     await serverDB.insert(meetings).values({
       audioFileId: 'used',
-      platform: 'zoom',
+      platform: 'desktop',
       realtimeProvider: 'none',
-      refineProvider: 'none',
+      refineProvider: 'cloud',
       title: 'Weekly sync',
       userId,
       workspaceId,
-    } as typeof meetings.$inferInsert);
+    });
 
     const counts = await new FileUsageRepository(serverDB, userId, workspaceId).countUsages([
       'used',
