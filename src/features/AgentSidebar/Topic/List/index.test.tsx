@@ -59,7 +59,9 @@ vi.mock('@/features/ChannelRunTopics/ChannelRunTopicItem', () => ({
   ),
 }));
 
-vi.mock('@/hooks/useChannelsEnabled', () => ({ useChannelsEnabled: () => channelMock.enabled }));
+vi.mock('@/hooks/useChannelSidebarEnabled', () => ({
+  useChannelSidebarEnabled: () => channelMock.enabled,
+}));
 
 vi.mock('../hooks/useAgentTopicSources', () => ({
   useAgentTopicSources: () => ({ sources: channelMock.sources }),
