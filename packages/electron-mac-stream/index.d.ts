@@ -154,8 +154,30 @@ export function isSupported(): boolean;
  */
 export function readPasteboard(name?: string): (PasteboardContent & { data: Buffer }) | null;
 
-/** Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode. */
-export function writePasteboard(content: PasteboardContent, name?: string): void;
+/**
+ * `readPasteboard` for passing the clipboard on without anyone asking: also null for contents marked
+ * concealed (passwords) or transient, copied files, and what Universal Clipboard brought from another
+ * device.
+ */
+export function readSyncablePasteboard(
+  name?: string,
+): (PasteboardContent & { data: Buffer }) | null;
+
+/** Grows with every change of the clipboard. Reads no contents, so macOS never asks about it. */
+export function pasteboardChangeCount(name?: string): number;
+
+/** Whether macOS lets this process read the clipboard without asking the user each time. */
+export function pasteboardReadsSilently(name?: string): boolean;
+
+/**
+ * Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode.
+ * `currentHostOnly` keeps them from Universal Clipboard.
+ */
+export function writePasteboard(
+  content: PasteboardContent,
+  name?: string,
+  options?: { currentHostOnly?: boolean },
+): void;
 
 export function displayPermissions(): DisplayPermissions;
 
