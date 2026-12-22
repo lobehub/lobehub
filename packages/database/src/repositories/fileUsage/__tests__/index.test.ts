@@ -447,6 +447,32 @@ describe('FileUsageRepository.listUsages', () => {
   });
 });
 
+describe('FileUsageRepository.latestVisibleUsages', () => {
+  it("names each file's place the caller can open, and leaves unused files out", async () => {
+    await addFile('used', { workspaceId });
+    await addFile('unused', { workspaceId });
+    await addTopic('theirs', { owner: otherUserId, visibility: 'private', workspaceId });
+    await attachToMessage('used', 'm1', 'theirs', { owner: otherUserId, workspaceId });
+    await serverDB.insert(knowledgeBases).values({
+      id: 'kb_team',
+      name: 'Team library',
+      userId,
+      workspaceId,
+    });
+    await serverDB
+      .insert(knowledgeBaseFiles)
+      .values({ fileId: 'used', knowledgeBaseId: 'kb_team', userId, workspaceId });
+
+    const latest = await new FileUsageRepository(serverDB, userId, workspaceId).latestVisibleUsages(
+      ['used', 'unused'],
+    );
+
+    expect(latest).toEqual({
+      used: expect.objectContaining({ id: 'kb_team', kind: 'knowledgeBase' }),
+    });
+  });
+});
+
 describe('FileUsageRepository.countUsages', () => {
   it('counts places per file, hidden ones included, and leaves unused files out', async () => {
     await addFile('used', { workspaceId });

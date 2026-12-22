@@ -1,5 +1,6 @@
 import { mergeRouters } from '@/libs/trpc/lambda';
 
+import { attachmentsRouter } from './attachments';
 import { knowledgeItemsRouter } from './knowledgeItems';
 import { orphansRouter } from './orphans';
 import { queriesRouter } from './queries';
@@ -18,6 +19,7 @@ export const fileRouter = mergeRouters(
   updateRouter,
   transferRouter,
   usagesRouter,
+  attachmentsRouter,
 );
 
 export type FileRouter = typeof fileRouter;

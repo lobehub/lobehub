@@ -198,6 +198,24 @@ export class FileUsageRepository {
     return counts;
   };
 
+  /**
+   * Each file's most recent place the caller can open, to say on a list row
+   * where the file is used. Files used nowhere visible are left out.
+   */
+  latestVisibleUsages = async (fileIds: string[]): Promise<Record<string, FileUsage>> => {
+    const ids = [...new Set(fileIds)];
+    if (ids.length === 0) return {};
+
+    const latest: Record<string, FileUsage> = {};
+    for (const { fileId, usage, visible } of await this.findPlaces(ids)) {
+      if (!visible) continue;
+      const seen = latest[fileId];
+      if (!seen || (usage.referencedAt?.getTime() ?? 0) > (seen.referencedAt?.getTime() ?? 0))
+        latest[fileId] = usage;
+    }
+    return latest;
+  };
+
   private findPlaces = async (fileIds: string[]): Promise<Place[]> => {
     const groups = await Promise.all([
       this.topicPlaces(fileIds),

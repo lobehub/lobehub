@@ -1,5 +1,6 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE, DERIVED_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 
+import type { AttachmentCategory } from '@/database/repositories/fileAttachments';
 import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 import {
   handleDocumentCountLimitError,
@@ -115,6 +116,16 @@ export class FileService {
     );
     return Object.assign({}, ...results);
   };
+
+  /** One page of a 附件与生成 tab, newest first, each row with its most recent visible place. */
+  listAttachments = async (params: {
+    category: AttachmentCategory;
+    cursor?: string;
+    limit?: number;
+  }) => lambdaClient.file.listAttachments.query(params);
+
+  /** How many files each 附件与生成 tab holds and how much storage they take. */
+  getAttachmentCounts = async () => lambdaClient.file.attachmentCounts.query();
 
   /** The caller's unlinked files: uploads whose owner is gone but that still count toward storage. */
   listOrphanedFiles = async () => lambdaClient.file.listOrphanedFiles.query();
