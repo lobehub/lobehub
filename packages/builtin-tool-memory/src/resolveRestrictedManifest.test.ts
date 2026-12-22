@@ -38,4 +38,10 @@ describe('resolveMemoryRestrictedManifest', () => {
       expect(memoryReadOnlySystemPrompt).not.toContain(apiName);
     }
   });
+
+  it('classifies every memory API as either read or write', () => {
+    for (const apiName of Object.values(MemoryApiName)) {
+      expect(MEMORY_READ_API_NAMES.has(apiName) !== MEMORY_WRITE_API_NAMES.has(apiName)).toBe(true);
+    }
+  });
 });
