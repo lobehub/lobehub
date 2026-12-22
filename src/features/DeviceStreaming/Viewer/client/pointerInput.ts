@@ -30,10 +30,12 @@ export const attachPointerInput = (
     /** Whether the main display is streamed: mouse semantics instead of touch. */
     isDisplay: () => boolean;
     locate?: () => PointLocator | undefined;
+    /** Whether a touch source still takes the wheel: an Android phone scrolls with it. */
+    scrollsWithWheel?: () => boolean;
     sendInput: (input: ViewerInput) => void;
   },
 ) => {
-  const { isDisplay, locate, sendInput } = deps;
+  const { isDisplay, locate, scrollsWithWheel = () => false, sendInput } = deps;
   let activePointer: number | undefined;
   let pendingMove: ViewerInput | undefined;
   /** Keys pressed into the stream: the streamed Mac keeps them down until it gets their keyup. */
@@ -136,7 +138,7 @@ export const attachPointerInput = (
   const onContextMenu = (event: Event) => event.preventDefault();
 
   const onWheel = (event: WheelEvent) => {
-    if (!isDisplay()) return;
+    if (!isDisplay() && !scrollsWithWheel()) return;
     event.preventDefault();
     const point = toPoint(event, true);
     if (!point) return;

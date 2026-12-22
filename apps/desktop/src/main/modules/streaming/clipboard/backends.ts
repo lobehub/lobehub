@@ -49,3 +49,19 @@ export const simulatorClipboard = (udid: string): ClipboardBackend => ({
     await simctl(['pbcopy', udid], content.bytes);
   },
 });
+
+/**
+ * An Android phone's clipboard through scrcpy's control socket. Text goes onto it; reading it back
+ * needs scrcpy's device messages, which are not handled yet.
+ */
+export const androidClipboard = (
+  setClipboard: (text: string, paste: boolean) => void,
+): ClipboardBackend => ({
+  read: async () => {
+    throw new Error("Copying from the phone's clipboard is not supported yet.");
+  },
+  write: async (content) => {
+    if (content.mime !== 'text/plain') throw new Error('A phone takes text only.');
+    setClipboard(new TextDecoder().decode(content.bytes), false);
+  },
+});

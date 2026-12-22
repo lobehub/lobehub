@@ -284,6 +284,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   /** User turn already saved and verified by a trusted server dispatcher. */
   persistedUserMessageId?: string;
   /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
+  /**
    * A server-started turn that takes over where a finished run left off (the
    * server-side drain of queued follow-ups). Non-interactive thread starts
    * must hold the thread-start fence and find no other live run — see

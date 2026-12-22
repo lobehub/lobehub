@@ -404,6 +404,53 @@ describe('DeviceModel', () => {
       });
     });
 
+    it('names each pinning agent creator and lets only its creator or the primary owner unbind it', async () => {
+      await serverDB
+        .update(users)
+        .set({ avatar: 'teammate.png', fullName: 'Teammate Name', username: 'teammate' })
+        .where(eq(users.id, otherUserId));
+      const fixedConfig = {
+        boundDeviceId: 'pinned-device',
+        executionTarget: 'device' as const,
+        executionTargetSelectionPolicy: 'fixed' as const,
+      };
+      await serverDB.insert(agents).values([
+        { agencyConfig: fixedConfig, id: 'own-public', title: 'Own', userId, workspaceId: wsId },
+        {
+          agencyConfig: fixedConfig,
+          id: 'teammate-public',
+          title: 'Teammate',
+          userId: otherUserId,
+          workspaceId: wsId,
+        },
+      ]);
+
+      // `userId` is the workspace primary owner: may unbind a teammate's agent too.
+      const asOwner = await new DeviceModel(serverDB, userId, wsId).listFixedAgentBindings(
+        'pinned-device',
+      );
+      const byId = Object.fromEntries(asOwner.agents.map((agent) => [agent.id, agent]));
+      expect(byId['own-public']).toMatchObject({ canUnbind: true, creator: { userId } });
+      expect(byId['teammate-public']).toMatchObject({
+        canUnbind: true,
+        creator: {
+          avatar: 'teammate.png',
+          fullName: 'Teammate Name',
+          userId: otherUserId,
+          username: 'teammate',
+        },
+      });
+
+      // The teammate is neither the primary owner nor the creator of `own-public`.
+      const asTeammate = await new DeviceModel(serverDB, otherUserId, wsId).listFixedAgentBindings(
+        'pinned-device',
+      );
+      const teammateView = Object.fromEntries(
+        asTeammate.agents.map((agent) => [agent.id, agent.canUnbind]),
+      );
+      expect(teammateView).toEqual({ 'own-public': false, 'teammate-public': true });
+    });
+
     it('ignores a stale device id on a fixed non-device target', async () => {
       await serverDB.insert(agents).values({
         agencyConfig: {

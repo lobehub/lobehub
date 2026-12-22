@@ -267,6 +267,8 @@ exports[`lh hetero exec argv > codex: permission mode without prompts 1`] = `
 exports[`lh hetero exec argv > codex: resumed with caller args 1`] = `
 [
   "exec",
+  "-C",
+  "<cwd>",
   "resume",
   "--json",
   "--skip-git-repo-check",

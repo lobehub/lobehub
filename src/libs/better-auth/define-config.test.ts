@@ -16,10 +16,11 @@ const mocks = vi.hoisted(() => {
     authHandler,
     betterAuth: vi.fn((options) => ({ ...options, handler: authHandler })),
     clearMismatchedOIDCSession: vi.fn(),
+    createPasskeyPlugin: vi.fn(() => ({ id: 'passkey' })),
     EnvHttpProxyAgent: vi.fn(function (options) {
       return { options };
     }),
-    passkey: vi.fn(() => ({ id: 'passkey' })),
+    getPasskeyRelyingParty: vi.fn((): object | undefined => undefined),
     serverDB: {},
     setGlobalDispatcher: vi.fn(),
   };
@@ -39,12 +40,16 @@ vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ],
 }));
 
+vi.mock('@/business/server/passkey', () => ({
+  getPasskeyRelyingParty: mocks.getPasskeyRelyingParty,
+}));
+
 vi.mock('@better-auth/expo', () => ({
   expo: vi.fn(() => ({ id: 'expo' })),
 }));
 
-vi.mock('@better-auth/passkey', () => ({
-  passkey: mocks.passkey,
+vi.mock('@/libs/better-auth/plugins/passkey', () => ({
+  createPasskeyPlugin: mocks.createPasskeyPlugin,
 }));
 
 vi.mock('@lobechat/database', () => ({
@@ -117,7 +122,7 @@ vi.mock('@/libs/better-auth/sso', () => ({
 
 vi.mock('@/libs/better-auth/utils/config', () => ({
   createSecondaryStorage: vi.fn(() => ({ id: 'secondary-storage' })),
-  getPasskeyOrigins: vi.fn(() => ['https://example.com']),
+  getPasskeyOrigins: vi.fn((additional: string[] = []) => ['https://example.com', ...additional]),
   getTrustedOrigins: vi.fn(() => ['https://example.com']),
 }));
 
@@ -221,13 +226,32 @@ describe('defineConfig', () => {
 
     defineConfig({ plugins: [] });
 
-    expect(mocks.passkey).toHaveBeenCalledWith(
-      expect.objectContaining({
-        origin: ['https://example.com'],
-        rpID: 'example.com',
-        rpName: 'LobeHub',
-      }),
-    );
+    expect(mocks.createPasskeyPlugin).toHaveBeenCalledWith({
+      legacyRpID: undefined,
+      origin: ['https://example.com'],
+      rpID: 'example.com',
+      rpName: 'LobeHub',
+    });
+  });
+
+  it('should let a deployment move passkeys to a parent domain and keep the old ones', async () => {
+    mocks.appEnv.APP_URL = 'https://app.example.com';
+    const { defineConfig } = await import('./define-config');
+
+    mocks.getPasskeyRelyingParty.mockReturnValueOnce({
+      legacyRpID: 'app.example.com',
+      origins: ['https://site.example.com'],
+      rpID: 'example.com',
+    });
+
+    defineConfig({ plugins: [] });
+
+    expect(mocks.createPasskeyPlugin).toHaveBeenCalledWith({
+      legacyRpID: 'app.example.com',
+      origin: ['https://example.com', 'https://site.example.com'],
+      rpID: 'example.com',
+      rpName: 'LobeHub',
+    });
   });
 
   describe('email sign-in methods', () => {

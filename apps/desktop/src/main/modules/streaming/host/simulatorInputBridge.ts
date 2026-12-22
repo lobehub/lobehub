@@ -21,7 +21,10 @@ export const applySimulatorInput = (
       break;
     }
     case 'button': {
-      input.button(message.name, message.phase);
+      // `back` and `appSwitch` are Android's; a Simulator has no such buttons.
+      if (message.name !== 'back' && message.name !== 'appSwitch') {
+        input.button(message.name, message.phase);
+      }
       break;
     }
     case 'key': {

@@ -687,7 +687,7 @@ export class ChatTopicActionImpl {
     if (!aiModelSelectors.isModelHasReasoningControls(model, provider)(aiInfraStore)) return;
 
     await aiInfraStore.ensureModelReasoningConfig(model, provider);
-    return aiModelSelectors.modelReasoningConfig(model, provider)(getAiInfraStoreState()) ?? {};
+    return aiModelSelectors.modelReasoningPin(model, provider)(getAiInfraStoreState());
   };
 
   /**

@@ -732,8 +732,6 @@ export default {
   'extendParams.enableReasoning.desc':
     'Let the model reason before answering. Use it for complex tasks.',
   'extendParams.enableReasoning.title': 'Enable deep thinking',
-  'extendParams.preserveThinking.desc':
-    'When enabled, assistant historical reasoning will be sent back as context for models. This may increase token usage.',
   'extendParams.preserveThinking.title': 'Preserve historical thinking',
   'extendParams.imageAspectRatio.title': 'Image aspect ratio',
   'extendParams.imageResolution.title': 'Image resolution',
@@ -1013,6 +1011,7 @@ export default {
   'heteroAgent.modelSelector.reasoning.low': 'Low',
   'heteroAgent.modelSelector.reasoning.max': 'Max',
   'heteroAgent.modelSelector.reasoning.medium': 'Medium',
+  'heteroAgent.modelSelector.reasoning.none': 'None',
   'heteroAgent.modelSelector.reasoning.ultra': 'Ultra',
   'heteroAgent.modelSelector.reasoning.xhigh': 'Extra high',
   'heteroAgent.modelSelector.source.agent': 'Agent default',
@@ -1063,8 +1062,8 @@ export default {
     'Picked up {{count}} local agent runs that the app restart interrupted.',
   'heteroAgent.switchCwd.cancel': 'Cancel',
   'heteroAgent.switchCwd.content':
-    'Agent sessions are pinned to a working directory. Switching will start a new session for this topic — chat messages stay, but the previous session context cannot be resumed.',
-  'heteroAgent.switchCwd.ok': 'Switch and start new session',
+    'The agent session is kept in the current working directory. After switching, the previous context is restored when you send the first message in the new directory, but the restore may be lossy. Paths mentioned earlier still point to the previous directory.',
+  'heteroAgent.switchCwd.ok': 'Switch directory',
   'heteroAgent.switchCwd.title': 'Switch working directory?',
   'heteroAgent.cloudNotConfigured.action': 'Configure',
   'heteroAgent.cloudNotConfigured.desc':
@@ -1559,7 +1558,7 @@ export default {
   'antigravityInstallGuide.afterInstall':
     'After installing, run `agy` and sign in with your Google account, then retry your message or click Re-detect in System tools.',
   'antigravityInstallGuide.desc':
-    'Antigravity needs the native agy CLI with stream-json support. Follow the install guide for your operating system and make sure the `agy` command is available.',
+    'Install or update the Antigravity CLI for your operating system. Run `agy acp --help` to check for ACP support.',
   'antigravityInstallGuide.menuNotification.title': 'Antigravity CLI not found',
   'antigravityInstallGuide.reason': 'LobeHub could not start Antigravity: {{message}}',
   'antigravityInstallGuide.title': 'Install Antigravity CLI',

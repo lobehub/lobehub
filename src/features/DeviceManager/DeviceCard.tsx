@@ -53,6 +53,7 @@ import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
+import { unbindFixedAgent } from './unbindFixedAgent';
 import { useCanEditDevice } from './useCanEditDevice';
 import { useDeviceActivityText } from './useDeviceActivityText';
 import { useDeviceCardMutations } from './useDeviceCardMutations';
@@ -213,11 +214,22 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
   // A workspace agent pinning this device as its fixed run device blocks both
   // making it private and removing it. Look that up before the confirm, so
   // the dialog names the agents to change instead of failing on confirm.
-  const unlessPinnedByFixedAgents = (blockedTitle: string, proceed: () => void) =>
+  const unlessPinnedByFixedAgents = (
+    blocked: { continueText: string; title: string },
+    proceed: () => void,
+  ) =>
     runUnlessPinnedByFixedAgents({
       device,
       fetchBindings: (deviceId) => deviceService.getFixedAgentBindings(deviceId),
-      onBlocked: (bindings) => openFixedAgentsBlockModal({ bindings, title: blockedTitle }),
+      onBlocked: (bindings) =>
+        openFixedAgentsBlockModal({
+          bindings,
+          continueText: blocked.continueText,
+          fetchBindings: () => deviceService.getFixedAgentBindings(device.deviceId),
+          onContinue: proceed,
+          title: blocked.title,
+          unbind: unbindFixedAgent,
+        }),
       proceed,
     });
 
@@ -233,7 +245,13 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     });
 
   const handleMakePrivate = () =>
-    unlessPinnedByFixedAgents(t('devices.visibility.makePrivateBlockedTitle'), confirmMakePrivate);
+    unlessPinnedByFixedAgents(
+      {
+        continueText: tCommon('makePrivate.confirm.ok'),
+        title: t('devices.visibility.makePrivateBlockedTitle'),
+      },
+      confirmMakePrivate,
+    );
 
   // Only persisted workspace rows carry a visibility to toggle — ghosts
   // (unregistered) and personal devices don't. The enroller may toggle both
@@ -305,7 +323,10 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     });
 
   const handleRemove = () =>
-    unlessPinnedByFixedAgents(t('devices.remove.blockedTitle'), confirmRemove);
+    unlessPinnedByFixedAgents(
+      { continueText: t('devices.actions.remove'), title: t('devices.remove.blockedTitle') },
+      confirmRemove,
+    );
 
   const enrollerName =
     device.enroller?.fullName ||

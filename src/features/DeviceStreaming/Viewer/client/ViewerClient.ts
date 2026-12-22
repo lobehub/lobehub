@@ -25,6 +25,7 @@ import {
   connectionFromPeerState,
   endsStreaming,
   fromSourceValue,
+  isAndroidValue,
   isCapabilityWarning,
   isDesktopValue,
   pickInitialSource,
@@ -225,6 +226,7 @@ export class ViewerClient {
     this.input = attachPointerInput(canvas, {
       isDisplay: () => isDesktopValue(this.snapshot.streaming),
       locate: () => this.pointLocator,
+      scrollsWithWheel: () => isAndroidValue(this.snapshot.streaming),
       sendInput: (input) => this.sendInput(input),
     });
     return () => {
@@ -258,7 +260,7 @@ export class ViewerClient {
     this.send({ enabled, type: 'audio' });
   }
 
-  /** Presses and releases a Simulator hardware button. */
+  /** Presses and releases a hardware button of the streamed Simulator or phone. */
   pressButton(name: Extract<ViewerInput, { t: 'button' }>['name']) {
     this.sendInput({ name, phase: 'down', t: 'button' });
     this.sendInput({ name, phase: 'up', t: 'button' });

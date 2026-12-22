@@ -1,5 +1,4 @@
 import { expo } from '@better-auth/expo';
-import { passkey } from '@better-auth/passkey';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { createNanoId, idGenerator, serverDB } from '@lobechat/database';
 import * as schema from '@lobechat/database/schemas';
@@ -12,6 +11,7 @@ import { admin, emailOTP, genericOAuth, magicLink } from 'better-auth/plugins';
 import { type BetterAuthPlugin } from 'better-auth/types';
 import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 
+import { getPasskeyRelyingParty } from '@/business/server/passkey';
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
 import {
@@ -25,6 +25,7 @@ import { createExistingUserSignUpNotifier } from '@/libs/better-auth/existing-us
 import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-uniqueness';
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
+import { createPasskeyPlugin } from '@/libs/better-auth/plugins/passkey';
 import { usernameSignIn } from '@/libs/better-auth/plugins/username-sign-in';
 import { sessionOptions } from '@/libs/better-auth/session-options';
 import { initBetterAuthSSOProviders, resolveSSOProviderId } from '@/libs/better-auth/sso';
@@ -176,6 +177,7 @@ interface CustomBetterAuthOptions {
 
 export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const cookieDomain = resolveCookieDomain(customOptions.cookieDomain);
+  const passkeyRelyingParty = getPasskeyRelyingParty();
 
   const secondaryStorage = createSecondaryStorage();
 
@@ -374,16 +376,17 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       admin(),
       // Email OTP for mobile email verification and sign-in; an email sign-in method, so off in SSO-only mode
       ...(enableEmailSignIn ? [createEmailOTPPlugin()] : []),
-      passkey({
+      createPasskeyPlugin({
+        legacyRpID: passkeyRelyingParty?.legacyRpID,
         // Surfaced by the browser/OS passkey prompt ("Create a passkey for …"),
         // so a hardcoded value leaks the upstream brand into native UI that no
         // amount of in-app theming can reach.
         rpName: BRANDING_NAME,
         // Extract rpID from auth URL (e.g., 'lobehub.com' from 'https://lobehub.com')
         // Returns undefined if AUTH_URL is not set (e.g., in e2e tests)
-        rpID: getPasskeyRpID(),
+        rpID: passkeyRelyingParty?.rpID ?? getPasskeyRpID(),
         // Keep Android APK origins aligned with the public Digital Asset Links declaration.
-        origin: getPasskeyOrigins(),
+        origin: getPasskeyOrigins(passkeyRelyingParty?.origins),
       }),
       ...(genericOAuthProviders.length > 0
         ? [
