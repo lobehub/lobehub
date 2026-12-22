@@ -513,6 +513,7 @@
   "tab.resource": "资料库",
   "tab.search": "搜索",
   "tab.setting": "设置",
+  "tab.skills": "技能",
   "tab.tasks": "任务",
   "tab.video": "视频",
   "taskDock.activeOf": "{{active}} 个进行中 · 共 {{total}}",

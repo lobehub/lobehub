@@ -643,6 +643,7 @@ export default {
   'tab.resource': 'Library',
   'tab.search': 'Search',
   'tab.setting': 'Settings',
+  'tab.skills': 'Skills',
   'tab.tasks': 'Tasks',
   'tab.video': 'Video',
   'taskDock.activeOf': '{{active}} running · {{total}} total',
