@@ -25,7 +25,7 @@ interface CreateFileParams extends Omit<UploadFileParams, 'hash' | 'url'> {
   /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
   hash: string;
   knowledgeBaseId?: string;
-  owner: FileUploadOwner;
+  owner?: FileUploadOwner;
   parentId?: string;
   url: string;
   visibility?: 'private' | 'public';
@@ -40,8 +40,11 @@ export class FileService {
       conversationAgentId?: string;
       /** Content hash of the uploaded bytes; `file.createFile` refuses an upload without one. */
       hash: string;
-      /** What the upload belongs to; files filed into a library or folder are library material. */
-      owner: FileUploadOwner;
+      /**
+       * What the upload belongs to; files filed into a library or folder are library
+       * material. Omitted, the server takes it from `source`, else library material.
+       */
+      owner?: FileUploadOwner;
       parentId?: string;
       url: string;
       /**

@@ -44,8 +44,12 @@ interface UploadWithProgressParams {
   fileMetadata?: Record<string, unknown>;
   knowledgeBaseId?: string;
   onStatusUpdate?: OnStatusUpdate;
-  /** What the upload belongs to: `library` for material put in the Drive, else the surface it is attached to. */
-  owner: FileUploadOwner;
+  /**
+   * What the upload belongs to: `library` for material put in the Drive, else the
+   * surface it is attached to. Omitted, the server takes it from `source`, else
+   * library material.
+   */
+  owner?: FileUploadOwner;
   parentId?: string;
   /**
    * Optional flag to indicate whether to skip the file type check.
