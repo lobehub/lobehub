@@ -196,6 +196,29 @@ export interface HeteroSessionCarryover extends HeteroSessionCarryoverFields {
   fromDeviceId: string;
 }
 
+/**
+ * State of the conversation's "Save this workflow as a skill" entry, written on
+ * the topic the user acted from. Any matching topic carrying it hides the entry
+ * for that workflow, so one workflow is offered once.
+ */
+export interface TopicSkillCaptureState {
+  /** ISO time of the last state change. */
+  at: string;
+  /** Background run that extracts the workflow, while `status` is `running`. */
+  operationId?: string;
+  /** Managed skill the run created or refined, once `status` is `done`. */
+  skillDocumentId?: string;
+  /** Display title of that skill. */
+  skillTitle?: string;
+  /** The reply the run's thread hangs under, to open the thread from. */
+  sourceMessageId?: string;
+  status: 'dismissed' | 'done' | 'failed' | 'running';
+  /** Thread in this topic the run works in, which the user opens to follow it. */
+  threadId?: string;
+  /** Tool keys (`identifier/apiName`) of the workflow the entry was offered for. */
+  toolKeys: string[];
+}
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -624,6 +647,8 @@ export interface ChatTopicMetadata {
    * `runningOperation`); every reader treats a nullish value as "not scheduled".
    */
   scheduledRun?: TopicScheduledRun | null;
+  /** The "Save this workflow as a skill" entry offered at the end of this topic. */
+  skillCapture?: TopicSkillCaptureState;
   /**
    * Short-lived ownership marker used while a task result is being appended
    * and its continuation is being dispatched. Callback deliveries acquire

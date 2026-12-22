@@ -1,4 +1,5 @@
 import { builtinSkills, LobeHubIdentifier } from '@lobechat/builtin-skills';
+import { getAgentScopedBuiltinSkills } from '@lobechat/builtin-skills/agentScoped';
 import type { OperationSkillSet } from '@lobechat/context-engine';
 import { mentionsTopic } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
@@ -236,7 +237,13 @@ export const buildOperationSkillSet = async (
     );
     // Business connector skills join the builtin source: same precedence, same
     // device gate, listed only when offered, turned on or selected.
-    const builtinMetas = [...builtinSkills, ...(await businessSkillsPromise)].map((s) => ({
+    // Agent-scoped builtin skills (e.g. Skill Curator's `skill-curation`) join only the run
+    // of the builtin agent they belong to; every other run never sees them.
+    const builtinMetas = [
+      ...builtinSkills,
+      ...getAgentScopedBuiltinSkills(agentConfig.slug),
+      ...(await businessSkillsPromise),
+    ].map((s) => ({
       content: injectedSkillIds.has(s.identifier) ? s.content : undefined,
       description: s.description,
       identifier: s.identifier,

@@ -32,6 +32,7 @@ import { persistAgentSignalReceipts, projectAgentSignalReceipts } from './servic
 import { createSelfIterationCompletionHandler } from './services/selfIteration/completion';
 import { createServerSelfReviewBriefWriter } from './services/selfIteration/review/brief';
 import { claimNightlyReviewTopics } from './services/selfIteration/review/topicQuota';
+import { SkillCaptureService } from './services/skillCapture';
 import { emitSourceEvent } from './sources';
 import { redisPolicyStateStore } from './store/adapters/redis/policyStateStore';
 import type { AgentSignalReceiptStore, AgentSignalSourceEventStore } from './store/types';
@@ -127,6 +128,18 @@ const createPolicyOptions = (
           },
           ...(options.receiptStore ? { receiptStore: options.receiptStore } : {}),
         })(input);
+        // A skill run the user started from the conversation reports back to that topic.
+        if (input.selfIteration?.marker.trigger === 'user') {
+          try {
+            await new SkillCaptureService(
+              context.db,
+              context.userId,
+              context.workspaceId,
+            ).recordCompletion(input.selfIteration, input.reason);
+          } catch (error) {
+            console.error('[AgentSignal] failed to record the skill capture outcome', error);
+          }
+        }
         await new ExpertiseIngestionService(
           context.db,
           context.userId,

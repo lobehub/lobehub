@@ -35,15 +35,17 @@ import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { threadSelectors, topicSelectors } from '@/store/chat/selectors';
+import { operationSelectors, threadSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import SkillCaptureBar from './SkillCaptureBar';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
+import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 
 const FLOATING_HEADER_SPACE = 44;
 
@@ -139,6 +141,21 @@ const Conversation = memo(() => {
       : undefined,
   );
   useGatewayReconnect(context.topicId, runningOperation, context.agentId);
+
+  // The "Save as skill" entry belongs to a finished main-line run of a LobeHub agent (a CLI
+  // agent's tools are not LobeHub skills); it is re-checked each time a reply finishes.
+  const isGenerating = useChatStore(operationSelectors.isAgentRuntimeRunningByContext(context));
+  const skillCapture = useSkillCaptureSuggestion({
+    agentId: context.agentId,
+    enabled:
+      !isGenerating &&
+      !runningOperation &&
+      !isSubagentThread &&
+      !isHeterogeneousAgent &&
+      !context.threadId,
+    topicId: context.topicId,
+  });
+
   // A run started on another device pushes here, so it streams without a refetch.
   useTopicRunEvents(context.topicId, context.agentId);
 
@@ -211,7 +228,14 @@ const Conversation = memo(() => {
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  isSubagentThread ? (
+                  skillCapture.suggestion ? (
+                    <SkillCaptureBar
+                      agentId={context.agentId!}
+                      mutate={skillCapture.mutate}
+                      suggestion={skillCapture.suggestion}
+                      topicId={context.topicId!}
+                    />
+                  ) : isSubagentThread ? (
                     <Flexbox
                       horizontal
                       align={'center'}
