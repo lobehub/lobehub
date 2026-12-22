@@ -614,7 +614,8 @@ describe('scoped activation', () => {
     // The grant becomes effective during activation. Its command cursor
     // precedes the separate receipt accepted by the worker.
     expect(changes.map((row) => row.anchor)).toEqual([1, 1]);
-    expect(completed?.acceptedSeq).toBe(2);
+    expect(after.commands.map((command) => command.kind)).toEqual(['invalidate', 'receipt']);
+    expect(completed?.acceptedSeq).toBe(3);
     available = ['second'];
     await db.update(agents).set({ plugins: available }).where(eq(agents.id, agentId));
     const revoked = await sync(after.plan?.versions);
@@ -682,6 +683,7 @@ describe('scoped activation', () => {
     });
     expect((await invoke()).state.notFound).toEqual(['denied']);
     expect((await sync()).plan).toBeUndefined();
+    expect((await sync()).commands.map((command) => command.kind)).toEqual(['receipt']);
     expect((await bundle()).sources?.activatedToolIds).toBeUndefined();
   });
   it('pages the allowed directory and keeps search read-only', async () => {
@@ -698,7 +700,7 @@ describe('scoped activation', () => {
     expect(result.items).toHaveLength(8);
     expect(await pendingKinds(turnId)).not.toContain('receipt');
     const reads = await sync();
-    expect(reads.commands.filter((c) => c.kind === 'receipt')).toHaveLength(1);
+    expect(reads.commands.map((command) => command.kind)).toEqual(['receipt']);
     expect((await readTool(db, turnId, 'directory-action'))?.receipt).toBeTruthy();
     expect((await sync()).commands).toEqual(reads.commands);
     expect(result.items[7]).toMatchObject({ identifier: 'entry39' });

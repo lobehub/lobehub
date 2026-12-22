@@ -12,6 +12,7 @@ import {
   InvokeToolResponseSchema,
   ProposalSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { mcpService } from '@/server/services/mcp';
 import { ToolExecutionService } from '@/server/services/toolExecution';
@@ -27,8 +28,9 @@ import { enqueueChild } from './delivery';
 import { isSkillScript } from './deviceSkill';
 import { type BuiltinEvidence } from './execution/toolRequests';
 import { changeTool } from './execution/toolRequests';
+import { appendCommand } from './inbox';
 import { refreshPlan } from './sourceRefresh';
-import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
+import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
 import { ToolProgress } from './toolProgress';
 import { executeConnector } from './toolSessions/connector';
@@ -136,6 +138,16 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
         Date.now(),
       );
       await stageAdapterReceipt(turn, { ...stored, dispatchedAt }, activationReceipt);
+      // The worker does not poll the host at ordinary tool boundaries. Publish
+      // the new plan before the receipt can authorize the next model request.
+      if (activation.changed) {
+        const commandId = 'activation-' + sha256(stored.dispatchId);
+        await appendCommand(
+          turn,
+          create(CommandSchema, { commandId, kind: 'invalidate' }),
+          sha256(commandId),
+        );
+      }
     }
     const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
     if (startChild) await enqueueChild(turn, stored.id);

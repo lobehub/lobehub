@@ -44,7 +44,8 @@ async function listen(server: Server) {
 const checkout = process.env.LOOP_INTEROP_GO_DIR;
 
 // Explicit opt-in. Run from OSS with LOOP_INTEROP_GO_DIR pointing at a trusted
-// Go checkout. The Go test uses an in-memory host for leases and action grants.
+// Go checkout. Install redis-server or set LOOP_TEST_REDIS_URL to a disposable
+// loopback Redis. The Go fixture checks the address and isolates each deployment.
 // The model adapter, Connect stream, native SDK HTTP and SSE decoders are real.
 it.runIf(!!checkout)(
   'checks native proposals and directory updates through the Go worker',
@@ -216,6 +217,7 @@ it.runIf(!!checkout)(
             PATH: process.env.PATH,
             TMPDIR: process.env.TMPDIR,
             LOOP_INTEROP_ADAPTER_URL: serviceURL,
+            LOOP_TEST_REDIS_URL: process.env.LOOP_TEST_REDIS_URL,
           },
           timeout: 110_000,
         },
@@ -226,6 +228,7 @@ it.runIf(!!checkout)(
             JSON.stringify({ matrix: summary(), requests }),
         );
       });
+      expect(stdout, 'The Go interop suite requires a local Redis').not.toContain('--- SKIP:');
       expect(stdout).toContain('--- PASS: TestNativeConnectRuntime (');
       expect(summary()).toEqual([
         ['matrix-a', 1, expect.any(Number), false, ['version-7']],
