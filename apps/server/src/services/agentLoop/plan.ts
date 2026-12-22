@@ -37,7 +37,7 @@ import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import type { prepareExternal } from './external/plan';
 import { buildMaterials, scopedDocuments } from './materials';
-import { routeFacts, type RouteScope } from './modelRoute';
+import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature, toolAnchorMode } from './modelToolChanges';
 import { warmPlan } from './planProjection';
 import { baseFeatures } from './protocol';
@@ -62,7 +62,10 @@ import { inlineVisualsMaterial, toolInstructions } from './toolInstructions';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
-type ProjectLookup = { projectDevice?: ReturnType<typeof projectDeviceLookup> };
+type ProjectLookup = {
+  afterAdmission?: (work: () => void) => void;
+  projectDevice?: ReturnType<typeof projectDeviceLookup>;
+};
 export type PlanDeps = ProjectLookup &
   Pick<
     ExecAgentTurnDeps,
@@ -244,7 +247,13 @@ export function projectTools(
   });
 }
 
-export async function projectSources(
+export async function projectSources(...args: Parameters<typeof prepareProjection>) {
+  return (await prepareProjection(...args))(args[0]);
+}
+
+// Resolve remote services before admission. Only after the real topic exists
+// may the host bind a working directory and re-read the delegation roster.
+async function prepareProjection(
   inputDeps: PlanDeps,
   params: InternalExecAgentParams,
   input: PlanInput,
@@ -279,7 +288,7 @@ export async function projectSources(
     grants.activatedToolIds = undefined;
     grants.delegation = undefined;
     const materials = await buildMaterials(deps, params, input, turn, settings);
-    return { tools: [], materials, deviceDirectory: undefined };
+    return async () => ({ tools: [], materials, deviceDirectory: undefined });
   }
   const policy = {
     canUseDevice: turn.canUseDevice && !params.shareGate,
@@ -421,26 +430,28 @@ export async function projectSources(
     selected,
     !params.shareGate && !!grants.canUseCode && agentConfig.chatConfig?.enableCodeMode === true,
   );
-  const deviceDirectory = await bindDeviceDirectory(
-    deps,
-    input,
-    turn,
-    tools,
-    materials,
-    result.executionPlan?.target === 'local',
-    deviceDiscovery.directories,
-  );
-  const enabled = tools.filter((tool) => !isDeviceFileWrite(tool) || !!deviceDirectory?.path);
-  materials.push(...toolInstructions(result, enabled));
-  const directory = await agentDirectory(
-    deps,
-    resolvedAgentId,
-    agentConfig.visibility !== 'private',
-    grants.delegation,
-    enabled,
-  );
-  if (directory) materials.push(directory);
-  return { tools: enabled, materials, deviceDirectory };
+  return async (committing: PlanDeps) => {
+    const deviceDirectory = await bindDeviceDirectory(
+      committing,
+      input,
+      turn,
+      tools,
+      materials,
+      result.executionPlan?.target === 'local',
+      deviceDiscovery.directories,
+    );
+    const enabled = tools.filter((tool) => !isDeviceFileWrite(tool) || !!deviceDirectory?.path);
+    materials.push(...toolInstructions(result, enabled));
+    const directory = await agentDirectory(
+      committing,
+      resolvedAgentId,
+      agentConfig.visibility !== 'private',
+      grants.delegation,
+      enabled,
+    );
+    if (directory) materials.push(directory);
+    return { tools: enabled, materials, deviceDirectory };
+  };
 }
 
 export async function reserveBranch(
@@ -471,21 +482,17 @@ export async function reserveBranch(
   return next;
 }
 
-export async function buildPlan(
+async function readPlanInputs(
   deps: PlanDeps,
   params: InternalExecAgentParams,
   input: Acceptance,
-  turn: TurnSetupResult,
-  deployment: LoopDeployment,
-  generation: number,
-  causeId: string,
+  turn: PlanTurn,
   supported?: readonly string[],
   external?: Awaited<ReturnType<typeof prepareExternal>>,
-  gateway?: GatewayRoute,
-  manualCompactThrough?: string,
 ) {
   const [stored] = await deps.db
     .select({
+      channel: external ? sql<string>`''` : channelStamp(deps, turn.provider, turn.model),
       clock: sourceClock(
         deps.userId,
         input.resolvedAgentId,
@@ -534,33 +541,107 @@ export async function buildPlan(
     taskId: input.operationTaskId,
     version: 1,
   });
-  const { tools, materials, deviceDirectory } = external
-    ? { tools: [external.tool], materials: [], deviceDirectory: undefined }
-    : await projectSources(
-        deps,
-        params,
-        input,
-        turn,
-        deployment,
-        gateway,
-        sources.canUseSharedDevice,
-        sources.canBindDirectory,
-        sources,
-      );
-  sources.deviceDirectory = deviceDirectory;
-  if (!external) bindToolGrants(tools, stored.clock);
+  // Only the selected spine influences the plan. Ignore incidental
+  // presentation state (setupTurn can persist a new activeBranchIndex).
+  const binding = sha256(
+    canonical([
+      sources,
+      stored.channel,
+      turn.topicId,
+      turn.userMessageId,
+      turn.assistantMessageId,
+      turn.priorHeadId,
+      turn.priorMessages?.map((row) => [row.id, row.parentId, row.updatedAt]) ?? [],
+      turn.requestTriggerMetadata.trigger,
+      turn.topicBoundDeviceId,
+      turn.effectiveRequestedDeviceId,
+    ]),
+  );
+  return { binding, sources, turn, clock: stored.clock };
+}
+
+async function planRoute(
+  deps: PlanDeps,
+  params: InternalExecAgentParams,
+  input: Acceptance,
+  turn: PlanTurn,
+) {
   const { agentConfig } = input;
   const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
     agentConfig.params ?? {};
-  const route =
-    external?.route ??
-    (await resolveRoute(
-      deps.db,
-      { userId: deps.userId, workspaceId: deps.workspaceId, shareVisitor: !!params.shareGate },
-      turn.provider,
-      turn.model,
-      JSON.stringify({ temperature, top_p, frequency_penalty, presence_penalty, max_tokens }),
-    ));
+  return resolveRoute(
+    deps.db,
+    { userId: deps.userId, workspaceId: deps.workspaceId, shareVisitor: !!params.shareGate },
+    turn.provider,
+    turn.model,
+    JSON.stringify({ temperature, top_p, frequency_penalty, presence_penalty, max_tokens }),
+  );
+}
+
+export async function prepareNativePlan(
+  deps: PlanDeps,
+  params: InternalExecAgentParams,
+  input: Acceptance,
+  preview: PlanTurn,
+  deployment: LoopDeployment,
+  supported: readonly string[],
+  gateway: GatewayRoute,
+) {
+  const { binding, sources, turn } = await readPlanInputs(deps, params, input, preview, supported);
+  const finish = await prepareProjection(
+    deps,
+    params,
+    input,
+    turn,
+    deployment,
+    gateway,
+    sources.canUseSharedDevice,
+    sources.canBindDirectory,
+    sources,
+  );
+  const route = await planRoute(deps, params, input, turn);
+  return { binding, finish, route, sources };
+}
+
+export async function buildPlan(
+  deps: PlanDeps,
+  params: InternalExecAgentParams,
+  input: Acceptance,
+  turn: TurnSetupResult,
+  deployment: LoopDeployment,
+  generation: number,
+  causeId: string,
+  supported?: readonly string[],
+  external?: Awaited<ReturnType<typeof prepareExternal>>,
+  gateway?: GatewayRoute,
+  manualCompactThrough?: string,
+  prepared?: Awaited<ReturnType<typeof prepareNativePlan>>,
+) {
+  const checked = await readPlanInputs(deps, params, input, turn, supported, external);
+  if (prepared && (external || prepared.binding !== checked.binding))
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: 'Plan inputs changed during admission. Retry the command.',
+    });
+  const sources = prepared?.sources ?? checked.sources;
+  const { tools, materials, deviceDirectory } = external
+    ? { tools: [external.tool], materials: [], deviceDirectory: undefined }
+    : prepared
+      ? await prepared.finish(deps)
+      : await projectSources(
+          deps,
+          params,
+          input,
+          checked.turn,
+          deployment,
+          gateway,
+          sources.canUseSharedDevice,
+          sources.canBindDirectory,
+          sources,
+        );
+  sources.deviceDirectory = deviceDirectory;
+  if (!external) bindToolGrants(tools, checked.clock);
+  const route = prepared?.route ?? external?.route ?? (await planRoute(deps, params, input, turn));
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,

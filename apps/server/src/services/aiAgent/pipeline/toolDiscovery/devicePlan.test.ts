@@ -107,6 +107,34 @@ describe('resolveDevicePlan — web default for an agent with no stored target',
 });
 
 describe('resolveDevicePlan — managed cloud devices', () => {
+  it('keeps provisional discovery read-only until admission', async () => {
+    const afterAdmission = vi.fn();
+    const fixed = ctx({
+      boundDeviceId: 'managed-a',
+      executionTarget: 'device',
+      executionTargetSelectionPolicy: 'fixed',
+    });
+    const devices = { boundDeviceId: 'managed-a', gatewayConfigured: true, onlineDevices: [] };
+    const run = () =>
+      resolveDevicePlan(
+        { ...deps, afterAdmission },
+        fixed,
+        input({ isFixedDeviceTarget: true }),
+        devices,
+      );
+    await expect(run()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(mocks.updateMessage).not.toHaveBeenCalled();
+    expect(afterAdmission).not.toHaveBeenCalled();
+    mocks.findWakeableManagedDevices.mockResolvedValue([
+      { deviceId: 'managed-a', scope: 'personal' },
+    ]);
+    await run();
+    expect(mocks.wakeManagedDevice).not.toHaveBeenCalled();
+    expect(afterAdmission).toHaveBeenCalledTimes(1);
+    await afterAdmission.mock.calls[0][0]();
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledTimes(1);
+  });
+
   it('wakes an offline bound managed device and keeps the run on it', async () => {
     mocks.findWakeableManagedDevices.mockResolvedValue([
       { deviceId: 'managed-a', scope: 'personal' },

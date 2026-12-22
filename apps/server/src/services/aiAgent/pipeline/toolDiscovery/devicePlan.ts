@@ -140,7 +140,8 @@ export const resolveDevicePlan = async (
     // Start the device after the response, without holding the request: the
     // first step is an LLM call, and device tools wait for it (or answer
     // `DEVICE_WAKING`) until it is online.
-    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
+    const schedule = deps.afterAdmission ?? afterUnscoped;
+    schedule(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
     log('execAgent: waking managed device %s for this run', wakingDevice.deviceId);
   }
   // Persist a visible assistant error and fail the RPC before tool/runtime
@@ -153,14 +154,17 @@ export const resolveDevicePlan = async (
       scope: deps.workspaceId ? 'workspace' : 'personal',
       ...(deps.workspaceId ? { workspaceId: deps.workspaceId } : {}),
     };
-    await deps.messageModel.update(assistantMessageId, {
-      content: '',
-      error: {
-        body: { detail, ...errorData },
-        message,
-        type: 'ServerAgentRuntimeError',
-      },
-    });
+    // An optimistic ID can already belong to another message. Admission
+    // propagates the error without touching that row, even for a collision.
+    if (!deps.afterAdmission)
+      await deps.messageModel.update(assistantMessageId, {
+        content: '',
+        error: {
+          body: { detail, ...errorData },
+          message,
+          type: 'ServerAgentRuntimeError',
+        },
+      });
     throw new TRPCError({
       cause: { data: errorData },
       code: 'PRECONDITION_FAILED',

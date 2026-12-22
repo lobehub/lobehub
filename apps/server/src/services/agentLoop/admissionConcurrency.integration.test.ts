@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -6,6 +6,9 @@ import {
   agentLoopOutbox,
   agentOperations,
   agents,
+  aiModels,
+  messages,
+  topics,
   users,
   workspaceMembers,
   workspaces,
@@ -13,6 +16,7 @@ import {
 
 import { negotiate } from './capabilities';
 import { clearDeliveries } from './delivery.testHelper';
+import * as materials from './materials';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -57,12 +61,74 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 
+const send = createAdmissionFixture(
+  db,
+  deployment,
+  userId,
+  agentId,
+  topicId,
+  userMessageId,
+  assistantMessageId,
+);
+
 describe('concurrent admission', () => {
+  it.skipIf(process.env.TEST_SERVER_DB !== '1')(
+    'does not lock a reused topic during plan discovery',
+    async () => {
+      await db
+        .insert(topics)
+        .values({ agentId, id: topicId, metadata: { harness: 'go-v1' }, userId });
+      const build = materials.buildMaterials;
+      const spy = vi.spyOn(materials, 'buildMaterials').mockImplementationOnce(async (...args) => {
+        // The second connection fails immediately if admission holds the topic.
+        const locked = await db.execute(
+          sql`select id from topics where id=${topicId} for update nowait`,
+        );
+        expect(locked.rows).toHaveLength(1);
+        return build(...args);
+      });
+      await send({ appContext: { topicId } });
+      expect(spy).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.skipIf(process.env.TEST_SERVER_DB !== '1').each(['agent', 'model'] as const)(
+    'discards the first send if the %s changes before commit',
+    async (kind) => {
+      const build = materials.buildMaterials;
+      vi.spyOn(materials, 'buildMaterials').mockImplementationOnce(async (...args) => {
+        const result = await build(...args);
+        if (kind === 'agent')
+          await db
+            .update(agents)
+            .set({ systemRole: 'new instructions' })
+            .where(eq(agents.id, agentId));
+        else
+          await db.insert(aiModels).values({
+            id: 'model',
+            providerId: 'provider',
+            config: { deploymentName: 'other' },
+            userId,
+          });
+        return result;
+      });
+      await expect(send()).rejects.toMatchObject({ code: 'CONFLICT' });
+      for (const table of [topics, messages, agentOperations]) {
+        expect(
+          await db.select({ id: table.id }).from(table).where(eq(table.userId, userId)),
+        ).toEqual([]);
+      }
+      // The rolled-back command can be retried with the same optimistic IDs.
+      await expect(send()).resolves.toMatchObject({ topicId });
+    },
+  );
+
   it('reserves one workspace command across members, even after delivery cleanup', async () => {
     const other = 'loop-peer',
       workspaceId = 'ws-loop-admission';

@@ -33,6 +33,9 @@ import type { connectorPolicies } from './connectorPolicy';
 import type { DevicePool } from './reads';
 
 export interface ToolDiscoveryDeps {
+  /** Optimistic admission has no writable assistant yet. Schedule any
+   * prewake only when its transaction actually publishes the turn. */
+  afterAdmission?: (work: () => void) => void;
   agentDocumentsService: AgentDocumentsService;
   composioService: ComposioService;
   connectorModel: ConnectorModel;

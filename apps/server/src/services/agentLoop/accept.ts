@@ -28,6 +28,7 @@ import { assertAgentRelayHop } from '../aiAgent/sourceAttribution';
 import { TopicStartReservationError } from '../aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
+import { previewAdmission } from './admissionPreview';
 import { verifyFiles } from './attachments';
 import { negotiate, requireFeatures } from './capabilities';
 import { channelBinding, senderScope } from './channelBinding';
@@ -337,12 +338,42 @@ export async function acceptLoopTurn(
           },
         );
       }
+      async function checkOwner(tx: LobeChatDatabase) {
+        const [owner] = await tx
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, resolvedAgentId),
+              notTrashed(agents.isDeleted),
+              workspaceId
+                ? eq(agents.workspaceId, workspaceId)
+                : and(eq(agents.userId, userId), isNull(agents.workspaceId)),
+            ),
+          );
+        if (!owner) unsupported();
+      }
+      let preview: Awaited<ReturnType<typeof previewAdmission>>;
       if (grant.fresh) {
+        if (!profile) conflict();
+        await checkOwner(deps.db);
         const initial = await startingModel(
           new TopicModel(deps.db, userId, workspaceId, undefined, options),
         );
         if (appContext?.topicId && initial.topic?.metadata?.harness !== 'go-v1') unsupported();
         await grant.reserve(initial.model, initial.provider, agentShare);
+        preview = await previewAdmission(
+          {
+            ...planServices({ db: deps.db, userId, workspaceId }, false),
+            getMarketService: (facts, opts) => deps.getMarketService(facts, opts),
+            afterAdmission: (work) => afterCommit.push(work),
+          },
+          input,
+          params,
+          initial,
+          deployment,
+          profile,
+        );
       }
       const result = await deps.db.transaction(async (tx) => {
         // Serialize only this user's command, including its first insert. A retry
@@ -381,23 +412,9 @@ export async function acceptLoopTurn(
         }
 
         if (!grant.fresh) conflict();
-        const [owner] = await tx
-          .select({ id: agents.id })
-          .from(agents)
-          .where(
-            and(
-              eq(agents.id, resolvedAgentId),
-              notTrashed(agents.isDeleted),
-              workspaceId
-                ? eq(agents.workspaceId, workspaceId)
-                : and(eq(agents.userId, userId), isNull(agents.workspaceId)),
-            ),
-          );
-        if (!owner) unsupported();
-
         const db = tx as unknown as LobeChatDatabase;
-        // A plan is built while the topic is locked. Lazy user preference
-        // reads must use the held connection, even on a one-connection pool.
+        await checkOwner(db);
+        // Locked reads must also work with a one-connection pool.
         const runFacts = input.runFacts.withDatabase?.(db) ?? input.runFacts;
         const child =
           loopSource?.kind === 'child'
@@ -476,6 +493,7 @@ export async function acceptLoopTurn(
             ? await readThread(db, { userId, workspaceId }, appContext.topicId, appContext.threadId)
             : undefined;
         const starting = await startingModel(topicModel);
+        preview?.verify(starting);
         grant.check(starting.model, starting.provider, agentShare);
         if (params.parentMessageId) {
           if (!appContext?.topicId) unsupported();
@@ -529,7 +547,7 @@ export async function acceptLoopTurn(
             operationTaskId: input.operationTaskId,
             appContext,
             assistantAgentId: input.assistantAgentId,
-            clientIds: params.clientIds,
+            clientIds: preview?.ids ?? params.clientIds,
             attachedFileIds: params.fileIds,
             createdThreadId: params.createdThreadId,
             parentMessageId: params.parentMessageId,
@@ -582,7 +600,7 @@ export async function acceptLoopTurn(
           turn.topicId,
           operationId,
           appContext?.threadId,
-          params.historyRev,
+          preview?.historyRev ?? params.historyRev,
         );
         const { plan, sources } = await buildPlan(
           {
@@ -600,6 +618,7 @@ export async function acceptLoopTurn(
           external,
           profile?.gateway,
           child || external || agentShare ? undefined : (branch.manualCompactThrough ?? undefined),
+          preview?.plan,
         );
         if (child) await constrainChildPlan(plan, child);
         if (!profile) conflict();

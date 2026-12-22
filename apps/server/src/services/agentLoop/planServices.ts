@@ -7,8 +7,8 @@ import type { LobeChatDatabase } from '@/database/type';
 import { AgentDocumentsService } from '../agentDocuments';
 import { ComposioService } from '../composio';
 
-/** Plan discovery runs inside a locked transaction. All readers must see its
- * snapshot and use the held connection, including on the first projection. */
+/** Bind all readers to one scope. The commit phase must never reach
+ * back into the outer pool while it holds a transaction connection. */
 export function planServices(
   scope: { db: LobeChatDatabase; userId: string; workspaceId?: string },
   includeShareVisitor: boolean,

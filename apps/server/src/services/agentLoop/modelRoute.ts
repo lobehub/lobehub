@@ -67,6 +67,31 @@ export function capabilitiesFor(
   return capabilities;
 }
 
+// Admission compares only revisions under its commit lock. Keep the
+// predicates shared with readModelChannel so secrets and SDK discovery
+// are never needed a second time to validate the prepared route.
+function channelFilters(owner: RouteScope, provider: string, model: string) {
+  const scope = { userId: owner.userId, workspaceId: owner.workspaceId ?? undefined };
+  return {
+    provider: and(eq(aiProviders.id, provider), buildWorkspaceWhere(scope, aiProviders)),
+    model: and(
+      eq(aiModels.id, model),
+      eq(aiModels.providerId, provider),
+      buildWorkspaceWhere(scope, aiModels),
+    ),
+  };
+}
+
+export function channelStamp(owner: RouteScope, provider: string, model: string) {
+  const where = channelFilters(owner, provider, model);
+  return sql<string>`jsonb_build_array(
+    (select jsonb_build_array(${aiProviders._id}, xmin::text, ctid::text) from ${aiProviders}
+      where ${where.provider} order by ${aiProviders._id} limit 1),
+    (select jsonb_build_array(${aiModels._id}, xmin::text, ctid::text) from ${aiModels}
+      where ${where.model} order by ${aiModels._id} limit 1)
+  )::text`;
+}
+
 /** Select the model and encrypted provider row in one statement. A route can
  * legitimately have only a server model, so retain the empty side of each join.
  * xmin distinguishes replacing a credential then restoring the original bytes.
@@ -78,6 +103,7 @@ export async function readModelChannel(
   model: string,
 ) {
   const scope = { userId: owner.userId, workspaceId: owner.workspaceId ?? undefined };
+  const where = channelFilters(owner, provider, model);
   const [row] = await db
     .select({
       provider: {
@@ -97,18 +123,8 @@ export async function readModelChannel(
       modelRevision: sql<string | null>`${aiModels}.xmin::text`,
     })
     .from(sql`(values (1)) as channel(origin)`)
-    .leftJoin(
-      aiProviders,
-      and(eq(aiProviders.id, provider), buildWorkspaceWhere(scope, aiProviders)),
-    )
-    .leftJoin(
-      aiModels,
-      and(
-        eq(aiModels.id, model),
-        eq(aiModels.providerId, provider),
-        buildWorkspaceWhere(scope, aiModels),
-      ),
-    )
+    .leftJoin(aiProviders, where.provider)
+    .leftJoin(aiModels, where.model)
     .orderBy(aiProviders._id, aiModels._id)
     .limit(1);
   const snapshot = row.provider ?? undefined;
