@@ -45,7 +45,6 @@ export {
 } from './errors';
 export * from './helpers';
 export { LobeAkashChatAI } from './providers/akashchat';
-export { LobeUncensoredLabsAI } from './providers/uncensoredlabs';
 export { LobeAntGroupAI } from './providers/antgroup';
 export { LobeAnthropicAI } from './providers/anthropic';
 export * from './providers/anthropic/modelId';
@@ -90,6 +89,7 @@ export { LobeStreamLakeAI } from './providers/streamlake';
 export { LobeSuperGrokAI } from './providers/superGrok';
 export { LobeTogetherAI } from './providers/togetherai';
 export { LobeTypeSafeAI } from './providers/typesafe';
+export { LobeUncensoredLabsAI } from './providers/uncensoredlabs';
 export { LobeVolcengineAI } from './providers/volcengine';
 export { LobeVolcengineCodingPlanAI } from './providers/volcengineCodingPlan';
 export { LobeXiaomiMiMoAI } from './providers/xiaomimimo';

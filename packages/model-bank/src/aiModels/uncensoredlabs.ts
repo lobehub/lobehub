@@ -1,6 +1,6 @@
 import type { AIChatModelCard } from '../types/aiModel';
 
-// https://uncensoredlabs.dev/v1/models (verified 2026-12-03 UTC)
+// https://uncensoredlabs.dev/v1/models (verified 2026-12-22 UTC)
 const uncensoredLabsChatModels: AIChatModelCard[] = [
   {
     abilities: {
@@ -11,12 +11,12 @@ const uncensoredLabsChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_048_576,
     description:
-      'Abliterated DeepSeek V4.1 Flash 1017 with 1M context, vision input, reasoning, and tool calling.',
-    displayName: 'DeepSeek V4.1 Flash 1017 Abliterated',
+      'Abliterated DeepSeek V4.1 Flash 1214 with 1M context, vision input, reasoning, and tool calling.',
+    displayName: 'DeepSeek V4.1 Flash 1214 Abliterated',
     enabled: true,
     family: 'deepseek',
     generation: 'deepseek-v4',
-    id: 'deepseek-v4.1-flash-1017-abliterated',
+    id: 'deepseek-v4.1-flash-1214-abliterated',
     maxOutput: 131_072,
     pricing: {
       currency: 'USD',
@@ -26,7 +26,7 @@ const uncensoredLabsChatModels: AIChatModelCard[] = [
         { name: 'textOutput', rate: 0.45, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
-    releasedAt: '2026-10-17',
+    releasedAt: '2026-12-14',
     settings: {
       reasoningEffort: {
         controlsThinking: true,
@@ -45,56 +45,22 @@ const uncensoredLabsChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_048_576,
     description:
-      'Fast abliterated DeepSeek V4.1 Flash 1017 with 1M context, vision input, reasoning, and tool calling.',
-    displayName: 'DeepSeek V4.1 Flash 1017 Fast Abliterated',
+      'Standard DeepSeek V4.1 Flash 1214 with 1M context, vision input, reasoning, and tool calling.',
+    displayName: 'DeepSeek V4.1 Flash 1214',
     enabled: true,
     family: 'deepseek',
     generation: 'deepseek-v4',
-    id: 'deepseek-v4.1-flash-abliterated-fast',
-    maxOutput: 65_536,
+    id: 'deepseek-v4.1-flash-1214',
+    maxOutput: 131_072,
     pricing: {
       currency: 'USD',
       units: [
-        { name: 'textInput_cacheRead', rate: 0.025, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.45, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.003, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.04, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
-    releasedAt: '2026-10-17',
-    settings: {
-      reasoningEffort: {
-        controlsThinking: true,
-        default: 'high',
-        levels: ['none', 'low', 'high', 'max'],
-      },
-    },
-    type: 'chat',
-  },
-  {
-    abilities: {
-      functionCall: true,
-      reasoning: true,
-      structuredOutput: true,
-      vision: true,
-    },
-    contextWindowTokens: 1_048_576,
-    description:
-      'Standard DeepSeek V4.1 Flash 1017 with 1M context, vision input, reasoning, and tool calling.',
-    displayName: 'DeepSeek V4.1 Flash 1017',
-    enabled: true,
-    family: 'deepseek',
-    generation: 'deepseek-v4',
-    id: 'deepseek-v4.1-flash-fast',
-    maxOutput: 262_144,
-    pricing: {
-      currency: 'USD',
-      units: [
-        { name: 'textInput_cacheRead', rate: 0.002, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 0.01, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.08, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-    releasedAt: '2026-10-17',
+    releasedAt: '2026-12-14',
     settings: {
       reasoningEffort: {
         controlsThinking: true,
@@ -264,6 +230,71 @@ const uncensoredLabsChatModels: AIChatModelCard[] = [
       reasoningEffort: {
         default: 'high',
         levels: ['low', 'high', 'max'],
+      },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Abliterated Mistral 5 Nano with 1M context, vision input, reasoning, and tool calling.',
+    displayName: 'Mistral 5 Nano Abliterated',
+    enabled: true,
+    family: 'mistral',
+    generation: 'mistral-5',
+    id: 'mistral-5-nano-abliterated',
+    maxOutput: 131_072,
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.006, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.06, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.24, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    settings: {
+      reasoningEffort: {
+        default: 'high',
+        levels: ['low', 'high', 'max'],
+      },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_048_576,
+    description:
+      'Abliterated Qwen4 35B A3B MoE model with 1M context, vision input, reasoning, and tool calling.',
+    displayName: 'Qwen4 35B A3B Abliterated',
+    enabled: true,
+    family: 'qwen',
+    generation: 'qwen4',
+    id: 'qwen4-35b-a3b-abliterated',
+    maxOutput: 131_072,
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.003, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.03, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.12, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    settings: {
+      reasoningEffort: {
+        controlsThinking: true,
+        default: 'high',
+        levels: ['none', 'low', 'high', 'max'],
       },
     },
     type: 'chat',

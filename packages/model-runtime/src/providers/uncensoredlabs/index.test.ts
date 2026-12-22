@@ -139,7 +139,7 @@ describe('LobeUncensoredLabsAI', () => {
     it('should handle streaming chat completion requests', async () => {
       const response = await instance.chat({
         messages: [{ content: 'Hello', role: 'user' }],
-        model: 'deepseek-v4.1-flash-1017-abliterated',
+        model: 'deepseek-v4.1-flash-1214-abliterated',
         stream: true,
       });
 

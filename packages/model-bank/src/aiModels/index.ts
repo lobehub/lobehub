@@ -6,7 +6,6 @@ import { default as ai302 } from './ai302';
 import { default as ai360 } from './ai360';
 import { default as aihubmix } from './aihubmix';
 import { default as akashchat } from './akashchat';
-import { default as uncensoredlabs } from './uncensoredlabs';
 import { default as antgroup } from './antgroup';
 import { default as anthropic } from './anthropic';
 import { default as azure } from './azure';
@@ -78,6 +77,7 @@ import { default as taichu } from './taichu';
 import { default as tencentcloud } from './tencentcloud';
 import { default as togetherai } from './togetherai';
 import { typeSafeModels as typesafe } from './typesafe';
+import { default as uncensoredlabs } from './uncensoredlabs';
 import { default as unsloth } from './unsloth';
 import { default as upstage } from './upstage';
 import { default as v0 } from './v0';
@@ -125,7 +125,6 @@ const staticModelMap: ModelsMap = {
   ai360,
   aihubmix,
   akashchat,
-  uncensoredlabs,
   antgroup,
   anthropic,
   azure,
@@ -197,6 +196,7 @@ const staticModelMap: ModelsMap = {
   tencentcloud,
   togetherai,
   typesafe,
+  uncensoredlabs,
   unsloth,
   upstage,
   v0,
@@ -270,7 +270,6 @@ export { default as ai302 } from './ai302';
 export { default as ai360 } from './ai360';
 export { default as aihubmix } from './aihubmix';
 export { default as akashchat } from './akashchat';
-export { default as uncensoredlabs } from './uncensoredlabs';
 export { default as antgroup } from './antgroup';
 export { default as anthropic } from './anthropic';
 export { default as azure } from './azure';
@@ -342,6 +341,7 @@ export { default as taichu } from './taichu';
 export { default as tencentcloud } from './tencentcloud';
 export { default as togetherai } from './togetherai';
 export { typeSafeModels as typesafe } from './typesafe';
+export { default as uncensoredlabs } from './uncensoredlabs';
 export { default as unsloth } from './unsloth';
 export { default as upstage } from './upstage';
 export { default as v0 } from './v0';
