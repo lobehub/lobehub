@@ -56,6 +56,13 @@ export type HostToViewerMessage =
   | { action: 'sent'; type: 'clipboard' }
   | { action: 'fetched'; content?: { data: ArrayBuffer; mime: ClipboardMime }; type: 'clipboard' }
   | { action: 'failed'; message: string; type: 'clipboard' }
+  /** Clipboard sync could not carry something, or does not work with the streamed Mac. */
+  | {
+      action: 'sync-failed';
+      message?: string;
+      reason: 'failed' | 'outdated' | 'too-large';
+      type: 'clipboard';
+    }
   | {
       /** Publisher-side numbers, present only when the publisher runs in this process (loopback). */
       publisher?: {
@@ -104,6 +111,11 @@ export type ViewerToHostMessage =
   | { data: ArrayBuffer; mime: ClipboardMime; type: 'clipboard-send' }
   /** Bring back the clipboard of what is streamed. */
   | { type: 'clipboard-fetch' }
+  /**
+   * Whether the viewer is in the streamed desktop with clipboard sync on: entering brings along what
+   * was copied on this device, and while in it what is copied there arrives here.
+   */
+  | { active: boolean; type: 'clipboard-sync' }
   /** Send the file at `path` on this device to the streamed Mac. */
   | { id: number; path: string; type: 'file-send' }
   | { id: number; type: 'file-cancel' }

@@ -11,6 +11,7 @@ import {
   HouseIcon,
   LayersIcon,
   LockIcon,
+  RefreshCwIcon,
   Rotate3dIcon,
   SmartphoneIcon,
   Volume1Icon,
@@ -54,9 +55,10 @@ interface ViewerActionsProps {
 const ViewerActions = memo<ViewerActionsProps>((props) => {
   const { bodyShown, foldable, onToggleBody, onToggleStats, snapshot, statsOpen, viewer } = props;
   const { t } = useTranslation('device');
-  const { clipboardBusy, connection, sound, streaming } = snapshot;
+  const { clipboardBusy, clipboardSync, connection, sound, streaming } = snapshot;
   const live = connection !== 'ended' && streaming !== undefined;
   const simulator = live && !isDesktopValue(streaming);
+  const syncOffered = clipboardSync !== undefined && !simulator;
   const android = live && isAndroidValue(streaming);
 
   return (
@@ -87,9 +89,23 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
             label: t('streaming.clipboard.fetch'),
             onClick: () => viewer.fetchClipboard(),
           },
+          ...(syncOffered
+            ? [
+                { type: 'divider' as const },
+                {
+                  checked: clipboardSync,
+                  icon: <Icon icon={RefreshCwIcon} />,
+                  key: 'sync',
+                  label: t('streaming.clipboard.sync'),
+                  onCheckedChange: (checked: boolean) => viewer.setClipboardSync(checked),
+                  type: 'switch' as const,
+                },
+              ]
+            : []),
         ]}
       >
         <ActionIcon
+          active={live && syncOffered && clipboardSync}
           disabled={!live || clipboardBusy !== undefined}
           icon={ClipboardIcon}
           loading={clipboardBusy !== undefined}
