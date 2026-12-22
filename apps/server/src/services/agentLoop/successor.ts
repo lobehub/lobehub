@@ -256,6 +256,7 @@ export async function startSuccessor(
           trigger: state.trigger,
           acceptedSeq: 1,
           assistantMessageId: assistant.id,
+          billingAgentId: state.billingAgentId ?? row.agentId,
           branchId: state.branchId,
           causeId,
           commandDigest: entry.digest,

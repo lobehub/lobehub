@@ -42,12 +42,13 @@ export async function reproject(
     shareGate = { ...state.agentShare, shareConfig: share.shareConfig, canUseDevice: false };
   }
   const scope = { db, userId, workspaceId };
+  const senderTopic = !!shareGate || !!row.appContext?.channelBinding;
   const runFacts = createRunFacts(scope);
   const { agentConfig, agentSlug, resolvedAgentId, autoSkillIds, disabledPluginIds } =
     await resolveRunAgentConfig(
       {
         ...scope,
-        includeShareVisitor: !!shareGate,
+        includeShareVisitor: senderTopic,
         runFacts,
         resolveAgentConfigOrThrow: async (id) =>
           (await new AgentService(db, userId, workspaceId).getAgentConfig(id, runFacts)) ??
@@ -63,7 +64,7 @@ export async function reproject(
   if (resolvedAgentId !== agentId) revoked();
   if (shareGate) applyShareGateToAgentConfig(agentConfig);
   const deps: PlanDeps = {
-    ...planServices(scope, !!shareGate),
+    ...planServices(scope, senderTopic),
     getMarketService: async () => {
       const market = (await runFacts.userSettings())?.market;
       const accessToken =

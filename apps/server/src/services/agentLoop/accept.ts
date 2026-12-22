@@ -30,6 +30,7 @@ import type { InternalExecAgentParams } from '../aiAgent/types';
 import { withAdmission } from './admission';
 import { verifyFiles } from './attachments';
 import { negotiate, requireFeatures } from './capabilities';
+import { channelBinding, senderScope } from './channelBinding';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
 import { confirmControl, publishCommitted, stage } from './controlReceipt';
@@ -293,7 +294,13 @@ export async function acceptLoopTurn(
       }
       // A channel reservation can be retired before admission begins. A
       // second check under its row lock fences a concurrent cancellation.
-      if (grant.fresh && reserved) await existingOperation(deps.db, false);
+      const reservation =
+        grant.fresh && reserved ? await existingOperation(deps.db, false) : undefined;
+      const preflightChannel = channelBinding(
+        { userId, workspaceId },
+        reservation?.existing?.appContext?.channelBinding,
+      );
+      if (preflightChannel && agentShare) conflict();
       const candidate = supported?.includes(controlFeature)
         ? await stage(deployment, { userId, workspaceId }, operationId, {
             kind: 'input',
@@ -302,7 +309,21 @@ export async function acceptLoopTurn(
           })
         : undefined;
       const hostContext = grant.fresh ? await sealHostHooks(operationId, params.hooks) : undefined;
-      const options = agentShare ? { includeShareVisitor: true } : undefined;
+      let inheritedSender = false;
+      if (grant.fresh && loopSource?.kind === 'child') {
+        const parent = await readTurn(deps.db, deployment, loopSource.parentTurn);
+        if (
+          parent.row.userId !== userId ||
+          (parent.row.workspaceId ?? undefined) !== workspaceId ||
+          parent.row.topicId !== appContext?.topicId
+        )
+          conflict();
+        inheritedSender = !!channelBinding(parent.row, parent.row.appContext?.channelBinding);
+      }
+      const options =
+        agentShare || preflightChannel || inheritedSender
+          ? { includeShareVisitor: true }
+          : undefined;
       async function startingModel(topicModel: TopicModel) {
         return resolveRunStartingModel(
           { topicModel },
@@ -410,7 +431,21 @@ export async function acceptLoopTurn(
             )));
         assertAgentRelayHop(agentSender);
 
-        const topicModel = new TopicModel(db, userId, workspaceId, undefined, options);
+        const channel = channelBinding(
+          { userId, workspaceId },
+          child?.parent.row.appContext?.channelBinding ??
+            (consumeReservation ? existing?.appContext?.channelBinding : undefined),
+        );
+        if (consumeReservation && JSON.stringify(channel) !== JSON.stringify(preflightChannel))
+          conflict();
+        const senderTopic = !!agentShare || !!channel;
+        const topicModel = new TopicModel(
+          db,
+          userId,
+          workspaceId,
+          undefined,
+          senderTopic ? { includeShareVisitor: true } : undefined,
+        );
         if (appContext?.topicId) {
           const [bound] = await tx
             .select({ metadata: topics.metadata })
@@ -423,9 +458,7 @@ export async function acceptLoopTurn(
                   ? eq(topics.workspaceId, workspaceId)
                   : and(eq(topics.userId, userId), isNull(topics.workspaceId)),
                 child ? undefined : eq(topics.agentId, resolvedAgentId),
-                agentShare
-                  ? eq(topics.senderId, agentShare.visitorUserId)
-                  : isNull(topics.senderId),
+                senderScope(db, { userId, workspaceId }, agentShare?.visitorUserId, channel),
               ),
             )
             .for('update');
@@ -466,7 +499,7 @@ export async function acceptLoopTurn(
           profile?.gateway,
           !agentShare && !!supported?.includes(workspaceDeviceFeature),
         );
-        const readers = planServices({ db, userId, workspaceId }, !!agentShare);
+        const readers = planServices({ db, userId, workspaceId }, senderTopic);
         const turn = await setupTurn(
           {
             isProjectDeviceOnline: projectDevice.check,
@@ -581,6 +614,7 @@ export async function acceptLoopTurn(
           webhookWake: webhook?.grant,
           startPending: params.onOperationCreated || hostContext ? true : undefined,
           trigger: turn.requestTriggerMetadata.trigger,
+          billingAgentId: child?.billingAgentId ?? resolvedAgentId,
           branchId: branch.id,
           causeId: commandId,
           child: child?.child,
@@ -605,6 +639,7 @@ export async function acceptLoopTurn(
           agentId: resolvedAgentId,
           appContext: {
             scope: appContext?.scope,
+            ...(channel && { channelBinding: channel }),
             sourceMessageId: userMessageId,
             sourceBinding: sourceBinding({
               userId,

@@ -150,6 +150,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   return {
     agentId: row.agentId,
     agentShare: state.agentShare,
+    billingAgentId: state.billingAgentId ?? row.agentId,
     ...(state.historyOmissions && { historyOmissions: state.historyOmissions }),
     hasHooks: state.hasHooks,
     trigger: state.trigger,

@@ -22,6 +22,7 @@ import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
 import { directoryChanged } from './agentDirectory';
+import { senderScope } from './channelBinding';
 import { childThreadScope } from './childThread';
 import {
   type Change,
@@ -279,9 +280,7 @@ export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
         eq(topics.id, row.topicId),
         thread,
         eq(agents.id, row.agentId),
-        state.agentShare
-          ? eq(topics.senderId, state.agentShare.visitorUserId)
-          : isNull(topics.senderId),
+        senderScope(db, row, state.agentShare?.visitorUserId, row.appContext?.channelBinding),
         notTrashed(agents.isDeleted),
         notTrashed(topics.isDeleted),
         row.workspaceId
@@ -295,6 +294,7 @@ export async function assertStillAuthorized({ db, row, state }: LockedTurn) {
       ),
     );
   if (!binding) revoked();
+  if (state.child && state.billingAgentId && state.billingAgentId !== binding.agentId) revoked();
   if (
     state.webhookWake &&
     !(await currentWebhook(db, { ...row, agentId: row.agentId }, state.webhookWake))

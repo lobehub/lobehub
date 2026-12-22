@@ -245,7 +245,9 @@ export async function writeOutcome(
         row.userId,
         row.workspaceId ?? undefined,
         undefined,
-        state.agentShare ? { includeShareVisitor: true } : undefined,
+        state.agentShare || row.appContext?.channelBinding
+          ? { includeShareVisitor: true }
+          : undefined,
       ).settleRunningOperation(row.topicId, row.id, stopped ? 'active' : 'unread');
   }
   await db

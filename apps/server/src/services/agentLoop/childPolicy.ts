@@ -141,6 +141,7 @@ export async function childInvocation(
     parent,
     action,
     child,
+    billingAgentId: state.billingAgentId ?? row.agentId,
     target,
     args,
     selector,

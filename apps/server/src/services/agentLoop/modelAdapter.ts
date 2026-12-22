@@ -187,7 +187,7 @@ async function callModel(
         },
       },
       metadata: {
-        billingAgentId: agentId,
+        billingAgentId: owner.billingAgentId ?? agentId,
         operationId,
         topicId,
         trigger: owner.trigger ?? RequestTrigger.Chat,

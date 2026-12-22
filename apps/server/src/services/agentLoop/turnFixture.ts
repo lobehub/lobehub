@@ -50,7 +50,9 @@ export function createAdmissionFixture(
 ) {
   const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
     acceptLoopTurn(
-      { db, userId } as Parameters<typeof acceptLoopTurn>[0],
+      { db, userId, workspaceId: agentOverride.workspaceId ?? undefined } as Parameters<
+        typeof acceptLoopTurn
+      >[0],
       {
         agentId,
         clientCapabilities: ['go-v1'],

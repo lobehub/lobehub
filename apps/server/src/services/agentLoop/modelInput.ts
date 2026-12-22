@@ -19,8 +19,11 @@ import type { ToolBaseline } from './modelToolChanges';
 import { invalid, revoked } from './state';
 import type { TurnStore } from './turnStore';
 
-// Rendering and prefix comparison never read the credential snapshot.
-type Owner = Omit<Awaited<ReturnType<TurnStore['dispatch']>>, 'readProviderConfig'>;
+// Rendering and prefix comparison never read credentials or billing authority.
+type Owner = Omit<
+  Awaited<ReturnType<TurnStore['dispatch']>>,
+  'readProviderConfig' | 'billingAgentId'
+>;
 type CacheEntry = {
   bytes: number;
   digest: string;

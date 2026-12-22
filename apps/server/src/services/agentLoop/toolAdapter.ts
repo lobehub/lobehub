@@ -146,7 +146,7 @@ async function begin(
       run: {
         agentId: row.agentId,
         agentShareVisitor,
-        billingAgentId: row.agentId,
+        billingAgentId: state.billingAgentId ?? row.agentId,
         groupId: row.chatGroupId ?? undefined,
         messageId: state.assistantMessageId,
         operationId: row.id,

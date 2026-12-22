@@ -33,6 +33,7 @@ import { submitCommand } from './inbox';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
+import { scopedRun } from './toolSessions/connector';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -108,7 +109,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function dispatchChild(runInBackground = false) {
+async function dispatchChild(runInBackground = false, delegate?: string) {
   const root = await fixture();
   const { turnId } = root;
   await root.dispatch();
@@ -117,8 +118,8 @@ async function dispatchChild(runInBackground = false) {
     plan.tools.push(
       create(ToolDefinitionSchema, {
         name: 'child',
-        namespace: target,
-        apiName: 'callSubAgent',
+        namespace: delegate ? 'lobe-agent-management' : target,
+        apiName: delegate ? 'callAgent' : 'callSubAgent',
         executor: 'child',
         version: 1n,
         target,
@@ -132,7 +133,7 @@ async function dispatchChild(runInBackground = false) {
   });
   const argumentsJson = JSON.stringify({
     instruction: 'child task',
-    inheritMessages: true,
+    ...(delegate ? { agentId: delegate } : { inheritMessages: true }),
     runInBackground,
   });
   const call = { id: 'source-call', name: 'child', argumentsJson };
@@ -208,23 +209,47 @@ async function dispatchChild(runInBackground = false) {
   expect(event.id).toEqual(childStartPrefix + actionId);
   const source = { kind: 'child' as const, sourceId: actionId, parentTurn: turnId, dispatchId };
   const run = async () => {
+    const start = delegate
+      ? createAdmissionFixture(
+          db,
+          deployment,
+          userId,
+          delegate,
+          topicId,
+          'child-user',
+          'child-assistant',
+        )
+      : send;
     let params: Parameters<typeof send>[0];
     const exec: Parameters<typeof launchChild>[4] = async (scope, input) => {
       expect(scope.userId).toBe(userId);
       params = { ...input, clientIds: undefined, commandId: undefined, interactiveStart: false };
-      return send(params);
+      return start(params);
     };
     await launchChild(db, deployment, turnId, event.id, exec);
     expect(params).toBeDefined();
     const retry = vi.fn(exec);
     await launchChild(db, deployment, turnId, event.id, retry);
     expect(retry).not.toHaveBeenCalled();
-    return fixture(false, params);
+    return createTurnFixture({ db, deployment, userId, store, send: start })(false, params);
   };
   return { source, turnId, run, root };
 }
 
 describe('child operation admission and delivery', () => {
+  it('executes on a different agent while preserving the initiating budget for model and tool calls', async () => {
+    const delegate = 'agt_delegated';
+    await db.insert(agents).values({ id: delegate, userId });
+    const { run } = await dispatchChild(false, delegate);
+    const child = await run();
+    const reopened = await readTurn(db, deployment, child.turnId);
+    expect(reopened.row.agentId).toBe(delegate);
+    expect(reopened.state.billingAgentId).toBe(agentId);
+    expect(scopedRun(reopened)).toMatchObject({ agentId: delegate, billingAgentId: agentId });
+    const owner = await new TurnStore(db, deployment).dispatch(child.request);
+    expect(owner).toMatchObject({ agentId: delegate, billingAgentId: agentId });
+  });
+
   it('binds an isolated branch to the original owner and never charges a second root hold', async () => {
     const { turnId, run } = await dispatchChild();
     const child = await run();

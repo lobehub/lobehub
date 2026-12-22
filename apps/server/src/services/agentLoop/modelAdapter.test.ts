@@ -99,6 +99,20 @@ describe('provider stream bridge', () => {
     },
   );
 
+  it('charges the root agent when the delegated model runs for a different agent', async () => {
+    chat.mockImplementation(async (_, { callback }) => {
+      await callback?.onCompletion?.({ text: 'answer', finishReason: 'stop' });
+    });
+    const child = {
+      dispatch: vi.fn(async () => ({ ...owner, billingAgentId: 'root' })),
+    } as unknown as TurnStore;
+    await Array.fromAsync(streamModel(db, child, input, new AbortController().signal));
+    expect(chat.mock.calls[0][1].metadata).toMatchObject({
+      billingAgentId: 'root',
+      operationId: 'turn',
+    });
+  });
+
   it('reuses the scoped runtime and emits exactly one ordered terminal usage frame', async () => {
     chat.mockImplementation(async (_request, { callback }) => {
       await callback?.onThinking?.('thought');

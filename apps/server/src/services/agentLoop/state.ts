@@ -32,6 +32,9 @@ const stateSchema = z.object({
   toolCallCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
   assistantMessageId: z.string(),
   attemptId: z.string().optional(),
+  // Set by the host at admission. Nested calls keep the initiating agent's
+  // budget even when their model, tools and thread belong to another agent.
+  billingAgentId: z.string().min(1).optional(),
   branchId: z.string().optional(),
   causeId: z.string().optional(),
   child: childLinkSchema.optional(),

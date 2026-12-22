@@ -2,6 +2,7 @@ import { verifyRunStatuses } from '@lobechat/const/verify';
 import type {
   AgentOperationCompletionReason,
   AgentOperationStatus,
+  ChannelExecutionBinding,
   VerifyCheckItem,
 } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
@@ -28,6 +29,8 @@ export interface AgentOperationError {
 }
 
 export interface AgentOperationAppContext {
+  /** Server-bound identity including explicit nulls. Survives ON DELETE SET NULL. */
+  channelBinding?: ChannelExecutionBinding;
   defaultTaskAssigneeAgentId?: string;
   documentId?: string | null;
   /** The agent a builder run edits (scope `agent_builder`); the run itself is owned by the builder. */
@@ -37,7 +40,6 @@ export interface AgentOperationAppContext {
   groupId?: string | null;
   scope?: string | null;
   sessionId?: string;
-  /** Server-bound identity including explicit nulls. Survives ON DELETE SET NULL. */
   sourceBinding?: (string | number | null)[];
   sourceMessageId?: string;
 }

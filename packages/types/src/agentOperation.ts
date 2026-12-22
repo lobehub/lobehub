@@ -90,9 +90,18 @@ export interface LoopExternalUsage {
 export type LoopCleanupKind = 'trace' | 'settle' | 'external-usage';
 
 /** Host-owned projection used when an independent worker acquires a turn. */
+/** Authored by a trusted Channel dispatcher. Never derived from a prompt,
+ * tool invocation or a client-supplied app context. */
+export interface ChannelExecutionBinding {
+  executionUserId: string;
+  kind: 'connected' | 'sponsored';
+  requesterId: string;
+  version: 1;
+}
+
 export interface AgentTurnHead {
   agentId: string | null;
-  appContext: { sourceMessageId?: string } | null;
+  appContext: { sourceMessageId?: string; channelBinding?: ChannelExecutionBinding } | null;
   chatGroupId: string | null;
   createdAt: Date;
   id: string;

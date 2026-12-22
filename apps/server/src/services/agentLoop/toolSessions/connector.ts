@@ -10,7 +10,7 @@ export function scopedRun({ row, state }: LockedTurn): HeteroToolRun {
   if (state.agentShare || !row.agentId || !row.topicId) revoked();
   return {
     agentId: row.agentId,
-    billingAgentId: row.agentId,
+    billingAgentId: state.billingAgentId ?? row.agentId,
     groupId: row.chatGroupId ?? undefined,
     messageId: state.assistantMessageId,
     operationId: row.id,
