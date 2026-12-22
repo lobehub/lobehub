@@ -1,5 +1,5 @@
 import type { DeviceBody } from '@lobechat/electron-client-ipc/streaming';
-import { Group, MeshBasicMaterial, type Texture } from 'three';
+import { Group, type Material } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 import { type CornerRadii, edgeProfile, loft, raisedProfile } from './deviceGeometry';
@@ -13,11 +13,13 @@ import {
   createMaterials,
   type DeviceModel,
   disposeAll,
+  evenCorners,
   LAYER,
   place,
   RIM,
 } from './deviceParts';
 import { foldPose } from './foldPose';
+import type { PictureShape } from './screenPicture';
 
 export type FoldableBody = DeviceBody & { fold: NonNullable<DeviceBody['fold']> };
 
@@ -42,7 +44,7 @@ const hingeRight = (far: number, hinge: number): CornerRadii => [hinge, far, far
  * A foldable in points: two halves around a hinge on the y axis, the right one with the cameras and
  * buttons, the left one with the outer display on its back. `group` is centred on what it shows.
  */
-export const buildFoldable = (body: FoldableBody, texture: Texture): FoldableModel => {
+export const buildFoldable = (body: FoldableBody, picture: Material): FoldableModel => {
   const { buttons, fold, screen } = body;
   const { height } = fold;
   const { backEdge, thickness } = deviceForm(body);
@@ -55,7 +57,6 @@ export const buildFoldable = (body: FoldableBody, texture: Texture): FoldableMod
   materials.aluminum.color.set(0xcf_cb_c4);
   materials.aluminum.roughness = 0.2;
   materials.glass.color.set(0xe6_e5_e1);
-  const picture = new MeshBasicMaterial({ map: texture, toneMapped: false });
 
   const group = new Group();
   const held = new Group();
@@ -91,13 +92,13 @@ export const buildFoldable = (body: FoldableBody, texture: Texture): FoldableMod
       -GAP,
     );
     const width = fold.screen.width / 2;
-    const display = buildScreen(
-      { height: fold.screen.height, radius: corners(fold.screen.radius, 0), width },
-      inward === 'left' ? [0.5, 1] : [0, 0.5],
-      materials.black,
-    );
     // On the hinge's axis, so that no gap opens between the two parts of the picture.
-    display.mesh.position.x = side * (width / 2);
+    const display = buildScreen(
+      { height: fold.screen.height, width },
+      inward === 'left' ? [0.5, 1] : [0, 0.5],
+      picture,
+      [side * (width / 2), 0, 0],
+    );
     return { bezel, display, mesh };
   };
   const rightShell = shell('left');
@@ -147,17 +148,12 @@ export const buildFoldable = (body: FoldableBody, texture: Texture): FoldableMod
   const leftBack = new Group();
   leftBack.rotation.y = Math.PI;
   leftBack.position.z = -depth;
-  const outer = buildScreen(
-    {
-      height: screen.height,
-      radius: hingeLeft(screen.radius, fold.hingeRadius),
-      width: screen.width,
-    },
-    [0, 1],
-    picture,
-  );
   // The same border all around but at the hinge.
-  outer.mesh.position.set(halfWidth - screen.y - screen.width / 2, 0, 1.6 + LAYER);
+  const outer = buildScreen(screen, [0, 1], picture, [
+    halfWidth - screen.y - screen.width / 2,
+    0,
+    1.6 + LAYER,
+  ]);
   leftBack.add(
     place(
       loft(
@@ -197,15 +193,32 @@ export const buildFoldable = (body: FoldableBody, texture: Texture): FoldableMod
   const inner = [leftShell.display, rightShell.display];
   castShadows(group, [...inner, outer]);
 
+  const shapes: Record<'inner' | 'outer', PictureShape> = {
+    inner: {
+      height: fold.screen.height,
+      radius: evenCorners(fold.screen.radius),
+      width: fold.screen.width,
+    },
+    outer: {
+      height: screen.height,
+      radius: hingeLeft(screen.radius, fold.hingeRadius),
+      width: screen.width,
+    },
+  };
+
   let lit = [outer];
+  let shape = shapes.outer;
   let view = { front: depth, height, width: halfWidth };
   return {
-    dispose: () => disposeAll(group, [...Object.values(materials), picture]),
+    dispose: () => disposeAll(group, Object.values(materials)),
     group,
     get lit() {
       return lit;
     },
     occluders: [leftShell.mesh, rightShell.mesh],
+    get picture() {
+      return shape;
+    },
     pose: (angle, towardOuter) => {
       const pose = foldPose(angle, towardOuter, { depth, halfWidth, spine: SPINE });
       left.rotation.y = pose.fold;
@@ -220,8 +233,9 @@ export const buildFoldable = (body: FoldableBody, texture: Texture): FoldableMod
     },
     showOn: (display) => {
       lit = display === 'inner' ? inner : [outer];
-      for (const surface of [...inner, outer])
-        surface.mesh.material = lit.includes(surface) ? picture : materials.black;
+      shape = shapes[display];
+      // The display that is off is the black glass under it.
+      for (const surface of [...inner, outer]) surface.mesh.visible = lit.includes(surface);
     },
     get view() {
       return view;

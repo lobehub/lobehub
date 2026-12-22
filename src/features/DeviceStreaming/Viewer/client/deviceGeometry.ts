@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Shape, ShapeGeometry } from 'three';
+import { BufferGeometry, Float32BufferAttribute } from 'three';
 
 const CORNER_SEGMENTS = 32;
 const ARC_SEGMENTS = 12;
@@ -66,15 +66,6 @@ export const raisedProfile = (height: number, foot: number, edge: number): Profi
     z: foot * (1 - sin),
   })),
 ];
-
-export const roundedRect = (size: Size) => {
-  const shape = new Shape();
-  for (const [quarter, { r, x, y }] of cornersOf(size).entries())
-    shape.absarc(x, y, r, (quarter * Math.PI) / 2, ((quarter + 1) * Math.PI) / 2, false);
-  return shape;
-};
-
-export const flatPanel = (size: Size) => new ShapeGeometry(roundedRect(size), CORNER_SEGMENTS);
 
 /**
  * Sweeps `profile`, listed front to back, around a rounded rectangle. Unlike a beveled

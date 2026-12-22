@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 
 import { electronStylish } from '@/styles/electron';
 
+import { preloadDeviceScene } from './client/loadDeviceScene';
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
 import { isAndroidValue, isDesktopValue } from './client/viewerState';
 import FoldAction from './FoldAction';
@@ -132,6 +133,7 @@ const ViewerActions = memo<ViewerActionsProps>((props) => {
           title={t(bodyShown ? 'streaming.body.hide' : 'streaming.body.show')}
           tooltipProps={{ placement: 'bottom' }}
           onClick={onToggleBody}
+          onMouseEnter={preloadDeviceScene}
         />
       )}
       {simulator && foldable && <FoldAction hinge={viewer.hinge} />}

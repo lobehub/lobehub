@@ -3,7 +3,7 @@
 import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 
@@ -68,7 +68,13 @@ const StreamViewer = memo<StreamViewerProps>(
     const [statsOpen, setStatsOpen] = useState(probe);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [bodyWanted, setBodyWanted] = useLocalStorageState(DEVICE_BODY_STORAGE_KEY, false);
-    const [deviceReady, setDeviceReady] = useState(false);
+    const [deviceShown, setDeviceShown] = useState(false);
+    // Only the button plays the reveal; a device that was left on is there from the start.
+    const [revealing, setRevealing] = useState(false);
+    const onDeviceShownChange = useCallback((shown: boolean) => {
+      setDeviceShown(shown);
+      if (shown) setRevealing(false);
+    }, []);
     const body =
       snapshot.body && snapshot.body.udid === snapshot.streaming ? snapshot.body.body : undefined;
 
@@ -100,8 +106,11 @@ const StreamViewer = memo<StreamViewerProps>(
               snapshot={snapshot}
               statsOpen={statsOpen}
               viewer={viewer}
-              onToggleBody={() => setBodyWanted((wanted) => !wanted)}
               onToggleStats={() => setStatsOpen((open) => !open)}
+              onToggleBody={() => {
+                setRevealing(!bodyWanted && !deviceShown);
+                setBodyWanted(!bodyWanted);
+              }}
             />
           ),
           picker: (
@@ -128,19 +137,23 @@ const StreamViewer = memo<StreamViewerProps>(
           ),
         })}
         <div {...stylex.props(styles.stage)}>
-          {body && bodyWanted && (
+          {body && (bodyWanted || deviceShown) && (
             <DeviceStage
               body={body}
+              framed={bodyWanted}
+              key={snapshot.streaming}
               pictureRef={canvasRef}
+              reveal={revealing}
+              shown={deviceShown}
               viewer={viewer}
-              onReadyChange={setDeviceReady}
+              onShownChange={onDeviceShownChange}
             />
           )}
           <canvas
             data-testid={'stream-canvas'}
             ref={canvasRef}
             tabIndex={0}
-            {...stylex.props(styles.canvas, deviceReady && styles.canvasOverDevice)}
+            {...stylex.props(styles.canvas, deviceShown && styles.canvasOverDevice)}
           />
           <StageOverlay
             closeLabel={close.label}

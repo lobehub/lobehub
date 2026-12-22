@@ -7,9 +7,22 @@ export interface FoldSize {
 
 const HALF_OPEN = 90;
 
-const smooth = (share: number) => {
+export const smooth = (share: number) => {
   const x = Math.min(1, Math.max(0, share));
   return x * x * (3 - 2 * x);
+};
+
+const heldAt = (angle: number, towardOuter: number) => {
+  const opening = (angle * Math.PI) / 180;
+  const fold = Math.PI - opening;
+  const book = (-fold / 2) * smooth(angle / HALF_OPEN);
+  return { fold, opening, yaw: book + (opening - book) * towardOuter };
+};
+
+/** How far the lit display, or the right half of the inner one, is turned from the eye. */
+export const displayYaw = (angle: number, towardOuter: number, display: 'inner' | 'outer') => {
+  const { opening, yaw } = heldAt(angle, towardOuter);
+  return display === 'inner' ? yaw : yaw - opening;
 };
 
 /**
@@ -19,10 +32,7 @@ const smooth = (share: number) => {
  */
 export const foldPose = (angle: number, towardOuter: number, size: FoldSize) => {
   const { depth, halfWidth, spine } = size;
-  const opening = (angle * Math.PI) / 180;
-  const fold = Math.PI - opening;
-  const book = (-fold / 2) * smooth(angle / HALF_OPEN);
-  const yaw = book + (opening - book) * towardOuter;
+  const { fold, yaw } = heldAt(angle, towardOuter);
 
   const turn = (x: number, z: number, by: number) => ({
     x: x * Math.cos(by) + z * Math.sin(by),

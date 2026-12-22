@@ -6,6 +6,7 @@ import {
   CylinderGeometry,
   Group,
   type Material,
+  type Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -16,7 +17,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 import {
-  flatPanel,
+  type CornerRadii,
   loft,
   type ProfilePoint,
   raisedProfile,
@@ -24,6 +25,7 @@ import {
   type Size,
 } from './deviceGeometry';
 import { cameraLayout } from './deviceModel';
+import { picturePlane, type PictureShape } from './screenPicture';
 
 export const FRONT_EDGE = 4;
 export const RIM = 4.5;
@@ -218,6 +220,8 @@ export const buildBottom = (body: Pick<DeviceBody, 'height'>, material: Material
 /** Part of a display: `u` is the share of the picture's width it shows. */
 export interface ScreenSurface {
   height: number;
+  /** Where the display is in the body; `mesh` itself may be on its way there. */
+  home: Matrix4;
   mesh: Mesh;
   u: [from: number, to: number];
   width: number;
@@ -230,25 +234,25 @@ export interface DeviceModel {
   readonly lit: ScreenSurface[];
   /** Opaque parts that can come between the eye and the picture. */
   occluders: Mesh[];
+  /** The display the picture is on, as a whole. */
+  readonly picture: PictureShape;
   /** The box to fit in view; `front` is how far it reaches toward the eye. */
   readonly view: { front: number; height: number; width: number };
 }
 
 export const buildScreen = (
-  size: Size,
+  { height, width }: Pick<Size, 'height' | 'width'>,
   u: ScreenSurface['u'],
   material: Material,
+  at: [x: number, y: number, z: number],
 ): ScreenSurface => {
-  const { height, width } = size;
-  const geometry = flatPanel(size);
-  const position = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
-  for (let index = 0; index < position.count; index++) {
-    const x = position.getX(index) / width + 0.5;
-    uv.setXY(index, u[0] + x * (u[1] - u[0]), position.getY(index) / height + 0.5);
-  }
-  return { height, mesh: new Mesh(geometry, material), u, width };
+  const mesh = place(picturePlane(width, height, u), material, ...at);
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
+  return { height, home: mesh.matrix.clone(), mesh, u, width };
 };
+
+export const evenCorners = (radius: number): CornerRadii => [radius, radius, radius, radius];
 
 export const castShadows = (group: Object3D, except: ScreenSurface[]) => {
   group.traverse((object) => {

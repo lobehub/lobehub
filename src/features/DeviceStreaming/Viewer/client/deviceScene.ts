@@ -13,14 +13,17 @@ import {
   WebGLRenderer,
 } from 'three';
 
+import { arrangeDevice, FIELD_OF_VIEW } from './deviceArrangement';
 import { buildDevice } from './deviceMesh';
 import type { DeviceModel, ScreenSurface } from './deviceParts';
 import { createFillLight, createKeyLight, createStudio } from './deviceStudio';
 import { buildFoldable, type FoldableBody, type FoldableModel } from './foldableMesh';
+import { advanceProgress, type FrameProgress } from './frameTransition';
 import type { PointLocator } from './pointerInput';
+import { createPictureMaterial } from './screenPicture';
 
-const FIELD_OF_VIEW = 20;
-const FIT_MARGIN = 1.07;
+/** A turned device faces front up to this before the picture leaves it. */
+const LEAVE_FACING = 0.3;
 const RADIANS_PER_PX = 0.01;
 const MAX_PITCH = Math.PI / 2.4;
 const FRICTION = 0.996;
@@ -38,6 +41,16 @@ const isFoldable = (body: DeviceBody): body is FoldableBody => !!body.fold;
 const clampShare = (share: number) => Math.min(1, Math.max(0, share));
 const nearestTurn = (yaw: number) => Math.round(yaw / (Math.PI * 2)) * Math.PI * 2;
 
+interface DeviceSceneOptions {
+  /** Starts as the flat picture, to be put into the device by `setFramed`. */
+  flat: boolean;
+  /** Kept free under the device, in px; the flat picture has all of the canvas. */
+  insetBottom: number;
+  onFacingFront: (facing: boolean) => void;
+  /** The canvas shows the picture now, or no longer does because it is flat again. */
+  onShown: (shown: boolean) => void;
+}
+
 export class DeviceScene {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
@@ -47,17 +60,23 @@ export class DeviceScene {
   private readonly device: DeviceModel;
   private readonly foldable?: FoldableModel;
   private readonly environment;
-  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly glass: ReturnType<typeof createPictureMaterial>;
+  private readonly lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   private frame?: number;
   private lastTick = 0;
+  private framed: boolean;
+  private progress: FrameProgress;
+  private shown = false;
+  /** How far the user turned it. */
+  private turned = { pitch: 0, yaw: 0 };
   private velocity = { pitch: 0, yaw: 0 };
   private returning?: { from: { pitch: number; yaw: number }; startedAt: number; yaw: number };
   private drag?: { at: number; pointer: number; x: number; y: number };
   private facingFront = true;
   private lastPoint = { x: 0.5, y: 0.5 };
   private lastSurface?: ScreenSurface;
-  private aspect = 0;
+  private size = { height: 0, width: 0 };
   private opened = { angle: 0, at: -Infinity };
   private unfolded = false;
   private towardOuter = 0;
@@ -67,8 +86,10 @@ export class DeviceScene {
     private readonly canvas: HTMLCanvasElement,
     private readonly picture: HTMLCanvasElement,
     body: DeviceBody,
-    private readonly onFacingFront: (facing: boolean) => void,
+    private readonly options: DeviceSceneOptions,
   ) {
+    this.framed = !options.flat;
+    this.progress = { speed: 0, value: options.flat ? 0 : 1 };
     this.renderer = new WebGLRenderer({ alpha: true, antialias: true, canvas });
     this.renderer.setPixelRatio(devicePixelRatio);
     this.renderer.toneMapping = NeutralToneMapping;
@@ -78,15 +99,16 @@ export class DeviceScene {
     this.environment = createStudio(this.renderer);
     this.scene.environment = this.environment.texture;
     const reach = Math.hypot(body.fold?.width ?? body.width, body.height) * 1.1;
-    this.scene.add(createKeyLight(reach), createFillLight(reach));
+    this.scene.add(createKeyLight(reach), createFillLight(reach, !!body.homeButton));
 
     this.texture = new CanvasTexture(picture);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.minFilter = LinearMipmapLinearFilter;
     this.texture.magFilter = LinearFilter;
     this.texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    this.foldable = isFoldable(body) ? buildFoldable(body, this.texture) : undefined;
-    this.device = this.foldable ?? buildDevice(body, this.texture);
+    this.glass = createPictureMaterial(this.texture);
+    this.foldable = isFoldable(body) ? buildFoldable(body, this.glass.material) : undefined;
+    this.device = this.foldable ?? buildDevice(body, this.glass.material);
     this.foldable?.pose(0, 0);
     this.device.group.rotation.order = 'XYZ';
     this.scene.add(this.device.group);
@@ -110,6 +132,7 @@ export class DeviceScene {
     this.picture.style.cursor = '';
     this.canvas.removeEventListener('webglcontextrestored', this.onPicture);
     this.device.dispose();
+    this.glass.material.dispose();
     this.texture.dispose();
     this.environment.dispose();
     this.renderer.dispose();
@@ -120,8 +143,24 @@ export class DeviceScene {
   resize(width: number, height: number) {
     if (!width || !height) return;
     this.renderer.setSize(width, height, false);
-    this.aspect = width / height;
-    this.fit();
+    this.size = { height, width };
+    this.invalidate();
+  }
+
+  private get reducedMotion() {
+    return this.lessMotion.matches;
+  }
+
+  /** Puts the picture into the device or takes it out again, also while it is on its way. */
+  setFramed(framed: boolean) {
+    if (framed === this.framed) return;
+    this.framed = framed;
+    if (!framed) {
+      this.drag = undefined;
+      this.picture.style.cursor = '';
+      this.faceFront();
+    }
+    if (this.reducedMotion) this.progress = { speed: 0, value: framed ? 1 : 0 };
     this.invalidate();
   }
 
@@ -131,14 +170,20 @@ export class DeviceScene {
     this.invalidate();
   }
 
-  private fit() {
-    if (!this.aspect) return;
-    const { front, height, width } = this.device.view;
-    const slope = Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
-    const distance = Math.max(height, width / this.aspect) / 2 / slope;
-    this.camera.aspect = this.aspect;
-    this.camera.position.z = distance * FIT_MARGIN + front;
-    this.camera.updateProjectionMatrix();
+  private arrange() {
+    const { camera, device, foldable, opened, progress, size, towardOuter, turned, unfolded } =
+      this;
+    if (!size.height) return;
+    const { roundness } = arrangeDevice({
+      camera,
+      device,
+      fold: foldable && { angle: opened.angle, model: foldable, towardOuter, unfolded },
+      insetBottom: this.options.insetBottom,
+      progress: progress.value,
+      size,
+      turned,
+    });
+    this.glass.shape(device.picture, roundness);
   }
 
   onPicture = () => {
@@ -155,7 +200,7 @@ export class DeviceScene {
   };
 
   faceFront() {
-    const { x: pitch, y: yaw } = this.device.group.rotation;
+    const { pitch, yaw } = this.turned;
     this.velocity = { pitch: 0, yaw: 0 };
     this.returning = {
       from: { pitch, yaw },
@@ -205,7 +250,7 @@ export class DeviceScene {
   }
 
   private onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || this.drag || this.locate(event, false)) return;
+    if (!this.framed || event.button !== 0 || this.drag || this.locate(event, false)) return;
     this.picture.setPointerCapture(event.pointerId);
     this.picture.style.cursor = 'grabbing';
     this.returning = undefined;
@@ -221,7 +266,8 @@ export class DeviceScene {
   private onPointerMove = (event: PointerEvent) => {
     const { drag } = this;
     if (!drag) {
-      if (event.buttons === 0) this.picture.style.cursor = this.locate(event, false) ? '' : 'grab';
+      if (this.framed && event.buttons === 0)
+        this.picture.style.cursor = this.locate(event, false) ? '' : 'grab';
       return;
     }
     if (event.pointerId !== drag.pointer) return;
@@ -245,13 +291,18 @@ export class DeviceScene {
   };
 
   private onDoubleClick = (event: MouseEvent) => {
-    if (!this.locate(event, false)) this.faceFront();
+    if (this.framed && !this.locate(event, false)) this.faceFront();
   };
 
   private turn(yaw: number, pitch: number) {
-    const { rotation } = this.device.group;
-    rotation.y += yaw;
-    rotation.x = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, rotation.x + pitch));
+    const { turned } = this;
+    turned.yaw += yaw;
+    turned.pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, turned.pitch + pitch));
+  }
+
+  private turnedBy() {
+    const { pitch, yaw } = this.turned;
+    return Math.hypot(pitch, yaw - nearestTurn(yaw));
   }
 
   private invalidate() {
@@ -265,10 +316,14 @@ export class DeviceScene {
     const elapsed = Math.max(0, now - this.lastTick);
     this.lastTick = now;
     const folding = this.advanceFold(now, elapsed);
-    const moving = this.advance(now, elapsed) || folding;
+    const turning = this.advance(now, elapsed);
+    const moving = this.advanceFrame(elapsed) || turning || folding;
+    this.arrange();
     this.renderer.render(this.scene, this.camera);
     this.reportFacing();
     if (moving) this.frame = requestAnimationFrame(this.tick);
+    // Last, because this may dispose the scene, which cancels the frame.
+    this.reportShown();
   };
 
   /**
@@ -284,19 +339,25 @@ export class DeviceScene {
     const rest = (towardOuter - target) * (this.reducedMotion ? 0 : TURN_EASING ** elapsed);
     const settled = Math.abs(rest) < TURNED_EPSILON;
     this.towardOuter = settled ? target : target + rest;
-    foldable.pose(opened.angle, this.towardOuter);
-    this.fit();
     return !settled || (hidden && !resting);
   }
 
+  private advanceFrame(elapsed: number) {
+    const { framed, progress } = this;
+    if (!framed && this.turnedBy() > LEAVE_FACING) return true;
+    if (progress.value === Number(framed) && !progress.speed) return false;
+    this.progress = advanceProgress(progress, framed ? 1 : 0, elapsed);
+    return true;
+  }
+
   private advance(now: number, elapsed: number) {
-    const { rotation } = this.device.group;
+    const { turned } = this;
     if (this.returning) {
       const { from, startedAt, yaw } = this.returning;
       const progress = Math.min(1, (now - startedAt) / RETURN_MS);
       const rest = (1 - progress) ** 3;
-      rotation.x = from.pitch * rest;
-      rotation.y = yaw + (from.yaw - yaw) * rest;
+      turned.pitch = from.pitch * rest;
+      turned.yaw = yaw + (from.yaw - yaw) * rest;
       if (progress === 1) this.returning = undefined;
       return progress < 1;
     }
@@ -310,10 +371,16 @@ export class DeviceScene {
   }
 
   private reportFacing() {
-    const { x, y } = this.device.group.rotation;
-    const facing = Math.hypot(x, y - nearestTurn(y)) < FACING_EPSILON;
+    const facing = this.turnedBy() < FACING_EPSILON;
     if (facing === this.facingFront) return;
     this.facingFront = facing;
-    this.onFacingFront(facing);
+    this.options.onFacingFront(facing);
+  }
+
+  private reportShown() {
+    const shown = this.framed || this.progress.value > 0;
+    if (shown === this.shown || !this.size.height) return;
+    this.shown = shown;
+    this.options.onShown(shown);
   }
 }

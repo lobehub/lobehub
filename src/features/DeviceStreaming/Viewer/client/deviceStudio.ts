@@ -62,9 +62,10 @@ export const createStudio = (renderer: WebGLRenderer) => {
 };
 
 /** Close to the device, so its light falls off along the flat back instead of tinting it evenly. */
-export const createFillLight = (reach: number) => {
+export const createFillLight = (reach: number, tallBezel: boolean) => {
   const light = new PointLight(0xff_ff_ff, 0.62 * reach, 0, 1);
-  light.position.set(-0.12 * reach, 0.42 * reach, 0.3 * reach);
+  // Its reflection has to fall outside the black glass above a home button's screen.
+  light.position.set(-0.12 * reach, (tallBezel ? 0.5 : 0.42) * reach, 0.3 * reach);
   return light;
 };
 

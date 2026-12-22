@@ -1,5 +1,5 @@
 import type { DeviceBody } from '@lobechat/electron-client-ipc/streaming';
-import { Group, Mesh, MeshBasicMaterial, RingGeometry, type Texture } from 'three';
+import { Group, type Material, Mesh, RingGeometry } from 'three';
 
 import { edgeProfile, loft, raisedProfile } from './deviceGeometry';
 import { deviceForm } from './deviceModel';
@@ -13,18 +13,18 @@ import {
   createMaterials,
   type DeviceModel,
   disposeAll,
+  evenCorners,
   FRONT_EDGE,
   LAYER,
   place,
   RIM,
 } from './deviceParts';
 
-/** The device in points, centred on the origin with its screen facing +z and `texture` on it. */
-export const buildDevice = (body: DeviceBody, texture: Texture): DeviceModel => {
+/** The device in points, centred on the origin with its screen facing +z and `picture` on it. */
+export const buildDevice = (body: DeviceBody, picture: Material): DeviceModel => {
   const { height, homeButton, model, radius, screen, width } = body;
   const { backEdge, backPanel, glassBack, thickness } = deviceForm(body);
   const materials = createMaterials();
-  const picture = new MeshBasicMaterial({ map: texture, toneMapped: false });
   const face = thickness / 2;
   const group = new Group();
 
@@ -36,12 +36,11 @@ export const buildDevice = (body: DeviceBody, texture: Texture): DeviceModel => 
   );
 
   const screenZ = face + 1.6 + LAYER;
-  const surface = buildScreen(screen, [0, 1], picture);
-  surface.mesh.position.set(
+  const surface = buildScreen(screen, [0, 1], picture, [
     screen.x + screen.width / 2 - width / 2,
     height / 2 - screen.y - screen.height / 2,
     screenZ,
-  );
+  ]);
   group.add(surface.mesh);
   if (homeButton) {
     const outer = homeButton.diameter / 2;
@@ -82,10 +81,11 @@ export const buildDevice = (body: DeviceBody, texture: Texture): DeviceModel => 
   castShadows(group, [surface]);
 
   return {
-    dispose: () => disposeAll(group, [...Object.values(materials), picture]),
+    dispose: () => disposeAll(group, Object.values(materials)),
     group,
     lit: [surface],
     occluders: [],
+    picture: { height: screen.height, radius: evenCorners(screen.radius), width: screen.width },
     view: { front: screenZ, height, width },
   };
 };
