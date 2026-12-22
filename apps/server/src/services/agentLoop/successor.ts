@@ -17,12 +17,13 @@ import { sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
 
 import { withAdmission } from './admission';
 import { negotiate, requireFeatures } from './capabilities';
 import { confirmControl, publishCommitted, stage } from './controlReceipt';
 import { enqueue } from './delivery';
-import { storePlan } from './plan';
+import { setSignalCapture, storePlan } from './plan';
 import { controlFeature } from './protocol';
 import {
   decode,
@@ -203,6 +204,9 @@ export async function startSuccessor(
         const historyRev = branch.historyRev + 1;
         const { plan, sources } = await readPlanBundle(turn);
         if (!profile) fenced();
+        const agentSignals =
+          !!state.agentSignals && (await isAgentSignalEnabledForUser(tx, row.userId));
+        setSignalCapture(plan, profile.supported, agentSignals);
         requireFeatures(profile.supported, plan.features);
         plan.gateway = profile.gateway;
         plan.causeId = causeId;
@@ -290,6 +294,7 @@ export async function startSuccessor(
           pending: true,
           pendingCount: command.action ? 1 : 0,
           phase: 'queued',
+          ...(agentSignals && { agentSignals: true as const }),
           tracePolicy: state.tracePolicy,
           traceSeq: 0,
         };

@@ -9,7 +9,7 @@ import { createdAt, timestamptz } from './_helpers';
 export const dueQueue = (event: { kind: SQLWrapper; handoff: SQLWrapper }) =>
   sql<string>`(case
     when ${event.kind}='admission' and ${event.handoff}->>'phase'='bound' then 'bound'
-    when ${event.kind} in ('session','admission','archive','published','purge','repair','external-usage') then ${event.kind}
+    when ${event.kind} in ('session','admission','archive','published','purge','repair','external-usage','signal') then ${event.kind}
     else 'delivery' end)`;
 
 /** Scheduled effects are admitted with their source change, then delivered at least once. */
@@ -38,6 +38,7 @@ export const agentLoopOutbox = pgTable(
         | 'external-usage'
         | 'settle'
         | 'hook'
+        | 'signal'
         | 'followUp'
         | 'watch'
         | 'archive'

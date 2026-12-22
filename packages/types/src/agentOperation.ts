@@ -67,6 +67,8 @@ export type LoopHandoff =
       uploaded?: true;
       recheckAt?: number;
     }
+  | { kind: 'signal-started'; timestamp: number; until: number }
+  | { kind: 'signal'; sealed: string }
   | { kind: 'repair'; after?: string }
   | { kind: 'wait'; parkId: string; epoch: number }
   | { kind: 'action'; actionId: string }

@@ -1,13 +1,16 @@
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { zstdCompress, zstdDecompress } from 'node:zlib';
 
 import { Code, ConnectError } from '@connectrpc/connect';
+import { createSourceEvent } from '@lobechat/agent-signal/source';
 import type { StepSnapshot } from '@lobechat/agent-tracing';
 import type { AgentTraceSegmentEntry } from '@lobechat/types';
 import { z } from 'zod';
 
 import type { TraceBatch } from '@/server/modules/AgentLoop/proto/trace_pb';
 import type { FileS3 } from '@/server/modules/S3';
+import { toAgentSignalTraceEvents } from '@/server/services/agentSignal/observability/traceEvents';
+import { buildSource } from '@/server/services/agentSignal/sources/buildSource';
 import { hostPhase, hostVolume, objectIo } from '@/server/utils/loopHostObservation';
 
 import { contextSchema, digest, indexContext } from './pool';
@@ -84,7 +87,34 @@ function decodeStep(bytes: Uint8Array): Step {
   return value as Step;
 }
 
-export function encodeBatch(batch: TraceBatch, tenant: string) {
+// The worker can report only its runtime boundaries. Validate those events
+// against the same source renderer used by the original engine. In particular,
+// trace ingestion never dispatches a policy or accepts a worker-authored result.
+function verifySources(step: Step, operationId: string, topicId?: string) {
+  const events = step.events;
+  if (events === undefined) return;
+  if (!Array.isArray(events)) invalid();
+  let count = 0;
+  for (const [index, event] of events.entries()) {
+    if (typeof event?.type !== 'string' || !event.type.startsWith('agent_signal.')) continue;
+    if (!topicId || (index !== 0 && index !== events.length - 1)) invalid();
+    const before = index === 0;
+    const source = buildSource(
+      createSourceEvent({
+        sourceType: before ? 'runtime.before_step' : 'runtime.after_step',
+        timestamp: before ? step.startedAt : step.completedAt,
+        sourceId: [operationId, before ? 'before' : 'after', step.stepIndex].join(':'),
+        payload: { operationId, stepIndex: step.stepIndex, topicId },
+      }),
+    );
+    const [expected] = toAgentSignalTraceEvents({ source, actions: [], signals: [], results: [] });
+    if (!isDeepStrictEqual(event, expected)) invalid();
+    count++;
+  }
+  if (count === 1) invalid();
+}
+
+export function encodeBatch(batch: TraceBatch, tenant: string, signalTopic?: string) {
   if (
     batch.schema !== schema ||
     !batch.batchId ||
@@ -120,6 +150,7 @@ export function encodeBatch(batch: TraceBatch, tenant: string) {
       (parsed.loop.actionId ?? '') !== item.actionId
     )
       invalid();
+    verifySources(parsed, batch.operationId, signalTopic);
     let poolIndex;
     try {
       poolIndex = indexContext(parsed.contextEngine);

@@ -4,7 +4,9 @@ import { zstdCompress, zstdDecompress } from 'node:zlib';
 import type { AgentTraceArchive } from '@lobechat/types';
 import pMap from 'p-map';
 
-import { digest, type encodeBatch, type TraceObjects } from './codec';
+import type { AgentSignalTraceEvent } from '@/server/services/agentSignal/observability/traceEvents';
+
+import { digest, type encodeBatch, type Step, type TraceObjects } from './codec';
 import { PoolIntegrityError, type PoolLink } from './pool';
 
 type StepEntry = ReturnType<typeof encodeBatch>['entries'][number];
@@ -12,12 +14,20 @@ type Leaf = Record<number, StepEntry>;
 type Links = Record<number, PoolLink>;
 type Hashes = Record<number, string>;
 type Page = Leaf | Links | Hashes;
+export type TerminalSignalEvent =
+  | AgentSignalTraceEvent
+  | {
+      type: 'loop.signal.unknown';
+      timestamp: number;
+      data: Record<string, never>;
+    };
 type Document = {
   format: 2;
   archive: AgentTraceArchive;
   pages: Hashes;
   links: Hashes;
   versions: Hashes;
+  completion?: { seq: number; events: TerminalSignalEvent[] };
 };
 const compress = promisify(zstdCompress);
 const decompress = promisify(zstdDecompress);
@@ -55,6 +65,26 @@ export class TraceManifest {
 
   get archive() {
     return this.body.archive;
+  }
+
+  // A producer may have already released its original final batch. Publish
+  // the host-owned completion on a new immutable root without rewriting its
+  // digest, or making a replay of that batch conflict with the new revision.
+  attachCompletion(seq: number, events: TerminalSignalEvent[]) {
+    const prior = this.body.completion;
+    if (prior) {
+      if (prior.seq !== seq || JSON.stringify(prior.events) !== JSON.stringify(events))
+        throw new PoolIntegrityError();
+      return false;
+    }
+    this.body.completion = { seq, events };
+    return true;
+  }
+
+  withCompletion(step: Step): Step {
+    const extra = this.body.completion;
+    if (!extra || extra.seq !== step.stepIndex + 1) return step;
+    return { ...step, events: [...(step.events ?? []), ...extra.events] };
   }
 
   static empty(objects: TraceObjects, root: string, archive: AgentTraceArchive) {

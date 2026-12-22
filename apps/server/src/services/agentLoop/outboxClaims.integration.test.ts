@@ -81,7 +81,7 @@ describe('bounded recovery queues', () => {
     expect(all.find((e) => e.turnId === turn(64))?.nextAt.getTime()).toBe(9999);
   });
 
-  it('keeps both budgets available across replicas with earlier cleanup, future and closed work', async () => {
+  it('keeps all three budgets available across replicas with earlier cleanup, future and closed work', async () => {
     const create = (kind: typeof jobs.$inferInsert.kind, i: number) => ({
       eventId: kind + '-' + i,
       turnId: turn(i),
@@ -98,28 +98,33 @@ describe('bounded recovery queues', () => {
         ...Array.from({ length: 900 }, (_, i) => create('purge', i)),
         ...Array.from({ length: 64 }, (_, i) => create('command', i)),
         ...Array.from({ length: 16 }, (_, i) => create('external-usage', i)),
+        ...Array.from({ length: 8 }, (_, i) => create('signal', i)),
         ...(['repair', 'session', 'archive', 'admission', 'published'] as const).map((kind) =>
           create(kind, 0),
         ),
         { ...create('command', 64), ackAt: new Date(1) },
         { ...create('command', 65), nextAt: new Date(Date.now() + 86_400_000) },
       ]);
-    const take = (q: 'delivery' | 'external-usage') => claimBatch(db, deploymentId, q);
+    const take = (q: 'delivery' | 'external-usage' | 'signal') => claimBatch(db, deploymentId, q);
     const batches = await Promise.all([
       take('delivery'),
       take('external-usage'),
+      take('signal'),
       take('delivery'),
       take('external-usage'),
+      take('signal'),
     ]);
-    expect(batches.map((e) => e.batch.length)).toEqual([32, 8, 32, 8]);
+    expect(batches.map((e) => e.batch.length)).toEqual([32, 8, 4, 32, 8, 4]);
     expect(batches.every((e) => e.more)).toBe(true);
     const all = batches.flatMap((e) => e.batch);
-    expect(new Set(all.map((e) => e.eventId)).size).toBe(80);
-    expect(all.filter((e) => e.exists)).toHaveLength(2);
+    expect(new Set(all.map((e) => e.eventId)).size).toBe(88);
+    expect(all.filter((e) => e.exists)).toHaveLength(3);
     expect(all.filter((e) => e.kind === 'command')).toHaveLength(64);
     expect(all.filter((e) => e.kind === 'external-usage')).toHaveLength(16);
     expect(await take('delivery')).toEqual({ batch: [], more: false });
     expect(await take('external-usage')).toEqual({ batch: [], more: false });
+    expect(all.filter((e) => e.kind === 'signal')).toHaveLength(8);
+    expect(await take('signal')).toEqual({ batch: [], more: false });
     await db
       .update(jobs)
       .set({ nextAt: sql`now()` })
@@ -141,9 +146,15 @@ it.runIf(!!process.env.LOOP_PROFILE_DATABASE_URL)(
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // Reassign eight future watches without changing the fixture's row
+      // count. The indexed lease query must skip earlier purge and command work.
+      await client.query(`UPDATE agent_loop_outbox SET kind='signal',next_at=now()
+        WHERE deployment_id='volume' AND kind='watch'
+        AND event_id IN (SELECT 'event-'||n FROM generate_series(50001,50008) n)`);
       for (const [name, query] of [
         ['delivery', dueDeliveries(db, 'volume', 'delivery')],
         ['usage', dueDeliveries(db, 'volume', 'external-usage')],
+        ['signal', dueDeliveries(db, 'volume', 'signal')],
         ['adoption', pendingOperations(db, 'volume')],
         ['next', pendingOperations(db, 'volume', 'op_go_hot_18000')],
       ] as const) {
@@ -182,14 +193,13 @@ it.runIf(!!process.env.LOOP_PROFILE_DATABASE_URL)(
           }),
         );
         expect(nodes.some((n) => n.op === 'Seq Scan' || n.op === 'Hash')).toBe(false);
-        if (name === 'delivery' || name === 'usage') {
+        if (name === 'delivery' || name === 'usage' || name === 'signal') {
+          const size = { delivery: 32, usage: 0, signal: 4 }[name];
           expect(nodes.find((n) => n.index === 'agent_loop_outbox_due')).toMatchObject({
             filtered: 0,
-            rows: name === 'delivery' ? 32 : 0,
+            rows: size,
           });
-          expect(nodes.find((n) => n.index === 'agent_operations_pkey')?.loops).toBe(
-            name === 'delivery' ? 32 : 0,
-          );
+          expect(nodes.find((n) => n.index === 'agent_operations_pkey')?.loops).toBe(size);
         } else {
           expect(nodes.some((n) => n.index === 'agent_operations_metadata_idx')).toBe(true);
           expect(nodes[0].rows).toBeLessThanOrEqual(32);

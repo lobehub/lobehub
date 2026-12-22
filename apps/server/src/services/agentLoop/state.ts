@@ -111,6 +111,7 @@ const stateSchema = z.object({
   stopRequested: z.boolean().optional(),
   tailMessageId: z.string().optional(),
   systemRole: z.string().optional(),
+  agentSignals: z.literal(true).optional(),
   tracePolicy: z.enum(['full', 'off']).default('off'),
   traceSealStatus: z.enum(['done', 'interrupted', 'error']).optional(),
   traceSeq: z.number().nonnegative().default(0),

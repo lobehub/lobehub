@@ -9,6 +9,7 @@ import { agentLoopOutbox as jobs, agentOperations, dueQueue } from '@/database/s
 import type { LobeChatDatabase } from '@/database/type';
 import { FileS3 } from '@/server/modules/S3';
 
+import { loopState } from '../state';
 import { archiveRoot, type TraceObjects } from './codec';
 import type { TraceManifest } from './manifest';
 import { legacyCalls } from './pool';
@@ -17,6 +18,7 @@ import { scheduleArchiveCheck } from './reconcile';
 import { checkAt, publishEvent, recordable, summaryColumn, unexpired } from './registry';
 import { archivedParameters, readPool } from './resolve';
 import { discardRetiredUpload, retireTraces } from './retirement';
+import { checkAfter } from './revision';
 
 // Serialize a compatibility file one step at a time. The object stream never
 // passes through tRPC and a long run cannot pin every decompressed segment.
@@ -155,8 +157,35 @@ export async function drainArchives(
         continue;
       }
       const head = op.metadata?.loopTrace as { state: string } | undefined;
-      if (head?.state !== 'ready') await scheduleArchiveCheck(db, deploymentId, op.id, objects);
-      else await exportTrace(db, op, objects ?? new FileS3(), job.generation);
+      if (head?.state !== 'ready') {
+        await scheduleArchiveCheck(db, deploymentId, op.id, objects);
+        continue;
+      }
+      // Avoid exporting the entire history twice when Seal and a terminal
+      // signal are delivered together. Only the background export waits.
+      // A failed policy cannot hold a ready snapshot past the grace period.
+      if (checkAfter(op.completedAt) > new Date() && loopState(op, deploymentId)?.agentSignals) {
+        const [pending] = await db
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.turnId, op.id),
+              eq(jobs.deploymentId, deploymentId),
+              eq(jobs.kind, 'signal'),
+              isNull(jobs.ackAt),
+            ),
+          )
+          .limit(1);
+        if (pending) {
+          await db
+            .update(jobs)
+            .set({ nextAt: sql`now()+interval '5 seconds'` })
+            .where(and(owned, isNull(jobs.ackAt)));
+          continue;
+        }
+      }
+      await exportTrace(db, op, objects ?? new FileS3(), job.generation);
     } catch {
       console.warn('[AgentLoop] Trace maintenance deferred', { operationId: job.turnId });
     }

@@ -302,6 +302,8 @@ export async function writeOutcome(
       ),
     );
   await enqueue(db, row.id, finished, 'settle');
+  if (finished.agentSignals && !finished.agentShare && !finished.accessRevoked)
+    await enqueue(db, row.id, finished, 'signal');
   if (finished.legacyQueue && !finished.accessRevoked)
     await enqueue(db, row.id, finished, 'legacy-queue');
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');

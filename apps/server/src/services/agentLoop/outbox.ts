@@ -14,6 +14,7 @@ import { deliverExternalUsage } from './external/usage';
 import { deliverCompletion } from './hostHooks';
 import { drainLegacyQueue } from './legacyQueue';
 import { adoptPendingPage, claimBatch } from './outboxClaims';
+import { drainSignals } from './signals';
 import { deleteSnapshot } from './snapshotRegistry';
 import { startSuccessor } from './successor';
 import { cancelToolSessions, drainToolSessions } from './toolSessions/resume';
@@ -102,6 +103,7 @@ function recoveryQueues(db: LobeChatDatabase, deployment: LoopDeployment) {
   return {
     interactive: () => drainInteractive(db, deployment),
     usage: () => drainUsage(db, deployment.LOOP_DEPLOYMENT_ID),
+    signals: () => drainSignals(db, deployment),
     tools: () => drainToolSessions(db, deployment),
     reservations: () => drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID),
     traces: () => drainLoopTraces(db, deployment),

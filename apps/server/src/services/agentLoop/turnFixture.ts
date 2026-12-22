@@ -47,6 +47,7 @@ export function createAdmissionFixture(
   userMessageId: string,
   assistantMessageId: string,
   agentOverride: Partial<Parameters<typeof acceptLoopTurn>[2]['agentConfig']> = {},
+  getRunFacts?: () => Parameters<typeof acceptLoopTurn>[2]['runFacts'],
 ) {
   const send = (override: Partial<Parameters<typeof acceptLoopTurn>[1]> = {}) =>
     acceptLoopTurn(
@@ -82,7 +83,7 @@ export function createAdmissionFixture(
         conversationAgentId: agentId,
         deployment,
         resolvedAgentId: agentId,
-        runFacts: {
+        runFacts: getRunFacts?.() ?? {
           deviceSystemInfo: vi.fn(),
           invalidateTopic: vi.fn(),
           topic: vi.fn(),
@@ -111,6 +112,7 @@ export const acquireRequest = (turnId: string, generation = 1n) =>
       'switch.v1',
       'context.v1',
       'trace.v1',
+      'agent_signal.v1',
       'tools.v1',
       'actions.v1',
       'visitor.v1',
@@ -165,11 +167,17 @@ export function createTurnFixture({
       withLockedTurn(db, deployment, turnId, (turn) =>
         submitCommand(turn, { commandId: id, kind, text: id }, userId),
       );
-    const commit = (seq: bigint, epoch = 1n, pending?: { actionId: string; callId: string }) => {
+    const commit = (
+      seq: bigint,
+      epoch = 1n,
+      pending?: { actionId: string; callId: string },
+      outcome?: { traceSeq?: bigint; errorMessage?: string },
+    ) => {
       const result = create(ModelResultSchema, {
+        ...outcome,
         attemptId: 'model-1',
-        outputText: 'answer',
-        finishReason: pending ? 'max_steps' : 'stop',
+        outputText: outcome?.errorMessage ? '' : 'answer',
+        finishReason: outcome?.errorMessage ? 'error' : pending ? 'max_steps' : 'stop',
         causeId: acquired.plan?.causeId ?? 'command',
         runs: [
           {

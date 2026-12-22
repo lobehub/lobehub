@@ -1,20 +1,35 @@
-import { randomUUID } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { zstdDecompressSync } from 'node:zlib';
 
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { getTestDB } from '@/database/core/getTestDB';
-import { agentLoopOutbox as jobs, agentOperations, users } from '@/database/schemas';
+import { agentLoopOutbox as jobs, agentOperations } from '@/database/schemas';
 import { sourceBinding } from '@/database/utils/operationSource';
-import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { TraceBatchSchema, TraceSealSchema } from '@/server/modules/AgentLoop/proto/trace_pb';
+import { TraceBatchSchema } from '@/server/modules/AgentLoop/proto/trace_pb';
 import { FileS3 } from '@/server/modules/S3';
 
-import { digest, schema, type TraceObjects } from './codec';
+import {
+  batch,
+  bucket,
+  db,
+  deployment,
+  drain,
+  identity,
+  loop,
+  makeStep,
+  memory,
+  objects,
+  operationId,
+  readOperation,
+  seal,
+  sealTrace,
+  setupArchive,
+  userId,
+} from './archive.testHelper';
+import { schema } from './codec';
 import { drainArchives, exportTrace, purgeTracePage } from './export';
 import { contextSchema } from './pool';
 import {
@@ -25,85 +40,12 @@ import {
 } from './read';
 import { scheduleArchiveCheck } from './reconcile';
 import { readPool } from './resolve';
-import { appendTrace, sealTrace as publishSeal } from './store';
+import { appendTrace } from './store';
 
-const db = await getTestDB();
-const userId = 'archive-' + randomUUID();
-const deployment: LoopDeployment = {
-  LOOP_DEPLOYMENT_ID: 'archive-test',
-  LOOP_ENABLED_USERS: [userId],
-  LOOP_ENABLED_AGENTS: ['agent'],
-  LOOP_WORKER_URL: 'http://localhost:4500',
-  LOOP_GATEWAY_URL: 'http://localhost:4510',
-  LOOP_SERVICE_TOKEN: 's'.repeat(32),
-  LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
-};
-const operationId = 'op_go_archive_unit_' + randomUUID();
-const identity = { epoch: 2n, operationId, turnId: operationId };
-const makeStep = (seq: number, override: object = {}) => {
-  const startedAt = seq * 100;
-  const payload = Buffer.from(
-    JSON.stringify({
-      completedAt: startedAt + 42,
-      executionTimeMs: 42,
-      loop: { runNo: seq, schema },
-      messagesDelta: [{ content: 'step-' + seq, role: 'assistant' }],
-      startedAt,
-      stepIndex: seq - 1,
-      stepType: 'call_llm',
-      totalCost: 0,
-      totalTokens: 10,
-      ...override,
-    }),
-  );
-  return {
-    digest: Buffer.from(digest(payload), 'hex'),
-    endMs: BigInt(startedAt + 42),
-    payload,
-    runNo: seq,
-    seq: BigInt(seq),
-    startMs: BigInt(startedAt),
-    type: 'call_llm',
-  };
-};
-const batch = (...seq: number[]) =>
-  create(TraceBatchSchema, {
-    ...identity,
-    batchId: 'batch-' + seq.join('-'),
-    schema,
-    steps: seq.map((n) => makeStep(n)),
-  });
-const seal = create(TraceSealSchema, { ...identity, expectedSeq: 3n, status: 'done' });
-const memory = new Map<string, Uint8Array>();
-const objects = {
-  listFileKeys: vi.fn(async (prefix: string, limit: number) =>
-    [...memory.keys()]
-      .filter((key) => key.startsWith(prefix))
-      .sort()
-      .slice(0, limit),
-  ),
-  deleteFile: vi.fn(async (key: string) => {
-    memory.delete(key);
-  }),
-  getFileByteArray: vi.fn(async (key: string) => {
-    const data = memory.get(key);
-    if (!data) throw Object.assign(new Error('missing object'), { name: 'NoSuchKey' });
-    return data;
-  }),
-  uploadBuffer: vi.fn(async (key: string, bytes: Buffer) => {
-    memory.set(key, bytes);
-  }),
-  uploadStream: vi.fn(async (key: string, stream: AsyncIterable<Uint8Array>) => {
-    const output = [];
-    for await (const chunk of stream) output.push(chunk);
-    memory.set(key, Buffer.concat(output));
-  }),
-};
-const bucket = objects as unknown as TraceObjects;
+setupArchive();
+
 const publication: typeof getVersion = (d, i, store = bucket) => getVersion(d, i, store);
 const traceIndex: typeof getIndex = (d, i, store = bucket) => getIndex(d, i, store);
-const sealTrace: typeof publishSeal = (d, env, request, store = bucket) =>
-  publishSeal(d, env, request, store);
 const manifest = async (store = bucket) =>
   (await publicationRecord(db, { operationId }, undefined, store)).index;
 const segmentReads = () =>
@@ -170,46 +112,9 @@ async function profileSteps() {
     select.mockRestore();
   }
 }
-const readOperation = async () =>
-  (await db.select().from(agentOperations).where(eq(agentOperations.id, operationId)))[0];
-const loop = {
-  assistantMessageId: 'assistant',
-  commandDigest: 'test',
-  deploymentId: 'archive-test',
-  epoch: 2,
-  pending: false,
-  phase: 'committed',
-  tracePolicy: 'full',
-  traceSeq: 3,
-};
-
-beforeEach(async () => {
-  memory.clear();
-  vi.clearAllMocks();
-  await db.insert(users).values({ id: userId }).onConflictDoNothing();
-  await db.insert(agentOperations).values({
-    appContext: { sourceBinding: sourceBinding({ userId }) },
-    completedAt: new Date(),
-    completionReason: 'done',
-    id: operationId,
-    metadata: { loop },
-    model: 'fixture',
-    provider: 'local',
-    status: 'done',
-    totalTokens: 30,
-    userId,
-  });
-});
-afterEach(async () => {
-  await db.delete(jobs).where(eq(jobs.turnId, operationId));
-  await db.delete(users).where(eq(users.id, userId));
-  await db.delete(agentOperations).where(eq(agentOperations.id, operationId));
-});
-
 describe('immutable trace publication', () => {
   const check = (id = deployment.LOOP_DEPLOYMENT_ID) =>
     scheduleArchiveCheck(db, id, operationId, bucket);
-  const drain = () => drainArchives(db, deployment.LOOP_DEPLOYMENT_ID, bucket);
   const elapse = async () => {
     await db
       .update(agentOperations)

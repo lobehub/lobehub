@@ -169,7 +169,7 @@ export async function* streamSteps(db: LobeChatDatabase, index: TraceManifest) {
           ),
           key: entry.objectKey,
         };
-      yield selectStep(entry, cached.bytes);
+      yield index.withCompletion(selectStep(entry, cached.bytes));
     }
   }
 }

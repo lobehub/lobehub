@@ -6,8 +6,8 @@ import type { LobeChatDatabase } from '@/database/type';
 import { pendingEvent, watchEvent } from './delivery';
 import { loopState } from './state';
 
-type Queue = 'delivery' | 'external-usage';
-const limits = { 'delivery': 32, 'external-usage': 8 } as const;
+type Queue = 'delivery' | 'external-usage' | 'signal';
+const limits = { 'delivery': 32, 'external-usage': 8, 'signal': 4 } as const;
 
 // Inserts and retry leases use PostgreSQL time. A host clock skew must
 // neither advance a lease nor hide an already due settlement.

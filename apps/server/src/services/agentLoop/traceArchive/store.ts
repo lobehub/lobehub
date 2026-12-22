@@ -24,12 +24,15 @@ import {
   type TraceObjects,
 } from './codec';
 import { repairedReason } from './health';
-import { TraceManifest } from './manifest';
+import { type TerminalSignalEvent, TraceManifest } from './manifest';
 import { canRetainTrace, summaryColumn, trackPrefix } from './registry';
 import { discardRetiredUpload } from './retirement';
 import { missingSteps, publishRevision, retentionDays } from './revision';
 
-type Request = TraceBatch | TraceSeal;
+type TerminalSignals = Pick<TraceSeal, 'operationId' | 'turnId' | 'epoch' | 'expectedSeq'> & {
+  completionEvents: TerminalSignalEvent[];
+};
+type Request = TraceBatch | TraceSeal | TerminalSignals;
 type Segment = ReturnType<typeof encodeBatch>;
 
 export { retentionDays } from './revision';
@@ -64,6 +67,7 @@ async function owner(db: LobeChatDatabase, deployment: LoopDeployment, request: 
         case when jsonb_typeof(${agentOperations.metadata}->'loop') = 'object'
         then (${agentOperations.metadata}->'loop') - 'contextJson' - 'systemRole' end)`,
       userId: agentOperations.userId,
+      topicId: agentOperations.topicId,
       workspaceId: agentOperations.workspaceId,
     })
     .from(agentOperations)
@@ -72,6 +76,16 @@ async function owner(db: LobeChatDatabase, deployment: LoopDeployment, request: 
   if (!row) denied();
   const state = loopState(row, deployment.LOOP_DEPLOYMENT_ID);
   if (!state || state.tracePolicy !== 'full') denied();
+  if (
+    'completionEvents' in request &&
+    (!state.agentSignals ||
+      state.agentShare ||
+      state.accessRevoked ||
+      state.phase !== 'committed' ||
+      !state.traceSeq ||
+      !request.completionEvents.length)
+  )
+    denied();
   const epoch = sequence(request.epoch);
   const end =
     'steps' in request ? sequence(request.steps.at(-1)?.seq ?? 0n) : sequence(request.expectedSeq);
@@ -143,6 +157,8 @@ async function publish(
       coveredSeq = await index.covered(coveredSeq, receivedSeq);
       if (cause && missingReason === missingSteps && coveredSeq === expectedSeq)
         missingReason = null;
+    } else if ('completionEvents' in request) {
+      if (!index.attachCompletion(state.traceSeq, request.completionEvents)) return ack(archive);
     } else if ('expectedSeq' in request) {
       const end = sequence(request.expectedSeq);
       if (
@@ -207,7 +223,7 @@ export async function appendTrace(
   objects: TraceObjects,
   request: TraceBatch,
 ) {
-  const { row, expiresAt } = await owner(db, deployment, request);
+  const { row, expiresAt, state } = await owner(db, deployment, request);
   if (!row.head)
     await trackPrefix(
       db,
@@ -217,7 +233,11 @@ export async function appendTrace(
       expiresAt,
     );
   const segment = hostEncode('trace.encode', () =>
-    encodeBatch(request, JSON.stringify([row.workspaceId, row.userId])),
+    encodeBatch(
+      request,
+      JSON.stringify([row.workspaceId, row.userId]),
+      state.agentSignals && !state.agentShare ? (row.topicId ?? undefined) : undefined,
+    ),
   );
   hostVolume('trace.raw', segment.bytes.byteLength);
   hostVolume('trace.steps', segment.entries.length);
@@ -229,6 +249,17 @@ export async function appendTrace(
     await discardRetiredUpload(db, request.operationId, objects, segment.objectKey);
     throw error;
   }
+}
+
+// Not a TraceService RPC. Only the host's authorized, committed outbox
+// consumer may publish the results of a completion policy.
+export function publishTerminalSignals(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  objects: TraceObjects,
+  request: TerminalSignals,
+) {
+  return publish(db, deployment, objects, request);
 }
 
 export function sealTrace(

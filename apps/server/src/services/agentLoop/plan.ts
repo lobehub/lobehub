@@ -772,6 +772,23 @@ export async function buildPlan(
   return { plan, sources };
 }
 
+const signalFeature = 'agent_signal.v1';
+
+// Signal policy execution stays on the host even when no archive is
+// requested. Only workers advertising the source format receive the flag.
+export function setSignalCapture(plan: Plan, supported: readonly string[], enabled: boolean) {
+  const capture =
+    enabled &&
+    plan.tracePolicy === 'full' &&
+    supported.includes(signalFeature) &&
+    !plan.features.includes('visitor.v1');
+  if (capture === plan.features.includes(signalFeature)) return;
+  plan.features = plan.features.filter((f) => f !== signalFeature);
+  if (capture) plan.features.push(signalFeature);
+  if (plan.versions)
+    plan.versions.capabilities = version([plan.features, plan.route?.capabilities]);
+}
+
 export async function storePlan(
   db: LobeChatDatabase,
   turnId: string,

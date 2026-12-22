@@ -57,6 +57,7 @@ export type OutboxEvent = {
     | 'external-usage'
     | 'settle'
     | 'hook'
+    | 'signal'
     | 'followUp'
     | 'watch';
 };
@@ -189,6 +190,7 @@ export async function deliver(db: LobeChatDatabase, deployment: LoopDeployment, 
     event.kind === 'admission' ||
     event.kind === 'purge' ||
     event.kind === 'hook' ||
+    event.kind === 'signal' ||
     event.kind === 'child-start' ||
     event.kind === 'child-complete' ||
     event.kind === 'child-cancel' ||

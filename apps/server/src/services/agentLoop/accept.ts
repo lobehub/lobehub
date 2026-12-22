@@ -16,6 +16,8 @@ import {
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { isSelfLearningEnabledInPreference } from '@/server/services/agentSignal/featureGate';
+import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
@@ -42,7 +44,7 @@ import { prepareExternal } from './external/plan';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
 import { writeOutcome } from './outcome';
-import { buildPlan, reserveBranch, storePlan } from './plan';
+import { buildPlan, reserveBranch, setSignalCapture, storePlan } from './plan';
 import { planServices } from './planServices';
 import { controlFeature } from './protocol';
 import { resolveRelay } from './sender';
@@ -70,6 +72,15 @@ export type Acceptance = Pick<
   runFee: RunFeeClaim;
   runSlot: RunSlotClaim;
 };
+
+async function signalPreference(facts: RunFacts) {
+  try {
+    return isSelfLearningEnabledInPreference(await facts.userPreference());
+  } catch {
+    // A preference read failure cannot opt the user in or fail a chat.
+    return false;
+  }
+}
 
 function unsupported(): never {
   throw new TRPCError({
@@ -380,6 +391,7 @@ export async function acceptLoopTurn(
           });
       }
       let preview: Awaited<ReturnType<typeof previewAdmission>>;
+      let optedIn = false;
       if (grant.fresh) {
         if (!profile) conflict();
         await checkOwner(deps.db);
@@ -388,6 +400,13 @@ export async function acceptLoopTurn(
         );
         if (appContext?.topicId && initial.topic?.metadata?.harness !== 'go-v1') unsupported();
         await grant.reserve(initial.model, initial.provider, agentShare);
+        // Reuse the same memoized read as agent.user.message and discovery
+        // before taking topic locks. Visitors cannot opt in on the owner's behalf.
+        const signals =
+          !agentShare &&
+          !appContext?.agentSignal &&
+          !shouldSuppressSignal({ appContext, slug: agentConfig.slug ?? undefined }) &&
+          signalPreference(input.runFacts);
         preview = await previewAdmission(
           {
             ...planServices({ db: deps.db, userId, workspaceId }, false),
@@ -400,6 +419,7 @@ export async function acceptLoopTurn(
           deployment,
           profile,
         );
+        optedIn = await signals;
       }
       const result = await deps.db.transaction(async (tx) => {
         // Serialize only this user's command, including its first insert. A retry
@@ -654,6 +674,8 @@ export async function acceptLoopTurn(
         );
         if (child) await constrainChildPlan(plan, child);
         if (!profile) conflict();
+        const agentSignals = !external && optedIn;
+        setSignalCapture(plan, profile.supported, agentSignals);
         requireFeatures(profile.supported, plan.features);
         plan.gateway = profile.gateway;
         const startedAt = new Date();
@@ -678,6 +700,7 @@ export async function acceptLoopTurn(
           acceptedSeq: 1,
           pendingCount: 0,
           traceSeq: 0,
+          ...(agentSignals && { agentSignals: true as const }),
           tracePolicy: plan.tracePolicy === 'full' ? 'full' : 'off',
           assistantMessageId: turn.assistantMessageId,
           commandDigest,

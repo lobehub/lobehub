@@ -136,7 +136,7 @@ export async function frozenSteps(
   const requested = new Map<number, Step>();
   const targets = await index.selection([...new Set(selected)]);
   await load(targets, (seq, step) => requested.set(seq, step), true);
-  const raw = selected.map((seq) => requested.get(seq)!);
+  const raw = selected.map((seq) => index.withCompletion(requested.get(seq)!));
   if (!raw.some(({ contextEngine: ce }) => ce?.inputRefs || ce?.outputRef)) return raw;
   const roots = selected.filter(
     (_, i) => raw[i].contextEngine?.inputRefs || raw[i].contextEngine?.outputRef,
