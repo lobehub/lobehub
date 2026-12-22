@@ -10,6 +10,8 @@ interface PasskeyUpgradeStepProps {
   error?: string;
   onCreate: () => void;
   onSkip: () => void;
+  /** Creating the new passkey deletes the one just used. */
+  replacesOld: boolean;
 }
 
 /** Shown after signing in with a legacy passkey; the person is already signed in. */
@@ -18,13 +20,18 @@ export const PasskeyUpgradeStep = ({
   error,
   onCreate,
   onSkip,
+  replacesOld,
 }: PasskeyUpgradeStepProps) => {
   const { t } = useTranslation('auth');
 
   return (
     <AuthCard
-      subtitle={t('betterAuth.signin.passkey.upgrade.description')}
       title={t('betterAuth.signin.passkey.upgrade.title')}
+      subtitle={
+        replacesOld
+          ? t('betterAuth.signin.passkey.upgrade.description')
+          : t('betterAuth.signin.passkey.upgrade.descriptionOtherDevice')
+      }
     >
       <Flexbox gap={12}>
         <Button

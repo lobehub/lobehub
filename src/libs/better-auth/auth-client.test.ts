@@ -7,14 +7,33 @@ const requests = vi.hoisted(() => {
   const list: Request[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     list.push(new Request(input, init));
-    // Ends the sign-in before the browser prompt, which this environment does not have.
-    return Response.json({ code: 'STOP' }, { status: 400 });
+    const { url } = list.at(-1)!;
+    return Response.json(
+      url.includes('/generate-') ? { challenge: 'AAAA' } : { session: {}, user: {} },
+    );
   });
   return list;
 });
 
+const bytes = new Uint8Array([1, 2, 3]).buffer;
+
 beforeEach(() => {
   requests.length = 0;
+  vi.stubGlobal('PublicKeyCredential', class {});
+  // Stands in for the browser prompt, which this environment does not have.
+  Object.defineProperty(navigator, 'credentials', {
+    configurable: true,
+    value: {
+      get: async () => ({
+        authenticatorAttachment: 'cross-platform',
+        getClientExtensionResults: () => ({}),
+        id: 'cred-old',
+        rawId: bytes,
+        response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes },
+        type: 'public-key',
+      }),
+    },
+  });
 });
 
 afterAll(() => {
@@ -41,5 +60,12 @@ it('asks for a passkey of the former domain when signing in with a legacy one', 
   expect(passkeyRequest()).toEqual({
     rp: 'legacy',
     url: expect.stringContaining('/passkey/generate-authenticate-options'),
+  });
+});
+
+it('tells which legacy passkey was used and whether it is on this device', async () => {
+  await expect(signInWithLegacyPasskey()).resolves.toMatchObject({
+    error: null,
+    webauthn: { response: { authenticatorAttachment: 'cross-platform', id: 'cred-old' } },
   });
 });

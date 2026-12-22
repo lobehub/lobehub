@@ -53,6 +53,7 @@ const SignIn = () => {
       <PasskeyUpgradeStep
         creating={passkeySignIn.creatingPasskey}
         error={passkeySignIn.createPasskeyError}
+        replacesOld={passkeySignIn.replacesLegacyPasskey}
         onCreate={passkeySignIn.handleCreatePasskey}
         onSkip={passkeySignIn.handleSkipCreatePasskey}
       />

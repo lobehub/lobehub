@@ -35,7 +35,10 @@ vi.mock('@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked', () => ({
 
 const cancelled = { data: null, error: { code: 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY' } };
 const success = { data: { session: {} }, error: null };
-const legacySuccess = { ...success, webauthn: { response: { id: 'cred-old' } } };
+const legacySuccess = {
+  ...success,
+  webauthn: { response: { authenticatorAttachment: 'platform', id: 'cred-old' } },
+};
 const originalLocation = window.location;
 
 const render = () => {
@@ -60,6 +63,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -172,6 +176,7 @@ describe('usePasskeySignIn', () => {
       });
       const { onSignedIn, result } = await signInWithLegacy();
       expect(mocks.deletePasskey).not.toHaveBeenCalled();
+      expect(result.current.replacesLegacyPasskey).toBe(true);
 
       await act(() => result.current.handleCreatePasskey());
 
@@ -198,6 +203,36 @@ describe('usePasskeySignIn', () => {
       await act(() => result.current.handleCreatePasskey());
 
       expect(result.current.createPasskeyError).toBe('');
+      expect(window.location.href).toBe('/agent/a');
+    });
+
+    it('keeps a passkey that was used from another device, such as a phone by QR code', async () => {
+      mocks.legacySignIn.mockResolvedValue({
+        ...success,
+        webauthn: { response: { authenticatorAttachment: 'cross-platform', id: 'cred-old' } },
+      });
+      mocks.addPasskey.mockResolvedValue({ data: {}, error: null });
+      const { result } = render();
+      await act(() => result.current.handlePasskeySignIn('legacy'));
+      expect(result.current.replacesLegacyPasskey).toBe(false);
+
+      await act(() => result.current.handleCreatePasskey());
+
+      expect(mocks.deletePasskey).not.toHaveBeenCalled();
+      expect(window.location.href).toBe('/agent/a');
+    });
+
+    it('continues when deleting the old passkey never ends', async () => {
+      vi.useFakeTimers();
+      mocks.addPasskey.mockResolvedValue({ data: {}, error: null });
+      mocks.deletePasskey.mockReturnValue(new Promise(() => {}));
+      const { result } = await signInWithLegacy();
+
+      await act(async () => {
+        void result.current.handleCreatePasskey();
+        await vi.runAllTimersAsync();
+      });
+
       expect(window.location.href).toBe('/agent/a');
     });
 

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { sleep } from '@lobechat/utils';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
@@ -20,6 +21,9 @@ export type PasskeyKind = 'current' | 'legacy';
 
 /** Stored as the last used provider, next to the SSO provider ids. */
 export const PASSKEY_PROVIDER = 'passkey';
+
+/** Deleting the replaced passkey holds the person on the page no longer than this. */
+const DELETE_TIMEOUT = 5000;
 
 /** Never rejects: the person is signed in, and Settings still lists a passkey that stayed. */
 const deletePasskeyByCredential = async (credentialID: string) => {
@@ -59,8 +63,8 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
   const [hasFailed, setHasFailed] = useState(false);
   const [creatingPasskey, setCreatingPasskey] = useState(false);
   const [createPasskeyError, setCreatePasskeyError] = useState('');
-  /** The legacy passkey of this sign-in, which a new one replaces. */
-  const usedLegacyCredential = useRef<string>(undefined);
+  /** The legacy passkey of this sign-in, when a new one replaces it. */
+  const [replacedCredential, setReplacedCredential] = useState<string>();
 
   useEffect(() => {
     setSupported(isPasskeySupported());
@@ -98,7 +102,12 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
         );
         return;
       }
-      if ('webauthn' in result) usedLegacyCredential.current = result.webauthn.response.id;
+      if (kind === 'legacy' && 'webauthn' in result) {
+        const { authenticatorAttachment, id } = result.webauthn.response;
+        // `cross-platform` is another device, such as a phone by QR code. The new passkey is created
+        // on this one, so that phone still needs its own.
+        setReplacedCredential(authenticatorAttachment === 'cross-platform' ? undefined : id);
+      }
     } catch (error) {
       console.error('Passkey sign in error:', error);
       failSignIn(t('betterAuth.signin.passkey.failed'));
@@ -124,8 +133,8 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
       // A new passkey is already on this device, which is what this step is for.
       if (error && (error as AuthErrorLike).code !== PASSKEY_ALREADY_REGISTERED_CODE) throw error;
       // Awaited, because leaving the page would cancel it.
-      if (!error && usedLegacyCredential.current)
-        await deletePasskeyByCredential(usedLegacyCredential.current);
+      if (!error && replacedCredential)
+        await Promise.race([deletePasskeyByCredential(replacedCredential), sleep(DELETE_TIMEOUT)]);
       onSignedIn();
       continueToApp();
     } catch (error) {
@@ -144,6 +153,8 @@ export const usePasskeySignIn = ({ onLegacySignIn, onSignedIn }: UsePasskeySignI
     handleSkipCreatePasskey: continueToApp,
     passkeyError,
     passkeyLoading,
+    /** Whether creating a new passkey deletes the legacy one just used. */
+    replacesLegacyPasskey: !!replacedCredential,
     // SSO-only deployments keep every sign-in under the identity provider.
     showPasskey: supported && !disableEmailPassword,
     /** Offered only after a failed attempt, because most people have no legacy passkey. */
