@@ -6,7 +6,7 @@ import {
   pinnedTurnDevice,
   RequestedDeviceIgnoredError,
   type TurnSetupInput,
-} from './turnSetup';
+} from './index';
 
 type AgentConfig = TurnSetupInput['agentConfig'];
 

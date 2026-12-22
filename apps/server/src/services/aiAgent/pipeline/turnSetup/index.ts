@@ -33,25 +33,25 @@ import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSign
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { toTitleText } from '@/utils/markdownToTxt';
 
-import type { DeviceAccessReason } from '../deviceAccessPolicy';
-import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
-import type { RunFacts } from '../runFacts';
-import type { AgentShareGate } from '../shareGate';
-import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
-import type { InternalExecAgentParams } from '../types';
-import { resolveNewTopicExtensions } from './newTopicExtensions';
-import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
-import { withProjectSandboxFallback } from './projectOwnDevice';
-import type { ConversationMessage } from './resolveUserMessageParentId';
-import { createUserTurnAnchor } from './resolveUserMessageParentId';
-import { resolveRunAttachments, type RunAttachments } from './runAttachments';
-import { createStageTracer, openStageMark } from './sendTracing';
-import { assertShareHeteroAllowed } from './shareHeteroGate';
-import { resolveSourceDevice } from './sourceDevice';
-import { pickTopicModelPin } from './topicModelPin';
-import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from './topicProject';
-import { withUserTurnConversationMode } from './userTurnConversationMode';
-import { buildUserTurnMetadata } from './userTurnMetadata';
+import type { DeviceAccessReason } from '../../deviceAccessPolicy';
+import { resolveDeviceAccessPolicy } from '../../deviceAccessPolicy';
+import type { RunFacts } from '../../runFacts';
+import type { AgentShareGate } from '../../shareGate';
+import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../../shareVisitorAbuseGuards';
+import type { InternalExecAgentParams } from '../../types';
+import { resolveNewTopicExtensions } from '../newTopicExtensions';
+import { buildNewTopicMetadata, resolveTopicOpenedBy } from '../newTopicMetadata';
+import { withProjectSandboxFallback } from '../projectOwnDevice';
+import type { ConversationMessage } from '../resolveUserMessageParentId';
+import { createUserTurnAnchor } from '../resolveUserMessageParentId';
+import { resolveRunAttachments, type RunAttachments } from '../runAttachments';
+import { createStageTracer, openStageMark } from '../sendTracing';
+import { assertShareHeteroAllowed } from '../shareHeteroGate';
+import { resolveSourceDevice } from '../sourceDevice';
+import { pickTopicModelPin } from '../topicModelPin';
+import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from '../topicProject';
+import { withUserTurnConversationMode } from '../userTurnConversationMode';
+import { buildUserTurnMetadata } from '../userTurnMetadata';
 
 const log = debug('lobe-server:ai-agent-service');
 
