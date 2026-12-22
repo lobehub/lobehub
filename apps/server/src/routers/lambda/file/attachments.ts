@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   ATTACHMENT_CATEGORIES,
   ATTACHMENT_CURSOR_PATTERN,
+  type AttachmentListItem,
   FileAttachmentRepository,
 } from '@/database/repositories/fileAttachments';
 import { FileUsageRepository } from '@/database/repositories/fileUsage';
@@ -39,7 +40,7 @@ export const attachmentsRouter = router({
       ).latestVisibleUsages(page.items.map((item) => item.id));
 
       const items = await Promise.all(
-        page.items.map(async (item) => ({
+        page.items.map(async (item): Promise<AttachmentListItem> => ({
           ...item,
           place: places[item.id] ?? null,
           url: await ctx.fileService.getFileAccessUrl({ id: item.id, url: item.url }),

@@ -510,6 +510,7 @@ export class FileModel {
         fileType: files.fileType,
         id: files.id,
         name: files.name,
+        ownerType: files.ownerType,
         size: files.size,
         updatedAt: files.updatedAt,
         uploader: {

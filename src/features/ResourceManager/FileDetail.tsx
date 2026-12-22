@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getEmptyChunkState } from '@/components/FileParsingStatus/chunkResult';
+import FileSourceValue from '@/features/ResourceAttachments/FileSourceValue';
 import { type FileListItem } from '@/types/files';
 import { downloadFile } from '@/utils/client/downloadFile';
 import { formatSize } from '@/utils/format';
@@ -18,7 +19,11 @@ interface FileDetailProps extends FileListItem {
 
 const FileDetail = memo<FileDetailProps>((props) => {
   const {
+    fileId,
+    id,
     name,
+    ownerType,
+    userId,
     embeddingStatus,
     size,
     createdAt,
@@ -41,6 +46,11 @@ const FileDetail = memo<FileDetailProps>((props) => {
       children: name.split('.').pop()?.toUpperCase(),
       key: 'type',
       label: t('detail.basic.type'),
+    },
+    {
+      children: <FileSourceValue fileId={fileId ?? id} ownerType={ownerType} userId={userId} />,
+      key: 'source',
+      label: t('detail.basic.source'),
     },
 
     {

@@ -5,8 +5,12 @@ import { files } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { notAgentShareFile } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
+import type { FileUsage } from '../fileUsage';
 
-/** The tabs of 附件与生成; `other` owners (recordings, evidence, skills…) list only under `all`. */
+/**
+ * What 附件与生成 lists by: `all`, a tab's owner type, or `other` (recordings,
+ * evidence, skills…), which has no tab and shows as a section under `all`.
+ */
 export const ATTACHMENT_CATEGORIES = [
   'all',
   'chat',
@@ -14,6 +18,7 @@ export const ATTACHMENT_CATEGORIES = [
   'document',
   'avatar',
   'generation',
+  'other',
 ] as const;
 export type AttachmentCategory = (typeof ATTACHMENT_CATEGORIES)[number];
 
@@ -23,6 +28,7 @@ const CATEGORY_OWNER_TYPE: Record<Exclude<AttachmentCategory, 'all'>, FileOwnerT
   chat: 'message',
   document: 'document',
   generation: 'generation',
+  other: 'other',
 };
 
 export interface AttachmentItem {
@@ -36,6 +42,12 @@ export interface AttachmentItem {
   size: number;
   /** Storage key; the router turns it into an access URL. */
   url: string;
+}
+
+/** A row as the attachments list returns it: with an access URL and the place it is used in. */
+export interface AttachmentListItem extends AttachmentItem {
+  /** Its most recent place the caller can open; `null` when there is none. */
+  place: FileUsage | null;
 }
 
 export interface AttachmentPage {
@@ -156,6 +168,7 @@ export class FileAttachmentRepository {
       chat: of('chat'),
       document: of('document'),
       generation: of('generation'),
+      other: of('other'),
     };
   };
 }

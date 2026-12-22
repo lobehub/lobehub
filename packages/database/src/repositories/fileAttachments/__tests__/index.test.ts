@@ -76,7 +76,7 @@ describe('FileAttachmentRepository', () => {
     ]);
   });
 
-  it('counts each tab and the storage it takes; recordings count only under all', async () => {
+  it('counts each category and the storage it takes, all of them under all', async () => {
     expect(await new FileAttachmentRepository(db, userId).counts()).toEqual({
       all: { count: 6, size: 2100 },
       avatar: { count: 1, size: 400 },
@@ -84,6 +84,7 @@ describe('FileAttachmentRepository', () => {
       chat: { count: 1, size: 100 },
       document: { count: 1, size: 300 },
       generation: { count: 1, size: 500 },
+      other: { count: 1, size: 600 },
     });
   });
 
