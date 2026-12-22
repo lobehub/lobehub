@@ -611,6 +611,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // share authorization, not the caller's key scope; never reachable with a
   // restricted key
   shareChat: 'blocked',
+  // the slides editor's own saves; the agent edits decks through its tool, not an API key
+  slides: 'blocked',
   spend: 'blocked',
   storageOverage: 'blocked',
   subscription: 'blocked',

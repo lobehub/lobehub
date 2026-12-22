@@ -38,6 +38,8 @@ export enum FileSource {
    * published version's archive. Owned by the skill, not by the library.
    */
   Skill = 'skill',
+  /** A version the slides editor or tool saved; owned by the deck's Work, not by the library. */
+  Slides = 'slides',
   /**
    * Image an agent's tool returned — a Claude Code `Read` on an image file —
    * uploaded so the tool card can preview it. Owned by that message, not by
@@ -68,6 +70,7 @@ export const LIBRARY_HIDDEN_FILE_SOURCES: FileSource[] = [
   FileSource.ToolResult,
   FileSource.ChatAttachment,
   FileSource.Skill,
+  FileSource.Slides,
 ];
 
 /** Sources a generation model wrote, as opposed to anything a human put there. */

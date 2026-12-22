@@ -8,11 +8,14 @@ import Loading from '@/components/Loading/CircleLoading';
 import FileNotFound from '@/features/FileNotFound';
 import FileViewer from '@/features/FileViewer';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
+import SlidesEditor from '@/features/SlidesEditor';
+import { useCanEditOnDevice } from '@/features/SlidesEditor/useSlidesDeck';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 
 import { usePreviewFileItem } from '../usePreviewFileItem';
+import { useDeckPortalWidth } from './useDeckPortalWidth';
 
 enum FilePreviewTab {
   Chunk = 'chunk',
@@ -33,7 +36,11 @@ const FilePreview = () => {
   const topicKey = activeTopicId ?? NO_TOPIC_KEY;
   const [tabByTopic, setTabByTopic] = useState<Record<string, FilePreviewTab>>({});
   const tab = tabByTopic[topicKey] ?? getDefaultTab(chunkText);
-  const { data, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const { data, deckFileId, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const canEditOnDevice = useCanEditOnDevice();
+  // The editor has its own toolbar and scrolling, so it takes the whole panel.
+  const showEditor = !!deckFileId && canEditOnDevice && !chunkText;
+  useDeckPortalWidth(showEditor);
 
   useEffect(() => {
     setTabByTopic((prev) => ({ ...prev, [topicKey]: getDefaultTab(chunkText) }));
@@ -49,6 +56,18 @@ const FilePreview = () => {
   if (error || !data) return <FileNotFound />;
 
   const showChunk = tab === FilePreviewTab.Chunk && !!chunkText;
+  const viewer = (
+    // Image editing and chunk highlights act on the viewer's own library file.
+    <FileViewer
+      {...data}
+      imageTools={fromSource ? undefined : <ImageEditTools />}
+      showChunkHighlights={!fromSource}
+    />
+  );
+  if (showEditor) {
+    return <SlidesEditor fallback={viewer} fileId={deckFileId} />;
+  }
+
   return (
     <Flexbox
       height={'100%'}
@@ -85,12 +104,7 @@ const FilePreview = () => {
         <Markdown style={{ overflow: 'scroll', paddingInline: 8 }}>{chunkText}</Markdown>
       ) : (
         <Flexbox flex={1} paddingBlock={8} style={{ overflow: 'scroll' }}>
-          {/* Image editing and chunk highlights act on the viewer's own library file. */}
-          <FileViewer
-            {...data}
-            imageTools={fromSource ? undefined : <ImageEditTools />}
-            showChunkHighlights={!fromSource}
-          />
+          {viewer}
         </Flexbox>
       )}
     </Flexbox>

@@ -15,6 +15,8 @@ import {
   type RegisterSkillToolResultWorkParams,
   type RegisterTaskWorkParams,
   type SkillToolResultWorkInput,
+  type SlidesProposal,
+  type SlidesProposalDecision,
   type UpdateAgentWorkInput,
   type WorkAccessScope,
   type WorkItem,
@@ -75,6 +77,17 @@ import {
   listTopicsPullRequests,
 } from './pullRequests';
 import * as queries from './queries';
+import {
+  decideSlidesProposals,
+  ensureSlidesWork,
+  findSlidesWorkByFileId,
+  isWorkVersionFile,
+  listSlidesFileIds,
+  listSlidesWorks,
+  putSlidesProposal,
+  saveSlidesFile,
+  setSlidesVisibility,
+} from './slides';
 import { registerTaskWork } from './task';
 import type { ExternalToolWorkOperation } from './toolResultParsing';
 import * as writes from './writes';
@@ -147,6 +160,28 @@ export class WorkModel {
 
   registerFile = (params: RegisterFileWorkParams): Promise<WorkItem> =>
     registerFileWork(this.ctx, params);
+
+  findSlidesByFileId = (fileId: string) => findSlidesWorkByFileId(this.ctx, fileId);
+
+  listSlides = (params: Parameters<typeof listSlidesWorks>[1]) => listSlidesWorks(this.ctx, params);
+
+  listSlidesFileIds = (workId: string) => listSlidesFileIds(this.ctx, workId);
+
+  isWorkVersionFile = (fileId: string) => isWorkVersionFile(this.ctx, fileId);
+
+  setSlidesVisibility = (fileId: string, visibility: WorkVisibility) =>
+    setSlidesVisibility(this.ctx, fileId, visibility);
+
+  ensureSlides = (file: Parameters<typeof ensureSlidesWork>[1]) => ensureSlidesWork(this.ctx, file);
+
+  saveSlidesFile = (params: Parameters<typeof saveSlidesFile>[1]) =>
+    saveSlidesFile(this.ctx, params);
+
+  putSlidesProposal = (workId: string, proposal: SlidesProposal) =>
+    putSlidesProposal(this.ctx, workId, proposal);
+
+  decideSlidesProposals = (workId: string, decision: SlidesProposalDecision) =>
+    decideSlidesProposals(this.ctx, workId, decision);
 
   registerArtboard = (params: RegisterArtboardWorkParams): Promise<WorkItem> =>
     registerArtboardWork(this.ctx, params);

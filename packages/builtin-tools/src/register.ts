@@ -154,6 +154,11 @@ import {
   SkillsRenders,
 } from '@lobechat/builtin-tool-skills/client';
 import {
+  SlidesInspectors,
+  SlidesManifest,
+  SlidesRenders,
+} from '@lobechat/builtin-tool-slides/client';
+import {
   TaskInspectors,
   TaskInterventions,
   TaskManifest,
@@ -328,6 +333,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     [SkillsManifest.identifier]: SkillsRenders as Record<string, BuiltinRender>,
     // Skills calls persisted before the rename from `lobe-skills`.
     [LegacySkillsIdentifier]: SkillsRenders as Record<string, BuiltinRender>,
+    [SlidesManifest.identifier]: SlidesRenders,
     [DashboardManifest.identifier]: DashboardRenders as Record<string, BuiltinRender>,
     // Dashboard tool calls persisted before the rename to `builtin-dashboard`.
     [LegacyDashboardIdentifier]: DashboardRenders as Record<string, BuiltinRender>,
@@ -424,6 +430,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     [SkillStoreManifest.identifier]: SkillStoreInspectors as Record<string, BuiltinInspector>,
     [SkillsManifest.identifier]: SkillsInspectors as Record<string, BuiltinInspector>,
     [LegacySkillsIdentifier]: SkillsInspectors as Record<string, BuiltinInspector>,
+    [SlidesManifest.identifier]: SlidesInspectors,
     [ArtboardManifest.identifier]: ArtboardInspectors,
     [ProjectManifest.identifier]: ProjectInspectors,
     [CanvasManifest.identifier]: CanvasInspectors,

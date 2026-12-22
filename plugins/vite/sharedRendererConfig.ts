@@ -246,6 +246,16 @@ const isOnDemandShikiModule = (moduleId: string) => {
   );
 };
 
+/** The slides editor and its kernel: only people who open a deck need them. */
+const isOfficeModule = (moduleId: string) => {
+  const normalized = moduleId.replaceAll('\\', '/');
+
+  return (
+    normalized.includes('/node_modules/@betteroffice/') ||
+    normalized.endsWith('/src/features/SlidesEditor/Editor.tsx')
+  );
+};
+
 const isModelBankModule = (moduleId: string) =>
   moduleId.replaceAll('\\', '/').includes('/packages/model-bank/src/');
 
@@ -266,6 +276,8 @@ const sharedChunkFileNames = (chunkInfo: SharedChunkInfo) => {
     return 'model-bank/[name]-[hash].js';
   if (chunkInfo.moduleIds?.length && chunkInfo.moduleIds.every(isOnDemandShikiModule))
     return 'shiki/[name]-[hash].js';
+  // A prefix, not a folder: deploy scripts copy a fixed list of folders.
+  if (moduleIds.some(isOfficeModule)) return 'assets/office-[name]-[hash].js';
   return 'assets/[name]-[hash].js';
 };
 
@@ -292,6 +304,9 @@ export const sharedPwaGlobIgnores = [
   'devtools/**',
   'i18n/**/*.js',
   'model-bank/**/*.js',
+  '**/office-*.js',
+  // The editor's worker is built on its own, outside the chunk naming above.
+  '**/pptxSessionWorker-*.js',
   'shiki/**/*.js',
 ];
 
@@ -312,6 +327,15 @@ export const sharedPwaRuntimeCaching = [
       expiration: { maxAgeSeconds: 60 * 60 * 24 * 30, maxEntries: 150 },
     },
     urlPattern: ({ url }: { url: URL }) => /\/shiki\/.*\.js$/i.test(url.pathname),
+  },
+  {
+    handler: 'CacheFirst',
+    options: {
+      cacheName: 'on-demand-office',
+      expiration: { maxAgeSeconds: 60 * 60 * 24 * 30, maxEntries: 40 },
+    },
+    urlPattern: ({ url }: { url: URL }) =>
+      /\/(?:office|pptxSessionWorker)-[^/]*\.js$/i.test(url.pathname),
   },
   {
     handler: 'CacheFirst',

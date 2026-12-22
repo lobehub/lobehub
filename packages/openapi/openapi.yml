@@ -14978,6 +14978,8 @@ components:
               type: boolean
             enableOAuthApps:
               type: boolean
+            enableSlidesEditor:
+              type: boolean
             enableProjects:
               type: boolean
             enableSelfLearning:
@@ -78208,6 +78210,8 @@ paths:
                         enableNightlyReview:
                           type: boolean
                         enableOAuthApps:
+                          type: boolean
+                        enableSlidesEditor:
                           type: boolean
                         enableProjects:
                           type: boolean

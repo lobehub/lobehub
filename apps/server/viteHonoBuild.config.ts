@@ -25,6 +25,16 @@ const pdfkitFontsPlugin: Plugin = {
   name: 'lobe-hono-pdfkit-fonts',
 };
 
+// The slides kernel is WebAssembly read from disk at runtime (`services/slides/engine.ts`)
+const slidesWasmPlugin: Plugin = {
+  closeBundle() {
+    const file = 'pptx_wasm_bg.wasm';
+    const kernel = path.dirname(require.resolve('@betteroffice/pptx'));
+    cpSync(path.join(kernel, 'generated', file), path.join(outDir, file));
+  },
+  name: 'lobe-hono-slides-wasm',
+};
+
 const MISSING_TEMPLATE_PREFIX = '\0lobe-spa-template-missing:';
 
 // Generated SPA templates exist only after build:spa:copy; a server build without them still
@@ -77,7 +87,7 @@ export default defineConfig({
   },
   // CommonJS dependencies inlined into the ESM bundle still reference __dirname / __filename
   define: { __dirname: 'import.meta.dirname', __filename: 'import.meta.filename' },
-  plugins: [spaTemplatesPlugin, ...honoServerPlugins(), pdfkitFontsPlugin],
+  plugins: [spaTemplatesPlugin, ...honoServerPlugins(), pdfkitFontsPlugin, slidesWasmPlugin],
   resolve: {
     dedupe: honoServerDedupe,
   },

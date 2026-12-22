@@ -46,6 +46,7 @@ import providers from './providers';
 import ragEval from './ragEval';
 import selfLearning from './selfLearning';
 import setting from './setting';
+import slides from './slides';
 import spend from './spend';
 import subscription from './subscription';
 import suggestQuestions from './suggestQuestions';
@@ -106,6 +107,7 @@ const resources = {
   ragEval,
   selfLearning,
   setting,
+  slides,
   spend,
   subscription,
   suggestQuestions,

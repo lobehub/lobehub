@@ -46,6 +46,10 @@ vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: unknown) => unknown) =>
     selector({ activeTopicId: 'tpc_1', chunkText: undefined, previewFileId: 'file_img' }),
 }));
+vi.mock('@/store/serverConfig', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useServerConfigStore: (selector: (s: unknown) => unknown) => selector({ isMobile: false }),
+}));
 vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: {
     chunkText: (s: { chunkText?: string }) => s.chunkText,

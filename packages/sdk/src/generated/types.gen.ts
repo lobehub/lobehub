@@ -4828,6 +4828,7 @@ export type UserPreference = {
         enableIntegrations?: boolean;
         enableNightlyReview?: boolean;
         enableOAuthApps?: boolean;
+        enableSlidesEditor?: boolean;
         enableProjects?: boolean;
         enableSelfLearning?: boolean;
         enableTaskVerify?: boolean;
@@ -29403,6 +29404,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableIntegrations?: boolean;
                 enableNightlyReview?: boolean;
                 enableOAuthApps?: boolean;
+                enableSlidesEditor?: boolean;
                 enableProjects?: boolean;
                 enableSelfLearning?: boolean;
                 enableTaskVerify?: boolean;

@@ -53,6 +53,7 @@ import {
   resolveSkillsRestrictedManifest,
   SkillsManifest,
 } from '@lobechat/builtin-tool-skills';
+import { SlidesManifest } from '@lobechat/builtin-tool-slides';
 import { TaskManifest } from '@lobechat/builtin-tool-task';
 import { UserInteractionManifest } from '@lobechat/builtin-tool-user-interaction';
 import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
@@ -502,6 +503,14 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: WorkManifest.identifier,
     manifest: WorkManifest,
+    type: 'builtin',
+  },
+  {
+    // On demand, and only for users with Labs → Slides editor on: `resolveRunSettings` counts it
+    // as uninstalled otherwise.
+    hidden: true,
+    identifier: SlidesManifest.identifier,
+    manifest: SlidesManifest,
     type: 'builtin',
   },
   {

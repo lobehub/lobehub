@@ -1,3 +1,4 @@
+import { SlidesIdentifier } from '@lobechat/builtin-tool-slides';
 import {
   onDemandBuiltinToolIds,
   resolveUninstalledBuiltinTools,
@@ -39,6 +40,7 @@ export const resolveRunSettings = async ({
   const agentMemoryEnabled = agentConfig.chatConfig?.memory?.enabled;
   let globalMemoryEnabled = agentMemoryEnabled ?? false;
   let enableExpertise = false;
+  let enableSlidesEditor = false;
   // A failed settings read cannot confirm any optional builtin is installed.
   let uninstalledBuiltinIds = [...onDemandBuiltinToolIds, ...legacyBuiltinSkillIds];
   let userTimezone: string | undefined;
@@ -69,9 +71,12 @@ export const resolveRunSettings = async ({
   try {
     const preference = await runFacts.userPreference();
     enableExpertise = preference?.lab?.enableSelfLearning === true;
+    enableSlidesEditor = preference?.lab?.enableSlidesEditor === true;
   } catch (error) {
     console.error('Failed to resolve expertise injection Lab preference:', error);
   }
+  // The tool's changes are reviewed in the slides editor, so it needs the same switch.
+  if (!enableSlidesEditor) uninstalledBuiltinIds = [...uninstalledBuiltinIds, SlidesIdentifier];
   // Share visitors only get the creator's memory (persona + learned
   // expertise) when the share explicitly allows it — both surfaces would
   // otherwise leak the creator's personal context into visitor turns.

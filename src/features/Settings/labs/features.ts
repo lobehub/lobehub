@@ -29,6 +29,7 @@ type LabFeatureI18nKey =
   | 'pageCollab'
   | 'projects'
   | 'selfLearning'
+  | 'slidesEditor'
   | 'topicBugReport';
 
 /** Locale key stems that also carry a `features.${stem}.note` line */
@@ -118,6 +119,12 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     flag: 'enableProjects',
     i18nKey: 'projects',
     searchKeywords: ['project', 'workspace'],
+    stage: 'alpha',
+  },
+  {
+    flag: 'enableSlidesEditor',
+    i18nKey: 'slidesEditor',
+    searchKeywords: ['ppt', 'pptx', 'powerpoint', 'slides', 'presentation', 'office'],
     stage: 'alpha',
   },
   {

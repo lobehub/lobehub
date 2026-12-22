@@ -374,6 +374,21 @@ describe('sharedChunkFileNames', () => {
       }),
     ).toBe('assets/[name]-[hash].js');
   });
+
+  it('keeps the slides editor out of the service-worker precache', () => {
+    expect(
+      __testing.sharedChunkFileNames({
+        moduleIds: ['/repo/node_modules/@betteroffice/pptx/dist/chunk-34NCUVYF.js'],
+        name: 'chunk-34NCUVYF',
+      }),
+    ).toBe('assets/office-[name]-[hash].js');
+    expect(
+      __testing.sharedChunkFileNames({
+        moduleIds: ['/repo/src/features/SlidesEditor/Editor.tsx'],
+        name: 'Editor',
+      }),
+    ).toBe('assets/office-[name]-[hash].js');
+  });
 });
 
 const fakeGraph: Record<string, string[]> = {

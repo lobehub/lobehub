@@ -20,6 +20,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { unpublishArtboardWork } from '@/server/services/artboard/publish/offline';
 import { createCanvasStorageService, isOwnCanvasManifestKey } from '@/server/services/canvas';
 import { deleteCanvas } from '@/server/services/canvas/delete';
+import { SlidesService } from '@/server/services/slides';
 import {
   AgentWorkRunError,
   createShellPullRequestLinking,
@@ -438,7 +439,13 @@ export const workRouter = router({
           artboardWork,
         );
 
+      const slidesFileIds = await ctx.workModel.listSlidesFileIds(input.id);
       await ctx.workModel.deleteWork(input);
+      if (slidesFileIds.length > 0)
+        await new SlidesService(ctx.serverDB, {
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        }).deleteFiles(slidesFileIds);
     }),
 
   registerTask: taskWorkProcedureWrite

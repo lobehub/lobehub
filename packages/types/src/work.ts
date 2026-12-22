@@ -1,4 +1,5 @@
 import type { GoalReportMetadata } from './goalReport';
+import type { SlidesWorkMetadata } from './slides';
 import type { TaskStatus } from './task';
 
 /**
@@ -94,6 +95,7 @@ export interface WorkMetadata {
   agentShare?: AgentShareWorkProvenance;
   artboardPublish?: ArtboardWorkPublishMetadata;
   canvasPublish?: CanvasWorkPublishMetadata;
+  slides?: SlidesWorkMetadata;
 }
 
 /**

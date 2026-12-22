@@ -58,6 +58,7 @@ import { selfFeedbackIntentRuntime } from './selfFeedbackIntent';
 import { skillManagementRuntime } from './skillManagement';
 import { skillsRuntime } from './skills';
 import { skillStoreRuntime } from './skillStore';
+import { slidesRuntime } from './slides';
 import { taskRuntime } from './task';
 import type { ServerRuntimeFactory, ServerRuntimeRegistration } from './types';
 import { userInteractionRuntime } from './userInteraction';
@@ -115,6 +116,7 @@ registerRuntimes([
   artboardRuntime,
   projectRuntime,
   canvasRuntime,
+  slidesRuntime,
   dashboardRuntime,
   groupAgentBuilderRuntime,
   groupManagementRuntime,

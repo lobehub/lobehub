@@ -64,6 +64,9 @@ export default {
   'features.selfLearning.note':
     'This runs model calls in the background and uses additional quota. Each nightly review covers up to 50 conversations.',
   'features.selfLearning.title': 'Self-evolving',
+  'features.slidesEditor.desc':
+    'Agents can create PowerPoint decks and suggest changes to them. Open a deck to edit it in place and accept or reject each suggestion.',
+  'features.slidesEditor.title': 'Slides editor',
   'features.topicBugReport.desc':
     'Adds Report bug to the topic menu. Send the topic’s IDs, your app environment, and optional attachments to the LobeHub support team.',
   'features.topicBugReport.title': 'Report bug',

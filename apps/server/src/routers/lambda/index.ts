@@ -119,6 +119,7 @@ import { searchRouter } from './search';
 import { sessionRouter } from './session';
 import { sessionGroupRouter } from './sessionGroup';
 import { shareRouter } from './share';
+import { slidesRouter } from './slides';
 import { taskRouter } from './task';
 import { taskLabelRouter } from './taskLabel';
 import { threadRouter } from './thread';
@@ -238,6 +239,7 @@ export const lambdaRouter = router({
   search: searchRouter,
   scm: scmRouter,
   session: sessionRouter,
+  slides: slidesRouter,
   sessionGroup: sessionGroupRouter,
   share: shareRouter,
   shareChat: shareChatRouter,

@@ -284,6 +284,10 @@ export const UserLabSchema = z.object({
    */
   enableOAuthApps: z.boolean().optional(),
   /**
+   * edit PowerPoint files in the file preview, together with the agent
+   */
+  enableSlidesEditor: z.boolean().optional(),
+  /**
    * enable the project workspace experiment
    */
   enableProjects: z.boolean().optional(),

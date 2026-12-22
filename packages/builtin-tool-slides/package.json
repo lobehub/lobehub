@@ -1,0 +1,25 @@
+{
+  "name": "@lobechat/builtin-tool-slides",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
+    "./deck": "./src/deck/index.ts",
+    "./executionRuntime": "./src/ExecutionRuntime/index.ts"
+  },
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@betteroffice/pptx": "0.7.1",
+    "@lobechat/types": "workspace:*",
+    "fflate": "^0.8.3"
+  },
+  "peerDependencies": {
+    "@lobehub/ui": "^6.0.4",
+    "@stylexjs/stylex": "*",
+    "lucide-react": "*",
+    "react": "*",
+    "react-i18next": "*"
+  }
+}

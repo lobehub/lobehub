@@ -5,12 +5,25 @@ import { z } from 'zod';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
+import { WorkModel } from '@/database/models/work';
 import { router } from '@/libs/trpc/lambda';
 import { assertValidFileParent } from '@/server/services/document/parentGuard';
+import { isPptx } from '@/server/services/slides/files';
 import { stripAgentShareFileProvenance } from '@/types/files';
 
 import { assertFileNotInRestrictedKnowledgeBase } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, resolveAccessibleParentDocument } from './procedures';
+
+/** An edited deck is several files; they are shared or private together. */
+const syncDeckVisibility = async (
+  ctx: { serverDB: LobeChatDatabase; userId: string; workspaceId?: string | null },
+  file: { fileType: string; id: string; name: string },
+  visibility: 'private' | 'public',
+) => {
+  if (!isPptx(file)) return;
+  const works = new WorkModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+  await works.setSlidesVisibility(file.id, visibility);
+};
 
 export const updateRouter = router({
   updateFile: fileProcedure
@@ -101,6 +114,7 @@ export const updateRouter = router({
       if (file.visibility === 'public') return { success: true };
 
       await ctx.fileModel.publishToWorkspace(input.id);
+      await syncDeckVisibility(ctx, file, 'public');
       return { success: true };
     }),
   /**
@@ -136,6 +150,7 @@ export const updateRouter = router({
       if (file.visibility === input.visibility) return { success: true };
 
       await ctx.fileModel.setVisibility(input.id, input.visibility);
+      await syncDeckVisibility(ctx, file, input.visibility);
       return { success: true };
     }),
 });
