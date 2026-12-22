@@ -18,6 +18,7 @@ import {
   type FileOwner,
   FileSource,
   LIBRARY_FILE_OWNER,
+  ownerTypeOfSource,
   stripAgentShareFileProvenance,
   toFileSource,
   UploadFileSchema,
@@ -211,10 +212,13 @@ export const uploadRouter = router({
         : undefined;
 
       // Filing into a knowledge base or a folder makes the upload library material.
+      // An upload that names no owner (an older client, an operation token) is
+      // owned by what its source says it was made for, else it is library material.
+      const sourceOwnerType = ownerTypeOfSource(fileSource);
       const owner: FileOwner =
         input.knowledgeBaseId || resolvedParentId
           ? LIBRARY_FILE_OWNER
-          : (input.owner ?? LIBRARY_FILE_OWNER);
+          : (input.owner ?? (sourceOwnerType ? { type: sourceOwnerType } : LIBRARY_FILE_OWNER));
 
       if (latestUpload?.status === 'settled') {
         const settledFile = latestUpload.fileId

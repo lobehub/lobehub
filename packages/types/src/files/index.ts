@@ -113,6 +113,29 @@ export interface FileOwner extends FileUploadOwner {
 /** The owner of a file the user put in their library. */
 export const LIBRARY_FILE_OWNER: FileOwner = { type: 'library' };
 
+const SOURCE_OWNER_TYPES: Partial<Record<string, FileOwnerType>> = {
+  [FileSource.Acceptance]: 'other',
+  [FileSource.AgentDocument]: 'document',
+  [FileSource.Artboard]: 'other',
+  [FileSource.Canvas]: 'other',
+  [FileSource.ChatAttachment]: 'message',
+  [FileSource.ImageGeneration]: 'generation',
+  [FileSource.Meeting]: 'other',
+  [FileSource.MusicGeneration]: 'generation',
+  [FileSource.PageEditor]: 'document',
+  [FileSource.Skill]: 'other',
+  [FileSource.ToolResult]: 'message',
+  [FileSource.VideoGeneration]: 'generation',
+};
+
+/**
+ * The owner type a file's `source` names, for a file whose writer named no
+ * owner (an older client, an operation-token upload, a file from before owners);
+ * `undefined` when the source says nothing about what the file belongs to.
+ */
+export const ownerTypeOfSource = (source: string | null | undefined): FileOwnerType | undefined =>
+  source ? SOURCE_OWNER_TYPES[source] : undefined;
+
 /**
  * Sources whose files are attachments of some other surface rather than library
  * resources. They stay fully readable through the surface that owns them (an

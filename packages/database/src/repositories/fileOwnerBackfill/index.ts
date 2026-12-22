@@ -1,5 +1,5 @@
 import type { FileOwnerType } from '@lobechat/types';
-import { FileSource } from '@lobechat/types';
+import { ownerTypeOfSource } from '@lobechat/types';
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 import {
@@ -49,22 +49,6 @@ export interface BackfilledOwner {
  */
 export const ATTACHED_ON_UPLOAD_MS = 60 * 60 * 1000;
 
-/** Sources that name what a file was made for. */
-const SOURCE_OWNER_TYPES: Partial<Record<string, FileOwnerType>> = {
-  [FileSource.Acceptance]: 'other',
-  [FileSource.AgentDocument]: 'document',
-  [FileSource.Artboard]: 'other',
-  [FileSource.Canvas]: 'other',
-  [FileSource.ChatAttachment]: 'message',
-  [FileSource.ImageGeneration]: 'generation',
-  [FileSource.Meeting]: 'other',
-  [FileSource.MusicGeneration]: 'generation',
-  [FileSource.PageEditor]: 'document',
-  [FileSource.Skill]: 'other',
-  [FileSource.ToolResult]: 'message',
-  [FileSource.VideoGeneration]: 'generation',
-};
-
 /**
  * The owner an existing file gets, or `undefined` to leave it unset, which
  * counts as library material. A file's `source` decides when it names what the
@@ -81,7 +65,7 @@ export const decideOwner = (
   const at = (reference: OwnerReference) => (reference.at ?? file.createdAt).getTime();
   const byTime = references.toSorted((a, b) => at(a) - at(b));
 
-  const sourceType = file.source ? SOURCE_OWNER_TYPES[file.source] : undefined;
+  const sourceType = ownerTypeOfSource(file.source);
   if (sourceType) {
     const reference = byTime.find((candidate) => candidate.type === sourceType);
     return { ownerId: reference?.id ?? null, ownerType: sourceType };

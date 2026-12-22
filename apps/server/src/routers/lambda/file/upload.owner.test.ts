@@ -112,6 +112,13 @@ describe('uploadRouter.createFile owner', () => {
     expect(storedOwner()).toEqual({ kind: 'agent', type: 'avatar' });
   });
 
+  it('takes the owner from the source when an upload names none', async () => {
+    // An operation-token tool-result upload, or a chat attachment from an older client.
+    await caller().createFile({ ...upload, source: 'chat-attachment' });
+
+    expect(storedOwner()).toEqual({ type: 'message' });
+  });
+
   it('treats an upload that names no owner as library material', async () => {
     await caller().createFile(upload);
 
