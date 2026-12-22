@@ -1,6 +1,6 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { type TabsItem } from '@lobehub/ui';
-import { snapdom } from '@zumer/snapdom';
+import { snapdom, type SnapdomPlugin } from '@zumer/snapdom';
 import dayjs from 'dayjs';
 import { useCallback, useState } from 'react';
 
@@ -17,6 +17,53 @@ export const imageTypeOptions: TabsItem[] = [
   { key: ImageType.SVG, label: 'SVG' },
   { key: ImageType.WEBP, label: 'WEBP' },
 ];
+
+// The SVG can use a slightly wider fallback font inside boxes sized for the
+// preview. Keep single-line text together without disabling multiline wrapping.
+const keepSingleLines: SnapdomPlugin = {
+  name: 'share-single-lines',
+  beforeRender({ nodeMap }) {
+    const range = document.createRange();
+    nodeMap?.forEach((source, clone) => {
+      if (!(clone instanceof HTMLElement && source instanceof HTMLElement)) return;
+      // A wider fallback can add a scrollbar over the last row of a fixed-height table.
+      if (source.matches('table, .lobe-editor-table-scroll-wrapper')) {
+        if (source.scrollWidth <= source.clientWidth) {
+          clone.style.setProperty('scrollbar-width', 'none', 'important');
+        }
+        return;
+      }
+      if (
+        source.childElementCount &&
+        !source.matches('p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td')
+      )
+        return;
+      if (!source.textContent?.trim() || getComputedStyle(source).display === 'inline') return;
+
+      // Inline markup and bidi runs can have several rectangles on the same line.
+      range.selectNodeContents(source);
+      const rects = Array.from(range.getClientRects()).filter(({ height }) => height > 0);
+      const first = rects[0];
+      if (!first) return;
+      const middle = (first.top + first.bottom) / 2;
+      if (!rects.every(({ top, bottom }) => top < middle && bottom > middle)) return;
+
+      // SnapDOM copies explicit wrap modes onto inline children as well.
+      for (const copy of [clone, ...clone.querySelectorAll('*')]) {
+        const live = nodeMap.get(copy);
+        if (!(copy instanceof HTMLElement && live instanceof HTMLElement)) continue;
+        const { whiteSpace } = getComputedStyle(live);
+        const preserve = ['pre', 'pre-wrap', 'break-spaces'].includes(whiteSpace);
+        copy.style.setProperty('white-space', preserve ? 'pre' : 'nowrap', 'important');
+      }
+
+      // Let the last glyph use the bubble's padding without revealing collapsed rows.
+      clone
+        .closest<HTMLElement>('.lobe-markdown')
+        ?.style.setProperty('overflow', 'visible clip', 'important');
+    });
+  },
+};
 
 export const getImageUrl = async ({
   imageType,
@@ -38,6 +85,7 @@ export const getImageUrl = async ({
 
   const baseOptions = {
     placeholders: false,
+    plugins: [keepSingleLines],
     scale: 2,
     width,
   };
