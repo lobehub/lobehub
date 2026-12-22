@@ -2,6 +2,10 @@ import { type ChatMessageError } from '@lobechat/types';
 import { Skeleton } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 
+import {
+  getOllamaErrorMessage,
+  getUnresolvedOllamaModel,
+} from '@/features/Conversation/Error/OllamaBizError/parseOllamaError';
 import dynamic from '@/libs/next/dynamic';
 
 import Container from './Container';
@@ -18,19 +22,6 @@ const InvalidModel = dynamic(() => import('@/features/OllamaModelDownloader'), {
   ssr: false,
 });
 
-interface OllamaError {
-  code: string | null;
-  message: string;
-  param?: any;
-  type: string;
-}
-
-interface OllamaErrorResponse {
-  error: OllamaError;
-}
-
-const UNRESOLVED_MODEL_REGEXP = /model "([\w+,.-]+)" not found/;
-
 const CheckError = ({
   defaultError,
   error,
@@ -40,14 +31,10 @@ const CheckError = ({
   error?: ChatMessageError;
   setError: (error?: ChatMessageError) => void;
 }) => {
-  const errorBody: OllamaErrorResponse = error?.body;
-
-  const errorMessage = errorBody.error?.message;
-
   if (error?.type === 'OllamaServiceUnavailable') return <OllamaSetupGuide />;
 
   // error of not pull the model
-  const unresolvedModel = errorMessage?.match(UNRESOLVED_MODEL_REGEXP)?.[1];
+  const unresolvedModel = getUnresolvedOllamaModel(error);
 
   if (unresolvedModel) {
     return (
@@ -58,10 +45,14 @@ const CheckError = ({
   }
 
   // error of not enable model or not set the CORS rules
-  if (errorMessage?.includes('Failed to fetch') || errorMessage?.includes('fetch failed')) {
+  const errorMessage = getOllamaErrorMessage(error);
+  if (
+    error?.type === 'OllamaCorsError' ||
+    /failed to fetch|fetch failed/i.test(errorMessage ?? '')
+  ) {
     return (
       <Container setError={setError}>
-        <OllamaSetupGuide />
+        <OllamaSetupGuide corsOnly />
       </Container>
     );
   }
