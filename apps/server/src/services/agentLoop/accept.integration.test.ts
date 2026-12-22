@@ -2,7 +2,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { PolicyLoad } from '@lobechat/agent-templates';
 import { RequestTrigger } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -859,6 +859,25 @@ describe('coordinated multi-run turn', () => {
       .from(messages)
       .where(eq(messages.content, 'new input'));
     expect(queued.metadata?.agentSender).toEqual(entry.sender);
+  });
+
+  it('hands a queued burst to one durable successor at a time even after a lost ACK', async () => {
+    const { turnId, dispatch, commit, command } = await fixture();
+    await dispatch();
+    for (let i = 0; i < 20; i++) await command('queued-' + i, 'followUp');
+    await commit(21n);
+    const events = () =>
+      db
+        .select({ seq: agentLoopOutbox.acceptedSeq })
+        .from(agentLoopOutbox)
+        .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'followUp')))
+        .orderBy(agentLoopOutbox.acceptedSeq);
+    expect(await events()).toEqual([{ seq: 2 }]);
+    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
+    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
+    expect(await events()).toEqual([{ seq: 2 }, { seq: 3 }]);
+    expect(await startSuccessor(db, deployment, turnId, 3)).toBe(false);
+    expect(await events()).toEqual([{ seq: 2 }, { seq: 3 }]);
   });
 
   it('deduplicates follow-ups and admits one independent successor after the seal', async () => {

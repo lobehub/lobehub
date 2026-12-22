@@ -42,6 +42,7 @@ import {
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
+import { snapshot } from './views';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
@@ -474,6 +475,10 @@ describe('durable approval ordering', () => {
       await withLockedTurn(db, deployment, turnId, async (turn) =>
         expect(turn.state.pendingCount).toBe(0),
       );
+      const view = await withLockedTurn(db, deployment, turnId, (turn) =>
+        snapshot(turn, deployment, { userId }),
+      );
+      expect(view.pendingFollowUp).toBe(false);
       await drainOutbox(db, deployment);
       expect(
         await db

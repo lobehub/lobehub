@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import type { AgentSenderMetadata } from '@lobechat/types';
-import { and, eq, isNull, lt } from 'drizzle-orm';
+import { and, eq, isNull, lt, lte } from 'drizzle-orm';
 
 import {
   acceptInput,
@@ -79,19 +79,23 @@ export async function acceptAfterSeal(
   return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
 }
 
-export async function scheduleFollowUps({ db, row, state }: LockedTurn) {
-  const queued = await db
+// One wake represents the head of the durable queue. Advance it atomically
+// with linkSuccessor. Post-seal commands already enqueue their own wake.
+export async function scheduleNextFollowUp({ db, row, state }: LockedTurn) {
+  const [queued] = await db
     .select({ seq: commands.seq })
     .from(commands)
     .where(
       and(
         eq(commands.turnId, row.id),
         eq(commands.kind, 'followUp'),
+        lte(commands.seq, state.sealedSeq ?? state.acceptedSeq),
         isNull(commands.successorTurnId),
       ),
     )
-    .orderBy(commands.seq);
-  for (const { seq } of queued) await enqueue(db, row.id, state, 'followUp', seq);
+    .orderBy(commands.seq)
+    .limit(1);
+  if (queued) await enqueue(db, row.id, state, 'followUp', queued.seq);
 }
 
 export async function startSuccessor(
@@ -318,6 +322,8 @@ export async function startSuccessor(
         )
           fenced();
         await linkSuccessor(tx, entry.id, turnId);
+        if (command.kind === 'followUp' && seq < (state.sealedSeq ?? state.acceptedSeq))
+          await scheduleNextFollowUp(turn);
         if (command.action?.proposal) {
           await changeTool(
             tx,

@@ -23,7 +23,7 @@ import { retireLease } from './leaseTransfer';
 import { forgetPlan } from './planProjection';
 import { retireSnapshots } from './snapshotRegistry';
 import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
-import { scheduleFollowUps } from './successor';
+import { scheduleNextFollowUp } from './successor';
 import { policyNotice } from './terminalHistory';
 import { assertStillAuthorized, readPlan } from './transaction';
 
@@ -282,7 +282,7 @@ export async function writeOutcome(
     })
     .where(eq(agentOperations.id, row.id));
   if (state.branchId) {
-    if (!state.accessRevoked) await scheduleFollowUps({ ...turn, state: finished });
+    if (!state.accessRevoked) await scheduleNextFollowUp({ ...turn, state: finished });
     await enqueue(db, row.id, finished, 'final');
   }
   if (!state.branchId && stopped)

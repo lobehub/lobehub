@@ -1,11 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
-import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { commands } from '@/database/models/agentTurn/commands';
 import { interactions as sessions } from '@/database/models/agentTurn/interactions';
 import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
-import { agentOperations, messages } from '@/database/schemas';
+import { agentLoopOutbox, agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { withoutLoopShare } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -165,21 +165,41 @@ export async function snapshot(
   // Browser recovery can race successor admission. Commands are distinct
   // from tool actions, and only the owner may follow this private queue.
   if (scope === 'owner') {
+    const admitted = isNotNull(commands.successorTurnId);
     const queued = await db
-      .select({ successor: commands.successorTurnId })
+      .selectDistinctOn([admitted], { successor: commands.successorTurnId })
       .from(commands)
       .where(
         and(
           eq(commands.turnId, row.id),
           or(
             eq(commands.kind, 'followUp'),
-            // A decision or receipt arriving after the commit also opens an
-            // independent successor. Pre-seal actions belong to this turn.
-            state.sealedSeq !== undefined ? gt(commands.seq, state.sealedSeq) : undefined,
+            admitted,
+            // A post-seal denial is a resolved input, never a queued follow-up.
+            // A pending approval or receipt has its own durable wake.
+            state.sealedSeq === undefined
+              ? undefined
+              : and(
+                  gt(commands.seq, state.sealedSeq),
+                  exists(
+                    db
+                      .select({ id: agentLoopOutbox.id })
+                      .from(agentLoopOutbox)
+                      .where(
+                        and(
+                          eq(agentLoopOutbox.deploymentId, state.deploymentId),
+                          eq(agentLoopOutbox.turnId, row.id),
+                          eq(agentLoopOutbox.kind, 'followUp'),
+                          eq(agentLoopOutbox.acceptedSeq, commands.seq),
+                          isNull(agentLoopOutbox.ackAt),
+                        ),
+                      ),
+                  ),
+                ),
           ),
         ),
       )
-      .orderBy(commands.seq);
+      .orderBy(admitted, desc(commands.seq));
     base.pendingFollowUp = queued.some(({ successor }) => !successor);
     base.successorTurnId = queued.findLast(({ successor }) => !!successor)?.successor ?? undefined;
   }
