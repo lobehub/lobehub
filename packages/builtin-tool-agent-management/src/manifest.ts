@@ -31,7 +31,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           },
           model: {
             description:
-              'The AI model to use (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022")',
+              'The AI model to use: an exact ID from the available models in the injected context. Set provider together with it.',
             type: 'string',
           },
           provider: {
