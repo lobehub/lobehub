@@ -13,7 +13,10 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
 import type { FileService } from '@/server/services/file';
 import { downloadRemoteImage } from '@/server/services/file/downloadRemoteImage';
 import {
+  FILE_OWNER_TYPES,
+  type FileOwner,
   FileSource,
+  LIBRARY_FILE_OWNER,
   stripAgentShareFileProvenance,
   toFileSource,
   UploadFileSchema,
@@ -104,6 +107,18 @@ export const uploadRouter = router({
          * `global_files` row by this hash, so an upload without one is malformed.
          */
         hash: z.string().min(1),
+        /**
+         * What the upload belongs to. The owning object's id is never taken from
+         * the client: the server binds it when it saves that object, which already
+         * checks the caller may write it. Clients that predate owners send none,
+         * and their uploads count as library material.
+         */
+        owner: z
+          .strictObject({
+            kind: z.string().max(64).optional(),
+            type: z.enum(FILE_OWNER_TYPES),
+          })
+          .optional(),
         parentId: z.string().optional(),
         url: z.string(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -311,6 +326,12 @@ export const uploadRouter = router({
           );
         }
 
+        // Filing into a knowledge base or a folder makes the upload library material.
+        const owner: FileOwner =
+          input.knowledgeBaseId || resolvedParentId
+            ? LIBRARY_FILE_OWNER
+            : (input.owner ?? LIBRARY_FILE_OWNER);
+
         const createFile = () =>
           ctx.fileModel.create(
             {
@@ -319,6 +340,7 @@ export const uploadRouter = router({
               knowledgeBaseId: input.knowledgeBaseId,
               metadata,
               name: input.name,
+              owner,
               parentId: resolvedParentId,
               size: actualSize,
               // Attribution the caller supplied (e.g. a page-editor paste). The
