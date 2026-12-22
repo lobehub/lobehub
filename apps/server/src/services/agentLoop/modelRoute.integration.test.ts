@@ -377,6 +377,9 @@ describe('provider channel isolation', () => {
           ],
         });
         expect(received).toHaveLength(2);
+        const bound = rejectSampling ? 64 : Number(request.plan!.route!.reservedOutput);
+        expect(bound).toBeGreaterThan(0);
+        for (const body of received) expect(JSON.parse(body.toString()).max_tokens).toBe(bound);
         expect(first.prefix.baseline).toBe('cold');
         expect(first.cacheRead).toBeUndefined();
         expect(second.cacheRead).toBe(0n);

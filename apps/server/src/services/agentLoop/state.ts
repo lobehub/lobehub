@@ -30,6 +30,10 @@ const stateSchema = z.object({
   // Only APIs with an explicit cap have counters. Scope is this operation,
   // independent of argument rewrites, route changes and worker ownership.
   toolCallCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  // Consecutive todo calls at the end of the most recently registered batch.
+  todoCallStreak: z.number().int().nonnegative().optional(),
+  // Existing async_tasks primary key. The list itself lives only in the receipt.
+  todoReceiptKey: z.string().length(36).optional(),
   assistantMessageId: z.string(),
   attemptId: z.string().optional(),
   // Set by the host at admission. Nested calls keep the initiating agent's

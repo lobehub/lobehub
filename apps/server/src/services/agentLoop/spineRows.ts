@@ -11,6 +11,7 @@ export const selectionVersion = sql<string>`${messages}.xmin::text || '/' || coa
 
 type Options = {
   actor: string;
+  projection: 'messages' | 'todos';
   chain: SQL;
   extend: boolean;
   head: string;
@@ -28,13 +29,20 @@ type Row = Pick<
   // Read raw JSON here. The projection validates it before sending any tool calls.
   metadata: unknown;
   tools: unknown;
+  todo?: unknown;
+  apiName?: string | null;
+  identifier?: string | null;
   selectionVersion?: string;
   ownRow?: boolean;
   privateReasoning?: boolean;
   privateSignature?: boolean;
 };
 
-function columns({ actor, omissions, versions }: Options) {
+// Before the first successful todo write of a turn, reuse precisely the
+// selected chain and inline result rules. Keep message bodies, arguments,
+// attachments and arbitrary plugin state out of this lookup.
+function columns({ actor, omissions, versions, projection }: Options) {
+  const todos = projection === 'todos';
   return {
     ...(versions && { selectionVersion }),
     ...(omissions && {
@@ -42,15 +50,30 @@ function columns({ actor, omissions, versions }: Options) {
       privateReasoning: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'content'), false)`,
       privateSignature: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'signature'), false)`,
     }),
-    content: messages.content,
+    ...(todos && {
+      apiName: messagePlugins.apiName,
+      identifier: messagePlugins.identifier,
+      todo: sql<unknown>`CASE WHEN ${messages.role}='tool'
+        AND ${messagePlugins.userId}=${messages.userId}
+        AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
+        AND ${messagePlugins.identifier}='lobe-agent'
+        AND ${messagePlugins.error} IS NULL
+        AND coalesce(${messagePlugins.state}->>'status','completed') IN ('completed','success')
+        THEN ${messagePlugins.state}->'todos' END`,
+    }),
+    content: todos ? sql<null>`null::text` : messages.content,
     id: messages.id,
-    metadata: messages.metadata,
+    metadata: todos ? sql<null>`null::jsonb` : messages.metadata,
     parentId: messages.parentId,
     provider: messages.provider,
     role: messages.role,
     threadId: messages.threadId,
     toolCallId: messagePlugins.toolCallId,
-    tools: messages.tools,
+    tools: todos
+      ? sql<unknown>`CASE WHEN jsonb_typeof(${messages.tools})='array' THEN
+      (SELECT jsonb_agg(jsonb_build_object('id',item->'id','result_msg_id',item->'result_msg_id') ORDER BY ord)
+       FROM jsonb_array_elements(${messages.tools}) WITH ORDINALITY AS calls(item,ord)) END`
+      : messages.tools,
   };
 }
 

@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import pMap from 'p-map';
 import { z } from 'zod';
 
 import { UserModel } from '@/database/models/user';
@@ -17,7 +18,7 @@ import {
 } from '@/server/services/agentSignal/featureGate';
 import { toAgentSignalTraceEvents } from '@/server/services/agentSignal/observability/traceEvents';
 
-import { claimBatch } from './outboxClaims';
+import { claimBatch, outboxBatchSizes } from './outboxClaims';
 import type { LockedTurn } from './state';
 import type { TerminalSignalEvent } from './traceArchive/manifest';
 import { publishTerminalSignals, retentionDays } from './traceArchive/store';
@@ -240,8 +241,9 @@ async function deliverSignal(db: LobeChatDatabase, deployment: LoopDeployment, e
 // A lost source invalidates the pending work, including any sealed result.
 export async function drainSignals(db: LobeChatDatabase, deployment: LoopDeployment) {
   const { batch, more } = await claimBatch(db, deployment.LOOP_DEPLOYMENT_ID, 'signal');
-  await Promise.all(
-    batch.map(async (event) => {
+  await pMap(
+    batch,
+    async (event) => {
       try {
         if ((await deliverSignal(db, deployment, event)) === false) return;
       } catch (error) {
@@ -254,7 +256,8 @@ export async function drainSignals(db: LobeChatDatabase, deployment: LoopDeploym
         }
       }
       await db.update(jobs).set({ ackAt: new Date(), handoff: null }).where(eq(jobs.id, event.id));
-    }),
+    },
+    { concurrency: outboxBatchSizes.signal },
   );
   return more;
 }

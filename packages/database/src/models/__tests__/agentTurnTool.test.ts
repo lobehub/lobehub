@@ -27,6 +27,7 @@ import {
   changeTool,
   completeTool,
   expireTools,
+  readTodoReceipt,
   registeredTools,
   registerTools,
   toolResults,
@@ -117,6 +118,35 @@ describe('tool receipts across ownership changes', () => {
     const [stored] = await db.select().from(toolResults).where(eq(toolResults.actionId, id));
     expect(stored.receipt).toBe('sealed result');
     expect(stored).not.toHaveProperty('activation');
+  });
+
+  it('scopes an approved todo receipt to the turn that actually executed it', async () => {
+    const request = job('todo');
+    const [entry] = await registerTools(db, owner, [{ ...request, todoCallStreak: 0 }]);
+    expect(entry.todoCallStreak).toBe(0);
+    await changeTool(db, entry.id, { ownerTurn: 'successor', status: 'claimed' }, turnId);
+    const read = (id: string) => readTodoReceipt(db, owner, id, entry.key);
+    expect(await read('successor')).toBeUndefined();
+    await completeTool(db, owner, {
+      actionId: entry.id,
+      dispatchId: entry.dispatchId,
+      receiptId: 'todo-result',
+      receipt: 'private list',
+      digest: 'digest',
+      acceptedSeq: 1,
+      todo: { callId: 'call' },
+    });
+    await changeTool(db, entry.id, { status: 'completed' }, 'successor');
+    expect(await read('successor')).toEqual({
+      actionId: entry.id,
+      dispatchId: entry.dispatchId,
+      receipt: 'private list',
+    });
+    expect(await read(turnId)).toBeUndefined();
+    expect(await readTodoReceipt(db, { userId: 'other' }, 'successor', entry.key)).toBeUndefined();
+    expect(
+      await readTodoReceipt(db, { ...owner, workspaceId: 'foreign' }, 'successor', entry.key),
+    ).toBeUndefined();
   });
 
   it('approves a single item, rolls back stale decisions and closes sibling reviews separately', async () => {

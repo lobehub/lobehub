@@ -2,6 +2,7 @@ import { isDesktop } from '@lobechat/const';
 import {
   getMcpFormDefaults,
   getMcpFormOptions,
+  parseMcpElicitationUrl,
   validateMcpElicitationResponse,
 } from '@lobechat/mcp-elicitation/form';
 import { Button, Flexbox, Input, InputNumber, Select, Switch, Text } from '@lobehub/ui';
@@ -27,10 +28,12 @@ export function McpRequestForm({
   const fieldPrefixId = useId();
   const [values, setValues] = useState(() => getMcpFormDefaults(request));
   const [error, setError] = useState<'open' | string[]>();
-  const [opened, setOpened] = useState(false);
-  const url = request.mode === 'url' ? new URL(request.url) : undefined;
+  const [openedUrl, setOpenedUrl] = useState<string>();
+  const url = request.mode === 'url' ? parseMcpElicitationUrl(request.url) : undefined;
+  const opened = !!url && openedUrl === url.href;
+  const openError = error === 'open' || (request.mode === 'url' && !url);
   const accept = async () => {
-    if (disabled || (url && !opened)) return;
+    if (disabled || (request.mode === 'url' && !opened)) return;
     const response: ElicitResult =
       request.mode === 'url' ? { action: 'accept' } : { action: 'accept', content: values };
     const errors = validateMcpElicitationResponse(request, response);
@@ -42,7 +45,7 @@ export function McpRequestForm({
   };
   const open = async () => {
     if (!url || disabled) return;
-    setOpened(false);
+    setOpenedUrl(undefined);
     setError(undefined);
     try {
       if (isDesktop) await electronSystemService.openExternalLink(url.href);
@@ -52,7 +55,7 @@ export function McpRequestForm({
         // confirmed by the user and MCP server, never inferred from this handle.
         external?.blur();
       }
-      setOpened(true);
+      setOpenedUrl(url.href);
     } catch {
       // The failing URL may contain private authorization parameters.
       setError('open');
@@ -139,9 +142,9 @@ export function McpRequestForm({
           );
         })
       )}
-      {error && (
-        <InlineErrorText detail={error === 'open' ? undefined : error.join('\n')}>
-          {t(error === 'open' ? 'mcpElicitation.openError' : 'mcpElicitation.checkValues')}
+      {(openError || error) && (
+        <InlineErrorText detail={Array.isArray(error) ? error.join('\n') : undefined}>
+          {t(openError ? 'mcpElicitation.openError' : 'mcpElicitation.checkValues')}
         </InlineErrorText>
       )}
       <Flexbox horizontal gap={8} wrap="wrap">

@@ -73,6 +73,8 @@ export async function appendCommand(
   const next = {
     ...state,
     acceptedSeq: seq,
+    // A queued follow-up belongs to a different turn.
+    ...(input.kind === 'steer' && { todoCallStreak: undefined }),
     stopRequested: state.stopRequested || input.kind === 'stop',
     ...(parked && {
       waitDurationMs:

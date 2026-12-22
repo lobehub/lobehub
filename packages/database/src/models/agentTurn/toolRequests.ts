@@ -22,6 +22,7 @@ type Job = {
   claimedEpoch?: number | null;
   claimId?: string | null;
   deadline: Date;
+  todoCallStreak?: number;
   dispatchedAt?: Date | null;
   dispatchId: string;
   executor: string;
@@ -40,6 +41,8 @@ type Job = {
 // Private host evidence is never part of the worker's receipt or the
 // assistant text. Its scope is the same accepted call and transaction.
 export type BuiltinEvidence = {
+  // The receipt already holds the list. A host-only marker identifies valid snapshots.
+  todo?: { callId: string };
   activation?: Pick<StepActivatedSkill, 'id' | 'name'>;
   work?: {
     intent: WorkRegistrationIntent;
@@ -76,6 +79,7 @@ const actionFields = {
   resourceVersion: field<string | null>('resourceVersion'),
   dispatchId: sql<string>`${taskData}->>'dispatchId'`.as('tool_dispatch'),
   executor: field<string>('executor'),
+  todoCallStreak: sql<number | null>`(${taskData}->>'todoCallStreak')::int`.as('tool_todo_streak'),
   waitInTurn: sql<boolean>`(${taskData}->>'waitInTurn')::boolean`.as('tool_wait'),
   status: sql<LoopActionStatus>`${tasks.status}`.as('tool_status'),
   version: integerField('version'),
@@ -232,6 +236,36 @@ export async function expireTools(
     !!ids,
   );
   return closed;
+}
+
+// Resolve the exact host-accepted receipt by primary key. Recheck its scope
+// and evidence before returning the private result, including after a restart.
+export async function readTodoReceipt(
+  db: LobeChatDatabase,
+  owner: TaskOwner,
+  turnId: string,
+  key: string,
+) {
+  const [row] = await db
+    .select({
+      actionId: sql<string>`${taskData}->>'actionId'`,
+      dispatchId: sql<string>`${taskData}->>'dispatchId'`,
+      receipt: sql<string>`${taskData}->>'receipt'`,
+    })
+    .from(tasks)
+    .where(
+      and(
+        byTask(taskTypes.tool, key),
+        // Approval after a seal moves execution to a successor. The registration's
+        // immutable origin still belongs to the predecessor.
+        eq(tasks.inferenceId, turnId),
+        eq(tasks.status, 'completed'),
+        eq(tasks.userId, owner.userId),
+        sql`${taskData} @> ${JSON.stringify({ executor: 'adapter', todo: {} })}::jsonb`,
+        sql`${tasks.workspaceId} IS NOT DISTINCT FROM ${owner.workspaceId ?? null}`,
+      ),
+    );
+  return row;
 }
 
 // The existing metadata GIN narrows the selection to this turn and

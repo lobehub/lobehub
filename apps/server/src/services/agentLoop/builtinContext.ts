@@ -1,19 +1,29 @@
-import { extractActivatedSkillsFromMessages } from '@lobechat/agent-runtime';
+import {
+  extractActivatedSkillsFromMessages,
+  isTodoMutationCall,
+  normalizeTodosState,
+} from '@lobechat/agent-runtime';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { isDeviceCapablePlan, type StepActivatedSkill } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
-import { type BuiltinEvidence, builtinEvidence } from '@/database/models/agentTurn/toolRequests';
+import {
+  type BuiltinEvidence,
+  builtinEvidence,
+  readTodoReceipt,
+} from '@/database/models/agentTurn/toolRequests';
 import { ProjectModel } from '@/database/models/project';
 import { topics } from '@/database/schemas';
+import { ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import type { Plan, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { resolveTurnProjectId } from '../aiAgent/pipeline/topicProject';
 import type { ToolExecutionResult } from '../toolExecution/types';
+import { readSelectedHistory } from './history';
 import type { PlanTurn } from './plan';
 import type { HostSources } from './sources';
-import { type LockedTurn, revoked } from './state';
+import { decode, fenced, type LockedTurn, revoked, sha256 } from './state';
 
 function skillRef(skill?: Record<string, unknown> | StepActivatedSkill) {
   if (typeof skill?.name !== 'string' || !skill.name.trim()) return;
@@ -54,7 +64,11 @@ export function collectBuiltinEvidence(
         intent: result.workRegistration,
       }
     : undefined;
-  if (activation || work) return { activation, work };
+  const todo =
+    isTodoMutationCall(tool.namespace, tool.apiName) && normalizeTodosState(result.state?.todos, '')
+      ? { callId }
+      : undefined;
+  if (activation || work || todo) return { activation, work, todo };
 }
 
 async function activatedSkills(turn: LockedTurn, sources?: HostSources) {
@@ -117,11 +131,42 @@ async function currentProject({ db, row }: LockedTurn, sources: HostSources) {
   return project.id;
 }
 
+// The document is a best-effort mirror. In particular, [] must override
+// a stale Plan, while undefined leaves legacy document fallback intact.
+async function currentTodos(turn: LockedTurn) {
+  const { db, row } = turn;
+  if (turn.state.todoReceiptKey) {
+    const last = await readTodoReceipt(db, row, row.id, turn.state.todoReceiptKey);
+    if (!last) fenced();
+    const result = decode(ReceiptSchema, last.receipt);
+    if (
+      result.status !== 'completed' ||
+      result.actionId !== last.actionId ||
+      result.dispatchId !== last.dispatchId ||
+      Buffer.from(result.resultDigest).toString('hex') !== sha256(result.resultJson)
+    )
+      fenced();
+    const todos = normalizeTodosState(JSON.parse(result.resultJson)?.state?.todos, '');
+    if (!todos) fenced();
+    return todos.items;
+  }
+
+  const selected = await readSelectedHistory(turn, undefined, 'todos');
+  for (let i = selected.length - 1; i >= 0; i--) {
+    const item = selected[i];
+    if (!item.todo || !isTodoMutationCall(item.identifier ?? undefined, item.apiName ?? undefined))
+      continue;
+    const todos = normalizeTodosState(item.todo, '');
+    if (todos) return todos.items;
+  }
+}
+
 export async function builtinContext(
   turn: LockedTurn,
   plan: Plan,
   tool: ToolDefinition,
   sources?: HostSources,
+  todoCallStreak?: number | null,
 ) {
   const { row, state } = turn;
   const executionPlan = state.agentShare ? undefined : sources?.executionPlan;
@@ -134,6 +179,11 @@ export async function builtinContext(
   if (device && (!sources?.canUseDevice || (directory && device !== directory.deviceId))) revoked();
   const tools = effectiveManifests(plan.tools);
   return {
+    ...(!state.agentShare &&
+      todoCallStreak != null && {
+        currentTodos: await currentTodos(turn),
+        todoCallStreak,
+      }),
     activatedSkills:
       !state.agentShare && tool.namespace === SkillsIdentifier && tool.apiName === 'execScript'
         ? await activatedSkills(turn, sources)

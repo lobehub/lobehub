@@ -58,7 +58,11 @@ const scope = ({ row }: SpineSource) =>
 
 /** Walk the chosen parent chain in the database. In particular, sibling
  * regenerations and other workspace topics never enter the model request. */
-export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {
+export async function readSelectedHistory(
+  turn: SpineSource,
+  selectedHead?: string,
+  projection: 'messages' | 'todos' = 'messages',
+) {
   const { db, row, state } = turn;
   const head = selectedHead ?? row.appContext?.sourceMessageId;
   if (!row.topicId || !head) fenced();
@@ -100,6 +104,7 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
   ) SELECT id,parent_id FROM chain`;
   const rows = await readSpine(db, {
     actor: row.userId,
+    projection,
     chain,
     extend,
     head,
@@ -110,6 +115,16 @@ export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: s
     where,
   });
   if (!extended && rows.at(-1)?.role !== 'user') fenced();
+  return rows;
+}
+
+export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {
+  const { db, row, state } = turn;
+  const head = selectedHead ?? row.appContext?.sourceMessageId;
+  if (!row.topicId || !head) fenced();
+  const extended = !!state.branchId || !!selectedHead;
+  const rows = await readSelectedHistory(turn, selectedHead);
+  if (!rows.length) return [];
   const history: ModelMessage[] = [];
   const marked: string[] = [];
   const render = composerContent(row.userId);

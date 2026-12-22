@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PendingMcpElicitation } from '@/services/mcpElicitation';
 
 import { McpElicitationForm } from './McpElicitationForm';
+import { McpRequestForm } from './McpRequestForm';
 
 const probes = vi.hoisted(() => ({ resolve: vi.fn(), refresh: vi.fn(), mutate: vi.fn() }));
 vi.mock('@/services/mcpElicitation', () => ({
@@ -125,4 +126,54 @@ it('resets requestIndex, partial answers and form state at every batch boundary'
   expect(probes.resolve.mock.calls[0][2]).toEqual({
     new: { action: 'accept', content: { newField: 'new-answer' } },
   });
+});
+
+it.each([
+  'not a URL',
+  'file:///private/deployment',
+  'http://remote.test/auth',
+  'https://user:pass@remote.test/',
+])(
+  'keeps a restored request with an invalid target cancellable and never renders the target (%s)',
+  (url) => {
+    const onResponse = vi.fn();
+    const view = render(
+      <McpRequestForm
+        disabled={false}
+        request={{ mode: 'url', message: 'Connect', elicitationId: 'id', url }}
+        onResponse={onResponse}
+      />,
+    );
+    expect(view.getByText('mcpElicitation.openError')).toBeTruthy();
+    expect(view.queryByText('mcpElicitation.open')).toBeNull();
+    expect(view.container.textContent).not.toContain(url);
+    fireEvent.click(view.getByText('mcpElicitation.continue'));
+    expect(onResponse).not.toHaveBeenCalled();
+    fireEvent.click(view.getByText('mcpElicitation.decline'));
+    expect(onResponse).toHaveBeenCalledWith({ action: 'decline' });
+  },
+);
+
+it('requires a new explicit open after the URL changes', async () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  try {
+    const onResponse = vi.fn();
+    const formFor = (url: string) => (
+      <McpRequestForm
+        disabled={false}
+        request={{ mode: 'url', message: 'Connect', elicitationId: 'id', url }}
+        onResponse={onResponse}
+      />
+    );
+    const view = render(formFor('https://example.com/start'));
+    fireEvent.click(view.getByText('mcpElicitation.open'));
+    await view.findByText('mcpElicitation.return');
+    expect(open).toHaveBeenCalledWith('https://example.com/start', '_blank', 'noopener,noreferrer');
+    view.rerender(formFor('https://example.com/second'));
+    fireEvent.click(view.getByText('mcpElicitation.continue'));
+    expect(onResponse).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(1);
+  } finally {
+    open.mockRestore();
+  }
 });

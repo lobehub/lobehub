@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TrpcClient } from '../../api/client';
@@ -10,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   unsubscribe: vi.fn(),
 }));
+vi.mock('node:timers/promises', { spy: true });
 vi.mock('../../api/agentLoop', () => ({ readLoopView: mocks.read }));
 vi.mock('@lobechat/agent-gateway-client', () => ({
   GatewayMuxClient: class {
@@ -59,7 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
-  vi.useRealTimers();
+  vi.mocked(delay).mockReset();
   mocks.listeners.clear();
   mocks.read.mockReset();
 });
@@ -111,8 +114,13 @@ describe('followLoopRun', () => {
     mocks.read.mockResolvedValue(view);
     const waiting = follow(controller.signal);
     await vi.waitFor(() => expect(mocks.listeners.has('agent_event')).toBe(true));
+    const [ms, , options] = vi.mocked(delay).mock.calls.at(-1)!;
+    expect(ms).toBe(10_000);
+    expect(options?.signal?.aborted).toBe(false);
     controller.abort();
+    expect(options?.signal?.aborted).toBe(true);
     expect(await waiting).toEqual({ kind: 'unknown' });
+    expect(mocks.read).toHaveBeenCalledTimes(1);
     expect(mocks.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -125,7 +133,6 @@ describe('followLoopRun', () => {
   });
 
   it('returns a parked MCP challenge without opening the gateway', async () => {
-    vi.useFakeTimers();
     mocks.read
       .mockResolvedValueOnce({
         ...view,
@@ -133,9 +140,8 @@ describe('followLoopRun', () => {
         pendingActions: [{ status: 'claimed', inputRequired: true }],
       })
       .mockResolvedValueOnce({ ...view, status: 'done' });
-    const following = follow();
-    await vi.advanceTimersByTimeAsync(11000);
-    expect(await following).toEqual({ kind: 'waiting_for_human', status: 'waiting_for_human' });
+    expect(await follow()).toEqual({ kind: 'waiting_for_human', status: 'waiting_for_human' });
+    expect(delay).not.toHaveBeenCalled();
     expect(mocks.options).not.toHaveBeenCalled();
   });
 
@@ -203,11 +209,10 @@ describe('followLoopRun', () => {
   });
 
   it('uses bounded recovery if a view cannot be read', async () => {
-    vi.useFakeTimers();
+    vi.mocked(delay).mockResolvedValue(undefined);
     mocks.read.mockRejectedValue(new Error('unavailable'));
-    const pending = follow();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect((await pending).kind).toBe('unknown');
+    expect((await follow()).kind).toBe('unknown');
+    expect(vi.mocked(delay).mock.calls.map(([ms]) => ms)).toEqual([2000, 2000]);
     expect(mocks.read).toHaveBeenCalledTimes(3);
   });
 });

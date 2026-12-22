@@ -656,8 +656,15 @@ describe('coordinated multi-run turn', () => {
     ).toMatchObject([{ action: { type: 'approve' }, actorId: userId, status: 'completed' }]);
     expect(next.turnId).not.toEqual(turnId);
     const request = acquireRequest(next.turnId, 2n);
-    expect((await store.acquire(request)).originActionId).toEqual(actionId);
-    expect((await store.acquire(request)).originActionId).toEqual(actionId);
+    const first = await store.acquire(request);
+    expect(first.originActionId).toEqual(actionId);
+    const replayed = await store.acquire(request);
+    expect(replayed).toMatchObject({
+      acceptedSeq: first.acceptedSeq,
+      epoch: first.epoch,
+      historyRev: first.historyRev,
+      originActionId: actionId,
+    });
     expect(await reconnect()).toMatchObject({
       pendingFollowUp: false,
       successorTurnId: next.turnId,

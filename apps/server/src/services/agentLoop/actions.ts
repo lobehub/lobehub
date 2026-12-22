@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
-import { TOOL_CALL_BURST_LIMIT } from '@lobechat/agent-runtime';
+import { isTodoMutationCall, TOOL_CALL_BURST_LIMIT } from '@lobechat/agent-runtime';
 import type { LoopActionDecision } from '@lobechat/types';
 import Ajv from 'ajv';
 import { eq } from 'drizzle-orm';
@@ -204,6 +204,7 @@ async function prepareRegistration(
   }> = [];
   let counters: Record<string, number> | undefined;
   let orderedGroup = false;
+  let todoCallStreak = state.todoCallStreak ?? 0;
   const values = proposals.map((proposal, index) => {
     const { actionId, call, definitionVersion, dispatchId, deadlineMs } = proposal;
     if (
@@ -249,6 +250,15 @@ async function prepareRegistration(
       limited = count >= tool.maxCallsPerOperation;
       if (!limited) counters[key] = count + 1;
     }
+    // Count in emission order, before approvals or worker scheduling can
+    // reorder completion. An idempotent registration returned above.
+    const todo =
+      isTodoMutationCall(tool.namespace, tool.apiName) &&
+      tool.executor === 'adapter' &&
+      tool.scopes[0] === 'builtin' &&
+      tool.scopes[1] === 'builtin';
+    const precedingTodos = todo ? todoCallStreak : undefined;
+    todoCallStreak = todo ? todoCallStreak + 1 : 0;
     if (tool.ordered || tool.serializeBy) orderedGroup = true;
     if (!limited && tool.executor === 'device') {
       const wire = deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
@@ -258,6 +268,7 @@ async function prepareRegistration(
       }
     }
     return {
+      todoCallStreak: precedingTodos,
       deadline: new Date(Number(deadlineMs)),
       dispatchId,
       executor: tool.executor,
@@ -312,7 +323,11 @@ async function prepareRegistration(
   await scheduleDeadlines(turn, values);
   await writeState(
     turn,
-    counters ? { ...state, toolCallCounts: counters } : state,
+    {
+      ...state,
+      ...(counters && { toolCallCounts: counters }),
+      todoCallStreak: todoCallStreak || undefined,
+    },
     inserted.length,
   );
   const index = new Map(inserted.map((item) => [item.id, item]));
@@ -635,6 +650,17 @@ export async function record(
     commandId: 'receipt:' + dispatchId,
     kind: 'receipt',
   });
+  // appendCommand persists the cursor in the same transaction as the
+  // receipt. Late evidence, replays and failed calls never move it.
+  if (
+    !evidenceOnly &&
+    state.phase !== 'committed' &&
+    stored.executor === 'adapter' &&
+    status === 'completed' &&
+    evidence?.todo
+  ) {
+    turn.state = { ...state, todoReceiptKey: stored.key };
+  }
   const queued = evidenceOnly
     ? { eventId: undefined, result: { acceptedSeq: state.acceptedSeq } }
     : state.phase === 'committed'

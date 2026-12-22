@@ -7,7 +7,7 @@ import { pendingEvent, watchEvent } from './delivery';
 import { loopState } from './state';
 
 type Queue = 'delivery' | 'external-usage' | 'signal';
-const limits = { 'delivery': 32, 'external-usage': 8, 'signal': 4 } as const;
+export const outboxBatchSizes = { 'delivery': 32, 'external-usage': 8, 'signal': 4 } as const;
 
 // Inserts and retry leases use PostgreSQL time. A host clock skew must
 // neither advance a lease nor hide an already due settlement.
@@ -39,7 +39,7 @@ export function dueDeliveries(
       ),
     )
     .orderBy(asc(agentLoopOutbox.nextAt), asc(agentLoopOutbox.id))
-    .limit(limits[queue])
+    .limit(outboxBatchSizes[queue])
     .for('update', { skipLocked: true });
 }
 
@@ -62,7 +62,7 @@ export async function claimBatch(db: LobeChatDatabase, deploymentId: string, que
           ),
         );
 
-    return { batch, more: batch.length === limits[queue] };
+    return { batch, more: batch.length === outboxBatchSizes[queue] };
   });
 }
 

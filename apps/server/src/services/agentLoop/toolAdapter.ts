@@ -111,7 +111,7 @@ async function begin(
     }
     const context =
       tool.executor === 'adapter' && !isCatalogTool(tool)
-        ? await builtinContext(turn, plan, tool, bundle.sources)
+        ? await builtinContext(turn, plan, tool, bundle.sources, stored.todoCallStreak)
         : undefined;
     // A stored adapter from a pre-capability plan must never call the old
     // gateway or silently run a device command in a cloud sandbox.

@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 import {
   type AgentStreamEvent,
   GatewayMuxClient,
@@ -154,12 +156,12 @@ export async function followLoopRun(
   let mux: GatewayMuxClient | undefined;
   let subscription: OperationSubscription | undefined;
   let attempted = false;
-  let wake: (() => void) | undefined;
+  let waiting: AbortController | undefined;
   let requested = true;
   let misses = 0;
   const refresh = () => {
     requested = true;
-    wake?.();
+    waiting?.abort();
   };
   signal?.addEventListener('abort', refresh, { once: true });
   const subscribe = async () => {
@@ -219,17 +221,18 @@ export async function followLoopRun(
   };
   try {
     while (!signal?.aborted) {
-      if (!requested)
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, subscription?.active ? 10_000 : 2000);
-          wake = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-        });
+      if (!requested) {
+        waiting = new AbortController();
+        try {
+          await delay(subscription?.active ? 10_000 : 2000, undefined, { signal: waiting.signal });
+        } catch (error) {
+          if (!waiting.signal.aborted) throw error;
+        } finally {
+          waiting = undefined;
+        }
+      }
       if (signal?.aborted) break;
       requested = false;
-      wake = undefined;
       let view: LoopViewSnapshot;
       try {
         view = await readLoopView(operationId, signal);
