@@ -6,6 +6,7 @@ import {
   getHeteroSessionBindingKeyForWorkingDirectory,
   getHeteroSessionIdForWorkingDirectory,
   getHeteroSessionsInOtherWorkingDirectories,
+  type HeteroSessionInOtherWorkingDirectory,
 } from '@/helpers/heteroSessionByWorkingDirectory';
 
 export type HeteroResumeBlockedReason = 'binding_changed' | 'cwd_changed' | 'missing_bound_cwd';
@@ -144,6 +145,12 @@ export const resolveHeteroResumeWithCarryover = (
   options: Parameters<typeof resolveHeteroResume>[2] & {
     /** The agent about to run; absent resolves only the current cwd's own session. */
     agentType: string | undefined;
+    /**
+     * Session of the topic's latest agent reply (`getLatestHeteroSessionId`).
+     * Picks which other directory's session holds the latest turns; without
+     * it, only a topic with a single such session resumes one.
+     */
+    latestSessionId?: string;
   },
 ): HeteroResumeDecision => {
   const decision = resolveHeteroResume(metadata, currentWorkingDirectory, options);
@@ -163,15 +170,19 @@ export const resolveHeteroResumeWithCarryover = (
           sessionId: carriedSessionId,
         },
       ]
-    : getHeteroSessionsInOtherWorkingDirectories(metadata, currentWorkingDirectory);
-  if (candidates.length === 0) return decision;
+    : pickLatestSession(
+        getHeteroSessionsInOtherWorkingDirectories(metadata, currentWorkingDirectory),
+        options.latestSessionId,
+      );
+  if (candidates === undefined) return decision;
+  // From here the executor hands a run that resumes nothing the recent turns.
+  const handedHistory: HeteroResumeDecision =
+    decision.reason === 'binding_changed' ? decision : { ...decision, cwdChanged: false };
 
   const canResume =
     options.agentType === 'claude-code' || (options.agentType === 'codex' && !carriedSessionId);
   // An agent that cannot resume these still sees the recent turns.
-  if (!canResume) {
-    return decision.reason === 'binding_changed' ? decision : { ...decision, cwdChanged: false };
-  }
+  if (!canResume) return handedHistory;
 
   // Checked as if the session belonged to the current cwd: it is rebuilt or
   // moved there, so only the auth binding can still refuse it.
@@ -187,7 +198,23 @@ export const resolveHeteroResumeWithCarryover = (
     );
     if (restored.resumeSessionId) return restored;
   }
-  return decision;
+  return handedHistory;
+};
+
+/**
+ * The other directory's session that holds the topic's latest turns, as a
+ * one-item list; an empty list when none can be told apart, so the run starts
+ * fresh with the recent turns instead of resuming a stale session (a stale
+ * Claude Code transcript still on disk is not rebuilt, and a Codex thread
+ * never is). `undefined` when the topic has no session elsewhere at all.
+ */
+const pickLatestSession = (
+  sessions: HeteroSessionInOtherWorkingDirectory[],
+  latestSessionId: string | undefined,
+): HeteroSessionInOtherWorkingDirectory[] | undefined => {
+  if (sessions.length === 0) return;
+  if (latestSessionId) return sessions.filter((session) => session.sessionId === latestSessionId);
+  return sessions.length === 1 ? sessions : [];
 };
 
 /** Session errors a fresh (non-resumed) CLI session recovers from. */

@@ -1,4 +1,4 @@
-import type { ChatTopicMetadata } from '@lobechat/types';
+import type { ChatTopicMetadata, UIChatMessage } from '@lobechat/types';
 
 export const getHeteroWorkingDirectoryKey = (workingDirectory: string | undefined): string =>
   workingDirectory ?? '';
@@ -94,4 +94,19 @@ export const getHeteroSessionsInOtherWorkingDirectories = (
   }
 
   return sessions;
+};
+
+/**
+ * The CLI session the topic's most recent agent reply ran under, read from the
+ * per-message `metadata.heteroSessionId` stamp. Unlike the per-cwd map, whose
+ * key order is not kept by storage, this says which session holds the latest
+ * turns.
+ */
+export const getLatestHeteroSessionId = (
+  messages: Pick<UIChatMessage, 'metadata'>[] | undefined,
+): string | undefined => {
+  for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
+    const sessionId = messages![i].metadata?.heteroSessionId;
+    if (sessionId) return sessionId;
+  }
 };

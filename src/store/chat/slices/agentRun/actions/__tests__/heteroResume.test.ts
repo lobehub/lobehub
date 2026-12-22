@@ -1,6 +1,8 @@
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
+
 import {
   resolveHeteroResume,
   resolveHeteroResumeWithCarryover,
@@ -326,5 +328,54 @@ describe('resolveHeteroResumeWithCarryover after a directory switch on the same 
 
   it('only looks elsewhere when an agent is about to run', () => {
     expect(resolve(switched, undefined).resumeSessionId).toBeUndefined();
+  });
+});
+
+describe('resolveHeteroResumeWithCarryover with sessions in several other directories', () => {
+  const nativeKey = 'native:v1:claude-code';
+  // Ran in /a, then /b, then switched to /c: both sessions stay in the map, and
+  // its key order is not a reliable record of which one ran last.
+  const switchedTwice: ChatTopicMetadata = {
+    heteroSessionBindingKeyByWorkingDirectory: { '/a': nativeKey, '/b': nativeKey },
+    heteroSessionIdByWorkingDirectory: { '/a': 'session-a', '/b': 'session-b' },
+    workingDirectory: '/c',
+  };
+  const resolve = (agentType: string, latestSessionId?: string) =>
+    resolveHeteroResumeWithCarryover(switchedTwice, '/c', {
+      agentType,
+      currentBindingKey: nativeKey,
+      latestSessionId,
+    });
+
+  it.each(['claude-code', 'codex'])(
+    '%s resumes the session the latest reply ran under, not the first map entry',
+    (agentType) => {
+      expect(resolve(agentType, 'session-b').resumeSessionId).toBe('session-b');
+    },
+  );
+
+  it('starts fresh with the recent turns when the latest session is not known', () => {
+    expect(resolve('claude-code')).toEqual({ cwdChanged: false, resumeSessionId: undefined });
+  });
+
+  it('starts fresh when the latest reply ran under a session no directory here holds', () => {
+    expect(resolve('codex', 'session-in-cloud')).toEqual({
+      cwdChanged: false,
+      resumeSessionId: undefined,
+    });
+  });
+});
+
+describe('getLatestHeteroSessionId', () => {
+  it('reads the session stamped on the most recent reply', () => {
+    expect(
+      getLatestHeteroSessionId([
+        { metadata: { heteroSessionId: 'session-a' } },
+        { metadata: { heteroSessionId: 'session-b' } },
+        { metadata: {} },
+        {},
+      ]),
+    ).toBe('session-b');
+    expect(getLatestHeteroSessionId(undefined)).toBeUndefined();
   });
 });
