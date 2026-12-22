@@ -37,6 +37,9 @@ const FETCH_TIMEOUT = 60_000;
 const DOWNLOAD_TIMEOUT = 5 * 60 * 1000;
 const CHECK_INTERVAL = 60 * 60 * 1000;
 const FIRST_CHECK_DELAY = 30_000;
+/** CLI releases land several times a day; stable takes at most one of them a day. */
+const STABLE_CHECK_GAP = 24 * 60 * 60 * 1000;
+const LOAD_FAILURES_DIR = 'failed';
 export const CLI_CHECK_REQUEST = 'check-request';
 export const CLI_LAST_CHECK = 'last-check.json';
 
@@ -73,7 +76,7 @@ export class CliUpdateManager {
   private readonly builtinVersion: string | null;
   private readonly compatibility: CliCompatibility;
   private readonly disabledReasons: string[];
-  private readonly scheduler = new OtaCheckScheduler(() => this.checkForUpdates(), {
+  private readonly scheduler = new OtaCheckScheduler(() => this.checkWhenDue(), {
     firstDelay: FIRST_CHECK_DELAY,
     interval: CHECK_INTERVAL,
   });
@@ -190,6 +193,30 @@ export class CliUpdateManager {
     return this.checkTask;
   };
 
+  /**
+   * Scheduled checks (launch, hourly, back online) skip on stable while the last one is recent.
+   * A failed check does not count, and a version that failed to load is replaced right away.
+   * `lh update` calls `checkForUpdates` directly, so it is never held back.
+   */
+  private checkWhenDue() {
+    const held =
+      this.activeChannel === 'stable' &&
+      this.checkedWithin(STABLE_CHECK_GAP) &&
+      !existsSync(path.join(this.otaRoot, LOAD_FAILURES_DIR));
+    if (!held) void this.checkForUpdates();
+  }
+
+  /** Read from disk, so the gap also holds across app restarts. */
+  private checkedWithin(gap: number) {
+    try {
+      const last = JSON.parse(readFileSync(path.join(this.otaRoot, CLI_LAST_CHECK), 'utf8'));
+      const elapsed = Date.now() - last.at;
+      return last.outcome !== 'failed' && elapsed >= 0 && elapsed < gap;
+    } catch {
+      return false;
+    }
+  }
+
   private async runCheck(): Promise<string | undefined> {
     if (!this.enabled) return;
     this.lastCheckAt = Date.now();
@@ -271,7 +298,7 @@ export class CliUpdateManager {
 
   /** Versions the entry could not load; each report is consumed once. */
   private async collectLoadFailures(): Promise<string[]> {
-    const dir = path.join(this.otaRoot, 'failed');
+    const dir = path.join(this.otaRoot, LOAD_FAILURES_DIR);
     let names: string[] = [];
     try {
       names = await readdir(dir);

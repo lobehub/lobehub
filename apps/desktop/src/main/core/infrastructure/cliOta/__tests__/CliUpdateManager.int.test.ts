@@ -87,10 +87,12 @@ const release = (
 const serve = (manifest: CliManifest, channel = manifest.channel) =>
   served.set(`${SERVER}/${channel}/cli/latest.json`, Buffer.from(JSON.stringify(manifest)));
 
-const loadManager = async (options: { node?: string; shell?: object | null } = {}) => {
+const loadManager = async (
+  options: { channel?: string; node?: string; shell?: object | null } = {},
+) => {
   vi.resetModules();
   const { CliUpdateManager } = await import('../CliUpdateManager');
-  const app = { storeManager: { get: vi.fn(() => 'stable') } };
+  const app = { storeManager: { get: vi.fn(() => options.channel ?? 'stable') } };
   const manager = new CliUpdateManager(app as never, {
     builtinScript: path.join(builtinDir, 'dist', 'index.js'),
     compatibility: { hostApi: 1, node: options.node ?? '22.20.0' },
@@ -276,6 +278,77 @@ describe('CliUpdateManager', () => {
     expect(
       JSON.parse(readFileSync(path.join(otaRoot(), 'versions', '1.4.0', 'package.json'), 'utf8')),
     ).toEqual({ name: '@lobehub/cli', type: 'module', version: '1.4.0' });
+  });
+
+  describe('scheduled checks', () => {
+    const HOUR = 60 * 60 * 1000;
+    const managers: { stop: () => void }[] = [];
+
+    /** Launch the app and let its first scheduled check run. */
+    const launch = async (channel?: string) => {
+      const manager = await loadManager({ channel });
+      managers.push(manager);
+      manager.startScheduledChecks();
+      const pass = async (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        await (manager as unknown as { checkTask: Promise<unknown> }).checkTask;
+      };
+      await pass(30_000);
+      return pass;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+    });
+
+    afterEach(() => {
+      for (const manager of managers.splice(0)) manager.stop();
+      vi.useRealTimers();
+    });
+
+    it('takes at most one update a day on stable, across restarts', async () => {
+      serve(release('1.1.0'));
+      const pass = await launch();
+      expect(pointer().current).toBe('1.1.0');
+
+      serve(release('1.2.0'));
+      await pass(5 * HOUR);
+      expect(pointer().current).toBe('1.1.0');
+
+      const passAfterRestart = await launch();
+      expect(pointer().current).toBe('1.1.0');
+      await passAfterRestart(19 * HOUR);
+      expect(pointer().current).toBe('1.2.0');
+    });
+
+    it('keeps checking every hour on the other channels', async () => {
+      serve(release('1.1.0', {}, 'canary'));
+      const pass = await launch('canary');
+      serve(release('1.2.0', {}, 'canary'));
+      await pass(HOUR);
+      expect(pointer().current).toBe('1.2.0');
+    });
+
+    it('retries a failed stable check within the hour', async () => {
+      serve({ ...release('1.1.0'), version: '9.9.9' });
+      const pass = await launch();
+      expect(pointer().current).toBeNull();
+      serve(release('1.1.0'));
+      await pass(HOUR);
+      expect(pointer().current).toBe('1.1.0');
+    });
+
+    it('does not leave stable on a version that fails to load until the next day', async () => {
+      serve(release('1.1.0'));
+      const pass = await launch();
+      mkdirSync(path.join(otaRoot(), 'failed'), { recursive: true });
+      writeFileSync(path.join(otaRoot(), 'failed', '1.1.0'), 'SyntaxError');
+      serve(release('1.2.0'));
+      await pass(HOUR);
+      expect(pointer()).toMatchObject({ blacklist: ['1.1.0'], current: '1.2.0' });
+    });
   });
 
   it('is disabled without a shell', async () => {
