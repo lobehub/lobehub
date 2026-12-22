@@ -94,4 +94,16 @@ describe('MemoryManifest', () => {
       Object.values(MemoryApiName).sort(),
     );
   });
+
+  it('gates recording on what a new conversation would need', () => {
+    const gate = systemPrompt.slice(
+      systemPrompt.indexOf('<worth_remembering>'),
+      systemPrompt.indexOf('</worth_remembering>'),
+    );
+
+    expect(gate).toContain('would knowing this change the answer');
+    expect(gate).toContain('cannot be looked up elsewhere');
+    expect(gate).toContain('explicitly asks you to remember');
+    expect(systemPrompt).not.toContain('err on the side of allowing extraction');
+  });
 });
