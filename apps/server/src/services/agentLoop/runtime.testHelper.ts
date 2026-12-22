@@ -176,11 +176,19 @@ const client = {
       const prior = mock.scheduled.get(key(q));
       if (q.lease && q.lease !== prior?.lease) conflict();
       if (!q.lease && prior) {
-        if (!Buffer.from(q.payload!).equals(Buffer.from(prior.payload)))
+        // The service digests the commit gate together with the payload.
+        if (
+          !Buffer.from(q.payload!).equals(Buffer.from(prior.payload)) ||
+          !!q.afterCommit !== prior.afterCommit
+        )
           throw new ConnectError('conflict', Code.AlreadyExists);
         return { accepted: false };
       }
-      mock.scheduled.set(key(q), { ...q, lease: '' } as ScheduleRequest);
+      mock.scheduled.set(key(q), {
+        ...q,
+        afterCommit: !!q.afterCommit,
+        lease: '',
+      } as ScheduleRequest);
       return { accepted: true };
     },
     due: async (q) => {
