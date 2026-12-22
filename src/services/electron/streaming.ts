@@ -32,6 +32,11 @@ class ElectronStreamingService {
     return this.ipc.streaming.fitViewerWindow(params);
   }
 
+  /** The USDZ package of a foldable iPhone from this Mac's Xcode, if it has one. */
+  readFoldableModel(): Promise<Uint8Array | undefined> {
+    return this.ipc.streaming.readFoldableModel();
+  }
+
   restartApp() {
     return this.ipc.streaming.restartApp();
   }

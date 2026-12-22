@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { DeviceScene } from './client/deviceScene';
 import { loadDeviceScene } from './client/loadDeviceScene';
+import { loadFoldableModel } from './client/loadFoldableModel';
 import type { ViewerClient } from './client/ViewerClient';
 import HingeSlider from './HingeSlider';
 
@@ -54,13 +55,17 @@ const DeviceStage = memo<DeviceStageProps>(
       let stop = () => {};
 
       const start = async () => {
-        const { DeviceScene } = await loadDeviceScene();
+        const [{ DeviceScene }, foldableModel] = await Promise.all([
+          loadDeviceScene(),
+          body.fold ? loadFoldableModel() : undefined,
+        ]);
         if (disposed) return;
         // A canvas whose context was released cannot get another, so each scene brings its own.
         const canvas = document.createElement('canvas');
         Object.assign(canvas.style, { display: 'block', height: '100%', width: '100%' });
         const scene = new DeviceScene(canvas, picture, body, {
           flat: startsFlat.current,
+          foldableModel,
           insetBottom: body.fold ? SLIDER_ROOM_PX : 0,
           onFacingFront: setFacingFront,
           // Within the frame that was just drawn, or both pictures are seen for one.

@@ -222,7 +222,8 @@ export interface ScreenSurface {
   height: number;
   /** Where the display is in the body; `mesh` itself may be on its way there. */
   home: Matrix4;
-  mesh: Mesh;
+  /** Drawn itself, or only the place of a part that `pictureMoved` draws. */
+  mesh: Object3D;
   u: [from: number, to: number];
   width: number;
 }
@@ -236,6 +237,8 @@ export interface DeviceModel {
   occluders: Mesh[];
   /** The display the picture is on, as a whole. */
   readonly picture: PictureShape;
+  /** To be told once the `lit` surfaces have been placed. */
+  pictureMoved?: () => void;
   /** The box to fit in view; `front` is how far it reaches toward the eye. */
   readonly view: { front: number; height: number; width: number };
 }
