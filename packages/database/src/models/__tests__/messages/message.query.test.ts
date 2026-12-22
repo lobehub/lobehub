@@ -1301,7 +1301,6 @@ describe('MessageModel Query Tests', () => {
       expect(result[0].id).toBe('inbox-msg-1');
       expect(result[1].id).toBe('inbox-msg-2');
     });
- 
 
     it('should query inbox messages with null topicId when no sessionId specified', async () => {
       await serverDB.insert(sessions).values([{ id: 'session1', userId }]);
