@@ -15,6 +15,7 @@ import {
 } from '@lobechat/electron-client-ipc/streaming';
 
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
+import type { ClipboardSyncPreference } from './clipboardSyncPreference';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
 import { attachPointerInput } from './pointerInput';
 import type { RemoteCursor } from './remoteCursor';
@@ -75,6 +76,8 @@ export interface ViewerSnapshot {
   /** A Simulator the publisher is booting for this viewer, or failed to. */
   boot?: { state: 'booting' | 'failed'; udid: string };
   clipboardBusy?: 'fetch' | 'send';
+  /** The clipboard sync switch; undefined where this viewer does not offer it. */
+  clipboardSync?: boolean;
   connection: ViewerConnection;
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
@@ -106,9 +109,20 @@ export type ClipboardNotice =
   | 'localEmpty'
   | 'readFailed'
   | 'sent'
+  | 'syncFailed'
+  | 'syncOutdated'
+  | 'syncTooLarge'
   | 'writeFailed';
 
+const SYNC_NOTICE = {
+  'failed': 'syncFailed',
+  'outdated': 'syncOutdated',
+  'too-large': 'syncTooLarge',
+} as const satisfies Record<string, ClipboardNotice>;
+
 export interface ViewerClientOptions {
+  /** Offers clipboard sync and keeps its switch; it needs a viewer on a Mac. */
+  clipboardSync?: ClipboardSyncPreference;
   /** Transient outcomes the page shows as a toast; `detail` is the system's own message. */
   onClipboardNotice: (notice: ClipboardNotice, detail?: string) => void;
   /** The pixel size of each source the publisher starts streaming, so the window can fit it. */
@@ -131,6 +145,9 @@ export class ViewerClient {
     stats: { decodeMs: 0, fps: 0, hostToViewerMs: 0, probe: '' },
     unlocking: false,
   };
+  /** Whether the host was last told that the viewer is in the stream with clipboard sync on. */
+  private clipboardSyncActive = false;
+  private focused = false;
   private nextFileId = 1;
   private readonly cursorImages = new Map<string, string>();
   private pendingUnlock?: Promise<UnlockOutcome>;
@@ -159,6 +176,7 @@ export class ViewerClient {
   private timer?: ReturnType<typeof setInterval>;
 
   constructor(private readonly options: ViewerClientOptions) {
+    this.snapshot.clipboardSync = options.clipboardSync?.read();
     if (options.probe) {
       this.probe = new TapProbe(
         (input) => this.sendInput(input),
@@ -182,6 +200,9 @@ export class ViewerClient {
   connect() {
     if (this.timer) return;
     window.addEventListener('message', this.onWindowMessage);
+    window.addEventListener('focus', this.onFocusChange);
+    window.addEventListener('blur', this.onFocusChange);
+    this.focused = document.hasFocus();
     window.postMessage(STREAM_VIEWER_PORT_REQUEST, '*');
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
@@ -189,6 +210,8 @@ export class ViewerClient {
   /** Ends this viewer's side: no more messages either way, and the port is closed. */
   dispose() {
     window.removeEventListener('message', this.onWindowMessage);
+    window.removeEventListener('focus', this.onFocusChange);
+    window.removeEventListener('blur', this.onFocusChange);
     clearInterval(this.timer);
     this.timer = undefined;
     this.port?.close();
@@ -265,6 +288,29 @@ export class ViewerClient {
   fetchClipboard() {
     this.set({ clipboardBusy: 'fetch' });
     this.send({ type: 'clipboard-fetch' });
+  }
+
+  setClipboardSync(enabled: boolean) {
+    this.options.clipboardSync?.write(enabled);
+    this.set({ clipboardSync: enabled });
+  }
+
+  private onFocusChange = (event: FocusEvent) => {
+    this.focused = event.type === 'focus';
+    this.updateClipboardSync();
+  };
+
+  /**
+   * Clipboards are synced only while the user is in the streamed desktop, so nothing copied there
+   * in the meantime replaces what they copy elsewhere on this device.
+   */
+  private updateClipboardSync() {
+    const { clipboardSync, connection, streaming } = this.snapshot;
+    const active =
+      !!clipboardSync && this.focused && connection === 'connected' && isDesktopValue(streaming);
+    if (active === this.clipboardSyncActive) return;
+    this.clipboardSyncActive = active;
+    this.send({ active, type: 'clipboard-sync' });
   }
 
   /** `path` is null for something dropped that is no file on this device, e.g. a web page's image. */
@@ -490,8 +536,12 @@ export class ViewerClient {
   }
 
   private async onClipboardResult(result: Extract<HostToViewerMessage, { type: 'clipboard' }>) {
-    this.set({ clipboardBusy: undefined });
     const notify = this.options.onClipboardNotice;
+    if (result.action === 'sync-failed') {
+      notify(SYNC_NOTICE[result.reason], result.message);
+      return;
+    }
+    this.set({ clipboardBusy: undefined });
     switch (result.action) {
       case 'sent': {
         notify('sent');
@@ -665,6 +715,7 @@ export class ViewerClient {
 
   private set(patch: Partial<ViewerSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
+    this.updateClipboardSync();
     for (const listener of this.listeners) listener();
   }
 }

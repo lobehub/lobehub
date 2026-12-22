@@ -35,8 +35,14 @@ import {
   windowFrame,
 } from '@lobechat/electron-mac-stream';
 
-import { androidClipboard, macClipboard, simulatorClipboard } from '../clipboard/backends';
+import {
+  androidClipboard,
+  macClipboard,
+  macSyncPasteboard,
+  simulatorClipboard,
+} from '../clipboard/backends';
 import { ClipboardServer } from '../clipboard/endpoints';
+import { PublisherClipboardSync } from '../clipboard/sync';
 import { AimdController } from '../congestion/aimd';
 import { FileReceiver } from '../files/receiver';
 import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
@@ -161,6 +167,13 @@ export class PublisherController {
             ? androidClipboard(this.android.setClipboard)
             : undefined,
     send: (wire) => this.session.sendClipboard(wire),
+    sync: new PublisherClipboardSync({
+      allowed: () =>
+        this.desktopAllowed &&
+        (this.current?.kind === 'display' || this.current?.kind === 'window'),
+      pasteboard: macSyncPasteboard,
+      send: (wire) => this.session.sendClipboard(wire),
+    }),
   });
 
   /** Files go to the Mac, so only a viewer being shown its desktop may send them. */
@@ -235,6 +248,7 @@ export class PublisherController {
     this.cursor.stop();
     this.screenLock.close();
     this.sources.close();
+    this.clipboard.close();
     this.files.close();
     this.session.close();
   }
