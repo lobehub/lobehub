@@ -2,7 +2,12 @@ import { create } from '@bufbuild/protobuf';
 import type { AgentSenderMetadata } from '@lobechat/types';
 import { and, eq, isNull, lt } from 'drizzle-orm';
 
-import { acceptInput, commands, linkSuccessor } from '@/database/models/agentTurn/commands';
+import {
+  acceptInput,
+  commandKey,
+  commands,
+  linkSuccessor,
+} from '@/database/models/agentTurn/commands';
 import { changeTool } from '@/database/models/agentTurn/toolRequests';
 import { TopicModel } from '@/database/models/topic';
 import { agentLoopOutbox, agentOperations, messages, topics } from '@/database/schemas';
@@ -116,6 +121,7 @@ export async function startSuccessor(
     {
       deploymentId: deployment.LOOP_DEPLOYMENT_ID,
       turnId,
+      inputKey: commandKey(scopeKey(source), 'start:' + turnId),
       digest: source.digest,
       userId: source.userId,
       slotMode,

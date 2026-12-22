@@ -25,6 +25,7 @@ import {
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
+import { profileWorkspace } from './workspaceCost.testHelper';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
@@ -274,4 +275,12 @@ it.skipIf(process.env.LOOP_TURN_PROFILE !== '1' || process.env.TEST_SERVER_DB !=
     }
   },
   1200000,
+);
+
+it.runIf(!!process.env.LOOP_WORKSPACE_PROFILE_URL)(
+  'profiles concurrent workspace admissions on a local fixture',
+  async () => {
+    await profileWorkspace(process.env.LOOP_WORKSPACE_PROFILE_URL!, deployment);
+  },
+  180_000,
 );

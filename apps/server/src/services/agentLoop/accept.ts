@@ -3,7 +3,7 @@ import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { acceptInput } from '@/database/models/agentTurn/commands';
+import { acceptInput, commandKey } from '@/database/models/agentTurn/commands';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -248,6 +248,7 @@ export async function acceptLoopTurn(
   const accepted = await withAdmission(
     deps.db,
     {
+      inputKey: commandKey(scopeKey(deps), commandId),
       slotMode,
       // Approval and steering continuations use the inbox. A direct retry
       // from history is an independent turn, even with resume=true.
@@ -379,6 +380,7 @@ export async function acceptLoopTurn(
           };
         }
 
+        if (!grant.fresh) conflict();
         const [owner] = await tx
           .select({ id: agents.id })
           .from(agents)

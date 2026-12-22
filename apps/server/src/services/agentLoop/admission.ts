@@ -7,6 +7,7 @@ import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { rebindAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
+import { commands } from '@/database/models/agentTurn/commands';
 import { agentLoopOutbox as grants, agentOperations, dueQueue } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { hasLoopState } from '@/database/utils/operationSource';
@@ -15,6 +16,7 @@ import { bindRunFee, claimRunFee, type RunFeeClaim } from '../aiAgent/pipeline/r
 import { bindRunSlot, claimRunSlot, type RunSlotClaim } from '../aiAgent/pipeline/runSlot';
 
 type Admission = {
+  inputKey: string;
   holdRequested: boolean;
   slotMode: 'enforced' | 'counted' | 'exempt';
   deploymentId: string;
@@ -64,7 +66,7 @@ const bindReservation = () => ({
  * reservation service. Its row lock fences compensation against promotion. */
 async function prepare(db: LobeChatDatabase, input: Admission) {
   const holderId = 'pending_loop_' + randomUUID();
-  const { turnId, deploymentId, ...details } = input;
+  const { turnId, deploymentId, inputKey, ...details } = input;
   const handoff: LoopReservation = {
     ...details,
     kind: 'reservation',
@@ -73,7 +75,9 @@ async function prepare(db: LobeChatDatabase, input: Admission) {
     lastError: null,
   };
   const nextAt = sql`now()+interval '2 minutes'`;
-  const eventId = 'admit:' + turnId;
+  // The operation ID includes the actor, the workspace command key does
+  // not. Competing members must not both provision a worker or fee hold.
+  const eventId = 'admit:' + inputKey;
   const [prepared] = await db
     .insert(grants)
     .values({
@@ -89,7 +93,12 @@ async function prepare(db: LobeChatDatabase, input: Admission) {
     .onConflictDoUpdate({
       target: [grants.deploymentId, grants.eventId],
       set: { handoff, nextAt, attempts: 0, ackAt: null, createdAt: sql`now()` },
-      setWhere: and(eq(grants.kind, 'admission'), eq(phase, 'released'), eq(actor, input.userId)),
+      setWhere: and(
+        eq(grants.kind, 'admission'),
+        eq(grants.turnId, turnId),
+        eq(phase, 'released'),
+        eq(actor, input.userId),
+      ),
     })
     .returning({ turnId: grants.turnId });
   if (prepared) return { turnId, deploymentId, holderId };
@@ -228,11 +237,18 @@ export async function withAdmission<T>(
   input: Admission,
   perform: (grant: Grant) => Promise<T>,
 ) {
-  const [accepted] = await db
+  // Consult the durable input after the short-lived delivery is retired.
+  // Never join a command belonging to another turn, even under a different
+  // gateway deployment. The PK remains the final arbiter at commit.
+  const prior = await db
     .select({ id: agentOperations.id })
     .from(agentOperations)
-    .where(and(eq(agentOperations.id, input.turnId), hasLoopState()));
-  const ticket = accepted ? undefined : await prepare(db, input);
+    .where(and(eq(agentOperations.id, input.turnId), hasLoopState()))
+    .unionAll(
+      db.select({ id: commands.turnId }).from(commands).where(eq(commands.id, input.inputKey)),
+    );
+  if (prior.some((item) => item.id !== input.turnId)) unavailable();
+  const ticket = prior.length ? undefined : await prepare(db, input);
   const fee: RunFeeClaim = {},
     slot: RunSlotClaim = {};
   let contacted = false;
