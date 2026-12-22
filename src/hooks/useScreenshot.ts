@@ -43,31 +43,15 @@ export const getImageUrl = async ({
   };
 
   let blob: Blob;
-
-  if (imageType === ImageType.SVG) {
-    // For SVG, we need to use the full snapdom API to get the raw SVG string
-    const result = await snapdom(width ? copy : dom, baseOptions);
-    const svgString = result.toRaw();
-    blob = new Blob([svgString], { type: 'image/svg+xml' });
-  } else {
-    // For raster formats, use toBlob directly with type option
-    const blobType = (imageType === ImageType.JPG ? 'jpg' : imageType) as 'png' | 'jpg' | 'webp';
-    const blobResult = await snapdom.toBlob(width ? copy : dom, {
+  try {
+    // For raster output SnapDOM requests image/<type> from canvas, which expects image/jpeg.
+    blob = await snapdom.toBlob(copy, {
       ...baseOptions,
-      type: blobType,
+      type: imageType === ImageType.JPG ? 'jpeg' : imageType,
     });
-
-    if (!blobResult) {
-      throw new Error('Failed to generate blob from snapdom');
-    }
-
-    blob = blobResult;
-  }
-
-  if (width && copy) copy?.remove();
-
-  if (!blob) {
-    throw new Error('Blob is undefined');
+    if (!blob) throw new Error('Failed to generate blob from snapdom');
+  } finally {
+    if (copy !== dom) copy.remove();
   }
 
   // Convert blob to data URL using FileReader
@@ -105,15 +89,17 @@ export const useScreenshot = ({
     try {
       const dataUrl = await getImageUrl({ id, imageType, width });
       const link = document.createElement('a');
-      link.download = `${BRANDING_NAME}_${title}_${dayjs().format('YYYY-MM-DD')}.${imageType}`;
+      // Some browsers fall back to PNG when WebP encoding is unavailable.
+      const extension = dataUrl.startsWith('data:image/png') ? ImageType.PNG : imageType;
+      link.download = `${BRANDING_NAME}_${title}_${dayjs().format('YYYY-MM-DD')}.${extension}`;
       link.href = dataUrl;
       link.click();
-      setLoading(false);
     } catch (error) {
       console.error('Failed to download image', error);
+    } finally {
       setLoading(false);
     }
-  }, [imageType, title]);
+  }, [id, imageType, title, width]);
 
   return {
     loading,
