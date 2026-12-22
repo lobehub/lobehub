@@ -706,7 +706,7 @@ export class ChatPortalActionImpl {
     });
   };
 
-  openDeviceStream = (params: { deviceId: string; deviceName?: string; udid?: string }): void => {
+  openDeviceStream = (params: { deviceId?: string; deviceName?: string; udid?: string }): void => {
     this.#get().pushPortalView({ ...params, type: PortalViewType.DeviceStream });
   };
 

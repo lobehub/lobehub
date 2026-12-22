@@ -121,6 +121,8 @@ export type ViewerToHostMessage =
   | { id: number; type: 'file-cancel' }
   | { id: number; type: 'file-reveal' }
   | { input: ViewerInput; type: 'input' }
+  /** Opens a foldable Simulator this far, from 0 (closed) to 180 (flat). */
+  | { angle: number; type: 'hinge' }
   | { password: string; type: 'unlock' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

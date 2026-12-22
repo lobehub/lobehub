@@ -43,6 +43,24 @@ describe('ViewerClient source selection', () => {
   };
   const selects = () => sent.filter((message) => message.type === 'select');
 
+  it('keeps which Simulator a device body belongs to', async () => {
+    const body = {
+      buttons: [],
+      height: 910,
+      model: 'iPhone 17 Pro',
+      radius: 80,
+      screen: { height: 874, radius: 62, width: 402, x: 18, y: 18 },
+      width: 438,
+    };
+    await fromHost({ body, type: 'device-body', udid: 'A' });
+    expect(client.getSnapshot().body).toEqual({ body, udid: 'A' });
+  });
+
+  it('sends how far to open a foldable', async () => {
+    client.hinge.set(120);
+    await vi.waitFor(() => expect(sent).toContainEqual({ angle: 120, type: 'hinge' }));
+  });
+
   it('lets any source be chosen after one failed to open in place of the previous', async () => {
     await fromHost({ codec: 'hevc', height: 2622, source: SIM, type: 'selected', width: 1206 });
     client.selectSource(DISPLAY_SOURCE);

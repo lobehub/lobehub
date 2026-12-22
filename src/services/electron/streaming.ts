@@ -18,8 +18,8 @@ class ElectronStreamingService {
     return this.ipc.streaming.openStreamViewer(params);
   }
 
-  /** Streams another Mac of this account into this page's Portal. */
-  openStreamPortal(params: { deviceId: string }): Promise<{ sessionId: string }> {
+  /** Streams another Mac of this account, or this one without `deviceId`, into this page's Portal. */
+  openStreamPortal(params: { deviceId?: string }): Promise<{ sessionId: string }> {
     return this.ipc.streaming.openStreamPortal(params);
   }
 

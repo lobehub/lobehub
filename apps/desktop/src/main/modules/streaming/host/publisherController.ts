@@ -48,6 +48,7 @@ import { FileReceiver } from '../files/receiver';
 import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
 import { type AndroidInput, openAndroidStream } from '../sources/android/androidStream';
 import { ensureScrcpyServer } from '../sources/android/scrcpyServer';
+import { readDeviceBody } from '../sources/deviceBody';
 import { fitDisplaySize, openPrivacySettings } from '../sources/display';
 import {
   bootSimulator,
@@ -66,7 +67,7 @@ import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
 import { ScreenLockGuard } from './screenLock';
-import { applySimulatorInput } from './simulatorInputBridge';
+import { applySimulatorInput, type SimulatorPanel } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
 
 const ENCODER_REPORT_MS = 1000;
@@ -80,6 +81,7 @@ interface OpenedSource {
   android?: AndroidInput;
   applyInput?: (message: InputMessage) => void;
   closeInput: () => void;
+  hinge?: (angle: number) => void;
   /** A window's app and title, for the streaming indicator. */
   name?: string;
   /** Width in points of the desktop or window captured, which the viewer scales the cursor by. */
@@ -132,6 +134,7 @@ export class PublisherController {
   private hello?: Extract<ControlMessage, { type: 'hello' }>;
   private stream?: VideoStream;
   private applyInput?: (message: InputMessage) => void;
+  private hinge?: (angle: number) => void;
   /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
   private desktopAllowed = false;
   /** The source being streamed. */
@@ -274,6 +277,8 @@ export class PublisherController {
     } else if (message.type === 'audio') {
       this.audioChoice = message.enabled;
       this.applyAudio();
+    } else if (message.type === 'hinge') {
+      this.hinge?.(message.angle);
     } else if (message.type === 'unlock') {
       this.unlockScreen(message.password);
     }
@@ -343,6 +348,15 @@ export class PublisherController {
       );
     } catch (error) {
       if (this.audioToken === token) this.sendError('audio_unavailable', (error as Error).message);
+    }
+  }
+
+  private async sendDeviceBody(udid: string) {
+    try {
+      const body = await readDeviceBody(udid);
+      this.session.sendControl({ body, type: 'device-body', udid });
+    } catch (error) {
+      console.warn(`[streamHost] no device body for ${udid}:`, error);
     }
   }
 
@@ -459,8 +473,10 @@ export class PublisherController {
     this.stream = opened.stream;
     this.applyInput = opened.applyInput;
     this.android = opened.android;
+    this.hinge = opened.hinge;
     this.current = source;
-    if (source.kind === 'display' || source.kind === 'window') this.screenLock.watch();
+    if (source.kind === 'simulator') void this.sendDeviceBody(source.udid);
+    else if (source.kind === 'display' || source.kind === 'window') this.screenLock.watch();
     if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
     else this.cursor.stop();
     this.applyAudio();
@@ -485,6 +501,7 @@ export class PublisherController {
           this.stream = undefined;
           this.applyInput = undefined;
           this.android = undefined;
+          this.hinge = undefined;
           this.options.onPublishing?.(viewerName, undefined);
         }
       },
@@ -552,6 +569,7 @@ export class PublisherController {
         },
       },
     );
+    let panel: SimulatorPanel | undefined;
     try {
       const stream = openSimulatorStream(
         {
@@ -561,11 +579,18 @@ export class PublisherController {
           lowLatency: true,
           udid,
         },
-        handlers,
+        {
+          ...handlers,
+          onEvent: (event) => {
+            if (event.type === 'panel') panel = event;
+            else handlers.onEvent?.(event);
+          },
+        },
       );
       return {
-        applyInput: (message: InputMessage) => applySimulatorInput(input, message),
+        applyInput: (message: InputMessage) => applySimulatorInput(input, message, panel),
         closeInput: () => input.close(),
+        hinge: (angle) => input.hinge(angle),
         stream,
       };
     } catch (error) {

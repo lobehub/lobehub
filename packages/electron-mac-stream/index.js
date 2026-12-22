@@ -110,7 +110,8 @@ const openSimulatorInput = (options, handlers = {}) => {
     },
     close: () => native.close(),
     key: (usage, phase) => native.key(usage, phase),
-    touch: (phase, points) => native.touch(phase, points),
+    hinge: (degrees) => native.hinge(Math.min(180, Math.max(0, degrees))),
+    touch: (phase, points, screenId) => native.touch(phase, points, screenId),
   };
 };
 

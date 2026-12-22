@@ -177,6 +177,10 @@ export class ViewerBridge {
         this.session.requestKeyframe();
         break;
       }
+      case 'hinge': {
+        this.session.sendControl({ angle: message.angle, type: 'hinge' });
+        break;
+      }
       case 'unlock': {
         this.session.sendControl({ password: message.password, type: 'unlock' });
         break;

@@ -286,6 +286,7 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
                                         InstanceMethod("touch", &SimulatorInput::Touch),
                                         InstanceMethod("button", &SimulatorInput::Button),
                                         InstanceMethod("key", &SimulatorInput::Key),
+                                        InstanceMethod("hinge", &SimulatorInput::Hinge),
                                         InstanceMethod("close", &SimulatorInput::Close),
                                     });
     exports.Set("SimulatorInput", fn);
@@ -320,7 +321,7 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
     eventTsfn_.Release();
   }
 
-  // touch(phase: 'down'|'move'|'up', points: {x, y}[])
+  // touch(phase: 'down'|'move'|'up', points: {x, y}[], screenId?)
   Napi::Value Touch(const Napi::CallbackInfo &info) {
     if (closed_ || info.Length() < 2 || !info[0].IsString() || !info[1].IsArray()) return info.Env().Undefined();
     std::string phaseName = info[0].As<Napi::String>().Utf8Value();
@@ -333,7 +334,15 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
       Napi::Object point = item.As<Napi::Object>();
       points.push_back({GetNumber(point, "x", 0), GetNumber(point, "y", 0)});
     }
-    hid_->Touch(phase, std::move(points));
+    uint32_t screenId = info.Length() > 2 && info[2].IsNumber() ? info[2].As<Napi::Number>().Uint32Value() : 0;
+    hid_->Touch(phase, std::move(points), screenId);
+    return info.Env().Undefined();
+  }
+
+  // hinge(degrees)
+  Napi::Value Hinge(const Napi::CallbackInfo &info) {
+    if (!closed_ && info.Length() > 0 && info[0].IsNumber())
+      hid_->Hinge(info[0].As<Napi::Number>().DoubleValue());
     return info.Env().Undefined();
   }
 
