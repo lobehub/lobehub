@@ -35,7 +35,7 @@ const SignOutAllDevicesRow = memo(() => {
 
   return (
     <ProfileRow
-      anchor={'profile-sessions'}
+      anchor={'profile-sign-out-all'}
       label={t('profile.signOutAllDevices.label')}
       action={
         <Button
