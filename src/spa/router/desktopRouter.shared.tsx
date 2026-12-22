@@ -194,8 +194,8 @@ export const sharedMainAreaChildren: RouteObject[] = [
     path: 'group',
   },
 
-  // A topic opened from Home (e.g. Recent): the Home sidebar stays, the conversation
-  // replaces the right side. Resolves the topic's agent; group topics redirect.
+  // A topic opened from Home (e.g. Recent, or a Home send): the Home sidebar stays, the
+  // conversation replaces the right side. Resolves the topic's agent; group topics redirect.
   {
     element: dynamicElement(
       () => loadRouteWithBuiltinToolSurfaces(() => import('@/routes/(main)/topic')),
@@ -204,7 +204,9 @@ export const sharedMainAreaChildren: RouteObject[] = [
     ),
     errorElement: <ErrorBoundary />,
     handle: { meta: topicConversationRouteMeta },
-    path: 'topic/:topicId',
+    // Optional: `/topic?agent=` is a new conversation started from Home, before its
+    // first send creates the topic. One route keeps it mounted through that switch.
+    path: 'topic/:topicId?',
   },
 
   // Marketplace (formerly Community) and its legacy `/community/*` redirect

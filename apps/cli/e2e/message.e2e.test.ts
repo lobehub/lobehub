@@ -16,7 +16,7 @@ const TIMEOUT = 30_000;
 
 function run(args: string): string {
   return execSync(`${CLI} ${args}`, {
-    encoding: 'utf-8',
+    encoding: 'utf8',
     env: { ...process.env, PATH: `${process.env.HOME}/.bun/bin:${process.env.PATH}` },
     timeout: TIMEOUT,
   }).trim();
@@ -28,30 +28,6 @@ function runJson<T = any>(args: string): T {
 }
 
 describe('lh message - E2E', () => {
-  // ── list ──────────────────────────────────────────────
-
-  describe('list', () => {
-    it('should list messages in table format', () => {
-      const output = run('message list');
-      // Either shows table or "No messages found."
-      expect(output).toBeTruthy();
-    });
-
-    it('should output JSON', () => {
-      const list = runJson<any[]>('message list --json id,role');
-      expect(Array.isArray(list)).toBe(true);
-      if (list.length > 0) {
-        expect(list[0]).toHaveProperty('id');
-        expect(list[0]).toHaveProperty('role');
-      }
-    });
-
-    it('should respect limit option', () => {
-      const list = runJson<any[]>('message list --json id -L 5');
-      expect(list.length).toBeLessThanOrEqual(5);
-    });
-  });
-
   // ── search ────────────────────────────────────────────
 
   describe('search', () => {

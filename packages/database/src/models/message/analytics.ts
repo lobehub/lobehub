@@ -75,7 +75,7 @@ const computeTopicMessageStats = (counts: number[]): TopicMessageStats => {
 
 export class MessageAnalyticsQueries extends MessageScope {
   /**
-   * Full creator-facing message dump (`getAllMessages` / CLI export), so
+   * Full creator-facing message dump (the mobile `getAllMessages`), so
    * agent-share visitor messages must be excluded like every other
    * creator-facing listing. The exclusion rides on
    * {@link MessageModel.analyticsConditions}, which already ANDs

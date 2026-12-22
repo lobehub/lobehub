@@ -293,21 +293,6 @@ export const messageRouter = router({
       }
     }),
 
-  listAll: messageProcedure
-    .input(
-      messageAnalyticsSchema
-        .extend({
-          current: z.number().optional(),
-          pageSize: z.number().optional(),
-        })
-        .optional(),
-    )
-    .query(async ({ ctx, input }) => {
-      await assertCanViewMessageFilters(guardCtx(ctx), input);
-      // Unfiltered, the page spans every member's conversations.
-      return filterViewableMessageRows(guardCtx(ctx), await ctx.messageModel.queryAll(input));
-    }),
-
   count: messageProcedure
     .input(messageAnalyticsSchema.extend({ approximate: z.boolean().optional() }).optional())
     .query(async ({ ctx, input }) => {
