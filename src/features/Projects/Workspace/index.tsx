@@ -1,22 +1,30 @@
 'use client';
 
+import { CHANNEL_URL } from '@lobechat/const';
 import { createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
-import { lazy, memo, Suspense, useState } from 'react';
+import { lazy, memo, Suspense, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import ProjectChannelComposer from '@/business/client/channel/ProjectChannelComposer';
+import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ProjectDisabled from '@/features/Projects/ProjectDisabled';
-import { useCurrentProjectDetail, useProjectStore } from '@/store/project';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { type ProjectDetail, useCurrentProjectDetail, useProjectStore } from '@/store/project';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
-import ProjectComposer, { type ProjectComposerRequest } from './ProjectComposer';
+import ProjectComposer from './ProjectComposer';
 
 const ProjectOnboardingCard = lazy(() => import('../Onboarding/ProjectOnboardingCard'));
 
 const styles = createStaticStyles(({ css }) => ({
+  /** Holds the composer's place while the project's channel is looked up. */
+  composerPending: css`
+    min-height: 56px;
+  `,
   content: css`
     overflow: auto;
     width: 100%;
@@ -49,13 +57,40 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
+/**
+ * A project talks in its default channel, so its home writes there. A project without one its main
+ * agent answers in starts a topic instead.
+ */
+const HomeComposer = ({ detail }: { detail: ProjectDetail }) => {
+  const { t } = useTranslation('project');
+  const navigate = useWorkspaceAwareNavigate();
+  const { project } = detail;
+  const { channelId, loading } = useProjectDefaultChannel(project.id, project.coordinatorAgentId);
+
+  if (loading) return <div className={styles.composerPending} />;
+  if (!channelId) return <ProjectComposer detail={detail} />;
+  return (
+    <ProjectChannelComposer
+      channelId={channelId}
+      key={channelId}
+      placeholder={t('overview.composerPlaceholder')}
+      onSent={() => navigate(CHANNEL_URL(channelId, null, project.slug ?? project.id))}
+    />
+  );
+};
+
 const ProjectWorkspace = memo(() => {
   const { t } = useTranslation('project');
   const { projectId } = useParams<{ projectId: string }>();
   const enabled = useUserStore(labPreferSelectors.enableProjects);
   const detail = useCurrentProjectDetail(projectId);
   const { error, revalidate } = useProjectStore((s) => s.useFetchProjectDetail)(projectId);
-  const [composerRequest, setComposerRequest] = useState<ProjectComposerRequest>();
+  const composerRef = useRef<HTMLDivElement>(null);
+  /** The onboarding card's first chat: bring the composer into view, ready to type. */
+  const focusComposer = () => {
+    composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    composerRef.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+  };
 
   if (!enabled) return <ProjectDisabled />;
   if (error && !detail)
@@ -73,12 +108,14 @@ const ProjectWorkspace = memo(() => {
               </Text>
               <Text type={'secondary'}>{t('overview.description')}</Text>
             </Flexbox>
-            <ProjectComposer detail={detail} key={detail.project.id} request={composerRequest} />
+            <div ref={composerRef}>
+              <HomeComposer detail={detail} key={detail.project.id} />
+            </div>
             <Suspense fallback={null}>
               <ProjectOnboardingCard
                 detail={detail}
                 key={detail.project.id}
-                onComposerRequest={() => setComposerRequest({ at: Date.now() })}
+                onComposerRequest={focusComposer}
               />
             </Suspense>
           </Flexbox>

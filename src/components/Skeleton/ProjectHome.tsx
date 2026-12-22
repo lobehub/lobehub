@@ -4,6 +4,8 @@ import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
+import { channelsAvailable } from '@/business/client/channel/capability';
+
 import SkeletonBar from './Bar';
 
 /**
@@ -11,7 +13,8 @@ import SkeletonBar from './Bar';
  * centered intro column — title, subtitle, then the composer's context tray
  * tucked behind its rounded card. `RouteLoading` renders this for both the
  * chunk wait and the page's own data wait, so a project home keeps one shape
- * while it loads instead of showing the generic detail surface first.
+ * while it loads instead of showing the generic detail surface first. Where
+ * channels ship, the project's channel composer takes that place: one row, no tray.
  *
  * The onboarding checklist below the composer is left out on purpose: the card
  * only exists while a project still has onboarding steps open, so a placeholder
@@ -32,6 +35,15 @@ const styles = stylex.create({
     marginBlockStart: `-${TRAY_OVERLAP}px`,
     padding: '12px',
     borderRadius: '18px',
+    backgroundColor: cssVar.colorBgContainer,
+    boxShadow: cssVar.boxShadowSecondary,
+  },
+  channelRow: {
+    boxSizing: 'border-box',
+    minHeight: '48px',
+    marginInline: '8px',
+    paddingInline: '12px',
+    borderRadius: '12px',
     backgroundColor: cssVar.colorBgContainer,
     boxShadow: cssVar.boxShadowSecondary,
   },
@@ -77,7 +89,6 @@ const TraySkeleton = () => (
     justify={'space-between'}
   >
     <Flexbox horizontal align={'center'} gap={4} height={TRAY_ROW_HEIGHT}>
-      <SkeletonBar height={24} radius={12} width={76} />
       <SkeletonBar height={24} radius={12} width={148} />
     </Flexbox>
     <SkeletonBar height={24} radius={12} width={96} />
@@ -101,6 +112,18 @@ const ComposerSkeleton = () => (
   </div>
 );
 
+const ChannelComposerSkeleton = () => (
+  <Flexbox
+    horizontal
+    align={'center'}
+    className={stylex.props(styles.channelRow).className}
+    gap={12}
+  >
+    <SkeletonBar height={24} radius={'50%'} width={24} />
+    <SkeletonBar height={14} radius={7} width={'46%'} />
+  </Flexbox>
+);
+
 const ProjectHomeSkeleton = () => (
   <Flexbox aria-busy flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
     <div {...stylex.props(styles.page)}>
@@ -109,7 +132,7 @@ const ProjectHomeSkeleton = () => (
           <SkeletonBar height={26} radius={8} width={248} />
           <SkeletonBar height={14} radius={7} width={412} />
         </Flexbox>
-        <ComposerSkeleton />
+        {channelsAvailable ? <ChannelComposerSkeleton /> : <ComposerSkeleton />}
       </Flexbox>
     </div>
   </Flexbox>

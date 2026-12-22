@@ -2,6 +2,7 @@ import { AccordionRoot } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 
 import { ChannelSection } from '@/business/client/channel/ChannelList';
+import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import { type TopicListScopeAgent } from '@/features/AgentSidebar/Topic/TopicListScope';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -24,11 +25,15 @@ interface SidebarSectionsProps {
   projectId: string;
 }
 
-/** The project's Channels above its topics, each collapsible and remembered per project. */
+/**
+ * The project's Channels, collapsible and remembered per project. A project that talks in its
+ * default channel starts no topics, so its topic list is left out; without one they show below.
+ */
 const SidebarSections = memo<SidebarSectionsProps>(
   ({ coordinatorAgent, coordinatorAgentId, projectId }) => {
     const sections = useGlobalStore(systemStatusSelectors.projectSidebarSections(projectId));
     const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
+    const defaultChannel = useProjectDefaultChannel(projectId, coordinatorAgentId);
 
     const expandedKeys = useMemo(() => {
       const resolved = { ...DEFAULT_EXPANDED, ...sections };
@@ -52,12 +57,14 @@ const SidebarSections = memo<SidebarSectionsProps>(
         }}
       >
         <ChannelSection itemKey={ProjectSidebarKey.Channels} projectId={projectId} />
-        <ProjectDirectoryTopics
-          coordinatorAgent={coordinatorAgent}
-          coordinatorAgentId={coordinatorAgentId}
-          itemKey={ProjectSidebarKey.Topics}
-          projectId={projectId}
-        />
+        {!defaultChannel.loading && !defaultChannel.channelId && (
+          <ProjectDirectoryTopics
+            coordinatorAgent={coordinatorAgent}
+            coordinatorAgentId={coordinatorAgentId}
+            itemKey={ProjectSidebarKey.Topics}
+            projectId={projectId}
+          />
+        )}
       </AccordionRoot>
     );
   },
