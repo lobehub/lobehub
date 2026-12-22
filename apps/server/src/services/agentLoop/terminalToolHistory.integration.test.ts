@@ -1,6 +1,7 @@
 import './runtime.testHelper';
 
 import { create } from '@bufbuild/protobuf';
+import { LOADING_FLAT } from '@lobechat/const';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -230,6 +231,23 @@ describe('durable tool inputs', () => {
       expect(card.state).toMatchObject({ status: 'completed', summary: 'structured detail' });
     },
   );
+
+  it('keeps a stopped placeholder on screen without replaying it to the next model', async () => {
+    await complete('stopped');
+    const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
+    const next = rows.find((m) => m.id === 'msg_spine_done');
+    const stopped = rows.find((m) => m.id === next?.parentId);
+    expect(stopped).toMatchObject({
+      content: LOADING_FLAT,
+      metadata: { interruptedMidStream: true },
+    });
+    expect(rows.find((m) => m.id === assistantMessageId)?.metadata).toMatchObject({
+      interruptedMidStream: false,
+    });
+    const history = await read();
+    expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'user', 'user']);
+    expect(history.slice(-2).map((m) => m.content)).toEqual(['still here', 'next']);
+  });
 
   it('does not duplicate the last result or steer when it was consumed before a stop', async () => {
     await complete('stopped', true);

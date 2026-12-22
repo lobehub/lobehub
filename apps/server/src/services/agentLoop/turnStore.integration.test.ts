@@ -2,6 +2,7 @@ import './runtime.testHelper';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
+import { LOADING_FLAT } from '@lobechat/const';
 import type { LoopViewSnapshot } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -125,7 +126,7 @@ beforeEach(async () => {
     { ...base, id: 'a', role: 'assistant', parentId: 'q', content: 'answer' },
     { ...base, id: 'sibling', role: 'assistant', parentId: 'q', content: 'different branch' },
     { ...base, id: 'prompt', role: 'user', parentId: 'a', content: 'more' },
-    { ...base, id: 'reply-turn', role: 'assistant', parentId: 'prompt', content: '...' },
+    { ...base, id: 'reply-turn', role: 'assistant', parentId: 'prompt', content: LOADING_FLAT },
   ]);
   await db.insert(agentOperations).values({
     ...base,
@@ -185,6 +186,8 @@ describe('durable single-model turn', () => {
     const receipt = await store.commit(terminal);
     expect(await store.commit(terminal)).toEqual(receipt);
     expect(await operation()).toMatchObject({ status: 'interrupted', totalTokens: 3, llmCalls: 1 });
+    const [reply] = await db.select().from(messages).where(eq(messages.id, 'reply-turn'));
+    expect(reply).toMatchObject({ content: 'final', metadata: { interruptedMidStream: true } });
     expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
   });
   it('recovers a lost stop acknowledgement from the scheduler before any new dispatch', async () => {
@@ -213,6 +216,11 @@ describe('durable single-model turn', () => {
     await store.commit({ ...commit(true), seenSeq: 2n });
     await store.settle('turn');
     expect(await operation()).toMatchObject({ status: 'interrupted', llmCalls: 0, stepCount: 0 });
+    const [reply] = await db.select().from(messages).where(eq(messages.id, 'reply-turn'));
+    expect(reply).toMatchObject({
+      content: LOADING_FLAT,
+      metadata: { interruptedMidStream: true },
+    });
     expect((await store.acquire(acquire)).settled).toBe(true);
     expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
   });
@@ -270,6 +278,11 @@ describe('durable single-model turn', () => {
   it('persists exactly one answer, usage and receipt, even after a lost Commit response', async () => {
     await store.acquire(acquire);
     await store.dispatch(dispatch);
+    // A continuation reuses the stopped row. The final merge must clear the old flag.
+    await db
+      .update(messages)
+      .set({ metadata: { interruptedMidStream: true } })
+      .where(eq(messages.id, 'reply-turn'));
     await expect(store.commit({ ...commit(), digest: new Uint8Array(32) })).rejects.toMatchObject({
       code: Code.InvalidArgument,
     });
@@ -295,6 +308,7 @@ describe('durable single-model turn', () => {
     const [reply] = await db.select().from(messages).where(eq(messages.id, 'reply-turn'));
     expect(reply).toMatchObject({
       content: 'final',
+      metadata: { interruptedMidStream: false },
       reasoning: { content: 'reason' },
       usage: { totalTokens: 3 },
     });

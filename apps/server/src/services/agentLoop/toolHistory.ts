@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { LOADING_FLAT } from '@lobechat/const';
 import { isRecord } from '@lobechat/utils/object';
 
 import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
@@ -107,6 +108,16 @@ export function replayToolEvents(rows: Selection, history: ModelMessage[]) {
         }
       }
     }
+    // Keep the stopped card for the UI, but replay only its consumed events.
+    if (
+      message.role === 'assistant' &&
+      message.content === LOADING_FLAT &&
+      isRecord(metadata) &&
+      metadata.interruptedMidStream === true &&
+      !message.toolCalls.length &&
+      !message.parts.length
+    )
+      continue;
     result.push(message);
   }
   return result;

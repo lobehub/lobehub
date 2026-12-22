@@ -80,19 +80,20 @@ function object(raw: string) {
     const value = JSON.parse(raw);
     if (value && typeof value === 'object' && !Array.isArray(value))
       return value as Record<string, unknown>;
-  } catch {}
+  } catch {
+    // Reject malformed JSON and non-object payloads with the same RPC error.
+  }
   invalid();
 }
 
 // The worker supplies a model projection, never message identity, ownership,
 // work attribution or permission to associate a file from another workspace.
-function annotations(run: RunRecord) {
+function annotations(run: RunRecord, stopped: boolean) {
   const value = object(run.metadataJson);
   const fields = [
     'answerSalvagedFromReasoning',
     'executionSite',
     'finishType',
-    'interruptedMidStream',
     'isMultimodal',
     'latency',
     'performance',
@@ -104,6 +105,9 @@ function annotations(run: RunRecord) {
   ];
   return {
     ...Object.fromEntries(fields.filter((k) => value[k] !== undefined).map((k) => [k, value[k]])),
+    // Merging a successful continuation must clear the previous stop flag.
+    interruptedMidStream:
+      stopped || run.finishReason === 'interrupted' || value.interruptedMidStream === true,
     ...(run.contextAccountingJson && { contextAccounting: object(run.contextAccountingJson) }),
   };
 }
@@ -185,9 +189,13 @@ export async function saveAssistant(
   });
   const events = run.inputs.filter((m) => m.role === 'user' && m.name);
   for (const event of events) await projectNotification(turn, event);
+  // Cancellation can close the stream before its final metadata arrives.
+  const stopped =
+    run.finishReason === 'abort' ||
+    !!(final && (state.stopRequested || ['stopped', 'cancelled', 'abort'].includes(final.reason)));
   const metadata = {
     ...usage,
-    ...annotations(run),
+    ...annotations(run, stopped),
     operationId: row.id,
     loopLink: {
       ...link(
@@ -214,7 +222,10 @@ export async function saveAssistant(
   await db
     .update(messages)
     .set({
-      content: response.content,
+      content:
+        stopped && !response.content && !response.reasoning && !tools.length && !run.fileIds.length
+          ? undefined
+          : response.content,
       tools: tools.length ? tools : null,
       ...(reparent && { parentId: state.tailMessageId, createdAt: new Date() }),
       reasoning:
