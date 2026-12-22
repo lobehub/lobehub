@@ -77,7 +77,7 @@ export const Footer: FC<FooterProps> = ({ provider, onNavigate }) => {
           navigate(urlJoin('/settings/provider', provider || 'all'));
         }}
       >
-        <Icon icon={Settings} size={16} />
+        <Icon icon={Settings} />
         <span>{t('ModelSwitchPanel.footer.settings')}</span>
       </button>
     </div>
