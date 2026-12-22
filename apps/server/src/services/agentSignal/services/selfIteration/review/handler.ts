@@ -63,15 +63,6 @@ export interface NightlyReviewSourceGuardInput extends NightlyReviewSourcePayloa
 }
 
 /**
- * Whether a review window carries a repeated tool workflow worth saving as a skill: a
- * `frequent_tool_workflow` signal across several topics (medium or strong).
- */
-export const hasNightlySkillSignal = (context: Pick<NightlyReviewContext, 'selfReviewSignals'>) =>
-  (context.selfReviewSignals ?? []).some(
-    (signal) => signal.kind === 'frequent_tool_workflow' && signal.strength !== 'weak',
-  );
-
-/**
  * Result returned by the nightly review source handler.
  */
 export interface NightlyReviewSourceHandlerResult extends Record<string, unknown> {
@@ -96,6 +87,8 @@ export interface NightlyReviewSourceHandlerResult extends Record<string, unknown
   reviewWindowEnd?: string;
   /** Review window start as an ISO string when payload validation succeeds. */
   reviewWindowStart?: string;
+  /** Operation id of the Skill Curator run saving a repeated job, when one was found. */
+  skillOperationId?: string;
   /** Source id that triggered the run. */
   sourceId?: string;
   /** Coarse run status for observability and retry semantics. */
@@ -114,14 +107,23 @@ export interface CreateNightlyReviewSourceHandlerDependencies {
   canRunReview: (input: NightlyReviewSourceGuardInput) => Promise<boolean>;
   /** Collects bounded digest context without mutating shared resources. */
   collectContext: (input: CollectNightlyReviewContextInput) => Promise<NightlyReviewContext>;
+  /**
+   * Finds one job the agent keeps repeating and starts a Skill Curator run for it. The review
+   * itself never writes a new skill: it only sees digests, the curator reads the conversations.
+   *
+   * @default no skill run (tests and evals)
+   */
+  curateRepeatedJob?: (
+    input: NightlyReviewSourceGuardInput,
+  ) => Promise<{ operationId?: string } | undefined>;
   /** Postgres handle used by the dispatch helper to enqueue the execAgent run. */
   db: LobeChatDatabase;
   /** Enqueues the async self-iteration run. Overridable for tests. */
   dispatch?: typeof enqueueSelfIterationRun;
   /**
-   * Whether the owner turned on Labs → Self-evolving. Without it the review runs because
-   * nightly review is on by default, and is dispatched only on a day with a skill signal
-   * (see {@link hasNightlySkillSignal}), so a quiet day costs no model call.
+   * Whether the owner turned on Labs → Self-evolving. Without it the night only saves a repeated
+   * job as a skill (see `curateRepeatedJob`): no review run, so no memory writes or prompt
+   * proposals the user did not opt into, and a quiet day costs no review.
    *
    * @default treated as on, so callers that do not wire it keep the previous behaviour
    */
@@ -325,6 +327,50 @@ export const createNightlyReviewSourceHandler = (
           };
         }
 
+        const skillRun = await runNightlyReviewSpan(
+          'agent_signal.nightly_review.curate_repeated_job',
+          {
+            'agent.signal.agent_id': payload.agentId,
+            'agent.signal.source_id': source.sourceId,
+            'agent.signal.user_id': payload.userId,
+          },
+          async () => {
+            try {
+              return await deps.curateRepeatedJob?.(guardInput);
+            } catch (error) {
+              // The review does not depend on it, and the guard is already taken for the night.
+              console.error('[AgentSignal] nightly skill curation failed', error);
+              return;
+            }
+          },
+          (span, result) => {
+            span.setAttribute('agent.signal.nightly.skill_run_started', Boolean(result));
+          },
+        );
+        const skillOperation = skillRun?.operationId
+          ? { skillOperationId: skillRun.operationId }
+          : {};
+
+        if (deps.isSelfLearningEnabled && !(await deps.isSelfLearningEnabled(payload.userId))) {
+          if (skillRun) {
+            return { ...baseResult, ...skillOperation, status: ReviewRunStatus.Dispatched };
+          }
+
+          log(
+            'skip nightly review user=%s agent=%s date=%s: no repeated job',
+            payload.userId,
+            payload.agentId,
+            payload.localDate,
+          );
+
+          return {
+            ...baseResult,
+            detail: 'No repeated job to save as a skill.',
+            reason: 'no_skill_signal',
+            status: ReviewRunStatus.Skipped,
+          };
+        }
+
         const context = await runNightlyReviewSpan(
           'agent_signal.nightly_review.collect_context',
           {
@@ -370,33 +416,12 @@ export const createNightlyReviewSourceHandler = (
 
           return {
             ...baseResult,
+            ...skillOperation,
             detail,
             reason:
               context.topicQuota.reason === 'exhausted'
                 ? 'topic_quota_exhausted'
                 : 'topic_quota_unavailable',
-            status: ReviewRunStatus.Skipped,
-          };
-        }
-
-        // Default-on nightly review (Labs off) only spends a model call on a day that carries
-        // a repeated workflow worth saving as a skill.
-        if (
-          deps.isSelfLearningEnabled &&
-          !hasNightlySkillSignal(context) &&
-          !(await deps.isSelfLearningEnabled(payload.userId))
-        ) {
-          log(
-            'skip nightly review user=%s agent=%s date=%s: no skill signal',
-            payload.userId,
-            payload.agentId,
-            payload.localDate,
-          );
-
-          return {
-            ...baseResult,
-            detail: 'No repeated workflow in the review window.',
-            reason: 'no_skill_signal',
             status: ReviewRunStatus.Skipped,
           };
         }
@@ -454,6 +479,7 @@ export const createNightlyReviewSourceHandler = (
 
         return {
           ...baseResult,
+          ...skillOperation,
           operationId,
           status: ReviewRunStatus.Dispatched,
         };

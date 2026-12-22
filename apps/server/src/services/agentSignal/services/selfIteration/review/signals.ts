@@ -71,17 +71,8 @@ export const deriveSelfReviewSignals = (
       type: 'tool_usage' as const,
     };
 
-    if (tool.totalCount >= 3) {
-      signals.push({
-        evidenceRefs: tool.messageIds.slice(0, 5).map((id) => ({ id, type: 'message' })),
-        features: [toolFeature, ...feedbackFeatures],
-        kind: 'frequent_tool_workflow',
-        // Repetition across topics is what makes a workflow reusable: one topic stays an
-        // idea, two can be saved, three or more should be.
-        strength: topicCount >= 3 ? 'strong' : topicCount >= 2 ? 'medium' : 'weak',
-      });
-    }
-
+    // How often one tool ran is not a signal: `runCommand` in five topics says nothing about
+    // whether they did the same job. Repeated jobs are found by `SkillCaptureService`.
     if (tool.failedCount >= 2) {
       signals.push({
         evidenceRefs: tool.messageIds.slice(0, 5).map((id) => ({ id, type: 'message' })),

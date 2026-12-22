@@ -163,6 +163,12 @@ export const RedisKeys = {
      */
     nightlyTopics: (userId: string, localDate: string): string =>
       `nightly_topics:v1:${userId}:${localDate}`,
+    /**
+     * Skill Curator runs the nightly review started for one user on one UTC day.
+     * Full key: agent-signal:skill_curations:v1:{userId}:{utcDay}
+     */
+    skillCurations: (userId: string, utcDay: string): string =>
+      `skill_curations:v1:${userId}:${utcDay}`,
   },
   /** Bot deferred-replay scope — see {@link RedisKeyNamespace.BOT_DEFERRED}. */
   botDeferred: {

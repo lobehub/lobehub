@@ -58,8 +58,9 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `pageCollab`: a digest of the body each page's last room projection wrote, for a day, so the
   next projection can tell that something wrote the body outside the room. `null` without Redis.
 - `agentSignal`: spend bounds for background self-iteration — classifier calls per user per UTC
-  day, self-feedback declaration slots per topic, manual triggers per user per hour, and the
-  distinct topics one nightly review may cover. Its keys live in the `agent-signal` namespace
+  day, Skill Curator runs the nightly review starts per user per UTC day, self-feedback
+  declaration slots per topic, manual triggers per user per hour, and the distinct topics one
+  nightly review may cover. Its keys live in the `agent-signal` namespace
   next to the Agent Signal runtime stores. Each count returns `undefined` without Redis; the
   Agent Signal caller decides whether that fails open or closed.
 - `taskRunDelivery`: one settle per operation for a Task run's `onComplete` redeliveries — a

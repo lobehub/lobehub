@@ -82,6 +82,18 @@ describe('emitAgentSignalSourceEvent with Labs off', () => {
     expect(mocks.executeAgentSignalSourceEvent).not.toHaveBeenCalled();
   });
 
+  it('runs a skill run the nightly review started only while nightly review is on', async () => {
+    const marker = { kind: 'skill', trigger: 'nightly-review' };
+    await emitAgentSignalSourceEvent(completion(marker), context);
+    expect(mocks.executeAgentSignalSourceEvent).toHaveBeenCalledOnce();
+    expect(selfIterationFlag()).toBe(false);
+
+    mocks.executeAgentSignalSourceEvent.mockClear();
+    mocks.isNightlyReviewEnabledForUser.mockResolvedValue(false);
+    await emitAgentSignalSourceEvent(completion(marker), context);
+    expect(mocks.executeAgentSignalSourceEvent).not.toHaveBeenCalled();
+  });
+
   it('keeps the normal path when Labs is on', async () => {
     mocks.isAgentSignalScenarioEnabled.mockResolvedValue(true);
 

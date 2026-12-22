@@ -1,6 +1,7 @@
-import { messagePlugins, messages, topics } from '@lobechat/database/schemas';
+import { agents, messagePlugins, messages, topics } from '@lobechat/database/schemas';
 import { isAgentOperationInFlight, type TopicSkillCaptureState } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import debug from 'debug';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -9,14 +10,18 @@ import type { LobeChatDatabase } from '@/database/type';
 import { assertAgentUsableBy } from '@/database/utils/agent-access';
 import { notTrashed } from '@/database/utils/softDelete';
 import { normalizeWorkspaceId } from '@/database/utils/workspace';
+import { assertCanEditResource } from '@/server/services/resourcePermission';
 
+import { acquireAgentSignalDailyBudget, describeBudgetDenial } from '../../budget';
 import { dispatchSkillManagementRun } from '../../policies/analyzeIntent/actions/skillManagement';
 import type { AgentSignalSkillSourceRef } from '../../policies/types';
 import type { SelfIterationCompletionPayload } from '../selfIteration/completion';
+import { judgeSameJobs } from './sameJob';
 import {
   findMatchingWorkflows,
   isCapturableWorkflow,
   isWorkflowTool,
+  pickJudgeCandidates,
   SKILL_CAPTURE_LOOKBACK_DAYS,
   SKILL_CAPTURE_MAX_CANDIDATE_TOPICS,
   SKILL_CAPTURE_MIN_TOPICS,
@@ -24,8 +29,12 @@ import {
   toToolKey,
 } from './workflow';
 
+const log = debug('lobe-server:agent-signal:skill-capture');
+
 /** Other topics handed to the run besides the current one, as comparison material. */
 const MAX_EXTRA_SOURCES = 2;
+/** Conversations of one night compared with earlier ones, newest first. */
+const MAX_NIGHTLY_TOPICS = 8;
 /** Tools named in the suggestion copy. */
 const SUGGESTION_TOOL_LIMIT = 5;
 /**
@@ -54,7 +63,26 @@ export interface SkillCaptureSuggestion {
 interface SuggestionDetail extends SkillCaptureSuggestion {
   current?: TopicWorkflow;
   matches: TopicWorkflow[];
+  /** `at` of the failed attempt stored on the topic, which a new run may replace. */
+  retryAt?: string;
 }
+
+interface ResolveOptions {
+  /** Recent workflows of the agent, when the caller already read them. */
+  candidates?: TopicWorkflow[];
+  /**
+   * Who would act on the answer. The nightly review writes without asking, so it needs the
+   * same-job judge to have answered; the entry falls back to comparing tools, since the user
+   * decides.
+   *
+   * @default 'user'
+   */
+  origin?: 'nightly-review' | 'user';
+}
+
+/** A nightly run that failed is not the user's failure: the entry is offered as if untried. */
+const isSilentNightlyFailure = (state: TopicSkillCaptureState) =>
+  state.trigger === 'nightly-review' && state.status === 'failed';
 
 const EMPTY: SuggestionDetail = { eligible: false, matches: [], topicCount: 0, tools: [] };
 
@@ -80,13 +108,15 @@ const readSkillMutation = (data: unknown) => {
 };
 
 /**
- * The conversation's "Save this workflow as a skill" entry.
+ * Finds the job an agent keeps repeating and has the Skill Curator save it as a skill: from the
+ * conversation's "Save this workflow as a skill" entry, or from the nightly review.
  *
- * Why: an agent that runs the same tool workflow every day never learns it unless the user
- * turns on Labs → Self-evolving, which also runs a classifier on every message at the user's
- * cost. This entry asks instead: once the same agent has run the same workflow in
- * {@link SKILL_CAPTURE_MIN_TOPICS} topics, the end of the conversation offers to save it, and
- * one click starts the skill-management run directly — no Labs switch, no per-message model.
+ * Why: an agent that does the same job every day never learns it unless the user turns on
+ * Labs → Self-evolving, which also runs a classifier on every message at the user's cost. Here,
+ * once the same agent has done the same job in {@link SKILL_CAPTURE_MIN_TOPICS} topics, the end
+ * of the conversation offers to save it, and a night that goes by without an answer saves it.
+ * Tools narrow the field and one small decision call confirms the match (see
+ * {@link judgeSameJobs}); no model runs on a conversation that shares no tools with others.
  *
  * State lives on the topic (`metadata.skillCapture`): any topic of the workflow carrying it
  * hides the entry, so one workflow is offered once whether the user saved or dismissed it.
@@ -143,7 +173,7 @@ export class SkillCaptureService {
       { calls: number; lastAt: number; tools: Map<string, number> }
     >();
     for (const row of rows) {
-      if (!row.topicId || !isWorkflowTool(row.identifier)) continue;
+      if (!row.topicId || !isWorkflowTool(row.identifier, row.apiName)) continue;
       const key = toToolKey(row.identifier, row.apiName);
       const entry = byTopic.get(row.topicId) ?? { calls: 0, lastAt: 0, tools: new Map() };
       const calls = Number(row.calls);
@@ -200,29 +230,64 @@ export class SkillCaptureService {
     return Date.now() - since > RUNNING_GRACE_MS ? failed : state;
   }
 
-  private async resolve(agentId: string, topicId: string): Promise<SuggestionDetail> {
+  /** Recent workflows of the agent, compared against the current one. */
+  private async listCandidates(agentId: string) {
+    const since = new Date(Date.now() - SKILL_CAPTURE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+    const workflows = await this.listWorkflows(agentId, { since });
+
+    return workflows.slice(0, SKILL_CAPTURE_MAX_CANDIDATE_TOPICS);
+  }
+
+  private async resolve(
+    agentId: string,
+    topicId: string,
+    { candidates: knownCandidates, origin = 'user' }: ResolveOptions = {},
+  ): Promise<SuggestionDetail> {
     const [current] = await this.listWorkflows(agentId, { topicId });
     const states = await this.readStates([topicId]);
-    const state = await this.settleState(states.get(topicId));
-    if (!current) return { ...EMPTY, ...(state ? { state } : {}) };
+    const settled = await this.settleState(states.get(topicId));
+    const state =
+      settled && origin === 'user' && isSilentNightlyFailure(settled) ? undefined : settled;
+    const retry = settled?.status === 'failed' ? { retryAt: settled.at } : {};
+    if (!current) return { ...EMPTY, ...retry, ...(state ? { state } : {}) };
 
     const tools = current.toolKeys.slice(0, SUGGESTION_TOOL_LIMIT);
-    if (state) return { ...EMPTY, current, state, tools };
-    if (!isCapturableWorkflow(current)) return { ...EMPTY, current, tools };
+    if (state) return { ...EMPTY, ...retry, current, state, tools };
+    if (!isCapturableWorkflow(current)) return { ...EMPTY, ...retry, current, tools };
 
-    const since = new Date(Date.now() - SKILL_CAPTURE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
-    const candidates = (await this.listWorkflows(agentId, { since })).slice(
-      0,
-      SKILL_CAPTURE_MAX_CANDIDATE_TOPICS,
+    const candidates = knownCandidates ?? (await this.listCandidates(agentId));
+    const candidateStates = await this.readStates(candidates.map((item) => item.topicId));
+    const handledIds = new Set(
+      [...candidateStates].flatMap(([id, item]) =>
+        origin === 'user' && isSilentNightlyFailure(item) ? [] : [id],
+      ),
     );
-    const matches = findMatchingWorkflows(current, candidates);
+    const judged = pickJudgeCandidates(current, candidates, handledIds);
+    // Not enough topics even if all of them match: no model call.
+    if (judged.length + 1 < SKILL_CAPTURE_MIN_TOPICS) {
+      return { ...EMPTY, ...retry, current, topicCount: 1, tools };
+    }
+
+    const sameJobIds = await judgeSameJobs({
+      agentId,
+      candidates: judged,
+      current,
+      db: this.db,
+      userId: this.userId,
+      ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
+    });
+    if (!sameJobIds && origin === 'nightly-review') return { ...EMPTY, ...retry, current, tools };
+
+    const matches = sameJobIds
+      ? judged.filter((candidate) => sameJobIds.includes(candidate.topicId))
+      : findMatchingWorkflows(current, candidates);
     const topicCount = matches.length + 1;
 
-    // A workflow the user already saved or dismissed from another topic is not offered again.
-    const matchStates = await this.readStates(matches.map((match) => match.topicId));
-    const handled = matchStates.size > 0;
+    // A workflow already saved or dismissed from another topic is not offered again.
+    const handled = matches.some((match) => handledIds.has(match.topicId));
 
     return {
+      ...retry,
       current,
       eligible: !handled && topicCount >= SKILL_CAPTURE_MIN_TOPICS,
       matches,
@@ -245,8 +310,14 @@ export class SkillCaptureService {
     const {
       current: _current,
       matches: _matches,
+      retryAt: _retryAt,
       ...suggestion
     } = await this.resolve(agentId, topicId);
+    // The user never asked for a nightly run, so one that found nothing to save says nothing.
+    const { state } = suggestion;
+    if (state?.trigger === 'nightly-review' && state.status === 'done' && !state.skillDocumentId) {
+      return { eligible: false, tools: suggestion.tools, topicCount: suggestion.topicCount };
+    }
 
     return suggestion;
   };
@@ -298,11 +369,101 @@ export class SkillCaptureService {
       });
     }
 
-    const toolKeys = detail.current.toolKeys;
+    return this.start(agentId, topicId, detail.current, detail, 'user');
+  };
+
+  /**
+   * Saves one job the agent repeated, on a night the user did not decide themselves.
+   *
+   * Looks at the night's conversations, newest first, and starts at most one Skill Curator run,
+   * in the background, for the first job done in {@link SKILL_CAPTURE_MIN_TOPICS} topics that
+   * nobody saved or dismissed yet. The run is marked `trigger: 'nightly-review'`, so its receipt
+   * and the conversation's entry are written with Labs → Self-evolving off.
+   *
+   * Expects:
+   * - `since` is the start of the reviewed window
+   *
+   * Returns:
+   * - The started run's state, or `undefined` when nothing repeats, the agent's tools are not
+   *   LobeHub's (a CLI agent), the user may not edit the agent, or the day's budget is spent
+   */
+  captureNightly = async (
+    agentId: string,
+    options: { since: Date },
+  ): Promise<TopicSkillCaptureState | undefined> => {
+    await assertAgentUsableBy(this.db, agentId, {
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    const [agent] = await this.db
+      .select({ agencyConfig: agents.agencyConfig })
+      .from(agents)
+      .where(eq(agents.id, agentId))
+      .limit(1);
+    if (!agent || agent.agencyConfig?.heterogeneousProvider) return;
+
+    const recent = (await this.listWorkflows(agentId, { since: options.since })).slice(
+      0,
+      MAX_NIGHTLY_TOPICS,
+    );
+    if (recent.length === 0) return;
+    if (!(await this.canEditAgent(agentId))) return;
+
+    const candidates = await this.listCandidates(agentId);
+    for (const { topicId } of recent) {
+      const detail = await this.resolve(agentId, topicId, {
+        candidates,
+        origin: 'nightly-review',
+      });
+      if (!detail.eligible || !detail.current) continue;
+
+      const budget = await acquireAgentSignalDailyBudget({
+        kind: 'skill-curation',
+        userId: this.userId,
+      });
+      if (!budget.allowed) {
+        log('nightly skill run skipped agent=%s: %s', agentId, describeBudgetDenial(budget));
+        return;
+      }
+
+      return this.start(agentId, topicId, detail.current, detail, 'nightly-review');
+    }
+
+    return;
+  };
+
+  /** A member who may only use a shared agent cannot change its skills: do not pay for the run. */
+  private async canEditAgent(agentId: string) {
+    try {
+      await assertCanEditResource({
+        db: this.db,
+        resourceId: agentId,
+        resourceType: 'agent',
+        userId: this.userId,
+        ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
+      throw error;
+    }
+  }
+
+  /** Claims the topic and dispatches the Skill Curator for its workflow. */
+  private async start(
+    agentId: string,
+    topicId: string,
+    current: TopicWorkflow,
+    detail: SuggestionDetail,
+    trigger: 'nightly-review' | 'user',
+  ): Promise<TopicSkillCaptureState> {
+    const byUser = trigger === 'user';
+    const toolKeys = current.toolKeys;
     const running: TopicSkillCaptureState = {
       at: new Date().toISOString(),
       status: 'running',
       toolKeys,
+      ...(byUser ? {} : { trigger: 'nightly-review' as const }),
     };
     // Claim under the row lock so two clicks cannot both dispatch.
     const claimed = await this.topicModel().updateMetadata(
@@ -314,7 +475,7 @@ export class SkillCaptureService {
           metadata.skillCapture.status === 'failed' ||
           metadata.skillCapture.status === 'dismissed' ||
           // Stored as `running` but settled as failed on read: retry exactly that attempt.
-          metadata.skillCapture.at === detail.state?.at,
+          metadata.skillCapture.at === detail.retryAt,
       },
     );
     if (claimed.length === 0) {
@@ -347,20 +508,24 @@ export class SkillCaptureService {
         ...(lastAssistant ? { assistantMessageId: lastAssistant.id } : {}),
         db: this.db,
         message: [
-          'The user clicked "Save this workflow as a skill" at the end of a conversation.',
-          `This agent ran the same tool workflow in ${detail.topicCount} conversations in the last ${SKILL_CAPTURE_LOOKBACK_DAYS} days.`,
+          byUser
+            ? 'The user clicked "Save this workflow as a skill" at the end of a conversation.'
+            : 'The nightly review found a job this agent keeps repeating. The user did not ask for this run and is not watching it.',
+          `This agent did the same job in ${detail.topicCount} conversations in the last ${SKILL_CAPTURE_LOOKBACK_DAYS} days.`,
           `Tools it uses, most called first: ${toolKeys.join(', ')}.`,
           'Capture that workflow as one managed skill the agent can follow next time.',
         ].join('\n'),
-        reason: 'explicit user request from the conversation entry',
+        reason: byUser
+          ? 'explicit user request from the conversation entry'
+          : 'repeated job found by the nightly review',
         sourceId: `skill-capture:${topicId}`,
         sources,
         threadTitle: 'Save as skill',
         topicId,
-        trigger: 'user',
+        trigger,
         userId: this.userId,
-        // The user started it, so they watch it: a thread under the last reply, not a hidden run.
-        visible: true,
+        // A run the user started works in a thread under the last reply, where they watch it.
+        visible: byUser,
         ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}),
       });
 
@@ -379,13 +544,13 @@ export class SkillCaptureService {
       });
       throw error;
     }
-  };
+  }
 
   /**
    * Writes the finished run's outcome onto the topic the user clicked from.
    *
    * Use when:
-   * - A skill-management run marked `trigger: 'user'` completes
+   * - A skill run marked with a `trigger` (the user's click or the nightly review) completes
    *
    * Expects:
    * - `reason` is the run's completion reason; a pause records nothing, and a run cut short
@@ -393,7 +558,7 @@ export class SkillCaptureService {
    */
   recordCompletion = async (selfIteration: SelfIterationCompletionPayload, reason?: string) => {
     const { marker } = selfIteration;
-    if (marker.kind !== 'skill' || marker.trigger !== 'user' || !marker.topicId) return;
+    if (marker.kind !== 'skill' || !marker.trigger || !marker.topicId) return;
     if (reason && PAUSED_REASONS.has(reason)) return;
 
     const skill = selfIteration.mutations.map((item) => readSkillMutation(item.data)).find(Boolean);

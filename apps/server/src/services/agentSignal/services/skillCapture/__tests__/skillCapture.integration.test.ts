@@ -17,11 +17,23 @@ import {
 } from '@/server/routers/lambda/__tests__/integration/setup';
 
 import { SkillCaptureService } from '../index';
+import { resetSameJobVerdictCache } from '../sameJob';
 
 const mocks = vi.hoisted(() => ({
+  acquireBudget: vi.fn(async () => ({ allowed: true })),
+  decide: vi.fn(),
   enqueueSelfIterationRun: vi.fn(async () => ({ operationId: 'op-skill', topicId: 'tpc-run' })),
 }));
 
+vi.mock('@/server/services/aiGeneration', () => ({
+  AiGenerationService: class {
+    decide = mocks.decide;
+  },
+}));
+vi.mock('../../../budget', () => ({
+  acquireAgentSignalDailyBudget: mocks.acquireBudget,
+  describeBudgetDenial: () => 'budget',
+}));
 vi.mock('../../selfIteration/dispatch/enqueueSelfIterationRun', () => ({
   enqueueSelfIterationRun: mocks.enqueueSelfIterationRun,
 }));
@@ -44,16 +56,21 @@ describe('SkillCaptureService', () => {
   const seedTopic = async (
     topicId: string,
     tools: readonly (readonly [string, string])[],
-    options: { agent?: string; repeat?: number } = {},
+    options: { agent?: string; repeat?: number; request?: string; title?: string } = {},
   ) => {
     const agent = options.agent ?? agentId;
-    await db.insert(topics).values({ agentId: agent, id: topicId, title: topicId, userId });
+    await db.insert(topics).values({
+      agentId: agent,
+      id: topicId,
+      title: options.title ?? topicId,
+      userId,
+    });
     const base = Date.now() - 60_000;
     const at = () => new Date(base + seq++ * 10);
 
     await db.insert(messages).values({
       agentId: agent,
-      content: `run the daily report (${topicId})`,
+      content: options.request ?? `run the daily report (${topicId})`,
       createdAt: at(),
       id: `${topicId}-u`,
       role: 'user',
@@ -114,6 +131,21 @@ describe('SkillCaptureService', () => {
     agentId = agent.id;
     otherAgentId = other.id;
     mocks.enqueueSelfIterationRun.mockClear();
+    mocks.acquireBudget.mockClear().mockResolvedValue({ allowed: true });
+    resetSameJobVerdictCache();
+    // The judge says yes to every conversation about the daily report.
+    mocks.decide.mockReset().mockImplementation(async ({ questions, state }) => ({
+      answers: Object.fromEntries(
+        Object.keys(questions).map((key) => {
+          const block = (state as string).split(`会话 ${key}\n`)[1].split('\n\n')[0];
+          return [
+            key,
+            { probability: block.includes('daily report') ? 0.95 : 0.05, type: 'boolean' },
+          ];
+        }),
+      ),
+      model: 'jev',
+    }));
   });
 
   afterEach(async () => {
@@ -133,8 +165,9 @@ describe('SkillCaptureService', () => {
       const service = new SkillCaptureService(db, userId);
       expect(await service.getSuggestion(agentId, 't2')).toMatchObject({
         eligible: false,
-        topicCount: 2,
       });
+      // Two topics cannot reach the threshold, so nothing is asked.
+      expect(mocks.decide).not.toHaveBeenCalled();
 
       await seedTopic('t3', WORKFLOW);
       expect(await service.getSuggestion(agentId, 't3')).toMatchObject({
@@ -278,6 +311,190 @@ describe('SkillCaptureService', () => {
         state: { status: 'dismissed' },
       });
       expect(mocks.enqueueSelfIterationRun).not.toHaveBeenCalled();
+    });
+
+    /**
+     * ROOT CAUSE: the entry compared tool names only. Agents do unrelated work with the same few
+     * general tools, so three different jobs were offered as one workflow.
+     */
+    it('does not offer unrelated jobs that happen to use the same tools', async () => {
+      await seedTopic('t1', WORKFLOW, { request: 'which SKUs are low on stock?' });
+      await seedTopic('t2', WORKFLOW, { request: 'compare three suppliers' });
+      await seedTopic('t3', WORKFLOW);
+
+      const service = new SkillCaptureService(db, userId);
+      expect((await service.getSuggestion(agentId, 't3')).eligible).toBe(false);
+      expect(mocks.decide).toHaveBeenCalledOnce();
+
+      // The verdict is reused until the conversations compared change.
+      await service.getSuggestion(agentId, 't3');
+      expect(mocks.decide).toHaveBeenCalledOnce();
+    });
+
+    it('recognises the same job done with a different set of tools', async () => {
+      await seedTopic('t1', [WORKFLOW[0], ['lobe-message', 'sendMessage']], { repeat: 2 });
+      await seedTopic('t2', [WORKFLOW[1], ['lobe-message', 'sendMessage']], { repeat: 2 });
+      await seedTopic('t3', WORKFLOW);
+
+      expect(await new SkillCaptureService(db, userId).getSuggestion(agentId, 't3')).toMatchObject({
+        eligible: true,
+        topicCount: 3,
+      });
+    });
+
+    it('falls back to comparing tools for the entry when no decision model answers', async () => {
+      mocks.decide.mockRejectedValue(new Error('no provider'));
+      for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+
+      expect(
+        (await new SkillCaptureService(db, userId).getSuggestion(agentId, 't3')).eligible,
+      ).toBe(true);
+    });
+
+    it('reads what the user typed, not the bot envelope or the message they replied to', async () => {
+      await seedTopic('t1', WORKFLOW);
+      await seedTopic('t2', WORKFLOW, {
+        request:
+          '<speaker id="ou_1" username="ou_1" />\n<referenced_message sender="cli">secret quote</referenced_message>\nrun the daily report again',
+      });
+      await seedTopic('t3', WORKFLOW);
+
+      await new SkillCaptureService(db, userId).getSuggestion(agentId, 't3');
+
+      const { state } = mocks.decide.mock.calls[0][0];
+      expect(state).toContain('用户的要求：run the daily report again');
+      expect(state).not.toContain('secret quote');
+      expect(state).not.toContain('ou_1');
+    });
+
+    describe('captureNightly', () => {
+      const since = () => new Date(Date.now() - 24 * 60 * 60_000);
+
+      it('starts one background run for the repeated job, and only once', async () => {
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+        const service = new SkillCaptureService(db, userId);
+
+        const state = await service.captureNightly(agentId, { since: since() });
+
+        expect(state).toMatchObject({ status: 'running', trigger: 'nightly-review' });
+        expect(mocks.enqueueSelfIterationRun).toHaveBeenCalledOnce();
+        const [dispatched] = mocks.enqueueSelfIterationRun.mock.calls[0] as unknown as [
+          Record<string, any>,
+        ];
+        expect(dispatched).toMatchObject({
+          marker: { agentId, kind: 'skill', topicId: 't3', trigger: 'nightly-review' },
+          slug: 'skill-curator',
+        });
+        // In a hidden topic of its own, not a thread in the user's conversation.
+        expect(dispatched.topicId).toBeUndefined();
+        expect(dispatched.prompt).toContain('`lh topic view t3`');
+        expect(dispatched.prompt).toContain('The user did not ask for this run');
+
+        // The next night finds the job handled.
+        await seedTopic('t4', WORKFLOW);
+        expect(await service.captureNightly(agentId, { since: since() })).toBeUndefined();
+        expect(mocks.enqueueSelfIterationRun).toHaveBeenCalledOnce();
+      });
+
+      it('respects a job the user dismissed', async () => {
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+        const service = new SkillCaptureService(db, userId);
+        await service.dismiss(agentId, 't2');
+
+        expect(await service.captureNightly(agentId, { since: since() })).toBeUndefined();
+        expect(mocks.enqueueSelfIterationRun).not.toHaveBeenCalled();
+      });
+
+      it('writes nothing on tools alone when no decision model answers', async () => {
+        mocks.decide.mockRejectedValue(new Error('no provider'));
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+
+        expect(
+          await new SkillCaptureService(db, userId).captureNightly(agentId, { since: since() }),
+        ).toBeUndefined();
+        expect(mocks.enqueueSelfIterationRun).not.toHaveBeenCalled();
+      });
+
+      it('stops at the daily budget', async () => {
+        mocks.acquireBudget.mockResolvedValue({ allowed: false });
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+
+        expect(
+          await new SkillCaptureService(db, userId).captureNightly(agentId, { since: since() }),
+        ).toBeUndefined();
+        expect(mocks.enqueueSelfIterationRun).not.toHaveBeenCalled();
+      });
+
+      it('leaves CLI agents alone: their tools are not LobeHub skills', async () => {
+        await db
+          .update(agents)
+          .set({ agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } as never })
+          .where(eq(agents.id, agentId));
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+
+        expect(
+          await new SkillCaptureService(db, userId).captureNightly(agentId, { since: since() }),
+        ).toBeUndefined();
+        expect(mocks.decide).not.toHaveBeenCalled();
+      });
+
+      it('shows the saved skill in the conversation, and stays quiet when it saved nothing', async () => {
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+        const service = new SkillCaptureService(db, userId);
+        await service.captureNightly(agentId, { since: since() });
+        const completion = (mutations: never[]) => ({
+          artifacts: [],
+          marker: {
+            agentId,
+            kind: 'skill' as const,
+            topicId: 't3',
+            trigger: 'nightly-review' as const,
+          },
+          mutations,
+          userId,
+        });
+
+        await service.recordCompletion(completion([]), 'done');
+        const quiet = await service.getSuggestion(agentId, 't3');
+        expect(quiet.eligible).toBe(false);
+        expect(quiet.state).toBeUndefined();
+
+        await db
+          .update(topics)
+          .set({
+            metadata: {
+              skillCapture: {
+                at: new Date().toISOString(),
+                skillDocumentId: 'skill-doc-1',
+                skillTitle: 'Daily report',
+                status: 'done',
+                toolKeys: [],
+                trigger: 'nightly-review',
+              },
+            },
+          })
+          .where(eq(topics.id, 't3'));
+        expect((await service.getSuggestion(agentId, 't3')).state).toMatchObject({
+          skillTitle: 'Daily report',
+          status: 'done',
+        });
+      });
+
+      it('lets the user save the job after a nightly run failed', async () => {
+        for (const id of ['t1', 't2', 't3']) await seedTopic(id, WORKFLOW);
+        await db.insert(agentOperations).values({ id: 'op-skill', status: 'running', userId });
+        const service = new SkillCaptureService(db, userId);
+        await service.captureNightly(agentId, { since: since() });
+        await db
+          .update(agentOperations)
+          .set({ status: 'error' })
+          .where(eq(agentOperations.id, 'op-skill'));
+
+        // Not shown as the user's failure: the entry is offered as if untried.
+        expect(await service.getSuggestion(agentId, 't3')).toMatchObject({ eligible: true });
+        expect(await service.capture(agentId, 't3')).toMatchObject({ status: 'running' });
+        expect(mocks.enqueueSelfIterationRun).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('rejects an agent the caller cannot use', async () => {
