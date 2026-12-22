@@ -48,7 +48,7 @@ import type { LobeChatDatabase } from '../../type';
 import { notDeletedFromAgentSpace } from '../../utils/agentSpaceOwnership';
 import { notAgentShareDocument } from '../../utils/documentVisibility';
 import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../utils/fileTypeCategory';
-import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
+import { libraryOwnedFile, notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { findFolderPaths } from './folderPaths';
 import { naturalNameKey } from './naturalSort';
@@ -613,6 +613,7 @@ export class KnowledgeRepo {
         }),
         this.fileCategoryFilter(category),
         this.fileSourceFilter(sourceFilter),
+        knowledgeBaseId ? undefined : libraryOwnedFile(f.ownerType),
         // Exclude files in knowledge base if needed
         !knowledgeBaseId && !showFilesInKnowledgeBase ? this.notInAnyKnowledgeBase() : undefined,
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
@@ -700,6 +701,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         this.notInAnyKnowledgeBase(),
+        libraryOwnedFile(f.ownerType),
         this.visibilityFilter(visibility, f.visibility),
         // Derived pages live in the documents table; their backing file row is not
         // a file the user uploaded, so it never belongs to the file list.
@@ -756,6 +758,7 @@ export class KnowledgeRepo {
     const fileArm = this.fileArm(
       [
         creatorFilter(f.userId),
+        libraryOwnedFile(f.ownerType),
         this.fileCategoryFilter(FilesTabs.Documents),
         excludeKnowledgeBaseIds?.length
           ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)

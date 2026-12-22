@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { deleteTestUsers } from '../../core/testCleanup';
 import { bindFileOwner } from '../../repositories/fileOwner';
-import { agents, files, users } from '../../schemas';
+import { KnowledgeRepo } from '../../repositories/knowledge';
+import { agents, files, knowledgeBaseFiles, knowledgeBases, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { AgentDocumentModel } from '../agentDocuments';
 import { FileModel } from '../file';
@@ -144,6 +145,37 @@ describe('binding an upload to the agent document made from it', () => {
 
     expect(await stored('uploaded')).toMatchObject({ ownerId: uploaded.documentId });
     expect(await stored('from-library')).toMatchObject({ ownerId: null, ownerType: 'library' });
+  });
+});
+
+describe('the Drive lists only library files', () => {
+  beforeEach(async () => {
+    await insertFiles([
+      { id: 'drive', ownerType: 'library' },
+      { id: 'legacy' },
+      { id: 'attachment', ownerId: 'msg_1', ownerType: 'message' },
+      { id: 'attachment-in-kb', ownerId: 'msg_1', ownerType: 'message' },
+    ]);
+    await serverDB.insert(knowledgeBases).values({ id: 'kb_owner', name: 'Notes', userId });
+    await serverDB
+      .insert(knowledgeBaseFiles)
+      .values({ fileId: 'attachment-in-kb', knowledgeBaseId: 'kb_owner', userId });
+  });
+
+  it('lists library and legacy files, not attachments, while a knowledge base keeps its files', async () => {
+    const model = new FileModel(serverDB, userId);
+    const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+
+    expect(ids(await model.query({ showFilesInKnowledgeBase: true }))).toEqual(['drive', 'legacy']);
+    expect(ids(await model.query({ knowledgeBaseId: 'kb_owner' }))).toEqual(['attachment-in-kb']);
+  });
+
+  it('applies the same rule to the resource listing', async () => {
+    const repo = new KnowledgeRepo(serverDB, userId);
+    const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+
+    expect(ids(await repo.query({ showFilesInKnowledgeBase: true }))).toEqual(['drive', 'legacy']);
+    expect(ids(await repo.query({ knowledgeBaseId: 'kb_owner' }))).toEqual(['attachment-in-kb']);
   });
 });
 

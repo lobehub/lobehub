@@ -51,6 +51,7 @@ import { resolveMissingFileRecordName } from '../utils/fileRecordName';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
+  libraryOwnedFile,
   libraryVisibleFile,
   notAgentShareFile,
   ownChatAttachment,
@@ -439,6 +440,7 @@ export class FileModel {
       q ? ilike(files.name, `%${q}%`) : undefined,
       this.ownership(callerAgentVisibility),
       visibility ? eq(files.visibility, visibility) : undefined,
+      knowledgeBaseId ? undefined : libraryOwnedFile(files.ownerType),
       or(
         libraryVisibleFile(files.source, files.metadata),
         and(
