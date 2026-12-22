@@ -25,7 +25,6 @@ import { FileTextIcon, GlobeIcon, Trash2Icon } from 'lucide-react';
 import type { CSSProperties, DragEvent, MouseEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
@@ -53,6 +52,7 @@ import {
   useProjectSkills,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import { showContextMenu } from '@/libs/contextMenu';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
@@ -377,7 +377,12 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const agentId = useAgentStore((s) => s.activeAgentId);
     const canManageUserSkills = useCanManageUserSkills(agentId || '');
-    const { docId, skillId: activeSkillId } = useParams<{ docId?: string; skillId?: string }>();
+    // The docs page sidebar is portal'd into the shell on desktop, outside the tab
+    // router; read the active tab's params so the open document / skill stays lit.
+    const { docId, skillId: activeSkillId } = useActiveRouteParams<{
+      docId?: string;
+      skillId?: string;
+    }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
     const isDocumentMode = !!docId || pageMode;
