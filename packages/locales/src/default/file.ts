@@ -46,6 +46,7 @@ export default {
   'detail.usage.meta.referenced': 'Referenced {{date}}',
   'detail.usage.meta.removedFromLibrary': 'Also removed from this library',
   'detail.usage.place.agent': 'Agent "{{title}}"',
+  'detail.usage.place.agentDocument': 'Documents of agent "{{title}}"',
   'detail.usage.place.channel': '#{{title}}',
   'detail.usage.place.document': 'Page "{{title}}"',
   'detail.usage.place.generation': 'AI generation "{{title}}"',

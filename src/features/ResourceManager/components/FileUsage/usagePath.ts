@@ -1,4 +1,5 @@
 import type { FileUsage } from '@/database/repositories/fileUsage';
+import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
 import { docsPagePath } from '@/features/ResourceHome/paths';
 import { libraryFolderPath } from '@/features/ResourceManager/utils/resourcePath';
 
@@ -27,6 +28,9 @@ export const fileUsagePath = (
     }
     case 'agent': {
       return `/agent/${encodeURIComponent(usage.id)}/knowledge`;
+    }
+    case 'agentDocument': {
+      return buildAgentDocumentPath(usage.id, usage.documentId);
     }
     case 'generation': {
       return `/${usage.mediaType}?topic=${encodeURIComponent(usage.id)}`;
