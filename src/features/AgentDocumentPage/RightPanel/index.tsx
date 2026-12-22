@@ -114,7 +114,7 @@ const AgentDocumentSidebarContent = memo(() => {
   );
 
   const body = (
-    <Flexbox className={styles.body} width={'100%'}>
+    <Flexbox className={styles.body} paddingInline={8} width={'100%'}>
       <AgentDocumentsGroup
         pageMode
         activeFilter={filter}
