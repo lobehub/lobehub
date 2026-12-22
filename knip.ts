@@ -13,7 +13,6 @@ const config: KnipConfig = {
     'scripts/**',
     // Config files
     '*.config.{js,ts,mjs,cjs}',
-    'next-env.d.ts',
   ],
   ignoreDependencies: [],
   ignoreExportsUsedInFile: true,

@@ -3712,12 +3712,11 @@ describe('HeterogeneousAgentCtr', () => {
     });
 
     it('uses codex exec resume syntax when continuing an existing thread', async () => {
-      const { cliArgs } = await runSendPrompt('continue', { resumeSessionId: 'thread_abc' });
+      const { cliArgs } = await runSendPrompt('continue', { cwd: '/wt', resumeSessionId: 'th' });
 
-      expect(cliArgs.slice(0, 2)).toEqual(['exec', 'resume']);
-      expect(cliArgs).toContain('thread_abc');
+      expect(cliArgs.slice(0, 4)).toEqual(['exec', '-C', '/wt', 'resume']);
       expect(cliArgs).not.toContain('--resume');
-      expect(cliArgs.at(-2)).toBe('thread_abc');
+      expect(cliArgs.at(-2)).toBe('th');
       expect(cliArgs.at(-1)).toBe('-');
     });
 

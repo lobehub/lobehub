@@ -28,10 +28,10 @@ describe('AgentProfileStats', () => {
   it('shows the lifetime figures and feeds the active days to the heatmap', () => {
     swr.state = {
       data: {
-        avgDurationMs: 125_000,
         avgTokens: 48_000,
         daily: [{ date: new Date().toISOString().slice(0, 10), tokens: 1200 }],
         deliveredTasks: 1234,
+        medianDurationMs: 125_000,
         totalTokens: 2_540_000,
       },
     };
@@ -46,9 +46,15 @@ describe('AgentProfileStats', () => {
     expect(screen.getByTestId('heatmap')).toHaveTextContent('1');
   });
 
-  it('shows dashes for the means of an agent that never delivered a task', () => {
+  it('shows dashes for the per-task figures of an agent that never delivered a task', () => {
     swr.state = {
-      data: { avgDurationMs: null, avgTokens: null, daily: [], deliveredTasks: 0, totalTokens: 0 },
+      data: {
+        avgTokens: null,
+        daily: [],
+        deliveredTasks: 0,
+        medianDurationMs: null,
+        totalTokens: 0,
+      },
     };
 
     render(<AgentProfileStats agentId="agent" />);

@@ -896,3 +896,27 @@ files = [ "packages/alint/fixtures/docker-layer-cache/**" ]
 lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/docker-layer-cache" = "warn"
+
+# CLI command hierarchy: group multi-action sub-resources as singular nested groups,
+# keep legacy aliases hidden via `{ hidden: true }`, and avoid `.helpInformation` hacks.
+[[config.group]]
+files = [ "apps/cli/src/commands/**/*.ts", "apps/cli/src/program.ts" ]
+ignores = [
+  "**/*.test.ts",
+  "**/__tests__/**",
+  "**/deprecated*.ts",
+  "**/fixtures/**",
+]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/cli-command-naming" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/cli-command-naming/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/cli-command-naming" = "warn"

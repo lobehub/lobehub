@@ -80,7 +80,7 @@ export default {
   'category.generation': 'Generation',
   'category.mention': 'Mentions',
   'category.pending': 'Pending',
-  'category.schedule': 'Scheduled tasks',
+  'category.schedule': 'Scheduled',
   'category.system': 'System notifications',
   'category.workspace': 'Workspace updates',
   'checkout_abandoned_subscription':

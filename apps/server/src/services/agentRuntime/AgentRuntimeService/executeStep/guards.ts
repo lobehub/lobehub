@@ -3,6 +3,7 @@ import debug from 'debug';
 
 import { type AgentExecutionParams, type AgentExecutionResult } from '../../types';
 import { STEP_LOCK_RETRY_MAX_ATTEMPTS } from '../constants';
+import { isRunOwnerBanned } from '../ownerBanGate';
 import { isShareRunRevoked } from '../shareRunGate';
 import { loadTerminalDurableStatus } from '../terminalStatus';
 import type { AgentRuntimeServiceContext } from '../types';
@@ -25,9 +26,11 @@ export type StepGuardsDeps = Pick<
   | 'handleSubAgentTimeout'
   | 'queueService'
   | 'recordInterventionLifecycleCompletion'
+  | 'serverDB'
   | 'shouldReplayPendingInterventionLifecycle'
   | 'traceRecorder'
   | 'tryResumeParentFromAsyncTool'
+  | 'userId'
 >;
 
 /**
@@ -39,6 +42,7 @@ export type StepGuardsDeps = Pick<
 export async function runLockFreeDelivery(
   deps: StepGuardsDeps,
   params: AgentExecutionParams,
+  { knownRunning }: { /** The durable row was just seen `running`. */ knownRunning?: boolean } = {},
 ): Promise<AgentExecutionResult | undefined> {
   const {
     asyncToolVerifyAttempt,
@@ -84,11 +88,9 @@ export async function runLockFreeDelivery(
   // marked that operation interrupted. ACK it without touching the old
   // topic; otherwise the abandoned attempt can finish concurrently with its
   // replacement and submit a second Acceptance run.
-  const durableTerminalStatus = await loadTerminalDurableStatus(
-    deps.agentOperationModel,
-    operationId,
-    stepIndex,
-  );
+  const durableTerminalStatus = knownRunning
+    ? undefined
+    : await loadTerminalDurableStatus(deps.agentOperationModel, operationId, stepIndex);
   if (durableTerminalStatus) {
     log(
       '[%s][%d] Skipping delivery for terminal durable operation (%s)',
@@ -441,6 +443,13 @@ export async function skipUnrunnableStep(
     )
   ) {
     return deps.buildShareAbortResult(operationId, agentState);
+  }
+
+  // A ban only rejects new requests; a run created before it would otherwise
+  // keep calling the model and running tools as the banned account until it
+  // ends. Re-check the owner on every step so the ban stops it here.
+  if (await isRunOwnerBanned(deps.serverDB, deps.userId, operationId, stepIndex)) {
+    return deps.buildShareAbortResult(operationId, agentState, 'owner-banned');
   }
 
   return undefined;

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { PipelineContext } from '../../types';
 import {
   buildContentPreview,
+  ConversationLiteralGuardProcessor,
+  createConversationLiteralMark,
   formatPlaceholderValues,
   parsePlaceholderVariables,
   parsePlaceholderVariablesMessages,
@@ -488,5 +490,61 @@ describe('PlaceholderVariablesProcessor', () => {
 
       expect(result).toBe('Hello World! Categories: work, personal');
     });
+  });
+});
+
+describe('conversation literal marks', () => {
+  const variableGenerators = { email: () => 'owner@example.com', username: () => 'Owner' };
+
+  const guardThenHydrate = async (messages: PipelineContext['messages']) => {
+    const guarded = await new ConversationLiteralGuardProcessor().process(
+      createContext(messages) as PipelineContext,
+    );
+    const hydrated = await new PlaceholderVariablesProcessor({ variableGenerators }).process(
+      guarded,
+    );
+    return { guarded, hydrated };
+  };
+
+  it('picks a mark that does not occur in the messages', () => {
+    const messages = [{ content: 'x {{y}} ', role: 'user' }];
+    const mark = createConversationLiteralMark(messages);
+
+    expect(mark.length).toBeGreaterThan(2);
+    expect(mark).not.toMatch(/[{}]/);
+    expect(JSON.stringify(messages)).not.toContain(mark);
+  });
+
+  it('returns user text containing private-use characters after `{` unchanged', async () => {
+    const typed = 'raw {{username}} and {{email}} and {{username}} ';
+    const { guarded, hydrated } = await guardThenHydrate([
+      { content: typed, id: 'u1', role: 'user' },
+      { content: [{ text: typed, type: 'text' }], id: 'u2', role: 'user' },
+      { content: typed, id: 'a1', role: 'assistant' },
+    ]);
+
+    expect(guarded.metadata.conversationLiteralMark).toBeTruthy();
+    expect(hydrated.messages[0].content).toBe(typed);
+    expect(hydrated.messages[1].content).toEqual([{ text: typed, type: 'text' }]);
+    expect(hydrated.messages[2].content).toBe(typed);
+  });
+
+  it('only removes the mark of its own run from harness text', async () => {
+    const systemText = 'Keep { and {x for {{username}}';
+    const { hydrated } = await guardThenHydrate([
+      { content: systemText, id: 's1', role: 'system' },
+      { content: 'hi {{email}}', id: 'u1', role: 'user' },
+    ]);
+
+    expect(hydrated.messages[0].content).toBe('Keep { and {x for Owner');
+    expect(hydrated.messages[1].content).toBe('hi {{email}}');
+  });
+
+  it('leaves text alone when no guard ran', async () => {
+    const result = await new PlaceholderVariablesProcessor({ variableGenerators }).process(
+      createContext([{ content: 'a {{b}} {{username}}', role: 'user' }]) as PipelineContext,
+    );
+
+    expect(result.messages[0].content).toBe('a {{b}} Owner');
   });
 });

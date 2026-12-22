@@ -10,6 +10,10 @@ import {
 import { useConversationStore } from '@/features/Conversation';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import { isOnRouteTopic } from '@/features/Conversation/utils/isOnRouteTopic';
+import {
+  consumeUrlMessageSend,
+  isUrlMessageSendRequested,
+} from '@/features/Conversation/utils/urlMessageSend';
 import { overlayCaptureUploadPool } from '@/features/Electron/ScreenCapture/overlayCaptureUploadPool';
 import { canConsumePendingOverlayDispatch } from '@/features/Electron/ScreenCapture/overlayDispatch';
 import { useOverlayDispatchStore } from '@/features/Electron/ScreenCapture/overlayDispatchStore';
@@ -23,13 +27,14 @@ import type { UploadFileItem } from '@/types/files/upload';
  *
  * Handles deferred sends that must wait for the current agent conversation to
  * finish switching and initializing before calling `sendMessage`.
+ *
+ * A `?message=` the app opened itself (see `buildAgentSendMessagePath`) is sent; any
+ * other `?message=` link only fills the composer and waits for the user.
  */
 const MessageFromUrl = () => {
-  const [sendMessage, context, messagesInit] = useConversationStore((s) => [
-    s.sendMessage,
-    s.context,
-    s.messagesInit,
-  ]);
+  const [sendMessage, context, messagesInit, editor, updateInputMessage] = useConversationStore(
+    (s) => [s.sendMessage, s.context, s.messagesInit, s.editor, s.updateInputMessage],
+  );
   const agentId = context.agentId;
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -82,7 +87,13 @@ const MessageFromUrl = () => {
 
     if (isAccessLoading) return;
 
-    const signature = `${agentId}::${message}`;
+    const shouldSend = isUrlMessageSendRequested(agentId, message);
+    // A message that only fills the composer needs the editor mounted.
+    if (!shouldSend && canUseResource && !editor) return;
+
+    // A draft and a send of the same text are different events: a link that
+    // filled the composer must not swallow a later in-app send of that text.
+    const signature = `${agentId}::${shouldSend ? 'send' : 'draft'}::${message}`;
     if (lastProcessedSignatureRef.current === signature) return;
     lastProcessedSignatureRef.current = signature;
 
@@ -96,16 +107,29 @@ const MessageFromUrl = () => {
       { replace: true },
     );
 
+    consumeUrlMessageSend(agentId, message);
+
     // View-only: consume the param (so it doesn't linger in the URL) but
     // never send.
     if (!canUseResource) return;
 
-    // Send the message
-    sendMessage({ message });
+    if (shouldSend) {
+      sendMessage({ message });
+      return;
+    }
+
+    if (!editor) return;
+    // setDocument alone does not fire the change handler that keeps
+    // inputMessage in sync, so Send would stay disabled without the update.
+    editor.setDocument('markdown', message);
+    updateInputMessage(message);
+    editor.focus();
   }, [
     searchParams,
     setSearchParams,
     sendMessage,
+    editor,
+    updateInputMessage,
     agentId,
     canCreate,
     canUseResource,

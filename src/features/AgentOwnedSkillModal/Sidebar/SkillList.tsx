@@ -1,8 +1,9 @@
 'use client';
 
-import { Empty, Flexbox } from '@lobehub/ui';
+import { DEFAULT_USER_AVATAR_URL } from '@lobechat/const';
+import { Avatar, Empty, Flexbox, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { memo, useMemo } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
@@ -10,17 +11,91 @@ import AgentAvatar from '@/components/AgentAvatar';
 import AsyncError from '@/components/AsyncError';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
+import { useNavItemMetrics } from '@/features/NavPanel/density';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import type { AgentSkillSidebarGroupBy } from '@/store/global/initialState';
 
-import { type AgentSkillFilter, filterSkillItems } from './skillItems';
+import {
+  type AgentSkillFilter,
+  type AgentSkillGroup,
+  type AgentSkillItem,
+  filterSkillItems,
+  groupSkillItemsByAgent,
+  groupSkillItemsByUser,
+} from './skillItems';
+import { useSkillAuthors } from './useSkillAuthors';
 import { useSkillItems } from './useSkillItems';
 
+interface SkillRowProps {
+  active: boolean;
+  /** Off under an agent's own section, whose header already shows the agent. */
+  showAgent: boolean;
+  skill: AgentSkillItem;
+}
+
+const SkillRow = memo<SkillRowProps>(({ active, showAgent, skill }) => (
+  <WorkspaceLink to={`/skills/${skill.id}`}>
+    <NavItem
+      active={active}
+      icon={SkillsIcon}
+      title={skill.name}
+      slots={
+        showAgent
+          ? {
+              titleSuffix: (
+                <Flexbox flex={'none'} title={skill.agentName}>
+                  <AgentAvatar
+                    agentId={skill.agentId}
+                    avatar={skill.agentAvatar}
+                    background={skill.agentBackgroundColor ?? undefined}
+                    name={skill.agentName}
+                    size={18}
+                  />
+                </Flexbox>
+              ),
+            }
+          : undefined
+      }
+    />
+  </WorkspaceLink>
+));
+
+SkillRow.displayName = 'AgentOwnedSkillSidebarRow';
+
+interface GroupHeaderProps {
+  avatar: ReactNode;
+  count: number;
+  label: string;
+}
+
+const GroupHeader = memo<GroupHeaderProps>(({ avatar, count, label }) => {
+  const metrics = useNavItemMetrics();
+  return (
+    <Flexbox horizontal align={'center'} gap={6} paddingBlock={4} paddingInline={8}>
+      {avatar}
+      <Text ellipsis color={metrics.sectionLabelColor} fontSize={12} weight={500}>
+        {label}
+      </Text>
+      <Text color={metrics.sectionLabelColor} fontSize={12}>
+        {count}
+      </Text>
+    </Flexbox>
+  );
+});
+
+GroupHeader.displayName = 'AgentOwnedSkillSidebarGroupHeader';
+
+interface SkillListProps extends AgentSkillFilter {
+  groupBy: AgentSkillSidebarGroupBy;
+}
+
 /**
- * Every agent-owned skill the user can see, narrowed by the filter bar, with
- * the open one highlighted: the body of the skill page's sidebar. Each row
- * carries the owning agent's avatar on its right.
+ * Every agent-owned skill the user can see, narrowed by the filter bar and
+ * sectioned by agent or by the member who created the agent (or flat), with
+ * the open one highlighted: the body of the skill page's sidebar. Outside an
+ * agent's section each row carries the owning agent's avatar on its right.
  */
-const SkillList = memo<AgentSkillFilter>(({ agentId, keyword }) => {
+const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword }) => {
   const { t } = useTranslation('chat');
   const { id: activeId } = useParams<{ id: string }>();
   const { error, isLoading, items, mutate } = useSkillItems();
@@ -29,6 +104,14 @@ const SkillList = memo<AgentSkillFilter>(({ agentId, keyword }) => {
     () => (items ? filterSkillItems(items, { agentId, keyword }) : []),
     [items, agentId, keyword],
   );
+
+  const authors = useSkillAuthors(groupBy === 'user');
+  const groups = useMemo<AgentSkillGroup[] | undefined>(() => {
+    if (groupBy === 'agent') return groupSkillItemsByAgent(visible);
+    if (groupBy === 'user')
+      return groupSkillItemsByUser(visible, (userId) => authors.get(userId)?.name ?? undefined);
+    return undefined;
+  }, [authors, groupBy, visible]);
 
   if (!items && error)
     return (
@@ -59,30 +142,54 @@ const SkillList = memo<AgentSkillFilter>(({ agentId, keyword }) => {
       />
     );
 
+  if (!groups)
+    return (
+      <Flexbox gap={1} paddingBlock={4} paddingInline={4}>
+        {visible.map((skill) => (
+          <SkillRow showAgent active={skill.id === activeId} key={skill.id} skill={skill} />
+        ))}
+      </Flexbox>
+    );
+
   return (
-    <Flexbox gap={1} paddingBlock={4} paddingInline={4}>
-      {visible.map((skill) => (
-        <WorkspaceLink key={skill.id} to={`/skills/${skill.id}`}>
-          <NavItem
-            active={skill.id === activeId}
-            icon={SkillsIcon}
-            title={skill.name}
-            slots={{
-              titleSuffix: (
-                <Flexbox flex={'none'} title={skill.agentName}>
+    <Flexbox gap={12} paddingBlock={4} paddingInline={4}>
+      {groups.map((group) => {
+        const author =
+          group.kind === 'user' && group.userId ? authors.get(group.userId) : undefined;
+        return (
+          <Flexbox gap={1} key={group.key}>
+            {group.kind === 'agent' ? (
+              <GroupHeader
+                count={group.skills.length}
+                label={group.agent.agentName}
+                avatar={
                   <AgentAvatar
-                    agentId={skill.agentId}
-                    avatar={skill.agentAvatar}
-                    background={skill.agentBackgroundColor ?? undefined}
-                    name={skill.agentName}
-                    size={18}
+                    agentId={group.agent.agentId}
+                    avatar={group.agent.agentAvatar}
+                    background={group.agent.agentBackgroundColor ?? undefined}
+                    name={group.agent.agentName}
+                    size={16}
                   />
-                </Flexbox>
-              ),
-            }}
-          />
-        </WorkspaceLink>
-      ))}
+                }
+              />
+            ) : (
+              <GroupHeader
+                avatar={<Avatar avatar={author?.avatar || DEFAULT_USER_AVATAR_URL} size={16} />}
+                count={group.skills.length}
+                label={author?.name || t('agentOwnedSkill.sidebar.unknownUser')}
+              />
+            )}
+            {group.skills.map((skill) => (
+              <SkillRow
+                active={skill.id === activeId}
+                key={skill.id}
+                showAgent={group.kind === 'user'}
+                skill={skill}
+              />
+            ))}
+          </Flexbox>
+        );
+      })}
     </Flexbox>
   );
 });

@@ -13,7 +13,7 @@ When the user asks to save, turn, package or keep a workflow, procedure, checkli
 
 - **listSkills**: this agent's skills with their names, versions and descriptions. Check it before creating, and update an existing skill instead of adding a near-duplicate.
 - **getSkill**: one skill by name or id — SKILL.md body, every file's content and the version history. Read it before updating and pass its version as \`baseVersion\`.
-- **createSkill**: a new skill in ONE call — name, description, SKILL.md body and every file it needs.
+- **createSkill**: a new skill in ONE call — name, description, SKILL.md body, every file it needs and \`note\`, the reason its first version exists (required).
 - **updateSkill**: the next version of an existing skill. Send only what changes: omit body/description to keep them, use files.upsert for new or replaced files and files.remove for deleted ones. \`note\` is required: one line on why the version exists.
 
 Rules:
@@ -45,6 +45,9 @@ export const sharedSkillGuidelines = `- **activateSkill**: Call when the user's 
 
 const runCommandGuideline = `Execute general CLI and shell commands (e.g., \`lh\` CLI, \`npm\`, system commands) in the cloud sandbox. If \`lobe-local-system\` \`runCommand\` is also available, default shell execution to \`lobe-local-system\` and use this sandbox \`runCommand\` only when the task needs LobeHub-managed credentials, isolation, or a tool missing on the local device.`;
 
+const getCommandOutputGuideline = (commands: string) =>
+  `- **getCommandOutput**: When a ${commands} result says the command is still running and gives a \`shell_id\`, call this with that \`shell_id\` to read its later output and exit code. Do not run the command again just to see its result.`;
+
 const exportFileGuideline = `- **exportFile**: Export files generated in the cloud sandbox to return a permanent download URL for the user. Sandbox paths are not reachable by the user: to show or link a sandbox file in your reply (including a Markdown image), export it and use the returned Download URL, never the sandbox path.`;
 
 export const systemPrompt = `${intro}
@@ -54,6 +57,7 @@ ${sharedSkillGuidelines}
 - **runCommand vs execScript**:
   - **runCommand (default)**: ${runCommandGuideline}
   - **execScript**: Use only when a command requires skill-bundled resources (ZIP packages, scripts, or config files) from the activated skill.
+${getCommandOutputGuideline('`runCommand` or `execScript`')}
 ${exportFileGuideline}
 </guidelines>
 
@@ -111,6 +115,7 @@ ${authoringRole}`;
 
   const guidelines = [
     runCommand && `- **runCommand**: ${runCommandGuideline}`,
+    runCommand && getCommandOutputGuideline('`runCommand`'),
     exportFile && exportFileGuideline,
   ]
     .filter(Boolean)

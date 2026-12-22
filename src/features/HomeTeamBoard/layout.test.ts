@@ -1,4 +1,4 @@
-import type { AgentRunBoardRun } from '@lobechat/types';
+import type { AgentRunBoardLane, AgentRunBoardRun } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -202,8 +202,8 @@ describe('buildHourCells', () => {
   const now = new Date(2026, 10, 8, 14, 30);
   const atHour = (hour: number, status: AgentRunBoardRun['status'] = 'done') =>
     run(`r-${hour}-${status}`, 0, 1, { startedAt: new Date(2026, 10, 8, hour, 10), status });
-  const lane = (runs: AgentRunBoardRun[]) => [
-    { agentId: 'a', avatar: null, backgroundColor: null, runs, title: null },
+  const lane = (runs: AgentRunBoardRun[]): AgentRunBoardLane[] => [
+    { agentId: 'a', avatar: null, backgroundColor: null, ownerUserId: 'u', runs, title: null },
   ];
 
   it('lists 24 clock hours ending with the current one', () => {

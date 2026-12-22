@@ -19,7 +19,10 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
-import { CompressionRepository } from '@/database/repositories/compression';
+import {
+  CompressionGroupScopeError,
+  CompressionRepository,
+} from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -145,6 +148,7 @@ export const messageRouter = router({
         topicId: z.string().optional(),
         identifier: z.string(),
         apiName: z.string(),
+        credentialKeys: z.array(z.string()).optional(),
         expectedDeviceId: z.string().optional(),
         assistantMessageId: z.string().optional(),
       }),
@@ -268,27 +272,25 @@ export const messageRouter = router({
       // Same visitor guard as `addFilesToMessage` above.
       await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
 
-      return ctx.messageService.cancelCompression(messageGroupId, {
-        agentId,
-        groupId,
-        threadId,
-        topicId,
-      });
-    }),
-
-  listAll: messageProcedure
-    .input(
-      messageAnalyticsSchema
-        .extend({
-          current: z.number().optional(),
-          pageSize: z.number().optional(),
-        })
-        .optional(),
-    )
-    .query(async ({ ctx, input }) => {
-      await assertCanViewMessageFilters(guardCtx(ctx), input);
-      // Unfiltered, the page spans every member's conversations.
-      return filterViewableMessageRows(guardCtx(ctx), await ctx.messageModel.queryAll(input));
+      try {
+        return await ctx.messageService.cancelCompression(messageGroupId, {
+          agentId,
+          groupId,
+          threadId,
+          topicId,
+        });
+      } catch (error) {
+        // A group already cancelled, or one named under the wrong topic/thread,
+        // is the request's fault — not a 500.
+        if (error instanceof CompressionGroupScopeError) {
+          throw new TRPCError({
+            cause: error,
+            code: error.reason === 'unavailable' ? 'NOT_FOUND' : 'BAD_REQUEST',
+            message: error.message,
+          });
+        }
+        throw error;
+      }
     }),
 
   count: messageProcedure

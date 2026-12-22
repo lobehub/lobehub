@@ -18,6 +18,7 @@ export type ComposerRunRequest = Pick<
   InternalExecAgentParams,
   | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
+  | 'acceptsImageToolErrorCard'
   | 'acceptsMemberRuntimeEnd'
   | 'additionalContexts'
   | 'agentId'
@@ -28,6 +29,7 @@ export type ComposerRunRequest = Pick<
   | 'clientProtocol'
   | 'deviceId'
   | 'existingMessageIds'
+  | 'extensions'
   | 'fileIds'
   | 'includeFinalState'
   | 'llmExecutor'
@@ -135,6 +137,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     acceptsArtboardWorks: input.acceptsArtboardWorks,
     additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,
+    acceptsImageToolErrorCard: input.acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd: input.acceptsMemberRuntimeEnd,
     agentId: input.agentId,
     apiKeyId: ctx.apiKeyId,
@@ -186,6 +189,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
           });
       },
     }),
+    extensions: input.extensions,
     fileIds: input.fileIds,
     mentionedAgents: input.mentionedAgents,
     model: newTopicModel?.model,

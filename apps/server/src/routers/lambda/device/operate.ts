@@ -2,8 +2,9 @@ import { TUNNEL_TOKEN_PARAM } from '@lobechat/device-gateway-client';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
-import { signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
+import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
@@ -13,7 +14,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
-import { assertDeviceOperable } from './guards';
+import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 /** Exposing a port is at least as sensitive as reading the filesystem. */
@@ -119,12 +120,19 @@ export const operateRouter = router({
    * device couldn't answer (offline, or a client that predates detection).
    */
   listListeningPorts: deviceProcedure
-    .input(z.object({ cwd: z.string().optional(), deviceId: z.string() }))
+    .input(
+      z.object({
+        cwd: z.string().optional(),
+        deviceId: z.string(),
+        topicId: z.string().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       await assertTunnelDeviceWritable(ctx, input.deviceId);
       const result = await deviceGateway.listListeningPorts({
         cwd: input.cwd,
         deviceId: input.deviceId,
+        topicId: input.topicId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       });
@@ -162,6 +170,16 @@ export const operateRouter = router({
     .mutation(async ({ ctx, input }) => {
       await assertDeviceOperable(ctx, input.deviceId, 'update the app');
       return deviceGateway.installAppUpdate({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+    }),
+  restartApp: deviceProcedure
+    .input(z.object({ deviceId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'restart the app');
+      return deviceGateway.restartApp({
         deviceId: input.deviceId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -352,6 +370,40 @@ export const operateRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Tunnel not found.' });
       }
       return { success: true };
+    }),
+  /**
+   * Mint the ticket `lh device exec --workspace` presents to the device
+   * gateway's `POST /api/exec/open`. A remote command is a shell on the
+   * device, so it is gated exactly like a terminal: a private workspace device
+   * only for its enrolling member or a workspace owner, a public one for every
+   * member, never for a viewer. The gateway cannot see device visibility, so
+   * the token is bound to this caller and this `deviceId` and expires in
+   * minutes; it only has to reach the open call.
+   *
+   * Workspace only: a personal device is already reached with the caller's
+   * own login token, whose principal holds nothing but their devices.
+   */
+  mintDeviceExecToken: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.workspaceId) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'An exec token is only needed for a workspace device.',
+        });
+      }
+      await assertDeviceOperable(ctx, input.deviceId, 'run a command');
+      const { grantId } = await assertDeviceExecAllowed(ctx, input.deviceId);
+      if (grantId) {
+        await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
+      }
+
+      const { expiresAt, token } = await signDeviceExecToken({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { deviceId: input.deviceId, expiresAt, token, workspaceId: ctx.workspaceId };
     }),
   /**
    * Ask a managed cloud device to start, for the device picker's wake

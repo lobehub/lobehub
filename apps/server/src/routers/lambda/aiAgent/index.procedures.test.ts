@@ -53,6 +53,7 @@ function expected(): Array<[name: string, type: 'mutation' | 'query']> {
     ['refreshHeteroOperationToken', 'mutation'],
     ['releaseSubAgentLlmRelay', 'mutation'],
     ['reportHeteroControlResult', 'mutation'],
+    ['reportHeteroRunAccount', 'mutation'],
     ['resolveAgentIntervention', 'mutation'],
     ['resolveAgentInterventionBySource', 'mutation'],
     ['resolveHeteroIntervention', 'mutation'],

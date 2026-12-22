@@ -75,7 +75,7 @@ const shareArtboard = async () => {
 
 const trashTask = (task: { id: string; status: string }) =>
   db.transaction((tx) =>
-    trashTasksInTransaction(tx as unknown as typeof db, { userId }, [
+    trashTasksInTransaction(tx, { userId }, [
       { status: task.status, taskId: task.id, topicIds: [] },
     ]),
   );

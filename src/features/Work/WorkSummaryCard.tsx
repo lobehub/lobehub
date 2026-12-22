@@ -12,6 +12,7 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { openArtboard } from '@/features/Artboard/openArtboard';
 import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { useChatStore } from '@/store/chat';
+import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
@@ -24,6 +25,7 @@ import {
   getCollectionCoverUrl,
   getCollectionFanUrls,
   getCollectionImageCount,
+  getLinkKindIcon,
   getWorkTypeDescriptor,
   type WorkBranch,
   type WorkIcon,
@@ -162,6 +164,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   meta: css`
     min-width: 0;
+    line-height: 1.4;
   `,
   /** Monospace text inside an identifier / branch group, truncating within it. */
   metaText: css`
@@ -183,6 +186,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     min-width: 0;
     font-size: 15px;
     font-weight: 500;
+    line-height: 1.35;
   `,
   row: css`
     overflow: hidden;
@@ -333,6 +337,12 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
     const openFilePreview = useChatStore((s) => s.openFilePreview);
     const openTaskDetail = useChatStore((s) => s.openTaskDetail);
     const promptResourceDeleted = useResourceDeletedPrompt();
+    const linkAppIcon = useMcpAppStore(
+      (s) =>
+        mcpAppSelectors.linkApp(
+          item.resourceType === 'link' && !getLinkKindIcon(item) ? item.url : undefined,
+        )(s)?.icon,
+    );
     const cost = formatWorkVersionCost(item.totalCost);
     const totalTokens = getWorkVersionTotalTokens(item.event.cumulativeUsage);
     const usage = cost
@@ -373,6 +383,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
     const renderIcon = (size: number) =>
       coverUrl ? (
         <img alt="" className={styles.cover} height={size} src={coverUrl} width={size} />
+      ) : linkAppIcon ? (
+        <img alt="" height={size} src={linkAppIcon} width={size} />
       ) : (
         <Icon size={size} />
       );
@@ -523,8 +535,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           <CollectionFan urls={fanUrls} />
         ) : (
           <Flexbox align={'center'} className={styles.icon} justify={'center'} title={stateLabel}>
-            {coverUrl ? (
-              <img alt="" className={styles.coverFill} src={coverUrl} />
+            {(coverUrl ?? linkAppIcon) ? (
+              <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
             ) : (
               <Icon size={ICON_SIZE.lg} />
             )}

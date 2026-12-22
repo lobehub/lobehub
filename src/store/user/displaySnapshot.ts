@@ -52,7 +52,8 @@ const SETTINGS_SECTIONS = [
   'tts',
 ] as const satisfies readonly (keyof UserSettings)[];
 
-const sanitizeSettings = (value: unknown): PartialDeep<UserSettings> | undefined => {
+/** The allowlisted, credential-free sections of a settings value. */
+export const sanitizeSettings = (value: unknown): PartialDeep<UserSettings> | undefined => {
   if (!isRecord(value)) return undefined;
 
   const settings: Record<string, unknown> = {};

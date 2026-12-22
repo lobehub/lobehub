@@ -1,8 +1,10 @@
+import { estimateTextTokens } from '@lobechat/token-estimator';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
 import { toEpochMs } from '../utils/toEpochMs';
+import { webResultExcerpt } from './webResultExcerpt';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
@@ -54,7 +56,7 @@ export interface StaleToolResultTrimConfig {
    */
   commandKeepChars?: number;
   /**
-   * Head chars kept when an old web-browsing search/crawl result is trimmed.
+   * Body chars kept alongside source URLs and errors in an old web result.
    * @default 1000
    */
   crawlKeepChars?: number;
@@ -78,14 +80,14 @@ export interface StaleToolResultTrimConfig {
    */
   imageCharEquivalent?: number;
   /**
-   * Trailing message count that is never trimmed. The model is actively
+   * Trailing message count protected from ordinary trims. The model is actively
    * working with the tail of the conversation; trimming there saves little and
    * risks evicting context it is about to use.
    * @default 20
    */
   keepRecentMessages?: number;
   /**
-   * Total chars of tool results below which the trim is skipped entirely —
+   * Total chars of tool results below which ordinary trims are skipped —
    * small conversations gain nothing and the gate keeps the no-op path cheap.
    * Monotone within a growing history, so it cannot flip the prefix back and
    * forth between requests.
@@ -185,6 +187,12 @@ interface ReplayIndex {
   trimmedSavedByIndex: Map<number, number>;
   /** Untrimmed readFile windows in [0, scanned) per path, re-derived when a later write or covering re-read arrives. */
   untrimmedReadsByPath: Map<string, ReadWindow[]>;
+  /** Closed web results, oldest first. The total includes summaries and notices. */
+  web: {
+    pending: Map<number, { stage: (typeof WEB_TRIM_ORDER)[number]; tokens: number }>;
+    scanned: number;
+    tokens: number;
+  };
 }
 
 const LOCAL_SYSTEM = 'lobe-local-system';
@@ -305,6 +313,9 @@ const COMMAND_APIS = new Set(['runCommand', 'getCommandOutput']);
 /** Sandbox-only: code runs in the same shell, so its stdout goes stale the same way. */
 const SANDBOX_CODE_APIS = new Set(['executeCode']);
 const CRAWL_APIS = new Set(['search', 'crawlSinglePage', 'crawlMultiPages']);
+const WEB_HISTORY_TOKENS = 12_000;
+const WEB_TRIM_NOTICE = '[web result trimmed]';
+const WEB_TRIM_ORDER = ['body', 'sources', 'errors', 'notice'] as const;
 const MESSAGE_READ_APIS = new Set(['readMessages', 'searchMessages']);
 
 interface PluginInfo {
@@ -400,9 +411,7 @@ const readCoverageOf = (
   }
 
   return {
-    end: parseArguments(plugin?.arguments)?.fullContent
-      ? Number.POSITIVE_INFINITY
-      : 200,
+    end: parseArguments(plugin?.arguments)?.fullContent ? Number.POSITIVE_INFINITY : 200,
     start: 0,
     truncated,
   };
@@ -428,7 +437,8 @@ const readCoverageOf = (
  * cache for every remaining step; and when the turn boundary itself has a
  * warm cache (user followed up within the provider's cache TTL), the trim is
  * a paid rewrite, so it only fires when the savings clear the warm
- * thresholds. Trimming is truly free at cold boundaries — the first turn,
+ * thresholds. The web history ceiling takes precedence over this cost gate,
+ * but also only changes at real turn boundaries. Trimming is free at cold boundaries — the first turn,
  * or any gap longer than the cache TTL. A trim an earlier turn accepted is
  * kept by every later turn, warm or cold: the warm gate only decides whether
  * to add new trims, never whether to undo old ones.
@@ -525,12 +535,16 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       trimmedSavedByIndex: new Map(),
       pending: new Map(),
       untrimmedReadsByPath: new Map(),
+      web: { pending: new Map(), scanned: 0, tokens: 0 },
     };
 
     const trimmed = new Map<number, TrimCandidate>();
+    let carriedMessages = 0;
     let current: TurnPlan | undefined;
     for (const lastUserIndex of turnTriggers) {
+      carriedMessages = trimmed.size;
       current = this.planTurn(messages, lastUserIndex, replay);
+      this.budgetWebHistory(messages, lastUserIndex, replay.web, current.accepted);
       if (current.accepted.length === 0) continue;
       for (const candidate of current.accepted) {
         trimmed.set(candidate.index, candidate);
@@ -558,7 +572,6 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       }
     }
 
-    const carriedMessages = trimmed.size - (current?.accepted.length ?? 0);
     if (trimmed.size === 0) {
       if (!current?.skipped) return this.markAsExecuted(context);
       const skipped = this.cloneContext(context);
@@ -612,6 +625,75 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     return this.markAsExecuted(clonedContext);
   }
 
+  /**
+   * Per-result excerpts still accumulate without bound in research threads. Charge only
+   * closed turns, after ordinary trims, and evict oldest first. Calls keep their queries
+   * and URLs. Replaying the queue keeps an evicted body from coming back when a newer
+   * result shrinks to an excerpt on a later turn.
+   */
+  private budgetWebHistory(
+    messages: Message[],
+    boundary: number,
+    web: ReplayIndex['web'],
+    accepted: TrimCandidate[],
+  ): void {
+    if (boundary < 0 || this.protectedTools.has(WEB_BROWSING)) return;
+
+    for (; web.scanned < boundary; web.scanned++) {
+      const message = messages[web.scanned];
+      if (message.role !== 'tool' || message.pluginError || typeof message.content !== 'string')
+        continue;
+      const plugin = getPlugin(message);
+      if (plugin?.identifier !== WEB_BROWSING || !CRAWL_APIS.has(plugin.apiName ?? '')) continue;
+
+      const tokens = estimateTextTokens(message.content);
+      web.tokens += tokens;
+      web.pending.set(web.scanned, { stage: 'body', tokens });
+    }
+    for (const candidate of accepted) {
+      if (candidate.kind !== 'toolResult' || candidate.rule !== 'staleCrawlResult') continue;
+      const tokens = estimateTextTokens(candidate.content);
+      web.tokens += tokens - web.pending.get(candidate.index)!.tokens;
+      web.pending.set(candidate.index, { stage: 'body', tokens });
+    }
+
+    // Only sacrifice source lists if metadata alone exceeds the ceiling. Keep
+    // failed pages longest, and never upgrade an earlier turn's replacement.
+    for (const stage of WEB_TRIM_ORDER) {
+      for (const [index, entry] of web.pending) {
+        if (web.tokens <= WEB_HISTORY_TOKENS) return;
+        if (entry.stage !== stage) continue;
+        const original = messages[index].content as string;
+        let content = WEB_TRIM_NOTICE;
+        if (stage === 'body') {
+          const excerpt = webResultExcerpt(original, this.config.crawlKeepChars, WEB_TRIM_NOTICE);
+          const available = WEB_HISTORY_TOKENS - web.tokens + entry.tokens;
+          if (excerpt.length < original.length && estimateTextTokens(excerpt) <= available) {
+            content = excerpt;
+          } else {
+            content = webResultExcerpt(original, 0, WEB_TRIM_NOTICE);
+            entry.stage = content === WEB_TRIM_NOTICE ? 'notice' : 'sources';
+          }
+        } else if (stage === 'sources') {
+          content = webResultExcerpt(original, 'errors', WEB_TRIM_NOTICE);
+          entry.stage = content === WEB_TRIM_NOTICE ? 'notice' : 'errors';
+        } else if (stage === 'notice') {
+          // Even the notices can overflow in a history of thousands of calls.
+          content = '';
+        } else {
+          entry.stage = 'notice';
+        }
+
+        const tokens = estimateTextTokens(content);
+        if (tokens >= entry.tokens || content.length >= original.length) continue;
+        accepted.push({ content, index, kind: 'toolResult', rule: 'webHistoryBudget' });
+        web.tokens += tokens - entry.tokens;
+        entry.tokens = tokens;
+        if (!tokens) web.pending.delete(index);
+      }
+    }
+  }
+
   private savedCharsOf(message: Message, candidate: TrimCandidate): number {
     if (candidate.kind === 'toolCallArgs') return candidate.savedChars;
     return (
@@ -623,6 +705,8 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
   /** Re-derive whether the closed-history row at `index` is a trim candidate now. */
   private refreshCandidate(messages: Message[], index: number, replay: ReplayIndex): void {
+    // The web ceiling can evict a result before it reaches the ordinary recency cutoff.
+    if (replay.trimmedSavedByIndex.has(index)) return;
     replay.pending.delete(index);
     const message = messages[index];
 
@@ -1035,10 +1119,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       const coverage = readCoverageOf(message, plugin, identifier);
       const covered = (readWindowsByPath.get(key) ?? []).some(
         (w) =>
-          !w.truncated &&
-          w.index > index &&
-          w.start <= coverage.start &&
-          w.end >= coverage.end,
+          !w.truncated && w.index > index && w.start <= coverage.start && w.end >= coverage.end,
       );
       if (covered) {
         return {
@@ -1074,7 +1155,11 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     if (identifier === WEB_BROWSING && CRAWL_APIS.has(apiName)) {
       if (content.length <= this.config.crawlKeepChars) return undefined;
       return {
-        content: `${content.slice(0, this.config.crawlKeepChars)}\n[... trimmed ${content.length - this.config.crawlKeepChars} chars of stale web-browsing result. Search or crawl again if you need the full content.]`,
+        content: webResultExcerpt(
+          content,
+          this.config.crawlKeepChars,
+          '[... trimmed stale web-browsing result. Search or crawl again if you need the full content.]',
+        ),
         rule: 'staleCrawlResult',
       };
     }

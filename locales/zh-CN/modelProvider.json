@@ -261,6 +261,8 @@
   "providerModels.item.modelConfig.imageOutput.extra": "此配置将仅开启模型生成图片的能力，具体效果完全取决于模型本身，请自行测试该模型是否具备可用的图片生成能力",
   "providerModels.item.modelConfig.imageOutput.title": "支持图片生成",
   "providerModels.item.modelConfig.modalTitle": "自定义模型配置",
+  "providerModels.item.modelConfig.preserveThinking.extra": "把之前的思考过程作为上下文发回给模型，可能增加 Token 用量。对你使用该模型的所有助手和话题生效。",
+  "providerModels.item.modelConfig.preserveThinking.title": "传递历史思考过程",
   "providerModels.item.modelConfig.reasoning.extra": "此配置将仅开启模型深度思考的能力，具体效果完全取决于模型本身，请自行测试该模型是否具备可用的深度思考能力",
   "providerModels.item.modelConfig.reasoning.title": "支持深度思考",
   "providerModels.item.modelConfig.reasoningEffort.controlsThinking": "推理强度同时控制思考开关：选择关闭时禁用思考，其他档位开启思考",

@@ -466,6 +466,9 @@ describe('recent direct-provider models', () => {
     ['google', 'gemini-4-neon', 'high'],
     ['vertexai', 'gemini-4-neon', 'high'],
     ['openrouter', 'google/gemini-4-neon', 'high'],
+    ['google', 'gemini-helium', 'high'],
+    ['vertexai', 'gemini-helium', 'high'],
+    ['openrouter', 'google/gemini-helium', 'high'],
     ['xai', 'grok-4.6', 'high'],
     ['qwen', 'qwen3.8-max', 'medium'],
     ['qwen', 'qwen3.8-max-0902', 'medium'],
@@ -703,6 +706,90 @@ describe('Google context-caching pricing', () => {
   it('lists the audio cache read for Gemini 3 Flash Preview', () => {
     expect(units('gemini-3-flash-preview')).toContainEqual(fixed('audioInput_cacheRead', 0.1));
   });
+
+  // https://cloud.google.com/model-garden/pricing?hl=en (Global region: 10% of input rate)
+  it.each([
+    [ModelProvider.Google, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-3:image', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-2.1', 0.15],
+    [ModelProvider.Google, 'gemini-nano-banana-2.1:image', 0.15],
+    [ModelProvider.Google, 'gemini-3.1-flash-image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image:image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image-preview', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-image-preview:image', 0.05],
+    [ModelProvider.Google, 'gemini-3.1-flash-lite-image', 0.025],
+    [ModelProvider.Google, 'gemini-3.1-flash-lite-image:image', 0.025],
+    [ModelProvider.Google, 'gemini-3-pro-image-preview', 0.2],
+    [ModelProvider.Google, 'gemini-3-pro-image-preview:image', 0.2],
+    [ModelProvider.VertexAI, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.VertexAI, 'gemini-3.1-flash-image-preview', 0.05],
+    [ModelProvider.VertexAI, 'gemini-3-pro-image-preview', 0.2],
+    [ModelProvider.LobeBase, 'gemini-nano-banana-3', 0.15],
+    [ModelProvider.LobeBase, 'gemini-nano-banana-2.1', 0.15],
+    [ModelProvider.LobeBase, 'gemini-3.1-flash-image', 0.05],
+    [ModelProvider.LobeBase, 'gemini-3.1-flash-lite-image', 0.025],
+    [ModelProvider.LobeBase, 'gemini-3-pro-image-preview', 0.2],
+  ])(
+    'lists text and image cache reads for Nano Banana model %s/%s',
+    (providerId, id, expectedRate) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          fixed('textInput_cacheRead', expectedRate),
+          fixed('imageInput_cacheRead', expectedRate),
+        ]),
+      );
+    },
+  );
+});
+
+describe('Gemini Helium cards', () => {
+  it.each([
+    ['google', 'gemini-helium'],
+    ['vertexai', 'gemini-helium'],
+    ['openrouter', 'google/gemini-helium'],
+  ])(
+    'exposes %s/%s with 5 thinking levels, $1.50/$7.50/$0.075 pricing and 2026-03 cutoff',
+    (providerId, id) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === providerId && entry.id === id,
+      );
+      expect(model).toMatchObject({
+        contextWindowTokens: 1_048_576,
+        enabled: true,
+        family: 'gemini',
+        knowledgeCutoff: '2026-03',
+        maxOutput: 65_536,
+        releasedAt: '2026-12-18',
+        settings: {
+          disabledParams: ['temperature', 'top_p'],
+          reasoningEffort: {
+            default: 'high',
+            levels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          },
+        },
+        type: 'chat',
+      });
+      expect(model?.pricing?.units).toEqual(
+        expect.arrayContaining([
+          { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+        ]),
+      );
+    },
+  );
+
+  it('marks only the Gemini API card as the official price source', () => {
+    const official = LOBE_DEFAULT_MODEL_LIST.filter(
+      (entry) => entry.id === 'gemini-helium' && entry.isOfficial,
+    );
+    expect(official.map((entry) => entry.providerId)).toEqual(['google']);
+  });
 });
 
 describe('Gemini 4 Neon pricing', () => {
@@ -750,5 +837,27 @@ describe('reasoning effort declarations', () => {
       (entry) => entry.providerId === 'minimax' && entry.id === 'MiniMax-M3.1-Flash',
     );
     expect(model?.settings?.reasoningEffort?.default).toBe('max');
+  });
+});
+
+describe('OpenRouter decision models', () => {
+  it('exposes TypeSafe Jev 1.16 with its 262k context window and standard list price', () => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === ModelProvider.OpenRouter && entry.id === 'typesafe/jev-1.16',
+    );
+
+    expect(model).toMatchObject({
+      contextWindowTokens: 262_144,
+      displayName: 'Jev 1.16',
+      family: 'jev',
+      generation: 'jev-1.16',
+      pricing: {
+        currency: 'USD',
+        units: [{ name: 'textInput', rate: 0.042, strategy: 'fixed', unit: 'millionTokens' }],
+      },
+      releasedAt: '2026-12-16',
+      type: 'decision',
+    });
+    expect(model?.isOfficial).toBeUndefined();
   });
 });

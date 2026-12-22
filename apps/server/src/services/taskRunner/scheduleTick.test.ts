@@ -154,8 +154,9 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: true, taskIdentifier: 'T-1' });
-    // Quota counts only scheduled ticks, not ad-hoc manual runs.
+    // Quota counts only scheduled ticks, not ad-hoc manual runs nor skipped ticks.
     expect(mockTaskTopicModel.countByTask).toHaveBeenCalledWith(taskId, {
+      excludeSkipped: true,
       since: new Date('2026-05-01T00:00:00Z'),
       triggers: ['schedule'],
     });

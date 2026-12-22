@@ -1,7 +1,6 @@
 /**
  * @vitest-environment node
  */
-import { NextResponse } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { interactionPathFor } from './acceptanceReview';
@@ -29,21 +28,32 @@ vi.mock('@/envs/auth', () => ({ authEnv: { AUTH_SECRET: 'test-auth-secret' } }))
 const STARTED_AT = Date.parse('2026-12-09T10:00:00Z');
 
 const cookieFor = (authorization: string) => {
-  const response = markAppSignInStarted(new NextResponse(null), new URL(authorization), STARTED_AT);
+  const response = markAppSignInStarted(new Response(null), new URL(authorization), { now: STARTED_AT });
   const header = response.headers.get('set-cookie');
   if (!header) return undefined;
   expect(header).toContain('HttpOnly');
-  return response.cookies.get(APP_SIGN_IN_STARTED_COOKIE)?.value;
+  return response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(';', 1)[0]!)
+    .find((pair) => pair.startsWith(`${APP_SIGN_IN_STARTED_COOKIE}=`))
+    ?.slice(APP_SIGN_IN_STARTED_COOKIE.length + 1);
 };
 
 const APP_AUTH = 'https://lobehub.com/oidc/auth?client_id=example-desktop&state=s-1';
 
 describe('markAppSignInStarted', () => {
   it('marks a app authorization with its state, over HTTPS only when served over HTTPS', () => {
-    const response = markAppSignInStarted(new NextResponse(null), new URL(APP_AUTH));
+    const response = markAppSignInStarted(new Response(null), new URL(APP_AUTH));
     expect(response.headers.get('set-cookie')).toMatch(
       new RegExp(`^${APP_SIGN_IN_STARTED_COOKIE}=.+; Secure`),
     );
+  });
+
+  it('scopes the mark to a shared cookie domain when asked', () => {
+    const response = markAppSignInStarted(new Response(null), new URL(APP_AUTH), {
+      cookieDomain: '.lobehub.com',
+    });
+    expect(response.headers.get('set-cookie')).toContain('Domain=.lobehub.com');
   });
 
   it('leaves other clients, other paths and a missing state unmarked', () => {
@@ -143,7 +153,12 @@ describe('signedInDuringAppAuthorization', () => {
       }),
     ).toBe(false);
     expect(
-      signedInDuringAppAuthorization({ cookie: '{bad', sessionCreatedAt: later, state: 's-1' }),
+      signedInDuringAppAuthorization({
+        ...desktop,
+        cookie: '{bad',
+        sessionCreatedAt: later,
+        state: 's-1',
+      }),
     ).toBe(false);
   });
 

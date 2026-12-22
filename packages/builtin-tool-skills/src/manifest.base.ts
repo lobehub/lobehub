@@ -77,8 +77,29 @@ export const runCommandApi: LobeChatPluginApi = {
           'Clear description of what this command does (5-10 words, in active voice). Use the same language as the user input.',
         type: 'string',
       },
+      timeout: {
+        description:
+          'How long to wait for the command, in milliseconds (default 60000, max 600000). Does not kill the command when it elapses — the result carries a `shell_id` for getCommandOutput. Size it to the work: an install or build deserves one long wait rather than a series of short polls.',
+        type: 'number',
+      },
     },
     required: ['command'],
+    type: 'object',
+  },
+};
+
+export const getCommandOutputApi: LobeChatPluginApi = {
+  description:
+    'Read the output of a `runCommand` or `execScript` command that was still running when its call returned (the result named its `shell_id`). Returns the output produced since the last read and, once the command has finished, its exit code. Call it again later if the command is still running.',
+  name: SkillsApiName.getCommandOutput,
+  parameters: {
+    properties: {
+      shell_id: {
+        description: 'The `shell_id` the still-running command result reported.',
+        type: 'string',
+      },
+    },
+    required: ['shell_id'],
     type: 'object',
   },
 };
@@ -201,15 +222,15 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
             'Stable skill name: lowercase letters, digits and hyphens, at most 80 characters, e.g. "weekly-report".',
           type: 'string',
         },
-        note: noteProperty,
+        note: requiredNoteProperty,
       },
-      required: ['name', 'description', 'body'],
+      required: ['name', 'description', 'body', 'note'],
       type: 'object',
     },
   },
   {
     description: [
-      "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; if the skill changed since, the call fails as stale and you must read it again.",
+      "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; edits to parts nobody changed since are applied on the latest version, but if a newer version changed the body, description or a file you edit, the call fails as stale and you must read it again.",
       'Say which change this is in changeType: generalizing is the default when a rule fired wrong, appending an example is right when the rule already covers the case. An update that only appends a rule without reshaping the old one should be rare — when the rule count keeps growing while hits stay flat, the skill is enumerating cases instead of learning a judgment.',
       'One operation publishes one version: a write based on the version this same operation just published revises that version instead of adding another, so a run that fixes a skill three times leaves one version, not three. note is required on every write — it is the reason the version exists, and the next run reads it.',
     ].join('\n\n'),

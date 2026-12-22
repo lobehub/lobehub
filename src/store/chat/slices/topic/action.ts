@@ -65,6 +65,7 @@ import { type PendingTopicStatusSource, PendingTopicStatusWrites } from './pendi
 import {
   applyTopicDispatchToBucket,
   normalizeTopicListParams,
+  toPersistedTopicPage,
   type TopicAgentViewParams,
   topicAgentViewResource,
   type TopicListParams,
@@ -73,7 +74,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
+import { createTopicDetailSlice, type RunWatch, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -219,9 +220,6 @@ export class ChatTopicActionImpl {
     this.#get = get;
     // In-flight first-send rows: kept across refetches, never persisted.
     const isClientOnly = (topic: ChatTopic) => get().creatingTopicIds.includes(topic.id);
-    // The page-size expansion flag is transient UI state.
-    const toPersisted = ({ isExpandingPageSize: _expanding, ...data }: TopicData) => data;
-
     this.#topicList = createReplicaSlice(topicListResource, {
       actionPrefix: n('topicList'),
       fetcher: this.#fetchTopicListPage,
@@ -229,7 +227,7 @@ export class ChatTopicActionImpl {
       isClientOnly,
       set,
       stateKey: 'topicListReplica',
-      toPersisted,
+      toPersisted: toPersistedTopicPage,
       view: recordLens<ChatStore, TopicData>('topicDataMap'),
       viewFields: topicListViewFields,
     });
@@ -240,16 +238,16 @@ export class ChatTopicActionImpl {
       isClientOnly,
       set,
       stateKey: 'agentTopicsViewReplica',
-      toPersisted,
+      toPersisted: toPersistedTopicPage,
       view: recordLens<ChatStore, TopicData>('agentTopicsViewMap'),
       viewFields: ({ withDetails }) => ({ withDetails }),
     });
     this.#topicDetail = createTopicDetailSlice({
       get,
-      onRunningOperation: (fresh) =>
-        this.#topicEntity.update(fresh.id, (topic) => ({
+      onRunningOperation: ({ id, metadata }) =>
+        this.#topicEntity.update(id, (topic) => ({
           ...topic,
-          metadata: { ...topic.metadata, runningOperation: fresh.metadata!.runningOperation },
+          metadata: { ...topic.metadata, runningOperation: metadata?.runningOperation ?? null },
         })),
       set,
     });
@@ -689,7 +687,7 @@ export class ChatTopicActionImpl {
     if (!aiModelSelectors.isModelHasReasoningControls(model, provider)(aiInfraStore)) return;
 
     await aiInfraStore.ensureModelReasoningConfig(model, provider);
-    return aiModelSelectors.modelReasoningConfig(model, provider)(getAiInfraStoreState()) ?? {};
+    return aiModelSelectors.modelReasoningPin(model, provider)(getAiInfraStoreState());
   };
 
   /**
@@ -1322,8 +1320,8 @@ export class ChatTopicActionImpl {
   };
 
   /** By-id details and background run discovery. An absent id disables the read. */
-  useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
-    useTopicDetailSync(this.#topicDetail, topicId, watchRuns);
+  useFetchTopicDetail = (topicId?: string | null, watch?: RunWatch): ReplicaSyncResult =>
+    useTopicDetailSync(this.#topicDetail, topicId, watch);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
@@ -1567,13 +1565,12 @@ export class ChatTopicActionImpl {
 
   removeTopic = async (id: string, removeFiles?: boolean): Promise<void> => {
     const { activeAgentId, activeGroupId, activeTopicId, switchTopic, refreshTopic } = this.#get();
-    // Allow deletion when either agentId or groupId is active
-    if (!activeAgentId && !activeGroupId) return;
 
     // remove topic (and optionally its uploaded attachments)
     await topicService.removeTopic(id, removeFiles);
     this.#get().internal_dispatchTopic({ type: 'deleteTopic', id }, 'removeTopic');
-    await refreshTopic();
+    // A project page deletes with no agent or group open and refreshes its own list.
+    if (activeAgentId || activeGroupId) await refreshTopic();
     // drop the deleted topic's message cache so it doesn't orphan in IndexedDB
     void this.#get().evictConversationMessages((ctx) => ctx.topicId === id);
 

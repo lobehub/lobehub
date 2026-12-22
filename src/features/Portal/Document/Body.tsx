@@ -1,15 +1,8 @@
 'use client';
 
-import {
-  ActionIcon,
-  Button,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Text,
-  TextArea,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Text, TextArea } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, PencilIcon, XIcon } from 'lucide-react';
 import type { ChangeEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +18,7 @@ import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useDocumentStore } from '@/store/document';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
 import {
   getSkillMarkdownMetadataError,
@@ -38,30 +31,22 @@ import SkillFrontmatterCard from './SkillFrontmatterCard';
 import TodoList from './TodoList';
 import { useHighlightSave } from './useHighlightSave';
 
-const styles = createStaticStyles(({ css }) => ({
-  content: css`
-    overflow: auto;
-    flex: 1;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-  contentFull: css`
-    /* Width is handled by WideScreenContainer; keep only the scroll host. */
-    overflow: auto;
-    flex: 1;
-  `,
-  contentWithToc: css`
-    /* The TOC rail is hidden at this width (see TableOfContents). */
-    @media (width > 1024px) {
-      /* The editor bleeds tables past the column, which would run under the rail. */
-      --lobe-table-bleed: 0px;
-
-      padding-inline-end: ${TOC_RAIL_GUTTER}px;
-    }
-  `,
-  textArea: css`
-    font-family: ${cssVar.fontFamilyCode};
-  `,
-}));
+const styles = stylex.create({
+  content: {
+    overflow: 'auto',
+    flex: '1',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  // Width is handled by WideScreenContainer; keep only the scroll host.
+  contentFull: { overflow: 'auto', flex: '1' },
+  // The TOC rail is hidden at this width (see TableOfContents).
+  contentWithToc: (gutter: number) => ({
+    // The editor bleeds tables past the column, which would run under the rail.
+    '--lobe-table-bleed': { 'default': null, '@media not all and (max-width: 1024px)': '0px' },
+    'paddingInlineEnd': { 'default': null, '@media not all and (max-width: 1024px)': gutter },
+  }),
+  textArea: { fontFamily: cssVar.fontFamilyCode },
+});
 
 interface SkillFrontmatterBlockProps {
   documentId: string;
@@ -170,7 +155,7 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
           {/* Raw YAML is only exposed in edit mode so users can keep advanced frontmatter syntax. */}
           <TextArea
             autoSize={{ maxRows: 12, minRows: 4 }}
-            className={styles.textArea}
+            className={stylex.props(styles.textArea).className}
             value={draft}
             variant="borderless"
             onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -323,9 +308,10 @@ const DocumentBody = memo(() => {
       )}
       <div
         ref={scrollRef}
-        className={
-          fullPage ? styles.contentFull : cx(styles.content, tocVisible && styles.contentWithToc)
-        }
+        {...stylex.props(
+          fullPage ? styles.contentFull : styles.content,
+          !fullPage && tocVisible && styles.contentWithToc(TOC_RAIL_GUTTER),
+        )}
       >
         {fullPage && renderMode.mode !== 'file' ? (
           <WideScreenContainer>{editorContent}</WideScreenContainer>

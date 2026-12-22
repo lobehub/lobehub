@@ -5,6 +5,7 @@ import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import {
   ACP_PROTOCOL_VERSION,
   AcpAgentSession,
+  buildAcpFailureDetails,
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
 import type { TraeAcpPromptBlock } from '../../core/acp/prompt';
@@ -126,10 +127,27 @@ const isPromptResponse = (message: AcpRpcMessage): boolean => {
   return isRecord(message.result) && 'stopReason' in message.result;
 };
 
-// agy can send its quota rejection as a complete ACP text chunk and return
-// end_turn. Match the standalone notice so ordinary prose stays in the chat.
+// agy can stream its quota rejection as assistant text and return end_turn.
+// Even a complete notice can be the beginning of a longer, ordinary reply.
 const QUOTA_NOTICE =
-  /^(?:⚠️?\s*)?Individual quota reached\.\s+Please upgrade your subscription to increase your limits\.(?:\s+Resets in (?:\d+[dhms]\s*)+\.?)?$/i;
+  'individual quota reached. please upgrade your subscription to increase your limits.';
+const QUOTA_WITH_RESET = `${QUOTA_NOTICE} resets in `;
+
+const quotaNoticeState = (text: string): 'complete' | 'prefix' | undefined => {
+  // Bound the lookahead even for an unending stream of whitespace or digits.
+  if (text.length > 256) return;
+  const normalized = text
+    .trim()
+    .replace(/^⚠️?\s*/, '')
+    .replaceAll(/\.\s+/g, '. ')
+    .toLowerCase();
+  if (normalized === QUOTA_NOTICE) return 'complete';
+  if (QUOTA_WITH_RESET.startsWith(normalized)) return 'prefix';
+  if (!normalized.startsWith(QUOTA_WITH_RESET)) return;
+  const duration = normalized.slice(QUOTA_WITH_RESET.length);
+  if (/^(?:\d+[dhms]\s*)+\.?$/.test(duration)) return 'complete';
+  if (/^(?:\d+[dhms]\s*)*\d+$/.test(duration)) return 'prefix';
+};
 
 /** `session/resume` and `session/load` both failed to find the saved conversation. */
 export const isAntigravityAcpSessionNotFoundError = (
@@ -151,7 +169,10 @@ export class AntigravityAcpSession extends AcpAgentSession<
 > {
   /** Session updates before the prompt (a `session/load` replay) are history, not output. */
   private acceptUpdates = false;
+  private acceptsImages = false;
   private readonly launch: ReturnType<typeof buildAntigravityAcpLaunch>;
+  /** Undefined once this prompt's text has diverged from the standalone notice. */
+  private quotaCandidate: string | undefined = '';
   private writingAnswer = false;
   /** Prompt responses handled so far, in stdout order. */
   private promptResponses = 0;
@@ -182,6 +203,10 @@ export class AntigravityAcpSession extends AcpAgentSession<
     return this.acpSessionId;
   }
 
+  get supportsSteerImages(): boolean {
+    return !!this.acpSessionId && this.acceptsImages;
+  }
+
   /**
    * Write a user message into the running turn. `false` when the run takes no
    * input now (not prompting yet, writing an answer, interrupted, or settling):
@@ -192,11 +217,13 @@ export class AntigravityAcpSession extends AcpAgentSession<
   steer(prompt: AntigravityAcpPromptBlock[], uuid: string): boolean {
     const sessionId = this.acpSessionId;
     if (
+      !this.acceptUpdates ||
       !this.steerable ||
       !sessionId ||
       this.closedByHost ||
       this.writingAnswer ||
-      this.promptResponses > this.steerCount
+      this.promptResponses > this.steerCount ||
+      (!this.acceptsImages && prompt.some((block) => block.type === 'image'))
     )
       return false;
 
@@ -240,10 +267,8 @@ export class AntigravityAcpSession extends AcpAgentSession<
         `Antigravity ACP returned unsupported protocol version: ${String(initialized.protocolVersion)}`,
       );
     }
-    if (
-      this.options.prompt.some((block) => block.type === 'image') &&
-      initialized.agentCapabilities?.promptCapabilities?.image !== true
-    ) {
+    this.acceptsImages = initialized.agentCapabilities?.promptCapabilities?.image === true;
+    if (!this.acceptsImages && this.options.prompt.some((block) => block.type === 'image')) {
       throw new Error(
         'This Antigravity CLI does not accept images over ACP. Update agy and retry.',
       );
@@ -299,18 +324,38 @@ export class AntigravityAcpSession extends AcpAgentSession<
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
+    // A failed transport cannot confirm another steer while we drain its last text.
+    this.acceptUpdates = false;
+    await this.flushQuotaCandidate();
     this.steerable = false;
-    await this.pushToPipeline({ message: error.message, type: 'antigravity_error' });
+    const details = buildAcpFailureDetails(error, isAntigravityAcpSessionNotFoundError(error));
+    await this.pushToPipeline({
+      ...(details && { details }),
+      message: error.message,
+      type: 'antigravity_error',
+    });
     await this.emitEvents(await this.pipeline.flush());
   }
 
   protected async onRunCancelled(): Promise<void> {
     this.steerable = false;
+    await this.flushQuotaCandidate();
     await this.pushToPipeline({ stopReason: 'cancelled', type: 'antigravity_prompt_completed' });
   }
 
   protected onHostClose(): void {
     this.steerable = false;
+  }
+
+  private async flushQuotaCandidate(promptCompleted = false): Promise<void> {
+    const text = this.quotaCandidate;
+    this.quotaCandidate = undefined;
+    if (!text) return;
+    if (promptCompleted && quotaNoticeState(text) === 'complete') throw new Error(text.trim());
+    await this.pushToPipeline({
+      content: { text, type: 'text' },
+      sessionUpdate: 'agent_message_chunk',
+    });
   }
 
   protected async handleAgentMessage(message: AcpRpcMessage): Promise<void> {
@@ -320,9 +365,11 @@ export class AntigravityAcpSession extends AcpAgentSession<
       // follows in the same output opens a step of its own.
       this.promptResponses += 1;
       this.writingAnswer = false;
+      await this.flushQuotaCandidate(!message.error);
       const next = this.unconfirmedSteers[0];
       if (!message.error && next && next.index <= this.promptResponses) {
         this.unconfirmedSteers.shift();
+        this.quotaCandidate = '';
         await this.pushToPipeline({ type: 'antigravity_user_message', uuid: next.uuid });
       }
       return;
@@ -337,13 +384,29 @@ export class AntigravityAcpSession extends AcpAgentSession<
     // shows the original tool when agy fell back to asking in chat.
     const { content, name, sessionUpdate, status } = params.update;
     if (sessionUpdate === 'agent_message_chunk' && isRecord(content) && content.type === 'text') {
-      const text = typeof content.text === 'string' ? content.text.trim() : '';
-      if (QUOTA_NOTICE.test(text)) throw new Error(text);
+      const text = typeof content.text === 'string' ? content.text : '';
       // The updates only identify the session. Leave the next prompt queued
       // while agy is writing an answer so its remaining text stays on this turn.
-      if (text) this.writingAnswer = true;
-    } else if (sessionUpdate === 'tool_call') {
-      this.writingAnswer = false;
+      if (text.trim()) this.writingAnswer = true;
+      if (this.quotaCandidate !== undefined) {
+        const candidate = this.quotaCandidate + text;
+        if (quotaNoticeState(candidate)) {
+          this.quotaCandidate = candidate;
+          return;
+        }
+        await this.flushQuotaCandidate();
+      }
+    } else {
+      // Don't let a visible update overtake an incomplete text prefix.
+      if (
+        this.quotaCandidate &&
+        (sessionUpdate === 'tool_call' ||
+          sessionUpdate === 'tool_call_update' ||
+          sessionUpdate === 'agent_thought_chunk')
+      ) {
+        await this.flushQuotaCandidate();
+      }
+      if (sessionUpdate === 'tool_call') this.writingAnswer = false;
     }
     if (
       this.options.askUserBridge &&

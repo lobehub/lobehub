@@ -25,10 +25,8 @@ const url = process.env.EDGE_CONFIG_REAL_REDIS_URL;
 
 const env = vi.hoisted(() => ({
   INTERNAL_REDIS_URL: undefined as string | undefined,
-  VERCEL_EDGE_CONFIG: undefined as string | undefined,
 }));
 
-vi.mock('@/envs/app', () => ({ appEnv: env }));
 vi.mock('@/envs/redis', () => ({ redisEnv: env }));
 
 describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
@@ -46,7 +44,6 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
 
   beforeEach(async () => {
     env.INTERNAL_REDIS_URL = url;
-    env.VERCEL_EDGE_CONFIG = 'https://edge-config.vercel.com/unused';
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const keys = await raw.keys('edge-config:*');
     if (keys.length > 0) await raw.del(...keys);

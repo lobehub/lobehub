@@ -6,6 +6,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import type { AgentSkillSidebarGroupBy } from '@/store/global/initialState';
 
 import { type AgentSkillOwner } from './skillItems';
 
@@ -14,43 +15,80 @@ const check = (checked: boolean) => <Icon icon={Check} style={{ opacity: checked
 interface FilterBarProps {
   /** The agent the list is narrowed to; `undefined` shows every agent. */
   agentId?: string;
+  /** "By member" is offered only in a workspace, where agents have different creators. */
+  canGroupByUser: boolean;
+  groupBy: AgentSkillSidebarGroupBy;
   keyword: string;
   onAgentChange: (agentId: string | undefined) => void;
+  onGroupByChange: (groupBy: AgentSkillSidebarGroupBy) => void;
   onKeywordChange: (keyword: string) => void;
   owners: AgentSkillOwner[];
 }
 
-/** The top of the skill sidebar: a keyword search and a filter by owning agent. */
+/**
+ * The top of the skill sidebar: a keyword search, and one menu that organizes
+ * the list (by agent, by member, flat) and filters it by owning agent.
+ */
 const FilterBar = memo<FilterBarProps>(
-  ({ agentId, keyword, onAgentChange, onKeywordChange, owners }) => {
+  ({
+    agentId,
+    canGroupByUser,
+    groupBy,
+    keyword,
+    onAgentChange,
+    onGroupByChange,
+    onKeywordChange,
+    owners,
+  }) => {
     const { t } = useTranslation('chat');
 
     const items = useMemo<DropdownItem[]>(
       () => [
         {
-          extra: check(!agentId),
-          key: 'all',
-          label: t('agentOwnedSkill.sidebar.allAgents'),
-          onClick: () => onAgentChange(undefined),
+          children: (canGroupByUser
+            ? (['agent', 'user', 'none'] as const)
+            : (['agent', 'none'] as const)
+          ).map((mode) => ({
+            extra: check(groupBy === mode),
+            key: `group-${mode}`,
+            label: t(`agentOwnedSkill.sidebar.groupBy.${mode}`),
+            onClick: () => onGroupByChange(mode),
+          })),
+          key: 'organize',
+          label: t('agentOwnedSkill.sidebar.groupBy.title'),
+          type: 'group',
         },
         { type: 'divider' },
-        ...owners.map((owner) => ({
-          extra: check(owner.agentId === agentId),
-          icon: (
-            <AgentAvatar
-              agentId={owner.agentId}
-              avatar={owner.agentAvatar}
-              background={owner.agentBackgroundColor ?? undefined}
-              name={owner.agentName}
-              size={16}
-            />
-          ),
-          key: owner.agentId,
-          label: `${owner.agentName} (${owner.count})`,
-          onClick: () => onAgentChange(owner.agentId),
-        })),
+        {
+          children: [
+            {
+              extra: check(!agentId),
+              key: 'all',
+              label: t('agentOwnedSkill.sidebar.allAgents'),
+              onClick: () => onAgentChange(undefined),
+            },
+            ...owners.map((owner) => ({
+              extra: check(owner.agentId === agentId),
+              icon: (
+                <AgentAvatar
+                  agentId={owner.agentId}
+                  avatar={owner.agentAvatar}
+                  background={owner.agentBackgroundColor ?? undefined}
+                  name={owner.agentName}
+                  size={16}
+                />
+              ),
+              key: owner.agentId,
+              label: `${owner.agentName} (${owner.count})`,
+              onClick: () => onAgentChange(owner.agentId),
+            })),
+          ],
+          key: 'filter',
+          label: t('agentOwnedSkill.sidebar.filterByAgent'),
+          type: 'group',
+        },
       ],
-      [agentId, onAgentChange, owners, t],
+      [agentId, canGroupByUser, groupBy, onAgentChange, onGroupByChange, owners, t],
     );
 
     return (
@@ -66,7 +104,7 @@ const FilterBar = memo<FilterBarProps>(
           <ActionIcon
             active={!!agentId}
             icon={ListFilter}
-            title={t('agentOwnedSkill.sidebar.filterByAgent')}
+            title={t('agentOwnedSkill.sidebar.groupBy.title')}
           />
         </DropdownMenu>
       </Flexbox>

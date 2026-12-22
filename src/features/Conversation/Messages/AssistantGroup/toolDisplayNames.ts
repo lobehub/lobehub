@@ -27,6 +27,9 @@ import { extractToolKeyword, getShellCommandTitle } from './Tool/Inspector/extra
 import { isPendingMcpToolResult } from './Tool/toolResultBody';
 
 export const areWorkflowToolsComplete = (tools: ChatToolPayloadWithResult[]): boolean => {
+  // No tools means there is no pending tool execution; returning false here would
+  // leave a tool-less WorkflowCollapse permanently stuck in its streaming state.
+  if (tools.length === 0) return true;
   if (tools.some((tool) => isPendingMcpToolResult(tool.result))) return false;
   const collapsible = tools.filter((t) => t.intervention?.status !== 'pending');
   if (collapsible.length === 0) return false;

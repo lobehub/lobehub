@@ -756,7 +756,6 @@
   "builtins.lobe-user-memory.apiName.updateIdentityMemory": "신원 기억 업데이트",
   "builtins.lobe-user-memory.inspector.noResults": "결과 없음",
   "builtins.lobe-user-memory.render.contexts": "상황",
-  "builtins.lobe-user-memory.render.experiences": "경험",
   "builtins.lobe-user-memory.render.preferences": "선호",
   "builtins.lobe-user-memory.title": "기억",
   "builtins.lobe-video-generation.apiName.generateVideo": "비디오 생성",

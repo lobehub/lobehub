@@ -76,6 +76,7 @@ import type {
 import type {
   acceptsArtboardWorks,
   acceptsFileWorks,
+  acceptsImageToolErrorCard,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
   getOperationStatus,
@@ -300,6 +301,7 @@ type Bound<F> = F extends (svc: any, ...args: infer A) => infer R ? (...args: A)
 export interface AgentRuntimeServiceContext {
   acceptsArtboardWorks: Bound<typeof acceptsArtboardWorks>;
   acceptsFileWorks: Bound<typeof acceptsFileWorks>;
+  acceptsImageToolErrorCard: Bound<typeof acceptsImageToolErrorCard>;
   acceptsMemberRuntimeEnd: Bound<typeof acceptsMemberRuntimeEnd>;
   readonly agentFactory: ((config: GeneralAgentConfig) => Agent) | undefined;
   readonly agentOperationModel: AgentOperationModel;

@@ -17,7 +17,6 @@ import { TaskModel } from '@/database/models/task';
 import { TopicModel } from '@/database/models/topic';
 import { UserMemoryActivityModel } from '@/database/models/userMemory/activity';
 import { UserMemoryContextModel } from '@/database/models/userMemory/context';
-import { UserMemoryExperienceModel } from '@/database/models/userMemory/experience';
 import { UserMemoryIdentityModel } from '@/database/models/userMemory/identity';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { UserMemoryPreferenceModel } from '@/database/models/userMemory/preference';
@@ -160,7 +159,6 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
             const models = {
               activities: UserMemoryActivityModel,
               contexts: UserMemoryContextModel,
-              experiences: UserMemoryExperienceModel,
               identities: UserMemoryIdentityModel,
               preferences: UserMemoryPreferenceModel,
             };

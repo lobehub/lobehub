@@ -20,22 +20,14 @@ describe('useChunkHighlights', () => {
       data: { pages: [{ items: [{ id: 'c1' }] }, { items: [{ id: 'c2' }] }] },
     });
 
-    const { result } = renderHook(() => useChunkHighlights('file_1', true));
+    const { result } = renderHook(() => useChunkHighlights('file_1'));
 
-    expect(useInfiniteQuery).toHaveBeenCalledWith(
-      { id: 'file_1' },
-      expect.objectContaining({ enabled: true }),
-    );
     expect(result.current).toEqual([{ id: 'c1' }, { id: 'c2' }]);
   });
 
-  it('skips the owner-scoped chunk query when disabled', () => {
-    // A share visitor previewing the creator's file cannot read its chunks.
-    renderHook(() => useChunkHighlights('file_1', false));
+  it('returns no highlights while the chunks are loading', () => {
+    const { result } = renderHook(() => useChunkHighlights('file_1'));
 
-    expect(useInfiniteQuery).toHaveBeenCalledWith(
-      { id: 'file_1' },
-      expect.objectContaining({ enabled: false }),
-    );
+    expect(result.current).toEqual([]);
   });
 });

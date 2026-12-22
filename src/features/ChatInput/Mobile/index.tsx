@@ -31,7 +31,7 @@ const styles = stylex.create({
     backgroundImage: 'none',
   },
   leftActions: { flex: 'none', minWidth: '0' },
-  leftActionsItem: { flex: 'none' },
+  leftActionsItem: { flex: 'none', paddingInlineStart: '6px' },
   leftSlot: { overflow: 'hidden', flex: '1', minWidth: '0' },
 });
 

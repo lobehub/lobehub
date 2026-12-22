@@ -73,6 +73,7 @@ export class MessagePageQueries extends MessageScope {
       omitReasoningContent,
       pageSize = 1000,
       postProcessUrl,
+      rowCache,
       skipCompressedMembers,
       stableHeadChunkSize,
       skipWorks,
@@ -109,46 +110,51 @@ export class MessagePageQueries extends MessageScope {
       beforeCondition,
     );
 
-    // Stable-head window (see `QueryMessageParams.stableHeadChunkSize`): drop the
-    // oldest rows in whole chunks, so the window's first row only moves once the
-    // conversation has grown by a full chunk instead of with every new round.
-    let limit = pageSize;
-    if (stableHeadChunkSize && current === 0 && !before) {
-      if (stableHeadChunkSize >= pageSize) {
-        throw new RangeError(
-          `stableHeadChunkSize (${stableHeadChunkSize}) must be below pageSize (${pageSize})`,
-        );
-      }
-      const [{ total }] = await runTimedStage(
-        timing,
-        'db.message.queryWithWhere.stableHeadCount',
-        () => this.db.select({ total: count() }).from(messages).where(pageCondition),
-        { pageSize, stableHeadChunkSize },
+    if (stableHeadChunkSize && stableHeadChunkSize >= pageSize) {
+      throw new RangeError(
+        `stableHeadChunkSize (${stableHeadChunkSize}) must be below pageSize (${pageSize})`,
       );
-      if (total > pageSize) {
-        limit = total - Math.ceil((total - pageSize) / stableHeadChunkSize) * stableHeadChunkSize;
-      }
     }
 
+    const body = {
+      content: omitOversizedToolContent ? viewModelToolContent : messages.content,
+      editorData: messages.editorData,
+      error: messages.error,
+      metadata: messages.metadata,
+      pluginArguments: messagePlugins.arguments,
+      pluginError: messagePlugins.error,
+      pluginIntervention: messagePlugins.intervention,
+      pluginState: selectViewModelPluginState ? viewModelPluginState : messagePlugins.state,
+      reasoning: omitReasoningContent ? viewModelReasoning : messages.reasoning,
+      search: messages.search,
+      tools: messages.tools,
+      usage: messages.usage,
+    };
+    const cached = rowCache?.plan(
+      JSON.stringify([
+        !!omitOversizedToolContent,
+        !!omitReasoningContent,
+        !!selectViewModelPluginState,
+      ]),
+      body,
+    );
+    const { pluginArguments, pluginError, pluginIntervention, pluginState, ...messageBody } =
+      cached?.select ?? body;
+
     // 1. get basic messages with joins, excluding messages that belong to MessageGroups
-    const result = await runTimedStage(
+    const rows = await runTimedStage(
       timing,
       'db.message.queryWithWhere.baseSelect',
-      () =>
-        this.db
+      () => {
+        const query = this.db
           .select({
+            ...cached?.state,
+            ...messageBody,
             id: messages.id,
             role: messages.role,
-            content: omitOversizedToolContent ? viewModelToolContent : messages.content,
             omittedToolContentLength: omitOversizedToolContent
               ? omittedToolContentLength
               : noOmittedToolContent,
-            editorData: messages.editorData,
-            reasoning: omitReasoningContent ? viewModelReasoning : messages.reasoning,
-            search: messages.search,
-            metadata: messages.metadata,
-            usage: messages.usage,
-            error: messages.error,
 
             model: messages.model,
             provider: messages.provider,
@@ -177,18 +183,17 @@ export class MessagePageQueries extends MessageScope {
               username: users.username,
             },
 
-            tools: messages.tools,
             tool_call_id: messagePlugins.toolCallId,
 
             plugin: {
               apiName: messagePlugins.apiName,
-              arguments: messagePlugins.arguments,
+              arguments: pluginArguments,
               identifier: messagePlugins.identifier,
               type: messagePlugins.type,
             },
-            pluginError: messagePlugins.error,
-            pluginIntervention: messagePlugins.intervention,
-            pluginState: selectViewModelPluginState ? viewModelPluginState : messagePlugins.state,
+            pluginError,
+            pluginIntervention,
+            pluginState,
 
             translate: {
               content: messageTranslates.content,
@@ -216,11 +221,33 @@ export class MessagePageQueries extends MessageScope {
           // ascending immediately below, so every downstream consumer is
           // unaffected; only *which* rows are fetched changed. See.
           .orderBy(desc(messages.createdAt), desc(messages.id))
-          .limit(limit)
-          .offset(offset),
-      { current, limit, pageSize },
+          .limit(pageSize)
+          .offset(offset)
+          .$dynamic();
+        return cached ? query.leftJoin(cached.join.table, cached.join.on) : query;
+      },
+      { current, pageSize },
     );
+    const result = cached ? cached.resolve(rows) : rows;
     logTiming(timing, 'db.message.queryWithWhere.baseSelect:rows', { rowCount: result.length });
+
+    // Stable-head window (see `QueryMessageParams.stableHeadChunkSize`): drop the
+    // oldest rows in whole chunks, so the window's first row only moves once the
+    // conversation has grown by a full chunk instead of with every new round.
+    // Only a full page can have rows behind it, so shorter topics need no count.
+    let limit = pageSize;
+    if (stableHeadChunkSize && current === 0 && !before && result.length === pageSize) {
+      const [{ total }] = await runTimedStage(
+        timing,
+        'db.message.queryWithWhere.stableHeadCount',
+        () => this.db.select({ total: count() }).from(messages).where(pageCondition),
+        { pageSize, stableHeadChunkSize },
+      );
+      if (total > pageSize) {
+        limit = total - Math.ceil((total - pageSize) / stableHeadChunkSize) * stableHeadChunkSize;
+        result.splice(limit);
+      }
+    }
 
     // Restore ascending (createdAt, id) order so downstream assembly — the
     // MessageGroup time window, work-summary anchoring, and the final merge sort —
@@ -274,15 +301,13 @@ export class MessagePageQueries extends MessageScope {
     const [
       messageGroupNodes,
       { documentsMap, relatedFileList },
-      chunksList,
-      messageQueriesList,
+      { chunksList, messageQueriesList },
       threadData,
       worksByMessageId,
     ] = await Promise.all([
       messageGroupNodesPromise,
       this.relations.queryMessageFileRelations(messageIds, postProcessUrl, timing),
-      this.relations.queryMessageChunkRelations(messageIds, timing),
-      this.relations.queryMessageQueryRelations(messageIds, timing),
+      this.relations.queryMessageKnowledgeRelations(messageIds, timing),
       this.relations.queryMessageThreadRelations(taskMessageIds, timing),
       skipWorks
         ? ({} as Record<string, WorkSummaryItem[]>)

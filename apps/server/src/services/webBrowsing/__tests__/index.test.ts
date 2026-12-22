@@ -1,4 +1,5 @@
 import { CRAWL_SAVE_MAX_CHARS } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
+import { agentShareDocumentAccessScope } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WebBrowsingDocumentService } from '../index';
@@ -192,6 +193,35 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument ()', () => {
     expect(mocks.topicDocumentModel.associate).toHaveBeenCalledWith({
       documentId: 'doc-1',
       topicId: 'topic-1',
+    });
+  });
+
+  it('binds an unchanged visitor page only to the topic in the server-owned scope', async () => {
+    const scope = agentShareDocumentAccessScope({
+      shareId: 'share',
+      topicId: 'visitor-topic',
+      visitorUserId: 'visitor',
+    });
+    const scoped = new WebBrowsingDocumentService(
+      {} as never,
+      'user-1',
+      undefined,
+      undefined,
+      scope,
+    );
+    mocks.documentModel.findBySource.mockResolvedValueOnce({ content: 'body', id: 'doc-1' });
+
+    const result = await scoped.upsertCrawledDocument({
+      content: 'body',
+      title: 'Crawled',
+      topicId: 'other-topic',
+      url: 'https://example.com/a',
+    });
+
+    expect(result).toEqual({ id: 'doc-1', status: 'unchanged' });
+    expect(mocks.topicDocumentModel.associate).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1',
+      topicId: 'visitor-topic',
     });
   });
 

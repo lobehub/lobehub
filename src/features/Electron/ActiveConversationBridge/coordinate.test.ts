@@ -161,4 +161,67 @@ describe('active conversation coordinate', () => {
     expect(coordinate.routeAgentId).toBeUndefined();
     expect(coordinate.isConversation).toBe(false);
   });
+
+  it('resolves a standalone topic route with the agent the topic belongs to', () => {
+    const coordinate = resolveActiveConversationCoordinate({
+      params: { topicId: 'tpc_1' },
+      topicAgentId: 'agent-a',
+      url: '/team/topic/tpc_1?thread=thread-a',
+      workspaceSlug: 'team',
+    });
+
+    expect(coordinate).toMatchObject({
+      agentBasePath: '/team/agent/agent-a',
+      agentId: 'agent-a',
+      isConversation: true,
+      threadId: 'thread-a',
+      topicBasePath: '/team/topic',
+      topicId: 'tpc_1',
+    });
+    expect(coordinate.routeAgentId).toBeUndefined();
+    // Another topic stays on a topic page; a new conversation continues in the agent chat.
+    expect(buildActiveConversationUrl(coordinate, 'tpc_2', null)).toBe('/team/topic/tpc_2');
+    expect(buildActiveConversationUrl(coordinate, null, null)).toBe('/team/agent/agent-a');
+  });
+
+  it('keeps a standalone topic a conversation before its agent is known', () => {
+    const coordinate = resolveActiveConversationCoordinate({
+      params: { topicId: 'tpc_1' },
+      url: '/topic/tpc_1',
+    });
+
+    expect(coordinate).toMatchObject({
+      agentId: undefined,
+      isConversation: true,
+      topicBasePath: '/topic',
+      topicId: 'tpc_1',
+    });
+  });
+
+  it("resolves a Home send's draft from the agent its query names", () => {
+    const coordinate = resolveActiveConversationCoordinate({
+      params: {},
+      topicAgentId: 'agent-a',
+      url: '/team/topic?agent=agent-a',
+      workspaceSlug: 'team',
+    });
+
+    expect(coordinate).toMatchObject({
+      agentBasePath: '/team/agent/agent-a',
+      agentId: 'agent-a',
+      isConversation: true,
+      topicBasePath: '/team/topic',
+      topicId: null,
+    });
+    // The send's topic opens on the topic page, beside the Home sidebar.
+    expect(buildActiveConversationUrl(coordinate, 'tpc_1', null)).toBe(
+      '/team/topic/tpc_1?agent=agent-a',
+    );
+  });
+
+  it('does not read a bare /topic without an agent as a conversation', () => {
+    const coordinate = resolveActiveConversationCoordinate({ params: {}, url: '/topic' });
+
+    expect(coordinate.isConversation).toBe(false);
+  });
 });

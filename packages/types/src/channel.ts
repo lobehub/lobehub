@@ -6,12 +6,15 @@ import {
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
+import type { ChannelDecision } from './channelDecision';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
+  ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
+import type { ChannelPinnedMessage } from './channelPin';
 import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import type { UIChatMessage } from './message/ui/chat';
@@ -133,6 +136,13 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    * that is the Agent member's `config.muted`.
    */
   notificationsMuted?: boolean;
+  /**
+   * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
+   * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
+   * it; a past time has simply lapsed and needs no cleanup. Kept here, not in `config`, because a
+   * person's member row carries no config.
+   */
+  timeoutUntil?: string;
   /**
    * Worktrees per conversation branch that were dropped because their folder disappeared from
    * the device. The next worktree for that branch gets a new git branch name, since the old
@@ -548,6 +558,8 @@ export interface ChannelThreadSummary {
   run: ChannelThreadRun | null;
   status: ChannelThreadStatus;
   threadId: string;
+  /** Explicit short title set on the Thread, if any. */
+  title?: string | null;
 }
 
 /** Opens a new Thread in the current Channel and gives an Agent its first request there. */
@@ -563,6 +575,19 @@ export interface ChannelCreateThreadParams {
 export interface ChannelCreatedThread {
   agent: { agentId: string; name: string };
   messageId: string;
+  threadId: string;
+  title: string;
+}
+
+/** Renames an existing Thread in the current Channel. */
+export interface ChannelRenameThreadParams {
+  /** Thread to rename (from `listThreads`); omit to rename the Thread you are answering in. */
+  threadId?: string;
+  /** New short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelRenamedThread {
   threadId: string;
   title: string;
 }
@@ -822,11 +847,18 @@ export interface ChannelPublicMessage {
   connector?: ChannelConnectorRequest | null;
   content: string;
   createdAt: Date;
+  /** The calls and work an Agent put to its requester, on a `decision` message; null otherwise. */
+  decision?: ChannelDecision | null;
   /**
    * Set once the message was deleted. Its row stays as a tombstone, without text, mentions or
    * attachments, so Threads, replies and jobs that point at it still resolve.
    */
   deletedAt?: Date | null;
+  /**
+   * A member's request, through this Agent, to run commands on a device the reader manages, with
+   * its current status.
+   */
+  deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */
@@ -968,6 +1000,11 @@ export interface ChannelDetail {
   joined?: boolean;
   members: ChannelPublicMember[];
   messages: ChannelPublicMessage[];
+  /**
+   * Pinned messages on the Channel's main timeline, ordered by original message sequence ascending.
+   * Present on main-timeline views; omitted in Thread views and older servers.
+   */
+  pinnedMessages?: ChannelPinnedMessage[];
   /**
    * True while a shared Agent's owner reads a visitor's conversation with it: the same view, with
    * no composer and no message actions.

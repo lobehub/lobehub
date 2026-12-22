@@ -20,7 +20,11 @@ const cleanup = async () => {
   await serverDB.delete(users).where(inArray(users.id, [userId, otherUserId]));
 };
 
-const insertManaged = (values: { userId: string; workspaceId?: string }) =>
+const insertManaged = (values: {
+  userId: string;
+  visibility?: 'private' | 'public';
+  workspaceId?: string;
+}) =>
   serverDB.insert(devices).values({
     deviceId: managedId,
     hostname: 'managed-host',
@@ -184,6 +188,27 @@ describe('DeviceModel client writes to a managed cloud device row', () => {
 
       expect(row).toBeUndefined();
       expect(await findManaged({})).toEqual(before);
+    });
+  });
+
+  describe('findManagedDevice', () => {
+    it("finds only the managed row in the token's scope", async () => {
+      await insertManaged({ userId: otherUserId });
+      await insertManaged({ userId: otherUserId, visibility: 'private', workspaceId });
+
+      // Another user's personal device is not this one.
+      expect(await new DeviceModel(serverDB, userId).findManagedDevice(managedId)).toBeUndefined();
+
+      await insertManaged({ userId });
+      expect(await new DeviceModel(serverDB, userId).findManagedDevice(managedId)).toMatchObject({
+        userId,
+        workspaceId: null,
+      });
+      // A workspace token's `sub` is the workspace: its row resolves whoever enrolled it,
+      // even a private one.
+      expect(
+        await new DeviceModel(serverDB, workspaceId, workspaceId).findManagedDevice(managedId),
+      ).toMatchObject({ userId: otherUserId, workspaceId });
     });
   });
 });

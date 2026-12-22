@@ -266,6 +266,13 @@ export const RedisKeys = {
      * Full key: agentRun:run_context:v1:{operationId}
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
+    /**
+     * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
+     * Full key: agentRun:hetero_caller_tools:v1:{operationId}
+     */
+    heteroCallerTools: (operationId: string): string => `hetero_caller_tools:v1:${operationId}`,
+    heteroCallerToolsSettled: (operationId: string): string =>
+      `hetero_caller_tools:v1:${operationId}:settled`,
     runSlots: (userId: string): string => `run_slots:v1:${userId}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled

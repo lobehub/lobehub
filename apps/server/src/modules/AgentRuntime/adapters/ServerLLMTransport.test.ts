@@ -19,6 +19,7 @@ import { ServerLLMTransport } from './ServerLLMTransport';
 // controllable row lookup; per-test resets keep implementations from leaking
 // across tests the way `mockImplementation` on the constructor would.
 const findByIdAndProviderMock = vi.hoisted(() => vi.fn());
+const getAiProviderByIdMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
@@ -29,6 +30,12 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
 vi.mock('@/database/models/aiModel', () => ({
   AiModelModel: class {
     findByIdAndProvider = findByIdAndProviderMock;
+  },
+}));
+
+vi.mock('@/database/models/aiProvider', () => ({
+  AiProviderModel: class {
+    getAiProviderById = getAiProviderByIdMock;
   },
 }));
 
@@ -647,7 +654,13 @@ describe('ServerLLMTransport · provider Responses API preference', () => {
     const transport = new ServerLLMTransport(createAttemptCtx());
     await transport.runAttempt(createAttemptInput());
 
-    expect(resolveProviderResponseApiMode).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined);
+    expect(resolveProviderResponseApiMode).toHaveBeenCalledWith(
+      {},
+      'user-1',
+      'openai',
+      undefined,
+      expect.any(Function),
+    );
     expect(chat.mock.calls[0][0].apiMode).toBe('responses');
   });
 
@@ -864,6 +877,109 @@ describe('ServerLLMTransport.runAttempt · step output cap', () => {
     });
 
     expect(payload.max_tokens).toBe(100_000);
+  });
+});
+
+describe('ServerLLMTransport · shared provider config read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAiProviderByIdMock.mockReset();
+    vi.mocked(initModelRuntimeFromDB).mockReset();
+    vi.mocked(resolveProviderResponseApiMode).mockReset().mockResolvedValue(undefined);
+  });
+
+  const createAttemptCtx = () =>
+    ({
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      userId: 'user-1',
+    }) as unknown as RuntimeExecutorContext;
+
+  const createAttemptInput = (): LLMAttemptInput =>
+    ({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context: {
+        messages: [{ content: 'Question', role: 'user' }],
+        modelParameters: {},
+        replayAssistantReasoning: false,
+        resolvedTools: {
+          enabledToolIds: [],
+          executorMap: {},
+          manifestMap: {},
+          promptManifestMap: {},
+          sourceMap: {},
+          tools: [],
+        },
+      } as unknown as LLMAttemptInput['context'],
+      events: [],
+      maxAttempts: 6,
+      model: 'gpt-4o',
+      provider: 'openai',
+      state: {},
+    }) as unknown as LLMAttemptInput;
+
+  const shareProviderConfig = () => {
+    const row = {
+      config: { enableResponseApi: true },
+      keyVaults: 'encrypted-key-vaults',
+      settings: {},
+    };
+    getAiProviderByIdMock.mockResolvedValue(row);
+    const readers: Array<() => Promise<unknown>> = [];
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async (...args: any[]) => {
+      const reader = args[4] as () => Promise<unknown>;
+      readers.push(reader);
+      await reader();
+      return new ModelRuntime({ chat: vi.fn() }) as any;
+    });
+    vi.mocked(resolveProviderResponseApiMode).mockImplementation(async (...args: any[]) => {
+      const reader = args[4] as () => Promise<unknown>;
+      readers.push(reader);
+      const snapshot = (await reader()) as any;
+      return snapshot?.config?.enableResponseApi ? 'responses' : undefined;
+    });
+    return { readers, row };
+  };
+
+  it('reads the provider row once per request across runtime and response api setup', async () => {
+    const { readers, row } = shareProviderConfig();
+    const transport = new ServerLLMTransport(createAttemptCtx());
+
+    await transport.runAttempt(createAttemptInput());
+    await transport.runAttempt(createAttemptInput());
+
+    expect(getAiProviderByIdMock).toHaveBeenCalledTimes(1);
+    expect(getAiProviderByIdMock).toHaveBeenCalledWith('openai', expect.any(Function));
+    expect(readers).toHaveLength(2);
+    await expect(readers[0]()).resolves.toEqual(row);
+  });
+
+  it('reads the provider row again for a second request', async () => {
+    shareProviderConfig();
+
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt(createAttemptInput());
+    await new ServerLLMTransport(createAttemptCtx()).runAttempt(createAttemptInput());
+
+    expect(getAiProviderByIdMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails the request when the shared provider row read rejects', async () => {
+    getAiProviderByIdMock.mockRejectedValue(new Error('db down'));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async (...args: any[]) => {
+      await args[4]();
+      return new ModelRuntime({ chat: vi.fn() }) as any;
+    });
+
+    const transport = new ServerLLMTransport(createAttemptCtx());
+
+    await expect(transport.runAttempt(createAttemptInput())).rejects.toThrow('db down');
   });
 });
 

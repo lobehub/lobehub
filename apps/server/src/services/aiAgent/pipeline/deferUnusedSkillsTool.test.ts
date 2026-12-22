@@ -11,11 +11,7 @@ import {
   SkillsIdentifier,
   SkillsManifest,
 } from '@lobechat/builtin-tool-skills';
-import {
-  generateToolsFromManifest,
-  type LobeToolManifest,
-  type UniformTool,
-} from '@lobechat/context-engine';
+import { generateToolsFromManifest, type LobeToolManifest } from '@lobechat/context-engine';
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
@@ -41,6 +37,8 @@ const skillStoreManifest: LobeToolManifest = {
   meta: { description: 'Skill Store', title: 'Skill Store' },
   type: 'builtin',
 };
+
+type UniformTool = ReturnType<typeof generateToolsFromManifest>[number];
 
 type ToolSet = DeferUnusedSkillsToolParams['toolSet'] & {
   enabledToolIds: string[];
@@ -77,11 +75,11 @@ const buildToolSet = (
 };
 
 const buildParams = (
-  overrides: Partial<DeferUnusedSkillsToolParams> = {},
+  overrides: Partial<Omit<DeferUnusedSkillsToolParams, 'toolSet'> & { toolSet: ToolSet }> = {},
 ): DeferUnusedSkillsToolParams & { toolSet: ToolSet } => ({
   agentChatConfig: {},
   allMessages: [{ content: 'Hello', id: 'u-1', role: 'user' } as UIChatMessage],
-  operationSkillSet: { enabledSkillIds: [], skills: [] },
+  operationSkillSet: { enabledPluginIds: [], skills: [] },
   toolSet: buildToolSet(),
   ...overrides,
 });
@@ -117,11 +115,15 @@ describe('deferUnusedSkillsTool', () => {
     ]);
     expect(skillsToolNames(toolSet)).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
       ...authoringApis.map(skillsTool),
     ]);
     expect(toolSet.manifestMap[SkillsIdentifier].api.map((api) => api.name)).toEqual([
       SkillsApiName.runCommand,
+
+      SkillsApiName.getCommandOutput,
+
       SkillsApiName.exportFile,
       ...authoringApis,
     ]);
@@ -165,7 +167,7 @@ describe('deferUnusedSkillsTool', () => {
     expectUntouched(
       buildParams({
         operationSkillSet: {
-          enabledSkillIds: ['lobehub'],
+          enabledPluginIds: ['lobehub'],
           skills: [{ description: 'CLI', identifier: 'lobehub', name: 'LobeHub' }],
         },
       }),
@@ -217,6 +219,7 @@ describe('deferUnusedSkillsTool', () => {
     expect(deferUnusedSkillsTool(params)).toBe(true);
     expect(skillsToolNames(params.toolSet)).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
       ...authoringApis.map(skillsTool),
     ]);

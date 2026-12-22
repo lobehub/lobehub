@@ -6,6 +6,7 @@ import { BoltIcon, DownloadIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getEmptyChunkState } from '@/components/FileParsingStatus/chunkResult';
 import { type FileListItem } from '@/types/files';
 import { downloadFile } from '@/utils/client/downloadFile';
 import { formatSize } from '@/utils/format';
@@ -23,6 +24,8 @@ const FileDetail = memo<FileDetailProps>((props) => {
     createdAt,
     updatedAt,
     chunkCount,
+    chunkingError,
+    chunkingStatus,
     url,
     showDownloadButton = true,
     showTitle = true,
@@ -60,7 +63,8 @@ const FileDetail = memo<FileDetailProps>((props) => {
           {chunkCount}
         </Tag>
       ) : (
-        t('detail.data.noChunk')
+        // Never parsed and parsed-into-zero read differently (#18051).
+        t(`detail.data.${getEmptyChunkState({ chunkCount, chunkingError, chunkingStatus })}`)
       ),
       key: 'chunkCount',
       label: t('detail.data.chunkCount'),

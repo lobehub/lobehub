@@ -84,6 +84,18 @@ describe('createFileStoreImageUploader', () => {
     expect(vi.mocked(port.createFile).mock.calls[0][0].url).toBe('files/old/abc.png');
   });
 
+  it('names the stored file after the source the tool result gives', async () => {
+    const port = createPort();
+    const upload = createFileStoreImageUploader(async () => port);
+
+    await upload({ data: PNG_BASE64, mediaType: 'image/jpeg', name: 'codex-generated-image' });
+
+    expect(vi.mocked(port.createFile).mock.calls[0][0]).toMatchObject({
+      metadata: { filename: 'codex-generated-image.jpg' },
+      name: 'codex-generated-image.jpg',
+    });
+  });
+
   it('falls back to a png extension for an unknown media type', async () => {
     const port = createPort();
     const upload = createFileStoreImageUploader(async () => port);

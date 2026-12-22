@@ -22,11 +22,13 @@ import { MessageModel } from '@/database/models/message';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { mapAgentInterventionStateTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import type { AiAgentService } from '@/server/services/aiAgent';
 import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
 import {
   ForeignLiveRunError,
   TopicStartReservationError,
+  TopicStartTopicNotFoundError,
 } from '@/server/services/aiAgent/topicStartReservation';
 
 import { mergeContinuationUserInterventionConfig } from './continuationInterventionConfig';
@@ -426,6 +428,9 @@ const resolveContinuationUserInterventionConfig = async (
  * retryable conflict instead of a 500.
  */
 const mapDispatchError = (error: unknown): unknown => {
+  if (error instanceof TopicStartTopicNotFoundError) {
+    return new TRPCError({ cause: error, code: 'NOT_FOUND', message: 'Topic not found.' });
+  }
   if (error instanceof TopicStartReservationError) {
     return new TRPCError({
       cause: error,
@@ -440,7 +445,7 @@ const mapDispatchError = (error: unknown): unknown => {
       message: 'Another member is running this conversation; wait until their turn finishes.',
     });
   }
-  return error;
+  return mapAgentInterventionStateTRPCError(error);
 };
 
 /**
@@ -461,6 +466,7 @@ export const dispatchClaimedAgentIntervention = async (
   options: {
     acceptsArtboardWorks?: boolean;
     acceptsFileWorks?: boolean;
+    acceptsImageToolErrorCard?: boolean;
     acceptsMemberRuntimeEnd?: boolean;
   } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
@@ -534,6 +540,7 @@ export const dispatchClaimedAgentIntervention = async (
             agentId: runtimeAction.agentId,
             acceptsArtboardWorks: options.acceptsArtboardWorks,
             acceptsFileWorks: options.acceptsFileWorks,
+            acceptsImageToolErrorCard: options.acceptsImageToolErrorCard,
             acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
             approvalResolutionRequestId: resolution.resolutionRequestId,
             approvalSourceOperationId: runtimeAction.operationId,
@@ -558,6 +565,7 @@ export const dispatchClaimedAgentIntervention = async (
             agentId: runtimeAction.agentId,
             acceptsArtboardWorks: options.acceptsArtboardWorks,
             acceptsFileWorks: options.acceptsFileWorks,
+            acceptsImageToolErrorCard: options.acceptsImageToolErrorCard,
             acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
             approvalResolutionRequestId: resolution.resolutionRequestId,
             approvalSourceOperationId: runtimeAction.operationId,
@@ -611,9 +619,14 @@ export const dispatchClaimedAgentIntervention = async (
       // The prior call may have scheduled the replacement operation and failed
       // while retiring its parked predecessor. Retry that lifecycle transition
       // under the same source identity; never roll back a generic claim after
-      // the tool/result side effect is authoritatively visible.
-      await repairRuntimeActionContinuationAnchor(resolution, ctx);
-      await retireRuntimeActionSourceOperation(runtimeAction, ctx);
+      // the tool/result side effect is authoritatively visible. A repair that
+      // finds another run on the topic is the same state conflict as above.
+      try {
+        await repairRuntimeActionContinuationAnchor(resolution, ctx);
+        await retireRuntimeActionSourceOperation(runtimeAction, ctx);
+      } catch (retryError) {
+        throw mapDispatchError(retryError);
+      }
     } else if (retryProbe.state === 'unclaimed') {
       await rollbackAgentInterventionResolution({
         actorUserId: ctx.userId,

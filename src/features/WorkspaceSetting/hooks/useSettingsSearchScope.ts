@@ -69,6 +69,12 @@ export const useWorkspaceSettingsSearchScope = (
       })),
       itemTabs: ITEM_TABS,
       keywordOwnerTabs: KEYWORD_OWNER_TABS,
+      // A page that holds another tab's content answers its keywords too.
+      mergedTabs: Object.fromEntries(
+        groups.flatMap((group) =>
+          group.items.flatMap((item) => (item.mergedTabs ? [[item.key, item.mergedTabs]] : [])),
+        ),
+      ),
       providerUrl: (providerId: string) => `/${slug}/settings/provider/${providerId}`,
     }),
     [groups, slug],

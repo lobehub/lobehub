@@ -133,6 +133,13 @@ vi.mock('@/store/agent', () => ({
   useAgentStore: (selector: (state: Record<string, unknown>) => unknown) => selector({}),
 }));
 
+const ownedSkillsMock = vi.hoisted(() => ({ list: undefined as { id: string }[] | undefined }));
+vi.mock('@/store/agentOwnedSkill', () => ({
+  agentOwnedSkillActions: { useFetchSkillList: () => ({}) },
+  agentOwnedSkillSelectors: { getSkillList: () => () => ownedSkillsMock.list },
+  useAgentOwnedSkillStore: (selector: (state: Record<string, unknown>) => unknown) => selector({}),
+}));
+
 vi.mock('@/store/chat', () => ({
   useChatStore: (
     selector: (state: {
@@ -202,6 +209,7 @@ describe('Agent sidebar header nav', () => {
     resourceAccessMock.canEditResource = true;
     resourceAccessMock.isAccessResolved = true;
     platformMock.isMacDesktop = true;
+    ownedSkillsMock.list = undefined;
 
     useParamsMock.mockReturnValue({ aid: 'agt_eH4zL98zBx5u', topicId: 'tpc_2FCHvjS7d4CA' });
   });
@@ -389,6 +397,34 @@ describe('Agent sidebar header nav', () => {
     expect(switchTopicMock).toHaveBeenCalledWith(null, { skipRefreshMessage: true });
     expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/tasks', {
       query: { collection: 'scheduled' },
+    });
+  });
+
+  it('opens the first own skill from the Skills entry below scheduled tasks', () => {
+    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
+    ownedSkillsMock.list = [{ id: 'skl_first' }, { id: 'skl_second' }];
+
+    render(<Nav />);
+
+    const labels = screen.getAllByRole('button').map((button) => button.textContent);
+    expect(labels.indexOf('tab.skills')).toBe(labels.indexOf('taskList.scheduled.title') + 1);
+    fireEvent.click(screen.getByRole('button', { name: 'tab.skills' }));
+
+    expect(switchTopicMock).toHaveBeenCalledWith(null, { skipRefreshMessage: true });
+    expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/skills/skl_first', {
+      query: { collection: null },
+    });
+  });
+
+  it('opens the profile Skills tab when the agent owns no skill yet', () => {
+    usePathnameMock.mockReturnValue('/agent/agt_eH4zL98zBx5u');
+    ownedSkillsMock.list = [];
+
+    render(<Nav />);
+    fireEvent.click(screen.getByRole('button', { name: 'tab.skills' }));
+
+    expect(pushMock).toHaveBeenCalledWith('/agent/agt_eH4zL98zBx5u/skills', {
+      query: { collection: null },
     });
   });
 

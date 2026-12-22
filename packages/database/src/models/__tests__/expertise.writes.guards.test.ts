@@ -615,3 +615,61 @@ describe('ExpertiseModel lesson writes', () => {
     expect((await readLesson(set.id)).direction).toBe('negative');
   });
 });
+
+describe('ExpertiseModel hit decisions', () => {
+  const seedHit = async (ownerDomainId: string) => {
+    const [lesson] = await serverDB
+      .insert(expertiseLessons)
+      .values({
+        code: 'P-01',
+        domainId: ownerDomainId,
+        polarity: 'rule',
+        sections: [{ body: 'P-01', key: 'rule' }],
+        title: 'P-01',
+      })
+      .returning();
+    const [run] = await serverDB
+      .insert(expertiseRuns)
+      .values({
+        actorId: 'agent-1',
+        actorType: 'agent',
+        domainId: ownerDomainId,
+        runIndex: 1,
+        subjectId: 'topic-1',
+        subjectType: 'topic',
+      })
+      .returning();
+    const [hit] = await serverDB
+      .insert(expertiseHits)
+      .values({ domainId: ownerDomainId, lessonId: lesson.id, outcome: 'pass', runId: run.id })
+      .returning();
+    return hit;
+  };
+
+  it('records, replaces and clears a verdict on a hit the caller owns', async () => {
+    await seedDomain(domainId);
+    const hit = await seedHit(domainId);
+
+    expect(await model().setHitDecision(hit.id, 'incident')).toMatchObject({
+      id: hit.id,
+      userDecision: 'incident',
+      userDecisionAt: expect.any(Date),
+    });
+    expect(await model().setHitDecision(hit.id, 'reject')).toMatchObject({
+      userDecision: 'reject',
+    });
+    expect(await model().setHitDecision(hit.id, null)).toMatchObject({
+      userDecision: null,
+      userDecisionAt: null,
+    });
+  });
+
+  it('does not reach a hit in another user’s domain', async () => {
+    await seedDomain(foreignDomainId, { userId: otherUserId });
+    const hit = await seedHit(foreignDomainId);
+
+    expect(await model().setHitDecision(hit.id, 'agree')).toBeNull();
+    const [row] = await serverDB.select().from(expertiseHits).where(eq(expertiseHits.id, hit.id));
+    expect(row.userDecision).toBeNull();
+  });
+});

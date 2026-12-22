@@ -12,6 +12,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
 import { ICON_SIZE } from '@/const/iconSize';
+import { createAgentPersonaTab } from '@/features/ChiefAgent/PersonaTab';
 import { ConnectAgentContent } from '@/features/ConnectAgent';
 import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVisibilityField';
 import { useGlobalStore } from '@/store/global';
@@ -216,15 +217,11 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             <EmojiPicker
               allowUpload
               allowDelete={form.avatar !== form.initialAvatar}
-              customTabs={[createAgentCharacterTab()]}
               loading={form.uploading}
               locale={locale}
               popupProps={{ placement: 'bottom' }}
               shape={'square'}
               size={avatarSize}
-              value={form.avatar}
-              // Same avatar the agent will keep after creation: drawn once when
-              // the form opens and submitted directly unless the user picks another.
               customRender={() => (
                 <AgentAvatar
                   avatar={form.avatar}
@@ -233,6 +230,13 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                   size={avatarSize}
                 />
               )}
+              value={form.avatar}
+              // Same avatar the agent will keep after creation: drawn once when
+              // the form opens and submitted directly unless the user picks another.
+              customTabs={[
+                createAgentCharacterTab(),
+                createAgentPersonaTab(t('settingAgent.avatar.persona', { ns: 'setting' })),
+              ]}
               onDelete={() => form.setAvatar(undefined)}
               onChange={(avatar) => {
                 setAvatarError('');

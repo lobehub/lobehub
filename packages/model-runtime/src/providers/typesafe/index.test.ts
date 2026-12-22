@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { LobeRuntimeAI } from '../../core/BaseAI';
 import { LobeTypeSafeAI } from './index';
 
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
@@ -63,7 +64,7 @@ describe('LobeTypeSafeAI', () => {
   });
 
   it('does not expose unsupported OpenAI-compatible capabilities', () => {
-    const runtime = new LobeTypeSafeAI({ apiKey: 'test-key' });
+    const runtime: LobeRuntimeAI = new LobeTypeSafeAI({ apiKey: 'test-key' });
 
     expect(runtime.chat).toBeUndefined();
     expect(runtime.embeddings).toBeUndefined();

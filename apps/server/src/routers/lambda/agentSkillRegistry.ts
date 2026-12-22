@@ -81,7 +81,7 @@ export const agentSkillRegistryRouter = router({
         description: z.string(),
         files: z.array(fileSchema).optional(),
         name: z.string(),
-        note: z.string().optional(),
+        note: z.string().trim().min(1),
         operationId: z.string().optional(),
       }),
     )

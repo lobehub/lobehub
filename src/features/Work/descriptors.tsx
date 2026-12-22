@@ -14,9 +14,14 @@ import { Github } from '@lobehub/icons';
 import { cssVar, FileTypeIcon as FileTypeBadge } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import {
+  ActivityIcon,
+  ChartBarIcon,
   CircleCheckIcon,
   CircleDotIcon,
+  ClapperboardIcon,
+  ClipboardCheckIcon,
   ClipboardListIcon,
+  CodeIcon,
   DraftingCompassIcon,
   FileBoxIcon,
   FileSpreadsheetIcon,
@@ -27,6 +32,8 @@ import {
   LinkIcon,
   PanelsTopLeftIcon,
   PresentationIcon,
+  ProjectorIcon,
+  TableIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
@@ -49,6 +56,24 @@ export type WorkIcon = ComponentType<{ className?: string; size?: number }>;
 const PROVIDER_ICONS: Record<WorkSkillProvider, WorkIcon> = {
   github: Github,
   linear: LinearIcon,
+};
+
+/** What a `link` Work opens, as its registrar named it (`lh work create --kind`). */
+const LINK_KIND_ICONS = new Map<string, WorkIcon>([
+  ['artboard', PanelsTopLeftIcon],
+  ['checklist', ClipboardCheckIcon],
+  ['document', FileTextIcon],
+  ['report', ChartBarIcon],
+  ['slides', ProjectorIcon],
+  ['table', TableIcon],
+  ['video', ClapperboardIcon],
+  ['webpage', CodeIcon],
+  ['whiteboard', PresentationIcon],
+]);
+
+export const getLinkKindIcon = (item: WorkListItem | WorkSummaryItem): WorkIcon | undefined => {
+  const kind = 'event' in item ? item.event?.metadata?.linkKind : undefined;
+  return kind ? LINK_KIND_ICONS.get(kind) : undefined;
 };
 
 /** Bind a color at module level so `getIcon` keeps a stable component identity. */
@@ -400,7 +425,7 @@ export const WORK_TYPE_DESCRIPTORS: {
     // glyph (forward-compat).
     getIcon: (item) => {
       const provider = workProviderOfResourceType(item.resourceType);
-      if (!provider) return LinkIcon;
+      if (!provider) return getLinkKindIcon(item) ?? LinkIcon;
       return getGithubState(item)?.icon ?? PROVIDER_ICONS[provider];
     },
     getIdentifier: (item) => item.identifier,
@@ -426,6 +451,13 @@ export const WORK_TYPE_DESCRIPTORS: {
       title: item.title,
       workId: item.id,
     }),
+    getTitle: (item) => item.title,
+  },
+  live_report: {
+    getDescription: (item) => item.description?.trim() ?? null,
+    getIcon: () => ActivityIcon,
+    getIdentifier: () => null,
+    getOpenTarget: () => null,
     getTitle: (item) => item.title,
   },
   task: {

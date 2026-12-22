@@ -5,7 +5,7 @@ import type { fileService } from '@/services/file';
 
 /**
  * Which entity types a recents query asks for:
- * - `sidebar`: documents and tasks (the home sidebar and the "all recents" drawer)
+ * - `sidebar`: interactive chats (the home sidebar and the "all recents" drawer)
  * - `topic`: topics with their reply previews (the Home chat-mode recents block)
  * - `all`: every type, no previews (the desktop tray menu)
  */
@@ -27,19 +27,17 @@ export interface RecentListParams {
 }
 
 /**
- * Entry key of one recents query (`recentListMap[...]`). Sidebar queries keep
- * the original `limit:N` key so their persisted rows still hydrate. The others
- * use `/` separators, which keeps their entry keys stable for persisted rows.
+ * Include the feed in every key. The old `limit:N` sidebar snapshots contain
+ * tasks and must not paint before the chats-and-pages response arrives.
  */
 export const createRecentQueryKey = (
   limit: number,
   { types = 'sidebar', view }: Omit<RecentListParams, 'limit'> = {},
-): string =>
-  types === 'sidebar' && !view ? `limit:${limit}` : `${types}/${view ?? 'any'}/limit:${limit}`;
+): string => `${types}/${view ?? 'any'}/limit:${limit}`;
 
 /**
  * Recent documents / tasks / topics, one entry per query: the sidebar asks for
- * `pageSize + 1` documents and tasks, the drawer for 50, Home chat mode for its
+ * `pageSize + 1` chats and pages, the drawer for 50, Home chat mode for its
  * own topics and the tray for every type. localStorage keeps their first frame
  * instant.
  */
@@ -47,7 +45,8 @@ export const recentListResource = defineReplica<RecentListParams, RecentItem[]>(
   key: ({ limit, types, view }) => createRecentQueryKey(limit, { types, view }),
   name: 'recentList',
   storage: 'localStorage',
-  version: 1,
+  // v2: the sidebar feed dropped pages; v1 snapshots would paint them first.
+  version: 2,
 });
 
 export type DocsHomeTab = 'mine' | 'recent' | 'shared';

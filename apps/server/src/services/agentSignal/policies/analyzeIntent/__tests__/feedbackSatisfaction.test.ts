@@ -152,7 +152,7 @@ describe('feedbackSatisfactionJudge', () => {
       expect.objectContaining({
         metadata: { trigger: RequestTrigger.AgentSignal },
         tracing: {
-          promptVersion: 'v1',
+          promptVersion: 'v2',
           scenario: 'signal_feedback_satisfaction',
           schemaName: 'agent_signal_feedback_satisfaction',
         },
