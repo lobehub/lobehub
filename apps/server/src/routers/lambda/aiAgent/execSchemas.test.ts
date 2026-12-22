@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { ExecAgentSchema, foldLegacyUserMessageFields } from './execSchemas';
+import {
+  ExecAgentSchema,
+  ExecAgentsSchema,
+  foldLegacyUserMessageFields,
+  MAX_EXEC_AGENTS_TASKS,
+} from './execSchemas';
 
 const quote = { content: 'Quoted reply', id: 'selection-1', source: 'text' as const };
 const page = { content: 'Selected paragraph', id: 'page-selection-1', pageId: 'page-1' };
+
+it('reserves webhook ingress for the server in both single and batch exec', () => {
+  const task = { agentId: 'agent-1', prompt: 'Hello', trigger: 'webhook' };
+  expect(ExecAgentSchema.safeParse(task).success).toBe(false);
+  expect(ExecAgentsSchema.safeParse({ tasks: [task] }).success).toBe(false);
+});
 
 describe('foldLegacyUserMessageFields', () => {
   it('folds the deprecated top-level selections into userMessage.metadata', () => {
@@ -54,5 +65,33 @@ describe('foldLegacyUserMessageFields', () => {
     });
 
     expect(input.userMessage).toEqual({ metadata: { contextSelections: [quote] } });
+  });
+});
+
+describe('ExecAgentSchema appContext', () => {
+  // zod strips undeclared keys and still answers 200: without the field the
+  // Goal page chat reached the server with no goal and the agent guessed one.
+  it('keeps the viewed goal of the Goal page side conversation', () => {
+    const input = ExecAgentSchema.parse({
+      agentId: 'agent-1',
+      appContext: { scope: 'main', viewedGoal: { goalId: 'goal-viewed' } },
+      prompt: 'How is this goal going?',
+    });
+
+    expect(input.appContext?.viewedGoal).toEqual({ goalId: 'goal-viewed' });
+  });
+});
+
+describe('ExecAgentsSchema', () => {
+  const task = { agentId: 'agent-1', prompt: 'Hello' };
+
+  it('accepts a batch up to the task limit', () => {
+    const tasks = Array.from({ length: MAX_EXEC_AGENTS_TASKS }, () => task);
+    expect(ExecAgentsSchema.safeParse({ tasks }).success).toBe(true);
+  });
+
+  it('rejects a batch over the task limit', () => {
+    const tasks = Array.from({ length: MAX_EXEC_AGENTS_TASKS + 1 }, () => task);
+    expect(ExecAgentsSchema.safeParse({ tasks }).success).toBe(false);
   });
 });

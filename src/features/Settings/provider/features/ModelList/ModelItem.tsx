@@ -21,6 +21,7 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
 import NewModelBadge from '@/components/ModelSelect/NewModelBadge';
 import RoutingBadge from '@/components/ModelSelect/RoutingBadge';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -62,6 +63,7 @@ const ModelItem = memo<ModelItemProps>(
     source,
     contextWindowTokens,
     abilities,
+    settings,
     type,
   }) => {
     const { t } = useTranslation(['modelProvider', 'components', 'models', 'common']);
@@ -116,22 +118,27 @@ const ModelItem = memo<ModelItemProps>(
       />
     ) : null;
 
+    const canEditModel = modelEditable && canManageProvider;
+    // Personal settings need no right to edit the model itself.
+    const hasPreferences = !!settings?.extendParams?.includes('preserveThinking');
+    const canConfigure = canEditModel || hasPreferences;
+
     const Actions =
-      modelEditable &&
+      (modelEditable || hasPreferences) &&
       ((style?: React.CSSProperties) => (
         <Flexbox horizontal className={stylex.props(styles.config).className} style={style}>
           <ActionIcon
-            disabled={!canManageProvider}
+            disabled={!canConfigure}
             icon={LucidePencil}
             size={'small'}
-            title={canManageProvider ? t('providerModels.item.config') : reason}
+            title={canConfigure ? t('providerModels.item.config') : reason}
             onClick={(e) => {
               e.stopPropagation();
-              if (!canManageProvider) return;
-              createModelConfigModal({ id, showDeployName });
+              if (!canConfigure) return;
+              createModelConfigModal({ id, preferencesOnly: !canEditModel, showDeployName });
             }}
           />
-          {source !== AiModelSourceEnum.Builtin && (
+          {modelEditable && source !== AiModelSourceEnum.Builtin && (
             <ActionIcon
               disabled={!canManageProvider}
               icon={TrashIcon}
@@ -170,7 +177,7 @@ const ModelItem = memo<ModelItemProps>(
         width={'100%'}
       >
         <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 0 }}>
-          <ModelIcon model={id} size={32} />
+          <ModelIcon model={id} size={ICON_DISPLAY_SIZE.sm} />
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8}>
               {displayName || id}
@@ -207,7 +214,7 @@ const ModelItem = memo<ModelItemProps>(
         width={'100%'}
       >
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
-          <ModelIcon model={id} size={compact ? 24 : 32} />
+          <ModelIcon model={id} size={compact ? ICON_SIZE.xxl : ICON_DISPLAY_SIZE.sm} />
           <Flexbox flex={1} gap={compact ? 0 : 2} style={{ minWidth: 0 }}>
             <Flexbox
               horizontal

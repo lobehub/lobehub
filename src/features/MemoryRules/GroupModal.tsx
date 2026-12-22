@@ -275,7 +275,7 @@ const GroupContent = ({ group, onDone }: GroupContentProps) => {
             <Button
               icon={<Icon icon={PencilLineIcon} />}
               style={{ color: cssVar.colorTextTertiary }}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setStep('review')}
             >
               {t('rules.group.blank')}
@@ -284,7 +284,7 @@ const GroupContent = ({ group, onDone }: GroupContentProps) => {
           <Button
             disabled={step === 'describe' ? !brief.trim() : !ready}
             loading={busy || step === 'preparing'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void (step === 'describe' ? draft() : submit())}
           >
             {step === 'describe'

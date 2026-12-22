@@ -13,8 +13,8 @@ describe('MemoryManifest', () => {
   it('does not publish the retired experience write to the model', () => {
     const apiNames = MemoryManifest.api.map((api) => api.name);
 
-    expect(apiNames).not.toContain(MemoryApiName.addExperienceMemory);
-    expect(systemPrompt).not.toContain(MemoryApiName.addExperienceMemory);
+    expect(apiNames.some((name) => name.toLowerCase().includes('experience'))).toBe(false);
+    expect(systemPrompt.toLowerCase()).not.toContain('addexperiencememory');
   });
 
   /**
@@ -56,5 +56,18 @@ describe('MemoryManifest', () => {
     expect(boundaries).toContain('activateTools (lobe-activator)');
     // genuine user facts inside an assignment can still become memory
     expect(boundaries).toContain('genuine facts about the user');
+  });
+
+  /**
+   * @example
+   * One reply ran 500 memory searches, a rephrased query each time, and never
+   * answered. The search API carries a per-operation budget so the runtime
+   * rejects the calls past it, and the system role names the way out.
+   */
+  it('bounds how many memory searches one operation may run', () => {
+    const search = MemoryManifest.api.find((api) => api.name === MemoryApiName.searchUserMemory);
+
+    expect(search?.maxCallsPerOperation).toBe(20);
+    expect(systemPrompt).toContain('Stop searching once two or three focused searches');
   });
 });

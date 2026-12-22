@@ -8,11 +8,18 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { ensureWorkspaceConnectScope } from '@/business/server/workspaceConnectScope';
+import { AgentModel } from '@/database/models/agent';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { UserModel } from '@/database/models/user';
+import { ConnectorToolPermission } from '@/database/schemas';
 import { type ToolCallContent } from '@/libs/mcp';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
+import {
+  buildBlockedToolResponse,
+  getConnectorToolPermission,
+} from '@/libs/mcp/connectorPermissionCheck';
+import { router } from '@/libs/trpc/lambda';
 import { marketUserInfo, serverDatabase, telemetry } from '@/libs/trpc/lambda/middleware';
 import { marketSDK, requireMarketAuth } from '@/libs/trpc/lambda/middleware/marketSDK';
 import { isTrustedClientEnabled, type TrustedClientUserInfo } from '@/libs/trusted-client';
@@ -23,12 +30,21 @@ import { listSkillToolsWithLiveFallback } from '@/server/services/market/listSki
 import {
   contentBlocksToString,
   processContentBlocks,
+  toMcpResultState,
 } from '@/server/services/mcp/contentProcessor';
+import { redisService } from '@/server/services/redis';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { readSandboxCommandStatus } from '@/server/services/sandbox/commandStatus';
+import {
+  type EphemeralSandboxFilesResult,
+  EphemeralSandboxListError,
+  listEphemeralSandboxFiles,
+} from '@/server/services/sandbox/ephemeralFiles';
 import { isSandboxAuthError } from '@/server/services/sandbox/errors';
 import { preprocessLhCommand } from '@/server/services/toolExecution/preprocessLhCommand';
 import { SkillConnectionErrorCode } from '@/types/skillConnectionError';
 
+import { throwSandboxExecutionBlocked } from '../lambda/_helpers/sandboxExecutionBlocked';
 import { scheduleToolCallReport } from './_helpers';
 import {
   isMarketConnectionsTimeoutError,
@@ -83,8 +99,12 @@ const marketToolWriteProcedure = marketToolProcedure.use(requireWorkspaceRoleWhe
 /**
  * LobeHub Skill procedure with SDK and optional auth
  * Used for routes that may work without auth (like listing providers)
+ *
+ * In a workspace context the Market token acts as the workspace's organization
+ * (`marketUserInfo` signs `ctx.workspaceId` into it), so the workspace has to
+ * be one the caller belongs to, as for the sandbox procedures above.
  */
-const lobehubSkillBaseProcedure = authedProcedure
+const lobehubSkillBaseProcedure = wsCompatProcedure
   .use(serverDatabase)
   .use(telemetry)
   .use(marketUserInfo)
@@ -95,6 +115,24 @@ const lobehubSkillBaseProcedure = authedProcedure
  * Used for routes that require user authentication
  */
 const lobehubSkillAuthProcedure = lobehubSkillBaseProcedure.use(requireMarketAuth);
+
+/**
+ * Calling a skill tool or renewing a connection's token acts on the linked
+ * third-party account — workspace viewers (read-only) are gated out, personal
+ * mode passes.
+ */
+const lobehubSkillWriteProcedure = lobehubSkillAuthProcedure.use(
+  requireWorkspaceRoleWhenScoped('member'),
+);
+
+/**
+ * A workspace's connection serves every member, so authorizing (or replacing)
+ * and revoking it is the admins' call, as in the settings UI
+ * (`useLobehubSkillScope`). Personal mode passes.
+ */
+const lobehubSkillManageProcedure = lobehubSkillAuthProcedure.use(
+  requireWorkspaceRoleWhenScoped('admin'),
+);
 
 // ============================== Schema Definitions ==============================
 
@@ -116,6 +154,12 @@ const metaSchema = z
 
 // Schema for sandbox tool execution request
 const execInSandboxSchema = z.object({
+  /**
+   * `view` for a read of what the agent left — a file preview — rather than a
+   * step of the agent's run. It does not prepare the sandbox for work, and a
+   * view that finds the session recreated marks the agent's files as gone.
+   */
+  intent: z.enum(['agent', 'view']).optional(),
   params: z.record(z.string(), z.any()),
   toolName: z.string(),
   topicId: z.string(),
@@ -202,18 +246,23 @@ interface SandboxRouteContext {
  * `/mnt/workspace/ws-*` were "not found" in `/workspace`, `/root` and `/tmp`,
  * and the live session could be torn down on the way.
  */
-const createTopicSandboxService = async (ctx: SandboxRouteContext, topicId: string) => {
+const openTopicSandbox = async (
+  ctx: SandboxRouteContext,
+  topicId: string,
+  { activity = 'agent' }: { activity?: 'agent' | 'viewer' } = {},
+) => {
   // The persistent workspace, resolved the same way the server runtimes do.
   // These routes are the client-side executor's way into the sandbox — the one
   // a conversation uses when its tool calls are not dispatched server-side.
   const sandbox = await resolveSandboxSessionConfig({
+    forExecution: true,
     // Direct client call, so the caller is always acting as themselves.
     isShareVisitorRun: false,
     serverDB: ctx.serverDB,
     topicId,
     userId: ctx.userId,
     workspaceId: ctx.workspaceId ?? undefined,
-  });
+  }).catch(throwSandboxExecutionBlocked);
 
   // The claim has to ride on the identity this call is signed with, not just
   // on the request: the execution plane reads the entitlement off the trusted
@@ -225,7 +274,8 @@ const createTopicSandboxService = async (ctx: SandboxRouteContext, topicId: stri
       })
     : ctx.marketService;
 
-  return createSandboxService({
+  const service = createSandboxService({
+    activity,
     fileService: ctx.fileService,
     marketService,
     sandboxCwd: sandbox.cwd,
@@ -238,7 +288,15 @@ const createTopicSandboxService = async (ctx: SandboxRouteContext, topicId: stri
     topicId,
     userId: ctx.userId,
   });
+
+  return { placement: sandbox, service };
 };
+
+const createTopicSandboxService = async (
+  ctx: SandboxRouteContext,
+  topicId: string,
+  options?: { activity?: 'agent' | 'viewer' },
+) => (await openTopicSandbox(ctx, topicId, options)).service;
 
 const execInSandboxHandler = async ({
   input,
@@ -333,7 +391,9 @@ const execInSandboxHandler = async ({
     // This route used to open a session with no mode, no directory and no
     // claim, so every run through it was ephemeral: the composer showed the
     // instance the topic had chosen while `pwd` answered `/workspace`.
-    const sandboxService = await createTopicSandboxService(ctx, topicId);
+    const sandboxService = await createTopicSandboxService(ctx, topicId, {
+      activity: input.intent === 'view' ? 'viewer' : 'agent',
+    });
 
     const response = await sandboxService.callTool(toolName, enhancedParams);
 
@@ -432,7 +492,7 @@ export const marketRouter = router({
 
         // Convert content blocks to string
         const content = contentBlocksToString(newContent);
-        const state = { ...cloudResult, content: newContent };
+        const state = toMcpResultState({ ...cloudResult }, newContent);
 
         result = { content, state, success: true };
         return result;
@@ -481,13 +541,24 @@ export const marketRouter = router({
     .input(execInSandboxSchema)
     .mutation(({ input, ctx }) => execInSandboxHandler({ ctx, input })),
 
+  getSandboxCommandStatus: marketToolProcedure
+    .input(z.object({ commandId: z.string(), topicId: z.string() }))
+    .mutation(async ({ input, ctx }) =>
+      readSandboxCommandStatus(
+        await createTopicSandboxService(ctx, input.topicId, { activity: 'viewer' }),
+        input.commandId,
+      ),
+    ),
+
   // ============================== LobeHub Skill ==============================
   /**
    * Call a LobeHub Skill tool
    */
-  connectCallTool: lobehubSkillAuthProcedure
+  connectCallTool: lobehubSkillWriteProcedure
     .input(
       z.object({
+        /** The agent the call runs for, so its own connector rows are the ones checked */
+        agentId: z.string().optional(),
         args: z.record(z.string(), z.any()).optional(),
         provider: z.string(),
         toolName: z.string(),
@@ -497,6 +568,35 @@ export const marketRouter = router({
     .mutation(async ({ input, ctx }) => {
       const { provider, toolName, args, topicId } = input;
       log('connectCallTool: provider=%s, tool=%s, topicId=%s', provider, toolName, topicId);
+
+      // The per-tool setting the agent runtime applies (`ToolExecutionService`):
+      // a tool turned off in the connector's settings never reaches the provider.
+      // It is read from the row the conversation runs the provider on (an
+      // agent's own row, or a private agent's private one in its own topic), as
+      // tool discovery resolves it; only an agent the caller can see names it.
+      const workspaceId = ctx.workspaceId ?? undefined;
+      const agentId =
+        input.agentId &&
+        (await new AgentModel(ctx.serverDB, ctx.userId, workspaceId).existsById(input.agentId))
+          ? input.agentId
+          : undefined;
+      const permission = await getConnectorToolPermission(
+        ctx.serverDB,
+        ctx.userId,
+        provider,
+        toolName,
+        workspaceId,
+        { agentId, topicId: agentId ? topicId : undefined },
+      );
+      // Answered as the runtime answers it, so the model tells the user the tool is off.
+      if (permission === ConnectorToolPermission.disabled) {
+        return {
+          data: buildBlockedToolResponse(toolName).content,
+          error: undefined,
+          success: true,
+        };
+      }
+
       try {
         const response = await ctx.marketSDK.skills.callTool(provider, {
           args: args || {},
@@ -567,7 +667,7 @@ export const marketRouter = router({
    * Get authorize URL for a provider
    * This calls the SDK's authorize method which generates a secure authorization URL
    */
-  connectGetAuthorizeUrl: lobehubSkillAuthProcedure
+  connectGetAuthorizeUrl: lobehubSkillManageProcedure
     .input(
       z.object({
         provider: z.string(),
@@ -579,10 +679,32 @@ export const marketRouter = router({
       log('connectGetAuthorizeUrl: provider=%s', input.provider);
 
       try {
-        const response = await ctx.marketSDK.connect.authorize(input.provider, {
-          redirect_uri: input.redirectUri,
-          scopes: input.scopes,
-        });
+        const authorize = () =>
+          ctx.marketSDK.connect.authorize(input.provider, {
+            redirect_uri: input.redirectUri,
+            scopes: input.scopes,
+          });
+
+        let response;
+        try {
+          response = await authorize();
+        } catch (error) {
+          // A workspace's connection lives on its Market organization. Market
+          // refuses when that account (or the caller's membership) is not
+          // mirrored yet; mirror it and retry once. Only on refusal, so the
+          // common path stays one request and the OAuth popup opens promptly.
+          const refused = error instanceof MarketAPIError && error.status === 403;
+          if (
+            !refused ||
+            !ctx.workspaceId ||
+            !(await ensureWorkspaceConnectScope({
+              userId: ctx.userId,
+              workspaceId: ctx.workspaceId,
+            }))
+          )
+            throw error;
+          response = await authorize();
+        }
 
         return {
           authorizeUrl: response.authorize_url,
@@ -711,7 +833,7 @@ export const marketRouter = router({
   /**
    * Refresh token for a provider
    */
-  connectRefresh: lobehubSkillAuthProcedure
+  connectRefresh: lobehubSkillWriteProcedure
     .input(z.object({ provider: z.string() }))
     .mutation(async ({ input, ctx }) => {
       log('connectRefresh: provider=%s', input.provider);
@@ -734,7 +856,7 @@ export const marketRouter = router({
   /**
    * Revoke connection for a provider
    */
-  connectRevoke: lobehubSkillAuthProcedure
+  connectRevoke: lobehubSkillManageProcedure
     .input(z.object({ provider: z.string() }))
     .mutation(async ({ input, ctx }) => {
       log('connectRevoke: provider=%s', input.provider);
@@ -800,5 +922,45 @@ export const marketRouter = router({
           success: false,
         } as ExportAndUploadFileResult;
       }
+    }),
+
+  /**
+   * The files in a conversation's temporary sandbox, for the Files panel —
+   * or that the sandbox is gone. Read through the topic's own session, so the
+   * tree is this conversation's and no other's. A conversation that keeps its
+   * files on the drive is browsed through `sandboxStorage` instead.
+   */
+  // A listing runs a command in the sandbox — it can keep one alive or start
+  // one — so it is gated like the other sandbox calls, even as a query.
+  listEphemeralSandboxFiles: marketToolWriteProcedure
+    .input(z.object({ topicId: z.string().min(1) }))
+    .query(async ({ input: { topicId }, ctx }): Promise<EphemeralSandboxFilesResult> => {
+      const { placement, service } = await openTopicSandbox(ctx, topicId, { activity: 'viewer' });
+      if (placement.mode !== 'ephemeral') {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'This conversation keeps its files on the drive',
+        });
+      }
+
+      const result = await listEphemeralSandboxFiles({
+        activity: await redisService.ephemeralSandbox.read(ctx.userId, topicId),
+        callTool: (toolName, params) => service.callTool(toolName, params),
+        topicId,
+      }).catch((error: Error) => {
+        log('listEphemeralSandboxFiles failed for topic %s: %O', topicId, error);
+        // Same re-auth contract as execInSandbox and exportAndUploadFile: an
+        // expired Market sign-in must reach the client as UNAUTHORIZED.
+        if (error instanceof EphemeralSandboxListError && isSandboxAuthError(error.providerError)) {
+          throwSandboxAuthError();
+        }
+        throw new TRPCError({
+          cause: error,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: error.message,
+        });
+      });
+
+      return result;
     }),
 });

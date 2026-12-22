@@ -18,7 +18,7 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
     // ==================== Agent Info ====================
     {
       description:
-        'Get detailed information about a specific agent, including their capabilities, available tools, and configuration. Use this to check if an agent has tools before deciding between speak vs executeAgentTask.',
+        'Get detailed information about a specific agent, including their capabilities, available tools, and configuration. Use this when the injected title and description are not enough, for example to read the system prompt of a member.',
       name: GroupAgentBuilderApiName.getAgentInfo,
       parameters: {
         properties: {
@@ -84,7 +84,7 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
           },
           tools: {
             description:
-              'Array of tool identifiers to enable for this agent. Use identifiers from official_tools context (e.g., "lobe-cloud-sandbox", "web-crawler").',
+              'Array of tool identifiers to enable for this agent. Use identifiers from available_official_tools context (e.g., "lobe-cloud-sandbox", "lobe-web-browsing").',
             items: { type: 'string' },
             type: 'array',
           },
@@ -102,10 +102,6 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
         properties: {
           avatar: {
             description: "An emoji or image URL for the group's avatar.",
-            type: 'string',
-          },
-          backgroundColor: {
-            description: 'Background color for the group avatar (hex color code).',
             type: 'string',
           },
           description: {
@@ -133,10 +129,6 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
             properties: {
               avatar: {
                 description: "An emoji or image URL for the supervisor agent's avatar.",
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color for the supervisor avatar (hex color code).',
                 type: 'string',
               },
               description: {
@@ -210,7 +202,7 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
                 },
                 tools: {
                   description:
-                    'Array of tool identifiers to enable for this agent. Use identifiers from official_tools context (e.g., "lobe-cloud-sandbox", "web-crawler").',
+                    'Array of tool identifiers to enable for this agent. Use identifiers from available_official_tools context (e.g., "lobe-cloud-sandbox", "lobe-web-browsing").',
                   items: { type: 'string' },
                   type: 'array',
                 },
@@ -345,7 +337,7 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
               },
               model: {
                 description:
-                  'The AI model identifier (e.g., "gpt-4o", "claude-sonnet-4-5-20250929")',
+                  'The AI model identifier, exactly as getAvailableModels returns it. Set provider together with it.',
                 type: 'string',
               },
               params: {
@@ -436,10 +428,6 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
             properties: {
               avatar: {
                 description: "An emoji or image URL for the group's avatar.",
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color for the group avatar (hex color code).',
                 type: 'string',
               },
               description: {

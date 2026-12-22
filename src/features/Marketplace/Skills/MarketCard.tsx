@@ -2,13 +2,15 @@ import { Surface } from '@lobehub/ui/dashboard';
 import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode } from 'react';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 const styles = stylex.create({
   body: (gap: number) => ({
     display: 'flex',
     flexDirection: 'column',
     gap,
     minWidth: 0,
-    padding: 16,
+    padding: densityTokens['--lobe-density-card-padding'],
   }),
 });
 

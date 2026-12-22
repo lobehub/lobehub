@@ -7,7 +7,14 @@ import type { Message, PipelineContext, ProcessorOptions } from '../types';
 
 const log = debug('context-engine:provider:GoalContextSyntheticInjector');
 
-const makeSyntheticToolCallId = () => `synthetic-getGoalContext-${Date.now()}`;
+/**
+ * Fixed ids: the pair sits after the last user message and stays there for every step of the run,
+ * so the tool-call id is part of the prompt-cache prefix. A per-step timestamp would change it on
+ * each step and miss the cache for everything after it. One pair per request, so constants are unique.
+ */
+const SYNTHETIC_TOOL_CALL_ID = 'synthetic-getGoalContext';
+const SYNTHETIC_ASSISTANT_ID = 'synthetic-assistant-goal';
+const SYNTHETIC_TOOL_ID = 'synthetic-tool-goal';
 
 export interface GoalContextSyntheticInjectorConfig {
   enabled?: boolean;
@@ -24,7 +31,7 @@ export interface GoalContextSyntheticInjectorConfig {
  *
  * Injects a fake assistant(tool_call getGoalContext) + tool(result) pair after
  * the last user message, carrying the goal-page overview as environment
- * information (same topology as {@link OnboardingSyntheticStateInjector}).
+ * information.
  *
  * Why a tool pair rather than appending to the user message: environment state
  * the product injects is not something the user said. As a tool result it is
@@ -62,11 +69,9 @@ export class GoalContextSyntheticInjector extends BaseProcessor {
       return this.markAsExecuted(context);
     }
 
-    const toolCallId = makeSyntheticToolCallId();
-
     const assistantMsg: Message = {
       content: '',
-      id: `synthetic-assistant-goal-${Date.now()}`,
+      id: SYNTHETIC_ASSISTANT_ID,
       role: 'assistant',
       tool_calls: [
         {
@@ -74,7 +79,7 @@ export class GoalContextSyntheticInjector extends BaseProcessor {
             arguments: '{}',
             name: 'getGoalContext',
           },
-          id: toolCallId,
+          id: SYNTHETIC_TOOL_CALL_ID,
           type: 'function',
         },
       ],
@@ -82,9 +87,9 @@ export class GoalContextSyntheticInjector extends BaseProcessor {
 
     const toolMsg: Message = {
       content: buildGoalOverviewPrompt(this.config.overview),
-      id: `synthetic-tool-goal-${Date.now()}`,
+      id: SYNTHETIC_TOOL_ID,
       role: 'tool',
-      tool_call_id: toolCallId,
+      tool_call_id: SYNTHETIC_TOOL_CALL_ID,
     };
 
     clonedContext.messages.splice(lastUserIdx + 1, 0, assistantMsg, toolMsg);

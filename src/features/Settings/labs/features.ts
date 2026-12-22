@@ -20,11 +20,10 @@ type LabFeatureI18nKey =
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
+  | 'deviceStreaming'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'heteroSessionImport'
   | 'imessage'
-  | 'messageTextSelectionActions'
   | 'oauthApps'
   | 'pageCollab'
   | 'projects'
@@ -69,12 +68,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     flag: 'enableAgentIdentity',
     i18nKey: 'agentIdentity',
     searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableMessageTextSelectionActions',
-    i18nKey: 'messageTextSelectionActions',
-    searchKeywords: ['text selection', 'quote'],
     stage: 'alpha',
   },
   {
@@ -146,6 +139,13 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
   },
   {
     desktopOnly: true,
+    flag: 'enableDeviceStreaming',
+    i18nKey: 'deviceStreaming',
+    searchKeywords: ['remote view', 'screen sharing', 'simulator', 'streaming', 'remote desktop'],
+    stage: 'alpha',
+  },
+  {
+    desktopOnly: true,
     flag: 'enableImessage',
     i18nKey: 'imessage',
     searchKeywords: ['imessage', 'bluebubbles'],
@@ -163,15 +163,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'codexAppServer',
     searchKeywords: ['codex', 'app server'],
     stage: 'alpha',
-  },
-  // rides on the Claude Code hetero-agent stack: scans local CLI transcripts
-  // via the Electron main process — desktop only
-  {
-    desktopOnly: true,
-    flag: 'enableHeteroSessionImport',
-    i18nKey: 'heteroSessionImport',
-    searchKeywords: ['import session', 'claude code', 'codex'],
-    stage: 'beta',
   },
 ];
 

@@ -51,8 +51,8 @@ describe('AgentSidebarContent', () => {
     },
   );
 
-  it('keeps the topic sidebar in the chat', () => {
-    mocks.pathname = '/agent/agt_1';
+  it.each(['/agent/agt_1', '/agent/agt_1/tpc_1'])('keeps the topic sidebar on %s', (pathname) => {
+    mocks.pathname = pathname;
     render(<AgentSidebarContent />);
 
     expect(screen.getByText('topics')).toBeInTheDocument();

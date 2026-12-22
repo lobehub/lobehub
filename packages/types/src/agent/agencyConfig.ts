@@ -4,9 +4,9 @@ import type { AgentGraph } from './graph';
 import { hasAnyCliFlag, hasCliConfigKey } from './heteroCliArgs';
 import type { HeterogeneousAgentType, LocalHeterogeneousAgentType } from './heterogeneousAgent';
 import {
+  EXTERNAL_AGENT_TYPES,
   HETEROGENEOUS_AGENT_CONFIGS,
   LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from './heterogeneousAgent';
 import type {
   CodexSpeedMode,
@@ -121,10 +121,13 @@ export type HeterogeneousApiConfig =
  *   spawned as a child process on the desktop or a connected device; uses
  *   `command`, `args`, `env`, `systemContext`.
  *
- * - **Platform task** (`openclaw` | `hermes`): runs on this desktop when
- *   `executionTarget` is `local`, or on a machine connected via `lh connect`
- *   when it is `device`. `platformAgentId` selects the named platform agent.
+ * - **External agent** (`openclaw` | `hermes` | `external`): an agent with its own
+ *   runtime, identity and memory, run one turn at a time on this desktop when
+ *   `executionTarget` is `local`, or on a machine connected via `lh connect` when it
+ *   is `device`. `externalAgentId` selects which one (see its doc).
  */
+export type ExternalAgentDelivery = 'device' | 'inbox';
+
 export interface HeterogeneousProviderConfig {
   /** Credential-free API binding used when `authMode` is `api`. */
   apiConfig?: HeterogeneousApiConfig;
@@ -135,6 +138,14 @@ export interface HeterogeneousProviderConfig {
   /** Command to spawn the agent (e.g. 'claude') (local CLI only). */
   command?: string;
   /**
+   * How an `external` agent's runs reach it.
+   * - `device` (default): sent to the machine it is registered on (`lh connect external`);
+   * - `inbox`: queued for a hosted agent that runs on its own platform. It takes them with its
+   *   agent inbox key (`/api/v1/agent/inbox`) and posts each reply there; nothing runs on any
+   *   machine of ours.
+   */
+  delivery?: ExternalAgentDelivery;
+  /**
    * Reasoning effort, surfaced through the chat-input model selector and
    * translated into the provider-specific CLI flags/config at spawn time.
    * Omitted or `'default'` values are displayed as Default in the UI and are
@@ -144,6 +155,14 @@ export interface HeterogeneousProviderConfig {
   effort?: HeterogeneousReasoningEffort;
   /** Custom environment variables (local CLI only). */
   env?: Record<string, string>;
+  /**
+   * Which external agent runs this agent (external agents only).
+   * - `external`: the id the agent is registered under on its device
+   *   (`~/.lobehub/external-agents/<id>.json`), which holds its command;
+   * - `openclaw`: the named OpenClaw agent (defaults to `'main'`);
+   * - `hermes`: unused.
+   */
+  externalAgentId?: string;
   /**
    * Amp agent mode, surfaced through the chat-input selector and translated
    * into `--mode <mode>` at spawn time. Omitted or `'default'` values leave
@@ -157,11 +176,7 @@ export interface HeterogeneousProviderConfig {
    * so the CLI can keep its own settings, env vars, and account defaults.
    */
   model?: string;
-  /**
-   * Platform-side agent identifier used by remote device runtimes.
-   * - openclaw: selects the named agent (defaults to `'main'`)
-   * - hermes: reserved for future use
-   */
+  /** @deprecated Read through `resolveExternalAgentId`; written by older clients for OpenClaw. */
   platformAgentId?: string;
   /**
    * Speed mode (Codex only), surfaced through the chat-input model selector
@@ -379,11 +394,55 @@ export const applyTopicModelToHeterogeneousProvider = (
   return { ...withModel, ...applyHeteroSelection(withModel, selection) };
 };
 
+/**
+ * Applies a Workspace member's own model choice to a heterogeneous Agent.
+ *
+ * Use when:
+ * - Resolving the config a member's run (or new topic) uses on a public
+ *   Workspace Agent in member-selection mode.
+ *
+ * Expects:
+ * - An override that already passed the policy gate
+ *   (`resolveEffectiveMemberModelOverride`). Members store the CLI model with
+ *   the runtime type as provider (`{ model: 'opus', provider: 'claude-code' }`).
+ *
+ * Returns:
+ * - The config with the member's CLI model, or the config unchanged when the
+ *   override cannot run on this runtime (another runtime's model or an ordinary
+ *   chat model) or the Agent uses API auth.
+ */
+export const applyMemberModelOverrideToHeterogeneousProvider = (
+  config: HeterogeneousProviderConfig,
+  override: { model?: string | null; provider?: string | null } | null | undefined,
+): HeterogeneousProviderConfig => {
+  // Under API auth the model comes from the Agent's API binding; a member never picks it.
+  if (!override || config.authMode === 'api') return config;
+  const pin = resolveHeterogeneousModelOverride(config, override);
+  return pin ? applyTopicModelToHeterogeneousProvider(config, pin) : config;
+};
+
 const HETEROGENEOUS_AGENT_TYPES = new Set<string>([
   ...HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
   ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
-  ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+  ...EXTERNAL_AGENT_TYPES,
 ]);
+
+/**
+ * Whether `provider` names a heterogeneous runtime (e.g. `claude-code`) rather
+ * than a model provider. A member's model choice saved for a heterogeneous
+ * Agent uses it, and that choice must never run as an ordinary chat model.
+ */
+export const isHeterogeneousRuntimeProvider = (provider: string | null | undefined): boolean =>
+  !!provider && HETEROGENEOUS_AGENT_TYPES.has(provider);
+
+/**
+ * The external agent an agent row runs on. Older clients wrote OpenClaw's agent name as
+ * `platformAgentId`; it is read as the same thing.
+ */
+export const resolveExternalAgentId = (
+  config: Pick<HeterogeneousProviderConfig, 'externalAgentId' | 'platformAgentId'> | undefined,
+): string | undefined =>
+  config?.externalAgentId?.trim() || config?.platformAgentId?.trim() || undefined;
 
 const LEGACY_COMMAND_INFERENCE_TYPES = new Set<LocalHeterogeneousAgentType>([
   'claude-code',
@@ -843,41 +902,94 @@ export interface AgentAgencyConfigContext {
 }
 
 /**
+ * Whether an agent's execution target is one workspace-wide setting.
+ *
+ * A public Workspace Agent has one shared default: the `agencyConfig` on the
+ * agent row, which member cards always show. A member may still run on their
+ * own pick through an explicit "Only me" override
+ * ({@link applicableAgentDeviceOverride}).
+ *
+ * Private Workspace Agents (one runner, their owner) and personal agents keep
+ * their per-user semantics.
+ */
+export const isSharedExecutionTargetAgent = (context: {
+  visibility?: 'private' | 'public' | null;
+  workspaceId?: string | null;
+}): boolean => !!context.workspaceId && context.visibility !== 'private';
+
+/**
+ * Execution targets a shared (public Workspace) agent row may hold. `local`
+ * means "the caller's own machine" and would send every member's requests to
+ * one person's computer, so it is never shared.
+ */
+export const SHARED_EXECUTION_TARGETS = ['auto', 'device', 'none', 'sandbox'] as const;
+
+export type SharedExecutionTarget = (typeof SHARED_EXECUTION_TARGETS)[number];
+
+export const isSharedExecutionTarget = (
+  target: DeviceExecutionTarget | undefined,
+): target is SharedExecutionTarget =>
+  !!target && (SHARED_EXECUTION_TARGETS as readonly string[]).includes(target);
+
+type AgentDeviceOverrideInput = Pick<
+  LobeAgentAgencyConfig,
+  'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
+> & { scope?: 'self' };
+
+export interface ApplicableDeviceOverrideContext {
+  selectionPolicy?: LobeAgentAgencyConfig['executionTargetSelectionPolicy'];
+  visibility?: 'private' | 'public' | null;
+  workspaceId?: string | null;
+}
+
+/**
+ * The per-user device override that applies to this agent, or `undefined`.
+ * On a public Workspace Agent only an explicit "Only me" pick applies, and
+ * never while admins have fixed the shared target. Callers that inspect the
+ * override directly must go through this so they agree with
+ * {@link resolveAgentAgencyConfig}.
+ */
+export const applicableAgentDeviceOverride = <
+  T extends { executionTarget?: DeviceExecutionTarget; scope?: 'self' },
+>(
+  override: T | null | undefined,
+  context: ApplicableDeviceOverrideContext,
+): T | undefined => {
+  if (!override) return undefined;
+  if (!isSharedExecutionTargetAgent(context)) return override;
+  if (context.selectionPolicy === 'fixed') return undefined;
+  return override.scope === 'self' && override.executionTarget !== undefined ? override : undefined;
+};
+
+/**
  * Resolve an Agent's effective agency config in its ownership context.
  *
- * Member execution-target policies apply only after a Workspace Agent is
- * public. The caller's per-user override, however, merges for EVERY workspace
- * agent — member, manager, or private owner alike: a `local` / this-machine
- * pick is inherently per-user (the shared row must never carry a personal
- * device — the server rejects it), so managers and private-agent owners store
- * that pick in the same `agentDeviceOverrides` slot members use. The owner
- * path bypasses the `fixed` short-circuit (the policy constrains members, not
- * the owner) and keeps stripping the stored selection policy, which is
- * retained only as the policy that takes effect once the Agent is published.
+ * - Public Workspace Agent: everyone runs on the shared row unless they chose
+ *   "Only me" ({@link applicableAgentDeviceOverride}). Managers get the stored
+ *   selection policy stripped; members keep it so `fixed` still locks them.
+ * - Private Workspace Agent: the owner's own override merges over the row and
+ *   the stored policy waits for publication, so it is stripped.
+ * - Personal agent: the row as-is.
  */
 export const resolveAgentAgencyConfig = (
   agencyConfig: LobeAgentAgencyConfig | null | undefined,
-  override:
-    | Pick<
-        LobeAgentAgencyConfig,
-        'boundDeviceId' | 'executionTarget' | 'localSandbox' | 'localSandboxNetwork'
-      >
-    | null
-    | undefined,
+  override: AgentDeviceOverrideInput | null | undefined,
   context: AgentAgencyConfigContext,
 ): LobeAgentAgencyConfig | undefined => {
   const base = normalizeAgencyConfigHeterogeneousProvider(agencyConfig);
-  const isPublicWorkspaceAgent =
-    !!context.workspaceId && context.visibility !== 'private' && context.canManage !== true;
+  const applicable = context.workspaceId
+    ? applicableAgentDeviceOverride(override, {
+        ...context,
+        selectionPolicy: base?.executionTargetSelectionPolicy,
+      })
+    : undefined;
+  const merged = applyAgencyConfigOverride(base, applicable);
 
-  if (isPublicWorkspaceAgent) return resolveAgencyConfig(base, override);
-
-  const merged = context.workspaceId ? applyAgencyConfigOverride(base, override) : base;
-
+  if (isSharedExecutionTargetAgent(context) && context.canManage !== true) return merged;
   if (!merged?.executionTargetSelectionPolicy) return merged;
 
-  const { executionTargetSelectionPolicy, ...ownerConfig } = merged;
-  return executionTargetSelectionPolicy ? ownerConfig : merged;
+  const { executionTargetSelectionPolicy: _policy, ...ownerConfig } = merged;
+  return ownerConfig;
 };
 
 /**

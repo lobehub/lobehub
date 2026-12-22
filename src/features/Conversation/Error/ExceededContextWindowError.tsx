@@ -3,6 +3,7 @@ import { Minimize2 } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 
 import { useConversationStore } from '../store';
@@ -69,14 +70,14 @@ const ExceededContextWindowError = memo<ExceededContextWindowErrorProps>(
 
     return (
       <BaseErrorForm
-        avatar={<Icon icon={Minimize2} size={24} />}
+        avatar={<Icon icon={Minimize2} size={ICON_SIZE.xxl} />}
         desc={t(COPY[reason].desc)}
         title={t(COPY[reason].title)}
         action={
           <Button
             disabled={!canCompact || !context.topicId || disabled}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleCompact}
           >
             {t('exceededContext.compact')}

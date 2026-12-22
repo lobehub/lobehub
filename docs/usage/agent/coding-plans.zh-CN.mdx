@@ -1,0 +1,120 @@
+---
+title: 编程套餐
+description: 订阅 LobeHub 编程套餐，一次获得 Claude Code 与 Codex 独立编程额度、专属云端设备，以及可在本地 CLI 和 IDE 中使用的统一 API Key。
+tags:
+  - LobeHub
+  - 编程套餐
+  - Claude Code
+  - Codex
+  - API Key
+  - 云端设备
+---
+
+# 编程套餐
+
+LobeHub 编程套餐（Coding Plans）将编程 Agent 所需的全部核心能力整合在一个订阅中：包含 **Claude Code** 与 **Codex** 各自独立的编程额度、一台开箱即用的**专属云端设备**（预置对应 Agent），以及**统一 API Key 接入能力**，让你在本地终端 CLI、IDE 插件或自定义 SDK 脚本中共用同一份套餐额度。
+
+编程套餐仅在 LobeHub Cloud 提供。
+
+## 套餐包含什么
+
+| 内容 | 说明 |
+| --- | --- |
+| Claude Code 额度 | 独立的 5 小时与 7 天滚动额度窗口 |
+| Codex 额度 | 独立的 5 小时与 7 天滚动额度窗口，与 Claude Code 互不占用 |
+| 专属云端设备 | 预装 Ubuntu 24.04 LTS，位于 AWS 美国区域；具体配置随档位提升，以购买页显示为准 |
+| 预置云端 Agent | 自动创建并绑定到该云端设备的 **Claude Code** 与 **Codex** Agent，开箱即用 |
+| 统一 API Key 接入 | 每个套餐可创建最多 **10 个 API Key**，通过 `https://api.lobehub.com/coding` 接入本地工具，与云端 Agent 共用额度 |
+| 个人套餐赠品 | 未订阅 LobeHub 付费计划的个人账号每期可获赠 LobeHub Basic（当前赠品规则以购买页为准） |
+
+套餐提供 **Pro**、**Max**、**Ultra** 档位，档位越高，可用额度与云端设备配置越高。具体价格、额度对比和设备参数以购买页显示为准。
+
+## 购买套餐
+
+1. 打开**设置 → 订阅与账单 → 编程套餐**。购买工作空间套餐请在工作空间设置的同一位置进入。
+2. 在**套餐购买**中选择 **Pro**、**Max** 或 **Ultra**，在**方案摘要**中确认额度、云端设备配置、区域与价格。
+3. 如有优惠码，在**优惠码**一栏输入。
+4. 选择是否开启**自动续费**（默认开启），并勾选同意《编程套餐购买协议》。
+5. 完成付款。首次购买时会弹出**购买前请了解**，确认后即可继续支付。
+
+付款说明：
+
+- 套餐按月计费。
+- 开启**自动续费**时仅支持银行卡付款，每期到期前 24 小时按届时价格自动扣款；关闭**自动续费**后可使用微信支付或支付宝进行单期购买，到期后不再扣款。
+- 已绑定银行卡支持一键付款。
+- 工作空间套餐仅可由工作空间账单负责人购买和管理账单。
+- 每个账号同时持有的套餐数量有上限（个人最多 **3** 个、工作空间最多 **5** 个，未付款订单计入上限）。多个套餐会自动编号；未付款订单可在**我的套餐**中取消。
+
+## 在 LobeHub 中使用（云端 Agent）
+
+付款确认后，系统会自动创建你的专属云端设备与 Agent，通常一两分钟内就绪。完成后会弹出**编程套餐已交付**，点击**去使用**即可直接开始对话，同时会发送站内信和邮件通知。
+
+- 在该云端设备上发起的 Claude Code 和 Codex 运行会自动消耗本套餐额度。
+- 在其他云端设备上，你也可以在聊天输入框的额度弹窗中切换**运行账号**，选择使用指定编程套餐或设备自带登录账号。设备管理详见[执行设备](/zh/docs/usage/agent/execution-devices)。
+- 本地设备不会通过云端直接扣减编程套餐额度；如需在本地使用套餐额度，请在**API 接入**中创建 API Key 并配置到你的本地工具。
+- 工作空间套餐由所有成员共享：成员在工作空间云端设备上发起的运行与成员创建的 API Key 均计入该工作空间套餐额度。
+
+## 在本地工具中使用（统一 API Key）
+
+每个编程套餐都内置统一 API Key 接入能力（`https://api.lobehub.com/coding`）。同一把 `lhcp_...` 密钥同时支持 **Anthropic Messages API**（`POST /v1/messages`、`POST /v1/messages/count_tokens`）与 **OpenAI Responses API**（`POST /v1/responses`），分别计入套餐的 Claude Code 与 Codex 额度。
+
+进入**设置 → 订阅与账单 → 编程套餐 → 我的套餐**，打开目标套餐并切换到**API 接入**标签页即可创建 Key。
+
+| 接入文档 | 使用协议 | 适用工具 |
+| --- | --- | --- |
+| [统一 API Key 接入总览](/zh/docs/usage/agent/coding-plans/api-key) | 双协议 | 端点规则、Key 管理、工作空间权限、错误码排查 |
+| [Claude Code](/zh/docs/usage/agent/coding-plans/claude-code) | Anthropic Messages | Claude Code CLI 与 VS Code 插件 |
+| [Codex CLI](/zh/docs/usage/agent/coding-plans/codex) | OpenAI Responses | OpenAI 官方 Codex CLI |
+| [OpenCode](/zh/docs/usage/agent/coding-plans/opencode) | 双协议 | 开源终端编程 Agent（同时支持 Claude 与 Codex） |
+| [Cline](/zh/docs/usage/agent/coding-plans/cline) | Anthropic Messages | VS Code / JetBrains AI 编程插件 |
+| [Roo Code](/zh/docs/usage/agent/coding-plans/roo-code) | Anthropic Messages | VS Code 多模式编程插件 |
+| [Factory Droid](/zh/docs/usage/agent/coding-plans/factory-droid) | 双协议 | Factory Droid CLI（同时支持 Claude 与 Codex BYOK） |
+| [SDK、Amp 与自定义客户端](/zh/docs/usage/agent/coding-plans/sdk-and-api) | 双协议 | Anthropic SDK、OpenAI Responses SDK、Amp、cURL |
+
+<Callout type={'info'}>
+  编程套餐 API 支持 `POST /v1/messages`、`POST /v1/messages/count_tokens`、`POST /v1/responses` 以及只读模型查询 `GET /v1/models`（含 `GET /v1/models/:model`），不支持传统 OpenAI Chat Completions（`POST /v1/chat/completions`）。
+</Callout>
+
+## 额度与用量
+
+Claude Code 与 Codex 各自拥有两个独立的滚动用量窗口：
+
+- **5 小时额度**：从窗口内首次请求开始计时，5 小时后自动重置。
+- **7 天额度**：从窗口内首次请求开始计时，7 天后自动重置。
+
+云端 Agent 与统一 API Key 的调用均按各模型官方单价折算并共用同一套套餐额度；单个工具额度耗尽不影响另一个工具继续使用。
+
+查看用量：
+
+- 点击聊天输入框中的额度入口，可查看当前用量、切换运行账号，或点击**管理额度**跳转套餐详情。
+- 进入**编程套餐 → 我的套餐 → [套餐] → 用量**，可查看两个工具的 5 小时与 7 天用量、重置时间以及**用量明细**（支持按 API Key 查看，工作空间套餐还支持按「成员 × 账号」查看明细）。
+
+窗口额度用完后，新的请求和运行会被拒绝直至窗口重置（API 请求会返回 HTTP `429` 及 `Retry-After` 响应头）；正在进行的云端运行会在超出额度的当前轮次结束后停止。
+
+## 更换档位、续费与退订
+
+在套餐详情的**设置**页（付款人 / 工作空间账单负责人可见）中可以：
+
+- **更换套餐档位**：套餐生效中且开启自动续费时支持升降档。**升档**立即生效，按本期剩余天数补差价；**降档**自下次续费起生效，本期不退款。更换档位期间云端设备与数据保持不变。
+- **自动续费**：可随时开启或关闭自动续费。
+- **退订套餐**：关闭自动续费后，套餐与云端设备可继续使用至本期结束（已支付费用不退），到期前可随时**恢复订阅**。
+
+套餐到期未续费会先进入 **7 天冻结期**，期间续费即可连同云端设备与数据一起恢复。超过冻结期仍未续费，云端设备及其数据将被永久删除，你在 LobeHub 中的 Agent 和历史对话记录仍会保留。账单可在套餐**账单**页查看。
+
+## 常见问题
+
+**可以在 LobeHub 之外的本地工具中使用编程套餐的 API Key 吗？**
+
+可以。在套餐的**API 接入**页即可创建最多 10 个 API Key（`lhcp_...`），接入 Claude Code、Codex CLI、OpenCode、Cline、Roo Code、Factory Droid、Amp 或任意支持 Anthropic Messages / OpenAI Responses 协议的客户端。详见[统一 API Key 接入总览](/zh/docs/usage/agent/coding-plans/api-key)。
+
+**工作空间成员可以自己创建 API Key 吗？**
+
+可以。工作空间内处于活跃状态且非只读角色的成员，都可以进入工作空间套餐的**API 接入**页创建和管理自己的 Key（共享本套餐总计 10 个 Key 的上限）。工作空间管理员和账单负责人可以管理全部 Key，并按成员与账号查看用量明细。
+
+**Claude Code 额度用完了，还能用 Codex 吗？**
+
+可以。Claude Code 与 Codex 的额度完全独立，互不占用。
+
+**云端设备上的数据会保留多久？**
+
+套餐有效期内一直保留；到期后进入 7 天冻结期，期间续费可完整恢复；超过冻结期后云端设备及其数据会被永久删除。请务必在到期前备份重要文件。

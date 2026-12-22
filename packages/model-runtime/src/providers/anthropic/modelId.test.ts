@@ -13,6 +13,7 @@ import {
   shouldDropUnsupportedClaudeAssistantPrefill,
   shouldOmitSamplingParams,
   supportsClaudeEffortLevel,
+  supportsClaudeInlineToolChanges,
 } from './modelId';
 
 describe('parseClaudeModelId', () => {
@@ -254,6 +255,22 @@ describe('rejectsForcedToolChoice', () => {
   });
 });
 
+// https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#request-requirements
+// https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide#request-requirements
+describe('Claude Opus 5.6 / Sonnet 5.6 request contract', () => {
+  it.each(['claude-opus-5-6', 'claude-sonnet-5-6', 'anthropic/claude-opus-5.6'])(
+    '%s always thinks, rejects forced tool_choice and sampling params, and takes all five efforts',
+    (model) => {
+      expect(isAlwaysThinkingClaudeModel(model)).toBe(true);
+      expect(rejectsForcedToolChoice(model)).toBe(true);
+      expect(shouldOmitSamplingParams(model)).toBe(true);
+      for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) {
+        expect(supportsClaudeEffortLevel(model, effort)).toBe(true);
+      }
+    },
+  );
+});
+
 describe('rejectsDisabledThinkingAtEffort', () => {
   it('should only reject the xhigh / max pairing on Claude 5 and later', () => {
     expect(rejectsDisabledThinkingAtEffort('claude-opus-5', 'xhigh')).toBe(true);
@@ -409,5 +426,34 @@ describe('shouldDropUnsupportedClaudeAssistantPrefill', () => {
     expect(shouldDropUnsupportedClaudeAssistantPrefill('claude-haiku-4-5')).toBe(false);
     expect(shouldDropUnsupportedClaudeAssistantPrefill('claude-opus-4-5')).toBe(false);
     expect(shouldDropUnsupportedClaudeAssistantPrefill('claude-3-7-sonnet-20250219')).toBe(false);
+  });
+});
+
+describe('supportsClaudeInlineToolChanges', () => {
+  it('resolves relay namespaces and backend tags to the served model', () => {
+    expect(supportsClaudeInlineToolChanges('claude-opus-4-8')).toBe(true);
+    expect(supportsClaudeInlineToolChanges('claude-opus-4-8-20260101')).toBe(true);
+    expect(supportsClaudeInlineToolChanges('pa/claude-opus-4-8')).toBe(true);
+    expect(supportsClaudeInlineToolChanges('pa/claude-fable-5')).toBe(true);
+    expect(supportsClaudeInlineToolChanges('anthropic/claude-opus-4-8-aws')).toBe(true);
+    expect(supportsClaudeInlineToolChanges('anthropic/claude-opus-5.5')).toBe(true);
+  });
+
+  // https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+  it.each([
+    'claude-opus-5-6',
+    'claude-sonnet-5-6',
+    'anthropic/claude-opus-5.6',
+    'pa/claude-sonnet-5-6',
+  ])('supports Claude Opus 5.6 / Sonnet 5.6 (%s)', (model) => {
+    expect(supportsClaudeInlineToolChanges(model)).toBe(true);
+  });
+
+  it('keeps unsupported models and Bedrock ids on the normal path', () => {
+    expect(supportsClaudeInlineToolChanges('claude-sonnet-5')).toBe(false);
+    expect(supportsClaudeInlineToolChanges('pa/claude-sonnet-4-6')).toBe(false);
+    expect(supportsClaudeInlineToolChanges('anthropic/claude-sonnet-4-6-aws')).toBe(false);
+    expect(supportsClaudeInlineToolChanges('anthropic.claude-opus-4-8')).toBe(false);
+    expect(supportsClaudeInlineToolChanges('gpt-6.1')).toBe(false);
   });
 });

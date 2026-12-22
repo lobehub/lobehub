@@ -35,7 +35,7 @@ const MarketSignInGate: FC<{ children: ReactNode }> = ({ children }) => {
     return (
       <div {...stylex.props(styles.signInPrompt)}>
         <Empty description={t('creds.signInRequired')} />
-        <Button icon={LogIn} type={'primary'} onClick={() => signIn()}>
+        <Button icon={LogIn} variant={'primary'} onClick={() => signIn()}>
           {t('creds.signIn')}
         </Button>
       </div>

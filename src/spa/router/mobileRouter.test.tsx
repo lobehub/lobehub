@@ -133,6 +133,19 @@ describe('mobile share visitors page', () => {
   });
 });
 
+describe('mobile agent skill page', () => {
+  it.each(['/agent/agt_1/skills/skl_1', '/acme/agent/agt_1/skills/skl_1'])(
+    'gives %s the shell back header and drawer',
+    (url) => {
+      const route = matchRoutes(mobileRoutes, url)?.at(-1)?.route;
+
+      expect(route?.index).toBe(true);
+      expect((route?.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBe(true);
+      expect(getRouteMetaFromHandle(route?.handle)?.titleKey).toBeDefined();
+    },
+  );
+});
+
 describe('mobile Marketplace skill and connector pages', () => {
   it.each([
     ['/marketplace/mcp/installed', 'mcp/installed'],
@@ -227,5 +240,19 @@ describe('mobileRouter Docs routes', () => {
     expect((works.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBe(true);
     expect((drive.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBeUndefined();
     expect(getRouteMetaFromHandle(works.handle)?.titleKey).toBe('navigation.resourceWorks');
+  });
+});
+
+describe('mobileRouter project channel links', () => {
+  // Channels have no mobile layout: a project's Channel link opens the project home.
+  it.each([
+    '/project/prj_1/channels/chn_1',
+    '/project/prj_1/channels/chn_1/settings',
+    '/acme/project/prj_1/channels/chn_1/threads/cht_1',
+  ])('redirects %s to the project home', (pathname) => {
+    const leaf = matchRoutes(mobileRoutes, pathname)?.at(-1)?.route;
+
+    expect(leaf?.path).toBe('channels/*');
+    expect((leaf?.element as ReactElement<{ to?: string }>).props.to).toBe('..');
   });
 });

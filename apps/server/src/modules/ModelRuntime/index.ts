@@ -12,6 +12,8 @@ import {
 import { isResponsesAPIModel } from '@lobechat/model-runtime/providers/openai/modelId';
 import { LobeVertexAI } from '@lobechat/model-runtime/vertexai';
 import {
+  type AiProviderConfig,
+  type AiProviderSettings,
   type AWSBedrockKeyVault,
   type AzureOpenAIKeyVault,
   ChatErrorType,
@@ -30,7 +32,7 @@ import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -43,6 +45,7 @@ import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh
 import { KeyVaultsGateKeeper } from '../KeyVaultsEncrypt';
 import apiKeyManager from './apiKeyManager';
 import { sharpInlineImageNormalizer } from './inlineImageNormalizer';
+import { createUserEndpointGuardedRuntime } from './userEndpointGuard';
 
 // Server requests can re-encode oversized images instead of dropping them.
 setInlineImageNormalizer(sharpInlineImageNormalizer);
@@ -434,7 +437,26 @@ const buildVertexOptions = (
 ): GoogleGenAIOptions => {
   const rawCredentials =
     payload.apiKey || (useServerConfig ? process.env.VERTEXAI_CREDENTIALS : undefined) || '';
-  const credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  let credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  if (payload.apiKey) {
+    if (
+      credentials?.type !== 'service_account' ||
+      typeof credentials.client_email !== 'string' ||
+      !credentials.client_email ||
+      typeof credentials.private_key !== 'string' ||
+      !credentials.private_key ||
+      typeof credentials.project_id !== 'string' ||
+      !credentials.project_id
+    ) {
+      throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+        message: 'Expected VertexAI service account credentials',
+      });
+    }
+    // Only these fields are needed to sign as the service account. SDK transport options
+    // and credential-source descriptors are reserved for deployment-owned configuration.
+    const { client_email, private_key, project_id, type } = credentials;
+    credentials = { client_email, private_key, project_id, type };
+  }
 
   const projectFromParams = params.project as string | undefined;
   const projectFromCredentials = credentials?.project_id;
@@ -446,6 +468,14 @@ const buildVertexOptions = (
     payload.vertexAIRegion ||
     (useServerConfig ? process.env.VERTEXAI_LOCATION : undefined) ||
     undefined;
+
+  // The region is interpolated into `<region>-aiplatform.googleapis.com` by the
+  // SDK; reject anything that could change the resulting host.
+  if (location && !/^[a-z0-9-]+$/.test(location)) {
+    throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+      message: 'Invalid VertexAI region',
+    });
+  }
 
   const googleAuthOptions = params.googleAuthOptions || (credentials ? { credentials } : undefined);
 
@@ -492,26 +522,46 @@ export const initModelRuntimeWithUserPayload = (
     });
   }
 
-  if (runtimeProvider === ModelProvider.VertexAI) {
-    const vertexOptions = buildVertexOptions(
-      payload,
-      params,
-      canUseServerProviderConfig(provider, payload),
-    );
-    const runtime = LobeVertexAI.initFromVertexAI(vertexOptions);
+  /**
+   * Endpoints in the payload are user-supplied (keyVaults or the client), so
+   * requests to them are SSRF-guarded. Env-configured `*_PROXY_URL` endpoints
+   * are operator-trusted and stay unguarded. The LobeHub provider is
+   * platform-owned and routes through server config only.
+   */
+  const userEndpoints =
+    runtimeProvider === ModelProvider.LobeHub
+      ? []
+      : [payload.baseURL, payload.cloudflareBaseURLOrAccountID];
 
-    return new ModelRuntime(runtime, hooks);
-  }
+  const runtime = createUserEndpointGuardedRuntime({
+    create: () =>
+      runtimeProvider === ModelProvider.VertexAI
+        ? LobeVertexAI.initFromVertexAI(
+            buildVertexOptions(payload, params, canUseServerProviderConfig(provider, payload)),
+          )
+        : ModelRuntime.createProviderRuntime(runtimeProvider, {
+            ...getParamsFromPayload(provider, payload),
+            ...params,
+          }),
+    endpoints: userEndpoints,
+    provider,
+  });
 
-  return ModelRuntime.initializeWithProvider(
-    runtimeProvider,
-    {
-      ...getParamsFromPayload(provider, payload),
-      ...params,
-    },
-    hooks,
-  );
+  return new ModelRuntime(runtime, hooks);
 };
+
+/**
+ * Raw provider configuration read once by a caller such as the agent LLM
+ * transport. `keyVaults` stays encrypted until `initModelRuntimeFromDB` needs
+ * it, so a shared read does not keep decrypted secrets in memory.
+ */
+export interface ProviderConfigSnapshot {
+  config?: AiProviderConfig | null;
+  keyVaults?: string | null;
+  settings?: AiProviderSettings | null;
+}
+
+export type ProviderConfigReader = () => Promise<ProviderConfigSnapshot | undefined>;
 
 /**
  * Initialize ModelRuntime by reading user's provider configuration from database
@@ -536,32 +586,47 @@ export const initModelRuntimeFromDB = async (
   userId: string,
   provider: string,
   workspaceId?: string,
+  readProviderConfig?: ProviderConfigReader,
 ): Promise<ModelRuntime> => {
-  // 1. Get user's provider configuration from database
+  // 1. Get user's provider configuration from database, or use the caller's
+  // shared read of the same provider row.
   const aiProviderModel = new AiProviderModel(db, userId, workspaceId);
 
-  // Use getAiProviderById with KeyVaultsGateKeeper.getUserKeyVaults as decryptor
-  const providerConfig = await aiProviderModel.getAiProviderById(
-    provider,
-    KeyVaultsGateKeeper.getUserKeyVaults,
-  );
+  let sdkType: string | undefined;
+  let keyVaults: ProviderKeyVaults;
+
+  if (readProviderConfig) {
+    const providerConfig = await readProviderConfig();
+    sdkType = providerConfig?.settings?.sdkType;
+    keyVaults = providerConfig?.keyVaults
+      ? ((await KeyVaultsGateKeeper.getUserKeyVaults(providerConfig.keyVaults, userId).catch(
+          () => ({}),
+        )) as ProviderKeyVaults)
+      : {};
+  } else {
+    // Use getAiProviderById with KeyVaultsGateKeeper.getUserKeyVaults as decryptor
+    const providerConfig = await aiProviderModel.getAiProviderById(
+      provider,
+      KeyVaultsGateKeeper.getUserKeyVaults,
+    );
+    sdkType = providerConfig?.settings?.sdkType;
+    keyVaults = (providerConfig?.keyVaults || {}) as ProviderKeyVaults;
+  }
 
   // 2. Resolve the runtime provider for custom providers
   // For custom providers, use sdkType from settings (defaults to 'openai')
-  const sdkType = providerConfig?.settings?.sdkType;
   const runtimeProvider = resolveRuntimeProvider(provider, sdkType);
 
   // 3. Build ClientSecretPayload from keyVaults based on runtimeProvider
   // This ensures provider-specific fields (e.g., cloudflareBaseURLOrAccountID) are included
-  let keyVaults = (providerConfig?.keyVaults || {}) as ProviderKeyVaults;
 
   // 3.5. OAuth device-flow providers with rotating refresh tokens (e.g.
   // SuperGrok): proactively refresh + persist the token pair before building
   // the payload. Mounted here because every server-side LLM call path (webapi
   // chat, agent runtime transport, async image/video, lambda routers)
   // converges on this function.
-  const oauthDeviceFlowConfig = DEFAULT_MODEL_PROVIDER_LIST.find((p) => p.id === provider)?.settings
-    ?.oauthDeviceFlow;
+  const oauthDeviceFlowConfig = getDefaultModelProviderList().find((p) => p.id === provider)
+    ?.settings?.oauthDeviceFlow;
   if (oauthDeviceFlowConfig?.refreshTokenGrant) {
     const freshKeyVaults = await ensureFreshOAuthToken({
       config: oauthDeviceFlowConfig,
@@ -607,11 +672,12 @@ export const resolveProviderResponseApiMode = async (
   userId: string,
   provider: string,
   workspaceId?: string,
+  readProviderConfig?: ProviderConfigReader,
 ): Promise<ProviderResponseApiMode | undefined> => {
   try {
-    const providerConfig = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
-      provider,
-    );
+    const providerConfig = readProviderConfig
+      ? await readProviderConfig()
+      : await new AiProviderModel(db, userId, workspaceId).getAiProviderById(provider);
 
     const enableResponseApi = providerConfig?.config?.enableResponseApi;
 

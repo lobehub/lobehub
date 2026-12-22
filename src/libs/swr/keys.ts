@@ -380,10 +380,6 @@ export const userMemoryKeys = {
   contexts: def('userMemory:contexts', (params: unknown) => ['userMemory:contexts', params]),
   contextStories: def('userMemory:contextStories', () => ['userMemory:contextStories']),
   contextStory: def('userMemory:contextStory', (id: string) => ['userMemory:contextStory', id]),
-  experiences: def('userMemory:experiences', (params: unknown) => [
-    'userMemory:experiences',
-    params,
-  ]),
   memoryDetail: def('userMemory:memoryDetail', (layer: string, id: string) => [
     'userMemory:memoryDetail',
     layer,
@@ -425,6 +421,8 @@ export const mcpAppKeys = {
         agentId,
         linkId,
         onThisDevice = false,
+        relayDeviceId,
+        relayWorkspaceId,
         server,
         toolArguments,
         topicId,
@@ -432,6 +430,8 @@ export const mcpAppKeys = {
         agentId?: string;
         linkId?: string;
         onThisDevice?: boolean;
+        relayDeviceId?: string;
+        relayWorkspaceId?: string;
         server?: string;
         toolArguments?: string;
         topicId?: string;
@@ -446,6 +446,8 @@ export const mcpAppKeys = {
       toolArguments ?? null,
       linkId ?? null,
       topicId ?? null,
+      relayDeviceId ?? null,
+      relayWorkspaceId ?? null,
     ],
   ),
 };

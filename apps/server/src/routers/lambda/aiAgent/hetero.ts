@@ -16,11 +16,16 @@ import {
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { AiAgentService } from '@/server/services/aiAgent';
-import { readFollowUpMode } from '@/server/services/aiAgent/steerQueue/followUpMode';
+import { reportRunAccount } from '@/server/services/aiAgent/pipeline/heteroDispatch/runAccountRecord';
+import {
+  createFollowUpModeResolver,
+  headEntryFollowUpMode,
+} from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import {
   renewHeteroSteers,
   returnHeteroSteer,
@@ -40,6 +45,8 @@ import {
   resolveActiveHeteroOperationPrincipal,
 } from '@/server/services/heterogeneousAgent/operationPrincipal';
 import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
+import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
+import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
 
 import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
 import {
@@ -79,6 +86,8 @@ const AgentStreamEventSchema = z.object({
     'tool_result',
     'agent_intervention_request',
     'agent_intervention_response',
+    'caller_tool_request',
+    'caller_tool_response',
     'step_start',
     'step_complete',
     'background_task',
@@ -130,7 +139,7 @@ const HeteroFinishSchema = z.object({
     })
     .optional(),
   operationId: z.string().min(1),
-  result: z.enum(['success', 'error', 'cancelled']),
+  result: z.enum(['success', 'error', 'cancelled', 'interrupted']),
   sessionId: z.string().optional(),
   topicId: z.string().min(1),
 });
@@ -147,6 +156,10 @@ const WaitInterventionResponseSchema = z.object({
   blockMs: z.number().int().positive().max(30_000).default(25_000),
   lastEventId: z.string().default('$'),
   operationId: z.string().min(1),
+  types: z
+    .array(z.enum(['agent_intervention_response', 'caller_tool_response']))
+    .min(1)
+    .default(['agent_intervention_response']),
 });
 
 /**
@@ -241,6 +254,19 @@ type WaitHeteroSteerAnswer = {
 /** How often a `waitHeteroSteer` poll re-checks the queue while it holds the request. */
 const HETERO_STEER_CHECK_MS = 1500;
 
+/**
+ * Swallow a {@link SteerQueueUnavailableError} so the poll waits out an open
+ * Redis circuit instead of failing: the step sent no command, so nothing is in
+ * doubt. A follow-up batch a take had already drained stays leased and comes
+ * back when the lease lapses, as after a failed poll; a control claim never
+ * raises this error. Any other failure (a command that failed after it was
+ * sent, whose outcome is unknown) still fails the poll.
+ */
+const waitOutSteerQueueOutage = (error: unknown, operationId: string, step: string) => {
+  if (!(error instanceof SteerQueueUnavailableError)) throw error;
+  log('[%s] waitHeteroSteer: %s skipped, Redis unavailable', operationId, step);
+};
+
 /** Sleep `ms`, or less when `signal` aborts first. */
 const waitOrAbort = (ms: number, signal: AbortSignal | undefined) =>
   new Promise<void>((resolve) => {
@@ -290,6 +316,9 @@ const authorizeOperationCallback = async (
     });
   } catch (error) {
     if (!(error instanceof HeteroOperationPrincipalError)) throw error;
+    // A run that already ended is an expected answer to a late callback, not a
+    // fault: keep it out of the error log.
+    if (error.status === 409) markSilentTRPCErrorLog(error);
     throw new TRPCError({
       cause: error,
       code: error.status === 401 ? 'UNAUTHORIZED' : error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',
@@ -322,7 +351,117 @@ const assertControlsHeteroRun = async (
   });
 };
 
+/**
+ * The bridge for a call of `lobehub_search` / `lobehub_exec`: the run's own operation token
+ * needs `tools:exec`; a desktop's user session may only name its own running operation. The
+ * agent and topic always come from the operation row.
+ */
+const resolveToolBridge = async (
+  ctx: {
+    heteroAuthKind: string;
+    heteroOperation?: NonNullable<
+      Parameters<typeof resolveActiveHeteroOperationPrincipal>[0]['claims']
+    > | null;
+    serverDB: LobeChatDatabase;
+    userId: string;
+  },
+  input: { agentId?: string; operationId: string; topicId?: string },
+) => {
+  const { operationId } = input;
+  let userId = ctx.userId;
+  if (ctx.heteroAuthKind === 'operation') {
+    if (!ctx.heteroOperation) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    try {
+      ({ userId } = await resolveActiveHeteroOperationPrincipal({
+        capability: 'tools:exec',
+        claims: ctx.heteroOperation,
+        db: ctx.serverDB,
+        operationId,
+      }));
+    } catch (error) {
+      if (!(error instanceof HeteroOperationPrincipalError)) throw error;
+      throw new TRPCError({
+        cause: error,
+        code:
+          error.status === 401 ? 'UNAUTHORIZED' : error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',
+        message: error.message,
+      });
+    }
+  } else if (ctx.heteroAuthKind !== 'user') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'This token cannot run LobeHub tools' });
+  }
+
+  try {
+    const run = await HeteroToolBridge.resolveRun(ctx.serverDB, {
+      operationId,
+      // Only a user session may name the conversation of a run the server never recorded.
+      unrecordedRun:
+        ctx.heteroAuthKind === 'user' && input.agentId
+          ? { agentId: input.agentId, topicId: input.topicId }
+          : undefined,
+      userId,
+    });
+    return new HeteroToolBridge(ctx.serverDB, run);
+  } catch (error) {
+    throw toBridgeTRPCError(error);
+  }
+};
+
+const toBridgeTRPCError = (error: unknown) =>
+  error instanceof HeteroToolBridgeError
+    ? new TRPCError({ cause: error, code: error.code, message: error.message })
+    : error;
+
 export const heteroRouter = router({
+  /**
+   * `lobehub_search` of a heterogeneous run's builtin MCP: without a query, the categories of
+   * LobeHub tools the run's agent may use; with one, the best-matching tools and their
+   * parameter schemas.
+   */
+  heteroToolSearch: heteroAgentProcedure
+    .input(
+      z.object({
+        /** A desktop run without a server operation row names its conversation; see `resolveRun`. */
+        agentId: z.string().min(1).optional(),
+        category: z.string().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(20).optional(),
+        operationId: z.string().min(1),
+        query: z.string().max(500).optional(),
+        topicId: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const bridge = await resolveToolBridge(ctx, input);
+      try {
+        return await bridge.search(input);
+      } catch (error) {
+        throw toBridgeTRPCError(error);
+      }
+    }),
+  /**
+   * `lobehub_exec`: run one LobeHub tool for the run's agent, under the tool policy a native
+   * run of that agent dispatches with.
+   */
+  heteroToolExec: heteroAgentProcedure
+    .input(
+      z.object({
+        /** See `heteroToolSearch`. */
+        agentId: z.string().min(1).optional(),
+        api: z.string().min(1).max(255),
+        arguments: z.record(z.string(), z.unknown()).optional(),
+        identifier: z.string().min(1).max(255),
+        operationId: z.string().min(1),
+        topicId: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const bridge = await resolveToolBridge(ctx, input);
+      try {
+        return await bridge.exec(input);
+      } catch (error) {
+        throw toBridgeTRPCError(error);
+      }
+    }),
   /**
    * Ingest a batch of `AgentStreamEvent`s from a `lh hetero exec` producer
    * (CLI standalone, sandboxed CC, etc.) and republish them through the
@@ -405,6 +544,21 @@ export const heteroRouter = router({
    * same claims, and is issued only while the operation is still running under a
    * principal that is still authorized — so renewal never outlives revocation.
    */
+  reportHeteroRunAccount: heteroAgentProcedure
+    .input(
+      z.object({
+        externalAccountId: z.string().min(1).max(256),
+        operationId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      await authorizeOperationCallback(ctx, input.operationId, 'hetero:ingest');
+      const recorded = await reportRunAccount(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      );
+      return { recorded };
+    }),
   refreshHeteroOperationToken: heteroAgentProcedure
     .input(z.object({ operationId: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
@@ -510,13 +664,16 @@ export const heteroRouter = router({
    * op-scoped JWT + tRPC and never the server's Redis — pulls
    * `agent_intervention_response` events off the op's Redis stream through this
    * server-mediated read, then resolves its in-process `AskUserBridge`. One
-   * bounded `XREAD BLOCK` per call; the producer loops while a pending is in
-   * flight, threading `lastEventId` forward so nothing is missed between polls.
+   * call holds for up to `blockMs` and returns as soon as a response arrives
+   * (non-response stream events never end it early); the producer loops while a
+   * pending is in flight, threading `lastEventId` forward so nothing is missed
+   * between polls.
    */
   waitInterventionResponse: heteroAgentProcedure
     .input(WaitInterventionResponseSchema)
-    .query(async ({ input, ctx }) => {
-      const { operationId, lastEventId, blockMs } = input;
+    .query(async ({ input, ctx, signal }) => {
+      const { operationId, lastEventId, blockMs, types } = input;
+      const wanted = new Set<string>(types);
 
       await authorizeOperationCallback(ctx, operationId, 'hetero:intervention:read');
 
@@ -545,18 +702,42 @@ export const heteroRouter = router({
       }
 
       const streamEventManager = createStreamEventManager();
-      const { events, lastEventId: nextEventId } = await streamEventManager.readEventsOnce(
-        operationId,
-        lastEventId,
-        blockMs,
-      );
 
-      // Only intervention responses matter to the producer; everything else on
-      // the stream is already going out via its own outbound ingest path.
-      return {
-        events: events.filter((e) => e.type === 'agent_intervention_response'),
-        lastEventId: nextEventId,
-      };
+      // Hold this request until `blockMs` runs out or an intervention response
+      // arrives. A single `XREAD BLOCK` wakes on ANY XADD to the op stream (CC
+      // output, step events), so returning after one read hands the producer an
+      // empty answer and makes it pay a full client round trip (~300 ms for a
+      // remote device) to re-block. A response published inside that gap then
+      // waits for the next request to reach Redis and the user's approve/reject
+      // lands 0.3-0.6 s late. Re-reading here, with the cursor advanced past the
+      // non-matching entries, closes the gap without ever skipping an entry.
+      const deadline = Date.now() + blockMs;
+      let cursor = lastEventId;
+      while (true) {
+        // `BLOCK 0` means "forever" in Redis, so never pass less than 1 ms.
+        const remainingMs = Math.max(1, deadline - Date.now());
+        const { events, lastEventId: nextEventId } = await streamEventManager.readEventsOnce(
+          operationId,
+          cursor,
+          remainingMs,
+        );
+        cursor = nextEventId;
+
+        // Only intervention responses matter to the producer; everything else on
+        // the stream is already going out via its own outbound ingest path.
+        const responses = events.filter((e) => wanted.has(e.type));
+        // An empty read means the block timed out (or, for the non-blocking
+        // in-memory manager, nothing is buffered): return instead of spinning.
+        // Stop early too when the caller has gone away.
+        if (
+          responses.length > 0 ||
+          events.length === 0 ||
+          Date.now() >= deadline ||
+          signal?.aborted
+        ) {
+          return { events: responses, lastEventId: cursor };
+        }
+      }
     }),
   /**
    * Exec-side long-poll for steer messages. `lh hetero exec` calls this in a
@@ -627,9 +808,18 @@ export const heteroRouter = router({
         ? { threadId: operation.threadId ?? null, topicId: operation.topicId!, userId: ctx.userId }
         : undefined;
 
-      if (scope) await renewHeteroSteers(operationId);
-      // Queue mode leaves the follow-ups to the run end; read once per poll.
-      const followUpMode = scope ? await readFollowUpMode(ctx.serverDB, ctx.userId) : undefined;
+      // Leases last minutes, far longer than an open circuit: a poll that
+      // cannot renew them leaves that to the next one.
+      if (scope) {
+        try {
+          await renewHeteroSteers(operationId);
+        } catch (error) {
+          waitOutSteerQueueOutage(error, operationId, 'renew');
+        }
+      }
+      // A follow-up sent in Queue mode is left to the run end, with what follows
+      // it; the owner's setting, for one sent without its own, is read once per poll.
+      const resolveMode = createFollowUpModeResolver(ctx.serverDB, ctx.userId);
 
       const deadline = Date.now() + blockMs;
       for (;;) {
@@ -644,14 +834,25 @@ export const heteroRouter = router({
           const control = await takeHeteroControl(operationId);
           if (control) return answer(null, control);
         }
-        if (scope && followUpMode !== 'queue' && !holdSteer) {
-          const message = await takeHeteroSteer(storeCtx, {
-            acceptsImageAttachments,
-            acceptsImages,
-            agentId: operation.agentId,
-            operationId,
-            scope,
-          });
+        // A head sent in Queue mode waits for the run end: the queue is left
+        // untouched. One the waiting list does not show (a delivery that lapsed
+        // back) follows the setting, as before.
+        const head =
+          scope && !holdSteer ? await headEntryFollowUpMode(scope, operationId) : undefined;
+        if (scope && !holdSteer && (await resolveMode(head ?? 'setting')) === 'steer') {
+          let message: Awaited<ReturnType<typeof takeHeteroSteer>> = undefined;
+          try {
+            message = await takeHeteroSteer(storeCtx, {
+              acceptsImageAttachments,
+              acceptsImages,
+              agentId: operation.agentId,
+              operationId,
+              resolveMode,
+              scope,
+            });
+          } catch (error) {
+            waitOutSteerQueueOutage(error, operationId, 'take');
+          }
           if (message) return answer(message);
         }
         if (Date.now() + HETERO_STEER_CHECK_MS > deadline) return answer(null);

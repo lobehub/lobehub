@@ -143,7 +143,7 @@ export const membersRouter = router({
         });
       }
       try {
-        return await ctx.agentGroupRepo.removeAgentsFromGroup(
+        return await ctx.agentGroupService.removeAgentsFromGroup(
           input.groupId,
           input.agentIds,
           input.deleteVirtualAgents,

@@ -92,6 +92,36 @@ const applyBody = async (editor: HeadlessEditor, body: PageBody) => {
   }
 };
 
+// A room write runs on the event loop: one that blocks it this long is worth a line.
+const SLOW_ROOM_WRITE_MS = 1000;
+
+const bodyBytesOf = (body: PageBody) =>
+  body.editorData !== undefined
+    ? Buffer.byteLength(JSON.stringify(body.editorData) ?? '')
+    : Buffer.byteLength(body.markdown ?? '');
+
+const logSlowRoomWrite = (
+  documentId: string,
+  roomBytes: number,
+  body: PageBody,
+  result: string,
+  ms: { commit: number; edit: number; open: number },
+) => {
+  const total = ms.open + ms.edit + ms.commit;
+  if (total < SLOW_ROOM_WRITE_MS) return;
+  console.warn(
+    '[page-collab] room write to %s took %dms (roomBytes=%d bodyBytes=%d open=%dms edit=%dms commit=%dms result=%s)',
+    documentId,
+    Math.round(total),
+    roomBytes,
+    bodyBytesOf(body),
+    Math.round(ms.open),
+    Math.round(ms.edit),
+    Math.round(ms.commit),
+    result,
+  );
+};
+
 const versionMismatch = () =>
   new TRPCError({
     cause: { data: { code: 'DocumentVersionMismatch' } },
@@ -162,24 +192,40 @@ export const writePageBodyThroughRoom = async (
 ): Promise<boolean> => {
   if (!(await mayHaveRoom(db, documentId, writer))) return false;
 
+  const writesBody = body.editorData !== undefined || body.markdown !== undefined;
+
   const writeOnce = () =>
     withHeadlessEditorLock(async () => {
-      const session = await new RoomPageSessions(db, writer).openLiveSession(documentId);
+      const startedAt = performance.now();
+      const session = await new RoomPageSessions(db, writer).openLiveSession(documentId, {
+        writesBody,
+      });
       if (!session) return false;
 
+      const openedAt = performance.now();
+      let editedAt: number | undefined;
+      let result = 'ok';
       try {
         if (expectedUpdatedAt) {
           await assertRoomAtVersion(db, documentId, session, expectedUpdatedAt, writer);
         }
-        if (body.editorData !== undefined || body.markdown !== undefined) {
-          await applyBody(session.draft.editor, body);
-        }
+        if (writesBody) await applyBody(session.draft.editor, body);
         if (body.title !== undefined && body.title !== session.title) session.setTitle(body.title);
+        editedAt = performance.now();
 
         await session.commit();
         return true;
+      } catch (error) {
+        result = (error as Error)?.name || 'Error';
+        throw error;
       } finally {
         session.draft.destroy();
+        const endedAt = performance.now();
+        logSlowRoomWrite(documentId, session.stateBytes, body, result, {
+          commit: editedAt === undefined ? 0 : endedAt - editedAt,
+          edit: (editedAt ?? endedAt) - openedAt,
+          open: openedAt - startedAt,
+        });
       }
     });
 
@@ -220,7 +266,13 @@ export const updateDocumentThroughRoom = async (
 
   // An editor outside the room carries its lock session. The room's members share
   // the page lock, so this save must not merge over their edits while they hold it.
-  if (params.lockOwnerId) await service.assertCanWriteBody(documentId, params.lockOwnerId);
+  // Only the body is locked: a title-only save passes, like `updateDocument`'s own
+  // guard. The editor acquires the lease on its first body edit, so a rename of an
+  // untouched page carries an ownerId that holds no lease and would always be refused.
+  const writesBody = params.content !== undefined || params.editorData !== undefined;
+  if (writesBody && params.lockOwnerId) {
+    await service.assertCanWriteBody(documentId, params.lockOwnerId);
+  }
 
   const routed = await writePageBodyThroughRoom(
     db,

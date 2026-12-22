@@ -3,7 +3,14 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { artboardComments, tasks, users, workspaceMembers, workspaces } from '../../../schemas';
+import {
+  agents,
+  artboardComments,
+  tasks,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { ArtboardCommentError, ArtboardCommentModel } from '../comment';
 import { ArtboardModel } from '../index';
@@ -282,5 +289,59 @@ describe('ArtboardCommentModel', () => {
     await expectCode(member.reply(root.id, { clientId: 'm2', content: '插话' }), 'not_found');
     await expectCode(member.resolve(root.id), 'not_found');
     expect((await comments.listThreads(artboard.id))[0].replies).toEqual([]);
+  });
+
+  it('writes a comment on the caller transaction', async () => {
+    const { artboard, page } = await seed();
+
+    await serverDB.transaction(async (tx) => {
+      const scoped = comments.withTransaction(tx);
+      const comment = await scoped.create(artboard.id, {
+        clientId: 'tx-1',
+        content: '事务里的评论',
+        pageId: page.id,
+      });
+      expect(comment).toMatchObject({ authorUserId: userId, clientId: 'tx-1' });
+    });
+
+    expect((await comments.listThreads(artboard.id)).map((t) => t.root.clientId)).toEqual(['tx-1']);
+  });
+
+  it('leaves every thread undelivered when asked to deliver nothing', async () => {
+    const { artboard, page } = await seed();
+    const root = await comments.create(artboard.id, {
+      clientId: 'none',
+      content: '还没人看',
+      pageId: page.id,
+    });
+
+    await comments.markDelivered([], new Date('2026-11-10T09:00:00Z'));
+
+    expect((await comments.listUndelivered(artboard.id)).map((t) => t.root.id)).toEqual([root.id]);
+  });
+
+  it('names each author: the agent on an agent-signed row, else the person', async () => {
+    await serverDB
+      .update(users)
+      .set({ avatar: 'https://cdn/arvin.png', fullName: 'Arvin' })
+      .where(eq(users.id, userId));
+    await serverDB.update(users).set({ username: 'other' }).where(eq(users.id, otherUserId));
+    const [bot] = await serverDB
+      .insert(agents)
+      .values({ avatar: '🤖', title: 'Justin', userId })
+      .returning();
+
+    const authors = await comments.authorsOf([
+      { authorAgentId: null, authorUserId: userId },
+      { authorAgentId: null, authorUserId: otherUserId },
+      { authorAgentId: bot.id, authorUserId: userId },
+    ]);
+
+    expect(Object.fromEntries(authors)).toEqual({
+      [bot.id]: { avatar: '🤖', name: 'Justin' },
+      [otherUserId]: { avatar: null, name: 'other' },
+      [userId]: { avatar: 'https://cdn/arvin.png', name: 'Arvin' },
+    });
+    expect(await comments.authorsOf([])).toEqual(new Map());
   });
 });

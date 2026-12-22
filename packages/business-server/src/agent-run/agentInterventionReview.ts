@@ -73,13 +73,6 @@ export interface AgentInterventionReviewQuestion {
   question: string;
 }
 
-export interface AgentMarketplaceReviewAgent {
-  avatar?: string;
-  description?: string;
-  id: string;
-  title: string;
-}
-
 export type AgentInterventionReviewDetail =
   | {
       /** Hydrated only after the context ACL succeeds; never copied into notification storage. */
@@ -105,14 +98,6 @@ export type AgentInterventionReviewDetail =
       options?: AgentInterventionReviewOption[];
       title: string;
       type: 'plan';
-    }
-  | {
-      agents: AgentMarketplaceReviewAgent[];
-      kind: 'agent_marketplace';
-      multiple: true;
-      selectedIds?: string[];
-      title: string;
-      type: 'custom';
     };
 
 export interface AgentInterventionRisk {
@@ -197,12 +182,6 @@ export type AgentInterventionResolutionAction =
     }
   | {
       itemId: string;
-      /** Validated fail-closed by the agent-marketplace server handler before claim. */
-      result: { kind: 'agent_marketplace'; selectedTemplateIds: string[] };
-      type: 'submit_custom';
-    }
-  | {
-      itemId: string;
       type: 'skip_interaction';
     }
   | {
@@ -241,10 +220,6 @@ export type AgentInterventionSourceAction =
   | { reason?: string; type: 'reject_continue' }
   | { scope: 'operation'; type: 'stop' }
   | { result: Record<string, string | string[]>; type: 'submit_answers' }
-  | {
-      result: { kind: 'agent_marketplace'; selectedTemplateIds: string[] };
-      type: 'submit_custom';
-    }
   | { type: 'skip_interaction' }
   | { type: 'cancel_interaction' };
 
@@ -336,25 +311,6 @@ export interface AgentInterventionRuntimeAppContext {
 }
 
 export type AgentInterventionRuntimeAction =
-  | {
-      agentId: string;
-      appContext: AgentInterventionRuntimeAppContext;
-      batchId: string;
-      handler: 'agent_marketplace';
-      input: {
-        action:
-          | { selectedTemplateIds: string[]; type: 'submitted' }
-          | { type: 'skipped' }
-          | { type: 'cancelled' };
-        categoryHints: string[];
-        requestId: string;
-      };
-      operationId: string;
-      parentMessageId: string;
-      toolCallId: string;
-      toolMessageIds: string[];
-      type: 'execute_custom_interaction';
-    }
   | {
       agentId: string;
       appContext: AgentInterventionRuntimeAppContext;
@@ -475,16 +431,6 @@ export interface NotifyAgentInterventionItem {
   detail?: Exclude<AgentInterventionReviewDetail, { type: 'tool_approval' }>;
   interactionKind: AgentInterventionReviewItem['interactionKind'];
   provider?: string;
-  /**
-   * Strictly bounded server execution context. It is persisted for cold-start
-   * custom resolution but is not accepted back from, or necessarily exposed
-   * to, a Review client.
-   */
-  request?: {
-    categoryHints: string[];
-    kind: 'agent_marketplace';
-    requestId: string;
-  };
   requestRevision: AgentInterventionRequestRevision;
   risk?: AgentInterventionRisk;
   /** Canonical server locator. Cloud must not copy raw arguments into the durable row. */
@@ -621,6 +567,9 @@ export async function acknowledgeAgentInterventionProducerResolution(
  * Review-create boundary: the provider-neutral batch must already exist (or
  * have been idempotently observed). A rejection means persistence did not
  * succeed and is intentionally fatal/retryable to the parked lifecycle.
+ * A context that does not describe its operation row rejects with
+ * `AgentInterventionNotificationMismatchError` (see agentInterventionIdentity):
+ * that one is deterministic, and a producer may drop the review instead of retrying.
  *
  * Push / Live Activity fanout happens only after that create boundary and must
  * be caught, logged, or durably retried inside the Cloud implementation. A

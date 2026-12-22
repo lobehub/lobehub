@@ -242,7 +242,7 @@ describe('identity list replica', () => {
           total: server.length,
         }),
     );
-    vi.spyOn(memoryCRUDService, 'deleteIdentity').mockResolvedValue(undefined);
+    vi.spyOn(memoryCRUDService, 'deleteIdentity').mockResolvedValue(true);
 
     renderHook(() => useUserMemoryStore((s) => s.useFetchIdentities)(PARAMS), { wrapper });
     await waitFor(() => expect(listState().identities).toHaveLength(12));
@@ -310,8 +310,8 @@ describe('identity list replica', () => {
   });
 
   it('bounds how many identity search variants are kept', async () => {
-    vi.spyOn(userMemoryService, 'queryIdentities').mockImplementation(async ({ q } = {}) =>
-      responseOf([identity(`${q}-hit`)]),
+    vi.spyOn(userMemoryService, 'queryIdentities').mockImplementation(
+      async ({ q }: { q?: string } = {}) => responseOf([identity(`${q}-hit`)]),
     );
     const queries = Array.from({ length: MAX_RECENT_MEMORY_QUERIES + 2 }, (_, i) => `q-${i}`);
     const keyOf = (q: string) => identityListResource.storageKey({ ...PARAMS, q });
@@ -342,7 +342,7 @@ describe('identity list replica', () => {
     const fetchSpy = vi
       .spyOn(userMemoryService, 'queryIdentities')
       .mockResolvedValue(responseOf([identity('i1'), identity('i2')]));
-    vi.spyOn(memoryCRUDService, 'deleteIdentity').mockResolvedValue(undefined);
+    vi.spyOn(memoryCRUDService, 'deleteIdentity').mockResolvedValue(true);
 
     renderHook(() => useUserMemoryStore((s) => s.useFetchIdentities)(PARAMS), { wrapper });
     await waitFor(() => expect(listState().identities).toHaveLength(2));
@@ -365,7 +365,7 @@ describe('identity list replica', () => {
     const fetchSpy = vi
       .spyOn(userMemoryService, 'queryIdentities')
       .mockResolvedValue(responseOf([identity('i1'), identity('i2')]));
-    vi.spyOn(memoryCRUDService, 'deleteIdentity').mockResolvedValue(undefined);
+    vi.spyOn(memoryCRUDService, 'deleteIdentity').mockResolvedValue(true);
 
     // Visit the unfiltered list (persisted), then search: the user deletes from
     // the search, so the unfiltered variant is no longer the loaded one.

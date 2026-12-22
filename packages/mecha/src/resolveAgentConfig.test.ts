@@ -18,6 +18,30 @@ const snapshot = (overrides: Partial<AgentConfigSnapshot> = {}): AgentConfigSnap
 });
 
 describe('resolveAgentConfig without a host', () => {
+  it('normalizes a historical chat topic mode and stored config to Agent mode', () => {
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1' },
+      snapshot({
+        agent: { visibility: 'public', workspaceId: 'ws' },
+        canManage: false,
+        chatConfig: { enableAgentMode: false },
+        conversationMode: 'chat',
+      }),
+    );
+    expect(resolved.chatConfig.enableAgentMode).toBe(true);
+    expect(resolved.chatConfig.toolMode).toBe('agent');
+  });
+
+  it('preserves a focused custom toolset when the parent topic is Agent', () => {
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1', isSubAgent: true },
+      snapshot({
+        chatConfig: { toolMode: 'custom' },
+        conversationMode: 'agent',
+      }),
+    );
+    expect(resolved.chatConfig.toolMode).toBe('custom');
+  });
   it('resolves a regular agent from a hand-built snapshot', () => {
     const resolved = resolveAgentConfig({ agentId: 'agt_1' }, snapshot());
 
@@ -59,7 +83,7 @@ describe('resolveAgentConfig without a host', () => {
     expect(resolved.plugins).toContain('lobe-web-browsing');
   });
 
-  it('treats auto entries as enabled in Chat and Custom modes while keeping disabled entries excluded', () => {
+  it('treats auto entries as enabled in Custom mode while normalizing legacy enableAgentMode=false to Agent activator mode', () => {
     const plugins = [
       { identifier: 'lobe-image-generation', mode: 'auto' },
       { builtinOverride: true, identifier: 'lobe-task', mode: 'auto' },
@@ -74,7 +98,7 @@ describe('resolveAgentConfig without a host', () => {
           chatConfig: { enableAgentMode: false } as never,
         }),
       ).plugins,
-    ).toEqual(['lobe-image-generation', 'lobe-task']);
+    ).toEqual([]);
 
     expect(
       resolveAgentConfig(
@@ -107,19 +131,44 @@ describe('resolveAgentConfig without a host', () => {
     expect(resolved.plugins).toEqual(['lobe-local-system']);
   });
 
-  it('applies a workspace member mode override onto the chat config', () => {
+  it('leaves enableAgentMode unset when no chatConfig mode is stored', () => {
     const resolved = resolveAgentConfig(
       { agentId: 'agt_1' },
       snapshot({
         agent: { visibility: 'public', workspaceId: 'ws_1' },
         canManage: false,
-        memberModeOverride: false,
       }),
     );
 
-    // The override only applies to a public workspace agent the caller cannot
-    // manage — the shape the server has to reproduce for a gateway run.
-    expect(resolved.chatConfig.enableAgentMode).toBe(false);
+    expect(resolved.chatConfig.enableAgentMode).toBeUndefined();
+  });
+
+  it('strips legacy Chat-mode sampling overrides from ordinary Agent runs', () => {
+    const storedParams = {
+      forkedFromIdentifier: 'market-agent',
+      frequency_penalty: 0.4,
+      max_tokens: 512,
+      presence_penalty: 0.3,
+      reasoning_effort: 'high',
+      temperature: 0.2,
+      top_p: 0.8,
+    };
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1' },
+      snapshot({
+        agentConfig: {
+          model: 'gpt-5',
+          params: storedParams,
+          provider: 'openai',
+          systemRole: 'You are helpful.',
+        } as never,
+        chatConfig: { enableMaxTokens: true, enableReasoningEffort: true } as never,
+      }),
+    );
+
+    expect(resolved.agentConfig.params).toEqual({ forkedFromIdentifier: 'market-agent' });
+    expect(storedParams.temperature).toBe(0.2);
+    expect(storedParams.max_tokens).toBe(512);
   });
 
   it('lets a collaborative builtin member keep their own model, even as a manager', () => {
@@ -169,20 +218,6 @@ describe('resolveAgentConfig without a host', () => {
     expect(resolved.agentConfig.model).toBe('gpt-5');
   });
 
-  it('ignores a member mode override when the caller can manage the agent', () => {
-    const resolved = resolveAgentConfig(
-      { agentId: 'agt_1' },
-      snapshot({
-        agent: { visibility: 'public', workspaceId: 'ws_1' },
-        canManage: true,
-        memberModeOverride: false,
-      }),
-    );
-
-    // A manager reads the shared row, so their own member pick stays dormant.
-    expect(resolved.chatConfig.enableAgentMode).toBeUndefined();
-  });
-
   it('lets a per-call model override outrank the member pick and the shared default', () => {
     const resolved = resolveAgentConfig(
       { agentId: 'agt_1', modelOverride: { model: 'pinned-model' } },
@@ -196,6 +231,79 @@ describe('resolveAgentConfig without a host', () => {
     // Model is pinned by the call; provider still comes from the member pick.
     expect(resolved.agentConfig.model).toBe('pinned-model');
     expect(resolved.agentConfig.provider).toBe('anthropic');
+  });
+
+  describe('heterogeneous agents', () => {
+    const heteroSnapshot = (overrides: Partial<AgentConfigSnapshot> = {}) =>
+      snapshot({
+        agent: { visibility: 'public', workspaceId: 'ws_1' },
+        agentConfig: {
+          agencyConfig: {
+            heterogeneousProvider: { effort: 'high', model: 'opus', type: 'claude-code' },
+          },
+          model: 'claude-code',
+          provider: 'claude-code',
+        } as never,
+        canManage: false,
+        ...overrides,
+      });
+
+    it('applies a member model pick to the CLI model and keeps the runtime wrapper', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({ memberModelOverride: { model: 'sonnet', provider: 'claude-code' } }),
+      );
+
+      // The wrapper model routes the run to the CLI; replacing it with `sonnet`
+      // would make the run look like an ordinary chat model.
+      expect(resolved.agentConfig.model).toBe('claude-code');
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider).toMatchObject({
+        effort: 'high',
+        model: 'sonnet',
+        type: 'claude-code',
+      });
+    });
+
+    it('keeps the shared CLI model for a manager', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({
+          canManage: true,
+          memberModelOverride: { model: 'sonnet', provider: 'claude-code' },
+        }),
+      );
+
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider?.model).toBe('opus');
+    });
+
+    it('keeps the shared CLI model under a fixed policy', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({
+          agentConfig: {
+            agencyConfig: {
+              heterogeneousProvider: { model: 'opus', type: 'claude-code' },
+              modelSelectionPolicy: 'fixed',
+            },
+            model: 'claude-code',
+            provider: 'claude-code',
+          } as never,
+          memberModelOverride: { model: 'sonnet', provider: 'claude-code' },
+        }),
+      );
+
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider?.model).toBe('opus');
+    });
+
+    it('ignores a member pick made for another runtime', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({ memberModelOverride: { model: 'gpt-5', provider: 'openai' } }),
+      );
+
+      expect(resolved.agentConfig.model).toBe('claude-code');
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider?.model).toBe('opus');
+    });
   });
 
   it('keeps a user-customized system role on a builtin row over the runtime one', () => {

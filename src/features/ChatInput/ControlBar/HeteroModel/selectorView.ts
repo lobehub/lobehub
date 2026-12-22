@@ -46,6 +46,7 @@ export interface SelectorView {
   dimensions: SelectorDimension[];
   isCatalogModel: boolean;
   isFastSpeed: boolean;
+  /** Effective effort to carry over when a pick replaces a legacy model slug. */
   legacyEffort?: HeterogeneousReasoningEffort;
   model: string;
   /** Where the current model comes from; shown on the catalog model submenu too. */
@@ -67,15 +68,36 @@ export type SelectorShape =
 export const resolveSelectorShape = (
   provider: HeterogeneousProviderConfig | undefined,
   enabled: boolean,
+  {
+    member = false,
+    modelLocked = false,
+  }: {
+    /** A Workspace member: the Agent-level mode is not theirs to change. */
+    member?: boolean;
+    /** The model shows but cannot change (see `buildSelectorView`). */
+    modelLocked?: boolean;
+  } = {},
 ): SelectorShape => {
-  const capability = getHeteroSelectorCapability(provider?.type);
-  if (!provider || !enabled || !capability || Object.keys(capability).length === 0) {
+  const fullCapability = getHeteroSelectorCapability(provider?.type);
+  // Under API auth the model is the Agent's API binding and a pick here would be
+  // ignored at run time; reasoning still follows that bound model.
+  const apiBound = provider?.authMode === 'api';
+  const capability =
+    fullCapability && (apiBound || (member && fullCapability.mode))
+      ? {
+          ...fullCapability,
+          ...(apiBound && { model: undefined }),
+          ...(member && { mode: undefined }),
+        }
+      : fullCapability;
+  const dimensions = Object.values(capability ?? {}).filter(Boolean);
+  if (!provider || !enabled || !capability || dimensions.length === 0) {
     return { kind: 'none' };
   }
 
   const hasOtherDimensions = !!capability.effort || !!capability.mode || !!capability.speed;
 
-  if (capability.model?.source === 'catalog' && !hasOtherDimensions) {
+  if (capability.model?.source === 'catalog' && !hasOtherDimensions && !modelLocked) {
     return { capability: { ...capability, model: capability.model }, kind: 'catalog' };
   }
 
@@ -130,10 +152,16 @@ export const buildSelectorView = ({
   models,
   provider,
   t,
+  modelLocked,
   topicPin,
   topicScoped = false,
 }: {
   capability: HeteroSelectorCapability;
+  /**
+   * Why the model cannot change here (a Workspace Agent that fixes it). The
+   * model then shows as a single disabled entry carrying this reason.
+   */
+  modelLocked?: string;
   models?: HeterogeneousAgentModel[];
   /** The effective config, with any topic pins already applied. */
   provider: HeterogeneousProviderConfig;
@@ -143,24 +171,41 @@ export const buildSelectorView = ({
   /** Whether a topic is active, so picks write to it instead of the Agent. */
   topicScoped?: boolean;
 }): SelectorView => {
+  // Under API auth the model is the bound one (`apiConfig.model`), not a CLI
+  // selection; dependent options such as reasoning levels follow it even when
+  // the model itself is not offered here.
   const configuredModel =
-    capability.model?.resolve(provider) ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
+    (provider.authMode === 'api' ? provider.apiConfig?.model : undefined) ??
+    capability.model?.resolve(provider) ??
+    HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const variant =
     provider.type === 'antigravity' ? findAntigravityVariant(models, configuredModel) : undefined;
   const model = variant?.model.id ?? configuredModel;
-  const effort = variant?.effort ?? capability.effort?.resolve(provider);
+  const catalogModel =
+    provider.type === 'antigravity'
+      ? (variant?.model ?? models?.find(({ id }) => id === model))
+      : undefined;
+  const configuredEffort = capability.effort?.resolve(provider);
+  // ACP sets the model first, then applies an explicit tier only if the model offers it.
+  // Until the device confirms the model, preserve the configured choice.
+  const useModelEffort =
+    catalogModel &&
+    (!configuredEffort ||
+      configuredEffort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION ||
+      !catalogModel.effortLevels?.includes(configuredEffort));
+  const effort = useModelEffort
+    ? (variant?.effort ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION)
+    : configuredEffort;
   const mode = capability.mode?.resolve(provider);
   const speed = capability.speed?.resolve(provider) ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const isFastSpeed = speed === 'fast' || speed === 'ultrafast';
 
   const defaultLabel = t('heteroAgent.modelSelector.default');
-  const catalogLabel =
-    provider.type === 'antigravity' ? models?.find(({ id }) => id === model)?.label : undefined;
-  const modelLabel = catalogLabel ?? getModelLabel(model, defaultLabel);
+  const modelLabel = catalogModel?.label ?? getModelLabel(model, defaultLabel);
   const effortLabelKeys = getEffortLabelKeys(provider.type);
   const effortLabel = effort ? t(effortLabelKeys[effort]) : undefined;
   const modeLabel = mode ? t(getModeLabelKey(mode)) : undefined;
-  const isCatalogModel = capability.model?.source === 'catalog';
+  const isCatalogModel = capability.model?.source === 'catalog' && !modelLocked;
   const isModeOnly =
     !!capability.mode && !capability.model && !capability.effort && !capability.speed;
 
@@ -181,7 +226,16 @@ export const buildSelectorView = ({
 
   const dimensions: SelectorDimension[] = [];
 
-  if (capability.model && !isCatalogModel) {
+  if (capability.model && modelLocked) {
+    dimensions.push({
+      current: model,
+      key: 'model',
+      label: t('heteroAgent.modelSelector.model'),
+      options: [{ desc: modelLocked, disabled: true, label: modelLabel, value: model }],
+      source: modelLocked,
+      valueLabel: modelLabel,
+    });
+  } else if (capability.model && !isCatalogModel) {
     const baseOptions: SelectorDimensionOption[] = [
       { label: defaultLabel, value: HETEROGENEOUS_AGENT_DEFAULT_SELECTION },
       ...getStaticModelOptions(provider.type),
@@ -222,7 +276,7 @@ export const buildSelectorView = ({
       current: effort,
       key: 'reasoning',
       label: t('heteroAgent.modelSelector.reasoning'),
-      source: variant ? modelSource : getSource(topicPin?.effort !== undefined),
+      source: variant && useModelEffort ? modelSource : getSource(topicPin?.effort !== undefined),
       options: [
         { label: defaultLabel, value: HETEROGENEOUS_AGENT_DEFAULT_SELECTION },
         ...levels.map((level) => ({
@@ -281,7 +335,7 @@ export const buildSelectorView = ({
     dimensions,
     isCatalogModel,
     isFastSpeed,
-    legacyEffort: variant?.effort,
+    legacyEffort: variant ? effort : undefined,
     model,
     speed,
     modelSource,
@@ -293,7 +347,6 @@ export const buildSelectorView = ({
               : (modeLabel ?? defaultLabel),
         }
       : getTriggerLabel({
-          defaultConfigLabel: t('heteroAgent.modelSelector.defaultConfig'),
           defaultModelLabel: t('heteroAgent.modelSelector.defaultModel'),
           defaultReasoningLabel: t('heteroAgent.modelSelector.defaultReasoning'),
           effort,

@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 
 import EnvironmentForm from './EnvironmentForm';
 import EnvironmentSummary from './EnvironmentSummary';
@@ -76,7 +77,12 @@ const EnvironmentDetailPage = memo<EnvironmentDetailPageProps>(
 
     const back = (
       <Flexbox horizontal>
-        <Button icon={<Icon icon={ArrowLeftIcon} />} size={'small'} type={'text'} onClick={onBack}>
+        <Button
+          icon={<Icon icon={ArrowLeftIcon} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={onBack}
+        >
           {t('environments.detail.back')}
         </Button>
       </Flexbox>
@@ -117,7 +123,7 @@ const EnvironmentDetailPage = memo<EnvironmentDetailPageProps>(
         {back}
         <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.header)}>
           <span {...stylex.props(styles.iconTile)}>
-            <Github size={20} />
+            <Github size={ICON_SIZE.xl} />
           </span>
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Text ellipsis fontSize={18} weight={600}>
@@ -148,8 +154,8 @@ const EnvironmentDetailPage = memo<EnvironmentDetailPageProps>(
         {/* Said plainly, rather than letting someone discover it by typing
             into a field whose save would be refused. */}
         {!canEdit && (
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Icon icon={LockIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+          <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 12 }}>
+            <Icon icon={LockIcon} style={{ color: cssVar.colorTextTertiary }} />
             <Text fontSize={12} type={'secondary'}>
               {t('environments.visibility.readonlyHint')}
             </Text>

@@ -81,7 +81,7 @@ const BranchNameContent = ({ branch, defaultName, holder, onDone }: BranchNameCo
       </Flexbox>
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button onClick={() => finish(undefined)}>{tCommon('cancel')}</Button>
-        <Button disabled={!value.trim()} type={'primary'} onClick={submit}>
+        <Button disabled={!value.trim()} variant={'primary'} onClick={submit}>
           {tDevice('workingDirectory.occupiedBranchConfirm')}
         </Button>
       </Flexbox>
@@ -117,7 +117,7 @@ const SwitchRiskContent = ({ onDone, running, uncommitted }: SwitchRiskContentPr
       </Flexbox>
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button onClick={() => finish(false)}>{tCommon('cancel')}</Button>
-        <Button danger={uncommitted > 0} type={'primary'} onClick={() => finish(true)}>
+        <Button danger={uncommitted > 0} variant={'primary'} onClick={() => finish(true)}>
           {tDevice('workingDirectory.switchRiskConfirm')}
         </Button>
       </Flexbox>

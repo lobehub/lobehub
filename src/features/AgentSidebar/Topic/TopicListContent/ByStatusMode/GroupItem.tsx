@@ -42,10 +42,16 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
     <AccordionItem value={id}>
       <AccordionHeader>
         <AccordionTrigger style={sectionTriggerStyle}>
-          <Flexbox horizontal align="center" gap={6} height={24} style={{ overflow: 'hidden' }}>
+          <Flexbox
+            horizontal
+            align="center"
+            gap={6}
+            height={24}
+            style={{ fontSize: 12, overflow: 'hidden' }}
+          >
             {statusIcon && (
               <Center flex={'none'} height={16} width={16}>
-                <Icon color={statusIcon.color} icon={statusIcon.icon} size={{ size: 13 }} />
+                <Icon color={statusIcon.color} icon={statusIcon.icon} />
               </Center>
             )}
             <Text ellipsis fontSize={12} style={{ flex: 1 }} type={'secondary'} weight={500}>
@@ -67,6 +73,7 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
               showWorkingDirectory={!scope}
               status={topic.status}
               title={topic.title}
+              trigger={topic.trigger}
               userId={topic.userId}
             />
           ))}

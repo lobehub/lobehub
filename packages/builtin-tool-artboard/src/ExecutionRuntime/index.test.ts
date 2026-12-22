@@ -71,6 +71,8 @@ const thread = (overrides: Partial<ArtboardCommentThreadView> = {}): ArtboardCom
   pageId: 'abp_1',
   replies: [],
   resolvedAt: null,
+  stale: false,
+  unread: false,
   ...overrides,
 });
 
@@ -80,7 +82,7 @@ describe('ArtboardExecutionRuntime', () => {
       artboard: snapshot(),
       changedIds: ['abg_1', 'brd-1'],
       ok: true,
-      task: { createdTask: true, identifier: 'PRJ-3' },
+      task: { identifier: 'PRJ-3' },
     });
     const onWorkRegistration = vi.fn();
     const result = await new ArtboardExecutionRuntime(service({ create })).createArtboard(
@@ -292,6 +294,7 @@ describe('ArtboardExecutionRuntime', () => {
           ],
           questions: [
             {
+              answered: false,
               boardId: 'brd-1',
               content: '能跳过吗？',
               groupId: null,

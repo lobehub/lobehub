@@ -5,6 +5,7 @@ import { lazy, memo, Suspense, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
 import BriefIcon from '@/features/DailyBrief/BriefIcon';
 import BriefPriorityIcon from '@/features/DailyBrief/BriefPriorityIcon';
@@ -139,7 +140,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
     <Flexbox className={bare ? undefined : styles.section}>
       <Button
         className={cx(styles.row, bare && styles.bareRow, compact && styles.rowCompact)}
-        type={'text'}
+        variant={'ghost'}
         onClick={toggle}
       >
         <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -175,7 +176,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
           <Icon
             color={cssVar.colorTextQuaternary}
             icon={expanded ? ChevronDownIcon : ChevronRightIcon}
-            size={14}
+            size={ICON_SIZE.sm}
           />
         </Flexbox>
       </Button>
@@ -243,7 +244,7 @@ const NewsList = memo<NewsListProps>(({ bare, news, showTime }) => {
       ))}
       {collapsed && (
         <Button
-          type={'text'}
+          variant={'ghost'}
           className={cx(
             styles.row,
             styles.bareRow,

@@ -92,6 +92,7 @@ async function readRouterSources() {
       'collaborationRoutes.tsx',
       'evalRoutes.tsx',
       'marketplaceRoutes.tsx',
+      'legacySettingsRoutes.tsx',
     ].map((filename) => readFile(path.join(process.cwd(), 'src/spa/router', filename), 'utf8')),
   );
 }
@@ -223,7 +224,7 @@ describe('desktop router shared definition', () => {
   });
 
   it.each(mainAreaVariants)(
-    '%s exposes project channel, task, goal, dashboard, and acceptance workspaces',
+    '%s exposes project task, goal, dashboard, and acceptance workspaces',
     (_, factory) => {
       const projectRoute = factory().find((route) => route.path === 'project/:projectId');
       const projectIndexRoute = projectRoute?.children?.find((route) => route.index);
@@ -234,8 +235,6 @@ describe('desktop router shared definition', () => {
       expect(projectPaths).toEqual([
         'topic/:topicId?',
         'conversation/:topicId?',
-        'channels/:channelId',
-        'channels/:channelId/settings',
         'tasks',
         'settings/:section?',
         'goals',
@@ -249,37 +248,11 @@ describe('desktop router shared definition', () => {
         );
         expect(matches?.at(-1)?.params.section).toBe(section);
       }
-      // A project's Channel opens inside the project, beside its sidebar.
-      const channelMatches = matchRoutes(
-        createMainAreaRoutes(factory),
-        '/project/project-1/channels/chn_1',
-      );
-      expect(channelMatches?.at(-1)?.params.channelId).toBe('chn_1');
-      // A thread page stays inside its Channel's route, so the Channel page keeps rendering it.
-      const threadMatches = matchRoutes(
-        createMainAreaRoutes(factory),
-        '/project/project-1/channels/chn_1/threads/cht_1',
-      );
-      expect(threadMatches?.at(-2)?.route.path).toBe('channels/:channelId');
-      expect(threadMatches?.at(-1)?.params).toMatchObject({
-        channelId: 'chn_1',
-        threadId: 'cht_1',
-      });
       // The project root is its home page (composer + overview), not a redirect.
       expect(
         (projectIndexRoute?.element as ReactElement<{ to?: string }> | undefined)?.props.to,
       ).toBeUndefined();
       expect(projectIndexRoute?.handle?.meta?.titleKey).toBe('project:sections.home');
-    },
-  );
-
-  it.each(mainAreaVariants)(
-    '%s opens a Channel thread as a page under its Channel',
-    (_, factory) => {
-      const matches = matchRoutes(createMainAreaRoutes(factory), '/channels/chn_1/threads/cht_1');
-
-      expect(matches?.at(-2)?.route.path).toBe(':channelId');
-      expect(matches?.at(-1)?.params).toMatchObject({ channelId: 'chn_1', threadId: 'cht_1' });
     },
   );
 
@@ -339,6 +312,34 @@ describe('desktop router shared definition', () => {
       const matches = matchRoutes(createMainAreaRoutes(factory), `/settings/memory/${section}`);
       expect(matches?.map((match) => match.route.path)).toContain('settings');
       expect(matches?.at(-1)?.route.path).toBe(section);
+    }
+  });
+
+  it.each(mainAreaVariants)(
+    '%s mounts the memory pages at /memory, in a space too',
+    (_, factory) => {
+      for (const prefix of ['', '/acme']) {
+        const home = matchRoutes(createMainAreaRoutes(factory), `${prefix}/memory`);
+        expect(home?.map((match) => match.route.path)).toContain('memory');
+        expect(home?.at(-1)?.route.index).toBe(true);
+
+        for (const section of ['identities', 'preferences', 'contexts', 'activities', 'rules']) {
+          const matches = matchRoutes(createMainAreaRoutes(factory), `${prefix}/memory/${section}`);
+          expect(matches?.map((match) => match.route.path)).not.toContain('settings');
+          expect(matches?.at(-1)?.route.path).toBe(section);
+        }
+      }
+    },
+  );
+
+  it.each(mainAreaVariants)('%s opens the skills landing at the bare /skills', (_, factory) => {
+    for (const prefix of ['', '/acme']) {
+      const index = matchRoutes(createMainAreaRoutes(factory), `${prefix}/skills`);
+      expect(index?.map((match) => match.route.path)).toContain('skills');
+      expect(index?.at(-1)?.route.index).toBe(true);
+
+      const detail = matchRoutes(createMainAreaRoutes(factory), `${prefix}/skills/skill-1`);
+      expect(detail?.at(-1)?.route.path).toBe(':id');
     }
   });
 

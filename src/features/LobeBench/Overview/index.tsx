@@ -7,6 +7,7 @@ import { Beaker, Database, ImportIcon, Plus } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { openCreateBenchmarkModal } from '@/features/LobeBench/BenchmarkModal';
 import { pickRankedSet, rankContenders } from '@/features/LobeBench/benchmarkRanking';
 import { BenchmarkCard, ExperimentCard } from '@/features/LobeBench/DashboardCards';
@@ -145,7 +146,7 @@ const LobeBenchDashboard = memo(() => {
           <Button
             icon={ImportIcon}
             style={{ marginTop: 16 }}
-            type="primary"
+            variant="primary"
             onClick={() => importDataset()}
           >
             {t('dataset.import.title')}
@@ -164,7 +165,7 @@ const LobeBenchDashboard = memo(() => {
           </Text>
           <Text type={'secondary'}>{t('lobeBench.subtitle')}</Text>
         </Flexbox>
-        <Button icon={Plus} type={'primary'} onClick={createBenchmark}>
+        <Button icon={Plus} variant={'primary'} onClick={createBenchmark}>
           {t('lobeBench.overview.createBenchmark')}
         </Button>
       </Flexbox>
@@ -260,7 +261,7 @@ const LobeBenchDashboard = memo(() => {
                   to={`${LOBE_BENCH_PATH}/datasets/${dataset.id}`}
                 >
                   <div className={stylex.props(styles.datasetIcon).className}>
-                    <Database size={16} style={{ color: cssVar.colorTextSecondary }} />
+                    <Database size={ICON_SIZE.md} style={{ color: cssVar.colorTextSecondary }} />
                   </div>
                   <Flexbox gap={2} style={{ minWidth: 0 }}>
                     <Text ellipsis weight={500}>

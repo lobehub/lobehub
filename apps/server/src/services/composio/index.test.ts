@@ -134,19 +134,23 @@ describe('ComposioService.getComposioManifests', () => {
     ]);
     mockPlugins([pluginRow('slack')]);
 
-    const manifests = await service().getComposioManifests('agent-1', {
-      identifiers: ['gmail', 'not-composio'],
-    });
+    const manifests = await service().getComposioManifests(
+      { agentId: 'agent-1' },
+      { identifiers: ['gmail', 'not-composio'] },
+    );
 
     expect(mocks.connectorQuery).not.toHaveBeenCalled();
-    expect(mocks.connectorQueryByIdentifiers).toHaveBeenCalledWith(['gmail'], 'agent-1');
+    expect(mocks.connectorQueryByIdentifiers).toHaveBeenCalledWith(['gmail'], {
+      agentId: 'agent-1',
+    });
     expect(manifests.map((m) => m.identifier)).toEqual(['gmail']);
   });
 
   it('reads nothing when no requested identifier is a Composio app', async () => {
-    const manifests = await service().getComposioManifests('agent-1', {
-      identifiers: ['deepwiki'],
-    });
+    const manifests = await service().getComposioManifests(
+      { agentId: 'agent-1' },
+      { identifiers: ['deepwiki'] },
+    );
 
     expect(manifests).toEqual([]);
     expect(mocks.connectorQuery).not.toHaveBeenCalled();
@@ -260,6 +264,82 @@ describe('ComposioService.getComposioManifests', () => {
   it('returns empty when there are no composio connections in either source', async () => {
     const manifests = await service().getComposioManifests();
     expect(manifests).toEqual([]);
+  });
+
+  it('filters the legacy mirrors from the installed plugins already read this turn', async () => {
+    const installedPlugins = Promise.resolve([
+      pluginRow('gmail'),
+      pluginRow('slack'),
+      { customParams: {}, identifier: 'gmail', manifest: { api: [], meta: {} } },
+    ] as never);
+
+    const manifests = await service().getComposioManifests({}, { installedPlugins });
+
+    expect(manifests.map((m) => m.identifier)).toEqual(['gmail', 'slack']);
+    // Personal scope: every installed row is this user's, so no mirror read.
+    expect(mocks.pluginQuery).not.toHaveBeenCalled();
+    // The account owner falls back to the service user, whose row these are.
+    const [mirrors] = mocks.connectorPickLegacyMirrors.mock.calls.at(-1)!;
+    expect(mirrors.map((m: any) => m.ownerUserId)).toEqual(['user-1', 'user-1']);
+  });
+
+  it('builds manifests from connector rows already resolved this turn', async () => {
+    mocks.connectorToolQueryAll.mockResolvedValue([
+      {
+        description: 'Send an email',
+        inputSchema: { properties: { to: {} }, type: 'object' },
+        toolName: 'GMAIL_SEND_EMAIL',
+        userConnectorId: 'conn-gmail',
+      },
+    ]);
+
+    const manifests = await service().getComposioManifests(
+      {},
+      { connectors: Promise.resolve([activeConnectorRow()] as never) },
+    );
+
+    expect(manifests.map((m) => m.identifier)).toEqual(['gmail']);
+    expect(mocks.connectorQuery).not.toHaveBeenCalled();
+  });
+
+  it('resolves live when an identifier filter is given, ignoring shared rows', async () => {
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([activeConnectorRow()]);
+    mocks.connectorToolQueryAll.mockResolvedValue([
+      {
+        description: 'Send an email',
+        inputSchema: { properties: { to: {} }, type: 'object' },
+        toolName: 'GMAIL_SEND_EMAIL',
+        userConnectorId: 'conn-gmail',
+      },
+    ]);
+
+    const manifests = await service().getComposioManifests(
+      {},
+      {
+        connectors: Promise.resolve([] as never),
+        identifiers: ['gmail'],
+      },
+    );
+
+    expect(manifests.map((m) => m.identifier)).toEqual(['gmail']);
+    expect(mocks.connectorQueryByIdentifiers).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the live mirror read in a workspace, where rows carry their author', async () => {
+    mockPlugins([pluginRow('gmail')]);
+    const workspaceService = new ComposioService({
+      db: {} as any,
+      userId: 'member-1',
+      workspaceId: 'ws-1',
+    });
+
+    const manifests = await workspaceService.getComposioManifests(
+      {},
+      { installedPlugins: Promise.resolve([]) },
+    );
+
+    expect(manifests.map((m) => m.identifier)).toEqual(['gmail']);
+    expect(mocks.pluginQuery).toHaveBeenCalledTimes(1);
   });
 });
 

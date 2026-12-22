@@ -1,7 +1,6 @@
 import type {
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryIdentityWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
 } from '@lobechat/types';
@@ -12,10 +11,6 @@ export interface MemorySource {
   agentId: string | null;
   id: string;
   sessionId: string | null;
-  title: string | null;
-}
-
-export interface DisplayExperienceMemory extends UserMemoryExperienceWithoutVectors {
   title: string | null;
 }
 

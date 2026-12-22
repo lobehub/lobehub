@@ -8,11 +8,16 @@ import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceA
 import { AgentModel } from '@/database/models/agent';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { WorkspaceUserSettingsModel } from '@/database/models/workspaceUserSettings';
+import { HomeRepository } from '@/database/repositories/home';
+import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { EditLockService } from '@/server/services/editLock';
 import { assertCanEditResource } from '@/server/services/resourcePermission';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
+
+import { TEAM_PINS_RETIRED_AT } from './_helpers/sidebarPin';
 
 /**
  * Per-user preferences scoped to the current workspace. Every procedure is
@@ -23,10 +28,15 @@ import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermiss
 const workspaceUserSettingsProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   if (!ctx.workspaceId) {
-    throw new TRPCError({
+    // Expected when a client still holds a workspace the request was downgraded
+    // from (left, removed or deleted): keep it out of the error log.
+    const error = new TRPCError({
+      cause: new Error('workspace_user_settings is workspace-scoped; no workspace on this request'),
       code: 'BAD_REQUEST',
       message: 'workspace_user_settings is workspace-scoped; no workspace on this request',
     });
+    markSilentTRPCErrorLog(error.cause);
+    throw error;
   }
   return opts.next({
     ctx: {
@@ -47,6 +57,48 @@ const workspaceUserSettingsProcedure = wsCompatProcedure.use(serverDatabase).use
 // type layer already constrains the write paths.
 const preferencePatchSchema = z.object({}).passthrough().partial();
 
+/**
+ * Set a member's sidebar up from the workspace the first time their
+ * preference is read (lazy, so every way of joining a workspace is covered):
+ *
+ * - A member who joined while team pins were shown
+ *   ({@link TEAM_PINS_RETIRED_AT}) keeps them as their own pins, after the
+ *   pins they already had — nothing they saw disappears.
+ * - Anyone else gets the workspace's recommended Agents added to their
+ *   sidebar, unpinned.
+ *
+ * A failure only logs: the sidebar then shows the member's own choices and
+ * the next read tries again.
+ */
+const initializeSidebar = async (
+  ctx: {
+    serverDB: LobeChatDatabase;
+    userId: string;
+    workspaceId: string;
+    workspaceUserSettingsModel: WorkspaceUserSettingsModel;
+  },
+  preference: WorkspaceUserPreference,
+): Promise<WorkspaceUserPreference> => {
+  try {
+    const joinedAt = await ctx.workspaceUserSettingsModel.getJoinedAt();
+    if (!joinedAt) return preference;
+
+    const homeRepository = new HomeRepository(ctx.serverDB, ctx.userId, ctx.workspaceId);
+    if (joinedAt < TEAM_PINS_RETIRED_AT) {
+      // Settled even without team pins: such a member never gets the
+      // recommended list, so a later read has nothing to add.
+      const pinIds = await homeRepository.getTeamPinnedIds();
+      return await ctx.workspaceUserSettingsModel.initializeSidebar({ final: true, pinIds });
+    }
+
+    const listIds = await homeRepository.getRecommendedIds();
+    return await ctx.workspaceUserSettingsModel.initializeSidebar({ listIds });
+  } catch (error) {
+    console.error('[workspaceUserSettings:initializeSidebar]', error);
+    return preference;
+  }
+};
+
 export const workspaceUserSettingsRouter = router({
   /**
    * Fetch the caller's preference for the current workspace. Returns an
@@ -56,7 +108,10 @@ export const workspaceUserSettingsRouter = router({
   getPreference: workspaceUserSettingsProcedure.query(
     async ({ ctx }): Promise<WorkspaceUserPreference> => {
       try {
-        return await ctx.workspaceUserSettingsModel.getPreference();
+        const preference = await ctx.workspaceUserSettingsModel.getPreference();
+        if (preference.sidebarInitialized) return preference;
+
+        return await initializeSidebar(ctx, preference);
       } catch (error) {
         console.error('[workspaceUserSettings:getPreference]', error);
         throw new TRPCError({

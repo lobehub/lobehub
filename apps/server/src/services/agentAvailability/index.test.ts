@@ -21,7 +21,12 @@ vi.mock('@/database/models/agent', () => ({
           agencyConfig: mocks.routed.includes(id)
             ? { heterogeneousProvider: { type: 'claude-code' } }
             : id === 'own-login'
-              ? { heterogeneousProvider: { env: { ANTHROPIC_API_KEY: 'sk' }, type: 'claude-code' } }
+              ? {
+                  heterogeneousProvider: {
+                    env: { ANTHROPIC_API_KEY: 'sk' },
+                    type: 'claude-code',
+                  },
+                }
               : null,
           id,
         }));

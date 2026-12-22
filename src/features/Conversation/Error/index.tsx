@@ -15,6 +15,8 @@ import { type AlertProps, Block, Highlighter, Skeleton, toast } from '@lobehub/u
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHeteroAccountSwitchAction } from '@/business/client/heteroQuota/useHeteroAccountSwitchAction';
+import { useHeteroRateLimitUpgradeAction } from '@/business/client/heteroQuota/useHeteroRateLimitUpgradeAction';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
@@ -51,6 +53,14 @@ import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 // Re-export so existing barrel consumers (ContentBlock, message action bar) can
 // keep importing the guard from '@/features/Conversation/Error'.
 export { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+
+const providerCredentialErrorTypes = new Set<unknown>([
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
+]);
 
 interface ErrorMessageData {
   error?: ChatMessageError | null;
@@ -149,6 +159,10 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
+const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
+  loading,
+  ssr: false,
+});
 const ClientLlmWaitingCard = dynamic(() => import('./ClientLlmWaitingCard'), {
   loading,
   ssr: false,
@@ -456,6 +470,29 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       ? readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: sessionErrorBody })
       : undefined;
 
+    // Where another account of the user's can take the run, continuing on it
+    // replaces handing the topic off. Waiting is an explicit choice, as for the hand-off.
+    const canContinueRateLimited = isRateLimitError && canRetry && !conversationTopicScheduled;
+    const switchAccountAction = useHeteroAccountSwitchAction({
+      agentId: conversationAgentId,
+      agentType: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.agentType
+        : undefined,
+      enabled: canContinueRateLimited,
+      onSwitched: () => void handleHeterogeneousRetry(),
+      topicId: conversationTopicId ?? undefined,
+    });
+
+    const upgradeAction = useHeteroRateLimitUpgradeAction({
+      agentType: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.agentType
+        : undefined,
+      enabled: isRateLimitError,
+      message: isHeterogeneousAgentStatusGuideError(sessionErrorBody)
+        ? sessionErrorBody.message
+        : undefined,
+    });
+
     const schedule: HeterogeneousAgentScheduleState | undefined = isRateLimitError
       ? {
           isScheduled: conversationTopicScheduled,
@@ -492,6 +529,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           // from the topic state; opening or closing the picker consumes nothing.
           isRateLimitError &&
           !conversationTopicScheduled &&
+          !switchAccountAction &&
           conversationAgentId &&
           conversationTopicId
             ? () =>
@@ -512,6 +550,8 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           ),
         onRetry: () => void handleHeterogeneousRetry(),
         schedule,
+        switchAccountAction: canContinueRateLimited ? switchAccountAction : undefined,
+        upgradeAction: isRateLimitError ? upgradeAction : undefined,
       };
 
       // A deleted worktree is recoverable from the card itself (back to the
@@ -545,6 +585,20 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         />
       );
     }
+
+    // A run the device refused: the device's reason is the headline.
+    if (error?.type === ChatErrorType.DeviceRejected)
+      return (
+        <DeviceRejectedCard
+          reason={
+            // A rejection without a reason carries the bare code, which is no reason.
+            typeof error.message === 'string' && error.message !== 'DEVICE_REJECTED'
+              ? error.message
+              : undefined
+          }
+          onRetry={canRetry ? handleManualRetry : undefined}
+        />
+      );
 
     if (enableBusinessFeatures && businessChatErrorMessageExtra)
       return businessChatErrorMessageExtra;
@@ -632,8 +686,8 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       : undefined;
     if (dedicatedCard) return dedicatedCard;
 
-    if (error?.type?.toString().includes('Invalid')) {
-      return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
+    if (providerCredentialErrorTypes.has(error?.type)) {
+      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
     }
 
     // Show a report action for unknown or fallback-bucket traceable errors.

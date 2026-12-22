@@ -5,12 +5,15 @@ import {
   FileUserIcon,
   GitBranchIcon,
   GraduationCapIcon,
+  InboxIcon,
+  KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquare,
   MessageSquareHeartIcon,
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
+  PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
@@ -69,6 +72,16 @@ const KnowledgeDynamicMeta = lazy(() =>
     default: module.KnowledgeDynamicMeta,
   })),
 );
+const CredentialsDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.CredentialsDynamicMeta,
+  })),
+);
+const AgentSkillDetailDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.AgentSkillDetailDynamicMeta,
+  })),
+);
 const SkillsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.SkillsDynamicMeta,
@@ -92,6 +105,11 @@ const ProfileDynamicMeta = lazy(() =>
 const ChannelDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.ChannelDynamicMeta,
+  })),
+);
+const DeliveriesDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.DeliveriesDynamicMeta,
   })),
 );
 const StatisticsDynamicMeta = lazy(() =>
@@ -138,6 +156,11 @@ const MailDynamicMeta = lazy(() =>
 const AutomationsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.AutomationsDynamicMeta,
+  })),
+);
+const InboxDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.InboxDynamicMeta,
   })),
 );
 const WebhookDynamicMeta = lazy(() =>
@@ -204,6 +227,20 @@ export const agentSkillsRouteMeta = routeMeta({
   titleKey: 'navigation.skills',
 });
 
+export const agentSkillDetailRouteMeta = routeMeta({
+  DynamicMeta: AgentSkillDetailDynamicMeta,
+  icon: SparklesIcon,
+  Skeleton: createSurfaceSkeleton('detail'),
+  titleKey: 'navigation.skills',
+});
+
+export const agentCredentialsRouteMeta = routeMeta({
+  DynamicMeta: CredentialsDynamicMeta,
+  icon: KeyRoundIcon,
+  Skeleton: ProfileSkeleton,
+  titleKey: 'navigation.credentials',
+});
+
 export const agentEngineRouteMeta = routeMeta({
   DynamicMeta: EngineDynamicMeta,
   icon: CpuIcon,
@@ -232,6 +269,13 @@ export const agentMailRouteMeta = routeMeta({
   titleKey: 'navigation.mail',
 });
 
+export const agentInboxRouteMeta = routeMeta({
+  DynamicMeta: InboxDynamicMeta,
+  icon: InboxIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.inbox',
+});
+
 export const agentAutomationsRouteMeta = routeMeta({
   DynamicMeta: AutomationsDynamicMeta,
   icon: ZapIcon,
@@ -257,6 +301,13 @@ export const agentChannelRouteMeta = routeMeta({
 export const agentChannelDetailRouteMeta = routeMeta({
   ...agentChannelRouteMeta,
   Skeleton: AgentChannelDetailSkeleton,
+});
+
+export const agentDeliveriesRouteMeta = routeMeta({
+  DynamicMeta: DeliveriesDynamicMeta,
+  icon: PackageCheckIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.deliveries',
 });
 
 export const agentStatisticsRouteMeta = routeMeta({

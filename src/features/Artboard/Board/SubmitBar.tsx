@@ -78,7 +78,7 @@ const styles = stylex.create({
 const SubmitBar = ({ narrow }: { narrow: boolean }) => {
   const { t } = useTranslation('project');
   const board = useBoard();
-  const submitBatch = useSubmitBatch();
+  const submitBatch = useSubmitBatch(board);
   const { data: threads } = useArtboardComments(board.artboard.id);
   const [submitting, setSubmitting] = useState(false);
   const summary = useMemo(() => summarizeRounds(board.openRounds), [board.openRounds]);
@@ -153,7 +153,7 @@ const SubmitBar = ({ narrow }: { narrow: boolean }) => {
         disabled={summary.undecided > 0}
         loading={submitting}
         shape={'round'}
-        type={'primary'}
+        variant={'primary'}
         {...stylex.props(styles.primary)}
         onClick={submit}
       >

@@ -157,6 +157,46 @@ describe('resolveAgentWorkingDirectory', () => {
     ).toBeUndefined();
   });
 
+  it('does not carry this computer’s paths over to a run on another device', () => {
+    // A desktop user whose agent now runs on a cloud machine: the legacy value
+    // and the home fallback are paths of this Mac, not of the cloud machine.
+    const agencyConfig = cfg({ boundDeviceId: 'cloud-machine', executionTarget: 'device' });
+    const params = {
+      agencyConfig,
+      currentDeviceId: 'my-mac',
+      fallback: '/Users/me',
+      legacyAgentWorkingDirectory: '/Users/me/Desktop',
+    };
+
+    expect(resolveAgentWorkingDirectory(params)).toBeUndefined();
+    // The target device's own default still applies.
+    expect(resolveAgentWorkingDirectory({ ...params, deviceDefaultCwd: '/home/agent' })).toBe(
+      '/home/agent',
+    );
+    // And the agent's own choice for that device wins over everything.
+    expect(
+      resolveAgentWorkingDirectory({
+        ...params,
+        agencyConfig: cfg({ ...agencyConfig, workingDirByDevice: { 'cloud-machine': '/work' } }),
+      }),
+    ).toBe('/work');
+    // Running on this computer still uses its legacy value.
+    expect(
+      resolveAgentWorkingDirectory({ ...params, agencyConfig: cfg({ executionTarget: 'local' }) }),
+    ).toBe('/Users/me/Desktop');
+  });
+
+  it('keeps this computer’s paths while its own device id is not known yet', () => {
+    expect(
+      resolveAgentWorkingDirectory({
+        agencyConfig: cfg({ boundDeviceId: 'some-device', executionTarget: 'device' }),
+        currentDeviceId: undefined,
+        fallback: '/Users/me',
+        legacyAgentWorkingDirectory: '/Users/me/Desktop',
+      }),
+    ).toBe('/Users/me/Desktop');
+  });
+
   it('uses the active worktree from the per-device source entry as the effective cwd', () => {
     const agencyConfig = cfg({
       executionTarget: 'local',

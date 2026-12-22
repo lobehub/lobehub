@@ -1,4 +1,5 @@
 // Built-in control commands register themselves when the steer loop loads.
+import './heteroCancelSteer';
 import './heteroCollaborationMode';
 import './heteroPermissionMode';
 import './heteroStopTask';
@@ -8,8 +9,10 @@ import type {
   AgentPromptInput,
   ClaudeCodeControlRequest,
   ClaudeCodeControlRequestHandle,
+  SpawnAgentHandle,
 } from '@lobechat/heterogeneous-agents/spawn';
 import type { CodexCollaborationMode } from '@lobechat/types';
+import { delay } from 'es-toolkit';
 
 import {
   dispatchHeteroControl,
@@ -93,8 +96,8 @@ interface SteerableHandle {
   ) => ClaudeCodeControlRequestHandle | undefined;
   sendUserMessage?: (prompt: AgentPromptInput, options?: { uuid?: string }) => Promise<boolean>;
   setCollaborationMode?: (mode: CodexCollaborationMode) => Promise<void>;
+  steerCapabilities?: SpawnAgentHandle['steerCapabilities'];
   supportsSteerImageAttachments?: true;
-  supportsSteerImages?: boolean;
 }
 
 const RETRY_MS = 2000;
@@ -102,10 +105,15 @@ const REPORT_ATTEMPTS = 3;
 /** How long the end of a run waits for control handlers still running. */
 const CONTROL_SETTLE_MS = 10_000;
 
-/** The server predates steer delivery, or refuses it for this run: stop asking. */
+/**
+ * The server predates steer delivery, refuses it for this run, or the run has
+ * already ended on the server (`CONFLICT`): stop asking.
+ */
 const isPermanentRefusal = (error: unknown) => {
   const code = (error as { data?: { code?: string } } | undefined)?.data?.code;
-  return code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'BAD_REQUEST';
+  return (
+    code === 'NOT_FOUND' || code === 'FORBIDDEN' || code === 'BAD_REQUEST' || code === 'CONFLICT'
+  );
 };
 
 const isUserMessageReplay = (event: { data?: any; type: string }) =>
@@ -117,14 +125,13 @@ const isMainStreamStart = (event: { data?: any; type: string }) =>
   event.type === 'stream_start' && !event.data?.subagent;
 
 /**
- * Stream a Claude Code or native Codex run's events while typing the
- * follow-ups the user queues behind it into the live session (steer), instead
- * of leaving them for the next turn.
+ * Stream events while delivering queued follow-ups into the running session.
  *
  * Polls `aiAgent.waitHeteroSteer` for as long as the run streams and its
  * session takes input; a message the session refuses goes back with
  * `aiAgent.returnHeteroSteer`. The agent reports every message it picks up
- * (Claude Code replays it, Codex echoes its client id):
+ * (Claude Code replays it, Codex echoes its client id, Devin reports a flushed
+ * prompt at the next step, Antigravity ends the preceding prompt):
  * the replay of a delivery is forwarded for the server to write the message
  * into the conversation; any other replay (the run's own prompt) is dropped.
  * Once the server answered, the next main `stream_start` carries `liveSteer`
@@ -136,15 +143,33 @@ const isMainStreamStart = (event: { data?: any; type: string }) =>
  * `aiAgent.reportHeteroControlResult`. A child run takes no follow-ups, but
  * keeps polling for control messages when the server delivers them.
  *
- * Without a server context or a live session, events pass through unchanged.
+ * Without a server context, events pass through unchanged. A run whose session
+ * takes no input marks its first main `stream_start` with `liveSteer: false`,
+ * so the client knows for certain this run cannot be steered.
  */
 export async function* withHeteroSteer<E extends { data?: any; type: string }>(
   handle: SteerableHandle & { events: AsyncIterable<E> },
   context: HeteroSteerContext | undefined | false,
 ): AsyncGenerator<E> {
   const send = handle.sendUserMessage;
-  if (!context || !send) {
+  if (!context) {
     yield* handle.events;
+    return;
+  }
+  const capabilities = handle.steerCapabilities && (await handle.steerCapabilities);
+  if (!send || capabilities === false) {
+    // The session takes no input: say so once, so the client knows this run's
+    // queue waits for its end (or, as the user chose, restarts it) instead of
+    // waiting for a live steer that never comes.
+    let marked = false;
+    for await (const event of handle.events) {
+      if (!marked && isMainStreamStart(event)) {
+        marked = true;
+        yield { ...event, data: { ...event.data, liveSteer: false } };
+        continue;
+      }
+      yield event;
+    }
     return;
   }
 
@@ -180,7 +205,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           log.debug('Reporting control %s failed: %s', control.id, String(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        await delay(RETRY_MS);
       }
     }
   };
@@ -217,7 +242,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
             ...(acceptsControl && { acceptsControl: true }),
             ...(handle.supportsSteerImageAttachments && { acceptsImageAttachments: true }),
             // The session takes image blocks, so pasted images come along.
-            ...(handle.supportsSteerImages !== false && { acceptsImages: true }),
+            acceptsImages: capabilities?.acceptsImages ?? true,
             // The first poll answers at once, so the run is marked steerable early.
             ...(!answered && { blockMs: 1 }),
             ...(waitingForUser() && { holdSteer: true }),
@@ -237,7 +262,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           log.debug('Steer delivery unavailable for this run: %s', String(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        await delay(RETRY_MS);
         continue;
       }
       if (!message) continue;

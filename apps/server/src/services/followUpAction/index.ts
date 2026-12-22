@@ -45,7 +45,6 @@ export class FollowUpActionService {
   async extract({
     topicId,
     threadId,
-    hint,
     modelConfig,
   }: FollowUpExtractInput): Promise<FollowUpExtractResult> {
     // Resolve the latest assistant message that actually has user-facing text.
@@ -78,7 +77,7 @@ export class FollowUpActionService {
     const text = (row.content ?? '').trim();
     if (!text) return EMPTY_RESULT(row.id);
 
-    const chain = chainFollowUpAction({ assistantText: text, hint });
+    const chain = chainFollowUpAction({ assistantText: text });
     const { model, provider } = modelConfig;
 
     const ai = new AiGenerationService(this.db, this.userId, this.workspaceId);

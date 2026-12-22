@@ -3,6 +3,7 @@ import type { SQL } from 'drizzle-orm';
 import { and, eq, ne, or, sql } from 'drizzle-orm';
 
 import { agentDocuments } from '../../schemas/agentDocuments';
+import { artboards } from '../../schemas/artboard';
 import { documents } from '../../schemas/file';
 import { tasks } from '../../schemas/task';
 import { works } from '../../schemas/work';
@@ -76,6 +77,19 @@ const documentVisibilityGuard = (ctx: WorkContext): SQL =>
     sql`exists (select 1 from ${documents} where ${documents.id} = ${works.resourceId} and (${documents.visibility} = 'public' or ${documents.userId} = ${ctx.userId}))`,
   ) as SQL;
 
+/**
+ * Row-level guard for artboard Works. Artboard Works register as public so a
+ * workspace's members find the board; this live check keeps that to boards
+ * they can open: one with no task, or whose task is public or theirs (the
+ * same rule as `artboardAccessWhere`). The registrant always keeps their card.
+ */
+const artboardVisibilityGuard = (ctx: WorkContext): SQL =>
+  or(
+    ne(works.resourceType, 'artboard'),
+    eq(works.userId, ctx.userId),
+    sql`exists (select 1 from ${artboards} where ${artboards.id} = ${works.resourceId} and (${artboards.taskId} is null or exists (select 1 from ${tasks} where ${tasks.id} = ${artboards.taskId} and (${tasks.visibility} is null or ${tasks.visibility} = 'public' or ${tasks.createdByUserId} = ${ctx.userId}))))`,
+  ) as SQL;
+
 export const workOwnership = (ctx: WorkContext) =>
   and(
     buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, works),
@@ -85,6 +99,7 @@ export const workOwnership = (ctx: WorkContext) =>
     workMatchesAccessScope(works.metadata, resolveWorkAccessScope(ctx)),
     taskVisibilityGuard(ctx),
     documentVisibilityGuard(ctx),
+    artboardVisibilityGuard(ctx),
   ) as SQL;
 
 /**

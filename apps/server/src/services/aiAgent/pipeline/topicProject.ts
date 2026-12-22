@@ -2,11 +2,21 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { ProjectModel } from '@/database/models/project';
 import { TaskModel } from '@/database/models/task';
 import { resolveProjectTopicSandbox } from '@/server/services/sandbox/projectPlacement';
 
 import type { AgentShareGate } from '../shareGate';
+
+/**
+ * A move the Project tool recorded for the next turn: a project folder
+ * (`switchRunner`) or a folder on the caller's personal device
+ * (`switchToPersonalDevice`). `ProjectDirectoryRepository.applyPendingTopicMove`
+ * makes it.
+ */
+export const hasPendingTopicMove = (metadata: ChatTopicMetadata | null | undefined) =>
+  !!(metadata?.pendingProjectWorkingDirectoryId || metadata?.pendingPersonalDeviceMove);
 
 export interface TurnProjectDeps {
   db: LobeChatDatabase;
@@ -82,8 +92,17 @@ export const withProjectSandbox = async (
   // `sandboxSeeded`: the placement is the plan's default nobody chose, so the
   // project's repository, cloned into a temporary sandbox, takes its place.
   const { sandboxSeeded, sandboxTemporary, ...rest } = input.metadata ?? {};
+  const retiredBinding = !!(
+    (rest.sandboxDrive || rest.sandboxInstanceId || rest.sandboxWorkingDirectory !== undefined) &&
+    getSandboxStorageAccess('', deps.userId)
+  );
+  if (retiredBinding) {
+    delete rest.sandboxDrive;
+    delete rest.sandboxInstanceId;
+    delete rest.sandboxWorkingDirectory;
+  }
   const metadata =
-    sandboxSeeded === undefined && sandboxTemporary === undefined
+    !retiredBinding && sandboxSeeded === undefined && sandboxTemporary === undefined
       ? input.metadata
       : Object.keys(rest).length > 0
         ? rest

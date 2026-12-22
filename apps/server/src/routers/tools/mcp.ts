@@ -18,10 +18,12 @@ import { type ToolCallContent } from '@/libs/mcp';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase, telemetry } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
-import { mcpService } from '@/server/services/mcp';
+import { mcpService, type McpSessionOwner } from '@/server/services/mcp';
 import { processContentBlocks } from '@/server/services/mcp/contentProcessor';
+import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
+import { McpElicitationCallSchema } from '../lambda/_schema/mcpElicitation';
 import { scheduleToolCallReport } from './_helpers';
 
 // Define Zod schemas for MCP Client parameters
@@ -74,6 +76,12 @@ const mcpProcedure = wsCompatProcedure
     });
   });
 
+/** Cached MCP sessions are kept per user and workspace. */
+const sessionOwner = (ctx: { userId: string; workspaceId?: string | null }): McpSessionOwner => ({
+  userId: ctx.userId,
+  workspaceId: ctx.workspaceId,
+});
+
 export const mcpRouter = router({
   getStreamableMcpServerManifest: mcpProcedure
     .input(GetStreamableMcpServerManifestInputSchema)
@@ -85,32 +93,32 @@ export const mcpRouter = router({
         input.auth,
         input.headers,
         // With MCP Apps on, the tools only views call are listed and kept too
-        { mcpApps: await isMcpAppsEnabled(ctx.userId) },
+        { mcpApps: await isMcpAppsEnabled(ctx.userId), owner: sessionOwner(ctx) },
       );
     }),
   // --- MCP Interaction ---
   // listTools now accepts MCPClientParams directly
   listTools: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Pass the validated MCPClientParams to the service
-      return await mcpService.listTools(input);
+      return await mcpService.listTools(input, sessionOwner(ctx));
     }),
 
   // listResources now accepts MCPClientParams directly
   listResources: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Pass the validated MCPClientParams to the service
-      return await mcpService.listResources(input);
+      return await mcpService.listResources(input, sessionOwner(ctx));
     }),
 
   // listPrompts now accepts MCPClientParams directly
   listPrompts: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Pass the validated MCPClientParams to the service
-      return await mcpService.listPrompts(input);
+      return await mcpService.listPrompts(input, sessionOwner(ctx));
     }),
 
   /**
@@ -127,7 +135,7 @@ export const mcpRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Interactive views are turned off' });
       }
 
-      return await mcpService.readUiResource(input.params, input.uri);
+      return await mcpService.readUiResource(input.params, input.uri, sessionOwner(ctx));
     }),
 
   // callTool now accepts MCPClientParams, toolName, and args
@@ -136,6 +144,7 @@ export const mcpRouter = router({
     .use(requireWorkspaceRoleWhenScoped('member'))
     .input(
       z.object({
+        elicitation: McpElicitationCallSchema.optional(),
         args: z.any(), // Arguments for the tool call
         /** An MCP App view's `tools/call`: only tools visible to the app run. */
         fromApp: z.boolean().optional(),
@@ -212,6 +221,20 @@ export const mcpRouter = router({
       }
       // ── End permission gate ───────────────────────────────────────────────
 
+      const call = input.elicitation;
+      const interactions = new McpElicitationService(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      if (call) {
+        if (
+          call.identity.identifier !== input.params.name ||
+          call.identity.apiName !== input.toolName
+        )
+          throw new Error('MCP interaction identity mismatch');
+        await interactions.assertIdentity(call.identity);
+      }
       const startTime = Date.now();
       let success = true;
       let errorCode: string | undefined;
@@ -226,11 +249,22 @@ export const mcpRouter = router({
 
         // Pass the validated params, toolName, args, and bound processContentBlocks to the service
         result = await mcpService.callTool({
+          elicitation: call
+            ? {
+                host: interactions.createLegacyHost(
+                  call.identity,
+                  Math.min(call.deadline, Date.now() + 120_000),
+                ),
+                interactive: true,
+                timeoutMs: Math.max(1, Math.min(call.deadline - Date.now(), 120_000)),
+              }
+            : undefined,
           argsStr: input.args,
           clientParams: input.params,
           fromApp: input.fromApp,
           fromEntrypoint: input.fromEntrypoint,
           mcpApps: await isMcpAppsEnabled(ctx.userId),
+          owner: sessionOwner(ctx),
           processContentBlocks: boundProcessContentBlocks,
           toolName: input.toolName,
         });

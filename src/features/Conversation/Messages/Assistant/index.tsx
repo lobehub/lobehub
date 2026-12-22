@@ -21,18 +21,22 @@ import ErrorMessageExtra, { useErrorContent } from '../../Error';
 import { useAgentMeta, useDoubleClickEdit } from '../../hooks';
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
 import { normalizeThinkTags, processWithArtifact } from '../../utils/markdown';
+import ActionRowSpacer from '../components/ActionRowSpacer';
 import MessageBranch from '../components/MessageBranch';
+import Reasoning from '../components/Reasoning';
 import RefreshingIndicator from '../components/RefreshingIndicator';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
+import CredentialRequests from '../CredentialRequests';
 import MessageWorks from '../MessageWorks';
 import DirectMentionProgress, { DirectMentionStatus } from './components/DirectMentionProgress';
 import InterruptedHint from './components/InterruptedHint';
 import MessageContent from './components/MessageContent';
 import ThreadExecutionSummary from './components/ThreadExecutionSummary';
 import { AssistantMessageExtra } from './Extra';
+import { shouldShowReasoningAboveError } from './reasoningAboveError';
 
 const actionBarHolder = (
   <div
@@ -68,10 +72,12 @@ const AssistantMessage = memo<AssistantMessageProps>(
       performance,
       usage,
       metadata,
+      reasoning,
       taskDetail,
     } = item;
 
     const avatar = useAgentMeta(agentId);
+    const credentialMessageIds = useMemo(() => [id], [id]);
 
     // Get editing, generating, creating, and interrupted state from ConversationStore
     const editing = useConversationStore(messageStateSelectors.isMessageEditing(id));
@@ -143,13 +149,21 @@ const AssistantMessage = memo<AssistantMessageProps>(
     return (
       <ChatItem
         showTitle
-        aboveMessage={runningThreadId ? undefined : <ThreadExecutionSummary messageId={id} />}
+        aboveMessage={
+          runningThreadId ? undefined : (
+            <>
+              <ThreadExecutionSummary messageId={id} />
+              {shouldShowReasoningAboveError({ hasEmptyErrorMessage, reasoning }) && (
+                <Reasoning {...reasoning} id={id} />
+              )}
+            </>
+          )
+        }
         // ChatItem renders this as the primary block when the message is empty,
         // or inside messageExtra (below the content) when the turn streamed
         // content before erroring — so don't gate it on empty content.
         agentId={agentId ?? null}
         avatar={avatar}
-        belowMessage={hasEmptyErrorMessage ? footerRender : undefined}
         customErrorRender={(error) => <ErrorMessageExtra data={item} error={error} />}
         editing={editing}
         error={errorContent && error ? errorContent : undefined}
@@ -183,13 +197,19 @@ const AssistantMessage = memo<AssistantMessageProps>(
                 messageId={id}
               />
             )}
-            {!disableEditing && actionBarHolder}
+            {disableEditing ? <ActionRowSpacer /> : actionBarHolder}
           </>
         }
         afterActions={
           metadata?.work?.rootOperationId ? (
             <MessageWorks rootOperationId={metadata.work.rootOperationId} />
           ) : undefined
+        }
+        belowMessage={
+          <>
+            {hasEmptyErrorMessage ? footerRender : undefined}
+            <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
+          </>
         }
         messageExtra={
           <>

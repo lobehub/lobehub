@@ -26,12 +26,10 @@ export interface FetchEventSourceInit extends RequestInit {
 
   /**
    * Called when there is any error making the request / processing messages /
-   * handling callbacks etc. Use this to control the retry strategy: if the
-   * error is fatal, rethrow the error inside the callback to stop the entire
-   * operation. Otherwise, you can return an interval (in milliseconds) after
-   * which the request will automatically retry (with the last-event-id).
-   * If this callback is not specified, or it returns undefined, fetchEventSource
-   * will treat every error as retriable and will try again after 1 second.
+   * handling callbacks etc. Unlike the upstream library this copy is one-shot:
+   * it never retries, and a returned interval is ignored — reconnecting is the
+   * caller's job. Returning resolves the promise `fetchEventSource` returned;
+   * rethrowing rejects it with the thrown error.
    */
   onerror?: (err: any) => number | null | undefined | void;
 
@@ -63,7 +61,7 @@ export function fetchEventSource(
     ...rest
   }: FetchEventSourceInit,
 ) {
-  return new Promise<void>((resolve) => {
+  return new Promise<void>((resolve, reject) => {
     // make a copy of the input headers since we may modify it below:
     const headers = { ...inputHeaders };
     if (!headers.accept) {
@@ -99,7 +97,15 @@ export function fetchEventSource(
         onclose?.();
         resolve();
       } catch (err) {
-        onerror?.(err);
+        try {
+          onerror?.(err);
+        } catch (fatalError) {
+          // Rethrowing from `onerror` is how a caller marks an error fatal. Settle
+          // the returned promise with it: thrown out of `create()` it would only
+          // surface as an unhandled rejection the caller can never catch.
+          reject(fatalError);
+          return;
+        }
         resolve();
       }
     }

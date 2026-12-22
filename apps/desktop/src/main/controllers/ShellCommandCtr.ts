@@ -26,6 +26,7 @@ import {
 } from '@lobechat/local-file-shell/shell';
 import { managedProcessEnvironment, spawnManagedFor } from '@lobechat/utils/managedProcess';
 
+import { isPlainCliInvocation, runsCliInCommandPosition } from '@/utils/cliInvocation';
 import { createLogger } from '@/utils/logger';
 
 import CliCtr from './CliCtr';
@@ -44,6 +45,18 @@ const safeSegment = (value: string): string => value.replaceAll(/[^\w-]/g, '') |
 /** A command that starts with an `lh`/`lobe`/`lobehub` invocation (keyword + boundary). */
 const SIMPLE_LH_PREFIX = /^\s*(?:lh|lobe|lobehub)(?=\s|$)/;
 
+/**
+ * Whether `lh` in this command gets the app's sign-in. A bare `lh …` always
+ * does, sandboxed or not (see the carve-out below). One reached later in a
+ * compound command (`which lh; lh --help`, `echo …; lh vault list`) only
+ * outside the sandbox: agents rarely send a bare `lh …`, and without this the
+ * user's own `lh` ran with the run's `LOBEHUB_OPERATION_ID` but no sign-in, so
+ * the CLI refused every call. A sandboxed command is model-authored shell, and
+ * the sandbox keeps credentials away from it.
+ */
+const needsCliEnv = (command: string, sandbox?: boolean): boolean =>
+  SIMPLE_LH_PREFIX.test(command) || (!sandbox && runsCliInCommandPosition(command));
+
 export default class ShellCommandCtr extends ControllerModule {
   static override readonly groupName = 'shellCommand';
 
@@ -51,6 +64,16 @@ export default class ShellCommandCtr extends ControllerModule {
    * Apply the persisted Windows shell preference before any command runs, so
    * the local-file-shell detection chain honors it from the first execution.
    */
+  afterAppReady() {
+    processManager.onSettled((shellId, { exitCode, signal }) => {
+      this.app.browserManager.broadcastToAllWindows('shellCommandSettled', {
+        exitCode,
+        shellId,
+        signal,
+      });
+    });
+  }
+
   beforeAppReady() {
     if (process.platform !== 'win32') return;
     const mode = this.app.storeManager.get('windowsShellMode', 'auto');
@@ -242,44 +265,37 @@ export default class ShellCommandCtr extends ControllerModule {
 
   @IpcMethod()
   async handleRunCommand(params: RunCommandParams): Promise<RunCommandResult> {
-    const spawnProcess = spawnManagedFor({
+    const owner = {
       topicId: params.topicId,
       agentId: params.agentId,
       label: params.description || 'Shell',
-    });
-    params = {
-      ...params,
-      env: {
-        ...params.env,
-        ...managedProcessEnvironment(
-          {
-            topicId: params.topicId,
-            agentId: params.agentId,
-            label: params.description || 'Shell',
-          },
-          params.env?.AGENT_BROWSER_SESSION,
-        ),
-      },
     };
-    if (SIMPLE_LH_PREFIX.test(params.command)) {
+    const spawnProcess = spawnManagedFor(owner);
+    const managedEnv = managedProcessEnvironment(owner, params.env?.AGENT_BROWSER_SESSION);
+    params = { ...params, env: { ...params.env, ...managedEnv } };
+
+    if (needsCliEnv(params.command, params.sandbox)) {
       const cliCtr = this.app.getController(CliCtr);
-      if (cliCtr) {
+      if (cliCtr && (await this.canUseCliRoute(params))) {
         // Deliberate carve-out: `lh` keeps its in-app route even for a
         // sandboxed run. It is LobeHub's own control-plane CLI — it needs the
         // injected `LOBEHUB_JWT` and the server it talks to, both of which the
         // sandbox strips (env allowlist) and blocks (no network). Sandboxing it
         // would not harden anything the model can reach through it; it would
         // just break agent self-management. The sandbox's promise is about
-        // model-authored shell commands, and this is not one.
+        // model-authored shell commands, and this is not one — which only
+        // holds while the command is the CLI call alone (see `canUseCliRoute`).
         //
         // Otherwise it is an ordinary command: same shell (PowerShell on
-        // Windows), the caller's `cwd` / `env` / `timeout`, and the same result
-        // shape — a non-zero exit carries its output, and a command still
-        // running at the deadline is reported as running, not killed. Only the
+        // Windows), the caller's `cwd` / `timeout`, and the same result shape —
+        // a non-zero exit carries its output, and a command still running at
+        // the deadline is reported as running, not killed. Only the
         // environment differs: the bundled CLI first on `PATH`, plus the
-        // credentials it authenticates with.
+        // credentials it authenticates with. A sandboxed run does not get the
+        // caller's `env` here: outside the sandbox nothing would filter it,
+        // and variables such as `NODE_OPTIONS` reach the CLI's own runtime.
         logger.debug('Running lh command with the embedded CLI environment');
-        const env = await cliCtr.buildCliEnv(params.env);
+        const env = await cliCtr.buildCliEnv(params.sandbox ? managedEnv : params.env);
         return runCommand({ ...params, env }, { logger, processManager, spawnProcess });
       }
     }
@@ -338,6 +354,26 @@ export default class ShellCommandCtr extends ControllerModule {
         allowNetwork: params.sandboxNetwork === true,
       }),
     });
+  }
+
+  /**
+   * Whether an `lh`-prefixed command may take the embedded-CLI route.
+   *
+   * Unsandboxed runs always may: the command runs unconfined either way. A
+   * sandboxed run leaves the sandbox on this route, so it only qualifies when
+   * the whole command line is a single CLI call with literal arguments — any
+   * shell syntax around or inside it (`lh status; …`, `lh $(…)`) would run
+   * that extra code unconfined and with the CLI's credentials. cmd.exe never
+   * qualifies: it resolves `lh` from the working directory before `PATH`, and
+   * does not treat single quotes as quotes. Everything that does not qualify
+   * runs inside the sandbox like any other command.
+   */
+  private async canUseCliRoute(params: RunCommandParams): Promise<boolean> {
+    if (!params.sandbox) return true;
+    if (!isPlainCliInvocation(params.command)) return false;
+
+    const shell = await getShellInfo();
+    return shell.type !== 'cmd';
   }
 
   @IpcMethod()

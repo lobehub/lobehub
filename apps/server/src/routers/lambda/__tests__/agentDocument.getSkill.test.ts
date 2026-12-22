@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as AgentDocumentModels from '@/database/models/agentDocuments';
 import { createCallerFactory } from '@/libs/trpc/lambda';
 import { createContextInner } from '@/libs/trpc/lambda/context';
-import { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import { SkillManagementService } from '@/server/services/skillManagement';
 
 import { agentDocumentRouter } from '../agentDocument';
 
@@ -27,7 +27,7 @@ vi.mock('@/database/models/topic', () => ({ TopicModel: vi.fn() }));
 vi.mock('@/database/models/topicDocument', () => ({ TopicDocumentModel: vi.fn() }));
 vi.mock('@/server/services/agentDocuments', () => ({ AgentDocumentsService: vi.fn() }));
 vi.mock('@/server/services/agentDocumentVfs', () => ({ AgentDocumentVfsService: vi.fn() }));
-vi.mock('@/server/services/skillManagement', () => ({ SkillManagementDocumentService: vi.fn() }));
+vi.mock('@/server/services/skillManagement', () => ({ SkillManagementService: vi.fn() }));
 
 const createCaller = createCallerFactory(agentDocumentRouter);
 
@@ -36,8 +36,8 @@ describe('agentDocumentRouter.getSkill', () => {
     vi.clearAllMocks();
     mocks.getServerDB.mockResolvedValue({ kind: 'server-db' });
 
-    vi.mocked(SkillManagementDocumentService).mockImplementation(function () {
-      return { getSkill: mocks.getSkill } as unknown as SkillManagementDocumentService;
+    vi.mocked(SkillManagementService).mockImplementation(function () {
+      return { getSkill: mocks.getSkill } as unknown as SkillManagementService;
     });
   });
 

@@ -17,14 +17,18 @@ vi.mock('./styles', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: (namespace: string | string[]) => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-    t: (key: string, options?: { time?: string }) => {
+    t: (key: string, options?: { group?: string; time?: string }) => {
       const namespaces = Array.isArray(namespace) ? namespace : [namespace];
       if (
         namespaces.includes('error') &&
-        key.startsWith('response.ProviderImageContentModerationCooldown')
+        /^response\.ProviderImageContentModeration(?:Group)?Cooldown/.test(key)
       ) {
         const value = zhCNError[key as keyof typeof zhCNError];
-        return value?.replace('{{time}}', options?.time ?? '') ?? key;
+        return (
+          value
+            ?.replace('{{group}}', options?.group ?? '')
+            .replace('{{time}}', options?.time ?? '') ?? key
+        );
       }
       if (
         namespaces.includes('error') &&
@@ -33,8 +37,8 @@ vi.mock('react-i18next', () => ({
         return 'Translated image moderation warning';
       }
 
-      if (namespaces.includes('error') && key === 'response.ProviderContentModeration') {
-        return 'Translated generic moderation';
+      if (namespaces.includes('error') && key === 'response.ProviderImageContentModeration') {
+        return 'Translated image-page moderation';
       }
 
       return key;
@@ -135,6 +139,50 @@ describe('ErrorState', () => {
     expect(screen.queryByText(/预计于/)).toBeNull();
   });
 
+  it('names the paused model family so the user can switch to another image model', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-08T10:00:00Z'));
+    const retryAt = '2026-09-08T12:00:00Z';
+    const generation: Generation = {
+      asyncTaskId: 'task-id',
+      createdAt: new Date(),
+      id: 'generation-id',
+      task: {
+        id: 'task-id',
+        status: AsyncTaskStatus.Error,
+        error: {
+          name: AsyncTaskErrorType.ProviderContentModeration,
+          body: {
+            detail: 'response.ProviderImageContentModerationCooldown',
+            pausedModelGroup: 'Gemini',
+            retryAt,
+          },
+        },
+      },
+    };
+    render(
+      <ErrorState
+        aspectRatio="1 / 1"
+        generation={generation}
+        generationBatch={generationBatch}
+        onCopyError={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    const time = new Intl.DateTimeFormat('zh-CN', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(new Date(retryAt));
+    expect(
+      screen.getByText(
+        `因多次触发内容安全限制，Gemini 生图模型已暂停，预计于 ${time} 恢复。可以调整提示词，或先换其他生图模型。`,
+      ),
+    ).toBeTruthy();
+  });
+
   it.each([
     'Image generation is temporarily paused due to repeated safety rejections. Try again later with safer prompts.',
     'response.ProviderImageContentModerationCooldown',
@@ -198,7 +246,7 @@ describe('ErrorState', () => {
   it.each([
     'Content policy check failed. Revise your prompt and try again.',
     'Content policy check failed. Please revise your prompt.',
-  ])('localizes the generic provider moderation fallback message: %s', (detail) => {
+  ])('shows image-page guidance for the generic moderation message: %s', (detail) => {
     const generation: Generation = {
       asyncTaskId: 'task-id',
       createdAt: new Date(),
@@ -223,7 +271,7 @@ describe('ErrorState', () => {
       />,
     );
 
-    expect(screen.getByText('Translated generic moderation')).toBeTruthy();
+    expect(screen.getByText('Translated image-page moderation')).toBeTruthy();
     expect(screen.queryByText(detail)).toBeNull();
   });
 });

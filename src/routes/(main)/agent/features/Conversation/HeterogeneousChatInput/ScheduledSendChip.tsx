@@ -16,6 +16,8 @@ const styles = createStaticStyles(({ css }) => ({
     padding-inline: 8px 4px;
     border-radius: 14px;
 
+    font-size: 12px;
+
     background: ${cssVar.colorInfoBg};
   `,
   label: css`
@@ -44,7 +46,7 @@ const ScheduledSendChip = memo(() => {
 
   return (
     <Flexbox horizontal align={'center'} className={styles.chip} gap={4}>
-      <Icon icon={CalendarClockIcon} size={12} style={{ color: cssVar.colorInfoText }} />
+      <Icon icon={CalendarClockIcon} style={{ color: cssVar.colorInfoText }} />
       <Text className={styles.label}>{dayjs(scheduledSendAt).format('MM-DD HH:mm')}</Text>
       <ActionIcon
         icon={XIcon}

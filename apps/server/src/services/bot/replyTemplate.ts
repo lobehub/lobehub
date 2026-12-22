@@ -241,14 +241,11 @@ type SystemStrings = {
   cmdFeedbackSubmitted: string;
   cmdFeedbackSubmittedWithLink: (issueUrl: string) => string;
   cmdFeedbackUsage: string;
-  cmdModeSetAgent: string;
-  cmdModeSetChat: string;
-  cmdModeStatus: (mode?: 'agent' | 'chat') => string;
-  cmdModeUsage: string;
   cmdNewReset: string;
   cmdStopNotActive: string;
   cmdStopRequested: string;
   cmdStopUnable: string;
+  cmdUnknown: (name: string) => string;
   cmdWhoami: (params: WhoamiReplyParams) => string;
   cmdWhoamiUnavailable: string;
   dmPairingApplicantApproved: string;
@@ -335,17 +332,11 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       `Thanks — your feedback has been sent to the LobeHub team. Tracked at: ${issueUrl}`,
     cmdFeedbackUsage:
       'Usage: `/feedback <your message>` — sends feedback directly to the LobeHub team (no AI reply).',
-    cmdModeSetAgent: 'Switched to Agent Mode — replies can use tools and run multi-step tasks.',
-    cmdModeSetChat: 'Switched to Chat Mode — replies are plain conversation without tools.',
-    cmdModeStatus: (mode) =>
-      mode
-        ? `Current mode: ${mode === 'agent' ? 'Agent Mode' : 'Chat Mode'}. Use \`/mode agent\` or \`/mode chat\` to switch.`
-        : "Current mode: default (follows the agent's configuration). Use `/mode agent` or `/mode chat` to switch.",
-    cmdModeUsage: 'Usage: `/mode agent` or `/mode chat`.',
     cmdNewReset: 'Conversation reset. Your next message will start a new topic.',
     cmdStopNotActive: 'No active execution to stop.',
     cmdStopRequested: 'Stop requested.',
     cmdStopUnable: 'Unable to stop the current execution.',
+    cmdUnknown: (name) => `Unknown command: /${name}`,
     cmdWhoami: ({ isOperator, userId, userName }) => {
       const lines = [`Your platform user ID: \`${userId}\``];
       if (userName) lines.push(`Display name: ${userName}`);
@@ -469,17 +460,11 @@ const SYSTEM_STRINGS: Partial<Record<BotReplyLocale, SystemStrings>> = {
       `已收到，感谢反馈，已转交 LobeHub 团队。跟踪链接：${issueUrl}`,
     cmdFeedbackUsage:
       '用法：`/feedback <你的反馈内容>` —— 反馈会直达 LobeHub 团队，不会触发 AI 回复。',
-    cmdModeSetAgent: '已切换到 Agent 模式 —— 回复可调用工具并执行多步任务。',
-    cmdModeSetChat: '已切换到 Chat 模式 —— 仅进行纯对话，不调用工具。',
-    cmdModeStatus: (mode) =>
-      mode
-        ? `当前模式：${mode === 'agent' ? 'Agent 模式' : 'Chat 模式'}。使用 \`/mode agent\` 或 \`/mode chat\` 切换。`
-        : '当前模式：默认（跟随 Agent 配置）。使用 `/mode agent` 或 `/mode chat` 切换。',
-    cmdModeUsage: '用法：`/mode agent` 或 `/mode chat`。',
     cmdNewReset: '对话已重置，下一条消息会开启新话题。',
     cmdStopNotActive: '当前没有正在执行的任务可以停止。',
     cmdStopRequested: '已发出停止请求。',
     cmdStopUnable: '无法停止当前执行。',
+    cmdUnknown: (name) => `未知命令：/${name}`,
     cmdWhoami: ({ isOperator, userId, userName }) => {
       const lines = [`你的平台用户 ID：\`${userId}\``];
       if (userName) lines.push(`显示名称：${userName}`);
@@ -612,6 +597,10 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // the legacy tier and told an IM user nothing but an Operation ID.
   DeviceGatewayNotConfigured: 'errorDeviceUnreachable',
   DeviceResponseTimeout: 'errorDeviceResponseTimeout',
+  // A managed device whose service ended is a flavour of the same failure: it
+  // keeps the device guidance instead of the legacy tier's bare Operation ID.
+  ManagedDeviceEnded: 'errorDeviceUnreachable',
+  ManagedDeviceFrozen: 'errorDeviceUnreachable',
   ExceededContextWindow: 'errorExceededContextWindow',
   // Managed credits: all three codes come out of the same cost-admission gate,
   // so the fix is topping up / upgrading — not editing the input (without them
@@ -849,9 +838,6 @@ export type CommandReplyKey =
   | 'cmdFeedbackError'
   | 'cmdFeedbackSubmitted'
   | 'cmdFeedbackUsage'
-  | 'cmdModeSetAgent'
-  | 'cmdModeSetChat'
-  | 'cmdModeUsage'
   | 'cmdNewReset'
   | 'cmdStopNotActive'
   | 'cmdStopRequested'
@@ -909,13 +895,8 @@ export function renderWhoami(params: WhoamiReplyParams, lng?: BotReplyLocale): s
   return getSystemStrings(lng).cmdWhoami(params);
 }
 
-/**
- * Render the `/mode` status reply (no-arg invocation). `mode` is the explicit
- * per-conversation override when one was set via `/mode agent|chat`; undefined
- * means the conversation follows the agent's configured default.
- */
-export function renderModeStatus(mode?: 'agent' | 'chat', lng?: BotReplyLocale): string {
-  return getSystemStrings(lng).cmdModeStatus(mode);
+export function renderUnknownCommand(name: string, lng?: BotReplyLocale): string {
+  return getSystemStrings(lng).cmdUnknown(name);
 }
 
 /**

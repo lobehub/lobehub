@@ -1,4 +1,4 @@
-import { hasCallableMcpEndpoint } from '@lobechat/const';
+import { hasCallableMcpEndpoint, isOptInMcpConnector } from '@lobechat/const';
 import { getConnectorMode, upsertConnectorEnabled, upsertPluginMode } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
@@ -111,7 +111,12 @@ export const useOwnConnection = (agentId: string) => {
 
         const config = readConfig();
         const enabled =
-          getConnectorMode(config?.plugins, own.identifier, config?.chatConfig) === 'auto';
+          getConnectorMode(
+            config?.plugins,
+            own.identifier,
+            config?.chatConfig,
+            isOptInMcpConnector(own),
+          ) === 'auto';
         await detachConnectorFromAgent(own.id, agentId, 'delete');
         // Deleting an agent's connection also takes its tool off the agent. The tool is still
         // in the library, so put the switch back where it was.

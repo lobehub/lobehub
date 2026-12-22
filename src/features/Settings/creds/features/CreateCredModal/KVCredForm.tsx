@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Input, TextArea } from '@lobehub/ui';
+import { Button, Input } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
 import { type FC, useState } from 'react';
@@ -11,6 +11,7 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 
 import { credErrorKey } from '../credError';
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import KVPairsField from '../KVPairsField';
 import { createExtras, type CredsApi } from '../useCredsApi';
 
@@ -34,7 +35,6 @@ interface KVCredFormProps {
 
 interface FormValues {
   description?: string;
-  key: string;
   kvPairs: Array<{ key: string; value: string }>;
   name: string;
 }
@@ -52,7 +52,6 @@ const KVCredForm: FC<KVCredFormProps> = ({
     initialValues: (preset
       ? {
           description: preset.description,
-          key: preset.key,
           kvPairs: preset.keys.map((key) => ({ key, value: '' })),
           name: preset.name,
         }
@@ -83,7 +82,9 @@ const KVCredForm: FC<KVCredFormProps> = ({
 
       await credsApi.client.createKV.mutate({
         description: values.description,
-        key: values.key,
+        // A preset keeps its fixed key, which skills look the credential up by;
+        // otherwise the server derives one from the name.
+        key: preset?.key,
         name: values.name,
         type,
         values: valuesObj,
@@ -115,41 +116,23 @@ const KVCredForm: FC<KVCredFormProps> = ({
         />
       </Form.Field>
 
-      <Form.Field
-        desc={t('creds.form.keyDesc')}
-        label={t('creds.form.key')}
-        name="key"
-        required={t('creds.form.keyRequired')}
-        validate={(value?: string) =>
-          value && !/^[\w-]+$/.test(value) ? t('creds.form.keyPattern') : undefined
-        }
-      >
-        <Input disabled={disabled} placeholder={type === 'kv-env' ? 'openai' : 'internal-api'} />
-      </Form.Field>
-
       <KVPairsField disabled={disabled} type={type} />
 
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={disabled}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={disabled} />
 
       {submitError && (
         <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
       )}
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>

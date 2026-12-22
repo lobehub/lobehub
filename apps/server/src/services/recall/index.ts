@@ -10,6 +10,9 @@ import type {
 } from '@/database/repositories/ftsSearch';
 import type { GoalSearchOptions } from '@/database/repositories/goalSearch';
 
+/** A message hit as recall returns it. */
+type RecallMessageItem = Omit<MessageKeywordSearchItem, 'topic'>;
+
 export const RECALL_TYPES = ['message', 'topic', 'goal', 'page'] as const;
 export type RecallType = (typeof RECALL_TYPES)[number];
 
@@ -50,7 +53,7 @@ export interface RecallPage {
 
 export interface RecallResult {
   goals: FtsSearchGoalResult[];
-  messages: { hasMore: boolean; items: MessageKeywordSearchItem[]; truncated: boolean };
+  messages: { hasMore: boolean; items: RecallMessageItem[]; truncated: boolean };
   pages: RecallPage[];
   topics: RecallTopic[];
 }
@@ -64,7 +67,10 @@ export interface RecallDependencies {
     type: 'page' | 'topic';
   }) => Promise<FtsSearchResult[]>;
   searchGoals: (options: GoalSearchOptions) => Promise<FtsSearchGoalResult[]>;
-  searchMessages: (params: MessageKeywordSearchParams) => Promise<MessageKeywordSearchResult>;
+  /** Hits the caller may view, without the `topic` access fields the filter consumed. */
+  searchMessages: (
+    params: MessageKeywordSearchParams,
+  ) => Promise<Omit<MessageKeywordSearchResult, 'items'> & { items: RecallMessageItem[] }>;
 }
 
 /**
@@ -147,7 +153,7 @@ export class RecallService {
 }
 
 const mergeTopics = (
-  messages: MessageKeywordSearchItem[],
+  messages: RecallMessageItem[],
   topicHits: FtsSearchResult[],
   limit: number,
 ): RecallTopic[] => {

@@ -119,7 +119,14 @@ describe('acceptance repair handoff', () => {
         authorUserId: userId,
         clientId: randomUUID(),
         content: 'Fix the unreadable menu',
-        source: { url: 'https://website.example/menu' },
+        source: {
+          intent: 'change',
+          scroll: { x: 0, y: 0 },
+          targets: [],
+          url: 'https://website.example/menu',
+          v: 1,
+          viewport: { dpr: 1, height: 720, width: 1280 },
+        },
       })
       .returning();
     commentId = comment.id;

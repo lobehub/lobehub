@@ -26,6 +26,7 @@ import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { normalizeEditorDataDiffNodes } from '@/libs/editor/normalizeDiffNodes';
+import { toDatabaseTRPCError } from '@/libs/trpc/middleware/databaseError';
 import { diffAddedMentionUserIds } from '@/server/utils/documentMentions';
 import { type LobeDocument } from '@/types/document';
 
@@ -37,6 +38,7 @@ import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
+import { assertValidDocumentParent } from './parentGuard';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,
@@ -53,6 +55,41 @@ import type {
 import { assertDocumentWriteWithinLimit } from './writeLimit';
 
 const log = debug('lobe-chat:service:document');
+
+type DocumentParsePhase = 'parse' | 'persist';
+
+const documentParseFailure = (
+  error: unknown,
+  fileId: string,
+  operation: 'parseDocument' | 'parseFile',
+  phase: DocumentParsePhase,
+) => {
+  if (phase === 'persist') {
+    const logPersistenceError = ({ ref, sqlstate }: { ref?: string; sqlstate?: string } = {}) =>
+      console.error('[DocumentService] File persistence failed', {
+        fileId,
+        operation,
+        ref,
+        sqlstate,
+      });
+    const mapped = toDatabaseTRPCError(
+      new TRPCError({ cause: error, code: 'INTERNAL_SERVER_ERROR' }),
+      { log: logPersistenceError },
+    );
+    if (!mapped) logPersistenceError();
+
+    // Keep the support reference, without carrying the SQL parameters in the original cause.
+    return new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: mapped?.message });
+  }
+
+  const parseError = normalizeParseFileError(error);
+  console.error('[DocumentService] File parsing failed', {
+    code: parseError instanceof TRPCError ? parseError.code : 'INTERNAL_SERVER_ERROR',
+    fileId,
+    operation,
+  });
+  return parseError;
+};
 
 export class DocumentService {
   userId: string;
@@ -207,6 +244,14 @@ export class DocumentService {
         });
       }
       if (this.workspaceId) resolvedVisibility = knowledgeBase.visibility;
+    }
+
+    // Still before any row — including the KB mirror file — is written: a parent
+    // the tree cannot reach strands the new document the same way, so refuse it
+    // instead of persisting a row no listing will show. Runs after the library
+    // lookup so a bad library id keeps reporting as NOT_FOUND.
+    if (parentId) {
+      await assertValidDocumentParent(this.documentModel, { knowledgeBaseId, parentId });
     }
 
     let fileId: string | null = null;
@@ -877,6 +922,7 @@ export class DocumentService {
     const logPrefix = `[${file.name}]`;
     log(`${logPrefix} Starting to parse file as document, path: ${filePath}`);
 
+    let phase: DocumentParsePhase = 'parse';
     try {
       // Strips the <page> wrappers and applies the stored-content cap inside the worker thread.
       const fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'document' });
@@ -894,6 +940,7 @@ export class DocumentService {
 
       const cleanContent = fileDocument.content;
 
+      phase = 'persist';
       const document = await this.documentModel.create({
         content: cleanContent,
         fileId,
@@ -910,9 +957,7 @@ export class DocumentService {
 
       return document as LobeDocument;
     } catch (error) {
-      const parseError = normalizeParseFileError(error);
-      console.error(`${logPrefix} File parsing failed:`, parseError);
-      throw parseError;
+      throw documentParseFailure(error, fileId, 'parseDocument', phase);
     } finally {
       await cleanup();
     }
@@ -945,6 +990,7 @@ export class DocumentService {
     const logPrefix = `[${file.name}]`;
     log(`${logPrefix} Starting to parse file, path: ${filePath}`);
 
+    let phase: DocumentParsePhase = 'parse';
     try {
       // Parsed and capped on a worker thread: a heavy file must not hold this one.
       const fileDocument = await parseFileInWorker(filePath, { fileId, mode: 'file' });
@@ -960,6 +1006,7 @@ export class DocumentService {
         file.name.replace(/\.(pdf|docx?|md|markdown)$/i, '') ||
         'Untitled';
 
+      phase = 'persist';
       const document = await this.db.transaction(async (tx) => {
         // The existence check above ran before the download and the parse, so
         // another request can have published its own row for this file in the
@@ -1007,9 +1054,7 @@ export class DocumentService {
 
       return document as LobeDocument;
     } catch (error) {
-      const parseError = normalizeParseFileError(error);
-      console.error(`${logPrefix} File parsing failed:`, parseError);
-      throw parseError;
+      throw documentParseFailure(error, fileId, 'parseFile', phase);
     } finally {
       await cleanup();
     }

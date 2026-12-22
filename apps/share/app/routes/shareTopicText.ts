@@ -19,7 +19,7 @@ export const loader = async ({ context, params, request }: LoaderFunctionArgs) =
       headers,
     });
   } catch (error) {
-    const status = error instanceof TRPCClientError ? (error.data?.httpStatus ?? 502) : 502;
+    const status = error instanceof TRPCClientError ? (error.data?.httpStatus ?? 500) : 500;
     const message = status === 404 ? 'Share not found' : 'Unable to read this shared topic';
     return new Response(message, { headers, status });
   }

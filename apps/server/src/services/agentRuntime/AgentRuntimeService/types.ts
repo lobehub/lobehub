@@ -76,6 +76,7 @@ import type {
 import type {
   acceptsArtboardWorks,
   acceptsFileWorks,
+  acceptsImageToolErrorCard,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
   getOperationStatus,
@@ -105,8 +106,10 @@ import type {
 } from './stepPolicy';
 import type {
   completeSubAgentBridge,
+  handleSubAgentTimeout,
   isCallSubAgentToolMessage,
   publishSubAgentProgress,
+  scheduleSubAgentTimeout,
 } from './subAgentBridge';
 
 export interface InterventionLifecycleCheckpoint {
@@ -298,6 +301,7 @@ type Bound<F> = F extends (svc: any, ...args: infer A) => infer R ? (...args: A)
 export interface AgentRuntimeServiceContext {
   acceptsArtboardWorks: Bound<typeof acceptsArtboardWorks>;
   acceptsFileWorks: Bound<typeof acceptsFileWorks>;
+  acceptsImageToolErrorCard: Bound<typeof acceptsImageToolErrorCard>;
   acceptsMemberRuntimeEnd: Bound<typeof acceptsMemberRuntimeEnd>;
   readonly agentFactory: ((config: GeneralAgentConfig) => Agent) | undefined;
   readonly agentOperationModel: AgentOperationModel;
@@ -328,6 +332,7 @@ export interface AgentRuntimeServiceContext {
   getOperationStatus: Bound<typeof getOperationStatus>;
   getPendingInterventions: Bound<typeof getPendingInterventions>;
   handleGroupMemberTimeout: Bound<typeof handleGroupMemberTimeout>;
+  handleSubAgentTimeout: Bound<typeof handleSubAgentTimeout>;
   readonly humanIntervention: HumanInterventionHandler;
   injectQueuedFollowUp: Bound<typeof injectQueuedFollowUp>;
   interruptOperation: Bound<typeof interruptOperation>;
@@ -361,6 +366,7 @@ export interface AgentRuntimeServiceContext {
   revertClientWaitResumeWithRetry: Bound<typeof revertClientWaitResumeWithRetry>;
   scheduleContinuation: Bound<typeof scheduleContinuation>;
   scheduleGroupMemberTimeout: Bound<typeof scheduleGroupMemberTimeout>;
+  scheduleSubAgentTimeout: Bound<typeof scheduleSubAgentTimeout>;
   readonly serverDB: LobeChatDatabase;
   setQueuedMessages: Bound<typeof setQueuedMessages>;
   setupLocalExecutionCallback: Bound<typeof setupLocalExecutionCallback>;

@@ -1,5 +1,6 @@
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import { GoalIdentifier } from '@lobechat/builtin-tool-goal';
+import { ProjectIdentifier } from '@lobechat/builtin-tool-project';
 import { describe, expect, it, vi } from 'vitest';
 
 import { collectSelectedToolIds, resolveTurnScopedPluginIds } from './turnContext';
@@ -55,9 +56,43 @@ describe('resolveTurnScopedPluginIds artboard', () => {
     expect(await resolveIn(true)).toContain(ArtboardIdentifier);
     expect(await resolveIn(false)).not.toContain(ArtboardIdentifier);
   });
+
+  it('offers the project tool only in a project conversation', async () => {
+    expect(await resolveIn(true)).toContain(ProjectIdentifier);
+    expect(await resolveIn(false)).not.toContain(ProjectIdentifier);
+  });
 });
 
 describe('collectSelectedToolIds', () => {
+  it('selects the credentials tool for a turn that attached a vault credential', () => {
+    const history = [
+      {
+        content: 'push it <credential key="github" name="GitHub" />',
+        editorData: {
+          root: {
+            children: [
+              {
+                children: [
+                  {
+                    actionCategory: 'credential',
+                    actionLabel: 'GitHub',
+                    actionType: 'github',
+                    type: 'action-tag',
+                  },
+                ],
+                type: 'paragraph',
+              },
+            ],
+            type: 'root',
+          },
+        },
+        role: 'user',
+      },
+    ];
+
+    expect(collectSelectedToolIds(history)).toEqual(['lobe-creds']);
+  });
+
   it('keeps tools earlier user turns selected and merges the current turn selection', () => {
     const history = [
       { metadata: { selectedToolIds: ['xmind'] }, role: 'user' },

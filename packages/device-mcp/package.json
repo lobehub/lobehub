@@ -16,10 +16,11 @@
   },
   "dependencies": {
     "@lobechat/const": "workspace:*",
+    "@lobechat/mcp-elicitation": "workspace:*",
     "@lobechat/utils": "workspace:*",
     "@modelcontextprotocol/client": "~2.4.0"
   },
   "devDependencies": {
-    "vitest": "5.0.0"
+    "vitest": "5.1.2"
   }
 }

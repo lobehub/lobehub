@@ -1,4 +1,4 @@
-import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { LegacySkillsIdentifier, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { WorkIdentifier } from '@lobechat/builtin-tool-work';
 import { CLOUD_SANDBOX_IDENTIFIER } from '@lobechat/builtin-tools/fileEditScan';
 import type { AgentWorkRunContext, CollectionWorkItem, WorkAccessScope } from '@lobechat/types';
@@ -303,7 +303,12 @@ export const resolveAgentWorkCollectionItems = async (params: {
           eq(messages.topicId, topicId),
           eq(messages.userId, userId),
           eq(messagePlugins.apiName, 'exportFile'),
-          inArray(messagePlugins.identifier, [CLOUD_SANDBOX_IDENTIFIER, SkillsIdentifier]),
+          // Exports made before the skills tool's rename carry `lobe-skills`.
+          inArray(messagePlugins.identifier, [
+            CLOUD_SANDBOX_IDENTIFIER,
+            SkillsIdentifier,
+            LegacySkillsIdentifier,
+          ]),
           inArray(
             sql`${messagePlugins.state} ->> 'fileId'`,
             exports.map(({ file }) => file.id),

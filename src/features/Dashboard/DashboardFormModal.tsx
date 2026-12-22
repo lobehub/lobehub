@@ -88,7 +88,7 @@ const DashboardForm = memo<DashboardFormProps>(({ onSubmit, submitText }) => {
         <Button
           disabled={!trimmed}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void handleSubmit()}
         >
           {submitText}

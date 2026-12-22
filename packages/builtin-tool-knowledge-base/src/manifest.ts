@@ -8,7 +8,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Resource Library Files (highest priority — most user files live here) ----
     {
       description:
-        "List files from the user's resource library. This is where most user-uploaded files live (images, PDFs, documents, etc.). Files here are NOT in any knowledge base yet. Supports filtering by category and search query. **Use this first when the user asks about their files.**",
+        "List files from the user's resource library. This is where most user-uploaded files live (images, PDFs, documents, etc.). Files already added to a knowledge base are NOT listed here — use viewKnowledgeBase for those. Supports filtering by category and search query. **Use this first when looking for a file in the user's library.**",
       name: KnowledgeBaseApiName.listFiles,
       parameters: {
         properties: {
@@ -58,7 +58,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Knowledge Base Visibility ----
     {
       description:
-        'List all knowledge bases available to the current user. Returns name, description, and metadata for each knowledge base. Use this only when the user explicitly asks about knowledge bases.',
+        'List all knowledge bases available to the current user. Returns name, description, and metadata for each knowledge base. Use this when the user asks about knowledge bases, or to find a library file that listFiles did not return.',
       name: KnowledgeBaseApiName.listKnowledgeBases,
       parameters: {
         properties: {},
@@ -230,7 +230,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
           },
           parentId: {
             description:
-              'Optional ID of a folder or document in the same knowledge base to move this document under. Omit to keep its current location.',
+              'Optional ID of a folder in the same knowledge base to move this document under. Omit to keep its current location.',
             type: 'string',
           },
           title: {

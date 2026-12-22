@@ -7,11 +7,14 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
+  agentCredentialsRouteMeta,
+  agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
   agentEnvironmentRouteMeta,
   agentGoalsRouteMeta,
   agentGraphRouteMeta,
+  agentInboxRouteMeta,
   agentInstructionRouteMeta,
   agentKnowledgeRouteMeta,
   agentMailRouteMeta,
@@ -21,6 +24,7 @@ import {
   agentSelfLearningRouteMeta,
   agentShareRouteMeta,
   agentShareVisitorTopicRouteMeta,
+  agentSkillDetailRouteMeta,
   agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
@@ -32,13 +36,17 @@ import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
 import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
+import { LegacyChannelRunTopicRedirect } from '@/spa/router/legacyPathRedirect';
+import { LEGACY_REDIRECT_HANDLE } from '@/spa/router/marketplaceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
-import { scheduledTaskListLoader } from '@/spa/router/scheduledTaskListLoader';
+import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
+import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
+import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
- * goals, profile, instruction, knowledge, engine, environment, tools, skills, channels, topics, statistics, share, self-evolving,
+ * goals, profile, instruction, knowledge, engine, environment, tools, skills, credentials, channels, topics, deliveries, statistics, share, self-evolving,
  * permission and tasks. Mounted by the desktop router under the agent layout
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
@@ -136,6 +144,40 @@ export const agentPageChildren: RouteObject[] = [
     handle: { meta: agentSkillsRouteMeta },
     path: 'skills',
   },
+  // One of the agent's own skills. It shares the document view's layout, whose
+  // sidebar switches between the agent's Documents and Skills.
+  {
+    children: [
+      {
+        element: dynamicElement(
+          () => import('@/routes/(main)/agent/skills/[skillId]'),
+          'Desktop > Chat > Skill Detail',
+        ),
+        handle: { meta: agentSkillDetailRouteMeta },
+        index: true,
+      },
+    ],
+    element: dynamicLayout(
+      () => import('@/routes/(main)/agent/docs/_layout'),
+      'Desktop > Chat > DocumentLayout',
+    ),
+    // The Documents tab paints from the persisted list, as on the document view.
+    loader: agentDocumentListLoader,
+    path: 'skills/:skillId',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/credentials'),
+      'Desktop > Chat > Credentials',
+    ),
+    handle: { meta: agentCredentialsRouteMeta },
+    path: 'credentials',
+  },
+  {
+    element: dynamicElement(() => import('@/routes/(main)/agent/inbox'), 'Desktop > Chat > Inbox'),
+    handle: { meta: agentInboxRouteMeta },
+    path: 'inbox',
+  },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/mail'), 'Desktop > Chat > Mail'),
     handle: { meta: agentMailRouteMeta },
@@ -185,6 +227,14 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/deliveries'),
+      'Desktop > Chat > Deliveries',
+    ),
+    handle: { meta: agentDeliveriesRouteMeta },
+    path: 'deliveries',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/statistics'),
       'Desktop > Chat > Statistics',
     ),
@@ -207,6 +257,11 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentShareVisitorTopicRouteMeta },
     path: 'visitor/:topicId',
+  },
+  {
+    element: <LegacyChannelRunTopicRedirect />,
+    handle: LEGACY_REDIRECT_HANDLE,
+    path: 'channel-topic/:topicId',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/share'), 'Desktop > Chat > Share'),
@@ -316,15 +371,17 @@ export const agentPageChildren: RouteObject[] = [
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/tasks'), 'Desktop > Chat > Tasks'),
     handle: { meta: agentTasksRouteMeta },
-    loader: scheduledTaskListLoader,
+    loader: taskListLoader,
     path: 'tasks',
   },
   {
     element: dynamicElement(
       () => import('@/routes/(main)/agent/task/[taskId]'),
       'Desktop > Chat > Task Detail',
+      { preloadId: TASK_DETAIL_PRELOAD_ID },
     ),
     handle: { meta: taskRouteMeta },
+    loader: taskDetailLoader,
     // `:slug?` is the readable title tail (Linear-style). It is never
     // resolved against — `:taskId` alone identifies the task — so the
     // optional segment keeps every pre-slug link working.

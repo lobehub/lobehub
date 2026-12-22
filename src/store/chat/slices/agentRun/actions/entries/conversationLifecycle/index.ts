@@ -2,7 +2,6 @@
 import { createCallAgentManifest } from '@lobechat/builtin-tool-agent-management';
 import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { isDesktop, isHeterogeneousAgentModelId, LOADING_FLAT } from '@lobechat/const';
-import { formatSelectedSkillsContext, formatSelectedToolsContext } from '@lobechat/context-engine';
 import { collectHeteroAttachedFiles } from '@lobechat/heterogeneous-agents';
 import type {
   ChatTopicMetadata,
@@ -12,6 +11,7 @@ import type {
   SendMessageServerResponse,
 } from '@lobechat/types';
 import {
+  applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
   resolveAgentAgencyConfig,
   toComposerUserMessage,
@@ -32,6 +32,7 @@ import {
   getTopicBoundDeviceId,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
 import { agentService } from '@/services/agent';
 import { aiAgentService, MAX_CLIENT_OPERATION_SNAPSHOT } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
@@ -84,9 +85,9 @@ import {
 import { findUntrackedHeteroMarker } from '@/store/chat/slices/agentRun/actions/transports/gateway/untrackedHeteroRun';
 import {
   getNativeHeteroSessionBindingKey,
-  resolveHeteroResume,
+  resolveHeteroResumeWithCarryover,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
-import { snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
+import { type QueuedMessage, snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { chatPortalSelectors } from '@/store/chat/slices/portal/selectors';
 import { topicListFilterOf } from '@/store/chat/slices/topic/projection';
@@ -99,7 +100,7 @@ import {
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { snapshotAgentModel, snapshotAgentReasoning } from '@/store/chat/utils/snapshotAgentModel';
+import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getFileStoreState } from '@/store/file/store';
@@ -129,10 +130,13 @@ import {
 import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
 import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
+import { resolveAssistantRunModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
+import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
 import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
+import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 
@@ -279,6 +283,7 @@ export class ConversationLifecycleActionImpl {
     onMessagePersisted,
     onTopicCreated,
     preserveComposer,
+    followUpMode,
     queueHead,
     signal,
     sourceTopic,
@@ -405,12 +410,11 @@ export class ConversationLifecycleActionImpl {
     });
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-    // Every workspace caller's override matters — a manager's / private owner's
-    // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-    // never reference a personal device); `resolveAgentAgencyConfig` decides
-    // how it applies per role.
     const deviceOverride = agent?.workspaceId
-      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+      ? applicableAgentDeviceOverride(
+          getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
+          { ...agent, selectionPolicy: agentConfig?.agencyConfig?.executionTargetSelectionPolicy },
+        )
       : undefined;
     // Runtime selection uses the switcher's per-user device override (a private
     // workspace-local pick is safe to run in-process on this member's desktop);
@@ -429,19 +433,15 @@ export class ConversationLifecycleActionImpl {
         agentId,
       ),
       getElectronStoreState().gatewayDeviceInfo?.deviceId,
-      { isHetero: isHeterogeneousAgentModelId(agentConfig?.model) },
     );
     const { workspaceScoped } = topicBinding;
     let { agencyConfig } = topicBinding;
     const isGatewayMode =
       this.#get().isGatewayModeEnabled(agentId) || pageConversationNeedsGateway(context);
-    const boundTopic = context.topicId
-      ? topicSelectors.getTopicById(context.topicId)(this.#get())
-      : undefined;
     const pendingDirectory = this.#get().pendingNewTopicDirectory;
-    const { inheritedTopic, ...projectRun } = await resolveSendProjectRun({
+    const projectRun = await resolveSendProjectRun({
       agencyConfig,
-      boundDirectoryId: boundTopic?.projectWorkingDirectoryId,
+      boundTopic: topicSelectors.getTopicById(context.topicId ?? '')(this.#get()), // none: no id
       context,
       directMentionRoute: !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
       isGatewayMode,
@@ -449,8 +449,9 @@ export class ConversationLifecycleActionImpl {
       pendingDirectory,
       sourceTopic,
     });
+    if (!projectRun) return void onPreflightFailure?.(); // own device refused it (toasted)
     ({ agencyConfig } = projectRun);
-    const { newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
+    const { inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
     if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
 
     // Legacy agents may only carry `model: '<cli-type>'`. Keep gateway routing
@@ -658,24 +659,27 @@ export class ConversationLifecycleActionImpl {
         context: operationContext,
         isGatewayRun: runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
       });
+    /** This send as a queued message. */
+    const toQueuedMessage = (): QueuedMessage => ({
+      content: message,
+      createdAt: Date.now(),
+      editorData: editorData ?? undefined,
+      files: fileIdList,
+      filesPreview: snapshotQueuedFiles(files),
+      ...(forceRuntime ? { forceRuntime } : {}),
+      ...(followUpMode && { followUpMode }),
+      id: nanoid(),
+      interruptMode: 'soft',
+      metadata: userMessageMetadata,
+    });
     /** Queue this send behind what holds `key`; on the server when the run can join it there. */
     const queueThisSend = (key: string) => {
-      const queuedId = nanoid();
+      const queued = toQueuedMessage();
+      const queuedId = queued.id;
       const queueOnServer = canQueue(key);
       this.#get().enqueueMessage(
         key,
-        {
-          id: queuedId,
-          content: message,
-          editorData: editorData ?? undefined,
-          files: fileIdList,
-          filesPreview: snapshotQueuedFiles(files),
-          ...(forceRuntime ? { forceRuntime } : {}),
-          interruptMode: 'soft',
-          metadata: userMessageMetadata,
-          createdAt: Date.now(),
-          ...(queueOnServer && { serverDelivery: 'appending' as const }),
-        },
+        { ...queued, ...(queueOnServer && { serverDelivery: 'appending' as const }) },
         runningQueueBlockingOp?.id,
       );
       if (queueOnServer)
@@ -711,17 +715,7 @@ export class ConversationLifecycleActionImpl {
       willCreateNewTopic,
     );
     if (orphanedQueueKey && !onlyAddUserMessage && !queueHead) {
-      this.#get().enqueueMessage(orphanedQueueKey, {
-        content: message,
-        createdAt: Date.now(),
-        editorData: editorData ?? undefined,
-        files: fileIdList,
-        filesPreview: snapshotQueuedFiles(files),
-        ...(forceRuntime ? { forceRuntime } : {}),
-        id: nanoid(),
-        interruptMode: 'soft',
-        metadata: userMessageMetadata,
-      });
+      this.#get().enqueueMessage(orphanedQueueKey, toQueuedMessage());
       const restarted = drainQueuedTurn(this.#get, orphanedQueueKey);
       notifyMessageAccepted();
 
@@ -993,14 +987,12 @@ export class ConversationLifecycleActionImpl {
       agentId: topicListAgentId,
       groupId: operationContext.groupId ?? undefined,
     };
-    // A topic created by this send pins the model it was started with, same as
-    // the manual createTopic/saveToTopic and Gateway (AiAgentService) paths. The
-    // snapshot goes to the top-level `topics.model`/`provider` columns (config
-    // source of truth) — generation and ChatInput display resolve from it
-    // (topicSelectors.getTopicModelById).
-    const newTopicModelSnapshot = willCreateNewTopic
-      ? snapshotAgentModel(operationContext.agentId)
-      : undefined;
+    // A topic this send creates pins its model (the agent's or a carried one) in `topics.model`.
+    const newTopicModel = takeNewTopicModel(
+      this.#get(),
+      operationContext.agentId,
+      willCreateNewTopic,
+    );
 
     // Adopt the minted topic id NOW, synchronously with the optimistic message
     // dispatch above: insert the sidebar row and point `activeTopicId` at it in
@@ -1017,7 +1009,7 @@ export class ConversationLifecycleActionImpl {
           type: 'addTopic',
           value: {
             id: mintedTopicId,
-            ...newTopicModelSnapshot,
+            ...newTopicModel.snapshot,
             // Shown under its project group from the first frame.
             ...newTopicProject,
             ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
@@ -1044,12 +1036,7 @@ export class ConversationLifecycleActionImpl {
       });
     }
 
-    // The topic list store is paginated — a deep-linked older topic can be the
-    // ACTIVE topic yet miss `getTopicById`. For hetero runs that miss used to
-    // silently resolve the agent/device default cwd instead of the topic's
-    // bound workingDirectory and drop `--resume` (fresh CLI session, context
-    // lost, no error) — fall back to the server row. A topic this send is
-    // about to create has no server row, so the lookup is skipped entirely.
+    // Paginated topics need authoritative mode and cwd/resume metadata; new topics skip the lookup.
     const existingTopic = await resolveExistingTopicForRun({
       fetchTopicDetail: (id) => topicService.getTopicDetail(id),
       isHetero: !!heterogeneousProvider,
@@ -1088,8 +1075,8 @@ export class ConversationLifecycleActionImpl {
         : [];
     // Example: a pending repo topic without this metadata renders under "No
     // directory" until the server row lands.
-    const newTopicReasoningSnapshot = newTopicModelSnapshot
-      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModelSnapshot)
+    const newTopicReasoningSnapshot = newTopicModel.snapshot
+      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModel.snapshot)
       : undefined;
     const workingDirectoryMetadata: ChatTopicMetadata | undefined =
       pendingTopicRepos.length > 0
@@ -1136,7 +1123,7 @@ export class ConversationLifecycleActionImpl {
       ? {
           id: mintedTopicId,
           ...(optimisticTopicMetadata ? { metadata: optimisticTopicMetadata } : {}),
-          ...newTopicModelSnapshot,
+          ...newTopicModel.snapshot,
           title: newTopicTitle,
         }
       : undefined;
@@ -1187,9 +1174,9 @@ export class ConversationLifecycleActionImpl {
           if (sendError) showSendErrorInContext(this.#get(), blankContext, sendError);
         }
         void this.#get().switchTopic(null, { skipRefreshMessage: true });
-        // Adopting the minted topic consumed the staging; the topic never came
-        // to be, so the blank conversation still belongs to that directory.
+        // The topic never came to be: the blank conversation keeps the directory and model it staged.
         if (newTopicProject) this.#get().setPendingNewTopicDirectory(pendingDirectory);
+        if (newTopicModel.pending) this.#get().setPendingNewTopicModel(newTopicModel.pending);
       }
       this.#get().internal_dispatchTopic(
         { ...optimisticTopicScope, type: 'deleteTopic', id: optimisticTopic.id },
@@ -1242,6 +1229,7 @@ export class ConversationLifecycleActionImpl {
           assistantMessageId: tempAssistantId,
           fileIds: fileIdList,
           mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
+          ...newTopicModel.carried,
           prompt: message,
           selectedSkillIds,
           selectedToolIds: selectedTools.map(({ identifier }) => identifier),
@@ -1264,10 +1252,7 @@ export class ConversationLifecycleActionImpl {
       // metadata write — which never lands on cancel/error and meanwhile
       // makes By-Project grouping miss the topic and `--resume` unsafe.
       //
-      // Priority: topic-level cwd (once a topic is bound to a project) wins
-      // over the agent-level default. Without this, a topic pinned to dir A
-      // would silently execute under the agent's current default dir B and
-      // lose resume.
+      // Topic-level cwd wins over the agent default so the CLI can resume its session.
       // Persist messages to DB first (same as client mode)
       let heteroData: SendMessageServerResponse | undefined;
       try {
@@ -1275,11 +1260,13 @@ export class ConversationLifecycleActionImpl {
         heteroData = await aiChatService.sendMessageInServer(
           {
             agentId: operationContext.agentId,
+            conversationMode: getSendConversationMode(
+              operationContext.agentId!,
+              existingTopic ?? topicSelectors.getTopicById(context.topicId ?? '')(this.#get()),
+              this.#get().dbMessagesMap[operationMessageKey],
+            ),
             groupId: operationContext.groupId ?? undefined,
-            // External CLIs own model selection and may reroute independently
-            // from the agent's requested model. Persist only the runtime
-            // provider up front; the adapter backfills the actual model later
-            // if the CLI reports it.
+            // External CLIs report their selected model after execution.
             newAssistantMessage: {
               agentId: directMentionRoute ? agentId : undefined,
               id: tempAssistantId,
@@ -1290,7 +1277,7 @@ export class ConversationLifecycleActionImpl {
                   // Same id the optimistic sidebar row already uses.
                   id: optimisticTopic?.id,
                   metadata: optimisticTopicMetadata,
-                  ...newTopicModelSnapshot,
+                  ...newTopicModel.snapshot,
                   projectId: stagedProjectId,
                   title: newTopicTitle,
                   topicMessageIds: messages.map((m) => m.id),
@@ -1503,30 +1490,26 @@ export class ConversationLifecycleActionImpl {
           ? pageSelections
           : persistedMetadata?.pageSelections;
 
-        // Read heterogeneous-agent session id from topic metadata for multi-turn
-        // resume. `resolveHeteroResume` drops the sessionId when the saved cwd
-        // doesn't match the current one, so CC doesn't emit
-        // "No conversation found with session ID". Pre-binding native rows
-        // retain the old cwd-only behavior, independent of the Labs flag.
-        // Store lookup first (freshest optimistic edits), but fall back to the
-        // server row resolved above — the paginated store misses deep-linked
-        // older topics, and a miss here silently dropped `--resume` even when
-        // the cwd resolution already used the topic's bound workingDirectory.
+        // Resume the topic's session for this cwd, or one it left in another
+        // directory or on another machine. Store lookup first (freshest edits),
+        // then the server row above: the paginated store misses deep-linked
+        // older topics, and a miss here silently dropped `--resume`.
         const topic =
           (heteroContext.topicId
             ? topicSelectors.getTopicById(heteroContext.topicId)(this.#get())
             : undefined) ?? existingTopic;
         const providerBinding = heterogeneousProvider.authMode === 'api';
-        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } = resolveHeteroResume(
-          topic?.metadata,
-          workingDirectory,
-          {
+        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
+          resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
+            agentType: heterogeneousProvider.type,
+            latestSessionId: getLatestHeteroSessionId(
+              this.#get().dbMessagesMap[messageMapKey(heteroExecutionContext)],
+            ),
             currentBindingKey: providerBinding
               ? undefined
               : getNativeHeteroSessionBindingKey(heterogeneousProvider.type),
             providerBinding,
-          },
-        );
+          });
         if (cwdChanged) {
           toast.info(t('heteroAgent.resumeReset.cwdChanged', { ns: 'chat' }));
         } else if (reason === 'binding_changed') {
@@ -1642,6 +1625,7 @@ export class ConversationLifecycleActionImpl {
           // An isolated handoff topic has no optimistic row to carry its cwd.
           newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
           ...newTopicProject,
+          newTopicModel: newTopicModel.carried, // the server creates the topic here
           // Forward @-mentioned tool ids so the server runtime enables them for
           // this run — the gateway/server path otherwise never sees the mention
           // selection (only the client runtime did). Omit when empty.
@@ -1759,37 +1743,32 @@ export class ConversationLifecycleActionImpl {
 
     try {
       throwIfSendAborted(signal);
-      const { model, provider } = agentSelectors.getAgentConfigById(agentId)(getAgentStoreState());
-
       const topicId = operationContext.topicId;
-
-      // Persist selected skill/tool context into user message content so it survives across turns.
-      // Deduplicate: skip skills/tools already @mentioned in earlier messages (via editorData).
-      const previouslyMentionedSkills = new Set<string>();
-      const previouslyMentionedTools = new Set<string>();
-
-      for (const m of messages) {
-        if (m.role !== 'user') continue;
-        for (const s of parseSelectedSkillsFromEditorData(m.editorData ?? undefined)) {
-          previouslyMentionedSkills.add(s.identifier);
-        }
-        for (const t of parseSelectedToolsFromEditorData(m.editorData ?? undefined)) {
-          previouslyMentionedTools.add(t.identifier);
-        }
-      }
-      const dedupedSkills = enrichedSelectedSkills.filter(
-        (s) => !previouslyMentionedSkills.has(s.identifier),
-      );
-      const dedupedTools = enrichedSelectedTools.filter(
-        (t) => !previouslyMentionedTools.has(t.identifier),
+      // Record the model the run executes on; a direct @mention runs the mentioned agent's own.
+      const { model, provider } = resolveAssistantRunModel(
+        agentSelectors.getAgentConfigById(agentId)(getAgentStoreState()),
+        directMentionRoute
+          ? undefined
+          : willCreateNewTopic
+            ? newTopicModel.snapshot
+            : topicId
+              ? topicSelectors.getTopicModelById(topicId)(this.#get())
+              : undefined,
       );
 
-      const skillContext = formatSelectedSkillsContext(dedupedSkills);
-      const toolContext = formatSelectedToolsContext(dedupedTools);
-      const contextSuffix = [skillContext, toolContext].filter(Boolean).join('\n');
-      const persistedContent = contextSuffix ? `${message}\n\n${contextSuffix}` : message;
+      const persistedContent = buildPersistedSelectionContent({
+        history: messages,
+        message,
+        selectedSkills: enrichedSelectedSkills,
+        selectedTools: enrichedSelectedTools,
+      });
       data = await aiChatService.sendMessageInServer(
         {
+          conversationMode: getSendConversationMode(
+            operationContext.agentId!,
+            existingTopic ?? topicSelectors.getTopicById(context.topicId ?? '')(this.#get()),
+            this.#get().dbMessagesMap[operationMessageKey],
+          ),
           newUserMessage: {
             content: persistedContent,
             editorData,
@@ -1819,7 +1798,7 @@ export class ConversationLifecycleActionImpl {
             : undefined,
           newTopic: willCreateNewTopic
             ? {
-                ...newTopicModelSnapshot,
+                ...newTopicModel.snapshot,
                 // Same id the optimistic sidebar row already uses.
                 id: optimisticTopic?.id,
                 // Born bound to the directory this run resolved — the client

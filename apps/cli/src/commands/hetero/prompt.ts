@@ -8,9 +8,13 @@ import type {
 } from '@lobechat/heterogeneous-agents/spawn';
 import {
   type CodexCollaborationMode,
+  type HeteroBuiltinTools,
+  type HeteroCallerTool,
   type HeteroPermissionMode,
   isCodexCollaborationMode,
+  isHeteroBuiltinTools,
   isHeteroPermissionMode,
+  toHeteroCallerTools,
 } from '@lobechat/types';
 
 /** The `lh hetero exec` options that choose where the prompt comes from. */
@@ -64,32 +68,47 @@ const parseImageArg = (value: string): AgentImageSource => {
  * Accepts:
  *   - `'plain text'` → single text block
  *   - `[{ type: 'text', text }, { type: 'image', source }]` → content blocks
- *   - `{ content: [...], resumeFallback?: [...], permissionMode?, collaborationMode? }`
+ *   - `{ content: [...], resumeFallback?: [...], permissionMode?, collaborationMode?, systemPrompt? }`
  *     → unwraps the primary prompt, reserves the fallback for a retry without
  *     native resume, and takes the Claude Code permission mode / Codex Plan
- *     switch the run was dispatched with
+ *     switch / appended system prompt the run was dispatched with
  *   - `{ type: 'text', ... } | { type: 'image', ... }` → single block
  */
 const coerceJsonPrompt = (
   parsed: unknown,
 ): Pick<
   ResolvedPrompt,
-  'collaborationMode' | 'permissionMode' | 'prompt' | 'resumeFallbackPrompt'
+  | 'builtinTools'
+  | 'callerTools'
+  | 'collaborationMode'
+  | 'denyToolPermissions'
+  | 'permissionMode'
+  | 'prompt'
+  | 'resumeFallbackPrompt'
+  | 'runtimePrompt'
+  | 'systemPrompt'
 > => {
   if (typeof parsed === 'string') return { prompt: parsed };
   if (Array.isArray(parsed)) return { prompt: parsed as AgentContentBlock[] };
   if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;
     if (Array.isArray(obj.content)) {
+      const callerTools = toHeteroCallerTools(obj.callerTools);
       return {
+        ...(isHeteroBuiltinTools(obj.builtinTools) && { builtinTools: obj.builtinTools }),
+        ...(callerTools.length > 0 && { callerTools }),
         ...(isHeteroPermissionMode(obj.permissionMode) && { permissionMode: obj.permissionMode }),
         ...(isCodexCollaborationMode(obj.collaborationMode) && {
           collaborationMode: obj.collaborationMode,
         }),
+        ...(obj.denyToolPermissions === true && { denyToolPermissions: true }),
         prompt: obj.content as AgentContentBlock[],
         ...(Array.isArray(obj.resumeFallback)
           ? { resumeFallbackPrompt: obj.resumeFallback as AgentContentBlock[] }
           : {}),
+        ...(obj.runtimePrompt === 'none' && { runtimePrompt: 'none' as const }),
+        ...(typeof obj.systemPrompt === 'string' &&
+          obj.systemPrompt.trim() && { systemPrompt: obj.systemPrompt }),
       };
     }
     if (obj.type === 'text' || obj.type === 'image') {
@@ -103,11 +122,18 @@ const coerceJsonPrompt = (
 };
 
 export interface ResolvedPrompt {
+  builtinTools?: HeteroBuiltinTools;
+  callerTools?: HeteroCallerTool[];
   /**
    * Codex Plan switch: the collaboration mode
    * a native Codex run sends on every turn.
    */
   collaborationMode?: CodexCollaborationMode;
+  /**
+   * Claude Code: deny tool permission requests instead of raising cards, for a
+   * run nobody may approve for (a share visitor's). An older `lh` ignores it.
+   */
+  denyToolPermissions?: boolean;
   /** Human-readable description for the empty-input check. */
   describe: () => string;
   /**
@@ -118,6 +144,13 @@ export interface ResolvedPrompt {
   prompt: AgentPromptInput;
   /** Full prompt used only when native resume fails and the CLI retries fresh. */
   resumeFallbackPrompt?: AgentPromptInput;
+  /** The run carries no LobeHub runtime context, so no `lh` guide skill either. An older `lh` ignores it. */
+  runtimePrompt?: 'none';
+  /**
+   * Text the dispatch envelope appends to the agent's own system prompt (the
+   * agent's core instruction, after LobeHub's rules). An older `lh` ignores it.
+   */
+  systemPrompt?: string;
 }
 
 const buildPromptFromText = (text: string, images: string[]): ResolvedPrompt => {

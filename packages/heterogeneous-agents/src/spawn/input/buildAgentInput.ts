@@ -55,13 +55,20 @@ const buildClaudeCompatibleStdin = async (
     | { source: { data: string; media_type: string; type: 'base64' }; type: 'image' }
   > = [];
 
+  // Download every image at once (each is its own round trip), then assemble
+  // in prompt order. A rejected download must not leave the others unhandled.
+  const images = new Map(
+    blocks.filter(isImageBlock).map((block) => [block, normalizeImage(block.source, options)]),
+  );
+  for (const pending of images.values()) pending.catch(() => {});
+
   for (const block of blocks) {
     if (isTextBlock(block)) {
       if (block.text.length > 0) content.push({ text: block.text, type: 'text' });
       continue;
     }
     if (isImageBlock(block)) {
-      const image = await normalizeImage(block.source, options);
+      const image = await images.get(block)!;
       content.push({
         source: {
           data: image.buffer.toString('base64'),
@@ -182,7 +189,6 @@ const buildQoderInput = async (
  * extra CLI args required to attach images. The single source of truth for
  * how each external agent CLI receives multimodal input.
  *
- * - `antigravity`: stream-json text on stdin with local paths for the built-in image reader
  * - `amp` / `claude-code` / `codebuddy`: stream-json on stdin with text + base64 image content blocks
  * - `codex`: raw text on stdin + repeatable `--image <path>` flags
  * - `kimi-code`: `--prompt <text>` with materialized image paths referenced in the text
@@ -201,21 +207,6 @@ export const buildAgentInput = async (
   const blocks = toBlocks(prompt);
 
   switch (agentType) {
-    case 'antigravity': {
-      // agy rejects image blocks in stream-json, but its built-in file reader accepts images.
-      const imagePaths = await resolvePathInputImagePaths(blocks, options);
-      const attachments = imagePaths.length
-        ? [
-            'Use your built-in image-reading tool to inspect the attached images before answering:',
-            ...imagePaths.map((imagePath) => `- ${JSON.stringify(path.resolve(imagePath))}`),
-          ].join('\n')
-        : '';
-      const content = [collectText(blocks), attachments].filter(Boolean).join('\n\n');
-      return {
-        args: [],
-        stdin: `${JSON.stringify({ event: 'user', message: { content } })}\n`,
-      };
-    }
     case 'amp':
     case 'claude-code':
     case 'codebuddy': {

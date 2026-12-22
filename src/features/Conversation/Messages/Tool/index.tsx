@@ -38,7 +38,7 @@ const ToolMessage = memo<ToolMessageProps>(({ disableEditing, id, index }) => {
           title={t('inspector.orphanedToolCall')}
           type={'secondary'}
           action={
-            <Button loading={loading} size={'small'} type={'primary'} onClick={handleDelete}>
+            <Button loading={loading} size={'small'} variant={'primary'} onClick={handleDelete}>
               {t('inspector.delete')}
             </Button>
           }

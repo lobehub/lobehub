@@ -44,6 +44,7 @@ import TaughtList from './Portrait/TaughtList';
 import TeachBox from './Portrait/TeachBox';
 import { useHistoryWarmup } from './Portrait/useHistoryWarmup';
 import WarmupCard from './Portrait/WarmupCard';
+import { openWarmupTopicPicker } from './Portrait/WarmupTopicPickerModal';
 
 const styles = createStaticStyles(({ css }) => ({
   body: css`
@@ -186,6 +187,15 @@ const SelfLearning = memo(() => {
     navigate(urlJoin('/agent', activeAgentId, 'self-evolving/new'));
   };
 
+  const openWarmupPicker = useCallback(() => {
+    if (!activeAgentId) return;
+    openWarmupTopicPicker({
+      agentId: activeAgentId,
+      candidateCount: history?.candidateCount,
+      onStart: warmup.start,
+    });
+  }, [activeAgentId, history?.candidateCount, warmup.start]);
+
   // Dropping a direction takes its habits and practice history with it — say so before asking.
   const confirmDelete = (domain: ExpertiseDomainItem) => {
     confirmModal({
@@ -221,7 +231,7 @@ const SelfLearning = memo(() => {
             icon: <Icon icon={HistoryIcon} />,
             key: 'warmup',
             label: t('nav.warmup'),
-            onClick: () => void warmup.start(),
+            onClick: openWarmupPicker,
           } satisfies DropdownItem,
         ]),
     ...(current
@@ -267,7 +277,7 @@ const SelfLearning = memo(() => {
               </Button>
               {/* Starting a new direction belongs to the overview, not to one direction's page. */}
               {!domainId && (
-                <Button type={'text'} onClick={openCreate}>
+                <Button variant={'ghost'} onClick={openCreate}>
                   {t('nav.newDomain')}
                 </Button>
               )}
@@ -302,7 +312,7 @@ const SelfLearning = memo(() => {
                   style={{ maxWidth: 420 }}
                   title={t('empty.title')}
                   action={
-                    <Button icon={PlusIcon} type={'primary'} onClick={openCreate}>
+                    <Button icon={PlusIcon} variant={'primary'} onClick={openCreate}>
                       {t('nav.newDomain')}
                     </Button>
                   }
@@ -333,8 +343,8 @@ const SelfLearning = memo(() => {
                             <Button
                               key={d.id}
                               size={'small'}
-                              type={
-                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'default'
+                              variant={
+                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'outline'
                               }
                               onClick={() => setTeachDomainId(d.id)}
                             >
@@ -354,6 +364,7 @@ const SelfLearning = memo(() => {
                   candidateCount={history?.candidateCount}
                   domainTitles={warmupTitles}
                   warmup={warmup}
+                  onOpenPicker={openWarmupPicker}
                 />
               )}
 

@@ -58,7 +58,7 @@ const styles = createStaticStyles(({ css }) => ({
       box-shadow ${cssVar.motionDurationFast};
   `,
   cardInfo: css`
-    padding-block: 8px 12px;
+    padding-block: 8px ${densityVars.spaceBase};
     padding-inline: ${densityVars.contentGap};
   `,
   clickable: css`
@@ -174,6 +174,9 @@ const workTypeKey = (item: WorkSummaryItem) => {
     }
     case 'link': {
       return 'work.type.link';
+    }
+    case 'live_report': {
+      return 'work.type.liveReport';
     }
     case 'task': {
       return 'work.type.task';

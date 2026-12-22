@@ -1,7 +1,7 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { cx, Flexbox } from '@lobehub/ui';
+import { Center, cx, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
@@ -91,12 +91,14 @@ const ChatItem = memo<ChatItemProps>(
     time,
     editing,
     messageExtra,
+    messageLeading,
     children,
     customErrorRender,
     onDoubleClick,
     aboveMessage,
     belowMessage,
     headerAddon,
+    headerLine,
     showAvatar = true,
     showHeader = true,
     titleAddon,
@@ -109,6 +111,9 @@ const ChatItem = memo<ChatItemProps>(
     const isUser = placement === 'right';
     const { compact, tokens } = useDensity();
     const spacing = compact ? 6 : 8;
+    // A line sitting on a user bubble reads as part of it, so it hugs the bubble
+    // closer than the item's regular gap.
+    const bubbleLinePull = isUser ? spacing - (compact ? 2 : 4) : 0;
     const timeInActions = shouldInlineTimeInActions({
       compact,
       hasHeaderAddon: !!headerAddon,
@@ -122,6 +127,28 @@ const ChatItem = memo<ChatItemProps>(
     const errorContent = error && (
       <ErrorContent customErrorRender={customErrorRender} error={error} id={id} />
     );
+
+    const messageNode =
+      error && isEmptyMessage ? (
+        errorContent
+      ) : (
+        <MessageContent
+          disabled={disabled}
+          editing={editing}
+          id={id!}
+          message={message}
+          variant={isUser ? 'bubble' : undefined}
+          messageExtra={
+            <>
+              {errorContent}
+              {messageExtra}
+            </>
+          }
+          onDoubleClick={onDoubleClick}
+        >
+          {children}
+        </MessageContent>
+      );
 
     const avatarContent = (
       <Avatar
@@ -159,7 +186,7 @@ const ChatItem = memo<ChatItemProps>(
             // wider than the conversation pane (the source-topic link, a long agent
             // name). Capped, the shrinkable addons yield to the space actually
             // available and truncate instead.
-            style={{ maxInlineSize: '100%', minInlineSize: 0 }}
+            style={{ marginBlockEnd: -bubbleLinePull, maxInlineSize: '100%', minInlineSize: 0 }}
           >
             {showAvatar &&
               (customAvatarRender ? customAvatarRender(avatar, avatarContent) : avatarContent)}
@@ -173,6 +200,13 @@ const ChatItem = memo<ChatItemProps>(
             />
           </Flexbox>
         )}
+        {headerLine && (
+          <Flexbox
+            style={{ marginBlockEnd: -bubbleLinePull, maxInlineSize: '100%', minInlineSize: 0 }}
+          >
+            {headerLine}
+          </Flexbox>
+        )}
         <Flexbox
           className={'message-body'}
           gap={spacing}
@@ -184,25 +218,18 @@ const ChatItem = memo<ChatItemProps>(
           }}
         >
           {aboveMessage}
-          {error && isEmptyMessage ? (
-            errorContent
+          {messageLeading ? (
+            <Flexbox horizontal align={'flex-start'} gap={spacing} style={{ maxWidth: '100%' }}>
+              {/* The bubble's block padding puts its first line this far down; `1lh`
+                  then centers the marker on that line however long the message is. */}
+              <Center flex={'none'} style={{ blockSize: '1lh', marginBlockStart: compact ? 6 : 8 }}>
+                {messageLeading}
+              </Center>
+              {/* min-width 0 lets a long message wrap instead of pushing the row past its lane. */}
+              <Flexbox style={{ minWidth: 0 }}>{messageNode}</Flexbox>
+            </Flexbox>
           ) : (
-            <MessageContent
-              disabled={disabled}
-              editing={editing}
-              id={id!}
-              message={message}
-              variant={isUser ? 'bubble' : undefined}
-              messageExtra={
-                <>
-                  {errorContent}
-                  {messageExtra}
-                </>
-              }
-              onDoubleClick={onDoubleClick}
-            >
-              {children}
-            </MessageContent>
+            messageNode
           )}
           {belowMessage}
         </Flexbox>

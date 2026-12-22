@@ -19,13 +19,14 @@ import ProviderSettingsSkeleton, {
 } from '@/components/Skeleton/Settings/Provider';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { VAULT_TAB_SEARCH } from '@/features/EnvironmentsAndCreds/const';
-import { pageRouteMeta } from '@/features/Pages/routeMeta';
+import { pagePermissionRouteMeta, pageRouteMeta } from '@/features/Pages/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
 import {
   createSettingsRouteMeta,
   providerDetailRouteMeta,
   settingsRouteMeta,
 } from '@/features/Settings/features/routeMeta';
+import { topicConversationRouteMeta } from '@/features/TopicConversation/routeMeta';
 import { workspaceHomeRouteMeta } from '@/features/Workspace/routeMeta';
 import WorkspaceProviderRedirect from '@/features/WorkspaceSetting/ProviderRedirect';
 import { createWorkspaceSettingsRouteMeta } from '@/features/WorkspaceSetting/routeMeta';
@@ -46,12 +47,12 @@ import {
   legacySettingsMarketplaceRedirects,
   marketplaceRoute,
 } from '@/spa/router/marketplaceRoutes';
-import { legacyMemoryRedirects, settingsMemoryChildren } from '@/spa/router/memoryRoutes';
+import { memoryChildren, settingsMemoryChildren } from '@/spa/router/memoryRoutes';
 import { onboardingRoute } from '@/spa/router/onboardingRoute';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
 import { agentAccessLoader, agentGroupAccessLoader } from '@/spa/router/resourceAccessLoader';
-import { resourceRoute } from '@/spa/router/resourceRoutes';
+import { artboardRoute, resourceRoute, skillPageRoute } from '@/spa/router/resourceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
 import { LegacySandboxStorageRedirect } from '@/spa/router/sandboxStorageRedirect';
 import { settingsTabLoader } from '@/spa/router/statsPageLoader';
@@ -63,6 +64,7 @@ import { WorkspaceSettingsTabs } from '@/types/workspaceSettings';
 import { dynamicElement, dynamicLayout, ErrorBoundary, redirectElement } from '@/utils/router';
 
 import { collaborationRoutes } from './collaborationRoutes';
+import { legacySettingsTabRedirects, legacyWorkspaceBillingRoute } from './legacySettingsRoutes';
 
 export { ResourceCategorySkeleton };
 
@@ -192,15 +194,40 @@ export const sharedMainAreaChildren: RouteObject[] = [
     path: 'group',
   },
 
+  // A topic opened from Home (e.g. Recent, or a Home send): the Home sidebar stays, the
+  // conversation replaces the right side. Resolves the topic's agent; group topics redirect.
+  {
+    element: dynamicElement(
+      () => loadRouteWithBuiltinToolSurfaces(() => import('@/routes/(main)/topic')),
+      'Desktop > Topic',
+      { fallback: delayed(<ConversationSegmentSkeleton />), preloadId: 'topic' },
+    ),
+    errorElement: <ErrorBoundary />,
+    handle: { meta: topicConversationRouteMeta },
+    // Optional: `/topic?agent=` is a new conversation started from Home, before its
+    // first send creates the topic. One route keeps it mounted through that switch.
+    path: 'topic/:topicId?',
+  },
+
   // Marketplace (formerly Community) and its legacy `/community/*` redirect
   marketplaceRoute,
   ...legacyCommunityRoutes,
 
   resourceRoute,
 
-  // Memory moved under Settings; these forward its old URLs.
+  // An artboard's own page, outside the Docs layout.
+  artboardRoute,
+  skillPageRoute,
+
+  // Memory pages (`/memory/*`), with their own section sidebar. The member's
+  // memory is personal, so a space shows the same pages.
   {
-    children: legacyMemoryRedirects,
+    children: memoryChildren,
+    element: dynamicLayout(
+      () => import('@/routes/(main)/memory/_layout'),
+      'Desktop > Memory > Layout',
+      { preloadId: 'memory' },
+    ),
     errorElement: <ErrorBoundary />,
     handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('list') }) },
     path: 'memory',
@@ -311,7 +338,7 @@ export const sharedMainAreaChildren: RouteObject[] = [
           () => import('@/routes/(main)/page/[id]/permission'),
           'Desktop > Page > Permission',
         ),
-        handle: { meta: pageRouteMeta },
+        handle: { meta: pagePermissionRouteMeta },
         path: ':id/permission',
       },
     ],
@@ -342,8 +369,13 @@ const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): R
   // Settings routes (personal-only — never mirrored under /:workspaceSlug)
   {
     children: [
+      // Settings lead with the personal space's own set (its first tab);
+      // account settings sit behind the sidebar's bottom card.
       {
-        element: redirectElement('/settings/profile'),
+        element: dynamicElement(
+          () => import('@/routes/(main)/settings/_index'),
+          'Desktop > Settings > Index',
+        ),
         index: true,
       },
       // Provider routes with nested structure
@@ -416,6 +448,8 @@ const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): R
       ...legacySettingsMarketplaceRedirects,
       // Sandbox storage moved to Docs (`/resource/sandbox-storage`).
       { element: <LegacySandboxStorageRedirect />, path: 'drive' },
+      // Retired tab keys (`agent`, `image`, `common`, …) open their replacement.
+      ...legacySettingsTabRedirects,
       // Devices list and detail are explicit routes so the page title resolves
       // without a `:tab` param; their skeleton comes from the devices tab entry.
       {
@@ -531,17 +565,8 @@ const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): R
         errorElement: <ErrorBoundary />,
         path: 'settings',
       },
-      // Legacy `/:slug/billing/*` URLs — redirect to the corresponding
-      // `/:slug/settings/*` page. Kept for deep-links and bookmarks.
-      {
-        children: [
-          { element: redirectElement('../settings/plans'), path: 'plans' },
-          { element: redirectElement('../settings/usage'), path: 'usage' },
-          { element: redirectElement('../settings/credits'), path: 'credits' },
-          { element: redirectElement('../settings/billing'), path: 'billing' },
-        ],
-        path: 'billing',
-      },
+      // Legacy `/:slug/billing/*` URLs open the matching `/:slug/settings/*` page.
+      legacyWorkspaceBillingRoute,
     ],
     element: dynamicLayout(
       () => import('@/routes/(main)/[workspaceSlug]/_layout'),

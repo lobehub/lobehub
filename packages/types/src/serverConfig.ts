@@ -18,7 +18,6 @@ import type {
  * existing `as Record<string, unknown>` conversions keep compiling.
  */
 export type IFeatureFlagsState = {
-  enableAgentOnboarding: boolean | undefined;
   /**
    * Agent Share capability: may this user publish an Agent as a shared link AND
    * open/chat on an already-live shared agent. One allowlist gates both sides.
@@ -90,6 +89,12 @@ export type IFeatureFlagsState = {
    * (`agent_knowledge_space`). Off by default.
    */
   enableAgentKnowledgeSpace: boolean | undefined;
+  /**
+   * Store the fixed parts of the persisted agent state blob by content hash
+   * (`agent_runtime_state_parts`). Server only; `AGENT_RUNTIME_STATE_PARTS`
+   * (`0` / `1`) overrides it.
+   */
+  enableAgentStateParts: boolean | undefined;
   enableOnboardingV2: boolean | undefined;
   enableRAGEval: boolean | undefined;
   enableSTT: boolean | undefined;
@@ -133,7 +138,7 @@ export type IFeatureFlagsState = {
   showWelcomeSuggest: boolean | undefined;
 };
 
-export type GlobalMemoryLayer = 'activity' | 'context' | 'experience' | 'identity' | 'preference';
+export type GlobalMemoryLayer = 'activity' | 'context' | 'identity' | 'preference';
 
 export interface MemoryAgentPublicConfig {
   baseURL?: string;
@@ -228,6 +233,12 @@ export interface GlobalServerConfig {
   enableUploadFileToServer?: boolean;
   /** Workspace pages collaborate live through the gateway's durable rooms (LobeHub Cloud). */
   enableWorkspacePageCollab?: boolean;
+  /**
+   * Origin of `LOBEHUB_URL` when set: the host the server builds `/f/:id` file
+   * links on. It may differ from the host the client runs on, so the client
+   * counts it as this app when it recognizes file links.
+   */
+  fileLinkOrigin?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway

@@ -4,9 +4,13 @@ import type {
   ToolExecuteData,
 } from '@lobechat/agent-gateway-client';
 import { type AgentState } from '@lobechat/agent-runtime';
-import { type UIChatMessage } from '@lobechat/types';
+import { type FollowUpBehavior, type UIChatMessage } from '@lobechat/types';
 
-import { type AgentOperationMetadata, type StepResult } from './AgentStateManager';
+import {
+  type AgentOperationMetadata,
+  type SaveStateResult,
+  type StepResult,
+} from './AgentStateManager';
 import {
   type StreamChunkData,
   type StreamEvent,
@@ -50,9 +54,10 @@ export interface IAgentStateManager {
   createOperationMetadata: (
     operationId: string,
     data: {
+      /** See {@link AgentOperationMetadata.acceptsImageToolErrorCard}. */
+      acceptsImageToolErrorCard?: boolean;
       /** See {@link AgentOperationMetadata.acceptsMemberRuntimeEnd}. */
       acceptsMemberRuntimeEnd?: boolean;
-      agentConfig?: any;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
       /**
@@ -88,9 +93,19 @@ export interface IAgentStateManager {
   getExecutionHistory: (operationId: string, limit?: number) => Promise<any[]>;
 
   /**
-   * Get operation metadata
+   * Get operation metadata. A failed read resolves `null` like a missing
+   * operation unless `throwOnError` is set, which rethrows the read error.
    */
-  getOperationMetadata: (operationId: string) => Promise<AgentOperationMetadata | null>;
+  getOperationMetadata: (
+    operationId: string,
+    options?: { throwOnError?: boolean },
+  ) => Promise<AgentOperationMetadata | null>;
+
+  /**
+   * The Follow-up behavior the client flagged its queued messages with, or
+   * `undefined` when it named none (an older client: the setting decides).
+   */
+  getQueuedMessagesMode: (operationId: string) => Promise<FollowUpBehavior | undefined>;
 
   /**
    * Get statistics
@@ -115,6 +130,20 @@ export interface IAgentStateManager {
   isInterrupted: (operationId: string) => Promise<boolean>;
 
   /**
+   * Whether some worker currently holds the operation's step lock, i.e. a step
+   * is executing right now. Every write a step makes (a parked shell's
+   * placeholder among them) happens under this lock, so once it is free
+   * nothing is about to write one.
+   */
+  isStepLockHeld: (operationId: string) => Promise<boolean>;
+
+  /**
+   * Whether the run was stopped: the interrupt sentinel, or a persisted
+   * `interrupted` status (some stops write only that). One round trip.
+   */
+  isStopped: (operationId: string) => Promise<boolean>;
+
+  /**
    * Load Agent state
    */
   loadAgentState: (operationId: string) => Promise<AgentState | null>;
@@ -136,6 +165,17 @@ export interface IAgentStateManager {
   markInterrupted: (operationId: string) => Promise<void>;
 
   /**
+   * Record that a device completion for this call found no placeholder, and
+   * return when the first such miss happened (epoch ms). Lets the completion
+   * path bound how long it keeps asking the device to resend.
+   */
+  noteDeferredShellMiss: (
+    operationId: string,
+    toolCallId: string,
+    ttlSeconds: number,
+  ) => Promise<number>;
+
+  /**
    * Extend the step execution lock if it is still owned by the caller.
    */
   refreshStepLock: (
@@ -151,9 +191,9 @@ export interface IAgentStateManager {
   releaseStepLock: (operationId: string, stepIndex: number, ownerId?: string) => Promise<void>;
 
   /**
-   * Save Agent state
+   * Save Agent state; resolves with the status it replaced
    */
-  saveAgentState: (operationId: string, state: AgentState) => Promise<void>;
+  saveAgentState: (operationId: string, state: AgentState) => Promise<SaveStateResult>;
 
   /**
    * Park the envelope for the step an inline loop is about to run, so a
@@ -162,9 +202,9 @@ export interface IAgentStateManager {
   saveInlineResume: (operationId: string, serialized: string) => Promise<boolean>;
 
   /**
-   * Save step execution result
+   * Save step execution result; resolves with the status it replaced
    */
-  saveStepResult: (operationId: string, stepResult: StepResult) => Promise<void>;
+  saveStepResult: (operationId: string, stepResult: StepResult) => Promise<SaveStateResult>;
 
   /**
    * Record whether the client still holds user messages queued behind this
@@ -172,7 +212,11 @@ export interface IAgentStateManager {
    * back early, so the follow-up runs as the next turn instead of waiting for
    * the whole run to finish.
    */
-  setQueuedMessages: (operationId: string, pending: boolean) => Promise<void>;
+  setQueuedMessages: (
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ) => Promise<void>;
 
   /**
    * Atomically try to claim a step for execution (distributed lock).
@@ -305,6 +349,20 @@ export interface IStreamEventManager {
     operationId: string,
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
   ) => Promise<string>;
+
+  /**
+   * Publish several events of one operation in order, in one storage round
+   * trip. Optional: a manager without it is driven one event at a time.
+   * `onStored` is called with the index of each event in the stored prefix,
+   * up to the first one that failed, so a caller latches only those as
+   * published and a retry republishes the rest in order. Resolves once every
+   * event is stored; returns the stream ids in event order.
+   */
+  publishStreamEvents?: (
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ) => Promise<string[]>;
 
   /**
    * Single bounded read of a stream — the long-poll primitive. Returns every

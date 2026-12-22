@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { goalsAndTasksTabPath, resolveGoalsAndTasksTabAction } from './AgentGoalsAndTasksTabs';
+import {
+  goalsAndTasksTabPath,
+  goalsAndTasksTabs,
+  resolveGoalsAndTasksTabAction,
+} from './AgentGoalsAndTasksTabs';
+
+describe('goalsAndTasksTabs', () => {
+  it('leaves scheduled tasks to their own sidebar entry on an agent', () => {
+    expect(goalsAndTasksTabs({ agentId: 'agt_1' })).toEqual(['tasks', 'goals']);
+  });
+
+  it('keeps the scheduled tab on the global pages', () => {
+    expect(goalsAndTasksTabs()).toEqual(['tasks', 'goals', 'scheduled']);
+    expect(goalsAndTasksTabs({ showMine: true })).toEqual(['mine', 'tasks', 'goals', 'scheduled']);
+  });
+});
 
 describe('goalsAndTasksTabPath', () => {
   it('addresses scheduled tasks as a collection of the tasks route', () => {
@@ -22,6 +37,18 @@ describe('goalsAndTasksTabPath', () => {
       '/agent/agt_1/tasks?collection=scheduled',
     );
     expect(goalsAndTasksTabPath('goals', 'agt_1')).toBe('/agent/agt_1/goals');
+  });
+
+  it('scopes every tab to the project', () => {
+    expect(goalsAndTasksTabPath('tasks', undefined, { projectId: 'prj_1' })).toBe(
+      '/project/prj_1/tasks',
+    );
+    expect(goalsAndTasksTabPath('scheduled', undefined, { projectId: 'prj_1' })).toBe(
+      '/project/prj_1/tasks?collection=scheduled',
+    );
+    expect(goalsAndTasksTabPath('goals', undefined, { projectId: 'prj_1' })).toBe(
+      '/project/prj_1/goals',
+    );
   });
 });
 
@@ -45,6 +72,15 @@ describe('resolveGoalsAndTasksTabAction', () => {
       collection: 'tasks',
       type: 'collection',
     });
+  });
+
+  it("leaves a project's tasks page for the project's goals", () => {
+    expect(
+      resolveGoalsAndTasksTabAction('goals', {
+        projectId: 'prj_1',
+        switchesCollectionInPlace: true,
+      }),
+    ).toEqual({ path: '/project/prj_1/goals', type: 'navigate' });
   });
 
   it('still leaves the tasks page for goals', () => {

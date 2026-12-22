@@ -1,7 +1,7 @@
 'use client';
 
 import { type UserCredSummary } from '@lobechat/types';
-import { Button, Input, TextArea } from '@lobehub/ui';
+import { Button, Input } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
 import { type FC } from 'react';
@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermission } from '@/hooks/usePermission';
 
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import { type CredsApi } from '../useCredsApi';
 
 interface EditMetaFormProps {
@@ -62,23 +63,17 @@ const EditMetaForm: FC<EditMetaFormProps> = ({ cred, credsApi, onCancel, onSucce
         <Input disabled={!canManageCredentials} />
       </Form.Field>
 
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={!canManageCredentials}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={!canManageCredentials} />
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={!canManageCredentials}
           htmlType="submit"
           loading={updateMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.save')}
         </Button>

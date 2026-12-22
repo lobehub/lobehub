@@ -49,7 +49,7 @@ const PlanHeaderActions = memo<PlanHeaderActionsProps>(({ graph, model, round })
           icon={ChevronDown}
           iconPosition={'end'}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
         >
           {`v${current}`}
         </Button>

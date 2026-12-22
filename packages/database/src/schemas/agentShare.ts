@@ -10,7 +10,7 @@ import { createdAt, timestamps, timestamptz } from './_helpers';
 import { agents } from './agent';
 import { users } from './user';
 
-export type AgentShareDeviceAccess = 'allowlist' | 'contacts' | 'none';
+export type AgentShareDeviceAccess = 'allowlist' | 'contacts' | 'everyone' | 'none';
 
 export interface AgentShareConfig {
   /**
@@ -59,9 +59,12 @@ export interface AgentShareConfig {
    * - `contacts`: everyone currently in the Agent's address book, so a creator
    *   can prepare the share before someone joins: they can use it as soon as
    *   they are added, and lose it when removed.
+   * - `everyone`: every signed-in visitor holding the link, address book or
+   *   not, for an Agent published openly. Only the creator's explicit consent
+   *   in the share settings sets it.
    *
-   * There is no "every visitor" value: a stranger never reaches the creator's
-   * machine. The visitor never picks the device — it always follows the
+   * A legacy stored `all` is not `everyone`: it predates that consent and
+   * stays denied. The visitor never picks the device — it always follows the
    * Agent's own execution-environment setting. Resolved per run by
    * `resolveShareVisitorDeviceAccess`.
    */
@@ -119,7 +122,7 @@ export interface AgentShareConfig {
   /**
    * Skills visitors may load, by skill identifier. Deliberately separate from
    * {@link toolGrants}: a skill grant governs BOTH the tool path
-   * (`lobe-skills.activateSkill` / `readReference`) and the no-tool path (a
+   * (`builtin-skills.activateSkill` / `readReference`) and the no-tool path (a
    * pinned skill's body is injected straight into context, see
    * `operationPrep`'s pinned-content branch), so it cannot hang off a tool
    * entry that may legitimately be absent.
@@ -139,13 +142,27 @@ export interface AgentShareConfig {
    */
   slug?: string;
   /**
+   * Whether visitors see the entry to tip this share. On by default. Turning it off only hides
+   * the entry: what visitors already gave keeps paying for their runs. The deployment decides
+   * what tipping means; one without it never reads this.
+   */
+  tipsEnabled?: boolean;
+  /**
+   * How the tip entry speaks to visitors: `playful` names each amount as a treat for the Agent,
+   * `formal` shows the amounts alone, for an Agent used for work. `playful` when absent.
+   */
+  tipStyle?: AgentShareTipStyle;
+  /**
    * Tools visitors may invoke. A tool absent from the list is not granted, so
    * an empty/undefined list grants nothing. An entry without `apis` grants
    * every API of that tool; an entry with `apis` grants only those.
    */
   toolGrants?: AgentShareToolGrant[];
-  // tipSplitRatio is platform-controlled, not configurable by the creator
 }
+
+/** How a share's tip entry speaks to visitors; see `AgentShareConfig.tipStyle`. */
+export const AGENT_SHARE_TIP_STYLES = ['playful', 'formal'] as const;
+export type AgentShareTipStyle = (typeof AGENT_SHARE_TIP_STYLES)[number];
 
 /**
  * `AgentShareConfig` as returned by `normalizeAgentShareConfig`: the caps are
@@ -156,6 +173,7 @@ export type NormalizedAgentShareConfig = AgentShareConfig & {
   maxFileStorage: number;
   maxMessagesPerVisitor: number;
   monthlySpendLimit: number;
+  tipsEnabled: boolean;
 };
 
 /**

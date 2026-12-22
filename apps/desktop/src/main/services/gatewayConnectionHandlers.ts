@@ -34,12 +34,18 @@ export interface ToolCallHandler {
  * server and invoke the tool on it.
  */
 export interface McpCallHandler {
-  (mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<ToolCallResult>;
+  (
+    mcpCall: {
+      apiName: string;
+      arguments: string;
+      identifier: string;
+      params: GatewayMcpParams;
+    },
+    context: {
+      /** Aborts once the connection that delivered the call is lost. */
+      cancelOn: AbortSignal;
+    },
+  ): Promise<ToolCallResult>;
 }
 
 /**
@@ -56,8 +62,15 @@ export interface AgentRunHandler {
  * Dispatches by `method` name and returns the JSON-serializable result. Distinct
  * from {@link ToolCallHandler} — RPCs are never exposed to the agent.
  */
+/** Which gateway connection an RPC arrived on: the personal one, or a workspace share. */
+export interface RpcConnectionScope {
+  /** The workspace-scoped device id this machine holds in that workspace. */
+  deviceId: string;
+  workspaceId: string;
+}
+
 export interface RpcHandler {
-  (method: string, params: unknown): Promise<unknown>;
+  (method: string, params: unknown, scope?: RpcConnectionScope): Promise<unknown>;
 }
 
 /** The server + credential one connection attempt was resolved against. */

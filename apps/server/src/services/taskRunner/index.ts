@@ -1,7 +1,13 @@
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import type { ChatTopicMetadata, ExecAgentResult, TaskItem, TaskRunTrigger } from '@lobechat/types';
+import type {
+  ChatTopicMetadata,
+  ExecAgentResult,
+  TaskContext,
+  TaskItem,
+  TaskRunTrigger,
+} from '@lobechat/types';
 import {
   getHeterogeneousTaskModelProvider,
   readTaskExecutionConfig,
@@ -12,6 +18,7 @@ import debug from 'debug';
 
 import { TopicTrigger } from '@/const/topic';
 import { AgentModel } from '@/database/models/agent';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { BriefModel } from '@/database/models/brief';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
@@ -19,6 +26,7 @@ import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
+import { taskChannelDeliveryRun } from '@/server/services/task/channelDelivery';
 import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnapshot';
 import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { readTaskSkillIds } from '@/server/services/userSkill';
@@ -31,6 +39,7 @@ import {
   resolveTopicExecutionPatch,
 } from './resolveRunExecution';
 import { clearBlockingRun } from './runConflict';
+import { taskRunMetadata } from './runProvenance';
 
 const log = debug('task-runner');
 
@@ -228,11 +237,16 @@ export class TaskRunnerService {
       const blockingRuns = existingTopics.filter(
         (t) => t.status === 'running' && (!continueTopicId || t.topicId === continueTopicId),
       );
+      // A run that reported its automation tick had nothing to do settles
+      // `skipped` here too, as its lost completion hook would have.
+      const skippedOperationId = task.automationMode
+        ? ((task.context as TaskContext | null)?.skip?.requestedByOperationId ?? undefined)
+        : undefined;
       for (const row of blockingRuns) {
         await clearBlockingRun(
           { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
           row,
-          { continuing: !!continueTopicId },
+          { continuing: !!continueTopicId, skippedOperationId },
         );
       }
 
@@ -316,7 +330,11 @@ export class TaskRunnerService {
       const agentRef = task.assigneeAgentId!;
       const isSlug = !agentRef.startsWith('agt_');
 
+      // A Task run executes server-side and nobody streams it from the result,
+      // so no caller (`task.run`, the REST runs route, ticks, goals) needs the
+      // gateway token `execAgent` would otherwise sign and hand back.
       const aiAgentService = new AiAgentService(this.db, this.userId, {
+        withholdGatewayToken: true,
         workspaceId: this.workspaceId,
       });
       const taskIdentifier = task.identifier;
@@ -349,6 +367,9 @@ export class TaskRunnerService {
       // Skills the task itself names for every run — a goal batch's units name
       // the batch's plan skill — so a re-run or a manual run loads them too.
       pluginIds.push(...readTaskSkillIds(taskConfig));
+      // A task whose results post to a Channel is told so, and may answer with a card.
+      const channelDelivery = taskChannelDeliveryRun(taskConfig);
+      if (channelDelivery) pluginIds.push(...channelDelivery.additionalPluginIds);
 
       // The pin never follows later Agent changes, so a stale pin is corrected
       // here. A model-only override drops the previous provider and resolves one
@@ -415,7 +436,15 @@ export class TaskRunnerService {
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
       const result = await aiAgentService.execAgent({
-        ...(onOperationCreated ? { onOperationCreated } : {}),
+        // What started this run, on the operation itself: a tool deciding whether
+        // an unattended run is the owner's own automation reads it from there.
+        onOperationCreated: async (operationId) => {
+          await new AgentOperationModel(this.db, this.userId, this.workspaceId).mergeMetadata(
+            operationId,
+            taskRunMetadata(task.id, trigger),
+          );
+          await onOperationCreated?.(operationId);
+        },
         ...(isSlug ? { slug: agentRef } : { agentId: agentRef }),
         additionalPluginIds: pluginIds,
         ...(typeof taskConfig.model === 'string' && { model: taskConfig.model }),
@@ -430,6 +459,7 @@ export class TaskRunnerService {
         }),
         ...(attachmentFileIds.length > 0 ? { fileIds: attachmentFileIds } : {}),
         ...(maxSteps ? { maxSteps } : {}),
+        ...(channelDelivery && { instructions: channelDelivery.instructions }),
         prompt,
         taskId: task.id,
         title: extraPrompt ? extraPrompt.slice(0, 100) : task.name || task.identifier,
@@ -556,8 +586,10 @@ export class TaskRunnerService {
 
       await this.taskModel.updateHeartbeat(task.id);
 
+      // Never echo a gateway token, whichever dispatch path produced the result.
+      const { token: _token, ...started } = result;
       return {
-        ...result,
+        ...started,
         taskId: task.id,
         taskIdentifier: task.identifier,
       };

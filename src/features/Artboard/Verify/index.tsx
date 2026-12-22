@@ -177,7 +177,7 @@ const CheckList = () => {
       </div>
       {count > 0 && (
         <div {...stylex.props(styles.foot)}>
-          <Button loading={saving} type={'primary'} onClick={acceptAll}>
+          <Button loading={saving} variant={'primary'} onClick={acceptAll}>
             {t('artboard.verify.acceptAll', { count })}
           </Button>
           <Text style={{ fontSize: 12 }} type="secondary">
@@ -207,7 +207,7 @@ const DetailHead = ({ boardId, onClose }: { boardId: string; onClose?: () => voi
         {...stylex.props(styles.back)}
         onClick={() => artboardActions.select(null)}
       >
-        <Icon icon={ArrowLeftIcon} size={14} />
+        <Icon icon={ArrowLeftIcon} />
         {t('artboard.verify.back')}
       </Flexbox>
       <ActionIcon

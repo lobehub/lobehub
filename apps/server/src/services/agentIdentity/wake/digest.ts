@@ -1,6 +1,10 @@
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import {
+  createOwnerChannelReportHook,
+  OWNER_CHANNEL_INSTRUCTION,
+} from '@/business/server/channel/ownerReport';
 import type { AgentAccountView } from '@/database/models/agentAccount';
 import { AgentAccountModel } from '@/database/models/agentAccount';
 import type { AgentInboxEntry } from '@/database/models/agentInbox';
@@ -11,12 +15,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { QueueService } from '@/server/services/queue';
 import { agentSignalScopeFlowControl } from '@/server/workflows/agentSignal';
 
-import {
-  createOwnerChannelReportHook,
-  INBOX_RUN_INTERVENTION,
-  INBOX_RUN_PLUGIN_IDS,
-  OWNER_CHANNEL_INSTRUCTION,
-} from '../ownerChannel';
+import { INBOX_RUN_INTERVENTION, INBOX_RUN_PLUGIN_IDS } from '../inboxRun';
 import { buildInboxTopicTitle, fenceUntrustedInbox, toUntrustedInboxEntry } from '../untrusted';
 import type { ResolvedWakeConfig } from './config';
 import { resolveWakeConfig } from './config';
@@ -101,7 +100,9 @@ export const buildDigestPrompt = (account: AgentAccountView, messages: AgentInbo
         toUntrustedInboxEntry(message, { maxBodyChars: DIGEST_BODY_PREVIEW_CHARS }),
       ),
     ),
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
 /** Starts the digest run. Injected so the flush can be exercised without the run pipeline. */
 export type DigestRunStarter = (input: {
@@ -120,7 +121,7 @@ export const createDigestRunStarter =
       agentId: account.agentId,
       appContext: { scope: 'agent' },
       exclusivePluginIds: INBOX_RUN_PLUGIN_IDS,
-      hooks: [createOwnerChannelReportHook(db, account.id)],
+      hooks: [createOwnerChannelReportHook(db, account.id)].filter((hook) => !!hook),
       prompt: buildDigestPrompt(account, messages),
       title: buildInboxTopicTitle(messages),
       trigger: RequestTrigger.Inbox,

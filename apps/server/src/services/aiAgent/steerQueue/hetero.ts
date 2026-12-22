@@ -1,7 +1,8 @@
-import type { AgentSenderMetadata, ChatImageItem } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
+import type { AgentSenderMetadata, ChatImageItem, SentAtMetadata } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { isModelImageFileType } from '@/database/models/message/attachments';
 import { getFileProxyUrl } from '@/server/services/file';
@@ -16,6 +17,12 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
+import { followUpsSentAt, resolveUserSentAt } from '../sentAt';
+import {
+  createFollowUpModeResolver,
+  type FollowUpModeResolver,
+  takeLeadingSteers,
+} from './entryFollowUpMode';
 import {
   ackFollowUps,
   checkFollowUpAccess,
@@ -48,6 +55,8 @@ export interface HeteroSteerDelivery {
   fileIds?: string[];
   groupId?: string;
   scope: SteerQueueScope;
+  /** When the follow-ups were sent, stamped on the steer message once it is written. */
+  sentAt?: SentAtMetadata;
   trigger?: string;
 }
 
@@ -154,10 +163,13 @@ export const takeHeteroSteer = async (
     acceptsImages?: boolean;
     agentId: string | null;
     operationId: string;
+    /** Each follow-up's Follow-up behavior; defaults to the owner's setting. */
+    resolveMode?: FollowUpModeResolver;
     scope: SteerQueueScope;
   },
 ): Promise<HeteroSteerMessage | undefined> => {
   const { acceptsImageAttachments, acceptsImages, agentId, operationId, scope } = params;
+  const resolveMode = params.resolveMode ?? createFollowUpModeResolver(ctx.db, ctx.userId);
 
   const drained = await drainOwnFollowUps(ctx, scope, operationId);
   if (drained.entries.length === 0) return;
@@ -186,8 +198,8 @@ export const takeHeteroSteer = async (
   const canGo = (entry: QueuedFollowUp) =>
     canSteerHeteroRun(entry, agentId, acceptsImages && acceptsImageAttachments) &&
     fitsSession(entry, acceptsImages);
-  const firstHeld = drained.entries.findIndex((entry) => !canGo(entry));
-  const ready = firstHeld === -1 ? drained.entries : drained.entries.slice(0, firstHeld);
+  // In queue order, up to the first follow-up sent in Queue mode or that cannot go.
+  const ready = await takeLeadingSteers(drained.entries, resolveMode, canGo);
   const candidates = takeSameSenderFollowUps(ready).taken;
 
   // Resolve only the files this poll could deliver. The metadata lookup checks
@@ -244,6 +256,18 @@ export const takeHeteroSteer = async (
       return;
     }
 
+    if (joining[0].agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
+    }
+
     // Lapsed back after an earlier delivery: the session already has it.
     // Keep holding it under the new batch instead of sending it twice.
     const earlier = held[messageId];
@@ -271,6 +295,7 @@ export const takeHeteroSteer = async (
       ...(fileIds.length > 0 && { fileIds }),
       groupId: request.appContext?.groupId ?? undefined,
       scope,
+      sentAt: await resolveUserSentAt(ctx.db, ctx.userId, followUpsSentAt(joining)),
       trigger: request.trigger,
     });
     if (!holding) return;
@@ -379,6 +404,7 @@ export const consumeHeteroSteer = async (
   const metadata = {
     ...buildUserTurnMetadata({
       agentSender: delivery.agentSender,
+      sentAt: delivery.sentAt,
       steer: true,
       trigger: delivery.trigger ?? RequestTrigger.Chat,
     }),

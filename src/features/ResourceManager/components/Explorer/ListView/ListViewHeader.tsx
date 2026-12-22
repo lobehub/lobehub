@@ -106,11 +106,7 @@ const ListViewHeader = ({
   );
   const renderSortIndicator = (field: 'createdAt' | 'name' | 'size') =>
     sorter === field ? (
-      <Icon
-        color={cssVar.colorPrimary}
-        icon={sortType === SortType.Asc ? ArrowUp : ArrowDown}
-        size={12}
-      />
+      <Icon color={cssVar.colorPrimary} icon={sortType === SortType.Asc ? ArrowUp : ArrowDown} />
     ) : null;
   // The name column doubles as the multi-select summary; that text is not a
   // sort control, so sorting is only wired while the column shows its label.

@@ -10,6 +10,7 @@ import {
   type AgentSignalReceiptView,
   mergeReceiptRefresh,
 } from './projection';
+import { syncReceiptSkillChanges } from './skillSync';
 
 type Setter = StoreSetter<AgentSignalState>;
 
@@ -42,6 +43,11 @@ export class AgentSignalPrivateAction {
           ? undefined
           : get().agentSignalReceiptsMap[key]?.[0]?.createdAt;
 
+        // What the topic showed before this read: receipts beyond it are new.
+        // A topic read for the first time has no baseline, and its skills tab
+        // fetches its own list anyway.
+        const previous = get().agentSignalReceiptsMap[key];
+
         const result = await agentSignalService.listReceipts({
           ...params,
           limit: AGENT_SIGNAL_RECEIPT_LIMIT,
@@ -55,6 +61,10 @@ export class AgentSignalPrivateAction {
           key,
           result.receipts.length === 0 ? (this.emptyRefreshes.get(key) ?? 0) + 1 : 0,
         );
+
+        // Agent Signal changes skills on the server; a new skill receipt is the
+        // only word of it this client gets, so refresh what that skill feeds.
+        if (previous) void syncReceiptSkillChanges(previous, result.receipts);
 
         if (sinceCreatedAt === undefined) return result.receipts;
         // Merge into what is on screen now: a rollback may have patched a row

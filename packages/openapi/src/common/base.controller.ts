@@ -30,8 +30,12 @@ export const TRPC_CODE_TO_STATUS: Record<string, number> = {
   INTERNAL_SERVER_ERROR: 500,
   METHOD_NOT_SUPPORTED: 405,
   NOT_FOUND: 404,
+  // Open-source business stubs answer cloud-only procedures with this.
+  NOT_IMPLEMENTED: 501,
+  PAYMENT_REQUIRED: 402,
   PAYLOAD_TOO_LARGE: 413,
   PRECONDITION_FAILED: 412,
+  SERVICE_UNAVAILABLE: 503,
   TIMEOUT: 408,
   TOO_MANY_REQUESTS: 429,
   UNAUTHORIZED: 401,
@@ -39,7 +43,7 @@ export const TRPC_CODE_TO_STATUS: Record<string, number> = {
 };
 
 /** Domain error classes the services throw, by `name`, and the status each answers with. */
-const ERROR_NAME_TO_STATUS: Record<string, number> = {
+export const ERROR_NAME_TO_STATUS: Record<string, number> = {
   AuthenticationError: 401,
   AuthorizationError: 403,
   BusinessError: 400,
@@ -238,6 +242,18 @@ export abstract class BaseController {
    */
   protected getAuthData(c: Context): any | null {
     return c.get('authData') || null;
+  }
+
+  protected getApiKeyId(c: Context): string | undefined {
+    if (this.getAuthType(c) !== 'apikey') return undefined;
+    const apiKeyId = this.getAuthData(c)?.apiKeyId;
+    return apiKeyId == null ? undefined : String(apiKeyId);
+  }
+
+  protected getOAuthClientId(c: Context): string | undefined {
+    if (this.getAuthType(c) !== 'oidc') return undefined;
+    const clientId = this.getAuthData(c)?.client_id;
+    return typeof clientId === 'string' && clientId ? clientId : undefined;
   }
 
   /**

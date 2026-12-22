@@ -9,6 +9,7 @@ import type {
   OperationSkillSet,
   OperationToolSet,
   ProjectInstructionFile,
+  SkillIndexSnapshot,
   ToolExecutor,
   ToolSource,
   UserMemoryConfig,
@@ -19,6 +20,7 @@ import type {
   AgentSignalOperationMarker,
   ChatToolPayload,
   ChatTopicBotContext,
+  ContextReplayExecutionBinding,
   EvalConnectorSnapshots,
   EvalToolForwardingConfig,
   ExecutionPlan,
@@ -27,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
   UserInterventionConfig,
@@ -56,7 +59,23 @@ export interface AgentRunLineage {
    * placeholder tool message.
    */
   progressAnchor?: { parentOperationId: string; toolMessageId: string };
+  /**
+   * Agent of the run tree's root operation: the agent the user started. A
+   * child copies its parent's value, so a sub-agent or group member resolves
+   * to the agent that was asked, not to itself. Spend attribution reads it
+   * through {@link resolveRunRootAgentId}.
+   */
+  rootAgentId?: string;
 }
+
+/**
+ * Agent at the root of the run tree. A root run is its own root; a child
+ * without a recorded root (its parent's state was gone when it started) has
+ * none, so callers fall back to ordinary attribution instead of guessing.
+ */
+export const resolveRunRootAgentId = (origin?: AgentRunOrigin): string | undefined =>
+  origin?.lineage?.rootAgentId ??
+  (origin?.lineage?.parentOperationId ? undefined : origin?.agentId);
 
 /**
  * Server-authored provenance for a continuation created from a durable human
@@ -194,6 +213,13 @@ export interface AgentRunHostEnvelope {
    */
   acceptsFileWorks?: boolean;
   /**
+   * The client that started this run renders structured recovery cards inside
+   * failed image-generation tool results (`image_tool_error_card`), so server
+   * image tools may stop execution on terminal account/workspace errors without
+   * stranding older clients that rely on a follow-up step for recovery UI.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * Wire protocol the client that started this run asked for. `2` means that
    * client reconciles its message list from `message_patch` revisions, so the
    * host may stop pushing whole `uiMessages` snapshots with the step and
@@ -289,6 +315,11 @@ export interface RunAgentSnapshot extends Partial<LobeAgentConfig> {
   /** Agent-row description; surfaces in tracing spans and skill placeholders. */
   description?: string | null;
   id?: string;
+  /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
   slug?: string | null;
   /**
    * Raw callSubAgent chatConfig override, stamped alongside the merged
@@ -339,8 +370,17 @@ export interface AgentWorldSnapshot {
   group?: AgentGroupConfig;
   /** Root instruction files of the bound project. */
   projectInstructions?: ProjectInstructionFile[];
+  /** `none`: the context engine adds none of its own runtime prompt to this run. */
+  runtimePrompt?: 'none';
   /** Search route resolved before the run started. */
   searchDecision?: SearchDecisionSnapshot;
+  /**
+   * Unnormalized stored `chatConfig` of a shared Agent, kept separate from
+   * `agent.chatConfig` (which is normalized to Agent mode for execution) so
+   * deferred share auto-grant resolution respects legacy explicit Chat-mode
+   * share boundaries.
+   */
+  shareGrantChatConfig?: LobeAgentChatConfig;
   /** User memory the model may recall from. */
   userMemory?: UserMemoryConfig;
   /** IANA timezone used to render "now" for the model. */
@@ -374,24 +414,117 @@ export interface AgentRunBinding {
     platform?: string;
     systemInfo?: Record<string, string>;
   };
+  executionBinding?: ContextReplayExecutionBinding;
+  /**
+   * The cloud-sandbox facts the system prompt renders from (see
+   * `SandboxContextSnapshot`), pinned on the run's first step so later steps
+   * send the same `{{sandbox_workspace}}` / `{{sandbox_uploaded_files}}` text.
+   * Replaced only when the history is compressed mid-run.
+   */
+  sandboxContext?: SandboxContextSnapshot;
+  /**
+   * The skill-index snapshot (rows + change notes) this run renders from,
+   * pinned on its first step so later steps send the same `<available_skills>`
+   * block and `<skills_changes>` notes (see `resolveSkillIndex`). Replaced only
+   * when the history is compressed mid-run.
+   */
+  skillIndex?: SkillIndexSnapshot;
+}
+
+/** Where a cloud sandbox works; `null` in a {@link SandboxContextFact} means ephemeral. */
+export interface SandboxPlacementFact {
+  cwd?: string;
+  mode: 'drive' | 'ephemeral' | 'persistent';
+  /** The repositories the topic's environment checks out, in order. */
+  repositories?: { folder?: string; ref?: string; repository: string }[];
+  workingDir?: string;
+}
+
+/** A file synced into the sandbox upload directory. */
+export interface SandboxUploadedFileFact {
+  name: string;
+  size?: number;
+}
+
+/**
+ * One sandbox fact as the snapshot saw it, plus the changes since, each noted
+ * on the user message of the turn that first saw it and replayed verbatim.
+ */
+export interface SandboxContextFact<T> {
+  notes: { messageId: string; value: T | null }[];
+  value: T | null;
+}
+
+/**
+ * Keeps the cloud-sandbox blocks of the system prompt byte-stable.
+ *
+ * Where the sandbox works and which uploaded files it holds both render into
+ * the cloud-sandbox tool's system role — the very start of the prompt — so
+ * resolving them live rewrote the cached prefix whenever the user switched or
+ * cleared the topic's folder, or uploaded a file, even while a run streamed.
+ * They render from this snapshot instead; a change since reaches the model as
+ * a note on the next user message, or at the prompt tail while a run is on.
+ */
+export interface SandboxContextSnapshot {
+  /** Id of the newest compressed-history message when the snapshot was taken. */
+  compressionId?: string;
+  /** Absent until a step of the conversation resolved it (the tool may be off). */
+  placement?: SandboxContextFact<SandboxPlacementFact>;
+  /** ISO timestamp of when the snapshot was taken. */
+  takenAt: string;
+  uploadedFiles?: SandboxContextFact<SandboxUploadedFileFact[]>;
+}
+
+/** A filesystem skill found on the device after the run started. */
+export interface DiscoveredAgentSkill {
+  description: string;
+  /** Absolute path of its `SKILL.md`. */
+  location: string;
+  name: string;
+}
+
+/**
+ * Agent files (`AGENTS.md` / `CLAUDE.md`, project skills) found while the run
+ * was working, when a file tool touched a directory the start-of-run scan did
+ * not cover. The instructions themselves travel in that tool's result; this
+ * record keeps them from being injected twice and lets `activateSkill` load
+ * the skills. Bound to one device: a different device starts a fresh record.
+ */
+export interface DiscoveredAgentFiles {
+  deviceId: string;
+  /** Directories already walked, so a later call there skips the device round-trip. */
+  dirs: string[];
+  /** Absolute paths of the instruction files already shown to the model. */
+  instructionPaths: string[];
+  skills: DiscoveredAgentSkill[];
 }
 
 /**
  * Agent's serializable state.
  * This is the "passport" that can be persisted and transferred.
  */
+export type AgentRunToolChoice =
+  'auto' | 'none' | 'required' | { function: { name: string }; type: 'function' };
+
 export interface AgentState {
   /** Cumulative record of skills activated at step level */
   activatedStepSkills?: ActivatedStepSkill[];
   /** Cumulative record of tools activated at step level */
   activatedStepTools?: ActivatedStepTool[];
+  /**
+   * Context the run's caller attached when starting it (Runs API), rendered
+   * into every step's request and never written to the conversation. A
+   * replacement sent while the run is live is held outside the state (the
+   * step loop owns this object) and wins over this copy. Present (possibly
+   * empty) only on runs whose caller may replace it; other runs never look.
+   */
+  additionalContexts?: RuntimeAdditionalContextFragment[];
   // --- Late-bound execution facts ---
   /**
    * Execution facts bound at a step boundary (device routing, agent-document
    * index facts). The only business slot the host may write after creation.
    */
   binding?: AgentRunBinding;
-
   /**
    * Current calculated cost for this session.
    * Updated after each billable operation.
@@ -402,6 +535,7 @@ export interface AgentState {
    */
   clientLlmWait?: AgentRunClientLlmWait;
   cost: Cost;
+
   /**
    * Optional cost limits configuration.
    * If set, execution will stop when limits are exceeded.
@@ -416,17 +550,22 @@ export interface AgentState {
    * operation — before the LLM runs again — instead of being dropped.
    */
   deferredHumanApproval?: AgentInstructionRequestHumanApprove;
+  /** Agent files found mid-run; see {@link DiscoveredAgentFiles}. */
+  discoveredAgentFiles?: DiscoveredAgentFiles;
   /** @deprecated Use `world.enableExpertise`. */
   enableExpertise?: boolean;
   error?: any;
   /** @deprecated Use `world.expertise`. */
   expertise?: ExpertiseContextSnapshot;
   /**
-   * When true, the agent is in force-finish mode (maxSteps exceeded).
-   * Tools are allowed to complete, but the next LLM call will have tools stripped
-   * and a summary prompt injected to produce a final text response.
+   * When true, the agent is in force-finish mode (maxSteps exceeded or
+   * {@link timeLimit} passed). Tools are allowed to complete, but the next LLM
+   * call will have tools stripped and a summary prompt injected to produce a
+   * final text response.
    */
   forceFinish?: boolean;
+  /** Which limit set {@link forceFinish}. */
+  forceFinishReason?: 'step_limit' | 'time_limit';
   // --- Host envelope ---
   /** What the host needs to deliver and retry the run. Opaque to the runtime. */
   host?: AgentRunHostEnvelope;
@@ -446,7 +585,6 @@ export interface AgentState {
     canResume: boolean;
   };
   lastModified: string;
-
   /**
    * User-facing count of LLM calls made by this operation.
    *
@@ -463,6 +601,14 @@ export interface AgentState {
 
   // --- Core Context ---
   messages: any[];
+
+  /**
+   * `messages` lacks rows this step wrote to the DB. Set by an executor that
+   * skipped its re-read because the host rebuilds `messages` at the next step
+   * entry (`MessageTransport.rehydratesAtStepEntry`); the host clears it there,
+   * or refreshes `messages` itself when the step does not continue.
+   */
+  messagesStale?: boolean;
 
   /**
    * Run ledger the runtime and host write while the operation executes
@@ -507,6 +653,7 @@ export interface AgentState {
       provider: string;
     };
   };
+
   /**
    * Credentials this run listed once when it was created. A step renders
    * `{{CREDS_LIST}}` from here instead of asking the Market API again; absent
@@ -517,13 +664,13 @@ export interface AgentState {
   operationId: string;
   /** Operation-level tool set snapshot (immutable after creation) */
   operationToolSet?: OperationToolSet;
-
   // --- Origin ---
   /**
    * Where this run came from and where it sits in the run tree. Frozen when
    * the operation is created.
    */
   origin?: AgentRunOrigin;
+
   pendingApprovalBatch?: {
     assistantMessageId: string;
     id: string;
@@ -551,8 +698,8 @@ export interface AgentState {
    * Cleared once consumed.
    */
   pendingAssistantMessageId?: string;
-
   pendingHumanPrompt?: { metadata?: Record<string, unknown>; prompt: string };
+
   pendingHumanSelect?: {
     metadata?: Record<string, unknown>;
     multi?: boolean;
@@ -585,7 +732,6 @@ export interface AgentState {
    * this is the residue those slots have no claim on.
    */
   request?: AgentRunInitRequest;
-
   /** @deprecated Use `principal.policy.securityBlacklist`. */
   securityBlacklist?: SecurityBlacklistConfig;
 
@@ -613,12 +759,61 @@ export interface AgentState {
   stepCount: number;
 
   systemRole?: string;
+
+  /**
+   * Wall-clock budget fixed at creation. The first step that starts after
+   * `deadline` sets {@link forceFinish}, so the run wraps up with a summary
+   * the same way it does at {@link maxSteps}.
+   */
+  timeLimit?: {
+    /** ISO timestamp. */
+    deadline: string;
+    timeoutMs: number;
+  };
   /**
    * Consecutive LLM turns that emitted the same normalized tool calls.
    * Only signatures present in the latest tool-calling turn are retained.
    */
   toolCallRepeatGuard?: {
+    /**
+     * Calls each budgeted API (`maxCallsPerOperation` on its manifest entry)
+     * was asked for so far in this operation, keyed by tool identity without
+     * arguments. Unlike `counts` it is never reset by a turn that skips the
+     * API: the budget is for the whole operation.
+     */
+    apiCalls?: Record<string, number>;
     counts: Record<string, number>;
+    /**
+     * Consecutive LLM turns that asked for a budgeted API past its budget.
+     * Each of those turns got a rejected tool result; the run stops once the
+     * model has ignored that feedback too many turns in a row.
+     */
+    overBudgetRounds?: number;
+    /**
+     * Tool call ids dispatched by the latest turn. Their results are read back
+     * from `messages` on the next turn to update {@link staleResults}.
+     */
+    pendingCallIds?: string[];
+    /**
+     * Results that carried something new so far: a call's first result, or one
+     * that differs from that call's previous result. A repeat is only stale
+     * when this has not moved since the call last ran.
+     */
+    novelResults?: number;
+    /**
+     * Per hashed call signature (tool + normalized arguments): the hash of its
+     * latest result, the {@link novelResults} value when it came back, and how
+     * many times in a row it came back unchanged with nothing new in between.
+     * Unlike `counts` it spans the whole operation, so a model alternating
+     * between two reads (which resets `counts` every turn) is still caught.
+     * `resultKey` identifies the result (its tool message id, else the call
+     * id): a repeat only counts while that result is still in `messages`, not
+     * after compression folded it.
+     */
+    staleResults?: Record<
+      string,
+      { hash: string; novel: number; resultKey?: string; stale: number }
+    >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:
      * 'done'` — the turn was finalized without tool calls, which is what
@@ -628,6 +823,8 @@ export interface AgentState {
      */
     stoppedByRepeatLimit?: boolean;
   };
+  /** Sent as `tool_choice` on every model call of the run (Runs API). */
+  toolChoice?: AgentRunToolChoice;
 
   /**
    * Legacy mirrors of {@link OperationToolSet}, kept only so operations that

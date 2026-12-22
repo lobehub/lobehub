@@ -1,15 +1,22 @@
 import type { AgentRuntimeContext } from '@lobechat/agent-runtime';
 import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
-import { ChannelIdentifier } from '@lobechat/builtin-tool-channel';
+import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
+import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
-import type { OperationSkillSet, ProjectInstructionFile } from '@lobechat/context-engine';
+import { ChannelIdentifier } from '@lobechat/const';
+import type {
+  LobeToolManifest,
+  OperationSkillSet,
+  ProjectInstructionFile,
+} from '@lobechat/context-engine';
 import { buildExpertiseContextSnapshot } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
   EvalMemoryReference,
   LobeAgentAgencyConfig,
+  UIChatMessage,
   WorkspaceInitResult,
 } from '@lobechat/types';
 import { getWorkingDirEffectivePath, RequestTrigger } from '@lobechat/types';
@@ -25,7 +32,9 @@ import type { ServerUserMemoryConfig } from '@/server/modules/Mecha/ContextEngin
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { isDesktopChannel } from '@/server/services/deviceGateway/deviceChannels';
 import { FileService } from '@/server/services/file';
+import { resolveMessageFileUrls } from '@/server/services/message/resolveMessageFileUrls';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -41,10 +50,12 @@ import type {
 } from '../types';
 import { isWorkspaceCacheFresh, upsertWorkspaceScan } from '../workspaceInitCache';
 import { buildArtboardCommentsPrompt } from './artboardContext';
+import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
-import { buildRunProjectContextPrompt } from './projectContext';
+import { persistSelectedContext } from './persistSelectedContext';
+import { buildCoordinatorHandoffContext, buildRunProjectContextPrompt } from './projectContext';
+import type { RunAttachments } from './runAttachments';
 import type { ToolDiscoveryResult } from './toolDiscovery';
-import type { RunAttachments } from './turnSetup';
 import { buildViewedGoalOverview } from './viewedGoalContext';
 import { buildViewedTaskContextPrompt } from './viewedTaskContext';
 
@@ -55,6 +66,8 @@ export interface HistoryLoaderInput {
   effectiveResume: boolean;
   existingMessageIds: string[];
   parentMessageId?: string;
+  /** The topic as this send already read it, file URLs unresolved; read here when absent. */
+  priorMessages?: UIChatMessage[];
   resumeParentMessage: Awaited<ReturnType<MessageModel['findById']>>;
   selfMessageIds: Set<string>;
 }
@@ -79,6 +92,7 @@ export const createHistoryMessagesLoader = (
     effectiveResume,
     existingMessageIds,
     parentMessageId,
+    priorMessages,
     resumeParentMessage,
     selfMessageIds,
   } = input;
@@ -114,6 +128,7 @@ export const createHistoryMessagesLoader = (
           sessionId: appContext?.sessionId,
           threadId: appContext?.threadId,
           topicId: appContext?.topicId ?? undefined,
+          viewModelPluginState: true,
         },
         historyQueryOptions,
       );
@@ -124,15 +139,18 @@ export const createHistoryMessagesLoader = (
       // Exclude the turn we just persisted above (`selfMessageIds`) — history
       // must be the PRIOR turns only; the current prompt is appended separately
       // as the in-memory `userMessage`, so leaving it in would double-count it.
-      const messages = await deps.messageModel.query(
-        {
-          groupId: appContext?.groupId ?? undefined,
-          sessionId: appContext?.sessionId,
-          threadId: appContext?.threadId,
-          topicId: appContext?.topicId,
-        },
-        historyQueryOptions,
-      );
+      const messages = priorMessages
+        ? await resolveMessageFileUrls(priorMessages, (file) => fileService.getFileAccessUrl(file))
+        : await deps.messageModel.query(
+            {
+              groupId: appContext?.groupId ?? undefined,
+              sessionId: appContext?.sessionId,
+              threadId: appContext?.threadId,
+              topicId: appContext?.topicId,
+              viewModelPluginState: true,
+            },
+            historyQueryOptions,
+          );
       historyMessagesCache = messages.filter((msg) => !selfMessageIds.has(msg.id));
     } else {
       historyMessagesCache = [];
@@ -181,6 +199,7 @@ export interface OperationPrepDeps {
   agentModel: AgentModel;
   bindTopicWorkingDirectory: (params: BindTopicWorkingDirectoryParams) => Promise<void>;
   db: LobeChatDatabase;
+  messageModel: MessageModel;
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
@@ -196,6 +215,8 @@ export interface OperationPrepInput {
   evalAllowedTools?: string[];
   /** Isolated Memory scope of an eval trial; persona is read from it, never the caller. */
   evalMemory?: EvalMemoryReference;
+  /** Exact toolset requested by the caller (e.g. verify agent, goal supervisor). */
+  exclusivePluginIds?: string[];
   globalMemoryEnabled: boolean;
   hasMentionedAgents: boolean;
   loadHistoryMessages: () => Promise<any[]>;
@@ -214,6 +235,8 @@ export interface OperationPrepInput {
 export interface OperationPrepResult {
   activatableToolIds: string[];
   allMessages: any[];
+  /** Full manifests of tools this run starts narrowed (`OperationToolSet.deferredManifestMap`). */
+  deferredManifestMap?: Record<string, LobeToolManifest>;
   deviceSystemInfo: Record<string, string>;
   expertise?: Awaited<ReturnType<typeof buildExpertiseContextSnapshot>>;
   initialContext: AgentRuntimeContext;
@@ -243,6 +266,7 @@ const resolveWorkspaceInit = async (
   params: {
     activeDeviceId: string | undefined;
     agencyConfig?: LobeAgentAgencyConfig;
+    desktopConnection?: { channel?: string; connectedAt: string };
     /**
      * The device is not online yet (a managed cloud device that is waking).
      * The bound directory still resolves from the persisted rows, but the
@@ -322,7 +346,13 @@ const resolveWorkspaceInit = async (
 
     if (deviceWaking) return { ...resolved, workspace: cached?.workspace ?? empty };
 
-    if (isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
+    // A desktop restart clears the local roots that initWorkspace approves.
+    // A scan from before this connection can still supply instructions, but
+    // the first turn must finish a new scan before its tools can export files.
+    const needsApproval =
+      !!params.desktopConnection &&
+      (cached?.workspaceScannedAt ?? 0) < Date.parse(params.desktopConnection.connectedAt);
+    if (!needsApproval && isWorkspaceCacheFresh(cached, Date.now()) && cached?.workspace) {
       log('execAgent: reusing cached workspace init for %s', boundCwd);
       return { ...resolved, workspace: cached.workspace };
     }
@@ -339,7 +369,10 @@ const resolveWorkspaceInit = async (
     // would prepend a bare worktree recent and lose the source/worktree
     // metadata the picker relies on; upsert on the matched source path instead.
     const scanAndPersist = async (): Promise<WorkspaceInitResult | undefined> => {
+      const scannedAt = Date.now();
       const scanned = await deviceGateway.initWorkspace({
+        // On a mixed device only Electron can restore its process-local approvals.
+        channel: params.desktopConnection?.channel,
         deviceId: activeDeviceId,
         scope: boundCwd,
         userId: deps.userId,
@@ -364,7 +397,7 @@ const resolveWorkspaceInit = async (
         return scanned;
       }
 
-      const updated = upsertWorkspaceScan(current, cached?.path ?? boundCwd, scanned, Date.now());
+      const updated = upsertWorkspaceScan(current, cached?.path ?? boundCwd, scanned, scannedAt);
       if (deviceWorkspaceId) {
         await deviceModel.updateWorkspaceDevice(activeDeviceId, { workingDirs: updated });
       } else {
@@ -390,7 +423,7 @@ const resolveWorkspaceInit = async (
     // that read the same stale entry would each schedule their own 30s walk
     // and the same writeback. One of them wins the claim for the length of a
     // scan; the others leave the refresh to it.
-    if (cached?.workspace) {
+    if (!needsApproval && cached?.workspace) {
       log('execAgent: serving stale workspace init for %s, refreshing in background', boundCwd);
       afterUnscoped(async () => {
         try {
@@ -414,9 +447,7 @@ const resolveWorkspaceInit = async (
     }
 
     const scanned = await scanAndPersist();
-    // Scan failed (offline mid-run / parse error) and there is no cache to
-    // fall back to: the run proceeds without project skills + instructions.
-    return { ...resolved, workspace: scanned ?? empty };
+    return { ...resolved, workspace: scanned ?? cached?.workspace ?? empty };
   } catch (error) {
     log('execAgent: resolveWorkspaceInit failed: %O', error);
     return { workspace: empty };
@@ -541,7 +572,139 @@ export const prepareOperation = async (
     }
   };
 
-  const deviceSystemInfo = await fetchDeviceSystemInfoForTemplate(activeDeviceId);
+  // The independent reads below start together and are awaited where they
+  // stood, so the abort checkpoints and any failure surface in the same
+  // order. A started promise carries a no-op handler until its await, so a
+  // rejection landing while an earlier await fails is never unhandled.
+  const started = <T>(task: Promise<T>): Promise<T> => {
+    task.catch(() => undefined);
+    return task;
+  };
+
+  const deviceSystemInfoPromise = started(fetchDeviceSystemInfoForTemplate(activeDeviceId));
+
+  // An eval attempt reads its persona from its own Memory entries (the case
+  // fixture's), never the caller's. Checking the reference sits outside the
+  // best-effort persona fetch: a foreign reference must fail the attempt.
+  const evalPersonaPromise = input.evalMemory
+    ? started(
+        new AgentEvalMemoryService(deps.db, deps.userId, deps.workspaceId).getPersonaDocument(
+          input.evalMemory,
+          { threadId: appContext?.threadId, topicId },
+        ),
+      )
+    : undefined;
+
+  // The caller's own persona is independent too; its failure stays
+  // non-fatal (the await below logs and moves on, as before).
+  const userPersonaPromise =
+    globalMemoryEnabled && !input.evalMemory
+      ? started(
+          (async () => {
+            try {
+              return await new UserPersonaModel(deps.db, deps.userId).getLatestPersonaDocument();
+            } catch (error) {
+              log('execAgent: failed to fetch user persona: %O', error);
+              return undefined;
+            }
+          })(),
+        )
+      : undefined;
+
+  const historyPromise = started(loadHistoryMessages());
+
+  const activeDocumentId = appContext?.scope !== 'page' ? appContext?.documentId : undefined;
+  const activeDocumentRowPromise = activeDocumentId
+    ? started(
+        (async () => {
+          try {
+            return await deps.agentDocumentsService.findRowByDocumentId(
+              resolvedAgentId,
+              activeDocumentId,
+            );
+          } catch (error) {
+            log('execAgent: failed to resolve active topic document context: %O', error);
+            return undefined;
+          }
+        })(),
+      )
+    : undefined;
+
+  // Page-scoped context (the viewed task or goal) and the project the run is in.
+  // Delegation rules name the task tool, so they follow its presence in the final set.
+  const pageContextPromise = started(
+    Promise.all([
+      buildViewedTaskContextPrompt(deps, appContext, input.taskId),
+      buildViewedGoalOverview(deps, appContext),
+      appContext?.projectId
+        ? buildRunProjectContextPrompt(deps, appContext.projectId, resolvedAgentId, {
+            channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
+            coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
+          })
+        : // A coordinator in a Channel outside its project still relays hand-offs there.
+          toolsResult.enabledToolIds?.includes(ChannelIdentifier)
+          ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
+          : undefined,
+      toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
+        ? buildArtboardCommentsPrompt(deps, topicId)
+        : undefined,
+    ]),
+  );
+
+  // On device runs, workspace init discovers home-directory skills. A bound directory
+  // also contributes project skills + AGENTS.md up to the repository root;
+  // those combined scans are cached on `devices.workingDirs` within the TTL.
+  // Without a bound directory, only home skill directories are scanned.
+  // Skills surface in `<available_skills>` (metadata only — SKILL.md bodies are read lazily at
+  // activation via `local-system` readFile, which `serverRuntimes/skills.ts`
+  // re-gates on `activeDeviceId`). Only `location` (the absolute SKILL.md
+  // path) flows through; the directory tree is enumerated lazily, keeping the
+  // op-param payload small.
+  // A waking managed device is not bound yet (see `resolveDevicePlan`), but
+  // its directory is known from the persisted rows, and the run will reach it.
+  const wakingDeviceId =
+    executionPlan?.kind === 'device-wakeable' ? executionPlan.deviceId : undefined;
+  const liveDeviceForWorkspace = onlineDevices.find((d) => d.deviceId === activeDeviceId);
+  // Channels are newest-first. A legacy gateway only reports the live connection in lastSeen.
+  const desktopConnectionForWorkspace = liveDeviceForWorkspace?.channels?.length
+    ? liveDeviceForWorkspace.channels.find((c) => isDesktopChannel(c.channel))
+    : liveDeviceForWorkspace && { connectedAt: liveDeviceForWorkspace.lastSeen };
+  const workspaceInitPromise = started(
+    resolveWorkspaceInit(deps, {
+      activeDeviceId: activeDeviceId ?? wakingDeviceId,
+      agencyConfig: agentConfig.agencyConfig ?? undefined,
+      desktopConnection: desktopConnectionForWorkspace,
+      deviceWaking: !activeDeviceId && !!wakingDeviceId,
+      topicId,
+    }),
+  );
+
+  // Resolve learned expertise once so every step in this operation uses the exact same snapshot.
+  // ContextEngine owns the Lab-controlled injection decision via enableExpertise.
+  // Learned expertise is the caller's account state. An eval attempt sees only
+  // what its case declares, so it is left out (its write side, Agent Signal,
+  // is suppressed on eval turns as well).
+  const expertiseAgentId = appContext?.agentSignal?.agentId ?? resolvedAgentId;
+  const expertisePromise =
+    ctx.trigger !== RequestTrigger.Eval
+      ? started(
+          (async () => {
+            try {
+              const expertiseModel = new ExpertiseModel(deps.db, deps.userId, deps.workspaceId);
+              return await buildExpertiseContextSnapshot(expertiseModel, expertiseAgentId);
+            } catch (error) {
+              console.error(
+                'Failed to build expertise snapshot for agent:',
+                expertiseAgentId,
+                error,
+              );
+              return undefined;
+            }
+          })(),
+        )
+      : undefined;
+
+  const deviceSystemInfo = await deviceSystemInfoPromise;
 
   // 9.5. The agent-management context (available agents / providers / plugins)
   // is gathered per step by the shared context rules (`@lobechat/mecha`),
@@ -552,28 +715,17 @@ export const prepareOperation = async (
   // 10. Fetch user persona for memory injection (reuses globalMemoryEnabled from step 8)
   let userMemory: ServerUserMemoryConfig | undefined;
 
-  // An eval attempt reads its persona from its own Memory entries (the case
-  // fixture's), never the caller's. Checking the reference sits outside the
-  // best-effort persona fetch: a foreign reference must fail the attempt.
-  const evalPersona = input.evalMemory
-    ? await new AgentEvalMemoryService(deps.db, deps.userId, deps.workspaceId).getPersonaDocument(
-        input.evalMemory,
-        { threadId: appContext?.threadId, topicId },
-      )
-    : undefined;
+  const evalPersona = evalPersonaPromise ? await evalPersonaPromise : undefined;
 
   if (globalMemoryEnabled) {
     try {
-      const persona = input.evalMemory
-        ? evalPersona
-        : await new UserPersonaModel(deps.db, deps.userId).getLatestPersonaDocument();
+      const persona = input.evalMemory ? evalPersona : await userPersonaPromise;
 
       if (persona?.persona) {
         userMemory = {
           fetchedAt: Date.now(),
           memories: {
             contexts: [],
-            experiences: [],
             persona: {
               narrative: persona.persona,
               tagline: persona.tagline,
@@ -589,7 +741,7 @@ export const prepareOperation = async (
   }
 
   // 11. Get existing messages if provided.
-  const historyMessages = await loadHistoryMessages();
+  const historyMessages = await historyPromise;
 
   await throwIfExecutionAborted('message history loading');
 
@@ -714,54 +866,28 @@ export const prepareOperation = async (
     },
   };
 
-  if (appContext?.scope !== 'page' && appContext?.documentId) {
+  if (activeDocumentRowPromise) {
     // Server is authoritative — `(agentId, documentId)` is a unique binding
     // so a single indexed lookup both validates any caller-supplied
     // `agentDocumentId` hint and resolves the row id when one was not
     // provided (covers docs opened outside the active topic, e.g. skills
     // and web docs).
-    try {
-      const row = await deps.agentDocumentsService.findRowByDocumentId(
-        resolvedAgentId,
-        appContext.documentId,
-      );
+    const row = await activeDocumentRowPromise;
 
-      initialContext = {
-        ...initialContext,
-        initialContext: {
-          activeTopicDocument: {
-            ...(row?.id ? { agentDocumentId: row.id } : {}),
-            documentId: appContext.documentId,
-            ...(row?.title ? { title: row.title } : {}),
-          },
+    initialContext = {
+      ...initialContext,
+      initialContext: {
+        activeTopicDocument: {
+          ...(row?.id ? { agentDocumentId: row.id } : {}),
+          documentId: activeDocumentId!,
+          ...(row?.title ? { title: row.title } : {}),
         },
-      };
-    } catch (error) {
-      log('execAgent: failed to resolve active topic document context: %O', error);
-      initialContext = {
-        ...initialContext,
-        initialContext: {
-          activeTopicDocument: {
-            documentId: appContext.documentId,
-          },
-        },
-      };
-    }
+      },
+    };
   }
 
-  // Page-scoped context (the viewed task or goal) and the project the run is in.
-  // Delegation rules name the task tool, so they follow its presence in the final set.
-  const [taskManagerPrompt, goalOverview, projectOverview, artboardComments] = await Promise.all([
-    buildViewedTaskContextPrompt(deps, appContext, input.taskId),
-    buildViewedGoalOverview(deps, appContext),
-    buildRunProjectContextPrompt(deps, appContext?.projectId, resolvedAgentId, {
-      channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
-      coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
-    }),
-    toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-      ? buildArtboardCommentsPrompt(deps, appContext?.projectId, topicId)
-      : undefined,
-  ]);
+  const [taskManagerPrompt, goalOverview, projectOverview, artboardComments] =
+    await pageContextPromise;
   const projectPrompt =
     [projectOverview, artboardComments].filter(Boolean).join('\n\n') || undefined;
   if (taskManagerPrompt || goalOverview || projectPrompt) {
@@ -790,25 +916,7 @@ export const prepareOperation = async (
     };
   }
 
-  // On device runs, workspace init discovers home-directory skills. A bound directory
-  // also contributes project skills + AGENTS.md up to the repository root;
-  // those combined scans are cached on `devices.workingDirs` within the TTL.
-  // Without a bound directory, only home skill directories are scanned.
-  // Skills surface in `<available_skills>` (metadata only — SKILL.md bodies are read lazily at
-  // activation via `local-system` readFile, which `serverRuntimes/skills.ts`
-  // re-gates on `activeDeviceId`). Only `location` (the absolute SKILL.md
-  // path) flows through; the directory tree is enumerated lazily, keeping the
-  // op-param payload small.
-  // A waking managed device is not bound yet (see `resolveDevicePlan`), but
-  // its directory is known from the persisted rows, and the run will reach it.
-  const wakingDeviceId =
-    executionPlan?.kind === 'device-wakeable' ? executionPlan.deviceId : undefined;
-  const workspaceInit = await resolveWorkspaceInit(deps, {
-    activeDeviceId: activeDeviceId ?? wakingDeviceId,
-    agencyConfig: agentConfig.agencyConfig ?? undefined,
-    deviceWaking: !activeDeviceId && !!wakingDeviceId,
-    topicId,
-  });
+  const workspaceInit = await workspaceInitPromise;
 
   // Feed the bound directory (resolved from the persisted device row) into
   // the local-system tool's {{workingDirectory}} placeholder — the channel
@@ -856,6 +964,7 @@ export const prepareOperation = async (
     agentConfig,
     agentPlugins,
     autoSkillIds: ctx.autoSkillIds,
+    cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
     implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
     disabledPluginIds,
     executionPlan,
@@ -867,25 +976,45 @@ export const prepareOperation = async (
     workspaceInit,
   });
 
-  // Resolve learned expertise once so every step in this operation uses the exact same snapshot.
-  // ContextEngine owns the Lab-controlled injection decision via enableExpertise.
-  const expertiseAgentId = appContext?.agentSignal?.agentId ?? resolvedAgentId;
-  let expertise;
-  // Learned expertise is the caller's account state. An eval attempt sees only
-  // what its case declares, so it is left out (its write side, Agent Signal,
-  // is suppressed on eval turns as well).
-  if (ctx.trigger !== RequestTrigger.Eval) {
-    try {
-      const expertiseModel = new ExpertiseModel(deps.db, deps.userId, deps.workspaceId);
-      expertise = await buildExpertiseContextSnapshot(expertiseModel, expertiseAgentId);
-    } catch (error) {
-      console.error('Failed to build expertise snapshot for agent:', expertiseAgentId, error);
-    }
+  await persistSelectedContext({
+    message: !runFromHistory ? userMessage : undefined,
+    skills: operationSkillSet?.skills,
+    manifests: Object.values(discovery.toolManifestMap),
+    update: deps.messageModel.update,
+  });
+
+  // 18b. A run with no skill to offer starts without the skill APIs of
+  // `builtin-skills`; its sandbox shell and `exportFile` stay. The full manifest
+  // waits in `deferredManifestMap` until a skill is installed mid-run.
+  const skillsToolSet: DeferUnusedSkillsToolParams['toolSet'] = {
+    activatableToolIds,
+    enabledToolIds: toolsResult.enabledToolIds,
+    executorMap: discovery.toolExecutorMap,
+    manifestMap: discovery.toolManifestMap,
+    sourceMap: discovery.toolSourceMap,
+    tools,
+  };
+  if (
+    deferUnusedSkillsTool({
+      agentChatConfig: agentConfig.chatConfig,
+      allMessages,
+      evalAllowedTools: input.evalAllowedTools,
+      exclusivePluginIds: input.exclusivePluginIds,
+      isGoalTurn: isGoalPrompt(prompt),
+      isShareRun: Boolean(shareGate),
+      operationSkillSet,
+      toolSet: skillsToolSet,
+    })
+  ) {
+    log('execAgent: deferred the skill APIs of builtin-skills (no skill available or used)');
   }
+
+  const expertise = expertisePromise ? await expertisePromise : undefined;
 
   return {
     activatableToolIds,
     allMessages,
+    deferredManifestMap: skillsToolSet.deferredManifestMap,
     deviceSystemInfo,
     expertise,
     initialContext,

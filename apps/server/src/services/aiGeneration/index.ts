@@ -7,6 +7,7 @@ import type {
   GenerateObjectPayload,
   GenerateObjectSchema,
   OnFinishData,
+  OnUsageCallback,
 } from '@lobechat/model-runtime';
 import type { ModelUsage, OpenAIChatMessage, RequestTrigger } from '@lobechat/types';
 
@@ -18,6 +19,7 @@ export interface AiGenerationObjectInput {
   messages: OpenAIChatMessage[] | GenerateObjectPayload['messages'];
   model: string;
   provider: string;
+  reasoning_effort?: GenerateObjectPayload['reasoning_effort'];
   schema?: GenerateObjectSchema;
   thinking?: GenerateObjectPayload['thinking'];
   tools?: ChatCompletionTool[];
@@ -55,6 +57,7 @@ export interface AiGenerationObjectOptions {
    * (e.g. `task`), not the prompt — the prompt goes in `tracing.scenario`.
    */
   metadata: Record<string, unknown> & { trigger: RequestTrigger };
+  onUsage?: OnUsageCallback;
   signal?: AbortSignal;
   /**
    * Structured tracing config (scenario / promptVersion / schemaName /
@@ -104,11 +107,17 @@ export class AiGenerationService {
       {
         messages: input.messages as GenerateObjectPayload['messages'],
         model: input.model,
+        reasoning_effort: input.reasoning_effort,
         schema: input.schema,
         thinking: input.thinking,
         tools: input.tools,
       },
-      { metadata: options.metadata, signal: options.signal, tracing: options.tracing },
+      {
+        metadata: options.metadata,
+        onUsage: options.onUsage,
+        signal: options.signal,
+        tracing: options.tracing,
+      },
     )) as T;
   }
 

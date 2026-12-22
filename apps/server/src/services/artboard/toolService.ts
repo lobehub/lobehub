@@ -94,7 +94,7 @@ export const createArtboardToolService = (
           artboard: toSnapshot(result.artboard),
           changedIds: result.changedIds,
           ok: true as const,
-          task: { createdTask: result.createdTask, identifier: result.task.identifier },
+          task: result.task ? { identifier: result.task.identifier } : null,
         };
       }),
     list: () =>

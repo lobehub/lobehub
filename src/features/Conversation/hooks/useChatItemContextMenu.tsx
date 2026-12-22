@@ -20,6 +20,7 @@ import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 
 import { openShareMessageModal } from '../components/ShareMessageModal';
+import { cardActionCopyText } from '../Messages/User/cardAction';
 import {
   createStore,
   dataSelectors,
@@ -204,7 +205,9 @@ export const useChatItemContextMenu = ({
 
   const handleShare = useCallback(() => {
     const item = getMessage();
-    if (!item || item.role !== 'assistant') return;
+    // The menu offers Share on single replies and on multi-step replies
+    // (`assistantGroup`); both open the same modal as the hover action bar.
+    if (!item || (item.role !== 'assistant' && item.role !== 'assistantGroup')) return;
 
     openShareMessageModal(item, () => {
       const state = storeApi.getState();
@@ -228,7 +231,10 @@ export const useChatItemContextMenu = ({
           break;
         }
         case 'copy': {
-          await copyMessage(id, item.content);
+          await copyMessage(
+            id,
+            item.role === 'user' ? cardActionCopyText(item.content) : item.content,
+          );
           toast.success(t('copySuccess'));
           break;
         }

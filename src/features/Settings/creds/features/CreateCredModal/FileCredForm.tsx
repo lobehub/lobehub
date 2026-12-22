@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Input, TextArea, toast, Upload } from '@lobehub/ui';
+import { Button, Input, toast, Upload } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
 import { type FC, useState } from 'react';
@@ -11,6 +11,7 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 
 import { credErrorKey } from '../credError';
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import { createExtras, type CredsApi } from '../useCredsApi';
 
 interface FileCredFormProps {
@@ -22,7 +23,6 @@ interface FileCredFormProps {
 
 interface FormValues {
   description?: string;
-  key: string;
   name: string;
 }
 
@@ -52,7 +52,6 @@ const FileCredForm: FC<FileCredFormProps> = ({ credsApi, disabled, onCancel, onS
         description: values.description,
         fileHashId,
         fileName,
-        key: values.key,
         name: values.name,
         ...createExtras(credsApi),
       });
@@ -135,7 +134,7 @@ const FileCredForm: FC<FileCredFormProps> = ({ credsApi, disabled, onCancel, onS
             </span>
             <Button
               size="small"
-              type="fill"
+              variant="secondary"
               onClick={() => {
                 setFileHashId(null);
                 setFileName('');
@@ -151,39 +150,21 @@ const FileCredForm: FC<FileCredFormProps> = ({ credsApi, disabled, onCancel, onS
         <Input disabled={disabled} placeholder="e.g., GCP Service Account" />
       </Form.Field>
 
-      <Form.Field
-        desc={t('creds.form.keyDesc')}
-        label={t('creds.form.key')}
-        name="key"
-        required={t('creds.form.keyRequired')}
-        validate={(value?: string) =>
-          value && !/^[\w-]+$/.test(value) ? t('creds.form.keyPattern') : undefined
-        }
-      >
-        <Input disabled={disabled} placeholder="e.g., gcp-service-account" />
-      </Form.Field>
-
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={disabled}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={disabled} />
 
       {submitError && (
         <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
       )}
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={!fileHashId || disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>

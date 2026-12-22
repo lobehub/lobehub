@@ -23,7 +23,17 @@ export interface NormalizeImageOptions {
   cacheDir?: string;
   /** Override `fetch` (tests / proxy injection). Defaults to the global. */
   fetcher?: typeof fetch;
+  /**
+   * Per-image download budget in ms (default {@link DEFAULT_IMAGE_FETCH_TIMEOUT_MS}).
+   * Without one a stuck URL holds the whole prompt (and a cancel waiting on it).
+   */
+  fetchTimeoutMs?: number;
+  /** Aborts every in-flight URL download, e.g. when the run is cancelled. */
+  signal?: AbortSignal;
 }
+
+/** Generous for a screenshot over a slow link, short enough to fail a hung host. */
+export const DEFAULT_IMAGE_FETCH_TIMEOUT_MS = 30_000;
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -123,6 +133,31 @@ const pickImageMediaType = (
   return headerType || 'image/png';
 };
 
+/** Settle with `signal`'s reason as soon as it aborts, whatever `work` is doing. */
+const raceAbort = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
+  if (signal.aborted) {
+    work.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+};
+
+/** Drop the query string and fragment (they may carry signed-URL credentials) from a logged URL. */
+const redactUrl = (url: string): string => {
+  try {
+    const parsed = new URL(url);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return url.split(/[?#]/)[0];
+  }
+};
+
 const fetchUrlImage = async (
   source: { id?: string; url: string },
   options: NormalizeImageOptions,
@@ -144,13 +179,40 @@ const fetchUrlImage = async (
     }
   }
 
-  const res = await fetcher(source.url);
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch image at ${source.url}: ${res.status} ${res.statusText || ''}`.trim(),
-    );
+  // The timeout and the caller's cancel both abort the request AND settle the
+  // wait below, so a fetcher that ignores its signal cannot hang the prompt.
+  const timeoutMs = options.fetchTimeoutMs ?? DEFAULT_IMAGE_FETCH_TIMEOUT_MS;
+  // A plain controller (not `AbortSignal.timeout`) so the timeout rejects with
+  // a readable message; a caller abort keeps its own reason.
+  const timeout = new AbortController();
+  const timer = setTimeout(
+    () =>
+      timeout.abort(
+        new Error(
+          `Failed to fetch image at ${redactUrl(source.url)}: timed out after ${timeoutMs}ms`,
+        ),
+      ),
+    timeoutMs,
+  );
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout.signal])
+    : timeout.signal;
+  const download = async () => {
+    const res = await fetcher(source.url, { signal });
+    if (!res.ok) {
+      throw new Error(
+        `Failed to fetch image at ${redactUrl(source.url)}: ${res.status} ${res.statusText || ''}`.trim(),
+      );
+    }
+    return { buffer: Buffer.from(await res.arrayBuffer()), res };
+  };
+  let downloaded: Awaited<ReturnType<typeof download>>;
+  try {
+    downloaded = await raceAbort(download(), signal);
+  } finally {
+    clearTimeout(timer);
   }
-  const buffer = Buffer.from(await res.arrayBuffer());
+  const { buffer, res } = downloaded;
   const mediaType = pickImageMediaType(res.headers.get('content-type'), source.url, buffer);
 
   if (cacheDir) {

@@ -7,7 +7,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../../../api/client';
 import { PERSONAL_SCOPE_ENV_VALUE, resolveWorkspaceId } from '../../../api/workspace';
-import { resolveServerUrl } from '../../../settings';
+import { resolveWebUrl } from '../../../settings/webUrl';
 import { ensureAcceptanceDirIgnoredFor } from '../../../utils/acceptanceDir';
 import { outputJson } from '../../../utils/format';
 import { log } from '../../../utils/logger';
@@ -379,7 +379,7 @@ export async function ingestReportAction(reportDir: string, options: IngestRepor
   }
   const acceptanceUrl = new URL(
     `/acceptance/${encodeURIComponent(acceptanceId)}`,
-    resolveServerUrl(),
+    resolveWebUrl(),
   ).toString();
   const roundUrl =
     roundIndex === null ? null : `${acceptanceUrl}?r=${encodeURIComponent(String(roundIndex))}`;
@@ -413,12 +413,12 @@ export async function ingestReportAction(reportDir: string, options: IngestRepor
     inlined += uploaded.inlined;
     failedEvidence.push(...uploaded.failedEvidence.map((failure) => ({ ...failure, checkItemId })));
     publishedEvidence.push(...uploaded.published.map((item) => ({ ...item, checkItemId })));
-    const gaps = requiredEvidenceGaps(plan, checkItemId, uploaded.types);
+    const { executionGaps, gaps } = requiredEvidenceGaps(plan, checkItemId, uploaded.coverage);
     const publishedVerdict = publishedVerdictFor(verdict, gaps);
     publishedVerdicts.push(publishedVerdict);
     if (gaps.length > 0) {
       missingEvidence.push({ checkItemId, types: gaps });
-      const limitation = missingEvidenceLimitation(gaps);
+      const limitation = missingEvidenceLimitation(gaps, executionGaps);
       log.warn(`${checkItemId}: ${limitation}`);
       await client.verify.ingestResult.mutate({
         ...checkInput,

@@ -54,7 +54,7 @@ const ListViewSelectAllHint = ({
         )}
       </span>
       {selectAllState !== 'all' && (
-        <Button size={'small'} type={'link'} onClick={onSelectAllResources}>
+        <Button size={'small'} variant={'link'} onClick={onSelectAllResources}>
           {total && total > dataLength
             ? t('FileManager.total.selectAll', {
                 count: total,

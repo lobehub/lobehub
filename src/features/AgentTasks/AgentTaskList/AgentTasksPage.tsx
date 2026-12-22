@@ -2,13 +2,16 @@ import {
   ActionIcon,
   Button,
   Flexbox,
+  Icon,
   Pagination,
+  Spin,
   TabsIndicator,
   TabsList,
   TabsRoot,
   TabsTab,
+  Text,
 } from '@lobehub/ui';
-import { Plus } from 'lucide-react';
+import { CalendarDays, LayoutList, Plus } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router';
@@ -21,7 +24,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useGlobalStore } from '@/store/global';
-import type { TaskViewMode } from '@/store/global/initialState';
+import type { ScheduledTaskViewMode, TaskViewMode } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors, taskListSelectors } from '@/store/task/selectors';
@@ -37,8 +40,15 @@ import { createTaskModal } from '../CreateTaskModal';
 import { useTaskProjectList } from '../features/useTaskProjectList';
 import { ScheduledTaskTable } from '../ScheduledTaskTable';
 import Breadcrumb from '../shared/Breadcrumb';
+import {
+  resolveMyTaskScope,
+  resolveTaskCollection,
+  type TaskCollection,
+  taskCollectionParam,
+} from '../shared/taskCollection';
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { TaskListOriginContext } from '../shared/taskListOrigin';
+import TaskCalendar from '../TaskCalendar';
 import CreateTaskInlineEntry from './CreateTaskInlineEntry';
 import EmptyState from './EmptyState';
 import {
@@ -56,15 +66,15 @@ import type { TaskListViewOptions } from './listViewOptions';
 import {
   dropMissingLabelGroupings,
   dropProjectGrouping,
-  getCompletedWithin,
-  getVisibleTaskStatuses,
   normalizeTaskListViewOptions,
   toStoredTaskListViewOptions,
 } from './listViewOptions';
+import { getMyTaskListOptions } from './myTaskListOptions';
 import { shouldRenderTaskAgentPanelToggle } from './taskAgentPanelToggle';
 import TaskList from './TaskList';
 import TaskListVisibilityFilter from './TaskListVisibilityFilter';
 import TasksGroupConfig from './TasksGroupConfig';
+import { taskListCollapseScopeKey } from './useTaskListGroupCollapse';
 
 interface TaskCreateActionBehaviorParams {
   canCreateTask: boolean;
@@ -131,6 +141,38 @@ export const resolveHeaderEmptyHero = ({
   isOrdinaryCollection: boolean;
 }) => isOrdinaryCollection && isEmptyHero && !hasOnlyArchivedTasks;
 
+/**
+ * Which request the header's refresh spinner follows: the surface actually
+ * rendered. The scheduled calendar loads (and polls) its own month, so it gets
+ * none; the empty hero replaces the board, so there the page's list request is
+ * what the user sees.
+ */
+export const resolveHeaderRefreshing = ({
+  boardRevalidating,
+  collectionRevalidating,
+  isBoardView,
+  isCalendarView,
+  isEmptyHero,
+  isMineBoard,
+  isOrdinaryCollection,
+  listRevalidating,
+}: {
+  boardRevalidating: boolean;
+  collectionRevalidating: boolean;
+  isBoardView: boolean;
+  isCalendarView: boolean;
+  isEmptyHero: boolean;
+  isMineBoard: boolean;
+  isOrdinaryCollection: boolean;
+  listRevalidating: boolean;
+}): boolean => {
+  if (isCalendarView) return false;
+  if (isOrdinaryCollection) {
+    return isBoardView && !isEmptyHero ? boardRevalidating : listRevalidating;
+  }
+  return isMineBoard ? boardRevalidating : collectionRevalidating;
+};
+
 interface AgentTasksPageProps {
   /**
    * When provided, the page is scoped to a single agent's tasks; otherwise it
@@ -143,42 +185,7 @@ interface AgentTasksPageProps {
   projectId?: string;
 }
 
-export type TaskCollection = 'mine' | 'scheduled' | 'tasks';
-/** "My tasks" sub-view: assigned to me as a member, or created by me. */
-export type MyTaskScope = 'assigned' | 'created';
 const COLLECTION_PAGE_SIZE = TASK_COLLECTION_PAGE_SIZE;
-
-/**
- * Where "My tasks" is offered it is the landing tab, so the bare URL opens it and
- * the ordinary list is addressed as `collection=all` (`collection=tasks` keeps
- * resolving for older links). Scopes without the tab keep the ordinary list as
- * their bare URL.
- */
-export const resolveTaskCollection = (
-  searchParams: URLSearchParams,
-  options: { allowMine?: boolean } = {},
-): TaskCollection => {
-  const value = searchParams.get('collection');
-  if (value === 'scheduled') return 'scheduled';
-  if (value === 'all' || value === 'tasks') return 'tasks';
-  // The "My tasks" tab is only offered where member assignment exists; a deep
-  // link into it from a scope without the tab falls back to ordinary tasks.
-  if (!options.allowMine) return 'tasks';
-  return value === 'mine' || !value ? 'mine' : 'tasks';
-};
-
-/** The `collection` search param that addresses a tab; `undefined` is the bare URL. */
-export const taskCollectionParam = (
-  collection: TaskCollection,
-  options: { allowMine?: boolean } = {},
-): string | undefined => {
-  if (collection === 'scheduled') return 'scheduled';
-  if (!options.allowMine) return undefined;
-  return collection === 'mine' ? undefined : 'all';
-};
-
-export const resolveMyTaskScope = (searchParams: URLSearchParams): MyTaskScope =>
-  searchParams.get('scope') === 'created' ? 'created' : 'assigned';
 
 export const clampCollectionPage = (page: number, total: number): number =>
   Math.min(page, Math.max(1, Math.ceil(total / COLLECTION_PAGE_SIZE)));
@@ -250,17 +257,34 @@ export const getMyTaskViewOptions = (viewOptions: TaskListViewOptions): TaskList
 export const PAGINATED_COLLECTION_PINNED_OPTIONS = ['ordering', 'showSubTasks'] as const;
 
 /**
- * Which surface a collection renders in the active view mode. Single-sourced
- * because every collection that is offered the list/board switch has to answer
- * it: "My tasks" rendered its list unconditionally while still showing the
- * switch, so picking Board did nothing at all. The scheduled tab is the one
- * collection with no switch (its config entry is hidden), so it never shows a
- * board; its 'list' is the schedule table.
+ * The views the scheduled tab offers, in header tab order: its schedule table
+ * first (the default) and its calendar, no board.
+ */
+export const SCHEDULED_TASK_VIEW_MODES = [
+  'list',
+  'calendar',
+] as const satisfies ScheduledTaskViewMode[];
+
+/**
+ * Which surface a collection renders. Single-sourced because every collection
+ * that is offered a view switch has to answer it: "My tasks" rendered its list
+ * unconditionally while still showing the switch, so picking Board did nothing
+ * at all. The ordinary collections follow the list / board mode. Only recurring
+ * tasks have a time, so only the scheduled tab has a calendar, on its own
+ * mode (the table unless the calendar was picked); it has no board.
  */
 export const resolveTaskCollectionView = (
   collection: TaskCollection,
   viewMode: TaskViewMode,
-): 'board' | 'list' => (collection !== 'scheduled' && viewMode === 'kanban' ? 'board' : 'list');
+  scheduledViewMode: ScheduledTaskViewMode = 'list',
+  /** Off on a narrow screen: a month grid's seven columns do not fit a phone. */
+  calendarAvailable = true,
+): 'board' | 'calendar' | 'list' => {
+  if (collection === 'scheduled') {
+    return scheduledViewMode === 'calendar' && calendarAvailable ? 'calendar' : 'list';
+  }
+  return viewMode === 'kanban' ? 'board' : 'list';
+};
 
 const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, projectId }) => {
   const { t } = useTranslation('chat');
@@ -269,6 +293,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   const isMobile = useIsMobile();
   const { allowed: canCreateTask, reason } = usePermission('create_content');
   const viewMode = useGlobalStore(systemStatusSelectors.taskListViewMode);
+  const scheduledViewMode = useGlobalStore(systemStatusSelectors.scheduledTaskViewMode);
   const [searchParams, setSearchParams] = useSearchParams();
   // This list's own URL, filters included: task details opened from here carry
   // it so their breadcrumb returns to this exact view.
@@ -289,15 +314,21 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // "My tasks" honours the list/board switch like the ordinary tab does; the
   // board fetches its own server groups, so the paginated list fetch below is
   // gated off while it is up.
-  const isBoardView = resolveTaskCollectionView(collection, viewMode) === 'board';
+  const collectionView = resolveTaskCollectionView(
+    collection,
+    viewMode,
+    scheduledViewMode,
+    !isMobile,
+  );
+  const isBoardView = collectionView === 'board';
+  const isCalendarView = collectionView === 'calendar';
   const isMineBoard = isMineCollection && isBoardView;
   // The Linear-style filter is kept per list scope (workspace + page) and
   // applied server-side by every collection, so paginated pages and board
   // columns count only the matching tasks.
   const filterFields = useTaskFilterFields({ agentId, projectId });
-  const [storedFilter, setFilter] = useTaskListFilter(
-    taskListFilterScopeKey({ agentId, projectId, workspaceId: activeWorkspaceId }),
-  );
+  const pageScope = taskListFilterScopeKey({ agentId, projectId, workspaceId: activeWorkspaceId });
+  const [storedFilter, setFilter] = useTaskListFilter(pageScope);
   const filter = useMemo(
     () =>
       pickOfferedTaskFilter(
@@ -355,13 +386,14 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // "My tasks" tabs render their own paginated collections, so the fetch is
   // gated to the ordinary tab; and the kanban view fetches its own server
   // groups, so there only the single page behind the empty-hero decision runs.
-  const isListView = !isBoardView;
+  // The calendar fetches its own month, so there too only that first page runs.
+  const isListView = collectionView === 'list';
   const listScope = projectId
     ? { projectId, visibility: 'all' as const }
     : agentId
       ? { agentId }
       : { allAgents: true };
-  const { error, isLoading, mutate, queryKey } = useFetchTaskList({
+  const { error, isLoading, isRevalidating, mutate, queryKey } = useFetchTaskList({
     ...listScope,
     automated: false,
     complete: isListView,
@@ -409,14 +441,8 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   });
   const useFetchMyTaskList = useTaskStore((s) => s.useFetchMyTaskList);
   const mineSWR = useFetchMyTaskList({
-    completedWithin: getCompletedWithin(viewOptions),
+    ...getMyTaskListOptions({ filter, page: collectionPage, scope: myTaskScope, viewOptions }),
     enabled: isMineCollection && !isMineBoard,
-    filter,
-    limit: COLLECTION_PAGE_SIZE,
-    offset: (collectionPage - 1) * COLLECTION_PAGE_SIZE,
-    includeArchived: viewOptions.showArchived,
-    scope: myTaskScope,
-    statuses: getVisibleTaskStatuses(viewOptions),
   });
   // The scheduled and "My tasks" tabs share one paginated-list shape; pick the
   // active tab's SWR handle so the pagination/empty/error plumbing is written
@@ -509,22 +535,40 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     updateSystemStatus,
   ]);
 
-  const handleCreateScheduledTask = useCallback(() => {
-    if (!canCreateTask) return;
-    createTaskModal({
-      agentId,
-      lockAssignee: !!agentId,
-      projectId,
-      schedule: true,
-      // The scheduled tab has no inline entry to dock into.
-      showInlineToggle: false,
-      onCreated: (task) => {
-        navigate(taskDetailPath(task.identifier, agentId ? task.agentId : undefined, task.name), {
-          state: { taskListOrigin },
-        });
-      },
-    });
-  }, [agentId, canCreateTask, navigate, projectId, taskListOrigin]);
+  /** Opens the scheduled-task form, its schedule optionally prefilled (from a calendar day). */
+  const openScheduledTaskModal = useCallback(
+    (schedulePattern?: string) => {
+      if (!canCreateTask) return;
+      createTaskModal({
+        agentId,
+        lockAssignee: !!agentId,
+        projectId,
+        schedule: true,
+        schedulePattern,
+        // The scheduled tab has no inline entry to dock into.
+        showInlineToggle: false,
+        onCreated: (task) => {
+          navigate(taskDetailPath(task.identifier, agentId ? task.agentId : undefined, task.name), {
+            state: { taskListOrigin },
+          });
+        },
+      });
+    },
+    [agentId, canCreateTask, navigate, projectId, taskListOrigin],
+  );
+  const handleCreateScheduledTask = useCallback(
+    () => openScheduledTaskModal(),
+    [openScheduledTaskModal],
+  );
+
+  const handleScheduledViewModeChange = useCallback(
+    (mode: string) =>
+      updateSystemStatus(
+        { scheduledTaskView: mode === 'calendar' ? 'calendar' : 'list' },
+        'updateScheduledTaskViewMode',
+      ),
+    [updateSystemStatus],
+  );
 
   const handleClearFilter = useCallback(() => setFilter(() => undefined), [setFilter]);
   const handleFindChange = useCallback(
@@ -573,6 +617,20 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
     [searchParams, setSearchParams],
   );
 
+  // A persisted copy paints at once and can be stale: show the refresh in the
+  // header, like the sidebar's topic list, instead of letting it pass as current.
+  const [isBoardRevalidating, setBoardRevalidating] = useState(false);
+  const isRefreshing = resolveHeaderRefreshing({
+    boardRevalidating: isBoardRevalidating,
+    collectionRevalidating: collectionSWR.isRevalidating,
+    isBoardView,
+    isCalendarView,
+    isEmptyHero,
+    isMineBoard,
+    isOrdinaryCollection,
+    listRevalidating: isRevalidating,
+  });
+
   const headerVisibility = getTaskPageHeaderVisibility({
     agentId,
     isEmptyHero: resolveHeaderEmptyHero({
@@ -588,12 +646,16 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
   // "Content contains" for the same condition.
   const showFind = !isMobile && (headerVisibility.showViewOptions || hasFilter);
 
-  // Only a project's task list stays on its own: it has no goals tab to switch to.
-  const showGoalsAndTasksTabs = !!agentId || !projectId;
-  const headerLeft = showGoalsAndTasksTabs ? (
+  // An agent's scheduled tasks are their own sidebar entry, not a tab beside goals.
+  const isAgentScheduledPage = !!agentId && isScheduledCollection;
+  const headerLeft = isAgentScheduledPage ? (
+    <Text weight={600}>{t('taskList.scheduled.title')}</Text>
+  ) : (
     <Flexbox horizontal align={'center'} gap={8}>
+      {projectId && headerVisibility.showBreadcrumb && <Breadcrumb />}
       <AgentGoalsAndTasksTabs
         agentId={agentId}
+        projectId={projectId}
         showMine={showMineCollection}
         view={collection}
         onTaskCollectionChange={handleCollectionChange}
@@ -608,25 +670,46 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
         </TabsRoot>
       )}
     </Flexbox>
-  ) : (
-    <Flexbox horizontal align={'center'} gap={8}>
-      {headerVisibility.showBreadcrumb && <Breadcrumb />}
-      <TabsRoot size={'small'} value={collection} onValueChange={handleCollectionChange}>
+  );
+
+  // The scheduled tab's table / calendar switch sits in the middle of the header
+  // as tabs, not behind the view-options button: it is the only choice that tab
+  // has. A phone gets no calendar, so it has nothing to switch.
+  const showScheduledViewTabs =
+    isScheduledCollection && headerVisibility.showViewOptions && !isMobile;
+  const scheduledViewTabs = showScheduledViewTabs ? (
+    <Flexbox horizontal align={'center'} justify={'center'}>
+      <TabsRoot
+        size={'small'}
+        value={collectionView === 'calendar' ? 'calendar' : 'list'}
+        onValueChange={handleScheduledViewModeChange}
+      >
         <TabsList>
           <TabsIndicator />
-          <TabsTab value={'tasks'}>{t('taskList.title')}</TabsTab>
-          <TabsTab value={'scheduled'}>{t('taskList.scheduled.title')}</TabsTab>
+          {SCHEDULED_TASK_VIEW_MODES.map((mode) => (
+            <TabsTab key={mode} value={mode}>
+              <Flexbox horizontal align={'center'} gap={6}>
+                <Icon icon={mode === 'calendar' ? CalendarDays : LayoutList} />
+                {t(mode === 'calendar' ? 'taskList.view.calendar' : 'taskList.view.list')}
+              </Flexbox>
+            </TabsTab>
+          ))}
         </TabsList>
       </TabsRoot>
     </Flexbox>
-  );
+  ) : undefined;
 
   return (
     <TaskListOriginContext value={taskListOrigin}>
       <Flexbox flex={1} height={'100%'}>
         <NavHeader
-          left={headerLeft}
-          styles={showGoalsAndTasksTabs ? undefined : { left: { gap: 8, paddingLeft: 4 } }}
+          styles={projectId && !agentId ? { left: { gap: 8, paddingLeft: 4 } } : undefined}
+          left={
+            <Flexbox horizontal align={'center'} gap={8}>
+              {headerLeft}
+              {isRefreshing && <Spin size="small" variant="network" />}
+            </Flexbox>
+          }
           right={
             <Flexbox horizontal align={'center'} gap={4}>
               {showFind && <TaskListFind content={filter?.content} onChange={handleFindChange} />}
@@ -635,7 +718,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               )}
               {isOrdinaryCollection && !agentId && !projectId && <TaskListVisibilityFilter />}
               {isOrdinaryCollection && headerActions}
-              {isOrdinaryCollection && (inlineCollapsed || viewMode === 'kanban') && (
+              {isOrdinaryCollection && (inlineCollapsed || !isListView) && (
                 <ActionIcon
                   disabled={createActionBehavior.disabled}
                   icon={Plus}
@@ -663,7 +746,8 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                   onClick={handleCreateScheduledTask}
                 />
               )}
-              {!isScheduledCollection && headerVisibility.showViewOptions && (
+              {/* The scheduled tab's only view choice is the header tabs above. */}
+              {headerVisibility.showViewOptions && !isScheduledCollection && (
                 <TasksGroupConfig
                   canGroupByProject={canGroupByProject}
                   options={viewOptions}
@@ -680,14 +764,33 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               )}
             </Flexbox>
           }
-        />
+        >
+          {scheduledViewTabs}
+        </NavHeader>
         <TaskFilterBar
           fields={filterFields}
           filter={filter}
           hideContent={showFind}
           setFilter={setFilter}
         />
-        {isMineBoard ? (
+        {isCalendarView ? (
+          <WideScreenContainer
+            fullWidth
+            gap={16}
+            paddingBlock={16}
+            paddingInline={16}
+            wrapperStyle={{ flex: 1, overflowY: 'auto' }}
+          >
+            <TaskCalendar
+              agentId={agentId}
+              canCreate={canCreateTask}
+              filter={filter}
+              projectId={projectId}
+              routeScope={routeScope}
+              onCreateScheduled={openScheduledTaskModal}
+            />
+          </WideScreenContainer>
+        ) : isMineBoard ? (
           <Flexbox flex={1} style={{ overflowX: 'auto', overflowY: 'hidden' }}>
             <KanbanBoard
               filter={filter}
@@ -702,6 +805,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
                     : 'taskList.mine.emptyAssigned',
                 )
               }
+              onRevalidatingChange={setBoardRevalidating}
             />
           </Flexbox>
         ) : !isOrdinaryCollection ? (
@@ -714,6 +818,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
           >
             {isScheduledCollection ? (
               <ScheduledTaskTable
+                collapseScope={taskListCollapseScopeKey(pageScope, 'scheduled')}
                 data={isCollectionListInit || undefined}
                 emptyDescription={filterEmptyDescription}
                 error={collectionSWR.error}
@@ -737,6 +842,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               />
             ) : (
               <TaskList
+                collapseScope={taskListCollapseScopeKey(pageScope, `mine:${myTaskScope}`)}
                 data={isCollectionListInit || undefined}
                 emptyAction={filterEmptyAction}
                 error={collectionSWR.error ?? projectListError}
@@ -785,6 +891,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               options={viewOptions}
               projectId={projectId}
               routeScope={routeScope}
+              onRevalidatingChange={setBoardRevalidating}
             />
           </Flexbox>
         ) : (
@@ -803,6 +910,7 @@ const AgentTasksPage = memo<AgentTasksPageProps>(({ agentId, headerActions, proj
               />
             )}
             <TaskList
+              collapseScope={taskListCollapseScopeKey(pageScope, 'tasks')}
               createScope={groupCreateScope}
               data={isTaskListInit || undefined}
               emptyAction={filterEmptyAction}

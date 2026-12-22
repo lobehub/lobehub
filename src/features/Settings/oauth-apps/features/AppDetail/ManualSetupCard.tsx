@@ -7,6 +7,7 @@ import { ChevronDownIcon } from 'lucide-react';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { type IntegrationEndpointKey } from '../../integrationEndpoints';
@@ -61,7 +62,7 @@ const ManualSetupCard: FC<ManualSetupCardProps> = ({ applicationType }) => {
         <Icon
           className={stylex.props(styles.chevron, open && styles.chevronOpen).className}
           icon={ChevronDownIcon}
-          size={16}
+          size={ICON_SIZE.md}
           onClick={toggle}
         />
       }

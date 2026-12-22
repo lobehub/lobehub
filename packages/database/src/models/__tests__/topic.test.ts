@@ -686,7 +686,7 @@ describe('TopicModel', () => {
         {
           id: 'ri-op-done',
           startedAt: new Date('2026-01-02T00:00:00Z'),
-          status: 'completed',
+          status: 'done',
           topicId: 'ri-done',
           userId: otherUserId,
         },
@@ -1506,28 +1506,28 @@ describe('TopicModel', () => {
   describe('updateModelPin', () => {
     it('switches model and replaces the reasoning pin in one write', async () => {
       const topic = await topicModel.create({
-        metadata: { reasoningConfig: { glm5_2ReasoningEffort: 'max' }, workingDirectory: '/w' },
+        metadata: { reasoningConfig: { reasoningEffort: 'max' }, workingDirectory: '/w' },
         model: 'glm-5.2',
         provider: 'lobehub',
         title: 'pin',
       });
 
       const [updated] = await topicModel.updateModelPin(topic.id, {
-        metadata: { reasoningConfig: { deepseekV4GAReasoningEffort: 'low' } },
+        metadata: { reasoningConfig: { reasoningEffort: 'low' } },
         model: 'deepseek-v4-flash',
         provider: 'lobehub',
       });
 
       expect(updated.model).toBe('deepseek-v4-flash');
       expect(updated.metadata).toEqual({
-        reasoningConfig: { deepseekV4GAReasoningEffort: 'low' },
+        reasoningConfig: { reasoningEffort: 'low' },
         workingDirectory: '/w',
       });
     });
 
     it('drops a stale reasoning pin and keeps heteroEffort when not given', async () => {
       const topic = await topicModel.create({
-        metadata: { heteroEffort: 'high', reasoningConfig: { effort: 'max' } },
+        metadata: { heteroEffort: 'high', reasoningConfig: { reasoningEffort: 'max' } },
         model: 'a',
         provider: 'claude-code',
         title: 'pin',
@@ -1579,7 +1579,6 @@ describe('TopicModel', () => {
         metadata: {
           onboardingSession: {
             lastActiveAt: '2026-01-01',
-            phase: 'discovery',
             startedAt: '2026-01-01',
             version: 1,
           },
@@ -1588,12 +1587,12 @@ describe('TopicModel', () => {
       });
 
       const [updated] = await topicModel.updateMetadata(topic.id, {
-        onboardingSession: { phase: 'summary' },
+        onboardingSession: { finishedAt: '2026-01-02' },
       });
 
       expect(updated.metadata?.onboardingSession).toMatchObject({
         lastActiveAt: '2026-01-01',
-        phase: 'summary',
+        finishedAt: '2026-01-02',
         startedAt: '2026-01-01',
         version: 1,
       });

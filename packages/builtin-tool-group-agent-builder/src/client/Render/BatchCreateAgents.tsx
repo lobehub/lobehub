@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Avatar, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -98,7 +99,7 @@ const BatchCreateAgentsRender = memo<
   if (!resultAgents || resultAgents.length === 0) {
     return (
       <Flexbox align="center" className={stylex.props(styles.empty).className} gap={8}>
-        <Users size={24} />
+        <Users size={ICON_SIZE.xxl} />
         <span>{t('builtins.lobe-group-agent-builder.inspector.noResults')}</span>
       </Flexbox>
     );

@@ -24,8 +24,9 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 76px;
     max-width: 128px;
-    height: 36px;
+    height: ${densityVars.rowHeight};
 
+    font-size: ${densityVars.fontSize};
     white-space: nowrap;
   `,
   label: css`
@@ -34,7 +35,7 @@ const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
 
     font-size: ${densityVars.fontSize};
-    line-height: 1;
+    line-height: 1.3;
     color: ${cssVar.colorText};
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -61,7 +62,7 @@ const GenerationVisibilitySelector = memo<GenerationVisibilitySelectorProps>(
           paddingInline={10}
           variant={'borderless'}
         >
-          <Icon color={cssVar.colorTextDescription} icon={IconComp} size={14} />
+          <Icon color={cssVar.colorTextDescription} icon={IconComp} />
           <span className={styles.label}>{label}</span>
         </Block>
       </TaskVisibilityTag>

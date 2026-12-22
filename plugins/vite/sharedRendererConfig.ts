@@ -1,6 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { codeInspectorPlugin } from 'code-inspector-plugin';
-import type { ModulePreloadOptions, Plugin } from 'vite';
+import type { BuildOptions, ModulePreloadOptions, Plugin } from 'vite';
 
 import { canvasRuntime } from './canvasRuntime';
 import { viteCompletionSounds } from './completionSounds';
@@ -8,6 +7,7 @@ import { lobeIconImports } from './lobeIconImports';
 import { lobeUiImports } from './lobeUiImports';
 import { viteMarkdownImport } from './markdownImport';
 import { viteNodeModuleStub } from './nodeModuleStub';
+import { optionalPeerDepAssets } from './optionalPeerDepAssets';
 import { vitePlatformResolve } from './platformResolve';
 import { stylexPlugin, stylexTokenModules } from './stylex';
 
@@ -328,6 +328,12 @@ export const sharedModulePreload = {
     deps.filter((dep) => !isI18nChunkFileName(dep) && !isDevtoolsChunkFileName(dep)),
 } satisfies ModulePreloadOptions;
 
+// Chunking can introduce cycles between otherwise acyclic source modules.
+// Micro-app clients need the same initialization ordering as the main SPA.
+export const sharedRendererClientBuild = {
+  rolldownOptions: { output: { strictExecutionOrder: true } },
+} satisfies BuildOptions;
+
 export const sharedRollupOutput = {
   chunkFileNames: sharedChunkFileNames,
   manualChunks: sharedManualChunks,
@@ -338,6 +344,9 @@ interface SharedRolldownOutputOptions {
   // entry modules so the first-screen catch-all is split per entry set instead
   // of merging every entry's static graph into one chunk.
   initialEntries?: Record<string, string>;
+  // Copies small lazy common chunks into their importers to cut route requests.
+  // Rolldown rejects it unless the build sets preserveEntrySignatures: false.
+  inlineChunks?: { maxSize: number };
   // Without initialEntries, multi-entry builds must opt out: a constant-name
   // catch-all would merge every entry's static graph.
   splitInitial?: boolean;
@@ -452,7 +461,7 @@ const splitByInitial = (
 // Recursive dependency capture ignores the $initial tag: a lazy group would
 // drag first-screen modules into its chunk and the entry would then preload it.
 // Groups capture only matched modules; dependencies fall back to automatic
-// entry-set chunking. Requires preserveEntrySignatures: 'allow-extension'.
+// entry-set chunking. Requires preserveEntrySignatures: 'allow-extension' or false.
 export const createSharedRolldownOutput = (options: SharedRolldownOutputOptions = {}) => {
   const groups: Group[] = [
     // The canvas runtime's own modules carry page-level CSS (base.css styles
@@ -481,9 +490,16 @@ export const createSharedRolldownOutput = (options: SharedRolldownOutputOptions 
   return {
     chunkFileNames: sharedChunkFileNames,
     strictExecutionOrder: options.strictExecutionOrder ?? true,
-    codeSplitting: splitInitial
-      ? { groups: splitByInitial(groups, label), includeDependenciesRecursively: false }
-      : { groups },
+    codeSplitting: {
+      ...(splitInitial
+        ? { groups: splitByInitial(groups, label), includeDependenciesRecursively: false }
+        : { groups }),
+      // sharedChunkFileNames files any chunk holding a devtools module under
+      // devtools/, so a copy would drop a product chunk from preload and precache.
+      ...(options.inlineChunks && {
+        inlineChunks: { ...options.inlineChunks, exclude: isDeferredDevtoolsSource },
+      }),
+    },
   };
 };
 
@@ -527,12 +543,6 @@ export function sharedRendererPlugins(options: SharedRendererOptions) {
       },
     },
 
-    isDev &&
-      codeInspectorPlugin({
-        bundler: 'vite',
-        exclude: [/\.(css|json|html)$/],
-        hotKeys: ['altKey', 'ctrlKey'],
-      }),
     stylexPlugin({ overlaySrcDirs: options.stylexOverlaySrcDirs }),
     react(),
     ...(options.platform === 'desktop' ? [] : [...lobeIconImports(), ...lobeUiImports()]),
@@ -618,6 +628,7 @@ export const sharedOptimizeDeps = {
     'ahooks',
     'motion/react',
   ],
+  rolldownOptions: { plugins: [optionalPeerDepAssets()] },
 };
 
 // Workspace packages can resolve @lobehub/editor through different peer-dependency

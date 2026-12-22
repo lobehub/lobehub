@@ -1,3 +1,4 @@
+import { isOptInMcpConnector } from '@lobechat/const';
 import { type AgentPluginEntry, getConnectorMode } from '@lobechat/types';
 
 import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
@@ -63,7 +64,8 @@ export const buildAgentToolRows = ({
       // tool the agent runs on its own connection.
       canDisable: ownConnection ? true : option.canDisable,
       enabled: ownConnection
-        ? getConnectorMode(plugins, option.id, chatConfig) === 'auto'
+        ? getConnectorMode(plugins, option.id, chatConfig, isOptInMcpConnector(ownConnection)) ===
+          'auto'
         : option.enabled,
       id: option.id,
       inLibrary: true,
@@ -75,7 +77,9 @@ export const buildAgentToolRows = ({
     if (listed.has(identifier)) continue;
     rows.push({
       canDisable: true,
-      enabled: getConnectorMode(plugins, identifier, chatConfig) === 'auto',
+      enabled:
+        getConnectorMode(plugins, identifier, chatConfig, isOptInMcpConnector(ownConnection)) ===
+        'auto',
       id: identifier,
       inLibrary: false,
       ownConnection,

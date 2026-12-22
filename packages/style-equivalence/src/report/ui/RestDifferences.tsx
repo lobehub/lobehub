@@ -58,7 +58,7 @@ const DifferenceGroup = ({
           </Tag>
         ))}
         {hidden > 0 && (
-          <Button size="small" type="text" onClick={() => setAllConditions(true)}>
+          <Button size="small" variant="ghost" onClick={() => setAllConditions(true)}>
             还有 {hidden} 个
           </Button>
         )}

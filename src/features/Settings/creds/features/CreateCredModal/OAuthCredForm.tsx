@@ -1,6 +1,6 @@
 'use client';
 
-import { Avatar, Button, Empty, Flexbox, Input, Select, Spin, TextArea } from '@lobehub/ui';
+import { Avatar, Button, Empty, Flexbox, Input, Select, Spin } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -13,6 +13,7 @@ import { type InlineErrorState, toInlineError } from '@/components/InlineErrorTe
 
 import { credErrorKey } from '../credError';
 import CredFormFooter from '../CredFormFooter';
+import { CredUsageField } from '../CredUsageField';
 import { createExtras, type CredsApi } from '../useCredsApi';
 
 const styles = stylex.create({
@@ -30,7 +31,6 @@ interface OAuthCredFormProps {
 
 interface FormValues {
   description?: string;
-  key: string;
   name: string;
   oauthConnectionId: number;
 }
@@ -73,7 +73,6 @@ const OAuthCredForm: FC<OAuthCredFormProps> = ({ credsApi, disabled, onCancel, o
 
       await credsApi.client.createOAuth.mutate({
         description: values.description,
-        key: values.key,
         name: values.name,
         oauthConnectionId: values.oauthConnectionId,
         ...createExtras(credsApi),
@@ -108,7 +107,7 @@ const OAuthCredForm: FC<OAuthCredFormProps> = ({ credsApi, disabled, onCancel, o
       <Flexbox gap={16}>
         <Empty description={t('creds.oauth.noConnections')} />
         <CredFormFooter>
-          <Button type="fill" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel}>
             {t('creds.form.cancel')}
           </Button>
         </CredFormFooter>
@@ -134,39 +133,21 @@ const OAuthCredForm: FC<OAuthCredFormProps> = ({ credsApi, disabled, onCancel, o
         <Input disabled={disabled} placeholder="e.g., GitHub Connection" />
       </Form.Field>
 
-      <Form.Field
-        desc={t('creds.form.keyDesc')}
-        label={t('creds.form.key')}
-        name="key"
-        required={t('creds.form.keyRequired')}
-        validate={(value?: string) =>
-          value && !/^[\w-]+$/.test(value) ? t('creds.form.keyPattern') : undefined
-        }
-      >
-        <Input disabled={disabled} placeholder="e.g., github-oauth" />
-      </Form.Field>
-
-      <Form.Field label={t('creds.form.description')} name="description">
-        <TextArea
-          disabled={disabled}
-          placeholder={t('creds.form.descriptionPlaceholder')}
-          rows={2}
-        />
-      </Form.Field>
+      <CredUsageField disabled={disabled} />
 
       {submitError && (
         <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
       )}
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>

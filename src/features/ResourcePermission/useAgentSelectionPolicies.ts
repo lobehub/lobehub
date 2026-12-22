@@ -81,6 +81,7 @@ export const useAgentSelectionPolicies = (agentId: string): AgentSelectionPolici
     configuredTarget: agencyConfig?.executionTarget,
     devices: publicWorkspaceDevices,
     isHeterogeneous: !!heterogeneousType,
+    selectionPolicy: agencyConfig?.executionTargetSelectionPolicy,
   });
 
   // The selection resolves against the device list; a stored copy may still

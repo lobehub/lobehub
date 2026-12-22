@@ -12,5 +12,7 @@
   "scripts/stylexMigration/styleEquivalenceHost.tsx",
   "scripts/stylexMigration/verification/fixtures/FixtureHost.tsx",
   "src/initialize.ts",
-  "src/layout/GlobalProvider/AppTheme.tsx"
+  "src/layout/GlobalProvider/AppTheme.tsx",
+  "src/layout/StreamWindowProvider/index.tsx",
+  "src/spa/entry.stream.tsx"
 ]

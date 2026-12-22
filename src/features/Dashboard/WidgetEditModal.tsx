@@ -104,7 +104,7 @@ const WidgetEditForm = ({ widget }: WidgetEditFormProps) => {
           data-widget-edit-save
           disabled={!trimmedTitle}
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void handleSave()}
         >
           {t('save', { ns: 'common' })}

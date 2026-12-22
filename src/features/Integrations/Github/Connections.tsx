@@ -120,7 +120,7 @@ const Connections = memo<ConnectionsProps>(
                 href={installHref}
                 icon={<Icon icon={PlusIcon} />}
                 size="small"
-                type={installations.length > 0 ? 'default' : 'primary'}
+                variant={installations.length > 0 ? 'outline' : 'primary'}
               >
                 {t('github.connections.connect')}
               </Button>

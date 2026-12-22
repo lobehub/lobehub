@@ -125,7 +125,7 @@ export const accountDisplayName = (account: QuotaAccount) =>
   account.label || account.email || account.externalAccountId || account.id;
 
 /** One window's usage: its label, the device page's segmented bar and the percentage, `—` before any reading. */
-const WindowMeter = ({ label, value }: { label: string; value?: number }) => {
+export const WindowMeter = ({ label, value }: { label: string; value?: number }) => {
   const level = usageLevel(value);
   return (
     <Flexbox horizontal align={'center'} gap={8}>

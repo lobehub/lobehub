@@ -1,9 +1,9 @@
 import type { ImageGenerationModelSummary } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
-import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
-import type { AiProviderModelListItem } from 'model-bank';
+import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
+import { isBusinessRoutedImageModel } from '@/business/server/image-generation/resolveImageModel';
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
 import { generationRouter } from '@/server/routers/lambda/generation';
@@ -11,13 +11,15 @@ import { generationTopicRouter } from '@/server/routers/lambda/generationTopic';
 import { imageRouter } from '@/server/routers/lambda/image';
 import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
+import { buildToolSpendOrigin } from './spendOrigin';
 import { type ServerRuntimeRegistration } from './types';
 
 const normalizeModel = (model: AiProviderModelListItem): ImageGenerationModelSummary => ({
   description: model.description,
   displayName: model.displayName,
   id: model.id,
-  parameters: model.parameters,
+  // Listed with `type: 'image'`, so `parameters` is the image schema, not a chat card's.
+  parameters: model.parameters as ModelParamsSchema | undefined,
   pricing: model.pricing,
   releasedAt: model.releasedAt,
 });
@@ -30,19 +32,7 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
 
     const callerContext = {
       clientIp: context.clientIp,
-      /**
-       * A share-visitor run executes under the shared agent's CREATOR, so the
-       * image spend it triggers is indistinguishable from the creator's own
-       * usage unless the origin is stamped on the charge. Projected fields
-       * only — never spread `context.agentShareVisitor`, which also carries the
-       * run's tool/memory permissions.
-       */
-      spendOrigin: context.agentShareVisitor
-        ? {
-            agentShare: toAgentShareVisitorIds(context.agentShareVisitor),
-            trigger: RequestTrigger.AgentShare,
-          }
-        : undefined,
+      spendOrigin: buildToolSpendOrigin(context),
       userId: context.userId,
       workspaceId: context.workspaceId,
     };
@@ -70,6 +60,8 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
           generationId,
         };
       },
+      isServerRoutedModel: isBusinessRoutedImageModel,
+      stopOnTerminalAccountError: context.acceptsImageToolErrorCard === true,
       listImageModels: async ({ provider, limit }) => {
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
         const enabledProviders = provider

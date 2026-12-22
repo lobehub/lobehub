@@ -26,6 +26,7 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { GenerationInvalidAPIKey } from '@/routes/(main)/(create)/features/GenerationInput';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useImageStore } from '@/store/image';
+import { useDensityTokens } from '@/styles/density';
 import { AsyncTaskErrorType } from '@/types/asyncTask';
 import { type GenerationBatch } from '@/types/generation';
 
@@ -70,6 +71,7 @@ interface GenerationBatchItemProps {
 
 export const GenerationBatchItem = memo<GenerationBatchItemProps>(({ batch }) => {
   const { t } = useTranslation('image');
+  const { spaceXl } = useDensityTokens();
 
   const [imageGridRef] = useAutoAnimate();
 
@@ -150,12 +152,19 @@ export const GenerationBatchItem = memo<GenerationBatchItemProps>(({ batch }) =>
 
   return (
     <Block className={styles.container} gap={8} variant="borderless">
-      <Flexbox horizontal align={'flex-start'} gap={16}>
+      <Flexbox horizontal align={'flex-start'} gap={spaceXl}>
         <ReferenceImages imageUrl={batch.config?.imageUrl} imageUrls={batch.config?.imageUrls} />
         <Markdown variant={'chat'}>{batch.prompt}</Markdown>
       </Flexbox>
       <Image.PreviewGroup>
-        <Grid maxItemWidth={200} ref={imageGridRef} rows={batch.generations.length}>
+        {/* Top-align cells: the default stretch gives every cell the row's tallest height,
+            which squashes a landscape result into a square box when a sibling is portrait */}
+        <Grid
+          maxItemWidth={200}
+          ref={imageGridRef}
+          rows={batch.generations.length}
+          style={{ alignItems: 'start' }}
+        >
           {batch.generations.map((generation) => (
             <GenerationItem
               generation={generation}

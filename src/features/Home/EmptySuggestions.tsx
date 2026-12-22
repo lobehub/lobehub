@@ -77,7 +77,12 @@ const EmptySuggestions = memo<EmptySuggestionsProps>(({ onSelect }) => {
           const prompt = t(`dashboard.empty.${key}.prompt`);
 
           return (
-            <Button className={styles.row} key={key} type={'text'} onClick={() => onSelect(prompt)}>
+            <Button
+              className={styles.row}
+              key={key}
+              variant={'ghost'}
+              onClick={() => onSelect(prompt)}
+            >
               <Flexbox horizontal align={'flex-start'} gap={contentGap} style={{ width: '100%' }}>
                 <Flexbox className={styles.icon}>
                   <Icon icon={icon} size={iconSize} />

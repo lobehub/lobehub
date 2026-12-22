@@ -17,15 +17,20 @@ import type {
   ClaudeCodeQuotaSnapshot,
   CodexQuotaSnapshot,
   KimiCodeQuotaSnapshot,
+  SubscriptionAccountRouting,
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
+  AgentRunCredential,
   CodexCollaborationMode,
   DeviceClient,
   DeviceUnavailableErrorData,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
+import type { ReadResourceResult } from '@modelcontextprotocol/client';
 import debug from 'debug';
 
 import type { McpTool } from '@/libs/mcp/types';
@@ -35,13 +40,23 @@ import type { DeviceClientGetter } from './types';
 
 const log = debug('lobe-server:device-gateway');
 
+const isUnsupportedClaudeQuotaRpcError = (error: string | undefined): boolean => {
+  if (!error) return false;
+  return (
+    error.includes('Unknown device RPC method') ||
+    error.includes('external agents only') ||
+    error.includes('lh connect external')
+  );
+};
+
 /**
  * Claude Code subscription quota of the login on a remote device. The device
  * samples the Anthropic usage API with its local credentials — same sampler
- * as the desktop IPC path. `undefined` also covers older device clients that
- * don't know this RPC yet.
+ * as the desktop IPC path. Older or external-only device clients that reject
+ * the RPC return an explicit `unsupported-client` unavailable snapshot so
+ * callers can stop polling them.
  */
-export function claudeCodeQuota(
+export async function claudeCodeQuota(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
@@ -50,11 +65,40 @@ export function claudeCodeQuota(
     userId: string;
     workspaceId?: string;
   },
-) {
-  return invokeDeviceRead<ClaudeCodeQuotaSnapshot>(getClient, 'getClaudeCodeQuota', params, {
-    env: params.env,
-    force: params.force,
-  });
+): Promise<ClaudeCodeQuotaSnapshot | undefined> {
+  const { deviceId, env, force, userId, workspaceId } = params;
+  const client = getClient();
+  if (!client) return undefined;
+
+  try {
+    const result = await client.invokeRpc<ClaudeCodeQuotaSnapshot>(
+      { deviceId, timeout: 15_000, userId, workspaceId },
+      { method: 'getClaudeCodeQuota', params: { env, force } },
+    );
+
+    if (!result.success || result.data === undefined) {
+      if (isUnsupportedClaudeQuotaRpcError(result.error)) {
+        log('getClaudeCodeQuota: unsupported client for deviceId=%s — %s', deviceId, result.error);
+        return {
+          error: null,
+          provider: 'claude-code',
+          reason: 'unsupported-client',
+          scopedWeekly: null,
+          session: null,
+          status: 'unavailable',
+          updatedAt: Date.now(),
+          weekly: null,
+        };
+      }
+      log('getClaudeCodeQuota: failed for deviceId=%s — %s', deviceId, result.error);
+      return undefined;
+    }
+
+    return result.data;
+  } catch (error) {
+    log('getClaudeCodeQuota: error for deviceId=%s — %O', deviceId, error);
+    return undefined;
+  }
 }
 
 /** Codex subscription quota sampled from the login on a remote device. */
@@ -175,15 +219,25 @@ export async function dispatchAgentRun(
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.builtinTools`. */
+    builtinTools?: HeteroBuiltinTools;
+    /** See `AgentRunRequestMessage.callerTools`. */
+    callerTools?: HeteroCallerTool[];
     /** Claude Code account the device must spawn on; see the request message. */
     claudeAccountRouting?: ClaudeCodeAccountRouting;
-    /** Entrypoint name the agent asked Claude Code to report; see the request message. */
+    /** Codex account the device must run on; see the request message. */
+    codexAccountRouting?: SubscriptionAccountRouting;
+    /** Claude Code launch source forwarded to the device; see the request message. */
     claudeCodeEntrypoint?: string;
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];
     /** Codex Plan switch, forwarded into the `lh hetero exec` envelope. */
     collaborationMode?: CodexCollaborationMode;
+    /** Redeemed by a managed device for the run's credentials; see the request message. */
+    credentialTicket?: string;
     cwd?: string;
+    /** See `AgentRunRequestMessage.denyToolPermissions`. */
+    denyToolPermissions?: boolean;
     deviceId?: string;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
     imageList?: Array<{ id?: string; url: string }>;
@@ -193,7 +247,13 @@ export async function dispatchAgentRun(
     prompt: string;
     resumeFallbackSystemContext?: string;
     resumeSessionId?: string;
+    /** Credential for this run only; see the request message. Never log it. */
+    runCredential?: AgentRunCredential;
+    /** See `AgentRunRequestMessage.runtimePrompt`. */
+    runtimePrompt?: 'none';
     systemContext?: string;
+    /** Appended to the agent's own system prompt; see the request message. */
+    systemPrompt?: string;
     topicId: string;
     userId: string;
     workspaceId?: string;
@@ -368,6 +428,51 @@ export async function listMcpTools(
     throw new Error(message);
   }
 
+  return result.data;
+}
+
+/**
+ * Read an MCP Apps `ui://` resource on the device that ran the tool, for a
+ * view the chat renders from a result relayed from there (a stdio or
+ * local-network server the cloud can't reach). Read on the client the calls
+ * run on (`clientKinds`), so a stdio server serves its view from the process
+ * its tool calls use.
+ *
+ * Throws with a reason: no gateway, a client too old to serve views, or the
+ * device's own error.
+ */
+export async function readMcpUiResource(
+  getClient: DeviceClientGetter,
+  params: {
+    clientKinds?: DeviceClient[];
+    deviceId: string;
+    params: GatewayMcpParams;
+    timeout?: number;
+    uri: string;
+    userId: string;
+    workspaceId?: string;
+  },
+): Promise<ReadResourceResult> {
+  const { clientKinds, deviceId, params: connection, timeout = 30_000, uri, userId } = params;
+  const client = getClient();
+  if (!client) throw new Error('Device gateway is not configured');
+
+  log('readMcpUiResource: userId=%s, deviceId=%s, mcp=%s', userId, deviceId, connection.name);
+
+  const result = await client.invokeRpc<ReadResourceResult>(
+    { clientKinds, deviceId, timeout, userId, workspaceId: params.workspaceId },
+    { method: 'readMcpUiResource', params: { params: connection, uri } },
+  );
+  if (!result.success || !result.data) {
+    const message = result.error || 'The device did not return the view';
+    log('readMcpUiResource: failed for deviceId=%s — %s', deviceId, message);
+    if (message.includes('Unknown device RPC method')) {
+      throw new Error(
+        'The app on this device is too old to show interactive views. Update the desktop app or the `lh` CLI, then try again.',
+      );
+    }
+    throw new Error(message);
+  }
   return result.data;
 }
 

@@ -16,7 +16,11 @@ const confirmModalMock = vi.hoisted(() => vi.fn());
 const openWorkspaceDeleteAllModalMock = vi.hoisted(() => vi.fn());
 const removeSessionTopicsMock = vi.hoisted(() => vi.fn());
 const removeUnstarredTopicMock = vi.hoisted(() => vi.fn());
-const userMock = vi.hoisted(() => ({ currentUserId: 'user-1' as string | undefined }));
+const userMock = vi.hoisted(() => ({
+  currentUserId: 'user-1' as string | undefined,
+  topicShowRunningTime: true,
+  updatePreference: vi.fn(),
+}));
 
 const chatStoreMock = vi.hoisted(() => ({
   refreshTopic: vi.fn(),
@@ -45,8 +49,24 @@ vi.mock('@/features/WorkspaceDeleteAllModal', () => ({
   openWorkspaceDeleteAllModal: openWorkspaceDeleteAllModalMock,
 }));
 
+const desktopMock = vi.hoisted(() => ({ isDesktop: true }));
+
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return desktopMock.isDesktop;
+  },
+}));
+
 vi.mock('@/store/user', () => ({
-  useUserStore: () => userMock.currentUserId,
+  useUserStore: (selector: (state: typeof userMock) => unknown) => selector(userMock),
+}));
+
+vi.mock('@/store/user/selectors', () => ({
+  preferenceSelectors: {
+    topicShowRunningTime: (s: typeof userMock) => s.topicShowRunningTime,
+  },
+  userProfileSelectors: { userId: (s: typeof userMock) => s.currentUserId },
 }));
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
@@ -163,6 +183,8 @@ describe('useTopicActionsDropdownMenu', () => {
     removeSessionTopicsMock.mockReset();
     removeUnstarredTopicMock.mockReset();
     userMock.currentUserId = 'user-1';
+    userMock.topicShowRunningTime = true;
+    userMock.updatePreference.mockReset();
     chatStoreMock.topics = [];
     chatStoreMock.refreshTopic.mockReset();
     chatStoreMock.updateTopicStatus.mockReset();
@@ -193,6 +215,53 @@ describe('useTopicActionsDropdownMenu', () => {
 
     expect(getMenuItem(items, 'addFolder')).toBeUndefined();
     expect(items[0]).toMatchObject({ key: 'displayItems' });
+  });
+
+  /** @example A user who finds the timer crowding titles switches it off under "Display Items". */
+  it('offers a running-time switch right after the display items entry', () => {
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const items = result.current()!;
+
+    expect(items[1]).toMatchObject({
+      checked: true,
+      key: 'showRunningTime',
+      label: 'showRunningTime',
+      type: 'switch',
+    });
+
+    const item = items[1] as { onCheckedChange: (checked: boolean) => void };
+    item.onCheckedChange(false);
+    expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: false });
+  });
+
+  it('shows the running-time switch off when the user hid the timer', () => {
+    userMock.topicShowRunningTime = false;
+
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const item = getMenuItem(result.current()!, 'showRunningTime') as {
+      checked: boolean;
+      onCheckedChange: (checked: boolean) => void;
+    };
+
+    expect(item.checked).toBe(false);
+    item.onCheckedChange(true);
+    expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: true });
+  });
+
+  it('offers the local session import on desktop without any Labs toggle', () => {
+    desktopMock.isDesktop = true;
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+
+    expect(getMenuItem(result.current()!, 'importHeteroSessions')).toBeDefined();
+  });
+
+  it('hides the local session import outside desktop', () => {
+    desktopMock.isDesktop = false;
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const item = getMenuItem(result.current()!, 'importHeteroSessions');
+    desktopMock.isDesktop = true;
+
+    expect(item).toBeUndefined();
   });
 
   it('disables topic write management actions for workspace viewers', () => {

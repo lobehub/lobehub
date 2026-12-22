@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
-import type { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import type { SkillManagementService } from '@/server/services/skillManagement';
+import { SkillRegistryError } from '@/server/services/skillRegistry';
 
 import { createReviewRuntimePrimitives, createServerSelfReviewPolicyOptions } from '../server';
 
@@ -127,7 +128,7 @@ describe('createReviewRuntimePrimitives', () => {
           preMutationHistoryId: 'history-1',
           title: 'Support Skill',
         }),
-      } as unknown as SkillManagementDocumentService,
+      } as unknown as SkillManagementService,
       sourceId: 'nightly-review:user-1:agent-1:2026-05-04',
       userId: 'user-1',
     });
@@ -159,6 +160,66 @@ describe('createReviewRuntimePrimitives', () => {
     });
   });
 
+  it('creates new skills with the nightly review as origin, and skips them when the user may not manage the agent', async () => {
+    const createSkill = vi
+      .fn()
+      .mockResolvedValueOnce({
+        bundle: { agentDocumentId: 'skl_1', documentId: 'skl_1' },
+        index: { agentDocumentId: 'skl_1', documentId: 'skl_1' },
+        name: 'release-notes',
+        store: 'registry',
+        title: 'release-notes',
+      })
+      .mockRejectedValueOnce(
+        new SkillRegistryError(
+          'FORBIDDEN',
+          "Only the agent's creator or a workspace owner can change this agent's skills.",
+        ),
+      );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const service = createReviewRuntimePrimitives({
+      agentId: 'agent-1',
+      briefModel: {} as never,
+      db: {} as unknown as LobeChatDatabase,
+      localDate: '2026-05-04',
+      operationId: 'op-1',
+      proposalBriefWriter: {} as never,
+      reviewWindowEnd: '2026-05-04T14:00:00.000Z',
+      reviewWindowStart: '2026-05-03T14:00:00.000Z',
+      skillDocumentService: {
+        createSkill,
+        getSkill: vi.fn().mockResolvedValue(undefined),
+        listSkills: vi.fn().mockResolvedValue([]),
+      } as unknown as SkillManagementService,
+      sourceId: 'nightly-review:user-1:agent-1:2026-05-04',
+      userId: 'user-1',
+    });
+    const input = {
+      bodyMarkdown: '# Release notes\n\nSteps...',
+      description: 'Draft release notes.',
+      idempotencyKey: 'skill-create-1',
+      name: 'release-notes',
+      userId: 'user-1',
+    };
+
+    await expect(service.createSkillIfAbsent?.(input, {})).resolves.toMatchObject({
+      resourceId: 'skl_1',
+    });
+    expect(createSkill).toHaveBeenCalledWith(
+      expect.objectContaining({
+        origin: { agentId: 'agent-1', kind: 'system', operationId: 'op-1' },
+      }),
+    );
+
+    await expect(service.createSkillIfAbsent?.(input, {})).resolves.toEqual({
+      status: 'skipped_unsupported',
+      summary:
+        "Skipped skill write: Only the agent's creator or a workspace owner can change this agent's skills.",
+    });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   /**
    * @example
    * Production nightly reviews send the action kind as `type`; the proposal must
@@ -176,7 +237,7 @@ describe('createReviewRuntimePrimitives', () => {
       reviewWindowStart: '2026-10-09T14:00:00.000Z',
       skillDocumentService: {
         listSkills: vi.fn().mockResolvedValue([]),
-      } as unknown as SkillManagementDocumentService,
+      } as unknown as SkillManagementService,
       sourceId: 'nightly-review:user-1:agent-1:2026-10-10',
       userId: 'user-1',
     });
@@ -261,7 +322,7 @@ describe('createReviewRuntimePrimitives', () => {
             targetType: 'skill',
             writable: true,
           }),
-        } as unknown as SkillManagementDocumentService,
+        } as unknown as SkillManagementService,
         sourceId: 'nightly-review:user-1:agent-1:2026-11-17',
         userId: 'user-1',
       });

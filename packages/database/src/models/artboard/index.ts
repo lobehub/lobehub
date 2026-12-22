@@ -1,7 +1,8 @@
 import { ARTBOARD_DEFAULT_PAGE_NAME, type ArtboardPhase } from '@lobechat/types';
 import { and, desc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 
-import { artboardPages, artboards } from '../../schemas/artboard';
+import { artboardBoards, artboardComments, artboardPages, artboards } from '../../schemas/artboard';
+import { projects } from '../../schemas/project';
 import { tasks } from '../../schemas/task';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -67,6 +68,25 @@ export interface UpdateArtboardParams {
   title?: string;
 }
 
+/** A row of the Docs artboard list: the board without its canvas, plus what the list shows. */
+export interface ArtboardListRow {
+  boardCount: number;
+  createdAt: Date;
+  description: string | null;
+  id: string;
+  openCommentCount: number;
+  pageCount: number;
+  phase: ArtboardPhase;
+  projectId: string | null;
+  projectName: string | null;
+  revision: number;
+  taskId: string | null;
+  taskIdentifier: string | null;
+  title: string;
+  topicId: string | null;
+  updatedAt: Date;
+}
+
 export class ArtboardModel {
   constructor(
     private db: ArtboardDatabase,
@@ -125,6 +145,76 @@ export class ArtboardModel {
       .from(artboards)
       .where(and(eq(artboards.projectId, projectId), this.scope()))
       .orderBy(desc(artboards.updatedAt));
+
+  listByTopic = (topicId: string): Promise<ArtboardRow[]> =>
+    this.db
+      .select()
+      .from(artboards)
+      .where(and(eq(artboards.topicId, topicId), this.scope()))
+      .orderBy(desc(artboards.updatedAt));
+
+  /** One page of every artboard the caller can reach, newest first, for the Docs artboard list. */
+  listRecent = (limit = 100, offset = 0): Promise<ArtboardRow[]> =>
+    this.db
+      .select()
+      .from(artboards)
+      .where(this.scope())
+      .orderBy(desc(artboards.updatedAt), desc(artboards.id))
+      .limit(limit)
+      .offset(offset);
+
+  /**
+   * The Docs artboard list: one page of boards with their project name, task
+   * identifier and counts. The counts are correlated subqueries on indexed
+   * `artboard_id` columns, bounded by the page size.
+   */
+  listSummaries = (limit = 100, offset = 0): Promise<ArtboardListRow[]> =>
+    this.db
+      .select({
+        boardCount: sql<number>`(SELECT count(*)::int FROM ${artboardBoards} WHERE ${artboardBoards.artboardId} = ${artboards.id})`,
+        createdAt: artboards.createdAt,
+        description: artboards.description,
+        id: artboards.id,
+        openCommentCount: sql<number>`(SELECT count(*)::int FROM ${artboardComments} WHERE ${artboardComments.artboardId} = ${artboards.id} AND ${artboardComments.parentCommentId} IS NULL AND ${artboardComments.resolvedAt} IS NULL)`,
+        pageCount: sql<number>`(SELECT count(*)::int FROM ${artboardPages} WHERE ${artboardPages.artboardId} = ${artboards.id})`,
+        phase: artboards.phase,
+        projectId: artboards.projectId,
+        projectName: projects.name,
+        revision: artboards.revision,
+        taskId: artboards.taskId,
+        taskIdentifier: tasks.identifier,
+        title: artboards.title,
+        topicId: artboards.topicId,
+        updatedAt: artboards.updatedAt,
+      })
+      .from(artboards)
+      .leftJoin(projects, eq(projects.id, artboards.projectId))
+      .leftJoin(tasks, eq(tasks.id, artboards.taskId))
+      .where(this.scope())
+      .orderBy(desc(artboards.updatedAt), desc(artboards.id))
+      .limit(limit)
+      .offset(offset);
+
+  /** The board most recently created in a conversation (not the most recently edited). */
+  findNewestCreatedInTopic = async (topicId: string): Promise<ArtboardRow | undefined> => {
+    const [row] = await this.db
+      .select()
+      .from(artboards)
+      .where(and(eq(artboards.topicId, topicId), this.scope()))
+      .orderBy(desc(artboards.createdAt))
+      .limit(1);
+    return row;
+  };
+
+  /** Link a task only while the board has none; returns undefined when another link won. */
+  setTaskIfUnset = async (id: string, taskId: string): Promise<ArtboardRow | undefined> => {
+    const [row] = await this.db
+      .update(artboards)
+      .set({ taskId, updatedAt: new Date() })
+      .where(and(eq(artboards.id, id), isNull(artboards.taskId), this.scope()))
+      .returning();
+    return row;
+  };
 
   setTask = async (id: string, taskId: string): Promise<ArtboardRow | undefined> => {
     const [row] = await this.db

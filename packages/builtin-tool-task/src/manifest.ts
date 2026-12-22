@@ -169,7 +169,8 @@ export const TaskManifest: BuiltinToolManifest = {
           offset: { description: 'Pagination offset.', type: 'number' },
           parentIdentifier: {
             description:
-              'List subtasks of this parent (e.g. "T-1"). When omitted, no parent filter is applied unless listTasks is called without any filters, which defaults to top-level tasks. Accepts identifiers or ids returned by previous results; prefer stable ids.',
+              'List subtasks of this parent (e.g. "T-1"). Omit this field entirely when not filtering by parent; an empty or blank string is rejected. When omitted, no parent filter is applied unless listTasks is called without any filters, which defaults to top-level tasks. Accepts identifiers or ids returned by previous results; prefer stable ids.',
+            minLength: 1,
             type: 'string',
           },
           priorities: {
@@ -433,10 +434,19 @@ export const TaskManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Configure (or clear) the recurring schedule of a task. Use this to turn a task into a periodically running one, switch between cron (`schedule`) and fixed-interval (`heartbeat`) automation, or disable automation entirely. Pass automationMode=null to stop the task from auto-running. For schedule mode, supply schedulePattern (cron) and scheduleTimezone (IANA). For heartbeat mode, supply heartbeatInterval (seconds). maxExecutions caps how many scheduled runs may fire (null = unlimited). Status changes still go through updateTaskStatus; this tool only touches schedule configuration.',
+        'Configure (or clear) the recurring schedule of a task. Use this to turn a task into a periodically running one, switch between cron (`schedule`) and fixed-interval (`heartbeat`) automation, or disable automation entirely. Pass automationMode=null to stop the task from auto-running. For schedule mode, supply schedulePattern (cron) and scheduleTimezone (IANA). For heartbeat mode, supply heartbeatInterval (seconds). maxExecutions caps how many scheduled runs may fire (null = unlimited). channelDelivery also posts each run answer to a Channel or Thread, e.g. a daily report for a team. Status changes still go through updateTaskStatus; this tool only touches schedule configuration.',
       name: TaskApiName.setTaskSchedule,
       parameters: {
         properties: {
+          channelDelivery: {
+            description:
+              "Post each run's final answer (text and any cards it draws) to a Channel as the assignee Agent's message, besides returning it here. Pass {} for where you are answering now (this Channel, and this Thread if you are in one); give channelId (from lobe-channel listChannels) for another Channel, and threadId for one of its Threads, else its main timeline. The assignee Agent must be an active member there. Pass null to stop posting.",
+            properties: {
+              channelId: { type: 'string' },
+              threadId: { type: 'string' },
+            },
+            type: ['object', 'null'],
+          },
           automationMode: {
             description:
               'Enables periodic execution. "schedule" fires on the cron `schedulePattern`; "heartbeat" ticks every `heartbeatInterval` seconds. Pass null to disable automation entirely.',
@@ -457,6 +467,11 @@ export const TaskManifest: BuiltinToolManifest = {
             description:
               'Cap on the number of scheduled executions for this task. Pass null to remove the cap (run indefinitely).',
             type: ['number', 'null'],
+          },
+          notifyOnSuccess: {
+            description:
+              'Whether the user is notified each time a scheduled run of this task succeeds. Default: true, unless the task has a channelDelivery, then false (the run answer already posts to the Channel). Pass false when the user does not want a ping for every successful run; pass true to keep it; failed runs always notify regardless.',
+            type: 'boolean',
           },
           schedulePattern: {
             description:
@@ -530,6 +545,16 @@ export const TaskManifest: BuiltinToolManifest = {
     },
     {
       description:
+        'Report that the current run of a recurring task (automationMode "schedule" or "heartbeat") had nothing to do this time — e.g. the instruction says to act only when something changed and nothing did. Only callable from inside that run; it takes no arguments. The run is recorded as skipped instead of completed when it finishes: the user gets no success notification for it, no result brief or Channel post is made, and it does not count against maxExecutions. The schedule keeps running — this is NOT a way to stop or complete the task. Call it at most once, then end your turn with a one-line note of why there was nothing to do. Do not call it when this run did real work or has something the user should see.',
+      name: TaskApiName.skipTaskRun,
+      parameters: {
+        properties: {},
+        required: [],
+        type: 'object',
+      },
+    },
+    {
+      description:
         "Update a task's status. Use to mark tasks as completed, canceled, paused, resumed, or failed. To START a task (transition into running), use runTask — it actually launches the agent. updateTaskStatus only flips the status flag without execution. If identifier is omitted, this only works when there is a current task context.",
       name: TaskApiName.updateTaskStatus,
       parameters: {
@@ -578,7 +603,8 @@ export const TaskManifest: BuiltinToolManifest = {
   identifier: TaskIdentifier,
   meta: {
     avatar: '\uD83D\uDCCB',
-    description: 'Create, list, edit, comment on, and delete tasks with dependencies',
+    description:
+      'Create, list, edit, comment on, and delete tasks with dependencies, and schedule them: a task can run automatically on a cron schedule or a fixed interval (once at a set time, daily, weekly, every N hours), optionally posting each result to a Channel. Activate this tool whenever the user asks for a scheduled, timed, recurring or periodic job (e.g. "every morning at 9", "daily report", "remind me tomorrow").',
     title: 'Task Tools',
   },
   systemRole: systemPrompt,

@@ -2,13 +2,21 @@
 
 import { ActionIcon, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { PanelRightClose } from 'lucide-react';
-import { memo } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
-import { TopicChatDrawerBody } from '@/features/AgentTasks/AgentTaskDetail/TopicChatDrawer';
 
+import DeferredFallback from '../DeferredFallback';
 import type { OriginTopicPanelProps } from './originConversation';
+
+// The conversation body pulls in the whole chat stack; keep it out of the
+// acceptance first paint and fetch it only when the rail is actually opened.
+const TopicChatDrawerBody = lazy(() =>
+  import('@/features/AgentTasks/AgentTaskDetail/TopicChatDrawer').then((m) => ({
+    default: m.TopicChatDrawerBody,
+  })),
+);
 
 /**
  * The origin conversation rendered in the acceptance workspace's existing
@@ -48,12 +56,14 @@ const TopicPanel = memo<OriginTopicPanelProps>(
           />
         </Flexbox>
         <Flexbox flex={1} style={{ minHeight: 0, overflow: 'hidden' }}>
-          <TopicChatDrawerBody
-            defaultInputExpanded
-            disableInputCollapse
-            agentId={agentId}
-            topicId={topicId}
-          />
+          <Suspense fallback={<DeferredFallback />}>
+            <TopicChatDrawerBody
+              defaultInputExpanded
+              disableInputCollapse
+              agentId={agentId}
+              topicId={topicId}
+            />
+          </Suspense>
         </Flexbox>
       </Flexbox>
     );

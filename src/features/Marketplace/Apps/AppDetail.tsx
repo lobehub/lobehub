@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Flexbox, Icon, Segmented, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Segmented, Text, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
@@ -11,7 +11,7 @@ import { useLocation, useParams, useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncBoundary from '@/components/AsyncBoundary';
-import { CatalogRowsSkeleton } from '@/components/Skeleton/MarketplaceCatalog';
+import { MarketplaceDetailBodySkeleton } from '@/components/Skeleton/MarketplaceCatalog';
 import { ConnectorDetailEmbeddedContext } from '@/features/Connectors/ConnectorDetail';
 import { hasConnectorPage } from '@/features/Integrations/connectorPage';
 import InstallResult from '@/features/Messenger/InstallResult';
@@ -23,6 +23,8 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { connectorSelectors, isIntegrationInConnectorTab } from '@/store/tool/slices/connector';
+import { useDensityTokens } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { catalogStyles } from '../Catalog/styles';
 import { MARKETPLACE_APPS_PATH } from '../paths';
@@ -35,6 +37,7 @@ import {
   hasAppConnection,
   type MarketplaceApp,
 } from './catalog';
+import { CliConnectorConnectButton, CliConnectorConnectionCard } from './CliConnectorActions';
 import { CardSection } from './MarketCard';
 import { useAppSummary } from './useAppSummary';
 import { useMarketplaceApps } from './useMarketplaceApps';
@@ -91,12 +94,13 @@ const ConnectButton = memo<{
   const location = useLocation();
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
-  const allowed = canCreate && canEdit;
-  const { handleConnect, isConnecting } = useSkillConnect({
+  const { canManage, handleConnect, isConnecting, manageReason } = useSkillConnect({
     identifier: app.id,
     serverName: app.name,
     type: app.tool.type,
   });
+  // Connecting a workspace's LobeHub Skill is for its admins (`canManage`).
+  const allowed = canCreate && canEdit && canManage;
   const started = useRef(false);
 
   useEffect(() => {
@@ -110,16 +114,24 @@ const ConnectButton = memo<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
+  const button = (
     <Button
       disabled={!allowed}
       icon={<Icon icon={PlusIcon} />}
       loading={isConnecting}
-      type={'fill'}
+      variant={'secondary'}
       onClick={() => void handleConnect()}
     >
       {t('apps.connect')}
     </Button>
+  );
+  // A disabled button swallows hover, so the reason needs an anchor around it.
+  return manageReason ? (
+    <Tooltip title={manageReason}>
+      <span style={{ display: 'inline-flex' }}>{button}</span>
+    </Tooltip>
+  ) : (
+    button
   );
 });
 
@@ -162,7 +174,7 @@ const InfoCard = memo<{ app: MarketplaceApp }>(({ app }) => {
             <Text type={'secondary'}>{t('apps.detail.website')}</Text>
             <a href={vendorUrl} rel={'noreferrer'} target={'_blank'} {...stylex.props(styles.link)}>
               {hostOf(vendorUrl)}
-              <Icon icon={ExternalLink} size={14} />
+              <Icon icon={ExternalLink} />
             </a>
           </>
         )}
@@ -188,6 +200,7 @@ export default function AppDetail() {
   const navigate = useWorkspaceAwareNavigate();
   const { t } = useTranslation(['discover', 'setting']);
   const summaryOf = useAppSummary();
+  const { heroIconSize, space3xl, titleFontSize } = useDensityTokens();
   const { apps, composioServers, lobehubEnabled, loading, error, retry } = useMarketplaceApps();
   const app = apps.find((entry) => entry.id === appId);
   const tool = app?.tool;
@@ -218,7 +231,12 @@ export default function AppDetail() {
   const inlineTool = app && getInlineConnectTool(app, lobehubEnabled);
 
   return (
-    <div {...stylex.props(catalogStyles.frame)}>
+    <div
+      {...stylex.props(
+        catalogStyles.frame,
+        isMobileSurface() ? catalogStyles.pageTopMobile : catalogStyles.pageTop,
+      )}
+    >
       {(appId === 'slack' || appId === 'discord') && <InstallResult key={appId} platform={appId} />}
       <Flexbox gap={12}>
         <BackLink onClick={onBack} />
@@ -228,16 +246,16 @@ export default function AppDetail() {
           error={error}
           isEmpty={!app}
           isLoading={loading}
-          loading={<CatalogRowsSkeleton />}
+          loading={<MarketplaceDetailBodySkeleton />}
           onRetry={retry}
         >
           {app && (
-            <Flexbox gap={24}>
+            <Flexbox gap={space3xl}>
               <Flexbox horizontal align={'center'} gap={16}>
-                <AppTile app={app} size={56} />
+                <AppTile app={app} size={heroIconSize} />
                 <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
                   <Flexbox horizontal align={'center'} gap={8}>
-                    <Text as={'h1'} fontSize={18} style={{ margin: 0 }} weight={600}>
+                    <Text as={'h1'} fontSize={titleFontSize} style={{ margin: 0 }} weight={600}>
                       {app.name}
                     </Text>
                     {hasAppConnection(app) && (
@@ -249,7 +267,14 @@ export default function AppDetail() {
                   </Text>
                 </Flexbox>
                 {inlineTool && <ConnectButton app={{ ...app, tool: inlineTool }} />}
+                {app.cliConnector && <CliConnectorConnectButton />}
               </Flexbox>
+              {app.cliConnector && (
+                <>
+                  <CliConnectorConnectionCard app={app} />
+                  <InfoCard app={app} />
+                </>
+              )}
               {channel && tool && (
                 <Segmented<'channel' | 'tools'>
                   style={{ alignSelf: 'flex-start' }}

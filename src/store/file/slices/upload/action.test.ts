@@ -67,6 +67,16 @@ beforeAll(() => {
   });
 });
 
+const mockSigned = {
+  metadata: {
+    date: '1',
+    dirname: 'files/1',
+    filename: 'signed.png',
+    pathname: 'files/1/signed.png',
+  },
+  url: Promise.resolve('https://example.com/signed'),
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(handleFileUploadError).mockReturnValue(false);
@@ -74,6 +84,8 @@ beforeEach(() => {
   vi.mocked(getAudioDuration).mockResolvedValue(undefined);
   vi.mocked(getImageThumbhash).mockResolvedValue(undefined);
   vi.spyOn(uploadService, 'releaseUpload').mockResolvedValue();
+  vi.spyOn(uploadService, 'signUpload').mockReturnValue(mockSigned);
+  vi.spyOn(uploadService, 'releaseSignedUpload').mockResolvedValue();
 });
 
 afterEach(() => {
@@ -255,8 +267,10 @@ describe('FileUploadAction', () => {
           });
         });
 
-        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value');
+        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value', undefined);
         expect(uploadToS3Spy).not.toHaveBeenCalled();
+        // Signed while the hash was checked; the duplicate gives the reservation back.
+        expect(uploadService.releaseSignedUpload).toHaveBeenCalledWith(mockSigned);
         expect(onStatusUpdate).toHaveBeenCalledWith({
           id: mockFile.name,
           type: 'updateFile',
@@ -275,6 +289,7 @@ describe('FileUploadAction', () => {
             size: mockFile.size,
             url: mockExistingMetadata.path, // Uses metadata.path when available
           },
+          undefined,
           undefined,
         );
         expect(uploadResult).toEqual({
@@ -323,6 +338,7 @@ describe('FileUploadAction', () => {
             url: mockCheckResult.url,
           },
           undefined,
+          undefined,
         );
         expect(uploadResult).toEqual({
           ...mockFileResponse,
@@ -369,12 +385,15 @@ describe('FileUploadAction', () => {
           });
         });
 
-        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value');
+        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value', undefined);
         expect(uploadService.uploadFileToS3).toHaveBeenCalledWith(mockFile, {
           onNotSupported: expect.any(Function),
           onProgress: expect.any(Function),
+          signed: mockSigned,
           skipCheckFileType: undefined,
         });
+        // The upload owns the signed key now, so it is not released.
+        expect(uploadService.releaseSignedUpload).not.toHaveBeenCalled();
         expect(fileService.createFile).toHaveBeenCalledWith(
           {
             fileType: mockFile.type,
@@ -384,6 +403,7 @@ describe('FileUploadAction', () => {
             size: mockFile.size,
             url: mockMetadata.path,
           },
+          undefined,
           undefined,
         );
         expect(onStatusUpdate).toHaveBeenCalledWith({
@@ -449,6 +469,7 @@ describe('FileUploadAction', () => {
               mimeType: mockFile.type,
             },
           }),
+          undefined,
           undefined,
         );
       });
@@ -588,6 +609,7 @@ describe('FileUploadAction', () => {
             fileType: 'image/png',
           }),
           undefined,
+          undefined,
         );
       });
 
@@ -638,6 +660,7 @@ describe('FileUploadAction', () => {
             name: 'mislabelled.jpg',
           }),
           undefined,
+          undefined,
         );
       });
 
@@ -674,6 +697,7 @@ describe('FileUploadAction', () => {
             fileType: 'image/png',
           }),
           undefined,
+          undefined,
         );
       });
 
@@ -708,6 +732,7 @@ describe('FileUploadAction', () => {
           expect.objectContaining({
             fileType: 'text/plain',
           }),
+          undefined,
           undefined,
         );
       });
@@ -745,6 +770,7 @@ describe('FileUploadAction', () => {
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({ fileType: 'audio/mp4' }),
           undefined,
+          undefined,
         );
       });
 
@@ -776,6 +802,7 @@ describe('FileUploadAction', () => {
 
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({ fileType: 'audio/x-m4a' }),
+          undefined,
           undefined,
         );
       });
@@ -815,6 +842,7 @@ describe('FileUploadAction', () => {
             metadata: { ...mockMetadata, durationMs: 2501 },
           }),
           undefined,
+          undefined,
         );
       });
 
@@ -847,6 +875,7 @@ describe('FileUploadAction', () => {
         expect(getAudioDuration).not.toHaveBeenCalled();
         expect(fileService.createFile).toHaveBeenCalledWith(
           expect.objectContaining({ metadata: mockMetadata }),
+          undefined,
           undefined,
         );
       });
@@ -885,6 +914,47 @@ describe('FileUploadAction', () => {
             name: mockFile.name,
           }),
           knowledgeBaseId,
+          undefined,
+        );
+      });
+    });
+
+    describe('workspace scope', () => {
+      it('runs every step in the pinned scope instead of the active one', async () => {
+        const { result } = renderHook(() => useStore());
+
+        const mockFile = new File(['test content'], 'channel.txt', { type: 'text/plain' });
+        const mockMetadata = {
+          date: '12345',
+          dirname: '/files',
+          filename: 'channel.txt',
+          path: '/files/channel.txt',
+        };
+
+        vi.mocked(getImageDimensions).mockResolvedValue(undefined);
+        vi.spyOn(fileService, 'checkFileHash').mockResolvedValue({ isExist: false });
+        vi.spyOn(uploadService, 'uploadFileToS3').mockResolvedValue({
+          data: mockMetadata,
+          success: true,
+        });
+        vi.spyOn(fileService, 'createFile').mockResolvedValue({
+          id: 'file-id',
+          url: 'https://example.com/channel.txt',
+        });
+
+        await act(async () => {
+          await result.current.uploadWithProgress({ file: mockFile, workspaceId: 'ws-channel' });
+        });
+
+        expect(fileService.checkFileHash).toHaveBeenCalledWith('mock-hash-value', 'ws-channel');
+        expect(uploadService.uploadFileToS3).toHaveBeenCalledWith(
+          mockFile,
+          expect.objectContaining({ workspaceId: 'ws-channel' }),
+        );
+        expect(fileService.createFile).toHaveBeenCalledWith(
+          expect.anything(),
+          undefined,
+          'ws-channel',
         );
       });
     });

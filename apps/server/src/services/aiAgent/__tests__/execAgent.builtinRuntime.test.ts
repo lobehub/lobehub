@@ -1,4 +1,5 @@
 import { GeneralChatAgent, GraphAgent } from '@lobechat/agent-runtime';
+import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import { SELF_FEEDBACK_INTENT_IDENTIFIER } from '@lobechat/builtin-tool-self-iteration';
 import { promptAssistantName } from '@lobechat/const';
@@ -32,7 +33,7 @@ const {
   mockCreateOperation,
   mockGetAgentConfig,
   mockGetBuiltinAgent,
-  mockGetInfoForAIGeneration,
+  mockGetUserSettings,
   mockGetModelMetadata,
   mockGetUserPreference,
   mockIsAgentSignalEnabledForUser,
@@ -46,7 +47,7 @@ const {
   mockCreateOperation: vi.fn(),
   mockGetAgentConfig: vi.fn(),
   mockGetBuiltinAgent: vi.fn(),
-  mockGetInfoForAIGeneration: vi.fn(),
+  mockGetUserSettings: vi.fn(),
   mockGetModelMetadata: vi.fn(),
   mockGetUserPreference: vi.fn(),
   mockIsAgentSignalEnabledForUser: vi.fn(),
@@ -155,6 +156,7 @@ vi.mock('@/database/models/connectorTool', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
@@ -175,9 +177,8 @@ vi.mock('@/database/models/thread', () => ({
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
-    static getInfoForAIGeneration = mockGetInfoForAIGeneration;
     getUserPreference = mockGetUserPreference;
-    getUserSettings = vi.fn().mockResolvedValue(undefined);
+    getUserSettings = mockGetUserSettings;
   },
 }));
 
@@ -242,6 +243,7 @@ vi.mock('@/server/services/composio', () => ({
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      getFileAccessUrl: (file: { url?: string | null }) => Promise.resolve(file.url || ''),
       getFullFileUrl: (path: string | null) => Promise.resolve(path || ''),
       uploadFromUrl: vi.fn(),
     };
@@ -309,10 +311,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     mockIsSandboxAvailableForUser.mockResolvedValue(true);
     mockResolveTask.mockResolvedValue(null);
     mockToolState.enabledToolIds = [];
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      preferredReplyLanguage: 'en-US',
-      userName: 'Test User',
-    });
+    mockGetUserSettings.mockResolvedValue({ general: { responseLanguage: 'en-US' } });
     mockGetModelMetadata.mockResolvedValue(undefined);
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_MODEL = 'vision-model';
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER = 'test-provider';
@@ -466,36 +465,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     // Derived, not a literal: the assistant's name comes from the branding slot,
     // so a hardcoded 'Lobe' here only passes on the upstream default.
     expect(callArgs.agentConfig.systemRole).toContain(`You are ${promptAssistantName('Lobe')}`);
-    // Model identity is injected by ModelInfoProvider now, not the `{{model}}`
-    // template placeholder; `{{date}}` still proves the runtime template merged.
-    expect(callArgs.agentConfig.systemRole).toContain('{{date}}');
-  });
-
-  it('should pass user response language into web onboarding runtime systemRole', async () => {
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      preferredReplyLanguage: 'zh-CN',
-      userName: 'Test User',
-    });
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: {},
-      id: 'agent-web-onboarding',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'web-onboarding',
-      systemRole: '',
-    });
-
-    await service.execAgent({
-      agentId: 'agent-web-onboarding',
-      prompt: '你好',
-    });
-
-    const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.agencyConfig?.executionTarget).toBe('none');
-    expect(callArgs.agentConfig.systemRole).toContain('Preferred reply language: zh-CN');
-    expect(callArgs.agentConfig.systemRole).toContain(
-      'Every visible reply, question, and visible choice label must be entirely in zh-CN',
+    // Model identity and date are injected by context providers rather than
+    // template placeholders; compare against the inbox runtime config directly.
+    expect(callArgs.agentConfig.systemRole).toBe(
+      getAgentRuntimeConfig('inbox', { plugins: [], userLocale: 'en-US' })?.systemRole,
     );
   });
 
@@ -583,7 +556,11 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     expect(mockMessageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Hello',
-        metadata: { trigger: RequestTrigger.Onboarding },
+        metadata: {
+          conversationMode: 'agent',
+          sentAt: { time: expect.any(String), timezone: expect.any(String) },
+          trigger: RequestTrigger.Onboarding,
+        },
         role: 'user',
       }),
       undefined,

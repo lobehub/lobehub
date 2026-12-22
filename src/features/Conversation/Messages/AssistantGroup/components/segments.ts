@@ -3,7 +3,7 @@ import { splitAssistantGroupFinalAnswer } from '@lobechat/conversation-flow';
 
 import { LOADING_FLAT } from '@/const/message';
 
-import { isDeliverableTool, isMcpAppTool } from '../toolRenderRules';
+import { isDeliverableTool, isMcpAppTool, isViewTool } from '../toolRenderRules';
 import type { RenderableAssistantContentBlock } from './types';
 import type { WorkflowExpandLevel, WorkflowExpandLevelDefault } from './WorkflowCollapse';
 
@@ -37,7 +37,10 @@ export const hasRenderableFinalAnswer = (segments: GroupRenderSegment[]): boolea
       (!!content && content !== LOADING_FLAT) ||
       !!block.council?.length ||
       !!block.error ||
-      !!block.reasoning?.content?.trim()
+      !!block.reasoning?.content?.trim() ||
+      // Settled list reads project reasoning text away (`contentOmitted`); the
+      // block still has reasoning to render on expand.
+      !!block.reasoning?.contentOmitted
     );
   });
 
@@ -81,30 +84,78 @@ export const shouldFoldProcess = ({
     ),
   );
 
-const isMcpAppBlock = (block: RenderableAssistantContentBlock): boolean =>
-  !!block.tools?.length && block.tools.every(isMcpAppTool);
+type ToolPredicate = (
+  tool: NonNullable<RenderableAssistantContentBlock['tools']>[number],
+) => boolean;
+
+const hasProse = (block: RenderableAssistantContentBlock): boolean => {
+  const content = block.content?.trim();
+  return !!content && content !== LOADING_FLAT;
+};
+
+const isViewBlock = (block: RenderableAssistantContentBlock, isView: ToolPredicate): boolean =>
+  !!block.tools?.length && block.tools.every(isView);
 
 /**
- * Take the MCP App views out of a turn's folded process. Like an image the turn
+ * Take the views (MCP App views, drawn cards, boards) out of a turn's folded process. Like an image the turn
  * produced, the view is what the user came for, so it stays on screen between
- * the fold and the answer while the other steps fold as usual. A block of MCP
- * App tools alone is lifted: the workflow partition already breaks each view
+ * the fold and the answer while the other steps fold as usual. A block of view
+ * tools alone is lifted: the workflow partition already breaks each view
  * out of a multi-tool run (`isBreakoutTool`). A lone view may share its segment
  * with tool-less neighbours (the answer's reasoning after it), which stay in
  * the fold, in their order.
  */
-export const liftMcpAppSegments = (
+export const liftViewSegments = (
   processSegments: GroupRenderSegment[],
+  isView: ToolPredicate,
 ): { folded: GroupRenderSegment[]; lifted: GroupRenderSegment[] } => {
   const folded: GroupRenderSegment[] = [];
   const lifted: GroupRenderSegment[] = [];
+  let boundary = 0;
+
+  const takeLeadIn = (): GroupRenderSegment | undefined => {
+    for (let s = folded.length - 1; s >= boundary; s--) {
+      const segment = folded[s]!;
+      const blocks = segment.kind === 'workflow' ? segment.blocks : [segment.block];
+      for (let b = blocks.length - 1; b >= 0; b--) {
+        const block = blocks[b]!;
+        if (!hasProse(block)) continue;
+        const kept = { ...block, content: '' };
+        folded[s] =
+          segment.kind === 'workflow'
+            ? { ...segment, blocks: blocks.map((item, i) => (i === b ? kept : item)) }
+            : { ...segment, block: kept };
+        return {
+          blocks: [
+            {
+              ...block,
+              reasoning: undefined,
+              renderKey: `${block.renderKey ?? block.id}.lead`,
+              tools: undefined,
+            },
+          ],
+          kind: 'workflow',
+          standalone: true,
+        };
+      }
+    }
+  };
+
+  const lift = (segment: GroupRenderSegment) => {
+    const blocks = segment.kind === 'workflow' ? segment.blocks : [segment.block];
+    const leadIn = blocks.some(hasProse) ? undefined : takeLeadIn();
+    if (leadIn) lifted.push(leadIn);
+    lifted.push(segment);
+    boundary = folded.length;
+  };
+
   for (const segment of processSegments) {
-    if (segment.kind !== 'workflow' || !segment.blocks.some(isMcpAppBlock)) {
+    if (segment.kind !== 'workflow' || !segment.blocks.some((b) => isViewBlock(b, isView))) {
       folded.push(segment);
       continue;
     }
-    if (segment.blocks.every(isMcpAppBlock)) {
-      lifted.push(segment);
+    if (segment.blocks.every((b) => isViewBlock(b, isView))) {
+      lift(segment);
       continue;
     }
 
@@ -112,13 +163,15 @@ export const liftMcpAppSegments = (
     let run: RenderableAssistantContentBlock[] = [];
     let runIsView = false;
     const flush = () => {
-      if (run.length > 0) (runIsView ? lifted : folded).push({ ...segment, blocks: run });
+      if (run.length === 0) return;
+      if (runIsView) lift({ ...segment, blocks: run });
+      else folded.push({ ...segment, blocks: run });
       run = [];
     };
     for (const block of segment.blocks) {
-      const isView = isMcpAppBlock(block);
-      if (isView !== runIsView) flush();
-      runIsView = isView;
+      const blockIsView = isViewBlock(block, isView);
+      if (blockIsView !== runIsView) flush();
+      runIsView = blockIsView;
       run.push(block);
     }
     flush();
@@ -144,18 +197,19 @@ export const resolveWorkflowExpandLevel = (
 
 /**
  * One turn's segments as the group lays them out once its process may fold:
- * the final answer, the process steps that fold, and the MCP App views lifted
- * out between the fold and the answer. With the `mcp_apps` flag off, nothing
- * is lifted and a view folds with the rest of the process.
+ * the final answer, the process steps that fold, and the views lifted out
+ * between the fold and the answer. With the `mcp_apps` flag off, an MCP App
+ * view folds with the rest of the process; drawn cards and boards still lift.
  */
 export const splitProcessForFold = (
   segments: GroupRenderSegment[],
   { enableMcpApps }: { enableMcpApps: boolean },
 ) => {
   const split = splitAssistantGroupFinalAnswer(segments);
-  const { folded, lifted } = enableMcpApps
-    ? liftMcpAppSegments(split.processSegments)
-    : { folded: split.processSegments, lifted: [] };
+  const { folded, lifted } = liftViewSegments(
+    split.processSegments,
+    enableMcpApps ? (tool) => isViewTool(tool) || isMcpAppTool(tool) : isViewTool,
+  );
 
   return { ...split, liftedSegments: lifted, processSegments: folded };
 };

@@ -1,24 +1,29 @@
 'use client';
 
-import { type UserCredSummary } from '@lobechat/types';
-import { Empty, Flexbox, Tag, toast, Tooltip } from '@lobehub/ui';
-import { EyeOffIcon, GlobeIcon } from 'lucide-react';
-import { type FC } from 'react';
+import type { UserCredSummary } from '@lobechat/types';
+import { Empty, Icon, toast, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { EyeOffIcon, GlobeIcon, LockIcon, UsersIcon } from 'lucide-react';
+import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
-import PrivateLockIcon from '@/components/PrivateLockIcon';
+import Avatar from '@/components/Avatar';
 import { CredsListSkeleton } from '@/components/Skeleton/Settings/tabs/Creds';
 import { matchesVisibilityFilter, type VisibilityFilterValue } from '@/components/VisibilityFilter';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { usePermission } from '@/hooks/usePermission';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { lambdaClient } from '@/libs/trpc/client';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 
 import { confirmCredModal } from './confirmCredModal';
 import { isOwnCredRow, isWriteOnlyCredRow, workspaceCredRowAccess } from './credAccess';
 import { credErrorKey } from './credError';
 import { type CredFilter, filterCreds } from './credFilter';
+import { CredGroupedList } from './CredGroupedList';
 import CredItem from './CredItem';
 import { createEditCredModal } from './EditCredModal';
 import { type CredsApi } from './useCredsApi';
@@ -52,6 +57,8 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
   const { session } = useMarketAuth();
   const { allowed: isAdmin } = usePermission('manage_provider_key');
   const myAccountId = session?.userInfo?.accountId;
+  const myAvatar = useUserStore(userProfileSelectors.userAvatar);
+  const myName = useUserStore(userProfileSelectors.displayUserName);
 
   const { data, error, isLoading, refetch } = credsApi.query.list.useQuery();
   const credentials = data?.data ?? [];
@@ -108,6 +115,30 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
 
   const handleDelete = (id: number) => run(() => credsApi.client.delete.mutate({ id }));
 
+  /**
+   * Who a row belongs to: a shared personal credential names its owner; a
+   * workspace credential is attributed only when the viewer created it —
+   * Market returns no profile for other creators.
+   */
+  const authorOf = (cred: UserCredSummary): { avatar?: string; name: string } | undefined => {
+    if (cred.ownerType === 'user') {
+      return isOwnCredRow(cred, myAccountId)
+        ? { avatar: myAvatar, name: myName }
+        : cred.ownerDisplayName
+          ? { name: cred.ownerDisplayName }
+          : undefined;
+    }
+    if (myAccountId !== undefined && cred.createdByAccountId === myAccountId) {
+      return { avatar: myAvatar, name: myName };
+    }
+    return undefined;
+  };
+
+  const visibilityLabel = (cred: UserCredSummary) =>
+    cred.visibility === 'private'
+      ? t('visibilityFilter.private', { ns: 'common' })
+      : t('visibilityFilter.workspace', { ns: 'common' });
+
   return (
     <AsyncBoundary
       data={data}
@@ -119,16 +150,12 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
       loading={<CredsListSkeleton />}
       onRetry={() => refetch()}
     >
-      <Flexbox gap={0}>
-        {visibleCredentials.length === 0 && (
-          <Empty
-            description={t('visibilityFilter.empty', { ns: 'common' })}
-            style={{ paddingBlock: 48 }}
-          />
-        )}
-        {visibleCredentials.map((cred) => {
+      <CredGroupedList
+        creds={visibleCredentials}
+        renderItem={(cred) => {
           const access = workspaceCredRowAccess(cred, { isAdmin, myAccountId });
           const writeOnly = isWriteOnlyCredRow(cred);
+          const author = authorOf(cred);
           const actions: CredDetailAction[] = [
             ...(access.publish
               ? [
@@ -166,21 +193,41 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
             <CredItem
               cred={cred}
               key={cred.id}
-              titleSuffix={cred.visibility === 'private' && <PrivateLockIcon />}
-              tags={
-                cred.ownerType === 'user' ? (
-                  <Tag>
-                    {isOwnCredRow(cred, myAccountId)
-                      ? t('creds.owner.fromPersonal')
-                      : t('creds.owner.sharedBy', { name: cred.ownerDisplayName })}
-                  </Tag>
-                ) : (
-                  writeOnly && (
-                    <Tooltip title={t('creds.writeOnly.tooltip')}>
-                      <Tag>{t('creds.writeOnly.tag')}</Tag>
+              extra={
+                <>
+                  {author && (
+                    <Tooltip title={author.name}>
+                      <span data-testid={`cred-author-${cred.id}`} style={{ display: 'flex' }}>
+                        <Avatar
+                          avatar={author.avatar}
+                          name={author.name}
+                          size={24}
+                          title={author.name}
+                        />
+                      </span>
                     </Tooltip>
-                  )
-                )
+                  )}
+                </>
+              }
+              titleSuffix={
+                <Tooltip title={visibilityLabel(cred)}>
+                  <span
+                    aria-label={visibilityLabel(cred)}
+                    data-testid={`cred-visibility-${cred.id}`}
+                    data-visibility={cred.visibility === 'private' ? 'private' : 'workspace'}
+                    role={'img'}
+                    style={{
+                      color: cssVar.colorTextTertiary,
+                      display: 'inline-flex',
+                      flex: 'none',
+                    }}
+                  >
+                    <Icon
+                      icon={cred.visibility === 'private' ? LockIcon : UsersIcon}
+                      size={ICON_SIZE.sm}
+                    />
+                  </span>
+                </Tooltip>
               }
               onClick={() =>
                 createViewCredModal({
@@ -188,6 +235,25 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
                   canReadValues: access.manage && !writeOnly,
                   cred,
                   credsApi,
+                  extraItems: [
+                    {
+                      children: visibilityLabel(cred),
+                      key: 'visibility',
+                      label: t('creds.detail.visibility'),
+                    },
+                    ...(author
+                      ? [
+                          {
+                            children:
+                              cred.ownerType === 'user' && isOwnCredRow(cred, myAccountId)
+                                ? t('creds.owner.fromPersonal')
+                                : author.name,
+                            key: 'author',
+                            label: t('creds.detail.author'),
+                          },
+                        ]
+                      : []),
+                  ],
                   onDelete: access.manage ? handleDelete : undefined,
                   onEdit: access.manage
                     ? () =>
@@ -198,12 +264,13 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
                           writeOnly,
                         })
                     : undefined,
+                  valuesHint: access.manage && writeOnly ? t('creds.writeOnly.tooltip') : undefined,
                 })
               }
             />
           );
-        })}
-      </Flexbox>
+        }}
+      />
     </AsyncBoundary>
   );
 };

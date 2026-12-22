@@ -11,7 +11,12 @@ it('loads optional graphs only on demand, shares their dependencies, and release
   let failAddon = true;
   const manifest: CanvasRuntimeManifest = {
     base: '/_spa/',
-    entries: { runtime: 'runtime.js', highlight: 'highlight.js', mermaid: 'mermaid.js' },
+    entries: {
+      runtime: 'runtime.js',
+      highlight: 'highlight.js',
+      math: 'math.js',
+      mermaid: 'mermaid.js',
+    },
     modules: ['runtime', 'highlight', 'mermaid', 'shared'].map((name) => ({
       id: `${name}.js`,
       imports: name === 'shared' ? [] : [{ start: 0, end: 1, target: 'shared.js' }],

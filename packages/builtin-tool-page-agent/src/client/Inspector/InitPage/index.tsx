@@ -49,7 +49,7 @@ export const InitPageInspector = memo<BuiltinInspectorProps<InitDocumentArgs, In
           {displayLines > 0 && (
             <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
               {' '}
-              <Icon icon={Plus} size={12} />
+              <Icon icon={Plus} />
               <AnimatedNumber value={displayLines} />
               {t('builtins.lobe-page-agent.apiName.initPage.lines')}
             </Text>
@@ -72,7 +72,7 @@ export const InitPageInspector = memo<BuiltinInspectorProps<InitDocumentArgs, In
         </span>
         {displayLines > 0 && (
           <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-            <Icon icon={Plus} size={12} />
+            <Icon icon={Plus} />
             <AnimatedNumber value={displayLines} />
             {t('builtins.lobe-page-agent.apiName.initPage.lines')}
           </Text>

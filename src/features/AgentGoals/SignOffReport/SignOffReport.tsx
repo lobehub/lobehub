@@ -172,7 +172,7 @@ const GoalSignOffReport = ({
           disabled={!!pending}
           loading={pending === 'accept'}
           title={t('goalProcess.signOff.acceptEffect')}
-          type={'primary'}
+          variant={'primary'}
           onClick={accept}
         >
           {t('goalProcess.signOff.accept')}

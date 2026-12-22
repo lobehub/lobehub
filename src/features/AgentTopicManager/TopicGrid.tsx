@@ -5,6 +5,7 @@ import { createStaticStyles, cssVar, Flexbox, responsive, Text } from '@lobehub/
 import { Fragment, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensityTokens } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
 import TopicCard from './TopicCard';
@@ -31,7 +32,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   groupTitle: css`
-    margin-block-start: 8px;
+    margin-block-start: ${densityVars.spaceSm};
     padding-block-end: 4px;
 
     font-size: 13px;
@@ -49,9 +50,10 @@ interface TopicGridProps {
 
 const TopicGrid = memo<TopicGridProps>(({ groups, agentId, showGroupTitles, groupBy }) => {
   const { t } = useTranslation('topic');
+  const { contentGap } = useDensityTokens();
 
   return (
-    <Flexbox gap={12}>
+    <Flexbox gap={contentGap}>
       {groups.map((group) => {
         if (group.children.length === 0) return null;
         const title =

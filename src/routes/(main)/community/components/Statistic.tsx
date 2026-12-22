@@ -21,7 +21,7 @@ const styles = stylex.create({
   title: {
     margin: '0',
     fontSize: '12px',
-    lineHeight: 1.2,
+    lineHeight: 1.3,
     color: cssVar.colorTextSecondary,
     textAlign: 'center',
   },

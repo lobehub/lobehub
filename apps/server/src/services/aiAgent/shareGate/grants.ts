@@ -43,7 +43,7 @@ export const filterPluginsByShareGate = (pluginIds: string[], gate: AgentShareGa
  * Skills are governed by `shareConfig.skillGrants`, not `toolGrants`: a skill
  * grant also authorizes the no-tool path (a pinned skill's body is injected
  * straight into context), so it cannot be expressed as a grant on the
- * `lobe-skills` tool entry. See {@link resolveShareAllowedSkillIds} for the
+ * `builtin-skills` tool entry. See {@link resolveShareAllowedSkillIds} for the
  * default-closed semantics.
  *
  * Kept next to {@link filterPluginsByShareGate} so the two read as the pair
@@ -125,10 +125,10 @@ export const applyShareGateToAgentConfig = (agentConfig: {
 
 /**
  * Whether this share authorizes any skill at all — the condition under which
- * the `lobe-skills` tool itself becomes available to a visitor.
+ * the `builtin-skills` tool itself becomes available to a visitor.
  *
  * Skills are NOT picked in the tool picker, so no creator ever writes a
- * `lobe-skills` entry into `toolGrants`; the skill list IS the opt-in, the same
+ * `builtin-skills` entry into `toolGrants`; the skill list IS the opt-in, the same
  * way {@link getShareGrantActivatedPluginIds} lets the Documents grant double as
  * that tool's runtime opt-in. Without this, a share could list skills the
  * visitor's model has no tool to load.
@@ -139,7 +139,7 @@ export const hasShareSkillAuthorization = (permissions: ShareDataToolPermissions
 /**
  * `resolveShareToolGrants` plus the grants that are implied rather than picked.
  *
- * - `lobe-skills`, whose opt-in lives in `skillGrants` (see
+ * - `builtin-skills`, whose opt-in lives in `skillGrants` (see
  *   {@link hasShareSkillAuthorization}). The synthetic grant is toolset-level
  *   (`'all'`) on purpose: narrowing the Skills tool down to its two
  *   visitor-safe APIs is {@link DATA_TOOL_ACCESS_RULES}' job, and expressing it

@@ -1,11 +1,11 @@
 'use client';
 
-import { type UserCredSummary } from '@lobechat/types';
-import { Empty, Flexbox, Tag } from '@lobehub/ui';
+import type { UserCredSummary } from '@lobechat/types';
+import { Empty, Tag } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { useMutation } from '@tanstack/react-query';
 import { Share2 } from 'lucide-react';
-import { type FC } from 'react';
+import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
@@ -15,6 +15,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 
 import { type CredFilter, filterCreds } from './credFilter';
+import { CredGroupedList } from './CredGroupedList';
 import CredItem from './CredItem';
 import { createEditCredModal } from './EditCredModal';
 import MarketSignInGate from './MarketSignInGate';
@@ -38,7 +39,7 @@ interface CredsListProps {
  * workspaces (see {@link openShareCredModal});
  * the workspace page lists workspace credentials through `WorkspaceCredsList`.
  */
-const CredsList: FC<CredsListProps> = ({ filter = {} }) => {
+const CredsList: FC<CredsListProps> = ({ filter }) => {
   const { t } = useTranslation(['setting', 'common']);
   const { isAuthenticated } = useMarketAuth();
   const { allowed: canManageCredentials } = usePermission('manage_provider_key');
@@ -49,7 +50,7 @@ const CredsList: FC<CredsListProps> = ({ filter = {} }) => {
   });
 
   const credentials = data?.data ?? [];
-  const visibleCredentials = filterCreds(credentials, filter);
+  const visibleCredentials = filterCreds(credentials, filter ?? {});
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -104,14 +105,10 @@ const CredsList: FC<CredsListProps> = ({ filter = {} }) => {
           }
           onRetry={() => refetch()}
         >
-          <Flexbox gap={0}>
-            {visibleCredentials.length === 0 && (
-              <Empty
-                className={stylex.props(styles.empty).className}
-                description={t('visibilityFilter.empty', { ns: 'common' })}
-              />
-            )}
-            {visibleCredentials.map((cred) => (
+          <CredGroupedList
+            creds={visibleCredentials}
+            showSingleGroupHeader={!filter}
+            renderItem={(cred) => (
               <CredItem
                 cred={cred}
                 key={cred.id}
@@ -122,8 +119,8 @@ const CredsList: FC<CredsListProps> = ({ filter = {} }) => {
                 }
                 onClick={handleOpen}
               />
-            ))}
-          </Flexbox>
+            )}
+          />
         </AsyncBoundary>
       </div>
     </MarketSignInGate>

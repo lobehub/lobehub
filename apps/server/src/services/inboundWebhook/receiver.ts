@@ -34,7 +34,7 @@ export interface InboundDeliveryInput {
   body: string;
   headers: Headers;
   id: string;
-  /** The `:token` segment of `/inbound/:id/:token`. */
+  /** The request URL's query (`?thread=`, `?key=`, the caller's own parameters). */
   query?: URLSearchParams;
   /** A test delivery from the management page; it skips the ingress rate limit. */
   test?: boolean;

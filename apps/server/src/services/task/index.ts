@@ -25,6 +25,7 @@ import { armScheduleOnCreate } from './armScheduleOnCreate';
 import type { TaskServiceDeps } from './deps';
 import { TaskDetailService } from './detail';
 import { resolveMissingTaskModelConfig } from './modelSnapshot';
+import { requestRunSkip } from './runSkip';
 import {
   updateStatus,
   updateStatusCascade,
@@ -539,6 +540,15 @@ export class TaskService {
   }
 
   /**
+   * The running automation tick reports it had nothing to do; it settles as
+   * `skipped` (no success notification, not charged to `maxExecutions`) once it
+   * finishes. See {@link requestRunSkip}.
+   */
+  async requestRunSkip(input: { id: string; operationId: string }): Promise<TaskItem> {
+    return requestRunSkip(this.deps, input);
+  }
+
+  /**
    * Transition a parent and every currently unfinished direct subtask as one
    * database transaction. Completion side effects run only after the whole
    * family has reached the target status, so dependency edges cannot start a
@@ -794,7 +804,10 @@ export class TaskService {
     return findTaskOrThrow(this.taskModel, taskId);
   }
 
-  async getTaskDetail(taskId: string): Promise<TaskDetailData | null> {
-    return new TaskDetailService(this.db, this.userId, this.workspaceId).getTaskDetail(taskId);
+  async getTaskDetail(taskId: string, preloaded?: TaskItem): Promise<TaskDetailData | null> {
+    return new TaskDetailService(this.db, this.userId, this.workspaceId).getTaskDetail(
+      taskId,
+      preloaded,
+    );
   }
 }

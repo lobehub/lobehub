@@ -4,6 +4,7 @@ import { SKIP, visit } from 'unist-util-visit';
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
+import { getServerConfigStoreState } from '@/store/serverConfig';
 
 import { LOBE_FILE_LINK_TAG, parseFileLinkHref } from './parse';
 
@@ -23,9 +24,21 @@ const getNodeText = (node: any): string => {
  * In cloud mode the remote server is the gateway apex (`OFFICIAL_CLOUD_URL`),
  * but the cloud server still writes file proxy links with its own `APP_URL`
  * (`OFFICIAL_URL`), so both origins count as the official cloud.
+ *
+ * A deployment that sets `LOBEHUB_URL` builds file links on that host, which
+ * can differ from the one the client runs on, so its origin counts too.
  */
 const getCurrentOrigins = (): string[] => {
   if (typeof window === 'undefined') return [];
+
+  const origins = getAppOrigins();
+  const fileLinkOrigin = getServerConfigStoreState()?.serverConfig?.fileLinkOrigin;
+  if (fileLinkOrigin && !origins.includes(fileLinkOrigin)) origins.push(fileLinkOrigin);
+
+  return origins;
+};
+
+const getAppOrigins = (): string[] => {
   if (!isDesktop) return [window.location.origin];
 
   const state = useElectronStore.getState();

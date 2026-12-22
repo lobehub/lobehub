@@ -6,10 +6,9 @@ const log = debug('lobe-server:ai-agent-service');
 
 export const buildArtboardCommentsPrompt = async (
   deps: ProjectContextDeps,
-  projectId: string | undefined,
   topicId: string | undefined,
 ): Promise<string | undefined> => {
-  if (!projectId || !topicId) return;
+  if (!topicId) return;
 
   try {
     // Lazy-loaded on purpose: ArtboardService depends on TaskService, which
@@ -20,7 +19,7 @@ export const buildArtboardCommentsPrompt = async (
       deps.db,
       deps.userId,
       deps.workspaceId,
-    ).unreadCommentNotices(projectId, topicId);
+    ).unreadCommentNotices(topicId);
     if (!notices.length) return;
 
     const lines = notices.map(

@@ -10,20 +10,24 @@ import type {
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
+import { getAntigravitySpawnEnv } from '../adapters/antigravity/launch';
+import { parseAntigravityModelCatalog } from '../adapters/antigravity/models';
+import { listCodexModels } from '../adapters/codex/models';
+import { listCopilotAcpModels } from '../adapters/copilot/session';
+import {
+  detectDshCommand,
+  DSH_COMMAND,
+  listDshAcpModels,
+} from '../adapters/deepseekHarness/session';
+import { listDroidAcpModels } from '../adapters/droid/session';
+import { listTraeAcpModels } from '../adapters/trae/session';
 import { isHeterogeneousAgentAuthRequired } from '../config';
+import { AcpRpcResponseError } from '../core/acp/stdioClient';
 import { getHeterogeneousTypeLabel } from '../labels';
-import { AcpRpcResponseError } from '../spawn/acpStdioClient';
-import { getAntigravitySpawnEnv } from '../spawn/antigravity';
 import { resolveCliSpawnPlan } from '../spawn/cliSpawn';
-import { listCopilotAcpModels } from '../spawn/copilotAcpSession';
-import { listDroidAcpModels } from '../spawn/droidAcpSession';
-import { detectDshCommand, DSH_COMMAND, listDshAcpModels } from '../spawn/dshAcpSession';
 import type { ResolvedHeteroCommand } from '../spawn/resolveCliCommand';
 import { resolveHeteroSpawnCommand } from '../spawn/resolveCliCommand';
-import { listTraeAcpModels } from '../spawn/traeAcpSession';
 import { resolveHeteroSpawnCwd } from '../spawn/workingDirectory';
-import { parseAntigravityModelCatalog } from './antigravity';
-import { listCodexModels } from './codex';
 
 const execFilePromise = promisify(execFile);
 // Large catalogs (including Devin's model variants and metadata) exceed 256 KiB.

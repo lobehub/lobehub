@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useMemo } from 'react';
 
+import StarterAgentsCard from '@/business/client/features/StarterAgentsCard';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useHomeStore } from '@/store/home';
@@ -41,10 +42,10 @@ const AgentListContent = memo<AgentListContentProps>(({ hideInbox, onMoreClick }
     isLogin: !!isLogin,
   });
   const hasInboxAgent = useHomeStore(homeAgentListSelectors.hasInboxAgent);
-  const { customList, pinnedList, defaultList, inboxItem } = useAgentList();
-  // Personal pins are the user's own, so they can always be reordered. A
-  // workspace caller (compact switchers) gets the team pins here, whose order
-  // only owners/admins may change from the sidebar's own section.
+  const { customList, pinnedList, defaultList } = useAgentList();
+  // Personal pins are the user's own, so they can always be reordered.
+  // Workspaces render `WorkspaceAgentListContent` instead, where each member
+  // arranges their own pinned list.
   const isWorkspace = !!useActiveWorkspaceId();
   const pinnedAgents = useHomeStore(homeAgentListSelectors.pinnedAgents);
   const reorderPinnedAgents = useHomeStore((s) => s.reorderPinnedAgents);
@@ -89,12 +90,9 @@ const AgentListContent = memo<AgentListContentProps>(({ hideInbox, onMoreClick }
 
   // Always render the default SessionList so the "+ Create Agent" entry is visible
   // even when the user has only the built-in Lobe AI inbox.
-  // Lobe AI's own row leads the list, ahead of the pins, like the standalone
-  // entry it replaces.
   return (
     <>
       {showStandaloneInbox && <InboxItem />}
-      {inboxItem && <SessionList dataSource={[inboxItem]} />}
       {showPinned &&
         (isWorkspace ? (
           <SessionList dataSource={pinnedList!} />
@@ -107,6 +105,7 @@ const AgentListContent = memo<AgentListContentProps>(({ hideInbox, onMoreClick }
         groupId={SessionDefaultGroup.Default}
         onMoreClick={onMoreClick}
       />
+      <StarterAgentsCard />
     </>
   );
 });

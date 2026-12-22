@@ -48,7 +48,7 @@ const SandboxDirectoryContent = ({
 }: SandboxDirectoryContentProps) => {
   const { t: tDevice } = useTranslation('device');
   const { close } = useModalContext();
-  const { entitled } = useSandboxDriveEntitlement();
+  const { entitled, migration } = useSandboxDriveEntitlement();
   const [saving, setSaving] = useState(false);
   const [pickError, setPickError] = useState<InlineErrorState | null>(null);
   const [drive, setDrive] = useState<SandboxDrive>(
@@ -62,6 +62,7 @@ const SandboxDirectoryContent = ({
 
   // Without a drive there is nothing to browse: the way to one stands where
   // the folders would be.
+  if (migration) return <Center>{t('drive.migration.unavailable', { ns: 'file' })}</Center>;
   if (entitled === false) return <SandboxStorageUpgradeGuide compact onLeave={close} />;
   if (entitled === undefined) {
     return (

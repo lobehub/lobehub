@@ -2,14 +2,20 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 
-import { AgentStateManager, resetSlimAgentStateCache } from '../AgentStateManager';
+import {
+  AgentStateManager,
+  resetSlimAgentStateCache,
+  resetStatePartCache,
+} from '../AgentStateManager';
 
 // Mock Redis client. Hoisted so individual tests can assert on the exact
 // payloads handed to `setex` / `lpush`.
 const { redisMock, pipelineMock } = vi.hoisted(() => {
   const pipelineMock = {
-    exec: vi.fn(),
+    // Every queued command succeeded; these saves store no parts, so the replies are not read.
+    exec: vi.fn(async () => []),
     expire: vi.fn(),
+    hget: vi.fn(),
     hmset: vi.fn(),
     lpush: vi.fn(),
     ltrim: vi.fn(),
@@ -23,9 +29,12 @@ const { redisMock, pipelineMock } = vi.hoisted(() => {
     get: vi.fn(),
     hget: vi.fn(),
     hgetall: vi.fn(),
+    hmget: vi.fn(),
     hmset: vi.fn(),
     keys: vi.fn(),
+    mget: vi.fn(),
     multi: vi.fn(() => pipelineMock),
+    pipeline: vi.fn(),
     quit: vi.fn(),
     set: vi.fn(),
     setex: vi.fn(),
@@ -41,6 +50,12 @@ vi.mock('@/server/featureFlags', () => ({
   getServerFeatureFlagsStateFromRuntimeConfig: vi.fn(),
 }));
 
+/** An `hmget` mock answering from a stored hash. */
+const hmgetFrom =
+  (hash: Record<string, string | undefined>) =>
+  async (_key: string, ...fields: string[]) =>
+    fields.map((field) => hash[field] ?? null);
+
 const mockSlimFlag = (enabled: boolean) =>
   vi
     .mocked(getServerFeatureFlagsStateFromRuntimeConfig)
@@ -52,6 +67,7 @@ describe('AgentStateManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSlimAgentStateCache();
+    resetStatePartCache();
     mockSlimFlag(false);
     stateManager = new AgentStateManager();
   });
@@ -60,7 +76,6 @@ describe('AgentStateManager', () => {
     it('should create operation metadata successfully', async () => {
       const operationId = 'test-operation-id';
       const data = {
-        agentConfig: { test: true },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-123',
       };
@@ -76,14 +91,36 @@ describe('AgentStateManager', () => {
       const stored = redisMock.hmset.mock.calls.at(-1)?.[1] as Record<string, string>;
       expect(stored.acceptsMemberRuntimeEnd).toBe('true');
 
-      redisMock.hgetall.mockResolvedValueOnce(stored);
+      redisMock.hmget.mockImplementationOnce(hmgetFrom(stored));
       const meta = await stateManager.getOperationMetadata('op-supervisor');
       expect(meta?.acceptsMemberRuntimeEnd).toBe(true);
 
-      redisMock.hgetall.mockResolvedValueOnce({ ...stored, acceptsMemberRuntimeEnd: undefined });
+      redisMock.hmget.mockImplementationOnce(
+        hmgetFrom({ ...stored, acceptsMemberRuntimeEnd: undefined }),
+      );
       expect((await stateManager.getOperationMetadata('op-old'))?.acceptsMemberRuntimeEnd).toBe(
         undefined,
       );
+    });
+
+    it('round-trips the client image_tool_error_card declaration in operation metadata', async () => {
+      await stateManager.createOperationMetadata('op-img-card', {
+        acceptsImageToolErrorCard: true,
+        userId: 'user-123',
+      });
+      const stored = redisMock.hmset.mock.calls.at(-1)?.[1] as Record<string, string>;
+      expect(stored.acceptsImageToolErrorCard).toBe('true');
+
+      redisMock.hmget.mockImplementationOnce(hmgetFrom(stored));
+      const meta = await stateManager.getOperationMetadata('op-img-card');
+      expect(meta?.acceptsImageToolErrorCard).toBe(true);
+
+      redisMock.hmget.mockImplementationOnce(
+        hmgetFrom({ ...stored, acceptsImageToolErrorCard: undefined }),
+      );
+      expect(
+        (await stateManager.getOperationMetadata('op-old-img'))?.acceptsImageToolErrorCard,
+      ).toBe(undefined);
     });
   });
 
@@ -211,6 +248,41 @@ describe('AgentStateManager', () => {
       redisMock.get.mockResolvedValueOnce(null);
 
       await expect(stateManager.loadAgentStatus('op-missing')).resolves.toBeNull();
+    });
+  });
+
+  describe('isStopped', () => {
+    const mockReplies = (...replies: [Error | null, unknown][]) => {
+      const pipeline = { exec: vi.fn(async () => replies), exists: vi.fn(), hget: vi.fn() };
+      pipeline.exists.mockReturnValue(pipeline);
+      pipeline.hget.mockReturnValue(pipeline);
+      redisMock.pipeline.mockReturnValue(pipeline);
+    };
+
+    it.each([
+      ['the sentinel is set', 1, 'running', true],
+      ['only the status says so', 0, 'interrupted', true],
+      ['neither says so', 0, 'running', false],
+    ])('answers in one round trip when %s', async (_name, sentinel, status, stopped) => {
+      mockReplies([null, sentinel], [null, status]);
+
+      await expect(stateManager.isStopped('op-1')).resolves.toBe(stopped);
+      expect(redisMock.hget).not.toHaveBeenCalled();
+      expect(redisMock.get).not.toHaveBeenCalled();
+    });
+
+    it('asks the blob when the hash has no status', async () => {
+      mockReplies([null, 0], [null, null]);
+      redisMock.hget.mockResolvedValueOnce(null);
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ status: 'interrupted' }));
+
+      await expect(stateManager.isStopped('op-1')).resolves.toBe(true);
+    });
+
+    it('rejects when a read failed', async () => {
+      mockReplies([null, 0], [new Error('redis down'), null]);
+
+      await expect(stateManager.isStopped('op-1')).rejects.toThrow('redis down');
     });
   });
 
@@ -438,7 +510,7 @@ describe('AgentStateManager', () => {
         key === `agent_runtime_toolset:${op}` ? JSON.stringify(toolSet) : stored,
       );
 
-      const loaded = await stateManager.loadAgentState(op);
+      const loaded = await new AgentStateManager().loadAgentState(op);
 
       expect(loaded).toMatchObject(JSON.parse(JSON.stringify(buildState())));
       expect((loaded as any).__slim).toBeUndefined();
@@ -611,6 +683,24 @@ describe('AgentStateManager', () => {
       expect(redisMock.get).not.toHaveBeenCalled();
     });
 
+    it('isStepLockHeld checks the step lock key', async () => {
+      redisMock.exists.mockResolvedValueOnce(1);
+      expect(await stateManager.isStepLockHeld('op-lock')).toBe(true);
+
+      redisMock.exists.mockResolvedValueOnce(0);
+      expect(await stateManager.isStepLockHeld('op-lock')).toBe(false);
+
+      expect(redisMock.exists).toHaveBeenCalledWith('agent_runtime_operation_lock:op-lock');
+    });
+
+    it('isStepLockHeld fails open on a Redis error', async () => {
+      // Reporting "free" would make a caller give up on a step that may be running.
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      redisMock.exists.mockRejectedValueOnce(new Error('redis down'));
+
+      expect(await stateManager.isStepLockHeld('op-lock')).toBe(true);
+    });
+
     it('deleteAgentOperation removes the sentinel with the other keys', async () => {
       await stateManager.deleteAgentOperation('op-del');
 
@@ -635,6 +725,22 @@ describe('AgentStateManager', () => {
         2 * 3600,
         '1',
       );
+    });
+
+    it('keeps the Follow-up behavior the client named, for the step boundary to read', async () => {
+      await stateManager.setQueuedMessages('op-q', true, 'queue');
+
+      expect(redisMock.setex).toHaveBeenCalledWith(
+        'agent_runtime_queued_messages:op-q',
+        2 * 3600,
+        'queue',
+      );
+
+      redisMock.get.mockResolvedValueOnce('queue');
+      expect(await stateManager.getQueuedMessagesMode('op-q')).toBe('queue');
+      // An older client wrote `1`: the setting decides.
+      redisMock.get.mockResolvedValueOnce('1');
+      expect(await stateManager.getQueuedMessagesMode('op-q')).toBeUndefined();
     });
 
     it('setQueuedMessages(false) deletes the key', async () => {

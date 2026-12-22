@@ -8,6 +8,11 @@ export interface ModelPricingContext {
 
 /** Request-scoped data available to dynamic model router resolution. */
 export interface RouterRuntimeRequestContext {
+  /**
+   * Caller metadata of the request being routed (for example its topic id), so a router can
+   * derive per-request channel options such as a sticky-session header.
+   */
+  metadata?: Record<string, unknown>;
   model?: string;
   pricingContext?: ModelPricingContext;
 }
@@ -202,9 +207,29 @@ export interface SpendOrigin {
    * `SpendLogModel` — do NOT rename it.
    */
   agentShare?: AgentShareVisitorIds;
+  /**
+   * Root agent of the agent run that triggered this spend (server-derived,
+   * never request input), so async generation counts toward the same agent
+   * as the run's LLM calls.
+   */
+  billingAgentId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
 }
+
+/**
+ * Drop the server-only {@link SpendOrigin} attribution keys from metadata a
+ * client sent. They decide who pays for a call (a share's cap, an agent's
+ * budget), so a request must never set them; only the server runtime stamps
+ * them. Apply wherever client metadata is forwarded into a model call.
+ */
+export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
+  metadata: T | undefined,
+): Omit<T, 'agentShare' | 'billingAgentId'> | undefined => {
+  if (!metadata) return undefined;
+  const { agentShare: _agentShare, billingAgentId: _billingAgentId, ...rest } = metadata;
+  return rest;
+};
 
 // ******* Runtime Biz Error ******* //
 export const AgentRuntimeErrorType = {
@@ -283,6 +308,11 @@ export const AgentRuntimeErrorType = {
    */
   ExceededImageLimit: 'ExceededImageLimit',
   /**
+   * A user-attached file (e.g. audio) is larger than the size this model path can inline.
+   * The file is the same on every channel, so retrying or falling back cannot help.
+   */
+  InputFileTooLarge: 'InputFileTooLarge',
+  /**
    * Upstream proxy / gateway layer failed (openresty, litellm, HTML 5xx,
    * Cloudflare 525) — distinct from the provider's own service. Split out of
    * the `ProviderBizError` catch-all.
@@ -301,10 +331,26 @@ export const AgentRuntimeErrorType = {
   UpstreamHttpError: 'UpstreamHttpError',
   /** User-side misconfiguration (wrong base URL, missing env var, virtual-key allowlist, etc.). */
   UserConfigError: 'UserConfigError',
-  /** Gateway watchdog killed an idle agent operation — harness-side. */
+  /**
+   * The platform abandoned an operation that stopped making progress (gateway inactivity
+   * watchdog, stale lease, lost running state) — harness-side. Message: `Operation abandoned: <reason>`.
+   */
   OperationInactivityTimeout: 'OperationInactivityTimeout',
+  /**
+   * A server-side LLM call was still streaming when its step invocation was
+   * about to be killed by the host, so the harness stopped it. Deterministic
+   * enough (long thinking at high effort) that re-running the step would burn
+   * the same tokens again, so it is not retried.
+   */
+  LlmStepTimeout: 'LlmStepTimeout',
 
   InvalidOllamaArgs: 'InvalidOllamaArgs',
+  /**
+   * The provider base URL resolves to a private / reserved network address that
+   * the server is not allowed to reach (SSRF protection). The endpoint is only
+   * reachable from the user's own device.
+   */
+  ProviderBaseURLBlocked: 'ProviderBaseURLBlocked',
   /**
    * The model can only be reached from the user's own device, and no open
    * LobeHub client picked up the request (no client declared it can run this
@@ -417,3 +463,58 @@ export const AgentRuntimeErrorType = {
 } as const;
 export type ILobeAgentRuntimeErrorType =
   (typeof AgentRuntimeErrorType)[keyof typeof AgentRuntimeErrorType];
+
+/**
+ * True when this error is the platform ending a run that stopped making progress
+ * (`Operation abandoned: <reason>`). Such a run is over: nothing it asked for is
+ * still being waited on, so a card it left `pending` can no longer be answered.
+ */
+export const isAbandonedRunError = (error: unknown): boolean =>
+  (error as { type?: unknown } | null | undefined)?.type ===
+  AgentRuntimeErrorType.OperationInactivityTimeout;
+
+/**
+ * Device capability (in `supportedAgentRuntimes`) of a client that honors an
+ * agent run's `denyToolPermissions`: its `lh` answers Claude Code's tool
+ * permission requests with a deny instead of raising cards. An older client
+ * ignores the flag and lets whoever sees the card approve, so a share
+ * visitor's Claude Code run only goes to a connection that advertises it.
+ */
+export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec` mounts a run's caller
+ * tools (`POST /runs` `tools`) on its `lobe_cc` MCP server. A run that carries
+ * caller tools only goes to a connection that advertises it: an older client
+ * would run the agent without them.
+ */
+export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
+
+export type HeteroBuiltinTools = 'default' | 'none';
+
+export interface HeteroCallerTool {
+  description?: string;
+  name: string;
+  parameters?: Record<string, unknown>;
+}
+
+export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTools =>
+  value === 'default' || value === 'none';
+
+export const toHeteroCallerTools = (value: unknown): HeteroCallerTool[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): HeteroCallerTool[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { description, name, parameters } = item as Record<string, unknown>;
+    if (typeof name !== 'string' || !name) return [];
+    return [
+      {
+        ...(typeof description === 'string' && { description }),
+        name,
+        ...(parameters && typeof parameters === 'object' && !Array.isArray(parameters)
+          ? { parameters: parameters as Record<string, unknown> }
+          : {}),
+      },
+    ];
+  });
+};

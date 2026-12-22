@@ -227,7 +227,7 @@ describe('normalizeGithubShellToolResult', () => {
 
   it('unwraps the codex login-shell wrapper before parsing', () => {
     // Codex spawns every command as `/bin/zsh -lc '<payload>'` and the adapter
-    // records that argv verbatim (`adapters/codex.test.ts` fixtures).
+    // records that argv verbatim (`adapters/codex/adapter.test.ts` fixtures).
     const operation = normalizeGithubShellToolResult({
       data: {
         command: `/bin/zsh -lc 'git push -u origin fix/tray && gh pr create --title "Fix tray"'`,

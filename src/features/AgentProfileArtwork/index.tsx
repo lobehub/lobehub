@@ -27,10 +27,13 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   openAgentArtworkStudio,
   styleReferencesForArtworkStyle,
 } from '@/features/AgentArtworkStudio';
+import { useTransparentArtwork } from '@/features/AgentArtworkStudio/useTransparentArtwork';
+import { createAgentPersonaTab } from '@/features/ChiefAgent/PersonaTab';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
@@ -222,6 +225,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const { t } = useTranslation('setting');
     const appOrigin = useAppOrigin();
     const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
+    const { toTransparentAvatar } = useTransparentArtwork();
     const canGenerate = useAiInfraStore(
       (state) => aiProviderSelectors.enabledImageModelList(state).length > 0,
     );
@@ -283,6 +287,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             avatarIdentity: avatarSource.text,
             backgroundIdentity: backgroundSource.text,
             description,
+            finalize: kind === 'avatar' ? toTransparentAvatar : undefined,
             id: agentId,
             kind,
             name,
@@ -309,6 +314,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
         storedAvatar,
         systemRole,
         title,
+        toTransparentAvatar,
       ],
     );
 
@@ -395,7 +401,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                   <Button
                     className={styles.generationActions}
                     size={'small'}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={() => void cancelAgentArtworkGeneration(agentId)}
                   >
                     {t('settingAgent.artwork.cancel')}
@@ -508,10 +514,11 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             )}
             customTabs={[
               createAgentCharacterTab(agentId),
+              createAgentPersonaTab(t('settingAgent.avatar.persona', { ns: 'setting' })),
               {
                 label: (
                   <Tooltip title={t('settingAgent.artwork.avatar.image')}>
-                    <Icon icon={ImageIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                    <Icon icon={ImageIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
                   </Tooltip>
                 ),
                 render: () => (
@@ -527,7 +534,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                     </Center>
                     <Button
                       icon={WandSparkles}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={() => openAgentArtworkStudio(agentId)}
                     >
                       {t('settingAgent.artwork.studio.openAction')}

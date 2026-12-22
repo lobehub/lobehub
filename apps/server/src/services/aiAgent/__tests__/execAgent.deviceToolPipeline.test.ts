@@ -418,7 +418,11 @@ describe('AiAgentService.execAgent - device tool pipeline ()', () => {
         new Map([[RemoteDeviceManifest.identifier, remoteDeviceManifestFromEngine]]),
       );
 
-      mockGetAgentConfig.mockResolvedValue(createBaseAgentConfig());
+      // The picker only exists for a device-capable target; an unset one is
+      // `none` on a web request.
+      mockGetAgentConfig.mockResolvedValue(
+        createBaseAgentConfig({ agencyConfig: { executionTarget: 'auto' } }),
+      );
 
       await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
 

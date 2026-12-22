@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 import {
@@ -171,7 +172,7 @@ const SocialShare = memo<SocialShareProps>(
                 onClick={() => handleClick(platform)}
               >
                 <span className={styles.socialIcon}>
-                  <PlatformIcon size={18} />
+                  <PlatformIcon size={ICON_SIZE.lg} />
                 </span>
                 <span className={styles.socialLabel}>{label}</span>
               </button>
@@ -186,7 +187,7 @@ const SocialShare = memo<SocialShareProps>(
             </Text>
             <div className={styles.socialPreview}>{actions.instagram.copy.textWithUrl}</div>
             <Flexbox horizontal gap={6}>
-              <Button block icon={CopyIcon} size={'small'} type={'primary'} onClick={copyText}>
+              <Button block icon={CopyIcon} size={'small'} variant={'primary'} onClick={copyText}>
                 {t('shareModal.social.copyText')}
               </Button>
               <Button

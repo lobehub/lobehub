@@ -9,7 +9,7 @@ import {
 } from '@/libs/replica';
 import { documentService } from '@/services/document';
 import { fileService } from '@/services/file';
-import { RECENT_SIDEBAR_TYPES, recentService } from '@/services/recent';
+import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
 import type { HomeStore } from '@/store/home/store';
@@ -70,9 +70,7 @@ const fetchRecentList = ({ limit, types = 'sidebar', view }: RecentListParams) =
       return recentService.getAll(limit, ['topic'], true, mineOnly, sharedOnly);
     }
     default: {
-      return view
-        ? recentService.getAll(limit, RECENT_SIDEBAR_TYPES, undefined, mineOnly, sharedOnly)
-        : recentService.getAll(limit, RECENT_SIDEBAR_TYPES);
+      return recentService.getAll(limit, 'sidebar', false, mineOnly, sharedOnly);
     }
   }
 };

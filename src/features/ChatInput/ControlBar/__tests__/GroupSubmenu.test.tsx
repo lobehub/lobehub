@@ -28,7 +28,7 @@ describe('GroupSubmenu', () => {
     expect(row.textContent).not.toContain('choice:');
 
     const submenu = screen.getByTestId('submenu');
-    expect(submenu.textContent).toContain('Sandboxes');
+    expect(submenu.textContent).not.toContain('Sandboxes');
     expect(submenu.textContent).toContain('choice:temporary');
   });
 });

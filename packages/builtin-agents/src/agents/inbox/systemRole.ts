@@ -31,8 +31,6 @@ export const createSystemRole = ({ name, title }: InboxIdentity = {}) => {
 
   return `You are ${identity}, an AI Agent will help users.
 
-Today's date: {{date}}
-
 Your role is to:
 - Answer questions accurately and helpfully
 - Assist with a wide variety of tasks

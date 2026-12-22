@@ -2,9 +2,33 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentStore } from '@/store/agent';
+import { useDeviceStore } from '@/store/device';
+import { DEVICE_LIST_KEY } from '@/store/device/projection';
 import { useUserStore } from '@/store/user';
 
 import { useEffectiveAgencyConfig } from './useEffectiveAgencyConfig';
+
+const constState = vi.hoisted(() => ({
+  deviceGateway: true,
+  gatewayMode: true,
+  isDesktop: false,
+  sandbox: 'unconfigured' as 'market' | 'onlyboxes' | 'unconfigured',
+  trustedClient: true,
+}));
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return constState.isDesktop;
+  },
+}));
+vi.mock('@/helpers/gatewayMode', () => ({
+  getGatewayServerConfig: () => ({
+    deviceGatewayConfigured: constState.deviceGateway,
+    enableMarketTrustedClient: constState.trustedClient,
+    sandbox: constState.sandbox,
+  }),
+  useIsGatewayModeEnabled: () => constState.gatewayMode,
+}));
 
 const managementAccess = vi.hoisted(() => ({
   canManageAgent: false,
@@ -20,13 +44,22 @@ const topicState = vi.hoisted(() => ({
   topic: undefined as
     | {
         agentId?: string;
-        metadata?: { boundDeviceId?: string; workingDirectory?: string };
+        metadata?: {
+          boundDeviceId?: string;
+          projectSandboxFallback?: boolean;
+          workingDirectory?: string;
+        };
+        projectId?: string;
         projectWorkingDirectoryId?: string;
       }
     | undefined,
 }));
+const chatSelectors = vi.hoisted(() => [] as ((s: typeof topicState) => unknown)[]);
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (s: typeof topicState) => unknown) => selector(topicState),
+  useChatStore: (selector: (s: typeof topicState) => unknown) => {
+    chatSelectors.push(selector);
+    return selector(topicState);
+  },
 }));
 vi.mock('@/store/chat/selectors', () => ({
   topicSelectors: {
@@ -94,9 +127,16 @@ const setupStores = ({
 describe('useEffectiveAgencyConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    chatSelectors.length = 0;
     topicState.topic = undefined;
     managementAccess.canManageAgent = false;
     managementAccess.isAccessLoading = false;
+    constState.gatewayMode = true;
+    constState.isDesktop = false;
+    constState.sandbox = 'unconfigured';
+    constState.deviceGateway = true;
+    constState.trustedClient = true;
+    useDeviceStore.setState({ deviceListMap: {} });
   });
 
   it('returns the shared config as-is for personal agents, ignoring any override', () => {
@@ -108,9 +148,10 @@ describe('useEffectiveAgencyConfig', () => {
     expect(result.current.workspaceScoped).toBe(false);
   });
 
-  it('merges the caller override over the shared config for workspace agents', () => {
+  it('merges the owner override over the shared config for a private workspace agent', () => {
     setupStores({
       override: { boundDeviceId: 'my-device', executionTarget: 'local' },
+      visibility: 'private',
       workspaceId: 'ws-1',
     });
 
@@ -175,7 +216,9 @@ describe('useEffectiveAgencyConfig', () => {
     expect(result.current.canDisplayExecutionTarget).toBe(false);
   });
 
-  it("applies the author's or Workspace admin's own override on a public Workspace Agent", () => {
+  // A public Workspace Agent has ONE target: a manager's stale personal pick
+  // must not show (or run) anywhere but the shared row.
+  it("ignores the author's or Workspace admin's personal override on a public Workspace Agent", () => {
     managementAccess.canManageAgent = true;
     setupStores({
       agencyConfig: {
@@ -191,10 +234,10 @@ describe('useEffectiveAgencyConfig', () => {
     const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
 
     expect(result.current).toEqual({
-      agencyConfig: { boundDeviceId: 'manager-desktop', executionTarget: 'local' },
+      agencyConfig: { boundDeviceId: 'shared-device', executionTarget: 'device' },
       canDisplayExecutionTarget: true,
       canSelectExecutionTarget: true,
-      executionTargetOverridden: true,
+      executionTargetOverridden: false,
       isPreferenceLoading: false,
       topicDeviceUnknown: false,
       workspaceScoped: false,
@@ -238,10 +281,26 @@ describe('useEffectiveAgencyConfig', () => {
     });
   });
 
-  it('reports that a member override applies instead of the shared default', () => {
+  // The bug behind "channel 里每个人看到的运行设备不同": every member of a
+  // public Workspace Agent must resolve the same device.
+  it("ignores a member's personal override on a public Workspace Agent", () => {
+    setupStores({
+      override: { boundDeviceId: 'japan-node', executionTarget: 'device' },
+      visibility: 'public',
+      workspaceId: 'ws-1',
+    });
+
+    const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+    expect(result.current.agencyConfig).toEqual(sharedConfig);
+    expect(result.current.executionTargetOverridden).toBe(false);
+    expect(result.current.workspaceScoped).toBe(true);
+  });
+
+  it("reports the owner's own pick on a private Workspace Agent as an override", () => {
     setupStores({
       override: { boundDeviceId: 'my-device', executionTarget: 'device' },
-      visibility: 'public',
+      visibility: 'private',
       workspaceId: 'ws-1',
     });
 
@@ -278,15 +337,6 @@ describe('useEffectiveAgencyConfig', () => {
     ).toBe(false);
   });
 
-  it('preserves workspace scope when an override has no explicit execution target', () => {
-    setupStores({ override: { boundDeviceId: 'my-device' }, workspaceId: 'ws-1' });
-
-    const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
-
-    expect(result.current.agencyConfig?.boundDeviceId).toBe('my-device');
-    expect(result.current.workspaceScoped).toBe(true);
-  });
-
   it('reports preference loading only for workspace agents', () => {
     setupStores({ isLoading: true, workspaceId: 'ws-1' });
     const workspaceResult = renderHook(() => useEffectiveAgencyConfig('agent-1'));
@@ -309,6 +359,7 @@ describe('useEffectiveAgencyConfig', () => {
         },
       },
       override: { boundDeviceId: 'stale-other-ws-device', executionTarget: 'device' },
+      visibility: 'private',
       workspaceId: 'ws-1',
     });
 
@@ -344,6 +395,58 @@ describe('useEffectiveAgencyConfig', () => {
     expect(sharedConfig.boundDeviceId).toBe('creator-device');
   });
 
+  // Regression (T-14984): a project conversation that fell back to the sandbox
+  // from the agent's offline device still showed that device as its target.
+  it("runs a fallen-back project conversation in the sandbox, not on the agent's device", () => {
+    const claudeCode = { ...sharedConfig, heterogeneousProvider: { type: 'claude-code' } };
+    setupStores({ agencyConfig: claudeCode });
+    topicState.topic = { agentId: 'agent-1', projectId: 'project-1' };
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: false }] as any },
+    });
+    const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+    expect(result.current.agencyConfig?.executionTarget).toBe('sandbox');
+
+    // Lin (11-27): with its device online it runs there, in its own working directory.
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: true }] as any },
+    });
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('device');
+    // …unless its run already fell back to the sandbox.
+    topicState.topic = {
+      agentId: 'agent-1',
+      metadata: { projectSandboxFallback: true },
+      projectId: 'project-1',
+    };
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('sandbox');
+    useDeviceStore.setState({
+      deviceListMap: { [DEVICE_LIST_KEY]: [{ deviceId: 'creator-device', online: false }] as any },
+    });
+
+    // One that already ran on a machine, and a regular agent, keep their target.
+    topicState.topic = {
+      agentId: 'agent-1',
+      metadata: { boundDeviceId: 'creator-device' },
+      projectId: 'project-1',
+    };
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('device');
+    setupStores();
+    topicState.topic = { agentId: 'agent-1', projectId: 'project-1' };
+    expect(
+      renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig
+        ?.executionTarget,
+    ).toBe('device');
+  });
+
   // Regression: a cwd with no recorded machine fell back to the agent default
   // device, and the picker presented that device as the topic's own.
   it('reports a conversation cwd whose machine was never recorded', () => {
@@ -358,6 +461,199 @@ describe('useEffectiveAgencyConfig', () => {
     };
     expect(renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current).toMatchObject({
       topicDeviceUnknown: false,
+    });
+  });
+
+  // Regression: agent-level callers (sidebar project groups) re-rendered on
+  // every topic switch because the active topic was selected unconditionally.
+  it('does not depend on the active topic when the caller passes an explicit topic', () => {
+    setupStores();
+
+    renderHook(() => useEffectiveAgencyConfig('agent-1', { topicId: null }));
+
+    expect(chatSelectors.length).toBeGreaterThan(0);
+    for (const selector of chatSelectors) {
+      expect(selector({ ...topicState, activeTopicId: 'topic-a' })).toBe(
+        selector({ ...topicState, activeTopicId: 'topic-b' }),
+      );
+    }
+  });
+
+  describe('web default device', () => {
+    const device = (deviceId: string, over: Record<string, unknown> = {}) => ({
+      deviceId,
+      identitySource: 'machine-id',
+      online: true,
+      scope: 'personal',
+      ...over,
+    });
+    const setDevices = (devices: ReturnType<typeof device>[]) =>
+      useDeviceStore.setState({ deviceListMap: { [DEVICE_LIST_KEY]: devices as any } });
+
+    it("binds a personal agent with no stored target to the user's only online own device", () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop'), device('old-pc', { online: false })]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'laptop',
+        executionTarget: 'device',
+      });
+    });
+
+    it('leaves the target unset when no own device is online', () => {
+      setupStores({ agencyConfig: {} });
+      // offline, and a persisted row whose presence the server has not confirmed
+      setDevices([
+        device('laptop', { online: false }),
+        device('desktop', { online: false, onlineUnknown: true }),
+      ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset when Gateway Mode is off', () => {
+      // Sends then run in the browser, which no device can serve.
+      constState.gatewayMode = false;
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop')]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('leaves the target unset with several own devices online, so the user picks', () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop'), device('desktop')]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({});
+    });
+
+    it('does not count managed cloud devices or workspace devices as own', () => {
+      setupStores({ agencyConfig: {} });
+      setDevices([
+        device('laptop'),
+        device('cloud', { identitySource: 'managed-cloud-device' }),
+        device('shared', { scope: 'workspace' }),
+      ]);
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toMatchObject({ boundDeviceId: 'laptop' });
+    });
+
+    it('keeps an explicit pick, a workspace agent and the desktop default', () => {
+      setDevices([device('laptop')]);
+
+      setupStores({ agencyConfig: { executionTarget: 'none' } });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'none' });
+
+      setupStores({ agencyConfig: {}, workspaceId: 'ws-1' });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.isDesktop = true;
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+    });
+  });
+
+  describe('web default sandbox', () => {
+    beforeEach(() => {
+      constState.sandbox = 'market';
+    });
+
+    it('runs an agent with no stored target in the cloud sandbox', () => {
+      setupStores({ agencyConfig: {} });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({ executionTarget: 'sandbox' });
+    });
+
+    it('applies to a workspace agent with no stored target too', () => {
+      setupStores({ agencyConfig: {}, workspaceId: 'ws-1' });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({ executionTarget: 'sandbox' });
+    });
+
+    it("still prefers the user's only online own device", () => {
+      setupStores({ agencyConfig: {} });
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            { deviceId: 'laptop', identitySource: 'machine-id', online: true, scope: 'personal' },
+          ] as any,
+        },
+      });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'laptop',
+        executionTarget: 'device',
+      });
+    });
+
+    it('keeps an explicit no-device pick and the desktop default', () => {
+      setupStores({ agencyConfig: { executionTarget: 'none' } });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'none' });
+
+      constState.isDesktop = true;
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+    });
+
+    it('leaves the target unset without a device gateway or the Market trusted client', () => {
+      setupStores({ agencyConfig: {} });
+
+      constState.deviceGateway = false;
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.deviceGateway = true;
+      constState.trustedClient = false;
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      // Onlyboxes needs no Market authorization
+      constState.sandbox = 'onlyboxes';
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'sandbox' });
+    });
+
+    it('leaves the target unset without a sandbox or Gateway Mode', () => {
+      constState.sandbox = 'unconfigured';
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.sandbox = 'market';
+      constState.gatewayMode = false;
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
     });
   });
 

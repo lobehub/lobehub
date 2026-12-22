@@ -3,11 +3,14 @@ import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-too
 import {
   type CommandResult,
   type ExecScriptActivatedSkill,
+  SkillsApiName,
   SkillsIdentifier,
 } from '@lobechat/builtin-tool-skills';
 import {
   type ExportFileResult,
   getDirname,
+  type SkillAuthoringOptions,
+  type SkillAuthoringService,
   type SkillRuntimeService,
   SkillsExecutionRuntime,
 } from '@lobechat/builtin-tool-skills/executionRuntime';
@@ -20,6 +23,7 @@ import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
+import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import { FileService } from '@/server/services/file';
@@ -32,17 +36,22 @@ import {
 } from '@/server/services/sandbox';
 import type { SandboxInitialization } from '@/server/services/sandbox/environmentInit';
 import { SkillResourceService } from '@/server/services/skill/resource';
+import { SkillRegistryService } from '@/server/services/skillRegistry';
+import { createSkillAuthoringService } from '@/server/services/skillRegistry/skillAuthoring';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
+import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   buildDeviceLhEnv,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunToken,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
-import { readSkillUserSettings } from './librarySkillGate';
+import { exportDeviceFile } from './exportDeviceFile';
+import { readSkillUserSettings, requiresLibraryOptIn, type SkillGateRow } from './librarySkillGate';
 import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
-import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
+import { resolveContentWorkspaceId, resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
 import { resolveSkillActivationResources } from './skillActivation';
 import { type ServerRuntimeRegistration } from './types';
@@ -68,6 +77,13 @@ const withoutReplay = <T extends { error?: unknown; success: boolean }>(result: 
  * whose archive download itself failed (e.g. `504 Gateway Timeout` from the
  * CDN) has finished, and must not be told the work is still continuing.
  */
+/** The longest a sandbox command is waited on, as `lobe-local-system.runCommand` caps it. */
+const MAX_SANDBOX_COMMAND_WAIT_MS = 600_000;
+
+/** A model-chosen wait, kept to a positive whole number of milliseconds within the cap. */
+const sandboxCommandWait = (timeout: number) =>
+  Math.min(Math.max(Math.round(Number(timeout)) || 60_000, 1000), MAX_SANDBOX_COMMAND_WAIT_MS);
+
 const isPrepareTimeout = (error?: string) =>
   !!error &&
   (/"error"\s*:\s*"TIMEOUT"/.test(error) ||
@@ -92,6 +108,8 @@ interface SkillDeviceExecution {
   localSandbox?: boolean;
   /** `context.localSandboxNetwork`; only meaningful with {@link localSandbox}. */
   localSandboxNetwork?: boolean;
+  /** The run's model and provider, exported to the command as `LOBEHUB_MODEL` / `LOBEHUB_PROVIDER`. */
+  model?: string;
   operationId?: string;
   /**
    * Filesystem skills already living on the device (project/device SKILL.md).
@@ -99,6 +117,7 @@ interface SkillDeviceExecution {
    * prepared-archive skills.
    */
   projectSkills?: { location: string; name: string }[];
+  provider?: string;
   /** Lazily resolved workspace principal — see `resolveRunWorkspaceId`. */
   resolveWorkspaceId: () => Promise<string | undefined>;
   /** cwd fallback when no activated skill resolves to a directory. */
@@ -151,6 +170,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   private sandboxMode?: SandboxMode;
   private sandboxSpecification?: SandboxSessionSpecification;
   private device?: SkillDeviceExecution;
+  private deviceExport?: SkillRuntimeService['exportFile'];
   private disabledSkillIds: Set<string>;
   private isLibrarySkillEnabled?: (identifier: string) => boolean;
   private resolveUserSkillArchive?: (
@@ -163,6 +183,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   constructor(options: {
     agentId?: string;
     device?: SkillDeviceExecution;
+    deviceExport?: SkillRuntimeService['exportFile'];
     /**
      * Identifiers the agent has explicitly disabled (`agents.plugins` tri-state)
      * — findById/findByName resolve to `undefined` for these, so a disabled
@@ -228,6 +249,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     this.sandboxMode = options.sandboxMode;
     this.sandboxSpecification = options.sandboxSpecification;
     this.device = options.device;
+    this.deviceExport = options.deviceExport;
     this.disabledSkillIds = options.disabledSkillIds ?? new Set();
     this.isLibrarySkillEnabled = options.isLibrarySkillEnabled;
     this.isSkillGranted = options.isSkillGranted;
@@ -247,12 +269,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    *
    * This runs on RESOLVED rows, not on the caller's argument, because
    * `activateSkill` / `readReference` take a model-supplied NAME: only the row
-   * carries the identifier the grant is written against.
+   * carries the identifier the grant is written against — and whether it is a
+   * library skill at all: a skill the run's agent owns needs no opt-in.
    */
-  private isSkillReachable = (identifier: string): boolean =>
-    !this.disabledSkillIds.has(identifier) &&
-    (this.isLibrarySkillEnabled?.(identifier) ?? true) &&
-    (this.isSkillGranted?.(identifier) ?? true);
+  private isSkillReachable = (skill: SkillGateRow): boolean =>
+    !this.disabledSkillIds.has(skill.identifier) &&
+    (!requiresLibraryOptIn(skill) || (this.isLibrarySkillEnabled?.(skill.identifier) ?? true)) &&
+    (this.isSkillGranted?.(skill.identifier) ?? true);
 
   findAll = async (): Promise<{ data: SkillListItem[]; total: number }> => {
     const result = await this.skillModel.findAll();
@@ -265,18 +288,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // is not just an internal lookup: `activateSkill` echoes it back in its
     // not-found message ("Available skills: ..."), handing every name and
     // description to the model.
-    const data = result.data.filter((skill) => this.isSkillReachable(skill.identifier));
+    const data = result.data.filter((skill) => this.isSkillReachable(skill));
     return { data, total: data.length };
   };
 
   findById = async (id: string): Promise<SkillItem | undefined> => {
     const skill = await this.skillModel.findById(id);
-    return skill && this.isSkillReachable(skill.identifier) ? skill : undefined;
+    return skill && this.isSkillReachable(skill) ? skill : undefined;
   };
 
   findByName = async (name: string): Promise<SkillItem | undefined> => {
     const skill = await this.skillModel.findByName(name);
-    return skill && this.isSkillReachable(skill.identifier) ? skill : undefined;
+    return skill && this.isSkillReachable(skill) ? skill : undefined;
   };
 
   private resolveWorkspaceId = async (): Promise<string | undefined> => {
@@ -294,13 +317,29 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    * between them by manifest wording alone (`execScript` is the one described
    * as "run the CLI commands a skill's instructions tell you to"), so a hole in
    * either one is a hole in the whole `lh` surface.
+   *
+   * `lark-cli` gets the user's Feishu credentials first, exactly as in the
+   * `lobe-cloud-sandbox` runtime: the `lark-cli` skill's commands run through
+   * either tool.
    */
   private preprocessSandboxCommand = async (
     command: string,
   ): Promise<{ command: string; error?: string }> => {
+    const { serverDB, userId } = this;
+    const lark = await preprocessLarkCliCommand(command, {
+      resolveAuth: async () =>
+        resolveFeishuCliAuth(serverDB, userId, {
+          agentId: this.agentId,
+          topicId: this.topicId,
+          workspaceId: await this.resolveWorkspaceId(),
+        }),
+      shareVisitorBlocked: this.shareVisitorBlocked,
+    });
+    if (lark.error) return { command, error: lark.error };
+
     const workspaceId =
       this.workspaceId ?? (isLhCommand(command) ? await this.resolveWorkspaceId() : undefined);
-    // `lobe-skills` IS reachable in an Agent Share visitor's run now (only its
+    // `builtin-skills` IS reachable in an Agent Share visitor's run now (only its
     // two load APIs are), so this runtime does get constructed for one and the
     // guard is no longer redundant: `this.userId` is the CREATOR, and minting
     // an `lh` token from it inside a shell a visitor influenced would hand over
@@ -308,7 +347,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // strips `runCommand` / `execScript` before dispatch — so this is the
     // backstop for the day Agent Share grows an approval step and they open.
     const result = await preprocessLhCommand(
-      command,
+      lark.command,
       this.userId,
       workspaceId,
       this.shareVisitorBlocked,
@@ -330,10 +369,72 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     return this.resourceService.readResource(skill.resources, path);
   };
 
-  runCommand = async (options: { command: string }): Promise<CommandResult> =>
+  runCommand = async (options: { command: string; timeout?: number }): Promise<CommandResult> =>
     withoutReplay(await this.runCommandInSandbox(options));
 
-  private runCommandInSandbox = async (options: { command: string }): Promise<CommandResult> => {
+  /**
+   * Poll a sandbox `runCommand` / `execScript` that outlived its wait window. Without
+   * this, an assistant that has only this tool (no dedicated cloud-sandbox tool)
+   * could never read the late output or exit code of a long command.
+   */
+  getCommandOutput = async (options: { commandId: string }): Promise<CommandResult> => {
+    if (this.device) {
+      return {
+        output: '',
+        stderr:
+          'getCommandOutput reads cloud sandbox commands and is unavailable while a local device is routed. Use lobe-local-system getCommandOutput for commands running on the device.',
+        success: false,
+      };
+    }
+
+    if (!this.topicId) {
+      throw new Error('topicId is required for getCommandOutput');
+    }
+
+    try {
+      const sandboxService = createSandboxService({
+        fileService: this.fileService,
+        marketService: this.marketService,
+        sandboxCwd: this.sandboxCwd,
+        sandboxInitialization: this.sandboxInitialization,
+        sandboxInstanceId: this.sandboxInstanceId,
+        sandboxMode: this.sandboxMode,
+        sandboxSpecification: this.sandboxSpecification,
+        sandboxWorkingDir: this.sandboxWorkingDir,
+        serverDB: this.serverDB,
+        topicId: this.topicId,
+        userId: this.userId,
+      });
+      const response = await (this.wrapSandbox?.(sandboxService) ?? sandboxService).callTool(
+        'getCommandOutput',
+        { commandId: options.commandId },
+      );
+
+      log('getCommandOutput response: %O', response);
+
+      const result = normalizeSandboxCommandResult(response);
+      return {
+        ...result,
+        executionEnv: 'sandbox',
+        // Still running: the poll answers with output only, so keep the handle it was read by.
+        ...(result.exitCode === undefined && result.success && { shellId: options.commandId }),
+      };
+    } catch (error) {
+      log('Error reading command output: %O', error);
+      return {
+        error: { message: (error as Error).message },
+        executionEnv: 'sandbox',
+        output: '',
+        stderr: (error as Error).message || 'Reading command output failed',
+        success: false,
+      };
+    }
+  };
+
+  private runCommandInSandbox = async (options: {
+    command: string;
+    timeout?: number;
+  }): Promise<CommandResult> => {
     // The device manifest hides this sandbox API (`DEVICE_HIDDEN_API_NAMES` in
     // `resolveManifest`), but the builtin executor dispatches any method that
     // exists on this runtime regardless of the manifest — enforce the same
@@ -381,7 +482,10 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       });
       const response = await (this.wrapSandbox?.(sandboxService) ?? sandboxService).callTool(
         'runCommand',
-        { command: lhResult.command },
+        {
+          command: lhResult.command,
+          ...(options.timeout !== undefined && { timeout: sandboxCommandWait(options.timeout) }),
+        },
       );
 
       log('runCommand response: %O', response);
@@ -598,9 +702,23 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // Content scope, NOT the gateway-addressing scope resolved above: a
       // workspace agent routed to the caller's own machine is still editing
       // workspace content.
+      const contentWorkspaceId = await this.resolveWorkspaceId();
       const deviceLhEnv = buildDeviceLhEnv({
+        agentId: this.agentId,
+        deviceId: device.deviceId,
+        model: device.model,
         operationId: device.operationId,
-        workspaceId: await this.resolveWorkspaceId(),
+        provider: device.provider,
+        // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+        runToken: await signDeviceRunToken({
+          deviceId: device.deviceId,
+          operationId: device.operationId,
+          shareVisitor: this.shareVisitorBlocked,
+          userId: this.userId,
+          workspaceId: contentWorkspaceId,
+        }),
+        topicId: this.topicId,
+        workspaceId: contentWorkspaceId,
       });
       const response = await executeAuthorizedDeviceToolCall(
         this.serverDB,
@@ -808,21 +926,16 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     }
   };
 
-  exportFile = async (path: string, filename: string): Promise<ExportFileResult> =>
-    withoutReplay(await this.exportFileFromSandbox(path, filename));
+  exportFile = async (path: string, filename: string): Promise<ExportFileResult> => {
+    if (this.deviceExport) return withoutReplay(await this.deviceExport(path, filename));
+    if (this.device) throw new Error('File export is not enabled for this device run.');
+    return withoutReplay(await this.exportFileFromSandbox(path, filename));
+  };
 
   private exportFileFromSandbox = async (
     path: string,
     filename: string,
   ): Promise<ExportFileResult> => {
-    // Same manifest-hidden guard as `runCommand`: the message reaches the
-    // model through the ExecutionRuntime catch ("Failed to export file: ...").
-    if (this.device) {
-      throw new Error(
-        "exportFile pulls artifacts out of the cloud sandbox and is unavailable while a local device is routed — files created on the device are already on the user's machine.",
-      );
-    }
-
     if (!this.topicId) {
       throw new Error('topicId is required for exportFile');
     }
@@ -865,6 +978,46 @@ class SkillServerRuntimeService implements SkillRuntimeService {
 }
 
 /**
+ * What the authoring APIs (`listSkills` / `getSkill` / `createSkill` /
+ * `updateSkill`) write through: the skill registry, always for the run's own
+ * `agentId` (never a model argument), with an `agent` origin carrying the
+ * operation id.
+ *
+ * Absent for an Agent Share visitor's run: authoring would publish versions of
+ * the shared agent's skills under the creator's account and change what the
+ * agent does in every later conversation. The share gate already denies these
+ * APIs (`DATA_TOOL_ACCESS_RULES`); this keeps the runtime refusing them even if
+ * a call got past it. Also absent without an agent to write for.
+ */
+const resolveSkillAuthoring = (
+  context: Parameters<ServerRuntimeRegistration['factory']>[0],
+): SkillAuthoringOptions | undefined => {
+  if (context.agentShareVisitor || !context.agentId || !context.serverDB || !context.userId)
+    return undefined;
+
+  const { serverDB: db, taskId, userId } = context;
+  // Same fail-closed scope recovery as Agent Documents: a task anchor that is
+  // gone or belongs to another workspace refuses the call.
+  let servicePromise: Promise<SkillAuthoringService> | undefined;
+  const getService = () =>
+    (servicePromise ??= resolveTaskWorkspaceId(db, taskId, context.workspaceId).then(
+      (workspaceId) =>
+        createSkillAuthoringService(new SkillRegistryService(db, userId, workspaceId)),
+    ));
+
+  return {
+    agentId: context.agentId,
+    operationId: context.operationId,
+    service: {
+      createSkill: async (params) => (await getService()).createSkill(params),
+      getSkill: async (params) => (await getService()).getSkill(params),
+      listSkills: async (params) => (await getService()).listSkills(params),
+      updateSkill: async (params) => (await getService()).updateSkill(params),
+    },
+  };
+};
+
+/**
  * Skills Server Runtime
  * Per-request runtime (needs serverDB, userId, topicId)
  */
@@ -901,7 +1054,13 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       workspaceId,
     } = activation;
 
-    const skillModel = new AgentSkillModel(context.serverDB, context.userId, workspaceId);
+    // With the run's agent, so the skills it owns resolve by name / id too.
+    const skillModel = new AgentSkillModel(
+      context.serverDB,
+      context.userId,
+      workspaceId,
+      context.agentId,
+    );
     const resourceService = new SkillResourceService(context.serverDB, context.userId, workspaceId);
     /**
      * `workspaceId` decides which sandbox session this runtime reaches: the
@@ -913,6 +1072,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
     // Same resolution, same inputs as the cloud-sandbox runtime — see the
     // `sandboxMode` note on the service options for what a disagreement costs.
     const sandbox = await resolveSandboxSessionConfig({
+      forExecution: !context.activeDeviceId,
       isShareVisitorRun: Boolean(context.agentShareVisitor),
       serverDB: context.serverDB,
       topicId: context.topicId,
@@ -942,8 +1102,10 @@ export const skillsRuntime: ServerRuntimeRegistration = {
           executionTimeoutMs: context.executionTimeoutMs,
           localSandbox: context.localSandbox,
           localSandboxNetwork: context.localSandboxNetwork,
+          model: context.model,
           operationId: context.operationId,
           projectSkills: resolvedProjectSkills,
+          provider: context.provider,
           // Same lazy workspace-principal recovery as the local-system runtime,
           // so workspace devices are addressed under the right gateway pool.
           resolveWorkspaceId: resolveDeviceWorkspaceId,
@@ -951,10 +1113,34 @@ export const skillsRuntime: ServerRuntimeRegistration = {
         }
       : undefined;
 
+    // An already offered device export must not switch to a sandbox with a
+    // same-named file if its binding disappears before dispatch.
+    const offersDeviceExport = context.toolManifestMap[SkillsIdentifier]?.api.some(
+      (api) => api.name === SkillsApiName.exportFile && api.humanIntervention === 'required',
+    );
+    const { serverDB, userId } = context;
     const service = new SkillServerRuntimeService({
       wrapSandbox: pageSandboxWrapper(context, workspaceId),
       agentId: context.agentId,
       device,
+      deviceExport: offersDeviceExport
+        ? async (path, filename) => {
+            if (!device) throw new Error('The selected device is not available.');
+            if (!context.topicId || context.agentShareVisitor)
+              throw new Error('Device file export is unavailable in this conversation.');
+            return exportDeviceFile({
+              db: serverDB,
+              deviceId: device.deviceId,
+              deviceWorkspaceId: await resolveDeviceWorkspaceId(),
+              fileService,
+              filename,
+              path,
+              userId,
+              workingDirectory: device.workingDirectory,
+              workspaceId,
+            });
+          }
+        : undefined,
       disabledSkillIds,
       fileModel,
       fileService,
@@ -990,6 +1176,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       // history (the server-side stepContext equivalent); execScript falls
       // back to these because the raw LLM args never carry activatedSkills.
       activatedSkills: context.activatedSkills,
+      authoring: resolveSkillAuthoring(context),
       builtinSkills: resolvedBuiltinSkills,
       deviceFileAccess,
       listAvailableSkills,

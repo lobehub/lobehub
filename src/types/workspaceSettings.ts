@@ -14,6 +14,8 @@ export enum WorkspaceSettingsTabs {
   Automations = 'automations',
   Billing = 'billing',
   Budget = 'budget',
+  /** Optional business tab; listed only where `useCodingPlansTab` supplies it. */
+  CodingPlans = 'coding-plans',
   Connector = 'connector',
   Conversation = 'conversation',
   Credits = 'credits',
@@ -24,6 +26,7 @@ export enum WorkspaceSettingsTabs {
   Hotkey = 'hotkey',
   Labels = 'labels',
   Labs = 'labs',
+  Mcp = 'mcp',
   Members = 'members',
   Notification = 'notification',
   OAuthApps = 'oauth-apps',

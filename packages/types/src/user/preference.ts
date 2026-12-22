@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { DeviceExecutionTarget } from '../agent/agencyConfig';
 import type { AgentModelOverride } from '../agent/modelSelection';
+import type { FavoriteModel } from '../favoriteModel';
 import type { HeteroPermissionModeDir } from '../heteroPermissionMode';
 import type { Plans } from '../subscription';
 import type { TopicGroupMode, TopicSortBy } from '../topic';
@@ -32,6 +33,12 @@ export interface AgentDeviceOverride {
   executionTarget?: DeviceExecutionTarget;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  /**
+   * Set only by an explicit "Only me" pick. On a public Workspace Agent an
+   * override without it predates that choice and stays dormant, so members do
+   * not silently drift off the shared environment again.
+   */
+  scope?: 'self';
 }
 
 /**
@@ -126,13 +133,24 @@ export interface WorkspaceUserPreference {
    */
   sidebarHiddenGroupIds?: string[];
   /**
-   * Agents / chat groups this member pinned for themselves in the merged
-   * workspace "Agents" section (newest first). Personal: it never changes
-   * another member's sidebar. Team pins — the ones every member sees — stay on
-   * the shared `agents.pinned` / `chat_groups.pinned` columns, which only
-   * workspace owners and admins may write for public rows. A private row's
-   * own `pinned` column is read as this member's pin too, since only its
-   * creator can see it.
+   * Whether this member's sidebar was set up from the workspace once. The
+   * server does it the first time the member's preference is read:
+   * - a member who joined before team pins were retired keeps the team pins
+   *   (public rows with the shared `pinned` column) as their own pins;
+   * - anyone else gets the workspace's recommended Agents
+   *   (`settings.sidebar.recommendedAgentIds`) added to their sidebar,
+   *   unpinned, through `sidebarAgentVisibilityOverrides`.
+   * Nothing is written while there is nothing to add, so a later list still
+   * reaches the member. Changes to the list never reach a member set up before.
+   */
+  sidebarInitialized?: boolean;
+  /**
+   * Agents / chat groups pinned in this member's merged workspace "Agents"
+   * section, in the member's own order. Personal: it never changes another
+   * member's sidebar. A member who joined before team pins were retired has
+   * them copied in once (see `sidebarInitialized`); after that the member
+   * alone decides what it holds. A private row's own `pinned` column is read
+   * as this member's pin too, since only its creator can see it.
    */
   sidebarPinnedItemIds?: string[];
   /**
@@ -191,6 +209,8 @@ export const UserGuideSchema = z.object({
    * tell user that uploaded files can be found in knowledge base
    */
   uploadFileInKnowledgeBase: z.boolean().optional(),
+
+  whatsNew: z.array(z.string()).optional(),
 });
 
 export type UserGuide = z.infer<typeof UserGuideSchema>;
@@ -225,7 +245,8 @@ export const UserLabSchema = z.object({
    */
   enableDesktopSplitView: z.boolean().optional(),
   /**
-   * one-click import of local Claude Code / Codex CLI sessions as topics (desktop only)
+   * @deprecated the local session import is now always available (desktop only); kept so
+   * stored preferences still parse
    */
   enableHeteroSessionImport: z.boolean().optional(),
   /**
@@ -243,7 +264,8 @@ export const UserLabSchema = z.object({
    */
   enableInputMarkdown: z.boolean().optional(),
   /**
-   * enable selecting message text and adding it to the next conversation context
+   * @deprecated Message text selection actions left Labs and are always on. Kept so a
+   * write from an older released client is not stripped by the schema.
    */
   enableMessageTextSelectionActions: z.boolean().optional(),
   /**
@@ -285,6 +307,7 @@ export const UserLabSchema = z.object({
    * running there can be opened from this UI
    */
   enableDeviceTunnel: z.boolean().optional(),
+  enableDeviceStreaming: z.boolean().optional(),
 });
 
 export type UserLab = z.infer<typeof UserLabSchema>;
@@ -342,6 +365,21 @@ export interface UserPreference {
    * @deprecated Use lab.enableInputMarkdown instead
    */
   disableInputMarkdownRender?: boolean;
+  /**
+   * Keys of the cards this user closed for good (a delivered Coding Plan's sidebar card, say),
+   * shared by every client of the account. Written only through
+   * `UserModel.addDismissedCards`; deliberately absent from {@link UserPreferenceSchema} for the
+   * same reason as `islandDismissals`.
+   */
+  dismissedCards?: string[];
+  /**
+   * Models starred in the model switch panel, newest first. One list per account, shared by the
+   * personal space and every workspace: starring is the user's habit, and the panel lists only the
+   * favorites the current space can use. Written only through `user.setFavoriteModel`;
+   * deliberately absent from {@link UserPreferenceSchema} for the same reason as
+   * `islandDismissals`.
+   */
+  favoriteModels?: FavoriteModel[];
   /**
    * CSS font-family value used as the global default UI font.
    * Empty or whitespace-only values fall back to the application font stack.
@@ -425,6 +463,11 @@ export interface UserPreference {
    * whether to include completed topics in the topic list
    */
   topicIncludeCompleted?: boolean;
+  /**
+   * Whether a running topic row shows its elapsed run time next to the spinner.
+   * Turning it off gives the title the width the timer took.
+   */
+  topicShowRunningTime?: boolean;
   topicSortBy?: TopicSortBy;
   /**
    * whether to use cmd + enter to send message
@@ -449,6 +492,8 @@ export interface UserInitializationState {
   avatar?: string;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
+  /** Account creation time in ms since epoch. */
+  createdAt?: number;
   email?: string;
   firstName?: string;
   fullName?: string;
@@ -479,6 +524,8 @@ export const OAuthAccountSchema = z.object({
  * SSO Provider info displayed in profile page
  */
 export interface SSOProvider {
+  /** Local Better Auth account row ID, used for account operations (not the provider subject). */
+  accountId?: string;
   email?: string;
   /** Expiration time - Date for better-auth */
   expiresAt?: Date | number | null;
@@ -506,6 +553,7 @@ export const UserPreferenceSchema = z
       .enum(['byTime', 'byProject', 'flat', 'byStatus', 'byAgent', 'byDevice'])
       .optional(),
     topicIncludeCompleted: z.boolean().optional(),
+    topicShowRunningTime: z.boolean().optional(),
     topicSortBy: z.enum(['createdAt', 'updatedAt']).optional(),
     useCmdEnterToSend: z.boolean().optional(),
     workspace: z.object({ order: z.array(z.string()).optional() }).optional(),
