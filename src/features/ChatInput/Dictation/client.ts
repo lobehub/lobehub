@@ -58,6 +58,8 @@ const LEGACY_PREROLL_FRAMES = 2;
 interface RetiringSession {
   done: boolean;
   release: () => void;
+  /** Resolves once the session is let go, whether it confirmed its end or not. */
+  settled: Promise<void>;
   transcript: DictationTranscript;
 }
 
@@ -74,6 +76,8 @@ export class RealtimeDictationClient {
   #closingSocket = false;
   #connectTimer?: ReturnType<typeof setTimeout>;
   #deferred = false;
+  /** The live session completed; waiting for relieved sessions to deliver their last words. */
+  #draining = false;
   #editorFinalized = false;
   #finalTimer?: ReturnType<typeof setTimeout>;
   #lifecycleCleanup?: () => void;
@@ -199,6 +203,7 @@ export class RealtimeDictationClient {
     if (this.#snapshot.status !== 'listening') return;
 
     this.#setSnapshot({ retryable: false, status: 'finalizing' });
+    this.#handoverOnPause = false;
     try {
       await this.#capture?.stop();
       this.#acceptingAudio = false;
@@ -234,6 +239,7 @@ export class RealtimeDictationClient {
     this.#acceptingAudio = false;
     if (
       (statusBeforeCancel !== 'listening' && statusBeforeCancel !== 'finalizing') ||
+      this.#draining ||
       this.#socket?.readyState !== SOCKET_OPEN
     ) {
       await this.#complete();
@@ -283,7 +289,6 @@ export class RealtimeDictationClient {
     this.#deferred = deferred;
     this.#transcript = new DictationTranscript({ ...this.#anchor!, sessionId: session.sessionId });
     this.#socket = socket;
-    this.#sessionFrames = 0;
     if (socket.readyState !== SOCKET_OPEN) {
       void this.#fail('NETWORK_DISCONNECTED', true);
       return;
@@ -311,6 +316,8 @@ export class RealtimeDictationClient {
       ? this.#pendingFrames
       : this.#pendingFrames.slice(-LEGACY_PREROLL_FRAMES);
     this.#pendingFrames = [];
+    // Flushed pre-roll counts against this session's Gateway frame budget.
+    this.#sessionFrames = pending.length;
     if (!this.#handingOver) this.#recordTiming('ws_ready');
     this.#resolveActivation?.();
     if (
@@ -372,7 +379,10 @@ export class RealtimeDictationClient {
         if (event.type === 'transcript.final' && this.#handoverOnPause) void this.#handover();
         break;
       }
-      case 'session.completed':
+      case 'session.completed': {
+        void this.#completeAfterRetiring();
+        break;
+      }
       case 'session.cancelled': {
         this.#finalizeEditor();
         void this.#complete();
@@ -479,6 +489,8 @@ export class RealtimeDictationClient {
     const queue = this.#queue;
     const abortController = this.#abortController;
     if (this.#handingOver || !socket || !transcript || !queue || !abortController) return;
+    // Once the user stopped, the live session takes the dictation to its end.
+    if (this.#snapshot.status !== 'listening') return;
 
     this.#handingOver = true;
     this.#handoverOnPause = false;
@@ -524,7 +536,15 @@ export class RealtimeDictationClient {
     socket.removeEventListener('error', this.#handleSocketError);
     socket.removeEventListener('close', this.#handleClose);
 
-    const entry: RetiringSession = { done: false, release: () => undefined, transcript };
+    let resolveSettled: () => void = () => undefined;
+    const entry: RetiringSession = {
+      done: false,
+      release: () => undefined,
+      settled: new Promise((resolve) => {
+        resolveSettled = resolve;
+      }),
+      transcript,
+    };
     const settle = () => {
       if (entry.done) return;
       entry.done = true;
@@ -568,6 +588,7 @@ export class RealtimeDictationClient {
       socket.removeEventListener('error', settle);
       socket.removeEventListener('close', settle);
       closeDictationSocket(socket);
+      resolveSettled();
     };
     socket.addEventListener('message', handleMessage);
     socket.addEventListener('error', settle);
@@ -586,6 +607,33 @@ export class RealtimeDictationClient {
           }),
         );
       });
+  }
+
+  /**
+   * The live session is done, but a session relieved just before the stop may
+   * still owe its last final; keep the editor open until each one settles
+   * (bounded by its own final timeout).
+   */
+  async #completeAfterRetiring() {
+    if (this.#draining || this.#terminalTransition) return;
+    this.#draining = true;
+    const runId = this.#runId;
+    if (this.#finalTimer) clearTimeout(this.#finalTimer);
+    this.#finalTimer = undefined;
+    const socket = this.#socket;
+    if (socket) {
+      // The Gateway may close the socket right after completing; that is not a failure.
+      socket.removeEventListener('message', this.#handleMessage);
+      socket.removeEventListener('error', this.#handleSocketError);
+      socket.removeEventListener('close', this.#handleClose);
+    }
+    const retiring = this.#retiring.map(({ settled }) => settled);
+    if (retiring.length > 0) {
+      await Promise.all(retiring);
+      if (runId !== this.#runId) return;
+    }
+    this.#finalizeEditor();
+    await this.#complete();
   }
 
   #wallClockNow() {
@@ -699,6 +747,7 @@ export class RealtimeDictationClient {
       entry.release();
     }
     this.#carriedText = '';
+    this.#draining = false;
     this.#handingOver = false;
     this.#handoverOnPause = false;
     this.#handovers = 0;
