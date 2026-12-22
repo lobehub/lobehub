@@ -557,6 +557,8 @@ export default {
   'permission.page.entry': 'Permissions',
   'permission.page.groupTransferDesc':
     'Hand this group to another workspace member. It moves to them once they accept.',
+  'permission.page.groupWorkingDirectoryPolicyDesc':
+    "Whether members can switch the working directory in this group's runs.",
   'permission.page.kbAccessibleWhenShared': 'Can access when shared',
   'permission.page.kbNoAccessWhenShared': 'No access when shared',
   'permission.page.libraryAccessLevelPrivateHint':
@@ -631,6 +633,16 @@ export default {
   'permission.page.visibilityCreatorOnlyDesc':
     'Only the creator can make a shared agent private again',
   'permission.page.visibilityDesc': 'Who in the workspace can see and use this agent',
+  'permission.page.workingDirectoryPolicyDesc':
+    'Whether members can switch the working directory in their own runs.',
+  'permission.page.workingDirectoryPolicyFixedDesc':
+    'Members can only run in the directory you set',
+  'permission.page.workingDirectoryPolicyMemberDesc':
+    'Members can pick their own working directory',
+  'permission.page.workingDirectoryPolicyNeedsFixedDevice':
+    'Fix the execution environment to a device first — a directory only exists on one machine.',
+  'permission.page.workingDirectoryPolicyUnset':
+    'Pick a working directory on the fixed device first, then you can fix it here.',
   'permission.saveNoEditPermission':
     'You have view-only access to this page, so your changes were not saved',
   'permission.updateError': 'Failed to update permission',
@@ -1820,6 +1832,7 @@ export default {
     'Private device: only you can reach it. Pick it under Only me',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
+  'settingAgent.workingDirectoryPolicy.title': 'Working directory',
   'settingAgent.device.label': 'Device',
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':

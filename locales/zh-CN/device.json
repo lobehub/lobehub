@@ -320,6 +320,8 @@
   "workingDirectory.filesEmpty": "没有未提交的变更",
   "workingDirectory.filesLoading": "加载中…",
   "workingDirectory.filesModified": "修改",
+  "workingDirectory.fixed": "固定目录",
+  "workingDirectory.fixedTooltip": "助手作者已固定工作目录",
   "workingDirectory.folderUnreadable": "没有权限打开此文件夹",
   "workingDirectory.foldersEmpty": "没有子文件夹，可以选择当前文件夹。",
   "workingDirectory.foldersLoadFailed": "无法加载文件夹，请检查设备连接和目录权限后重试，或手动输入路径。",

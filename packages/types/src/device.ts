@@ -98,6 +98,7 @@ export {
   deriveWorktreePath,
   type DeriveWorktreePathOptions,
   isCentralWorktreePath,
+  isCheckoutOfSource,
 } from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {

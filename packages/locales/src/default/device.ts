@@ -355,6 +355,8 @@ export default {
   'workingDirectory.filesEmpty': 'No uncommitted changes',
   'workingDirectory.filesLoading': 'Loading changes…',
   'workingDirectory.filesModified': 'Modified',
+  'workingDirectory.fixed': 'Fixed directory',
+  'workingDirectory.fixedTooltip': 'The agent’s author fixed the working directory',
   'workingDirectory.newBranchPlaceholder': 'feature/new-branch-name',
   'workingDirectory.newWorktreeLocation': 'Will be created at {{path}}',
   'workingDirectory.noMatch': 'No matching directories',

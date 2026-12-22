@@ -11,6 +11,7 @@ import type {
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
+  allowsAgentWorkingDirectory,
   ordinaryFileAccessScope,
   resolveHeterogeneousModelOverride,
   resolveHeterogeneousProviderTopicModel,
@@ -433,12 +434,14 @@ export const setupTurn = async (
       throw new Error('Project directory access denied');
   };
   /** Pin the run to the device a project directory lives on — only it can honour the run. */
-  const routeToProjectDirectory = async (directory: { deviceId: string | null }) => {
+  const routeToProjectDirectory = async (directory: { deviceId: string | null; path: string }) => {
     if (
       agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
       agentConfig.agencyConfig.boundDeviceId !== directory.deviceId
     )
       throw new Error('Agent is fixed to another execution target');
+    if (!allowsAgentWorkingDirectory(agentConfig.agencyConfig, directory))
+      throw new Error('Agent is fixed to another working directory');
     // Reject an unavailable device *here*, before the user/assistant rows are
     // persisted: the client treats a rejected send as never accepted, keeps the
     // draft and rolls back its optimistic pair, so a later rejection would leave

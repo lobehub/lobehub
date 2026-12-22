@@ -41,6 +41,7 @@ const stripAgentPermissionPolicies = (value: Record<string, unknown>) => {
     executionTargetSelectionPolicy: _executionTargetSelectionPolicy,
     modelSelectionPolicy: _modelSelectionPolicy,
     topicSharePolicy: _topicSharePolicy,
+    workingDirectorySelectionPolicy: _workingDirectorySelectionPolicy,
     ...safeAgencyConfig
   } = policyPatch;
 

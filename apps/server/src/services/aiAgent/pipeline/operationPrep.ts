@@ -19,7 +19,11 @@ import type {
   UIChatMessage,
   WorkspaceInitResult,
 } from '@lobechat/types';
-import { getWorkingDirEffectivePath, RequestTrigger } from '@lobechat/types';
+import {
+  getWorkingDirEffectivePath,
+  isWorkingDirectorySelectionFixed,
+  RequestTrigger,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import type { AgentModel } from '@/database/models/agent';
@@ -318,6 +322,7 @@ const resolveWorkspaceInit = async (
       deviceDefaultCwd: device.defaultCwd,
       deviceId: activeDeviceId,
       devicePlatform: device.platform,
+      fixedToAgentDirectory: isWorkingDirectorySelectionFixed(agencyConfig),
       // A directory that is one of the topic's repos is not a path on this
       // machine — skip it (see the resolver) and scan what the device has.
       repos: topic?.metadata?.repos,
