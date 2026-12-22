@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { topicService } from '@/services/topic';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 
-import { useChatStore } from '../../store';
+import { useChatStore } from '../../../store';
 
 const key = topicMapKey({ agentId: 'agent-harness' });
 const seed = (sessionId: string) =>

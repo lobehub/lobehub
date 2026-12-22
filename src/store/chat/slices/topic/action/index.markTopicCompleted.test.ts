@@ -6,7 +6,7 @@ import { initialState } from '@/store/chat/initialState';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { type ChatTopic } from '@/types/topic';
 
-import { useChatStore } from '../../store';
+import { useChatStore } from '../../../store';
 
 const seed = (activeTopicId: string) =>
   useChatStore.setState({
