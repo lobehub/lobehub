@@ -95,12 +95,11 @@ export const resolveDeviceWorkingDirectoryConfig = (params: {
     (params.topicWorkingDirectory ? { path: params.topicWorkingDirectory } : undefined);
 
   if (params.fixedToAgentDirectory) {
+    // The author's own pick is trusted as-is. `repos` is topic metadata a
+    // member can write, so it must not be able to discard the fixed directory
+    // as a "repo identifier" and drop the run into the device default.
     const fixed =
-      agentChoice && !isRepoIdentifier(agentChoice.path)
-        ? agentChoice
-        : params.deviceDefaultCwd
-          ? { path: params.deviceDefaultCwd }
-          : undefined;
+      agentChoice ?? (params.deviceDefaultCwd ? { path: params.deviceDefaultCwd } : undefined);
     // A conversation's own worktree of the fixed repo still counts as that
     // repo: keep the pin (and its `git` state) when its source is the same
     // path AND every place a run may actually start from it — the session

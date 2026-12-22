@@ -340,3 +340,17 @@ describe('fixed directory: alternate start paths', () => {
     ).toEqual(pin);
   });
 });
+
+describe('fixed directory: member-written repos', () => {
+  it('cannot discard the fixed directory by listing it as a repo', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        deviceDefaultCwd: '/default',
+        deviceId: 'device-1',
+        fixedToAgentDirectory: true,
+        repos: ['/code/repo'],
+        workingDirByDevice: { 'device-1': '/code/repo' },
+      }),
+    ).toEqual({ path: '/code/repo' });
+  });
+});
