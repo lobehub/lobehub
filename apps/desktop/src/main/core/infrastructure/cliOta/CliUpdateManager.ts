@@ -230,7 +230,7 @@ export class CliUpdateManager {
         fetchImpl: this.fetchImpl,
         publicKey: this.shell!.publicKey,
         schema: cliManifestSchema,
-        url: `${FEED_BASE_URL}/${this.activeChannel}/cli/latest.json`,
+        url: `${FEED_BASE_URL}/${this.activeChannel}/cli/host-${this.compatibility.hostApi}/latest.json`,
       });
       version = remote.version;
       if (remote.channel !== this.activeChannel) throw new Error('Manifest channel mismatch');

@@ -187,12 +187,12 @@ jobs:
           aws s3 sync "$RELEASE_DIR/cli/objects" "s3://$S3_BUCKET/cli/objects" --size-only \
             --content-type application/zstd \
             --cache-control "public,max-age=31536000,immutable" "${ENDPOINT_ARGS[@]}"
-          for feed in "$RELEASE_DIR"/*/cli/latest.json; do
-            channel=$(basename "$(dirname "$(dirname "$feed")")")
-            [ "$channel" != cli ] || continue
+          # One feed per channel and desktop host API: <channel>/cli/host-<n>/latest.json.
+          for feed in "$RELEASE_DIR"/*/cli/host-*/latest.json; do
+            key="${feed#"$RELEASE_DIR"/}"
+            channel="${key%%/*}"
             version=$(jq -r '.version' "$feed")
-            key="$channel/cli/latest.json"
-            # Never move a channel back: a re-run of an older release must not replace a newer one.
+            # Never move a feed back: a re-run of an older release must not replace a newer one.
             if remote=$(aws s3 cp "s3://$S3_BUCKET/$key" - "${ENDPOINT_ARGS[@]}" 2>/dev/null); then
               remote_version=$(jq -r '.version' <<<"$remote")
               newest=$(printf '%s\n%s\n' "$remote_version" "$version" | sort -V | tail -1)
@@ -206,5 +206,5 @@ jobs:
               --content-type application/json --cache-control no-store "${ENDPOINT_ARGS[@]}"
             aws s3 cp "$feed" "s3://$S3_BUCKET/$key" \
               --content-type application/json --cache-control no-store "${ENDPOINT_ARGS[@]}"
-            echo "🚀 $channel: desktop CLI $version"
+            echo "🚀 $key: desktop CLI $version"
           done

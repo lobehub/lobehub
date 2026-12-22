@@ -2,7 +2,7 @@
  * Build the desktop `cli` OTA release from a built CLI (apps/cli/dist/index.js):
  *
  *   <out>/cli/objects/<sha256>.zst            content-addressed, zstd, shared by every channel
- *   <out>/<channel>/cli/latest.json            signed manifest the desktop polls
+ *   <out>/<channel>/cli/host-<n>/latest.json   signed manifest a desktop with host API n polls
  *   <out>/<channel>/cli/versions/<v>.json      the same manifest, kept per version
  *
  * The version dir a desktop installs mirrors what the app bundles under `cli/`: the single-file
@@ -22,7 +22,12 @@ export const CHANNELS = ['stable', 'beta', 'canary', 'nightly'];
  * channel reads its own feed, so shipped desktops need no change.
  */
 export const CHANNELS_BY_TAG = { latest: CHANNELS };
-/** Raise with the desktop's CLI_HOST_API when a CLI starts relying on something new from it. */
+/** The newest desktop host API. Must match `CLI_HOST_API` in the desktop's cliOta/manifest.ts. */
+export const HOST_API = 1;
+/**
+ * The oldest host API this CLI runs on. Raise it when the CLI starts relying on something only a
+ * newer desktop provides: the feeds of older hosts then stay on the last release they can run.
+ */
 export const DEFAULT_MIN_HOST_API = 1;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
 
@@ -51,6 +56,7 @@ export function buildCliOta({
   tag = 'latest',
   channels = CHANNELS_BY_TAG[tag],
   cliDir,
+  hostApi = HOST_API,
   minHostApi = DEFAULT_MIN_HOST_API,
   objectsBaseUrl,
   out,
@@ -61,6 +67,8 @@ export function buildCliOta({
   if (!(objectsBaseUrl ?? '').startsWith('https://'))
     throw new Error('buildCliOta: --objects-base-url must be https');
   if (!(rollout >= 0 && rollout <= 1)) throw new Error('buildCliOta: rollout must be in [0, 1]');
+  if (!(Number.isInteger(minHostApi) && minHostApi >= 1 && minHostApi <= hostApi))
+    throw new Error(`buildCliOta: minHostApi must be an integer in [1, ${hostApi}]`);
   if (!channels) throw new Error(`buildCliOta: no desktop channel follows the CLI tag "${tag}"`);
   const unknown = channels.filter((channel) => !CHANNELS.includes(channel));
   if (unknown.length || !channels.length)
@@ -105,7 +113,10 @@ export function buildCliOta({
     const feedDir = path.join(out, channel, 'cli');
     mkdirSync(path.join(feedDir, 'versions'), { recursive: true });
     const json = JSON.stringify(manifest, null, 2);
-    writeFileSync(path.join(feedDir, 'latest.json'), json);
+    for (let host = minHostApi; host <= hostApi; host++) {
+      mkdirSync(path.join(feedDir, `host-${host}`), { recursive: true });
+      writeFileSync(path.join(feedDir, `host-${host}`, 'latest.json'), json);
+    }
     writeFileSync(path.join(feedDir, 'versions', `${pkg.version}.json`), json);
     manifests[channel] = manifest;
   }

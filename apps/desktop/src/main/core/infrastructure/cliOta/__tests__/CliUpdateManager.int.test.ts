@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { canonicalJson, sha256File } from '../../coreOta/manifest';
 import { readPointer, writePointer } from '../../ota/pointer';
-import type { CliManifest } from '../manifest';
+import { CLI_HOST_API, type CliManifest } from '../manifest';
 
 const { electronMock, loggerMock } = vi.hoisted(() => ({
   electronMock: {
@@ -84,18 +84,21 @@ const release = (
   };
 };
 
-const serve = (manifest: CliManifest, channel = manifest.channel) =>
-  served.set(`${SERVER}/${channel}/cli/latest.json`, Buffer.from(JSON.stringify(manifest)));
+const serve = (manifest: CliManifest, channel = manifest.channel, hostApi = 1) =>
+  served.set(
+    `${SERVER}/${channel}/cli/host-${hostApi}/latest.json`,
+    Buffer.from(JSON.stringify(manifest)),
+  );
 
 const loadManager = async (
-  options: { channel?: string; node?: string; shell?: object | null } = {},
+  options: { channel?: string; hostApi?: number; node?: string; shell?: object | null } = {},
 ) => {
   vi.resetModules();
   const { CliUpdateManager } = await import('../CliUpdateManager');
   const app = { storeManager: { get: vi.fn(() => options.channel ?? 'stable') } };
   const manager = new CliUpdateManager(app as never, {
     builtinScript: path.join(builtinDir, 'dist', 'index.js'),
-    compatibility: { hostApi: 1, node: options.node ?? '22.20.0' },
+    compatibility: { hostApi: options.hostApi ?? 1, node: options.node ?? '22.20.0' },
     fetchImpl,
     otaRoot: otaRoot(),
     shell:
@@ -172,6 +175,15 @@ describe('CliUpdateManager', () => {
     expect(pointer().current).toBeNull();
   });
 
+  it('keeps updating an older host after a CLI that needs a newer one ships', async () => {
+    serve(release('1.1.0'));
+    serve(release('1.2.0', { minHostApi: 2 }), 'stable', 2);
+    await (await loadManager()).checkForUpdates();
+    expect(pointer().current).toBe('1.1.0');
+    await (await loadManager({ hostApi: 2 })).checkForUpdates();
+    expect(pointer().current).toBe('1.2.0');
+  });
+
   it('rejects a manifest with a bad signature or for another channel', async () => {
     serve({ ...release('1.1.0'), version: '9.9.9' });
     const manager = await loadManager();
@@ -243,7 +255,9 @@ describe('CliUpdateManager', () => {
 
   it('accepts a release built by the CLI release job', async () => {
     const script = new URL('../../../../../../scripts/buildCliOta.mjs', import.meta.url).href;
-    const { buildCliOta } = await import(/* @vite-ignore */ script);
+    const { buildCliOta, HOST_API } = await import(/* @vite-ignore */ script);
+    // The release job cannot import the desktop's constant; a mismatch would skip a host's feed.
+    expect(HOST_API).toBe(CLI_HOST_API);
     const cliDir = path.join(userData, 'release-cli');
     mkdirSync(path.join(cliDir, 'dist'), { recursive: true });
     writeFileSync(path.join(cliDir, 'dist', 'index.js'), 'console.log("released")');
@@ -260,12 +274,12 @@ describe('CliUpdateManager', () => {
       privateKeyPem: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
     });
     served.set(
-      `${SERVER}/stable/cli/latest.json`,
-      readFileSync(path.join(out, 'stable', 'cli', 'latest.json')),
+      `${SERVER}/stable/cli/host-1/latest.json`,
+      readFileSync(path.join(out, 'stable', 'cli', 'host-1', 'latest.json')),
     );
     for (const name of ['dist/index.js', 'package.json']) {
       const manifest = JSON.parse(
-        readFileSync(path.join(out, 'stable', 'cli', 'latest.json'), 'utf8'),
+        readFileSync(path.join(out, 'stable', 'cli', 'host-1', 'latest.json'), 'utf8'),
       );
       const file = manifest.tree.find((entry: { path: string }) => entry.path === name);
       served.set(

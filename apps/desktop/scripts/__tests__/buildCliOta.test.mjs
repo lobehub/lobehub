@@ -1,5 +1,5 @@
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
@@ -41,7 +41,7 @@ describe('buildCliOta', () => {
     expect(version).toBe('0.0.500');
     for (const channel of ['stable', 'canary']) {
       const manifest = JSON.parse(
-        readFileSync(path.join(root, 'out', channel, 'cli', 'latest.json'), 'utf8'),
+        readFileSync(path.join(root, 'out', channel, 'cli', 'host-1', 'latest.json'), 'utf8'),
       );
       expect(manifest).toMatchObject({
         channel,
@@ -68,7 +68,7 @@ describe('buildCliOta', () => {
       }
     }
     const pkgFile = JSON.parse(
-      readFileSync(path.join(root, 'out', 'stable', 'cli', 'latest.json')),
+      readFileSync(path.join(root, 'out', 'stable', 'cli', 'host-1', 'latest.json')),
     ).tree.find((file) => file.path === 'package.json');
     expect(
       JSON.parse(
@@ -77,6 +77,17 @@ describe('buildCliOta', () => {
         ),
       ),
     ).toEqual({ name: '@lobehub/cli', type: 'module', version: '0.0.500' });
+  });
+
+  it('writes a feed for every host API the release runs on', () => {
+    const hosts = (name, options) => {
+      const out = path.join(root, name);
+      build({ out, ...options });
+      return readdirSync(path.join(out, 'stable', 'cli')).filter((dir) => dir.startsWith('host-'));
+    };
+    expect(hosts('both', { hostApi: 2, minHostApi: 1 })).toEqual(['host-1', 'host-2']);
+    expect(hosts('new', { hostApi: 2, minHostApi: 2 })).toEqual(['host-2']);
+    expect(() => build({ hostApi: 1, minHostApi: 2 })).toThrow(/minHostApi/);
   });
 
   it('builds the channels that follow the released CLI tag', () => {
