@@ -616,7 +616,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
-        capabilities: ['caller:act'],
+        capabilities: ['caller:act', 'work:write'],
         deviceId: 'device-1',
         expiresIn: '1h',
         operationId: 'op-1',

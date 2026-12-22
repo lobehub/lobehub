@@ -6,6 +6,7 @@ export * from './browserSidebar';
 export * from './connectorOAuth';
 export * from './contextMenu';
 export * from './dataSync';
+export * from './deviceSecret';
 export * from './devtools';
 export * from './git';
 export * from './heterogeneousAgent';

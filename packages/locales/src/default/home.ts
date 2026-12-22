@@ -17,6 +17,7 @@ export default {
   'brief.action.fail': 'Fail goal',
   'brief.action.signOff': 'Sign off',
   'brief.action.requestChanges': 'Request changes',
+  'brief.action.openConversation': 'Open conversation',
   'brief.action.openGoal': 'Open goal',
   'brief.action.answer': 'Answer',
   'brief.action.dismiss': 'Dismiss',

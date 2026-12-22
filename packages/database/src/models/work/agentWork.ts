@@ -258,6 +258,12 @@ export const createAgentWork = async (
     agentEditable: true,
     changeType: alreadyCreated ? 'updated' : 'created',
     description: input.description ?? null,
+    ...((input.coveredPaths?.length || input.linkKind) && {
+      metadata: {
+        ...(input.coveredPaths?.length && { coveredPaths: input.coveredPaths }),
+        ...(input.linkKind && { linkKind: input.linkKind }),
+      },
+    }),
     resourceId,
     resourceType: 'link',
     title: input.title,

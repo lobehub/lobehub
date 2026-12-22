@@ -1673,8 +1673,10 @@ table passkey {
   credentialID text [not null]
   deviceType text
   id text [pk, not null]
+  lastUsedAt "timestamp with time zone"
   name text
   publicKey text [not null]
+  rpId text
   transports text
   userId text [not null]
 
@@ -2379,7 +2381,10 @@ table device_exec_grants {
   workspace_id text [not null]
   device_id varchar(64) [not null]
   grantee_id text [not null]
-  granted_by text [not null]
+  granted_by text
+  status text [not null, default: 'approved']
+  requested_command text
+  request_context jsonb
   note text
   expires_at "timestamp with time zone"
   revoked_at "timestamp with time zone"
@@ -2391,6 +2396,7 @@ table device_exec_grants {
 
   indexes {
     (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_lookup_idx']
+    (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_pending_unique', unique]
   }
 }
 
@@ -2517,6 +2523,7 @@ table emoji_packs {
   scope text [not null]
   user_id text
   workspace_id text
+  agent_id text
   kind text [not null]
   title text [not null]
   removed_at "timestamp with time zone"
@@ -2528,6 +2535,7 @@ table emoji_packs {
   indexes {
     user_id [name: 'emoji_packs_user_id_idx']
     workspace_id [name: 'emoji_packs_workspace_id_idx']
+    agent_id [name: 'emoji_packs_agent_id_idx']
     user_id [name: 'emoji_packs_user_favorites_unique', unique]
     
     

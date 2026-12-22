@@ -89,6 +89,7 @@
     "@lobechat/heterogeneous-agents": "workspace:*",
     "@lobechat/local-file-shell": "workspace:*",
     "@lobechat/napi-loader": "workspace:*",
+    "@lobechat/secret-channel": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*",
     "@lobechat/utils": "workspace:*",
     "@lobehub/i18n-cli": "^1.27.0",

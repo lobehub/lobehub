@@ -109,4 +109,102 @@ describe('DeviceExecGrantModel', () => {
       note: 'deploy',
     });
   });
+
+  describe('requests', () => {
+    it('keeps one pending request per member and device, refreshing its command', async () => {
+      const first = await model.request({ command: 'ls', deviceId: 'dev-1', granteeId: member });
+      const again = await model.request({ command: 'pwd', deviceId: 'dev-1', granteeId: member });
+      expect(first.created).toBe(true);
+      expect(again.created).toBe(false);
+      expect(again.request.id).toBe(first.request.id);
+      expect(again.request.requestedCommand).toBe('pwd');
+      expect(first.request.grantedBy).toBeNull();
+    });
+
+    it('does not let a pending request pass as a grant', async () => {
+      await model.request({ deviceId: 'dev-1', granteeId: member });
+      expect(await model.findActive('dev-1', member)).toBeUndefined();
+      expect(await model.listActive('dev-1')).toHaveLength(0);
+      expect(await model.listOpen('dev-1')).toHaveLength(1);
+    });
+
+    it('turns an approved request into the active grant, replacing an earlier one', async () => {
+      await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member });
+      const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
+      const expiresAt = new Date(Date.now() + 3_600_000);
+      const approved = await model.decide({
+        decidedBy: owner,
+        decision: 'approve',
+        expiresAt,
+        id: request.id,
+      });
+      expect(approved).toMatchObject({ grantedBy: owner, status: 'approved' });
+      const active = await model.listActive('dev-1');
+      expect(active.map((g) => g.id)).toEqual([request.id]);
+      expect(active[0].expiresAt?.getTime()).toBe(expiresAt.getTime());
+    });
+
+    it('closes a rejected request, and decides a request only once', async () => {
+      const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
+      const rejected = await model.decide({ decidedBy: owner, decision: 'reject', id: request.id });
+      expect(rejected).toMatchObject({ revokedBy: owner, status: 'rejected' });
+      expect(await model.listOpen('dev-1')).toHaveLength(0);
+      expect(
+        await model.decide({ decidedBy: owner, decision: 'approve', id: request.id }),
+      ).toBeUndefined();
+      expect(await model.findActive('dev-1', member)).toBeUndefined();
+    });
+
+    it('starts a new request after the earlier one was rejected', async () => {
+      const first = await model.request({ deviceId: 'dev-1', granteeId: member });
+      await model.decide({ decidedBy: owner, decision: 'reject', id: first.request.id });
+      const second = await model.request({ deviceId: 'dev-1', granteeId: member });
+      expect(second.created).toBe(true);
+      expect(second.request.id).not.toBe(first.request.id);
+    });
+
+    it('cuts a long command', async () => {
+      const { request } = await model.request({
+        command: 'x'.repeat(2000),
+        deviceId: 'dev-1',
+        granteeId: member,
+      });
+      expect(request.requestedCommand).toHaveLength(500);
+    });
+  });
+
+  describe('concurrency', () => {
+    it('shares one row between concurrent requests from the same member', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => model.request({ deviceId: 'dev-1', granteeId: member })),
+      );
+      expect(new Set(results.map((r) => r.request.id)).size).toBe(1);
+      expect(results.filter((r) => r.created)).toHaveLength(1);
+      expect(await model.listOpen('dev-1')).toHaveLength(1);
+    });
+
+    it('lets only the first of two decisions win', async () => {
+      const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
+      const [first, second] = await Promise.all([
+        model.decide({ decidedBy: owner, decision: 'approve', id: request.id }),
+        model.decide({ decidedBy: owner, decision: 'reject', id: request.id }),
+      ]);
+      expect([first, second].filter(Boolean)).toHaveLength(1);
+      const [row] = await serverDB
+        .select()
+        .from(deviceExecGrants)
+        .where(eq(deviceExecGrants.id, request.id));
+      expect(row.status === 'approved' ? row.revokedAt : row.status).toEqual(
+        row.status === 'approved' ? null : 'rejected',
+      );
+    });
+
+    it('turns a pending request into the grant when a manager grants directly', async () => {
+      const { request } = await model.request({ deviceId: 'dev-1', granteeId: member });
+      const granted = await model.grant({ deviceId: 'dev-1', grantedBy: owner, granteeId: member });
+      expect(granted.id).toBe(request.id);
+      expect(granted.status).toBe('approved');
+      expect(await model.listOpen('dev-1')).toHaveLength(1);
+    });
+  });
 });

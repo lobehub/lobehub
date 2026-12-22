@@ -294,6 +294,11 @@ class DeviceService {
     return lambdaClient.device.revokeDeviceExec.mutate(input);
   }
 
+  /** Approve or reject a member's pending request to run commands on a device. */
+  decideExec(input: Parameters<DeviceClient['decideDeviceExec']['mutate']>[0]) {
+    return lambdaClient.device.decideDeviceExec.mutate(input);
+  }
+
   revokeTunnel(input: Parameters<DeviceClient['revokeTunnel']['mutate']>[0]) {
     return lambdaClient.device.revokeTunnel.mutate(input);
   }

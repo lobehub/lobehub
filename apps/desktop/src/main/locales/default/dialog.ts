@@ -7,6 +7,13 @@ const dialog = {
   'confirm.no': 'Cancel',
   'confirm.title': 'Please confirm',
   'confirm.yes': 'Continue',
+  'deviceSecretPair.allow': 'Allow',
+  'deviceSecretPair.deny': 'Don’t Allow',
+  'deviceSecretPair.detail':
+    'Only allow it if {{code}} is the code on that browser or phone right now. It can then send passwords LobeHub types into password fields on this computer.',
+  'deviceSecretPair.message': 'Allow “{{name}}” to send passwords to this computer?',
+  'deviceSecretPair.title': 'Pair for one-time passwords',
+  'deviceSecretPair.unknownClient': 'a browser',
   'error.button': 'OK',
   'error.detail': "Couldn't complete the action. Retry or try again later.",
   'error.message': 'An error occurred',
