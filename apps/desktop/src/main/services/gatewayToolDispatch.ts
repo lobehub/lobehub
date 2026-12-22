@@ -2,7 +2,7 @@ import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gat
 import { assertFileGrant } from '@lobechat/local-file-shell/file';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
-import type { McpCallHandler, ToolCallHandler } from './gatewayConnectionHandlers';
+import type { McpCallHandler, ToolCallHandler, ToolCallResult } from './gatewayConnectionHandlers';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 
 /** Check the discriminator before choosing a runtime. No fallback to a
@@ -12,7 +12,7 @@ export function dispatchGatewayTool(
   client: GatewayClient,
   toolCallHandler: ToolCallHandler | null,
   mcpCallHandler: McpCallHandler | null,
-) {
+): Promise<ToolCallResult> {
   const { operationId, toolCall } = request;
   const { apiName, arguments: argsStr, identifier, params, type } = toolCall;
   return executeDeviceOperation({ apiName, operationId }, async () => {

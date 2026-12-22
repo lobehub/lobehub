@@ -198,6 +198,10 @@ describe('loop control client', () => {
     await expect(client.actions('topic')).rejects.toThrow();
     expect(fetchMock.mock.calls[1][0]).toBe('/api/loop/v1/actions?topicId=topic');
   });
+  it.each([{}, { items: null }])('rejects a missing approval list %j', async (body) => {
+    fetchMock.mockResolvedValueOnce(Response.json(body));
+    await expect(createLoopClient().actions('topic')).rejects.toThrow();
+  });
   it('reuses the exact command after an ambiguous network response', async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError('connection closed'))

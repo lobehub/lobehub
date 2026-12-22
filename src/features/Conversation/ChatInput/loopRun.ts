@@ -109,13 +109,15 @@ export const loopForTopic = (
 
 // A decision can come from another window. MCP and code actions can finish
 // after a round of input, while claimed. An in-place update is not a handoff.
-export const resolvedApprovals = (
+export const reconcileApprovals = (
   before: PendingLoopAction[] | undefined,
-  after: PendingLoopAction[],
+  after: PendingLoopAction[] | undefined,
   active?: string,
 ) => {
-  const remaining = new Set(after.map(({ action }) => action.actionId));
   const resolved = new Set<string>();
+  // An incomplete page cannot confirm a decision or replace a trusted snapshot.
+  if (!Array.isArray(after)) return { next: before, resolved };
+  const remaining = new Set(after.map(({ action }) => action.actionId));
   for (const { action, operationId } of before ?? []) {
     if (
       operationId !== active &&
@@ -125,7 +127,7 @@ export const resolvedApprovals = (
     )
       resolved.add(operationId);
   }
-  return resolved;
+  return { next: after, resolved };
 };
 
 type Subscription = NonNullable<ReturnType<typeof loopForTopic>>;

@@ -2,10 +2,12 @@ import type { LoopAction } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { PendingLoopAction } from '@/services/agentLoop';
+
 import {
   actionLabel,
   loopForTopic,
-  resolvedApprovals,
+  reconcileApprovals,
   sendLoopText,
   useLiveActions,
   useWorkingToolRefresh,
@@ -122,7 +124,7 @@ describe('live composer commands', () => {
       ({
         operationId,
         action: { actionId, deadlineMs: Date.now() + offset, status: 'pending' },
-      }) as Parameters<typeof resolvedApprovals>[1][number];
+      }) as PendingLoopAction;
     const pending = entry('open', 'x');
     const before = [
       entry('approved', 'a'),
@@ -131,8 +133,23 @@ describe('live composer commands', () => {
       entry('expired', 'z', -1),
       entry('active', 'y'),
     ];
-    expect([...resolvedApprovals(before, [pending], 'active')]).toEqual(['approved']);
-    expect([...resolvedApprovals(undefined, [pending], 'active')]).toEqual([]);
+    expect([...reconcileApprovals(before, [pending], 'active').resolved]).toEqual(['approved']);
+    expect([...reconcileApprovals(undefined, [pending], 'active').resolved]).toEqual([]);
+  });
+  it('keeps the pending snapshot until an explicit empty page confirms resolution', () => {
+    const pending = [
+      {
+        operationId: 'parked',
+        action: { actionId: 'a', deadlineMs: Date.now() + 10_000, status: 'pending' },
+      } as PendingLoopAction,
+    ];
+    const missing = reconcileApprovals(pending, undefined);
+    expect(missing.next).toBe(pending);
+    expect(missing.resolved.size).toBe(0);
+    const settled = reconcileApprovals(missing.next, []);
+    expect(settled.next).toEqual([]);
+    expect([...settled.resolved]).toEqual(['parked']);
+    expect(reconcileApprovals(settled.next, []).resolved.size).toBe(0);
   });
   it.each(['mcp', 'code'])(
     'follows a parked %s task only after its final input round',
@@ -147,13 +164,13 @@ describe('live composer commands', () => {
             inputRequired,
             status: 'claimed',
           },
-        }) as Parameters<typeof resolvedApprovals>[1][number];
+        }) as PendingLoopAction;
       const working = [entry(false)];
       const asking = [entry(true)];
-      expect([...resolvedApprovals(asking, working)]).toEqual([]);
-      expect([...resolvedApprovals(working, asking)]).toEqual([]);
-      expect([...resolvedApprovals(working, [], 'parked')]).toEqual([]);
-      expect([...resolvedApprovals(working, [])]).toEqual(['parked']);
+      expect([...reconcileApprovals(asking, working).resolved]).toEqual([]);
+      expect([...reconcileApprovals(working, asking).resolved]).toEqual([]);
+      expect([...reconcileApprovals(working, [], 'parked').resolved]).toEqual([]);
+      expect([...reconcileApprovals(working, []).resolved]).toEqual(['parked']);
     },
   );
   it('never sends a command or shows a live budget from another branch', () => {

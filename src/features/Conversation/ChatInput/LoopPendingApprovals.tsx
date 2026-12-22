@@ -18,8 +18,8 @@ import { followQueuedTurn } from '@/store/chat/slices/agentRun/actions/transport
 import LoopApproval, { watchDecisions } from './LoopApproval';
 import {
   loopForTopic,
+  reconcileApprovals,
   requiresAction,
-  resolvedApprovals,
   useLiveActions,
   useWorkingToolRefresh,
 } from './loopRun';
@@ -63,9 +63,9 @@ const BranchApprovals = ({
         if (cause instanceof LoopRequestError && [401, 403, 404, 410].includes(cause.status))
           previous.current = undefined;
       },
-      onSuccess: ({ items }) => {
-        const resolved = resolvedApprovals(previous.current, items, active);
-        previous.current = items;
+      onSuccess: (page) => {
+        const { next, resolved } = reconcileApprovals(previous.current, page?.items, active);
+        previous.current = next;
         // Only a trusted branch reread can confirm another tab's decision.
         for (const operationId of resolved) {
           void followQueuedTurn(
@@ -79,7 +79,7 @@ const BranchApprovals = ({
       revalidateOnFocus: true,
     },
   );
-  const items = data?.items;
+  const items = data?.items ?? [];
   const marker = data?.runningOperation;
   useGatewayReconnect(
     topicId,
@@ -115,7 +115,7 @@ const BranchApprovals = ({
     };
   }, [agentId, loop, refresh, threadId, topicId, workspaceId]);
   const parked = useLiveActions(
-    items?.filter(({ operationId }) => operationId !== active).map(({ action }) => action),
+    items.filter(({ operationId }) => operationId !== active).map(({ action }) => action),
   );
   useWorkingToolRefresh(parked, refresh);
   const pending = parked.filter(requiresAction);

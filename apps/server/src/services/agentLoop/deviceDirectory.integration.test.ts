@@ -22,7 +22,6 @@ import {
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
-import { FileService } from '@/server/services/file';
 
 import { claimForWorker, decide, registerActionGroup } from './actions';
 import { clearDeliveries } from './delivery.testHelper';
@@ -40,6 +39,14 @@ vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   rebindAgentRunSlot: vi.fn(),
   releaseAgentRunSlot: vi.fn(),
   renewAgentRunSlot: vi.fn(),
+}));
+// This test checks when the signer runs, not a storage provider. Constructing
+// the real FileService would require S3 credentials before the first claim.
+const sign = vi.hoisted(() => vi.fn<(key: string, ttl: number) => Promise<string>>());
+vi.mock('@/server/services/file', () => ({
+  FileService: class {
+    getFullFileUrl = sign;
+  },
 }));
 vi.mock('@/business/server/agent-run/runFee', () => ({
   holdAgentRunFee: vi.fn(),
@@ -248,16 +255,14 @@ describe('authorized directory and approval', () => {
       const reference = { id: 'skill-directory', name: 'report' };
       const hash = 'f'.repeat(64);
       const url = 'https://local.test/signed?signature=private';
-      const sign = vi
-        .spyOn(FileService.prototype, 'getFullFileUrl')
-        .mockImplementation(async () => {
-          const [action] = await db
-            .select()
-            .from(toolRequests)
-            .where(eq(toolRequests.key, actionKey(actionId)));
-          expect(action.status).toBe('claimed');
-          return url;
-        });
+      sign.mockReset().mockImplementation(async () => {
+        const [action] = await db
+          .select()
+          .from(toolRequests)
+          .where(eq(toolRequests.key, actionKey(actionId)));
+        expect(action.status).toBe('claimed');
+        return url;
+      });
       await db.insert(globalFiles).values({
         hashId: hash,
         creator: userId,
@@ -296,6 +301,7 @@ describe('authorized directory and approval', () => {
       expect(JSON.parse(grant.deviceArgumentsJson!).__loopSkill).toEqual([{ url, zipHash: hash }]);
       expect((await claimOnce()).deviceArgumentsJson).toBeUndefined();
       expect(sign).toHaveBeenCalledTimes(1);
+      expect(sign).toHaveBeenCalledWith('files/report.zip', 120);
       const rows = await db.select().from(asyncTasks).where(eq(asyncTasks.inferenceId, turnId));
       expect(
         JSON.stringify([rows, await current(), grant.action], (_, value) =>

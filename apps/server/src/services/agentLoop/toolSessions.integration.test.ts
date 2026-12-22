@@ -384,24 +384,32 @@ describe('Durable private MCP continuation', () => {
     );
     const { turnId, invoke } = await start();
     await expect(invoke()).rejects.toThrow();
-    const ready = async () =>
-      (await dueInteractions(db, deployment.LOOP_DEPLOYMENT_ID, 16)).find(
+    const ready = async (connection = db) =>
+      (await dueInteractions(connection, deployment.LOOP_DEPLOYMENT_ID, 16)).find(
         (row) => row.actionId === actionId,
       );
     expect(await ready()).toBeUndefined();
-    const clock = Date.now();
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(clock + 5_000);
-      await answerInput(db, deployment, { userId }, actionId, response);
-      vi.setSystemTime(clock - 5_000);
-      const job = await ready();
-      expect(job).toMatchObject({ owner: turnId });
-      await resumeSession(db, deployment, job!);
-      expect((await session()).phase).toBe('closed');
-    } finally {
-      vi.useRealTimers();
-    }
+    const checkClocks = async (connection: typeof db) => {
+      const clock = Date.now();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(clock + 5_000);
+        await answerInput(connection, deployment, { userId }, actionId, response);
+        vi.setSystemTime(clock - 5_000);
+        const job = await ready(connection);
+        expect(job).toMatchObject({ owner: turnId });
+        await resumeSession(connection, deployment, job!);
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    // PGlite shares the process clock. Start a transaction before skewing
+    // Date to pin PostgreSQL now() independently of the two host clocks.
+    // A standalone PostgreSQL server already has an independent clock.
+    if (process.env.TEST_SERVER_DB === '1') await checkClocks(db);
+    else await db.transaction((tx) => checkClocks(tx as unknown as typeof db));
+    expect((await session()).phase).toBe('closed');
     expect(await ready()).toBeUndefined();
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
   });
