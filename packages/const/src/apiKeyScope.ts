@@ -456,6 +456,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // the REST inbox, `/api/v1/agent/inbox`)
   agentInbox: 'blocked',
   agentLabel: rw('agent:read', 'agent:write'),
+  // Owner views include private tool inputs. A run or scoped key must not
+  // approve actions, claim browser tools or submit receipts on the user's behalf.
+  agentLoop: 'blocked',
   agentNotify: rw('agent:read', 'agent:write'),
   agentQuota: rw('agent:read', null),
   // share management toggles a public entry point and monthly spend caps

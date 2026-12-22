@@ -195,40 +195,48 @@ describe('isolated DC trace reads', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
-  it('looks up allowed operations only, projecting counters without object paths or errors', async () => {
-    authorize.mockResolvedValueOnce({ allowed: [id] });
-    const res = await postTrace({ ...preset, items: [{ id }, { id: 'op_go_denied' }] });
-    expect(res.status).toBe(200);
-    expect(lookup).toHaveBeenCalledExactlyOnceWith({
-      deploymentId: 'local',
-      operationIds: [id],
-      cursor: '',
-      limit: 1,
-      feed: false,
-    });
-    expect(await res.json()).toEqual({
-      allowed: [id],
-      publications: [
-        {
-          id,
-          exported: true,
-          archive: {
-            format: 2,
-            state: 'ready',
-            expiresAt: 9999999999999,
-            received: 3,
-            expected: 3,
-            covered: 3,
-            ref: publication.version,
-            revision: 2,
+  it.each([
+    { exportKey: 'private/snapshot.json.zst', summary: { exported: true, exportRevision: 0 } },
+    { exportKey: 'private/snapshot-2.json.zst', summary: { exported: true, exportRevision: 2 } },
+    { exportKey: 'private/snapshot-1.json.zst', summary: { exported: false } },
+  ])(
+    'projects only authorized counters and the current export revision for $exportKey',
+    async ({ exportKey, summary }) => {
+      lookup.mockResolvedValueOnce({ items: [{ ...publication, exportKey }] });
+      authorize.mockResolvedValueOnce({ allowed: [id] });
+      const res = await postTrace({ ...preset, items: [{ id }, { id: 'op_go_denied' }] });
+      expect(res.status).toBe(200);
+      expect(lookup).toHaveBeenCalledExactlyOnceWith({
+        deploymentId: 'local',
+        operationIds: [id],
+        cursor: '',
+        limit: 1,
+        feed: false,
+      });
+      expect(await res.json()).toEqual({
+        allowed: [id],
+        publications: [
+          {
+            id,
+            ...summary,
+            archive: {
+              format: 2,
+              state: 'ready',
+              expiresAt: 9999999999999,
+              received: 3,
+              expected: 3,
+              covered: 3,
+              ref: publication.version,
+              revision: 2,
+            },
           },
-        },
-      ],
-    });
-    authorize.mockResolvedValueOnce({ allowed: [] });
-    expect(await (await postTrace(preset)).json()).toEqual({ allowed: [], publications: [] });
-    expect(lookup).toHaveBeenCalledTimes(1);
-  });
+        ],
+      });
+      authorize.mockResolvedValueOnce({ allowed: [] });
+      expect(await (await postTrace(preset)).json()).toEqual({ allowed: [], publications: [] });
+      expect(lookup).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('preserves publication order and ties, redacting revoked ids across bounded primary authorization batches', async () => {
     const items = Array.from({ length: 34 }, (_, i) => ({

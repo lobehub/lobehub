@@ -93,6 +93,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.list', 'query'],
     ['channel.sendMessage', 'mutation'],
     ['channel.toggleReaction', 'mutation'],
+    // A device run cannot read an owner's inputs or answer its own approvals.
+    ['agentLoop.getInput', 'query'],
+    ['agentLoop.decision', 'mutation'],
+    ['agentLoop.receipt', 'mutation'],
   ] as const)('does not reach %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
   });
@@ -143,6 +147,17 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.wakeManagedDevice', 'mutation'],
     ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
+    ['agentLoop.view', 'query'],
+    ['agentLoop.pendingActions', 'query'],
+    ['agentLoop.previewContext', 'query'],
+    ['agentLoop.contextSummary', 'query'],
+    ['agentLoop.compactContext', 'mutation'],
+    ['agentLoop.command', 'mutation'],
+    ['agentLoop.getInput', 'query'],
+    ['agentLoop.answerInput', 'mutation'],
+    ['agentLoop.decision', 'mutation'],
+    ['agentLoop.claim', 'mutation'],
+    ['agentLoop.receipt', 'mutation'],
     ['artboard.list', 'query'],
     ['artboard.update', 'mutation'],
     ['artboard.publish', 'mutation'],
