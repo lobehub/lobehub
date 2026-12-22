@@ -287,7 +287,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       </Flexbox>
 
       {shareError && (
-        <Flexbox paddingBlock={'0 12px'} paddingInline={24}>
+        <Flexbox align={'flex-start'} gap={8} paddingBlock={'0 12px'} paddingInline={24}>
           <InlineErrorText detail={shareError.detail}>{shareError.summary}</InlineErrorText>
           {shareError.ownDeviceLimitScope && (
             <OwnDeviceLimitUpgrade scope={shareError.ownDeviceLimitScope} />
