@@ -23,8 +23,13 @@ import { CONNECT_RETRYABLE_EXIT_CODE } from '../service/connect';
 import { readConnectServices, serviceRestartsAfterExit } from '../service/status';
 import { type MaintenanceConfig, writeMaintenanceState } from './maintenanceWorker';
 import { getLogPath } from './manager';
+import type { WorkKind, WorkQueue } from './workQueue';
 
-const MAINTENANCE_MESSAGE = 'The CLI is updating or restarting. Retry after it reconnects.';
+/**
+ * What a restart someone asked for waits on. Open terminals, tunnels and undelivered command
+ * results could hold it back for hours, so it cuts them; the automatic handover waits for those too.
+ */
+const RESTART_WAITS_FOR: WorkKind[] = ['agent run', 'exec session', 'request', 'shell'];
 
 /**
  * Who starts the replacement process: the maintenance worker relaunches a CLI daemon, while a
@@ -32,13 +37,11 @@ const MAINTENANCE_MESSAGE = 'The CLI is updating or restarting. Retry after it r
  */
 type MaintenanceMode = 'daemon' | 'service';
 
-/** One gate shared by every workspace connection owned by this process. */
+/** Updates and restarts this process, for every workspace connection it owns. */
 export class CliMaintenance {
   private readonly instanceId = randomUUID();
   private readonly directory = path.join(os.homedir(), resolveCliDirName(), 'cli-maintenance');
   private readonly statePath = path.join(this.directory, 'state.json');
-  private activeRequests = 0;
-  private locked = false;
   private child?: ChildProcess;
   private acknowledged = false;
   private latestVersion?: string;
@@ -46,36 +49,12 @@ export class CliMaintenance {
 
   constructor(
     private readonly options: {
-      activeTasks: () => number;
       daemon: boolean;
       restartArgs: string[];
       shutdown: (exitCode: number) => Promise<void>;
+      work: WorkQueue;
     },
   ) {}
-
-  async run<T>(action: () => Promise<T>): Promise<T> {
-    if (this.locked) throw new Error(MAINTENANCE_MESSAGE);
-    this.activeRequests++;
-    try {
-      return await action();
-    } finally {
-      this.activeRequests--;
-    }
-  }
-
-  /**
-   * Takes the maintenance gate for a CLI handover when nothing holds it and no request is in
-   * flight, so later requests are told to retry after the reconnect.
-   */
-  tryLock(): boolean {
-    if (this.locked || this.activeRequests > 0) return false;
-    this.locked = true;
-    return true;
-  }
-
-  unlock() {
-    this.locked = false;
-  }
 
   private async readOperation(
     file = this.statePath,
@@ -137,7 +116,7 @@ export class CliMaintenance {
       };
     }
     return {
-      activeTasks: this.activeRequests + this.options.activeTasks(),
+      activeTasks: this.options.work.count(...RESTART_WAITS_FOR),
       currentVersion: cliVersion,
       instanceId: this.instanceId,
       latestVersion: this.latestVersion,
@@ -150,11 +129,11 @@ export class CliMaintenance {
   };
 
   check = async (): Promise<DeviceCliUpdateState> => {
-    if (this.locked) return this.getState();
+    if (this.options.work.closed) return this.getState();
     const latest = await fetchLatestVersion(cliPackageName, 'latest');
     if (!semver.valid(latest))
       throw new Error('The package registry returned an invalid CLI version.');
-    if (this.locked) return this.getState();
+    if (this.options.work.closed) return this.getState();
     this.latestVersion = isNewerVersion(latest, cliVersion) ? latest : undefined;
     await rm(this.statePath, { force: true });
     return this.getState();
@@ -171,13 +150,13 @@ export class CliMaintenance {
     ) {
       throw new Error('Invalid CLI maintenance request');
     }
-    if (this.locked) return this.getState();
-    this.locked = true;
+    if (this.options.work.closed) return this.getState();
+    this.options.work.close();
     const receipt = path.join(this.directory, `${requestId}.json`);
     try {
       const previous = await this.readOperation(receipt);
       if (previous) {
-        this.locked = false;
+        this.options.work.open();
         return { ...(await this.getState()), operation: previous };
       }
       const state = await this.getState();
@@ -229,7 +208,7 @@ export class CliMaintenance {
         }
         await rm(configPath, { force: true });
         await rm(worker, { force: true });
-        this.locked = false;
+        this.options.work.open();
       };
       const log = await open(getLogPath(), 'a', 0o600);
       try {
@@ -271,7 +250,7 @@ export class CliMaintenance {
           await writeMaintenanceState(this.statePath, failed);
         }
       } finally {
-        this.locked = false;
+        this.options.work.open();
       }
       throw new Error(`CLI_MAINTENANCE_REJECTED: ${message}`, { cause: error });
     }

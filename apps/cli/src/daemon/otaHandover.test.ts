@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OtaHandover, type OtaHandoverOptions } from './otaHandover';
+import { WorkQueue } from './workQueue';
 
 let root: string;
 let entry: string;
@@ -26,49 +27,59 @@ const touchPointer = async (seconds: number) => {
 };
 
 const setup = (overrides: Partial<OtaHandoverOptions> = {}) => {
-  let locked = false;
-  const state = { connected: true, idle: true, next: '1.1.0' as string | undefined };
+  const state = { connected: true, next: '1.1.0' as string | undefined, terminals: 0 };
+  const work = new WorkQueue({
+    'agent run': () => 0,
+    'shell': () => 0,
+    'terminal': () => state.terminals,
+    'tunnel': () => 0,
+  });
   const options = {
     abandon: vi.fn(async () => {}),
     currentVersion: '1.0.0',
     entry,
     executable: process.execPath,
     isConnected: () => state.connected,
-    isIdle: () => state.idle,
-    lock: vi.fn(() => {
-      if (locked) return false;
-      locked = true;
-      return true;
-    }),
     log: vi.fn(),
     otaRoot: root,
     readVersion: vi.fn(async () => state.next),
     startDaemon: vi.fn(async () => 4242),
     takeoverTimeoutMs: 10,
-    unlock: vi.fn(() => {
-      locked = false;
-    }),
+    work,
     ...overrides,
   };
-  return { handover: new OtaHandover(options), options, state };
+  return { handover: new OtaHandover(options), options, state, work };
 };
 
 describe('OtaHandover', () => {
-  it('starts the next daemon once the connection is idle', async () => {
-    const { handover, options, state } = setup({
+  it('starts the next daemon only once the work queue is empty', async () => {
+    const { handover, options, state, work } = setup({
       startDaemon: vi.fn(() => new Promise<number>(() => {})),
     });
-    state.idle = false;
+    const endExecSession = work.hold('exec session');
+    state.terminals = 1;
 
     await handover.tick();
+    await handover.tick();
     expect(options.startDaemon).not.toHaveBeenCalled();
+    expect(work.closed).toBe(false);
     expect(options.readVersion).toHaveBeenCalledTimes(1);
+    // Said once, not on every check.
+    expect(
+      options.log.mock.calls.filter(
+        ([line]) => line === 'CLI 1.1.0 waits for: exec session, terminal.',
+      ),
+    ).toHaveLength(1);
 
-    state.idle = true;
+    endExecSession();
+    await handover.tick();
+    expect(options.startDaemon).not.toHaveBeenCalled();
+
+    state.terminals = 0;
     void handover.tick();
     await vi.waitFor(() => expect(options.startDaemon).toHaveBeenCalledTimes(1));
-    expect(options.lock).toHaveBeenCalled();
     expect(handover.inHandover).toBe(true);
+    await expect(work.run('request', async () => 'ran')).rejects.toThrow('updating or restarting');
     // The pointer did not move, so the version is not read again.
     expect(options.readVersion).toHaveBeenCalledTimes(1);
   });
@@ -80,27 +91,26 @@ describe('OtaHandover', () => {
     expect(options.startDaemon).not.toHaveBeenCalled();
   });
 
-  it('waits while disconnected or while a request holds the gate', async () => {
-    const lock = vi.fn(() => false);
-    const { handover, options, state } = setup({ lock });
+  it('waits while disconnected or while a restart already closed the queue', async () => {
+    const { handover, options, state, work } = setup();
     state.connected = false;
     await handover.tick();
-    expect(lock).not.toHaveBeenCalled();
+    expect(work.closed).toBe(false);
 
     state.connected = true;
+    work.close();
     await handover.tick();
-    expect(lock).toHaveBeenCalledTimes(1);
     expect(options.startDaemon).not.toHaveBeenCalled();
     expect(handover.inHandover).toBe(false);
   });
 
   it('keeps the connection and skips the version when the next daemon never takes over', async () => {
-    const { handover, options } = setup();
+    const { handover, options, work } = setup();
     await handover.tick();
 
     expect(options.startDaemon).toHaveBeenCalledTimes(1);
     expect(options.abandon).toHaveBeenCalledWith(4242);
-    expect(options.unlock).toHaveBeenCalledTimes(1);
+    expect(work.closed).toBe(false);
     expect(handover.inHandover).toBe(false);
 
     await handover.tick();
@@ -108,7 +118,7 @@ describe('OtaHandover', () => {
   });
 
   it('keeps the connection when the next daemon fails to start', async () => {
-    const { handover, options } = setup({
+    const { handover, options, work } = setup({
       startDaemon: vi.fn(async () => {
         throw new Error('Daemon startup timed out.');
       }),
@@ -116,7 +126,7 @@ describe('OtaHandover', () => {
     await handover.tick();
 
     expect(options.abandon).toHaveBeenCalledWith(undefined);
-    expect(options.unlock).toHaveBeenCalledTimes(1);
+    expect(work.closed).toBe(false);
     expect(options.log).toHaveBeenLastCalledWith(
       'Kept CLI 1.0.0; switching to 1.1.0 failed: Daemon startup timed out.',
     );

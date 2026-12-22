@@ -8,8 +8,8 @@ import { promisify } from 'node:util';
 import { buildDaemonArgs, type DaemonArgOptions } from '../commands/connect/daemonArgs';
 import { cliVersion } from '../pkg';
 import { desktopCliOtaRoot } from '../utils/desktopCliOta';
-import type { CliMaintenance } from './maintenance';
 import { isProcessAlive, spawnDaemon, writePid } from './manager';
+import type { WorkQueue } from './workQueue';
 
 /** How often the daemon looks at the desktop's cli pointer and entry. */
 const CHECK_INTERVAL_MS = 60_000;
@@ -27,10 +27,6 @@ export interface OtaHandoverOptions {
   executable: string;
   intervalMs?: number;
   isConnected: () => boolean;
-  /** Nothing in this process that a takeover would cut: shells, terminals, tunnels, agent runs. */
-  isIdle: () => boolean;
-  /** Holds new requests off while the next daemon starts; false when one is in flight. */
-  lock: () => boolean;
   log: (message: string) => void;
   otaRoot: string;
   /** The version a new call through the entry runs. */
@@ -38,13 +34,14 @@ export interface OtaHandoverOptions {
   /** Starts the next daemon through the entry and resolves with its pid after its preflight. */
   startDaemon: () => Promise<number>;
   takeoverTimeoutMs?: number;
-  unlock: () => void;
+  /** Closed while the next daemon starts, which it only can be when nothing is running. */
+  work: Pick<WorkQueue, 'open' | 'running' | 'tryClose'>;
 }
 
 /**
  * Moves a desktop-embedded `lh connect --daemon` onto the CLI version the desktop installed.
  *
- * Only when the connection is idle, the daemon starts the next one through the OTA entry. That
+ * Only when the work queue is empty, the daemon starts the next one through the OTA entry. That
  * one connects with the same connection id, the gateway closes this socket as `replaced`, and
  * this process exits from its `replaced` handler. If the next daemon fails to start or does not
  * take over in time, it is stopped, this one keeps the connection, and that version is skipped.
@@ -53,6 +50,8 @@ export class OtaHandover {
   private timer?: NodeJS.Timeout;
   private stamp?: string;
   private pending?: string;
+  /** The work last logged as holding the switch back. */
+  private waitingFor = '';
   private readonly failed = new Set<string>();
   private switching = false;
 
@@ -74,7 +73,7 @@ export class OtaHandover {
 
   async tick(): Promise<void> {
     if (this.switching) return;
-    const { currentVersion, isConnected, isIdle, log } = this.options;
+    const { currentVersion, isConnected, log } = this.options;
     try {
       // The pointer moves on an OTA install or rollback; the entry is rewritten on each desktop
       // launch, which can change the bundled CLI it falls back to.
@@ -84,9 +83,11 @@ export class OtaHandover {
         const next = await this.readVersion();
         this.pending = next && next !== currentVersion && !this.failed.has(next) ? next : undefined;
         if (this.pending)
-          log(`CLI ${this.pending} is installed; this connection switches to it once idle.`);
+          log(
+            `CLI ${this.pending} is installed; this connection switches to it once nothing is running.`,
+          );
       }
-      if (!this.pending || !isConnected() || !isIdle()) return;
+      if (!this.pending || !isConnected()) return;
       await this.handover(this.pending);
     } catch (error) {
       log(`CLI update check failed: ${(error as Error).message}`);
@@ -94,8 +95,12 @@ export class OtaHandover {
   }
 
   private async handover(version: string) {
-    const { abandon, currentVersion, lock, log, startDaemon, unlock } = this.options;
-    if (!lock()) return;
+    const { abandon, currentVersion, log, startDaemon, work } = this.options;
+    const waitingFor = work.running().join(', ');
+    if (waitingFor && waitingFor !== this.waitingFor)
+      log(`CLI ${version} waits for: ${waitingFor}.`);
+    this.waitingFor = waitingFor;
+    if (!work.tryClose()) return;
     this.switching = true;
     log(`Switching this connection from CLI ${currentVersion} to ${version}.`);
     let pid: number | undefined;
@@ -113,7 +118,7 @@ export class OtaHandover {
         log(`Could not stop the CLI ${version} daemon: ${(abandonError as Error).message}`),
       );
       this.switching = false;
-      unlock();
+      work.open();
       log(
         `Kept CLI ${currentVersion}; switching to ${version} failed: ${(error as Error).message}`,
       );
@@ -149,31 +154,20 @@ const samePath = (a: string, b: string) => {
   }
 };
 
-interface HandoverConnection {
-  readonly activeTunnelCount: number;
-  readonly connectionStatus: string;
-}
-
 /**
  * Starts the handover for this `lh connect` when it is a detached daemon run through the
  * desktop's OTA entry. A service or managed device is restarted by its own manager instead.
  */
 export const createDesktopOtaHandover = ({
   client,
-  countActiveTasks,
   log,
-  maintenance,
   options,
-  terminals,
-  workspaceClients,
+  work,
 }: {
-  client: HandoverConnection;
-  countActiveTasks: () => number;
+  client: { readonly connectionStatus: string };
   log: (message: string) => void;
-  maintenance: Pick<CliMaintenance, 'tryLock' | 'unlock'>;
   options: DaemonArgOptions & { daemonChild?: boolean; serviceChild?: boolean };
-  terminals: { readonly liveCount: number };
-  workspaceClients: () => HandoverConnection[];
+  work: WorkQueue;
 }): OtaHandover | undefined => {
   const otaRoot = desktopCliOtaRoot();
   const entry = process.argv[1];
@@ -197,15 +191,10 @@ export const createDesktopOtaHandover = ({
     entry,
     executable: process.execPath,
     isConnected: () => client.connectionStatus === 'connected',
-    isIdle: () =>
-      countActiveTasks() === 0 &&
-      terminals.liveCount === 0 &&
-      [client, ...workspaceClients()].every((connection) => connection.activeTunnelCount === 0),
-    lock: () => maintenance.tryLock(),
     log,
     otaRoot,
     startDaemon: () => spawnDaemon(buildDaemonArgs(options)),
-    unlock: () => maintenance.unlock(),
+    work,
   });
   handover.start();
   return handover;
