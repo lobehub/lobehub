@@ -5,16 +5,13 @@ import { useAgentStore } from '@/store/agent';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
-import Skill from './Skill';
 import Topic from './Topic';
 
 export enum ChatSidebarKey {
-  Skill = 'skill',
   Topic = 'topic',
 }
 
 const DEFAULT_EXPANDED: Record<string, boolean> = {
-  [ChatSidebarKey.Skill]: true,
   [ChatSidebarKey.Topic]: true,
 };
 
@@ -36,7 +33,6 @@ const Body = memo(() => {
       updateSystemStatus({
         expandAgentSidebarSectionsByAgent: {
           [agentId]: {
-            [ChatSidebarKey.Skill]: keys.includes(ChatSidebarKey.Skill),
             [ChatSidebarKey.Topic]: keys.includes(ChatSidebarKey.Topic),
           },
         },
@@ -53,7 +49,6 @@ const Body = memo(() => {
         value={expandedKeys}
         onValueChange={(next) => handleExpandedChange(next as string[])}
       >
-        {agentId && <Skill agentId={agentId} itemKey={ChatSidebarKey.Skill} />}
         <Topic
           expanded={expandedKeys.includes(ChatSidebarKey.Topic)}
           itemKey={ChatSidebarKey.Topic}
