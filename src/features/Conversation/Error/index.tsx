@@ -643,6 +643,10 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           return <OllamaSetupGuide id={data.id} />;
         }
 
+        case AgentRuntimeErrorType.OllamaCorsError: {
+          return <OllamaSetupGuide corsOnly id={data.id} />;
+        }
+
         case AgentRuntimeErrorType.OllamaBizError: {
           return (
             <OllamaBizError {...data} alertError={{ ...alertError, message: displayMessage }} />

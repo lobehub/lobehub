@@ -584,6 +584,23 @@ describe('ErrorMessageExtra', () => {
     });
   });
 
+  it('renders the CORS guide for an Ollama browser request blocked by cross-origin rules', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.OllamaCorsError' }}
+        data={{
+          error: { type: AgentRuntimeErrorType.OllamaCorsError } as any,
+          id: 'msg-ollama-cors',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('dynamic')).toBeInTheDocument();
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ corsOnly: true, id: 'msg-ollama-cors' }),
+    );
+  });
+
   it('withholds context compaction from members who can only view the conversation', () => {
     resourceAccessMock.canUseResource = false;
 

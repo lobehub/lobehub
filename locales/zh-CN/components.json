@@ -282,6 +282,7 @@
   "MultiImagesUpload.validation.imageCountExceeded": "图片数量超过限制",
   "OllamaSetupGuide.action.close": "关闭提示",
   "OllamaSetupGuide.action.start": "已安装",
+  "OllamaSetupGuide.cors.blocked": "Ollama 正在运行，但当前页面被阻止读取其响应。请配置 OLLAMA_ORIGINS 允许跨域访问，然后重启 Ollama。",
   "OllamaSetupGuide.cors.description": "因浏览器安全限制，你需要为 Ollama 进行跨域配置后方可正常使用。",
   "OllamaSetupGuide.cors.linux.env": "在 [Service] 部分下添加 `Environment`，添加 OLLAMA_ORIGINS 环境变量：",
   "OllamaSetupGuide.cors.linux.reboot": "重载 systemd 并重启 Ollama",

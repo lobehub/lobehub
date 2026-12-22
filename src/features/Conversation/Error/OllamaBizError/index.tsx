@@ -29,8 +29,8 @@ const OllamaBizError = memo<OllamaBizErrorProps>(({ alertError, error, id }) => 
   }
 
   // error of not enable model or not set the CORS rules
-  if (errorMessage?.includes('Failed to fetch')) {
-    return <SetupGuide id={id} />;
+  if (/failed to fetch|fetch failed/i.test(errorMessage ?? '')) {
+    return <SetupGuide corsOnly id={id} />;
   }
 
   // Without the alert the message would render empty.

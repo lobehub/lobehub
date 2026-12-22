@@ -327,6 +327,8 @@ export default {
   'MultiImagesUpload.validation.imageCountExceeded': 'Maximum number of images exceeded',
   'OllamaSetupGuide.action.close': 'Close prompt',
   'OllamaSetupGuide.action.start': 'Installed',
+  'OllamaSetupGuide.cors.blocked':
+    'Ollama is running, but this page is blocked from reading its response. Configure OLLAMA_ORIGINS to allow cross-origin access, then restart Ollama.',
   'OllamaSetupGuide.cors.description':
     'Due to browser security restrictions, you need to configure cross-origin settings for Ollama to function properly.',
   'OllamaSetupGuide.cors.linux.env':
