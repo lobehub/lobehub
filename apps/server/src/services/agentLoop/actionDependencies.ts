@@ -1,6 +1,3 @@
-import { eq, sql } from 'drizzle-orm';
-
-import { registeredTools, toolResults } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type Proposal,
@@ -10,6 +7,7 @@ import {
 import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import type { StoredAction } from './actionState';
+import { registeredTools } from './execution/toolRequests';
 import { decode, fenced, invalid } from './state';
 
 /** Dependency names are local to one model response. A provider can reuse a
@@ -109,15 +107,9 @@ export async function checkParents(
   const dependencies = proposal.call?.dependsOn.length;
   const serial = definition.ordered || definition.serializeBy;
   if (!dependencies && !serial) return;
-  const group = registeredTools(stored.originTurn, stored.registrationId);
-  const rows = await db
-    .select({
-      status: group.status,
-      proposal: group.proposal,
-      receipt: dependencies ? toolResults.receipt : sql<null>`null`,
-    })
-    .from(group)
-    .leftJoin(toolResults, eq(group.key, toolResults.id));
+  const rows = (await registeredTools(db, stored.originTurn, stored.registrationId)).map(
+    (item) => ({ ...item, receipt: item.receipt ?? null }),
+  );
   if (dependencies) requireReceipts(proposal, rows);
   if (!serial) return;
   for (const row of rows) {

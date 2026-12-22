@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTask } from '../daemon/taskRegistry';
 import { runDelegatedAgent } from './delegatedRun';
+import { DelegatedTransport } from './delegatedTransport';
 
 const operationId = 'op_go_' + 'e'.repeat(32);
 const toolCallId =
@@ -52,8 +53,102 @@ function fixture() {
   return { request, args, client };
 }
 describe('delegated agent process', () => {
+  it('forwards a scoped steer by IPC, with images and cancellation but without credentials in the child', async () => {
+    const { request, client } = fixture();
+    const script = path.join(home, 'steering-child.mjs');
+    await writeFile(
+      script,
+      `
+      import {randomUUID} from 'node:crypto';
+      import {once} from 'node:events';
+      for await (const _ of process.stdin) {}
+      if(process.env.LOBEHUB_JWT || process.env.LOBEHUB_CLI_API_KEY) process.exit(3);
+      const exchange = async body => {
+        const id = randomUUID();
+        process.send({id,body});
+        const [answer] = await once(process, 'message');
+        if(answer.id !== id || !answer.steering) process.exit(4);
+        return answer.steering;
+      };
+      const poll = {mode:'steer',acceptsControl:true,acceptsImages:true};
+      const {message} = await exchange(poll);
+      if(message.imageList[0].id!=='pic' || message.content!=='follow') process.exit(5);
+      const {control} = await exchange(poll);
+      await exchange({mode:'steerControl',controlId:control.id,report:{status:'ok',data:{cancelled:true}}});
+      await exchange({mode:'returnSteer',messageId:message.messageId});
+      const operationId = process.argv[process.argv.indexOf('--operation-id')+1];
+      console.log(JSON.stringify({type:'stream_start',operationId,stepIndex:0,timestamp:1,data:{}}));
+    `,
+    );
+    const bodies: Record<string, unknown>[] = [];
+    const control = {
+      id: randomUUID(),
+      command: 'cancel_steer',
+      createdAt: Date.now(),
+      params: { messageId: 'msg-a' },
+    };
+    const message = {
+      content: 'follow',
+      messageId: 'msg-a',
+      imageList: [{ id: 'pic', url: '/image' }],
+    };
+    const server = createServer(async (req, res) => {
+      let raw = '';
+      for await (const part of req) raw += part;
+      const body = JSON.parse(raw);
+      bodies.push(body);
+      const steering =
+        body.mode === 'steer'
+          ? bodies.length === 2
+            ? { message }
+            : { message: null, control }
+          : undefined;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({
+          steering,
+          topicId: 'topic',
+          sourceSeq: body.mode === 'batch' ? 1 : (body.sourceSeq ?? 0),
+          finishReason: body.finishReason,
+        }),
+      );
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing local address');
+    try {
+      await runDelegatedAgent(
+        request,
+        {
+          client,
+          deviceId: 'device',
+          getAuth: () => ({
+            serverUrl: 'http://127.0.0.1:' + address.port,
+            tokenType: 'apiKey',
+            token: 'local-test',
+          }),
+        },
+        [script],
+      );
+      expect(bodies.map(({ mode }) => mode)).toEqual([
+        'claim',
+        'steer',
+        'steer',
+        'steerControl',
+        'returnSteer',
+        'batch',
+        'finish',
+      ]);
+      expect(new Set(bodies.map(({ producerId }) => producerId)).size).toBe(1);
+      expect(bodies.at(-1)).toMatchObject({ finishReason: 'stop' });
+    } finally {
+      server.close();
+    }
+  });
+
   it('claims before spawn, retries the same failed HTTP exchange, repairs only the suffix, and seals before completion', async () => {
     const { request, args, client } = fixture();
+    request.toolCall.arguments = JSON.stringify({ ...args, fileIds: ['picture', 'note'] });
     const batches: string[] = [];
     const modes: string[] = [];
     let credentialOk = true;
@@ -64,6 +159,7 @@ describe('delegated agent process', () => {
       const op=process.argv[process.argv.indexOf('--operation-id')+1];
       let raw='';
       for await(const part of process.stdin)raw+=part;
+      if(!raw.includes('fixture.invalid/image')||!raw.includes('fixture.invalid/note')||process.argv.join(' ').includes('fixture.invalid'))process.exit(4);
       if(!raw.includes('input-on-stdin')||process.argv.includes('--topic')||process.argv.join(' ').includes('input-on-stdin')||
          process.env.LOBEHUB_JWT||process.env.LOBEHUB_CLI_API_KEY||!process.argv.includes('jsonl'))process.exit(3);
       const lines=[{chunkType:'text',content:'abc',snapshotMode:'replace',snapshotSeq:1},
@@ -84,7 +180,28 @@ describe('delegated agent process', () => {
         credentialOk = false;
       const json = (value: object) =>
         res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
-      if (body.mode === 'claim') return json({ topicId: 'topic', sourceSeq: 0 });
+      if (body.mode === 'claim')
+        return json({
+          topicId: 'topic',
+          sourceSeq: 0,
+          attachments: {
+            images: [
+              {
+                id: 'picture',
+                url: 'https://fixture.invalid/image?X-Amz-Signature=fixture-private',
+              },
+            ],
+            files: [
+              {
+                id: 'note',
+                name: 'note.txt',
+                fileType: 'text/plain',
+                size: 9,
+                url: 'https://fixture.invalid/note?X-Amz-Signature=fixture-private',
+              },
+            ],
+          },
+        });
       if (body.mode === 'batch') {
         batches.push(raw);
         if (batches.length === 1) {
@@ -116,6 +233,7 @@ describe('delegated agent process', () => {
         [script],
       );
       expect(credentialOk).toBe(true);
+      expect(batches.join('')).not.toContain('fixture.invalid');
       expect(modes).toEqual(['claim', 'batch', 'batch', 'batch', 'finish']);
       expect(batches[0]).toEqual(batches[1]);
       expect(JSON.parse(batches[2]).events).toMatchObject([
@@ -138,6 +256,43 @@ describe('delegated agent process', () => {
     } finally {
       server.closeAllConnections();
       server.close();
+    }
+  });
+  it('closes a claim with incomplete attachments without running the child', async () => {
+    const { request, args, client } = fixture();
+    request.toolCall.arguments = JSON.stringify({ ...args, fileIds: ['missing'] });
+    const claim = vi
+      .spyOn(DelegatedTransport.prototype, 'claim')
+      .mockResolvedValue({ attachments: undefined, topicId: 'topic' });
+    const result = {
+      success: false,
+      content: '',
+      state: { sessionId: args.sessionId, sourceSeq: 0, finishReason: 'error' as const },
+    };
+    const seal = vi.spyOn(DelegatedTransport.prototype, 'seal').mockResolvedValue(result);
+    try {
+      await runDelegatedAgent(
+        request,
+        {
+          client,
+          deviceId: 'device',
+          getAuth: () => ({
+            serverUrl: 'http://127.0.0.1',
+            tokenType: 'apiKey',
+            token: 'local-test',
+          }),
+        },
+        [path.join(home, 'unavailable.mjs')],
+      );
+      expect(seal).toHaveBeenCalledExactlyOnceWith('error');
+      expect(client.sendToolCallResponse).toHaveBeenCalledExactlyOnceWith({
+        requestId: request.requestId,
+        result,
+      });
+      expect(client.reportToolCallCompletion).not.toHaveBeenCalled();
+    } finally {
+      claim.mockRestore();
+      seal.mockRestore();
     }
   });
   it('rejects commands, alternate sessions, and non-account tokens before starting any process', async () => {

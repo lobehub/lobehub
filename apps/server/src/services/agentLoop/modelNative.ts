@@ -88,7 +88,7 @@ export class NativePolicy {
         }
         if (item.type === 'tool_search_call') {
           if (
-            this.#changes?.expected !== 'tool_search' ||
+            !this.#changes?.expected ||
             item.execution !== 'client' ||
             typeof item.call_id !== 'string' ||
             !item.call_id ||
@@ -126,13 +126,19 @@ export class NativePolicy {
         }
       }
     }
+    if (
+      !this.#actual &&
+      Array.isArray(body.messages) &&
+      this.#changes?.verifyResultDeclarations(body.messages, remaining)
+    )
+      this.#actual = 'tool_result';
     // Never let a fallback silently discard a selected definition.
     if (remaining.size && this.#changes) this.#reject('native_tools_disabled');
     this.#mode = mode;
   };
   #check(kind: AnchorMode, mode: Mode, tools: unknown, remaining: Set<string>) {
     if (
-      this.#changes?.expected !== kind ||
+      !this.#changes?.expected ||
       !Array.isArray(tools) ||
       !tools.length ||
       !localTools(mode, tools, remaining)
@@ -158,6 +164,7 @@ export class NativePolicy {
     const named = {
       additional_tools: /\badditional_tools\b/i,
       tool_addition: /\b(?:tool_addition|inline-tools|tool_definition)\b/i,
+      tool_result: /\btools_added\b/i,
       tool_search: /\btool_search(?:_output|_call)?\b/i,
     };
     if (!named[this.#actual].test(text)) return false;

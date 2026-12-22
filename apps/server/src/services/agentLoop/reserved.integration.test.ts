@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -239,11 +241,7 @@ describe('host reservation promotion', () => {
   });
   it('returns the temporary admission after a failed promotion and permits a clean retry', async () => {
     await expect(send({ ...input, fileIds: ['missing'] })).rejects.toBeTruthy();
-    const [prior] = await db
-      .select({ phase: reservations.phase })
-      .from(reservations)
-      .where(eq(reservations.turnId, operationId));
-    expect(prior.phase).toBe('released');
+    expect(reservations(userId).filter((entry) => entry.turnId === operationId)).toEqual([]);
     expect((await send(input)).operationId).toBe(operationId);
     await expect(store.acquire(acquireRequest(operationId))).resolves.toMatchObject({
       settled: false,

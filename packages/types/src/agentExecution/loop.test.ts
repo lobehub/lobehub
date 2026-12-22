@@ -72,13 +72,13 @@ describe('loop v1 input validation', () => {
       loopCommandInputSchema.safeParse({ ...key, kind: 'switch', model: 'm', provider: 'p' })
         .success,
     ).toBe(true);
-    expect(loopCommandInputSchema.safeParse({ ...key, kind: 'steer', text: '' }).success).toBe(
-      false,
-    );
+    expect(
+      loopCommandInputSchema.safeParse({ ...key, kind: 'steer', text: 'try this' }).success,
+    ).toBe(false);
     expect(
       loopCommandInputSchema.safeParse({ ...key, kind: 'followUp', text: 'please continue' })
         .success,
-    ).toBe(true);
+    ).toBe(false);
   });
   it('requires the original argument digest to claim an action', () => {
     const key = { claimId: 'c', target: 'tab', version: 1 };

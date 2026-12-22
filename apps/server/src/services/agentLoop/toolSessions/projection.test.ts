@@ -1,9 +1,13 @@
+import { create } from '@bufbuild/protobuf';
+import { AgentRuntime, GeneralChatAgent } from '@lobechat/agent-runtime';
 import { describe, expect, it } from 'vitest';
 
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { PlanSchema, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { connectorPolicies } from '@/server/services/aiAgent/pipeline/toolDiscovery/connectorPolicy';
 
+import { evaluateIntervention } from '../intervention';
 import { projectTools } from '../plan';
 
 const deployment = {
@@ -88,16 +92,95 @@ describe('Device MCP routing', () => {
       },
     ]);
   });
-  it.each([
-    { crudType: 'write' },
-    { permission: 'needs_approval' },
-    { metadata: null },
-    { metadata: { annotations: { readOnlyHint: true, destructiveHint: true } } },
-    { metadata: { annotations: { readOnlyHint: true }, mandatoryApproval: true } },
-  ])('requires a decision for %j', (overrides) => {
-    expect(projectTools(installed(overrides), deployment)).toMatchObject([
-      { executor: 'mcp', approvalRequired: true },
-    ]);
+  // Transport read grants require explicit, non-contradictory evidence.
+  // Approval is a separate decision made against the legacy manifest and
+  // each call's arguments. An auto connector need not declare a read.
+  const agent = new GeneralChatAgent({
+    operationId: 'mcp-check',
+    agentConfig: { maxSteps: 4 },
+    modelRuntimeConfig: { model: 'test', provider: 'local' },
+  });
+  const modes = ['manual', 'allow-list', 'auto-run', 'headless'] as const;
+  const cases = [
+    { row: { crudType: 'write' }, readOnly: false, rule: null },
+    { row: { metadata: null }, readOnly: false, rule: null },
+    {
+      row: { metadata: { annotations: { readOnlyHint: true, destructiveHint: true } } },
+      readOnly: false,
+      rule: null,
+    },
+    { row: { permission: 'needs_approval' }, readOnly: true, rule: 'required' },
+    {
+      row: { metadata: { annotations: { readOnlyHint: true }, mandatoryApproval: true } },
+      readOnly: true,
+      rule: 'always',
+    },
+    {
+      row: { permission: 'needs_approval', metadata: { mandatoryApproval: true } },
+      readOnly: false,
+      rule: 'always',
+    },
+  ];
+  describe.each(modes)('synced MCP intervention under %s', (approvalMode) => {
+    it.each(cases)('matches the installed manifest for $row', async ({ row, readOnly, rule }) => {
+      const source = installed(row);
+      const [tool] = projectTools(source, deployment);
+      expect(tool).toMatchObject({
+        executor: 'mcp',
+        readOnly,
+        approvalRequired: !!rule,
+        interventionJson: JSON.stringify(rule),
+      });
+      const config = { approvalMode, allowList: rule === 'always' ? ['fixture/ask'] : [] };
+      const plan = create(PlanSchema, { interventionJson: JSON.stringify(config), tools: [tool] });
+      const call = create(ToolCallSchema, { id: 'ask', name: tool.name, argumentsJson: '{}' });
+      const actual = await evaluateIntervention(plan, tool, call);
+      const legacy = await agent.runner(
+        {
+          phase: 'llm_result',
+          payload: {
+            hasToolsCalling: true,
+            parentMessageId: 'prior',
+            toolsCalling: [
+              {
+                id: call.id,
+                identifier: 'fixture',
+                apiName: 'ask',
+                arguments: call.argumentsJson,
+                type: 'mcp',
+              },
+            ],
+          },
+          session: { sessionId: 'test', messageCount: 0, status: 'running', stepCount: 0 },
+        },
+        AgentRuntime.createInitialState({
+          operationId: 'mcp-check',
+          userInterventionConfig: config,
+          messages: [],
+          status: 'running',
+          stepCount: 0,
+          operationToolSet: {
+            enabledToolIds: ['fixture'],
+            manifestMap: source.toolManifestMap,
+            sourceMap: source.toolSourceMap,
+            tools: source.tools ?? [],
+          },
+        }),
+      );
+      const kind = (Array.isArray(legacy) ? legacy[0] : legacy).type;
+      expect(kind).toBe(
+        {
+          approved: 'call_tool',
+          pending: 'request_human_approve',
+          rejected: 'resolve_blocked_tools',
+        }[actual.status],
+      );
+      if (rule === 'always')
+        expect(actual.status).toBe(approvalMode === 'headless' ? 'rejected' : 'pending');
+      else if (approvalMode === 'allow-list' || (approvalMode === 'manual' && rule === 'required'))
+        expect(actual.status).toBe('pending');
+      else expect(actual.status).toBe('approved');
+    });
   });
   it('rejects unavailable, ambiguous and mismatched connector sources', () => {
     expect(projectTools(installed({ permission: 'disabled' }), deployment)).toEqual([]);

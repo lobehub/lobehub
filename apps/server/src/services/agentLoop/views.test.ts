@@ -40,7 +40,6 @@ function fixture() {
       historyRev: 10,
       phase: 'dispatched',
       workerId: 'worker-1',
-      checkpointStoreId: 'local',
       assistantMessageId: 'assistant',
     },
     db: {},
@@ -82,9 +81,9 @@ describe('scoped live snapshot handoff', () => {
     });
     expect(JSON.stringify(result)).not.toMatch(/private|worker-1/);
   });
-  it('does not forward a local journal worker ID', async () => {
+  it('omits the worker ID before a live lease exists', async () => {
     const turn = fixture();
-    delete turn.state.checkpointStoreId;
+    delete turn.state.workerId;
     await snapshot(turn, deployment, caller);
     expect(deps.getSnapshot.mock.calls[0][0].workerId).toBeUndefined();
   });

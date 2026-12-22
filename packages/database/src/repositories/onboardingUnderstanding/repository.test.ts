@@ -5,7 +5,7 @@ import type {
   UnderstandingAnalysis,
 } from '@lobechat/types';
 import { eq, inArray } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { UserPersonaModel } from '../../models/userMemory/persona';
@@ -19,6 +19,7 @@ import {
   workspaces,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { type DeletionScope, registerLoopDeletion } from '../../utils/loopDeletion';
 import {
   OnboardingUnderstandingRepository,
   StaleUnderstandingRevisionError,
@@ -221,6 +222,34 @@ describe('OnboardingUnderstandingRepository', () => {
       sourceFingerprint: 'github@1',
       status: 'failed',
     });
+  });
+
+  afterEach(() => registerLoopDeletion());
+
+  it('prepares deletion only for writing threads in this user and topic', async () => {
+    await repository.initialize(topicId, sessionId, ['github']);
+    const writing = { onboardingUnderstanding: { kind: 'writing' as const } };
+    await db.insert(threads).values([
+      { id: 'writing', topicId, userId, type: 'standalone', metadata: writing },
+      { id: 'regular', topicId, userId, type: 'standalone' },
+      { id: 'foreign', topicId, userId: otherUserId, type: 'standalone', metadata: writing },
+    ]);
+    const events: DeletionScope[] = [];
+    registerLoopDeletion(async (tx, scope) => {
+      expect(
+        await tx.select({ id: threads.id }).from(threads).where(eq(threads.id, 'writing')),
+      ).toHaveLength(1);
+      events.push(scope);
+    });
+    await repository.removeForReset(topicId);
+    expect(events).toEqual([{ threadIds: ['writing'] }]);
+    expect(
+      await db
+        .select({ id: threads.id })
+        .from(threads)
+        .where(eq(threads.topicId, topicId))
+        .orderBy(threads.id),
+    ).toEqual([{ id: 'foreign' }, { id: 'regular' }]);
   });
 
   /** @example A fresh onboarding run cannot inherit completed starter-task recommendations. */

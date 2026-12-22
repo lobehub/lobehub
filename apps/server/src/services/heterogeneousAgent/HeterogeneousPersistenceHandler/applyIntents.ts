@@ -27,26 +27,21 @@ const reportTurnUsage = (
   subagent: boolean,
 ) => {
   const { userId, workspaceId } = deps;
-  if (!userId || !intent.usage) return;
-  const report = {
-    messageId: intent.messageId,
-    model: intent.model,
-    provider: intent.provider,
-    subagent,
-    usage: intent.usage,
-  };
-  if (deps.delegated) {
-    deps.delegated.recordUsage(report);
-  } else {
-    afterUnscoped(() =>
-      onHeteroTurnUsage({
-        ...report,
-        operationId: state.operationId,
-        userId,
-        workspaceId,
-      }),
-    );
-  }
+  // Delegated coding plans are metered at /coding on every proxy request.
+  // Keep device-reported tokens on the message for display only.
+  if (deps.delegated || !userId || !intent.usage) return;
+  afterUnscoped(() =>
+    onHeteroTurnUsage({
+      messageId: intent.messageId,
+      model: intent.model,
+      operationId: state.operationId,
+      provider: intent.provider,
+      subagent,
+      usage: intent.usage,
+      userId,
+      workspaceId,
+    }),
+  );
 };
 
 export async function applyMainIntent(

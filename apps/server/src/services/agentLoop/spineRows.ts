@@ -26,14 +26,21 @@ type Options = {
   versions?: Map<string, string>;
 };
 
-type Row = Pick<
+export type Row = Pick<
   TopicTranscriptMessage,
   'id' | 'threadId' | 'parentId' | 'content' | 'role' | 'provider' | 'toolCallId'
 > & {
   // Read raw JSON here. The projection validates it before sending any tool calls.
   metadata: unknown;
+  agentId?: string | null;
+  model?: string | null;
+  pluginType?: string | null;
+  createdAt?: Date;
+  updatedAt?: Date;
   tools: unknown;
   todo?: unknown;
+  images?: unknown;
+  activatedTools?: unknown;
   apiName?: string | null;
   identifier?: string | null;
   selectionVersion?: string;
@@ -54,9 +61,24 @@ function columns({ actor, omissions, versions, projection }: Options) {
       privateReasoning: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'content'), false)`,
       privateSignature: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'signature'), false)`,
     }),
+    ...(!todos && {
+      agentId: messages.agentId,
+      model: messages.model,
+      pluginType: messagePlugins.type,
+      createdAt: messages.createdAt,
+      updatedAt: messages.updatedAt,
+      activatedTools: sql<unknown>`CASE WHEN ${messages.role}='tool' AND ${messagePlugins.userId}=${actor}
+        AND ${messagePlugins.identifier}='lobe-activator' AND ${messagePlugins.apiName}='activateTools'
+        AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
+        THEN ${messagePlugins.state}->'activatedTools' END`,
+      images: sql<unknown>`CASE WHEN ${messages.role}='tool'
+        AND ${messagePlugins.userId}=${messages.userId}
+        AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
+        THEN ${messagePlugins.state}->'images' END`,
+    }),
+    apiName: messagePlugins.apiName,
+    identifier: messagePlugins.identifier,
     ...(todos && {
-      apiName: messagePlugins.apiName,
-      identifier: messagePlugins.identifier,
       todo: sql<unknown>`CASE WHEN ${messages.role}='tool'
         AND ${messagePlugins.userId}=${messages.userId}
         AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}

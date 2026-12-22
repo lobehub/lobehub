@@ -138,7 +138,9 @@ export async function prepareAnthropicToolChanges(
   const body = await build(payload);
   const ordinary = { body, headers: options?.requestHeaders };
   if (
-    process.env.ANTHROPIC_ENABLE_INLINE_TOOLS !== '1' ||
+    ['0', 'off', 'false'].includes(
+      process.env.ANTHROPIC_ENABLE_INLINE_TOOLS?.toLowerCase() ?? '',
+    ) ||
     !options?.getToolActivationContext ||
     !payload.tools?.length ||
     payload.enabledContextCaching === false ||

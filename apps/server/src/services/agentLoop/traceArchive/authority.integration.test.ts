@@ -42,18 +42,24 @@ const root = archiveRoot(JSON.stringify([workspaceId, userId]), id);
 const key = root + 'snapshot-2.json.zst';
 const legacyKey = 'agent-traces/' + agentId + '/' + topicId + '/' + legacy + '.json.zst';
 const binding = { agentId, topicId, userId, workspaceId, threadId: null, sourceMessageId };
-const header = {
-  covered: 3,
-  expected: 3,
-  expiresAt: Date.now() + 100000,
-  format: 2,
-  received: 3,
-  ref: 'manifest',
-  revision: 2,
+const ref = '1'.repeat(64);
+const published = {
+  operationId: id,
+  ref,
+  version: ref,
+  root,
+  revision: 2n,
   state: 'ready',
+  expiresAtMs: BigInt(Date.now() + 1000000),
+  coveredSeq: 3n,
+  acceptedSeq: 3n,
+  expectedSeq: 3n,
+  exportKey: key,
 };
-const loop = { deploymentId, tracePolicy: 'full', generation: 1 };
-const item = { id, version: 2, key, ref: 'manifest' };
+const loop = { deploymentId, traceRef: root, tracePolicy: 'full', generation: 1 };
+const item = { id, version: 2, key, ref };
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock('./publications', () => ({ lookupTracePublications: lookup }));
 const post = (items: unknown[], changes: object = {}, secret = token) =>
   app.request('/internal/trace-access', {
     method: 'POST',
@@ -75,6 +81,7 @@ const check = async (items: unknown[] = [item], purpose = 'snapshot') => {
 const update = (changes: Partial<typeof op.$inferInsert>) =>
   db.update(op).set(changes).where(eq(op.id, id));
 beforeEach(async () => {
+  lookup.mockResolvedValue({ items: [published] });
   for (const [k, v] of Object.entries({
     APP_URL: 'http://localhost:3010',
     LOOP_DEPLOYMENT_ID: deploymentId,
@@ -116,9 +123,8 @@ beforeEach(async () => {
     {
       ...base,
       id,
-      traceS3Key: key,
       appContext: { sourceBinding: sourceBinding(base), sourceMessageId },
-      metadata: { loop, loopTrace: header },
+      metadata: { loop },
     },
     { ...base, id: legacy, traceS3Key: legacyKey },
   ]);
@@ -178,10 +184,10 @@ describe('DC trace authorization on the primary', () => {
     expect(await check([{ id, binding }], 'metadata')).toEqual({ allowed: [] });
     await db.update(messages).set({ isDeleted: null }).where(eq(messages.id, sourceMessageId));
     await update({
-      metadata: { loop: { ...loop, agentShare: { visitorUserId: userId } }, loopTrace: header },
+      metadata: { loop: { ...loop, agentShare: { visitorUserId: userId } } },
     });
     expect(await check()).toEqual({ allowed: [] });
-    await update({ metadata: { loop, loopTrace: header } });
+    await update({ metadata: { loop } });
     await db.update(topics).set({ senderId: userId }).where(eq(topics.id, topicId));
     expect(await check()).toEqual({ allowed: [] });
   });
@@ -209,6 +215,45 @@ describe('DC trace authorization on the primary', () => {
     }
   });
 
+  it('authorizes the first published export and supersedes it without a database update', async () => {
+    const stable = root + 'snapshot.json.zst';
+    await update({ traceS3Key: stable });
+    for (const [exportKey, exportRevision] of [
+      [stable, 0],
+      [key, 2],
+    ] as const) {
+      lookup.mockResolvedValue({ items: [{ ...published, exportKey }] });
+      expect(await check([{ ...item, key: exportKey }])).toEqual({ allowed: [id] });
+      expect(await check([{ ...item, key: exportKey === key ? stable : key }])).toEqual({
+        allowed: [],
+      });
+      const status = await post([{ id }], { purpose: 'status', lookup: true });
+      expect(await status.json()).toMatchObject({
+        publications: [{ id, exported: true, exportRevision }],
+      });
+    }
+  });
+  it('rechecks the frozen tenant namespace and hides false or stale coverage', async () => {
+    const { currentGoSnapshot, currentGoSnapshots } = await import('./authority');
+    expect(await currentGoSnapshot(db, id, deploymentId)).toBe(key);
+    expect(await currentGoSnapshots(db, [id, id, legacy], deploymentId)).toEqual(
+      new Map([[id, key]]),
+    );
+    for (const changes of [
+      { state: 'revoked' },
+      { expectedSeq: 5n },
+      { exportKey: legacyKey },
+      { root: root + 'other/' },
+      { ref: 'x' },
+    ]) {
+      lookup.mockResolvedValue({ items: [{ ...published, ...changes }] });
+      expect(await currentGoSnapshot(db, id, deploymentId)).toBeUndefined();
+      expect(await check()).toEqual({ allowed: [] });
+    }
+    lookup.mockResolvedValue({ items: [published] });
+    await update({ metadata: { loop: { ...loop, traceRef: 'agent-traces/v1/foreign/' } } });
+    expect(await check()).toEqual({ allowed: [] });
+  });
   it('requires a binding on every Go source, and original null evidence on historical topic-less traces', async () => {
     await update({ appContext: { sourceMessageId } });
     expect(await check()).toEqual({ allowed: [] });
@@ -228,10 +273,11 @@ describe('DC trace authorization on the primary', () => {
       { accessRevoked: true },
       { deploymentId: 'other' },
     ]) {
-      await update({ metadata: { loop: { ...loop, ...changes }, loopTrace: header } });
+      await update({ metadata: { loop: { ...loop, ...changes } } });
       expect(await check()).toEqual({ allowed: [] });
     }
-    await update({ metadata: { loop, loopTrace: { ...header, expiresAt: 1 } } });
+    await update({ metadata: { loop } });
+    lookup.mockResolvedValue({ items: [{ ...published, expiresAtMs: 1n }] });
     expect(await check()).toEqual({ allowed: [] });
   });
 });

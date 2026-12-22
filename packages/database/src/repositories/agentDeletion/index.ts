@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import { RESERVED_AGENT_SLUGS } from '../../models/agent/constants';
 import { type AgentModelContext, createAgentModelContext } from '../../models/agent/context';
@@ -9,6 +9,7 @@ import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/
 import type { FileItem } from '../../schemas';
 import { agents, agentsToSessions, sessions } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { loopDeleteFilter, prepareLoopDeletion } from '../../utils/loopDeletion';
 import {
   type AgentStorageReleaseOptions,
   AgentStorageReleaseRepository,
@@ -35,6 +36,8 @@ const deleteAgent = async (
       .where(and(eq(agents.id, agentId), ctx.ownership()))
       .for('update');
 
+    if (!locked) return { releasedFiles: [] };
+
     // Builtins (the inbox, the agent builders) are provisioned per user and
     // carry `virtual` exactly like a group's own members. Deleting one takes
     // its linked session and every conversation with it, and nothing can
@@ -43,7 +46,7 @@ const deleteAgent = async (
     // `AgentDeletionRepository.deleteAgent`; paths that
     // delete `agents` rows directly (e.g. the OpenAPI `migrateSessionTo`
     // delete) bypass it.
-    if (locked?.slug && RESERVED_AGENT_SLUGS.has(locked.slug)) {
+    if (locked.slug && RESERVED_AGENT_SLUGS.has(locked.slug)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'A builtin agent cannot be deleted',
@@ -91,7 +94,7 @@ const deleteAgent = async (
       ctx.userId,
       ctx.workspaceId,
     ).deleteAgents(
-      locked ? [agentId] : [],
+      [agentId],
       async () => {
         // 2. Delete links in agentsToSessions
         await trx
@@ -100,13 +103,17 @@ const deleteAgent = async (
 
         // 3. Delete associated sessions (this will cascade delete messages, topics, etc.)
         if (sessionIds.length > 0) {
-          await trx
-            .delete(sessions)
-            .where(and(inArray(sessions.id, sessionIds), ctx.sessionsOwnership()));
+          const filter = await loopDeleteFilter(
+            trx,
+            sessions,
+            and(inArray(sessions.id, sessionIds), ctx.sessionsOwnership()),
+          );
+          await trx.delete(sessions).where(filter);
         }
 
         // 4. Delete the agent itself, keeping what sits in topics that outlive it
         await detachFromSurvivingTopics({ db }, [agentId]);
+        await prepareLoopDeletion(trx, { agentIds: [agentId] });
         await trx.delete(agents).where(and(eq(agents.id, agentId), ctx.ownership()));
       },
       { ...options, extraScope: { sessionIds } },
@@ -132,6 +139,7 @@ const batchDelete = async (
       .select({ id: agents.id })
       .from(agents)
       .where(and(ctx.ownership(), inArray(agents.id, agentIds)))
+      .orderBy(asc(agents.id))
       .for('update');
     const ownedIds = owned.map((row) => row.id);
     if (ownedIds.length === 0) return { releasedFiles: [] };
@@ -142,7 +150,10 @@ const batchDelete = async (
       ctx.workspaceId,
     ).deleteAgents(
       ownedIds,
-      () => trx.delete(agents).where(and(ctx.ownership(), inArray(agents.id, ownedIds))),
+      async () => {
+        await prepareLoopDeletion(trx, { agentIds: ownedIds });
+        return trx.delete(agents).where(and(ctx.ownership(), inArray(agents.id, ownedIds)));
+      },
       options,
     );
 

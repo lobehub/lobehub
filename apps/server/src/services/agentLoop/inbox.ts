@@ -2,25 +2,21 @@ import { create } from '@bufbuild/protobuf';
 import type { AgentSenderMetadata, LoopCommandInput, LoopCommandResult } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
-import { acceptInput, commandKey, commands } from '@/database/models/agentTurn/commands';
-import { releaseWait } from '@/database/models/agentTurn/waits';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { change } from './controlReceipt';
-import { deliver, enqueue } from './delivery';
-import { currentUsage, type MeterStop } from './external/usage';
-import { writeOutcome } from './outcome';
-import { switchRoute } from './plan';
-import { resolveRelay } from './sender';
-import { attemptIdFor, encode, fenced, type LockedTurn, reused, scopeKey, sha256 } from './state';
-import { acceptAfterSeal } from './successor';
+import { enqueue } from './delivery';
+import { bindRuntime, connection, records } from './execution';
+import { readWait, releaseWait } from './execution/waits';
+import { change } from './mutation';
+import { prepareSwitch } from './plan';
+import { fenced, type LockedTurn, reused, sha256 } from './state';
 import { assertStillAuthorized, controlledTurn, readPlan, writeState } from './transaction';
 
 export async function replay(
@@ -29,158 +25,149 @@ export async function replay(
   digest: string,
 ): Promise<LoopCommandResult | undefined> {
   const { db, row } = turn;
-  const [entry] = await db
-    .select({
-      digest: commands.digest,
-      seq: commands.seq,
-      turnId: commands.turnId,
-      successorTurnId: commands.successorTurnId,
-    })
-    .from(commands)
-    .where(eq(commands.id, commandKey(scopeKey(row), commandId)));
-  if (!entry) return;
-  if ((entry.turnId !== row.id && entry.successorTurnId !== row.id) || entry.digest !== digest)
-    reused();
-  return { acceptedSeq: entry.seq, duplicate: true, turnId: entry.successorTurnId ?? row.id };
+  const record = await records(db, row.id).get<{ digest: string; seq: number; turnId: string }>(
+    'command',
+    commandId,
+  );
+  if (!record) return;
+  const { data } = record;
+  if (data.digest !== digest) reused();
+  return { acceptedSeq: data.seq, duplicate: true, turnId: data.turnId };
 }
 
 export async function appendCommand(
   turn: LockedTurn,
   input: Command,
   digest: string,
-  agentSender?: AgentSenderMetadata,
-  inline?: { epoch: bigint; signal: AbortSignal },
+  _sender?: AgentSenderMetadata,
+  _inline?: { epoch: bigint; signal: AbortSignal },
 ) {
   const { db, row, state } = turn;
   if (state.phase === 'committed') fenced();
-  const seq = state.acceptedSeq + 1;
-  input.seq = BigInt(seq);
-  input.acceptedAtMs = BigInt(Date.now());
-  const [entry] = await acceptInput(db, row, {
-    command: encode(CommandSchema, input),
-    resultOf: input.kind === 'receipt' ? input.action?.proposal?.actionId : undefined,
-    agentSender,
-    commandId: input.commandId,
-    digest,
-    kind: input.kind,
-    scopeKey: scopeKey(row),
-    seq,
+  const lateRejection =
+    input.kind === 'decision' &&
+    input.action?.status === 'rejected' &&
+    input.action.proposal?.originTurn !== row.id;
+  const parked = state.phase === 'parked' && input.kind !== 'followUps' && !lateRejection;
+  const result = await connection(db).dispatch.append({
     turnId: row.id,
+    command: input,
+    digest,
+    generation: BigInt(state.generation),
+    wake: parked,
   });
-  if (!entry) reused();
-  const parked = state.phase === 'parked';
-  if (parked) await releaseWait(db, row.id);
-  const next = {
-    ...state,
-    acceptedSeq: seq,
-    // A queued follow-up belongs to a different turn.
-    ...(input.kind === 'steer' && { todoCallStreak: undefined }),
-    stopRequested: state.stopRequested || input.kind === 'stop',
-    ...(parked && {
-      waitDurationMs:
-        (state.waitDurationMs ?? 0) +
-        Math.max(0, Date.now() - (state.waitStartedAtMs ?? Date.now())),
-      waitStartedAtMs: undefined,
-      phase: 'queued' as const,
-      claimId: undefined,
-      workerId: undefined,
-      leaseUntilMs: undefined,
-      generation: state.generation + 1,
-    }),
+  if (result.sealed) fenced();
+  const seq = Number(result.acceptedSeq);
+  // The worker may have durably accepted a command before the previous
+  // caller could update the wait projection. A replay of an old command
+  // must never release a later wait.
+  const resume =
+    parked &&
+    (!result.duplicate ||
+      seq > ((await readWait(db, row.id))?.seenSeq ?? Number(turn.runtime?.seenSeq ?? 0n)));
+  if (!result.duplicate || resume || input.kind === 'stop') {
+    if (resume) {
+      await releaseWait(db, row.id);
+      await db
+        .update(agentOperations)
+        .set({ status: 'running', updatedAt: new Date() })
+        .where(eq(agentOperations.id, row.id));
+    }
+    await writeState(turn, {
+      ...state,
+      acceptedSeq: Math.max(state.acceptedSeq, seq),
+      stopRequested: state.stopRequested || input.kind === 'stop',
+      ...(resume && {
+        waitDurationMs:
+          (state.waitDurationMs ?? 0) +
+          Math.max(0, Date.now() - (state.waitStartedAtMs ?? Date.now())),
+        waitStartedAtMs: undefined,
+        phase: 'queued' as const,
+        claimId: undefined,
+        workerId: undefined,
+        leaseUntilMs: undefined,
+      }),
+    });
+    if (input.kind === 'stop') await enqueue(db, row.id, turn.state, 'cancel-children');
+  }
+  const history = records(db, row.id);
+  const prior = await history.get<{ digest: string }>('command', input.commandId);
+  if (prior && prior.data.digest !== digest && input.kind !== 'receipt') reused();
+  if (!prior) await history.write('command', input.commandId, { digest, seq, turnId: row.id });
+  return {
+    eventId: undefined as string | undefined,
+    result: { acceptedSeq: seq, duplicate: result.duplicate, turnId: row.id },
   };
-  await writeState(turn, next);
-  const kind = parked
-    ? 'resume'
-    : input.kind === 'receipt'
-      ? 'receipt'
-      : input.kind === 'expire'
-        ? 'expire'
-        : 'command';
-  // The current owner is already waiting on this authenticated adapter
-  // stream. Sync is mandatory before it can use the result. A lost stream
-  // still leaves the command and lease watch durable; Park and Commit check
-  // acceptedSeq under this same lock. A new owner or callback always wakes.
-  const returningToOwner =
-    kind === 'receipt' &&
-    inline &&
-    !inline.signal.aborted &&
-    state.phase === 'dispatched' &&
-    state.workerId &&
-    state.claimId &&
-    !state.stopRequested &&
-    inline.epoch === BigInt(state.epoch) &&
-    (state.leaseUntilMs ?? 0) > Date.now() &&
-    (!state.leaseTransfer || state.leaseTransfer.acknowledged === 'ready');
-  const eventId = returningToOwner ? undefined : await enqueue(db, row.id, next, kind);
-  if (input.kind === 'stop') await enqueue(db, row.id, next, 'cancel-children');
-  return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
+}
+
+export async function notifyFollowUp(
+  db: LobeChatDatabase,
+  operationId: string,
+  entryId: string,
+  userId: string,
+  kind: 'steer' | 'queue',
+) {
+  const id = 'followUps:' + sha256(JSON.stringify([operationId, entryId, kind]));
+  const response = await connection(db).dispatch.append({
+    turnId: operationId,
+    command: { commandId: id, kind: 'followUps', actorId: userId },
+    digest: sha256(id),
+    wake: false,
+  });
+  return response.sealed ? ('sealed' as const) : ('accepted' as const);
 }
 
 export async function submitCommand(turn: LockedTurn, input: LoopCommandInput, actorId: string) {
-  const { row, state } = turn;
-  // A single-model worker has no inbox/Sync protocol. Incrementing its
-  // cursor would fence its final Commit forever during a rolling upgrade.
-  if (!state.branchId) {
-    if (input.kind !== 'stop' || row.workspaceId || row.userId !== actorId) fenced();
-    const duplicate = !!state.stopRequested || state.phase === 'committed';
-    const result = { acceptedSeq: state.acceptedSeq, duplicate, turnId: row.id };
-    if (duplicate) return { eventId: undefined, result };
-    const stopped = { ...state, stopRequested: true };
-    if (state.phase === 'dispatched') {
-      if (!state.claimId) fenced();
-      await writeState(turn, stopped);
-      return { eventId: await enqueue(turn.db, row.id, stopped, 'stop'), result };
-    }
-    turn.state = stopped;
-    await writeOutcome(
-      turn,
-      create(ModelResultSchema, {
-        attemptId: state.claimId ? attemptIdFor(state.claimId) : undefined,
-        finishReason: 'stopped',
-      }),
-      { commitId: 'stop-before-dispatch', commitDigest: sha256(input.commandId) },
-    );
-    return { eventId: undefined, result };
-  }
+  const { state } = turn;
+  if (!turn.row.workspaceId && actorId !== (state.agentShare?.visitorUserId ?? turn.row.userId))
+    fenced();
   const digest = sha256(JSON.stringify([input, actorId]));
   const prior = await replay(turn, input.commandId, digest);
   if (prior) return { eventId: undefined, result: prior };
   await assertStillAuthorized(turn);
   if (input.generation !== undefined && input.generation !== state.generation) fenced();
-  if (state.stopRequested || (state.phase === 'committed' && input.kind !== 'followUp')) fenced();
-  // The device controls sampling and its native session. A new send must
-  // receive a fresh server-authorized delegation, never replay the old one.
-  if (state.external && input.kind !== 'stop') fenced();
-  if (input.kind === 'switch') {
-    await switchRoute(turn, await readPlan(turn), input.model, input.provider);
+  if (state.phase === 'committed' || (state.external && input.kind !== 'stop')) fenced();
+  if (state.stopRequested) {
+    if (input.kind !== 'stop') fenced();
+    const stored = await connection(turn.db).dispatch.inspect({
+      turnId: turn.row.id,
+      commandId: input.commandId,
+    });
+    if (!stored.duplicate) fenced();
   }
-  const sourceOperationId = input.kind === 'followUp' ? input.sourceOperationId : undefined;
-  if (sourceOperationId && (actorId !== row.userId || state.agentShare || !row.agentId)) fenced();
-  const sender =
-    sourceOperationId && row.agentId
-      ? await resolveRelay(turn.db, row, row.agentId, sourceOperationId)
-      : undefined;
   const command = create(CommandSchema, {
     actorId,
     commandId: input.commandId,
     kind: input.kind,
-    ...('text' in input && {
-      text: input.text,
-      messageId: 'msg_' + sha256(JSON.stringify([row.id, input.commandId])).slice(0, 18),
-    }),
     ...(input.kind === 'switch' && { model: input.model, provider: input.provider }),
   });
-  return state.phase === 'committed'
-    ? acceptAfterSeal(turn, command, digest, sender)
-    : appendCommand(turn, command, digest, sender);
+  const publish =
+    input.kind === 'switch'
+      ? await prepareSwitch(turn, await readPlan(turn), input.model, input.provider)
+      : undefined;
+  const accepted = await appendCommand(turn, command, digest);
+  if (publish && !accepted.result.duplicate) {
+    if (turn.runtime) turn.runtime.latestSwitch = command;
+    await publish();
+  }
+  return accepted;
 }
 
+// A committed approval is durable in the intervention ledger. Missing wake
+// notifications are discovered by the same reconciliation scan.
 export function scheduleCommand(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   eventId?: string,
 ) {
-  if (eventId) afterUnscoped(() => deliver(db, deployment, eventId));
+  if (!eventId) return;
+  bindRuntime(db, deployment);
+  afterUnscoped(async () => {
+    const { deliverDecision } = await import('./successor');
+    await deliverDecision(db, deployment, eventId).catch(() =>
+      console.warn('[AgentLoop] Decision delivery deferred'),
+    );
+  });
 }
 
 export async function stopLoopTurn(
@@ -219,7 +206,6 @@ export async function stopOwnedTurn(
   turnId: string,
   owner: { userId: string; workspaceId?: string },
   scope: { topicId?: string; threadId?: string },
-  meter?: MeterStop,
 ) {
   const deployment = requireLoopDeployment();
   const accepted = await controlledTurn(
@@ -238,11 +224,8 @@ export async function stopOwnedTurn(
       )
         fenced();
       if (state.phase === 'committed' || state.stopRequested) return;
-      if (meter && !(await currentUsage(turn, meter))) return;
       return submitCommand(turn, { commandId: 'stop:' + turnId, kind: 'stop' }, owner.userId);
     },
-    undefined,
-    meter?.serialize,
   );
   scheduleCommand(db, deployment, accepted?.eventId);
   return { success: true, operationId: turnId };

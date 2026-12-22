@@ -1,15 +1,11 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
-import {
-  changeInteraction,
-  dueInteractions,
-  interactions as sessions,
-} from '@/database/models/agentTurn/interactions';
-import { actionKey, toolRequests, toolResults } from '@/database/models/agentTurn/toolRequests';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import {
@@ -27,21 +23,24 @@ import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
   ReceiptSchema,
-  RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import * as mcpFlags from '@/server/services/mcp/featureGate';
 
-import { claim, register } from './actions';
+import { claim } from './actions';
 import { codeName, includeCodeMode } from './code/definition';
 import { codeHistory, decideProxy, proxyId } from './code/ledger';
 import { resumeCode } from './code/run';
-import { clearDeliveries } from './delivery.testHelper';
+import { changeInteraction, dueInteractions, readSession } from './execution/interactions';
+import { readTool } from './execution/toolRequests';
 import { persistHistory } from './history';
 import { submitCommand } from './inbox';
 import { loopOperationStatus } from './operationStatus';
 import { storePlan } from './plan';
+import { saveProgress } from './progress';
+import { acceptWorkerReceipt } from './receipt.testHelper';
 import { decode, sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { getLoopAppState } from './toolSessions/appAccess';
@@ -144,11 +143,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await server?.close();
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 
+let currentTurnId: string;
 async function start(source?: string, immediate = false, deviceId?: string) {
   if (deviceId)
     await db
@@ -187,6 +186,7 @@ async function start(source?: string, immediate = false, deviceId?: string) {
     });
   const root = await fixture();
   const { turnId } = root;
+  currentTurnId = turnId;
   await root.dispatch();
   const { versions, tool } = await withLockedTurn(db, deployment, turnId, async (turn) => {
     const plan = await readPlan(turn);
@@ -231,30 +231,39 @@ async function start(source?: string, immediate = false, deviceId?: string) {
   const argumentsJson = source ? JSON.stringify({ source }) : '{}';
   const call = { id: 'source-call', name: tool.name, argumentsJson };
   const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
-  await withLockedTurn(db, deployment, turnId, (turn) =>
-    register(
-      turn,
-      create(RegisterRequestSchema, {
-        turnId,
-        epoch: 1n,
-        versions,
-        registrationId: 'reg-mcp',
-        proposals: [
-          {
-            actionId,
-            originTurn: turnId,
-            ownerTurn: turnId,
-            target: tool.target,
-            iterationNo: 1,
-            deadlineMs: BigInt(Date.now() + 120000),
-            definitionVersion: tool.version,
-            dispatchId,
-            argsDigest,
-            call,
-          },
-        ],
-      }),
-    ),
+  await saveProgress(
+    db,
+    deployment,
+    create(SaveProgressRequestSchema, {
+      turnId,
+      historyRev: root.acquired.historyRev,
+      run: {
+        attemptId: 'model-1',
+        iterationNo: 1,
+        requestKey: 'request1',
+        model: root.acquired.model,
+        provider: root.acquired.provider,
+        response: { id: 'first', role: 'assistant', toolCalls: [call] },
+      },
+      epoch: 1n,
+      versions,
+      registrationId: 'reg-mcp',
+      proposals: [
+        {
+          actionId,
+          attemptId: 'model-1',
+          originTurn: turnId,
+          ownerTurn: turnId,
+          target: tool.target,
+          iterationNo: 1,
+          deadlineMs: BigInt(Date.now() + 120000),
+          definitionVersion: tool.version,
+          dispatchId,
+          argsDigest,
+          call,
+        },
+      ],
+    }),
   );
   const grant = await withLockedTurn(db, deployment, turnId, (turn) =>
     claim(
@@ -290,36 +299,26 @@ async function start(source?: string, immediate = false, deviceId?: string) {
   };
   const frames = deviceId ? [] : await invoke();
   const final = frames.at(-1)?.receipt;
+  if (final) await acceptWorkerReceipt(db, deployment, request, final);
   if (!immediate) expect(final).toBeUndefined();
   return { turnId, invoke, final, grant: grant.grant };
 }
 
 async function session() {
-  const [item] = await db
-    .select({
-      phase: sessions.phase,
-      version: sessions.version,
-      checkpoint: sessions.checkpoint,
-      round: sessions.round,
-    })
-    .from(sessions)
-    .where(eq(sessions.key, actionKey(actionId)));
-  return item;
+  return (await readSession(db, currentTurnId, actionId, deployment.LOOP_DEPLOYMENT_ID))!;
 }
 async function receipt() {
-  const [result] = await db
-    .select({
-      id: toolResults.actionId,
-      body: toolResults.receipt,
-      seq: toolResults.acceptedSeq,
-    })
-    .from(toolResults)
-    .where(eq(toolResults.actionId, actionId));
-  return result && { id: result.id, seq: result.seq, value: decode(ReceiptSchema, result.body) };
+  const stored = await readTool(db, currentTurnId, actionId);
+  if (!stored?.receipt) return;
+  return { id: stored.id, seq: stored.acceptedSeq!, value: decode(ReceiptSchema, stored.receipt) };
 }
+const patchSession = (value: Parameters<typeof changeInteraction>[2]) =>
+  withLockedTurn(db, deployment, currentTurnId, (turn) =>
+    changeInteraction(turn.db, actionId, value),
+  );
 async function due(owner: string) {
   const { version } = await session();
-  await changeInteraction(db, actionId, { nextDue: 'now' });
+  await patchSession({ nextDue: 'now' });
   const run = () => resumeSession(db, deployment, { owner, version, actionId });
   await Promise.all([run(), run()]);
 }
@@ -441,11 +440,7 @@ describe('Durable private MCP continuation', () => {
       }
     };
 
-    // PGlite shares the process clock. Start a transaction before skewing
-    // Date to pin PostgreSQL now() independently of the two host clocks.
-    // A standalone PostgreSQL server already has an independent clock.
-    if (process.env.TEST_SERVER_DB === '1') await checkClocks(db);
-    else await db.transaction((tx) => checkClocks(tx as unknown as typeof db));
+    await checkClocks(db);
     expect((await session()).phase).toBe('closed');
     expect(await ready()).toBeUndefined();
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
@@ -744,7 +739,7 @@ describe('Code Mode private action ledger', () => {
         { status: 'pending', position: 2 },
       ]);
       const pending = await pendingActions(db, deployment, { userId }, { topicId });
-      const child = proxyId(actionId, 2);
+      const child = proxyId(turnId, actionId, 2);
       expect(pending.items.find((item) => item.action.actionId === child)?.action).toMatchObject({
         status: 'pending',
         name: 'write',
@@ -866,15 +861,8 @@ describe('authorized MCP App views', () => {
       expect(privateSession?.phase).toBe('closed');
       expect(privateSession?.checkpoint).toBeTruthy();
       expect(privateSession?.checkpoint).not.toContain('view-only');
-      const [stored] = await db
-        .select({ version: toolRequests.version })
-        .from(toolRequests)
-        .where(eq(toolRequests.key, actionKey(actionId)));
-      const [saved] = await db
-        .select({ data: toolResults.receipt })
-        .from(toolResults)
-        .where(eq(toolResults.actionId, actionId));
-      const raw = Buffer.from(saved.data, 'base64').toString('utf8');
+      const stored = (await readTool(db, turnId, actionId))!;
+      const raw = Buffer.from(stored.receipt!, 'base64').toString('utf8');
       expect(raw).toContain('ordinary');
       expect(raw).not.toContain('view-only');
       const call = { id: 'source-call', name: 'mcp', argumentsJson: '{}' };
@@ -886,7 +874,7 @@ describe('authorized MCP App views', () => {
             runs: [
               {
                 iterationNo: 1,
-                attemptId: 'first',
+                attemptId: 'model-1',
                 response: { role: 'assistant', id: 'first', toolCalls: [call] },
               },
               {
@@ -932,9 +920,9 @@ describe('authorized MCP App views', () => {
       });
       expect(JSON.stringify(view)).toContain('view-only-key');
       expect(await get()).toEqual(view);
-      await changeInteraction(db, actionId, { checkpoint: 'unverified' });
+      await patchSession({ checkpoint: 'unverified' });
       expect(await get()).toBeNull();
-      await changeInteraction(db, actionId, { checkpoint: privateSession.checkpoint });
+      await patchSession({ checkpoint: privateSession.checkpoint });
       expect(await get()).toEqual(view);
       expect(await getLoopAppState({ ...ctx, userId: 'other' }, deployment, request)).toBeNull();
       expect(

@@ -15,12 +15,6 @@ const { client, mockGetTrpcClient } = vi.hoisted(() => ({
   mockGetTrpcClient: vi.fn(),
 }));
 
-vi.mock('../../api/http', () => ({
-  resolveAgentStreamAuthInfo: async (workspaceId?: string) => ({
-    serverUrl: 'http://localhost:3010',
-    headers: { 'X-Workspace-Id': workspaceId ?? 'ambient' },
-  }),
-}));
 vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
 vi.mock('../../api/workspaceRef', () => ({
   resolveWorkspaceRef: vi.fn(async (ref?: string) => (ref === 'chosen' ? 'ws' : undefined)),
@@ -88,72 +82,54 @@ describe('lh topic send', () => {
     expect(logged.join('\n')).toContain('op-new');
   });
 
-  it('queues a Go follow-up with the validated sender and branch generation', async () => {
-    client.topic.getTopicDetail.query.mockResolvedValue({
-      agentId: 'agt-target',
-      metadata: {
-        harness: 'go-v1',
-        runningOperation: { engine: 'go-v1', operationId: 'op', turnId: 'turn', generation: 4 },
-      },
-    });
-    const post = vi
-      .fn()
-      .mockResolvedValue(Response.json({ acceptedSeq: 2, duplicate: false, turnId: 'turn' }));
-    vi.stubGlobal('fetch', post);
-    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--workspace', 'chosen', '--json');
-    expect(post).toHaveBeenCalledWith(
-      'http://localhost:3010/api/loop/v1/turns/turn/commands',
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'X-Workspace-Id': 'ws' }),
-        method: 'POST',
-        redirect: 'error',
-      }),
-    );
-    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({
-      kind: 'followUp',
-      commandId: expect.any(String),
-      generation: 4,
-      sourceOperationId: 'op-sender',
-      text: 'hello',
-    });
-    expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
-    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
-    expect(JSON.parse(logged[0])).toMatchObject({ delivery: 'queued' });
-  });
-
-  it('rechecks a Go turn after conflict and starts with the original command ID', async () => {
-    const topic = { agentId: 'agt-target', metadata: { harness: 'go-v1' } };
-    client.topic.getTopicDetail.query
-      .mockResolvedValueOnce({
-        ...topic,
-        metadata: { ...topic.metadata, runningOperation: { engine: 'go-v1', operationId: 'op' } },
-      })
-      .mockResolvedValueOnce(topic);
-    const post = vi.fn().mockResolvedValue(new Response(null, { status: 409 }));
-    vi.stubGlobal('fetch', post);
-    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--json');
-    expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        commandId: JSON.parse(post.mock.calls[0][1].body).commandId,
-        clientCapabilities: ['go-v1'],
-        supersedeLiveRun: false,
-      }),
-    );
-    expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
-    expect(JSON.parse(logged[0])).toMatchObject({ delivery: 'started' });
-  });
-
-  it('never retries a Go delivery with an unknown outcome on the legacy queue', async () => {
+  it('uses the shared queue on a Go conversation, with a scoped client and sender', async () => {
     client.topic.getTopicDetail.query.mockResolvedValue({
       agentId: 'agt-target',
       metadata: { harness: 'go-v1', runningOperation: { engine: 'go-v1', operationId: 'op' } },
     });
-    const post = vi.fn().mockRejectedValue(new Error('response lost'));
-    vi.stubGlobal('fetch', post);
+    client.agentSteerQueue.append.mutate.mockResolvedValue({ queued: true });
+    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--workspace', 'chosen', '--json');
+    expect(mockGetTrpcClient).toHaveBeenCalledWith('ws');
+    expect(client.agentSteerQueue.append.mutate).toHaveBeenCalledWith({
+      id: expect.any(String),
+      request: expect.objectContaining({
+        sourceOperationId: 'op-sender',
+        prompt: 'hello',
+        appContext: { topicId: 'tpc-target' },
+      }),
+    });
+    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    expect(JSON.parse(logged[0])).toMatchObject({ delivery: 'queued' });
+  });
+
+  it('starts a fresh Go turn when only pending approvals remain, with one stable id', async () => {
+    client.topic.getTopicDetail.query.mockResolvedValue({
+      agentId: 'agt-target',
+      metadata: { harness: 'go-v1' },
+    });
     await run('topic', 'send', 'tpc-target', '-c', 'hello', '--json');
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
+    expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commandId: client.agentSteerQueue.append.mutate.mock.calls[0][0].id,
+        clientCapabilities: ['go-v1'],
+        supersedeLiveRun: false,
+      }),
+    );
+    expect(JSON.parse(logged[0])).toMatchObject({ delivery: 'started' });
+  });
+
+  it('retries a lost queue acknowledgement under the same entry id without starting another operation', async () => {
+    client.topic.getTopicDetail.query.mockResolvedValue({
+      agentId: 'agt-target',
+      metadata: { harness: 'go-v1' },
+    });
+    client.agentSteerQueue.append.mutate
+      .mockRejectedValueOnce(new TypeError('lost reply'))
+      .mockResolvedValueOnce({ queued: true, state: 'taken' });
+    await run('topic', 'send', 'tpc-target', '-c', 'hello', '--json');
+    const calls = client.agentSteerQueue.append.mutate.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual(calls[1]);
     expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
   });
 
@@ -197,16 +173,17 @@ describe('lh topic send', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
-  it('refuses a group conversation and a full queue', async () => {
+  it('refuses groups and attempts a non-superseding direct send for a full queue', async () => {
     client.topic.getTopicDetail.query.mockResolvedValueOnce({ agentId: null, groupId: 'grp-1' });
     await run('topic', 'send', 'tpc-group', '-c', 'hello');
     expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
 
     client.agentSteerQueue.append.mutate.mockResolvedValueOnce({ queued: false, reason: 'full' });
     await run('topic', 'send', 'tpc-target', '-c', 'hello');
-    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
-
-    expect(exit).toHaveBeenCalledTimes(2);
+    expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ supersedeLiveRun: false }),
+    );
+    expect(exit).toHaveBeenCalledTimes(1);
   });
 
   it('passes the relay-limit refusal through to the agent', async () => {
@@ -230,38 +207,15 @@ describe('lh topic send', () => {
         agentId: 'agt-writer',
         metadata: { harness: 'go-v1', runningOperation: { operationId: 'main', engine: 'go-v1' } },
       });
-      const request = vi
-        .fn()
-        .mockResolvedValueOnce(
-          Response.json({
-            items: [],
-            runningOperation: {
-              agentId: 'agt-writer',
-              topicId: 'tpc-writer',
-              threadId: 'thd-1',
-              operationId: 'thread-op',
-              turnId: 'thread-op',
-              engine: 'go-v1',
-              generation: 3,
-              assistantMessageId: 'msg-2',
-            },
-          }),
-        )
-        .mockResolvedValueOnce(
-          Response.json({ acceptedSeq: 2, duplicate: false, turnId: 'thread-op' }),
-        );
-      vi.stubGlobal('fetch', request);
+      client.agentSteerQueue.append.mutate.mockResolvedValueOnce({ queued: true });
       await run('message', 'reply', 'msg-1', '-c', 'ready', '--workspace', 'chosen');
-      expect(request).toHaveBeenNthCalledWith(
-        1,
-        'http://localhost:3010/api/loop/v1/actions?topicId=tpc-writer&threadId=thd-1',
-        expect.objectContaining({ headers: expect.objectContaining({ 'X-Workspace-Id': 'ws' }) }),
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        2,
-        'http://localhost:3010/api/loop/v1/turns/thread-op/commands',
-        expect.anything(),
-      );
+      expect(client.agentSteerQueue.append.mutate).toHaveBeenCalledWith({
+        id: expect.any(String),
+        request: expect.objectContaining({
+          appContext: { threadId: 'thd-1', topicId: 'tpc-writer' },
+          prompt: 'ready',
+        }),
+      });
       expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
     });
 

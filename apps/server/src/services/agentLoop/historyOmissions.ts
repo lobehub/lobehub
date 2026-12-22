@@ -16,6 +16,8 @@ export type HistoryOmissions = z.infer<typeof historyOmissionsSchema>;
 const metadataFields = new Set([
   ...Object.keys(MessageMetadataSchema.shape),
   'loopAck',
+  'loopAction',
+  'loopLink',
   'loopNotifications',
   'loopRoute',
 ]);

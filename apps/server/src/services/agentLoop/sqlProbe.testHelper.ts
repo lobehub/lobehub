@@ -9,7 +9,18 @@ import { attachPlans } from './sqlPlans.testHelper';
 
 type Wire = { bytesRead: number; bytesWritten: number };
 export function empty() {
-  return { sql: 0, tx: 0, spine: 0, reads: 0, writes: 0, received: 0, sent: 0, ms: 0, calls: 0 };
+  return {
+    writesByTable: {} as Record<string, number>,
+    sql: 0,
+    tx: 0,
+    spine: 0,
+    reads: 0,
+    writes: 0,
+    received: 0,
+    sent: 0,
+    ms: 0,
+    calls: 0,
+  };
 }
 
 // Isolate a single TCP connection. SQL counts come from Drizzle and bytes
@@ -48,8 +59,11 @@ export async function probe(connectionString: string) {
         (select count(*) from pg_stat_activity where backend_type='client backend' and
           state<>'idle' and pid<>pg_backend_pid())::text as others,
         pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')::text as wal,
-        (pg_relation_size('async_tasks_metadata_idx')+pg_relation_size('agent_operations_metadata_idx'))::text as "ginBytes",
-        (pg_indexes_size('async_tasks')+pg_indexes_size('agent_operations')+pg_indexes_size('agent_loop_outbox'))::text as "indexBytes",
+        (select coalesce(sum(pg_relation_size(i.indexrelid)),0) from pg_index i
+           join pg_class c on c.oid=i.indexrelid join pg_am a on c.relam=a.oid
+           where a.amname='gin' and i.indrelid in ('messages'::regclass,'message_plugins'::regclass,
+             'agent_operations'::regclass,'topics'::regclass))::text as "ginBytes",
+        (pg_indexes_size('messages')+pg_indexes_size('message_plugins')+pg_indexes_size('agent_operations')+pg_indexes_size('topics'))::text as "indexBytes",
         (select count(*) from pg_stat_activity where wait_event_type='Lock' and datname=current_database())::text as waiters`);
     return rows[0];
   };
@@ -75,9 +89,15 @@ export async function probe(connectionString: string) {
         }
         total.sql++;
         if (/with recursive chain/i.test(text)) total.spine++;
-        if (/^\s*(insert|update|delete|with "(?:reserved_attempt|completed_request)")/i.test(text))
+        const mutation =
+          /\b(?:insert\s+into|update|delete\s+from)\s+"?([a-z_]+)"?(?:\s+set|\s*\(|\s+where|\s+values)/i.exec(
+            text,
+          );
+        if (mutation) {
           total.writes++;
-        else total.reads++;
+          const table = mutation[1];
+          total.writesByTable[table] = (total.writesByTable[table] ?? 0) + 1;
+        } else total.reads++;
       },
     },
   }) as unknown as LobeChatDatabase;

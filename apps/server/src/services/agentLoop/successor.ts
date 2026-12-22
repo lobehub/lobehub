@@ -1,406 +1,582 @@
 import { create } from '@bufbuild/protobuf';
-import type { AgentSenderMetadata } from '@lobechat/types';
-import { and, eq, isNull, lt, lte } from 'drizzle-orm';
+import type { LoopActionDecision, LoopCommandResult } from '@lobechat/types';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
-import {
-  acceptInput,
-  commandKey,
-  commands,
-  linkSuccessor,
-} from '@/database/models/agentTurn/commands';
-import { changeTool } from '@/database/models/agentTurn/toolRequests';
+import { resolveReview } from '@/database/models/agentTurn/approvals';
+import { toolCardId } from '@/database/models/agentTurn/messageLinks';
 import { TopicModel } from '@/database/models/topic';
-import { agentLoopOutbox, agentOperations, messages, topics } from '@/database/schemas';
+import {
+  agentInterventionResolutions as resolutions,
+  agentInterventions,
+  agentOperations,
+  messages,
+  topics,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { branchHead, writeBranch } from '@/database/utils/loopBranch';
+import { type BranchHead, branchHead, writeBranch } from '@/database/utils/loopBranch';
 import { sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
 
-import { withAdmission } from './admission';
+import { validateDecision } from './actions';
+import { asAction, lockAction, type StoredAction } from './actionState';
+import { type Grant, withAdmission } from './admission';
+import { inheritApprovalPreference } from './approvalPreference';
 import { negotiate, requireFeatures } from './capabilities';
-import { confirmControl, publishCommitted, stage } from './controlReceipt';
-import { enqueue } from './delivery';
+import { cancelDeadline, scheduleDeadlines } from './deadlines';
+import { startTurn } from './delivery';
+import { bindEpoch, bindRuntime, records } from './execution';
+import { changeTool, copyTransferredTool } from './execution/toolRequests';
+import { appendCommand, scheduleCommand } from './inbox';
 import { setSignalCapture, storePlan } from './plan';
-import { controlFeature } from './protocol';
 import {
-  decode,
-  encode,
   fenced,
   type LockedTurn,
   type LoopState,
-  loopState,
+  operationLink,
   reused,
-  scopeKey,
+  revoked,
   sha256,
 } from './state';
-import {
-  assertStillAuthorized,
-  readPlanBundle,
-  readTurn,
-  withLockedTurn,
-  writeState,
-} from './transaction';
+import { closeToolCard } from './toolCard';
+import { setTraceDestination } from './traceDestination';
+import { assertStillAuthorized, readPlanBundle, readTurn, writeState } from './transaction';
 
-/** Record every post-seal input for replay. Only an input requiring more
- * work is a cause for a new turn. The original seal is immutable. */
-export async function acceptAfterSeal(
+type Reservation = {
+  profile: Awaited<ReturnType<typeof negotiate>>;
+  grant: Grant;
+  turnId: string;
+  slotMode: 'exempt' | 'counted';
+};
+type Decision = {
+  actionId: string;
+  actorId: string;
+  digest: string;
+  commandId: string;
+  version: number;
+  owner: string;
+  origin: string;
+  approved: boolean;
+  text?: string;
+  resolutionId: string;
+  seq: number;
+  successor: boolean;
+};
+type Accepted = { eventId?: string; result: LoopCommandResult };
+class ReserveSuccessor extends Error {}
+const decisionContent = (approved: boolean, reason?: string) =>
+  approved ? undefined : reason?.trim() || 'The user rejected this tool call.';
+
+async function createSuccessor(
   turn: LockedTurn,
-  input: Command,
+  branch: BranchHead,
+  action: StoredAction,
   digest: string,
-  agentSender?: AgentSenderMetadata,
+  causeId: string,
+  reservation: Reservation,
 ) {
-  const { db, row, state } = turn;
-  if (state.phase !== 'committed' || !state.branchId) fenced();
-  const seq = state.acceptedSeq + 1;
-  input.seq = BigInt(seq);
-  input.acceptedAtMs = BigInt(Date.now());
-  const [entry] = await acceptInput(db, row, {
-    command: encode(CommandSchema, input),
-    resultOf: input.kind === 'receipt' ? input.action?.proposal?.actionId : undefined,
-    agentSender,
-    commandId: input.commandId,
-    digest,
-    kind: input.kind,
-    scopeKey: scopeKey(row),
-    seq,
-    turnId: row.id,
-  });
-  if (!entry) reused();
-  const rejected = input.kind === 'decision' && input.action?.status === 'rejected';
-  const next = {
-    ...state,
-    acceptedSeq: seq,
-    pendingCount: rejected ? Math.max(0, state.pendingCount - 1) : state.pendingCount,
+  const { db: tx, row, state } = turn;
+  if (
+    !row.topicId ||
+    !row.agentId ||
+    !state.branchId ||
+    state.agentShare ||
+    state.child ||
+    state.external
+  )
+    revoked();
+  const { profile, grant, turnId, slotMode } = reservation;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${turnId},0))`);
+  const generation = branch.generation + 1;
+  const historyRev = branch.historyRev + 1;
+  const { plan, sources } = await readPlanBundle(turn);
+  if (!profile) fenced();
+  const agentSignals = !!state.agentSignals && (await isAgentSignalEnabledForUser(tx, row.userId));
+  setSignalCapture(plan, profile.supported, agentSignals);
+  requireFeatures(profile.supported, plan.features);
+  plan.gateway = profile.gateway;
+  plan.causeId = causeId;
+  plan.generation = BigInt(generation);
+  if (plan.budget) plan.budget.deadlineMs = BigInt(Date.now() + 24 * 60 * 60 * 1000);
+  const scope = {
+    agentId: row.agentId,
+    groupId: row.chatGroupId,
+    threadId: row.threadId,
+    topicId: row.topicId,
+    userId: row.userId,
+    workspaceId: row.workspaceId,
   };
-  await writeState(turn, next);
-  const eventId = rejected ? undefined : await enqueue(db, row.id, next, 'followUp');
-  return { eventId, result: { acceptedSeq: seq, duplicate: false, turnId: row.id } };
-}
-
-// One wake represents the head of the durable queue. Advance it atomically
-// with linkSuccessor. Post-seal commands already enqueue their own wake.
-export async function scheduleNextFollowUp({ db, row, state }: LockedTurn) {
-  const [queued] = await db
-    .select({ seq: commands.seq })
-    .from(commands)
+  const tailId = branch.tailMessageId;
+  if (!tailId) fenced();
+  const [tail] = await tx
+    .select({ id: messages.id, createdAt: messages.createdAt })
+    .from(messages)
     .where(
       and(
-        eq(commands.turnId, row.id),
-        eq(commands.kind, 'followUp'),
-        lte(commands.seq, state.sealedSeq ?? state.acceptedSeq),
-        isNull(commands.successorTurnId),
+        eq(messages.id, tailId),
+        eq(messages.topicId, row.topicId),
+        row.threadId ? eq(messages.threadId, row.threadId) : isNull(messages.threadId),
+        row.workspaceId
+          ? eq(messages.workspaceId, row.workspaceId)
+          : and(eq(messages.userId, row.userId), isNull(messages.workspaceId)),
+        notTrashed(messages.isDeleted),
       ),
     )
-    .orderBy(commands.seq)
     .limit(1);
-  if (queued) await enqueue(db, row.id, state, 'followUp', queued.seq);
+  if (!tail) fenced();
+  grant.check(plan.route?.model, plan.route?.provider);
+  const startedAt = new Date(Math.max(Date.now(), tail.createdAt.getTime() + 1));
+  const sourceMessageId = tail.id;
+  const [assistant] = await tx
+    .insert(messages)
+    .values({
+      ...scope,
+      role: 'assistant',
+      metadata: { operationId: turnId },
+      parentId: sourceMessageId,
+      content: '...',
+      createdAt: new Date(startedAt.getTime() + 1),
+      model: plan.route?.model,
+      provider: plan.route?.provider,
+    })
+    .returning({ id: messages.id });
+  const next: LoopState = {
+    gatewayRouteVersion: Number(profile.gateway.agentRouteVersion),
+    slotMode,
+    slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
+    trigger: state.trigger,
+    acceptedSeq: 1,
+    assistantMessageId: assistant.id,
+    billingAgentId: state.billingAgentId ?? row.agentId,
+    branchId: state.branchId,
+    causeId,
+    commandDigest: digest,
+    deploymentId: state.deploymentId,
+    epoch: 0,
+    generation,
+    historyCount: state.historyCount,
+    historyRev,
+    originActionId: action.id,
+    activeAssistantId: assistant.id,
+    originalMessageId: sourceMessageId,
+    placeholderIteration: 1,
+    traceRef: setTraceDestination(plan, row, turnId, startedAt),
+    pending: true,
+    pendingCount: 1,
+    phase: 'queued',
+    ...(agentSignals && { agentSignals: true as const }),
+    tracePolicy: state.tracePolicy,
+    traceSeq: 0,
+  };
+  bindEpoch(tx, turnId, 0);
+  await tx.insert(agentOperations).values({
+    id: turnId,
+    agentId: row.agentId,
+    appContext: { ...row.appContext, sourceMessageId, sourceBinding: sourceBinding(row) },
+    stepCount: 0,
+    llmCalls: 0,
+    toolCalls: 0,
+    chatGroupId: row.chatGroupId,
+    metadata: { loop: operationLink(next) },
+    modelRuntimeConfig: { model: plan.route?.model, provider: plan.route?.provider },
+    model: plan.route?.model,
+    provider: plan.route?.provider,
+    startedAt,
+    trigger: state.trigger,
+    status: 'running',
+    threadId: row.threadId,
+    topicId: row.topicId,
+    userId: row.userId,
+    workspaceId: row.workspaceId,
+  });
+  if (
+    !(await writeBranch(tx, row, row.topicId, row.threadId, branch, {
+      ...branch,
+      activeTurnId: turnId,
+      generation,
+      historyRev,
+    }))
+  )
+    fenced();
+  await storePlan(
+    tx,
+    turnId,
+    state.branchId,
+    plan,
+    undefined,
+    sources && { ...sources, revision: '' },
+  );
+  if (!row.threadId) {
+    const [saved] = await new TopicModel(
+      tx,
+      row.userId,
+      row.workspaceId ?? undefined,
+    ).updateMetadata(
+      row.topicId,
+      {
+        harness: 'go-v1',
+        runningOperation: {
+          assistantMessageId: assistant.id,
+          engine: 'go-v1',
+          generation,
+          operationId: turnId,
+          turnId,
+          startedAt: startedAt.toISOString(),
+        },
+      },
+      { status: 'running' },
+    );
+    if (!saved) fenced();
+  }
+  await grant.bind(
+    tx,
+    {
+      id: branch.id,
+      generation,
+      workspaceId: row.workspaceId,
+      topicId: row.topicId,
+      threadId: row.threadId,
+    },
+    startedAt,
+  );
+
+  await records(tx, turnId).write('head', 'state', next);
+  return turnId;
 }
 
-export async function startSuccessor(
+const decisionData = sql<Decision | null>`${messages.metadata}->'loopDecision'`;
+const resolutionCard = and(
+  eq(messages.id, resolutions.batchId),
+  eq(messages.role, 'tool'),
+  sql`${decisionData}->>'resolutionId'=${resolutions.id}::text`,
+);
+const pending = and(
+  eq(resolutions.source, 'go-v1'),
+  isNull(resolutions.producerAckAt),
+  eq(resolutions.status, 'published'),
+);
+
+async function priorDecision(
+  db: LobeChatDatabase,
+  origin: string,
+  actionId: string,
+  digest: string,
+): Promise<Accepted | undefined> {
+  const [prior] = await db
+    .select({ receipt: decisionData })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.id, toolCardId(actionId)),
+        eq(messages.role, 'tool'),
+        notTrashed(messages.isDeleted),
+      ),
+    );
+  const d = prior?.receipt;
+  if (!d) return;
+  if (d.digest !== digest || d.origin !== origin || d.actionId !== actionId) reused();
+  return {
+    eventId: d.resolutionId,
+    result: { turnId: d.owner, acceptedSeq: d.seq, duplicate: true },
+  };
+}
+
+// Lock order for every branch transition is topic, thread, sorted operations,
+// then cards. The decision and its receiving operation commit together.
+// No Redis command can grant execution before that transaction is visible.
+export async function decide(
+  turn: LockedTurn,
+  actionId: string,
+  input: LoopActionDecision,
+  actorId: string,
+  target: LockedTurn | undefined = turn.state.phase === 'committed' ? undefined : turn,
+  free?: { branch: BranchHead; reservation?: Reservation },
+): Promise<Accepted> {
+  const { db, row, state } = turn;
+  const digest = sha256(JSON.stringify([actionId, input, actorId]));
+  const prior = await priorDecision(db, row.id, actionId, digest);
+  if (prior) return prior;
+  if (state.stopRequested || state.accessRevoked || target?.state.stopRequested) fenced();
+  await assertStillAuthorized(turn);
+  const action = await lockAction(turn, actionId);
+  await validateDecision(turn, action, input);
+  const approved = input.decision === 'approve';
+  let owner = target?.row.id;
+  const successor = !owner && approved;
+  if (successor) {
+    if (!free?.reservation) throw new ReserveSuccessor();
+    owner = await createSuccessor(
+      turn,
+      free.branch,
+      action,
+      digest,
+      input.commandId,
+      free.reservation,
+    );
+  }
+  if (target) {
+    const other = target.row;
+    if (
+      other.userId !== row.userId ||
+      other.agentId !== row.agentId ||
+      other.topicId !== row.topicId ||
+      other.workspaceId !== row.workspaceId ||
+      other.threadId !== row.threadId ||
+      target.state.branchId !== state.branchId ||
+      target.state.phase === 'committed'
+    )
+      revoked();
+    if (target !== turn) await assertStillAuthorized(target);
+  }
+  const resolutionId = await resolveReview(db, row, actorId, action, input);
+  if (!resolutionId) fenced();
+  const seq = successor ? 1 : (target?.state.acceptedSeq ?? state.acceptedSeq) + 1;
+  const decision: Decision = {
+    resolutionId,
+    actionId,
+    actorId,
+    commandId: input.commandId,
+    digest,
+    approved,
+    text: input.text,
+    version: input.version + 1,
+    owner: owner ?? row.id,
+    origin: row.id,
+    seq,
+    successor,
+  };
+  await closeToolCard(
+    turn,
+    {
+      ...action,
+      blockedContent: decisionContent(approved, input.text),
+      status: approved ? 'approved' : 'rejected',
+      version: decision.version,
+      ownerTurn: decision.owner,
+    },
+    decision,
+  );
+  if (target?.state.phase === 'parked' && approved)
+    await db
+      .update(agentOperations)
+      .set({
+        status: 'running',
+        updatedAt: new Date(),
+      })
+      .where(eq(agentOperations.id, target.row.id));
+  return {
+    eventId: resolutionId,
+    result: { turnId: decision.owner, acceptedSeq: seq, duplicate: false },
+  };
+}
+
+export async function decideForOwner(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   origin: string,
-  seq: number,
+  actionId: string,
+  input: LoopActionDecision,
+  actorId: string,
+  authorize: (turn: LockedTurn) => Promise<void>,
 ) {
-  const [source] = await db
-    .select({
-      command: commands.command,
-      digest: commands.digest,
-      metadata: agentOperations.metadata,
-      userId: agentOperations.userId,
-      workspaceId: agentOperations.workspaceId,
-    })
-    .from(commands)
-    .innerJoin(agentOperations, eq(agentOperations.id, commands.turnId))
-    .where(
-      and(eq(commands.turnId, origin), eq(commands.seq, seq), isNull(commands.successorTurnId)),
-    );
-  if (!source) return true;
-  const previous = loopState(source, deployment.LOOP_DEPLOYMENT_ID);
-  if (!previous || previous.phase !== 'committed' || previous.agentShare) fenced();
-  if (previous.pending) return false;
-  const cause = decode(CommandSchema, source.command);
-  // Old deliveries may still point at a denial. Never reserve an operation.
-  if (cause.kind === 'decision' && cause.action?.status !== 'approved') return true;
-  const turnId =
-    'op_go_' + sha256(JSON.stringify([origin, 'successor', cause.commandId])).slice(0, 32);
-  const slotMode = source.workspaceId || previous.slotMode === 'exempt' ? 'exempt' : 'counted';
-  return withAdmission(
-    db,
-    {
-      deploymentId: deployment.LOOP_DEPLOYMENT_ID,
-      turnId,
-      inputKey: commandKey(scopeKey(source), 'start:' + turnId),
-      digest: source.digest,
-      userId: source.userId,
-      slotMode,
-      holdRequested: !source.workspaceId && cause.kind === 'followUp',
-    },
-    async (grant) => {
-      // A successor is a distinct operation. Probe before taking the parent
-      // lock, leaving previous turns and delivered actions on their own routes.
-      const profile = grant.fresh ? await negotiate(deployment) : undefined;
-      const candidate = profile?.supported.includes(controlFeature)
-        ? await stage(deployment, source, turnId, {
-            kind: 'start',
-            id: turnId,
-            digest: source.digest,
-          })
-        : undefined;
-      if (grant.fresh) {
-        const snapshot = await readTurn(db, deployment, origin);
-        await assertStillAuthorized(snapshot);
+  bindRuntime(db, deployment);
+  const snapshot = await readTurn(db, deployment, origin);
+  await authorize(snapshot);
+  const { row } = snapshot;
+  if (!row.topicId) revoked();
+  const topicId = row.topicId;
+  const enter = (reservation?: Reservation) =>
+    db.transaction(async (tx) => {
+      const inner = tx as unknown as LobeChatDatabase;
+      bindRuntime(inner, deployment);
+      const [topic] = await inner
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(and(eq(topics.id, topicId), notTrashed(topics.isDeleted)))
+        .for('update');
+      if (!topic || topic.metadata?.harness !== 'go-v1') revoked();
+      const branch = await branchHead(inner, row, topicId, row.threadId, true);
+      if (!branch || branch.id !== snapshot.state.branchId) fenced();
+      const ids = branch.activeTurnId ? [...new Set([origin, branch.activeTurnId])] : [origin];
+      await inner
+        .select({ id: agentOperations.id })
+        .from(agentOperations)
+        .where(inArray(agentOperations.id, ids))
+        .orderBy(agentOperations.id)
+        .for('update');
+      const turn = await readTurn(inner, deployment, origin, true);
+      await authorize(turn);
+      const active =
+        branch.activeTurnId === origin
+          ? turn
+          : branch.activeTurnId
+            ? await readTurn(inner, deployment, branch.activeTurnId, true)
+            : undefined;
+      if (!active && !row.threadId && topic.metadata?.runningOperation) fenced();
+      return decide(turn, actionId, input, actorId, active, { branch, reservation });
+    });
+  let accepted: Accepted;
+  try {
+    accepted = await enter();
+  } catch (error) {
+    if (!(error instanceof ReserveSuccessor)) throw error;
+    const turnId =
+      'op_go_' + sha256(JSON.stringify([origin, actionId, input.version + 1])).slice(0, 32);
+    const slotMode = row.workspaceId ? ('exempt' as const) : ('counted' as const);
+    const digest = sha256(JSON.stringify([actionId, input, actorId]));
+    accepted = await withAdmission(
+      db,
+      {
+        turnId,
+        deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+        userId: row.userId,
+        digest,
+        slotMode,
+        holdRequested: false,
+      },
+      async (grant) => {
+        if (!grant.fresh) return enter();
+        const profile = await negotiate(deployment);
         const { plan } = await readPlanBundle(snapshot);
         await grant.reserve(plan.route?.model, plan.route?.provider);
-      }
-      const result = await withLockedTurn(db, deployment, origin, async (turn) => {
-        const { db: tx, row, state } = turn;
-        if (!row.topicId || !row.agentId || state.phase !== 'committed' || !state.branchId)
-          return true;
-        if (state.pending) return false;
-        const [entry] = await tx
-          .select({
-            command: commands.command,
-            agentSender: commands.agentSender,
-            digest: commands.digest,
-            id: commands.id,
-            successor: commands.successorTurnId,
-          })
-          .from(commands)
-          .where(and(eq(commands.turnId, row.id), eq(commands.seq, seq)))
-          .for('update');
-        if (!entry || entry.successor) return true;
-        const [ahead] = await tx
-          .select({ id: agentLoopOutbox.id })
-          .from(agentLoopOutbox)
-          .where(
-            and(
-              eq(agentLoopOutbox.turnId, row.id),
-              eq(agentLoopOutbox.kind, 'followUp'),
-              isNull(agentLoopOutbox.ackAt),
-              lt(agentLoopOutbox.acceptedSeq, seq),
-            ),
-          )
-          .limit(1);
-        if (ahead) return false;
-        await assertStillAuthorized(turn);
-        const [topic] = await tx
-          .select({ metadata: topics.metadata })
-          .from(topics)
-          .where(and(eq(topics.id, row.topicId), notTrashed(topics.isDeleted)))
-          .for('update');
-        if (!topic || topic.metadata?.harness !== 'go-v1') return true;
-        if (!row.threadId && topic.metadata.runningOperation) return false;
-        const branch = await branchHead(tx, row, row.topicId, row.threadId, true);
-        if (!branch || branch.id !== state.branchId) return true;
-        if (branch.activeTurnId) return false;
-        const command = decode(CommandSchema, entry.command);
-        const causeId = command.commandId;
-        if (entry.digest !== source.digest || source.command !== entry.command) fenced();
-        const generation = branch.generation + 1;
-        const historyRev = branch.historyRev + 1;
-        const { plan, sources } = await readPlanBundle(turn);
-        if (!profile) fenced();
-        const agentSignals =
-          !!state.agentSignals && (await isAgentSignalEnabledForUser(tx, row.userId));
-        setSignalCapture(plan, profile.supported, agentSignals);
-        requireFeatures(profile.supported, plan.features);
-        plan.gateway = profile.gateway;
-        plan.causeId = causeId;
-        plan.generation = BigInt(generation);
-        if (plan.budget) plan.budget.deadlineMs = BigInt(Date.now() + 24 * 60 * 60 * 1000);
-        const scope = {
-          agentId: row.agentId,
-          groupId: row.chatGroupId,
-          threadId: row.threadId,
-          topicId: row.topicId,
-          userId: row.userId,
-          workspaceId: row.workspaceId,
-        };
-        const tailId =
-          branch.historyRev === state.historyRev ? state.tailMessageId : branch.tailMessageId;
-        if (!tailId) fenced();
-        const [tail] = await tx
-          .select({ id: messages.id, createdAt: messages.createdAt })
-          .from(messages)
-          .where(
-            and(
-              eq(messages.id, tailId),
-              eq(messages.topicId, row.topicId),
-              row.threadId ? eq(messages.threadId, row.threadId) : isNull(messages.threadId),
-              row.workspaceId
-                ? eq(messages.workspaceId, row.workspaceId)
-                : and(eq(messages.userId, row.userId), isNull(messages.workspaceId)),
-              notTrashed(messages.isDeleted),
-            ),
-          )
-          .limit(1);
-        if (!tail) fenced();
-        grant.check(plan.route?.model, plan.route?.provider);
-        const startedAt = new Date(Math.max(Date.now(), tail.createdAt.getTime() + 1));
-        let sourceMessageId = tail.id;
-        if (command.kind === 'followUp') {
-          const [user] = await tx
-            .insert(messages)
-            .values({
-              ...scope,
-              id: command.messageId || undefined,
-              parentId: sourceMessageId,
-              role: 'user',
-              content: command.text,
-              metadata: entry.agentSender ? { agentSender: entry.agentSender } : undefined,
-              createdAt: startedAt,
-            })
-            .returning({ id: messages.id });
-          sourceMessageId = user.id;
-        }
-        const [assistant] = await tx
-          .insert(messages)
-          .values({
-            ...scope,
-            role: 'assistant',
-            metadata: { operationId: turnId },
-            parentId: sourceMessageId,
-            content: '...',
-            createdAt: new Date(startedAt.getTime() + 1),
-            model: plan.route?.model,
-            provider: plan.route?.provider,
-          })
-          .returning({ id: messages.id });
-        const next: LoopState = {
-          gatewayRouteVersion: Number(profile.gateway.agentRouteVersion),
-          slotMode,
-          slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
-          trigger: state.trigger,
-          acceptedSeq: 1,
-          assistantMessageId: assistant.id,
-          billingAgentId: state.billingAgentId ?? row.agentId,
-          branchId: state.branchId,
-          causeId,
-          commandDigest: entry.digest,
-          deploymentId: state.deploymentId,
-          epoch: 0,
-          generation,
-          historyCount: state.historyCount,
-          historyRev,
-          // Capture the originating approval before moving its mutable owner.
-          originActionId:
-            command.kind === 'decision' && command.action?.status === 'approved'
-              ? command.action.proposal?.actionId
-              : undefined,
-          pending: true,
-          pendingCount: command.action ? 1 : 0,
-          phase: 'queued',
-          ...(agentSignals && { agentSignals: true as const }),
-          tracePolicy: state.tracePolicy,
-          traceSeq: 0,
-        };
-        await tx.insert(agentOperations).values({
-          id: turnId,
-          agentId: row.agentId,
-          appContext: { ...row.appContext, sourceMessageId, sourceBinding: sourceBinding(row) },
-          stepCount: 0,
-          llmCalls: 0,
-          toolCalls: 0,
-          chatGroupId: row.chatGroupId,
-          metadata: { loop: next },
-          model: plan.route?.model,
-          provider: plan.route?.provider,
-          startedAt,
-          trigger: state.trigger,
-          status: 'idle',
-          threadId: row.threadId,
-          topicId: row.topicId,
-          userId: row.userId,
-          workspaceId: row.workspaceId,
-        });
-        if (
-          !(await writeBranch(tx, row, row.topicId, row.threadId, branch, {
-            ...branch,
-            activeTurnId: turnId,
-            generation,
-            historyRev,
-          }))
-        )
-          fenced();
-        await linkSuccessor(tx, entry.id, turnId);
-        if (command.kind === 'followUp' && seq < (state.sealedSeq ?? state.acceptedSeq))
-          await scheduleNextFollowUp(turn);
-        if (command.action?.proposal) {
-          await changeTool(
-            tx,
-            command.action.proposal.actionId,
-            { ownerTurn: turnId, updatedAt: startedAt },
-            row.id,
-          );
-          await writeState(turn, { ...state, pendingCount: Math.max(0, state.pendingCount - 1) });
-        }
-        const [accepted] = await acceptInput(tx, row, {
-          turnId,
-          scopeKey: scopeKey(row),
-          commandId: 'start:' + turnId,
-          seq: 1,
-          kind: 'start',
-          digest: entry.digest,
-          command: encode(
-            CommandSchema,
-            create(CommandSchema, {
-              seq: 1n,
-              commandId: 'start:' + turnId,
-              kind: 'start',
-              actorId: command.actorId,
-              messageId: sourceMessageId,
-              acceptedAtMs: BigInt(startedAt.getTime()),
-            }),
-          ),
-        });
-        if (!accepted) reused();
-        await storePlan(
-          tx,
-          turnId,
-          state.branchId,
-          plan,
-          undefined,
-          sources && { ...sources, revision: '' },
-        );
-        if (!row.threadId) {
-          const [saved] = await new TopicModel(
-            tx,
-            row.userId,
-            row.workspaceId ?? undefined,
-          ).updateMetadata(
-            row.topicId,
-            {
-              harness: 'go-v1',
-              runningOperation: {
-                assistantMessageId: assistant.id,
-                engine: 'go-v1',
-                generation,
-                operationId: turnId,
-                turnId,
-                startedAt: startedAt.toISOString(),
-              },
-            },
-            { status: 'running' },
-          );
-          if (!saved) fenced();
-        }
-        if (candidate) await confirmControl(tx, turnId, next, candidate);
-        await grant.bind(tx, {
-          id: branch.id,
-          generation,
-          workspaceId: row.workspaceId,
-          topicId: row.topicId,
-          threadId: row.threadId,
-        });
-        await enqueue(tx, turnId, next, 'start');
-        return true;
+        return enter({ grant, profile, turnId, slotMode });
+      },
+    );
+  }
+  if (accepted.eventId) {
+    try {
+      const seq = await deliverDecision(db, deployment, accepted.eventId);
+      if (seq) accepted.result.acceptedSeq = seq;
+    } catch {
+      scheduleCommand(db, deployment, accepted.eventId);
+    }
+  }
+  return accepted.result;
+}
+
+export async function pendingDecisions(db: LobeChatDatabase, turnId: string) {
+  return db
+    .select({ id: resolutions.id })
+    .from(resolutions)
+    .innerJoin(messages, resolutionCard)
+    .where(and(pending, sql`${decisionData}->>'owner'=${turnId}`))
+    .orderBy(resolutions.createdAt, resolutions.id)
+    .limit(32);
+}
+
+// Keyset paging keeps a failing notification from blocking later decisions.
+// Keep the PostgreSQL timestamp intact, including sub-millisecond precision.
+export async function decisionPage(
+  db: LobeChatDatabase,
+  deploymentId: string,
+  after?: { at: string; id: string },
+) {
+  return db
+    .select({ id: resolutions.id, cursorAt: sql<string>`${resolutions.createdAt}::text` })
+    .from(resolutions)
+    .innerJoin(messages, resolutionCard)
+    .innerJoin(agentOperations, sql`${agentOperations.id}=${decisionData}->>'owner'`)
+    .where(
+      and(
+        pending,
+        sql`${agentOperations.metadata}->'loop'->>'deploymentId'=${deploymentId}`,
+        after &&
+          sql`(${resolutions.createdAt},${resolutions.id})>(${after.at}::timestamptz,${after.id})`,
+      ),
+    )
+    .orderBy(resolutions.createdAt, resolutions.id)
+    .limit(32);
+}
+
+export async function deliverDecision(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  eventId: string,
+) {
+  const [entry] = await db
+    .select({ d: decisionData, actor: resolutions.actorId, origin: resolutions.operationId })
+    .from(resolutions)
+    .innerJoin(messages, resolutionCard)
+    .where(and(eq(resolutions.id, eventId), pending, eq(messages.role, 'tool')));
+  const d = entry?.d;
+  if (!d) return;
+  if (d.origin !== entry.origin || d.actorId !== entry.actor || d.resolutionId !== eventId)
+    fenced();
+  bindRuntime(db, deployment);
+  const seq = await db.transaction(async (tx) => {
+    const inner = tx as unknown as LobeChatDatabase;
+    bindRuntime(inner, deployment);
+    await inner
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(inArray(agentOperations.id, [d.origin, d.owner]))
+      .orderBy(agentOperations.id)
+      .for('update');
+    const original = await readTurn(inner, deployment, d.origin, true);
+    const target =
+      d.owner === d.origin ? original : await readTurn(inner, deployment, d.owner, true);
+    const [item] = await inner
+      .select({ id: resolutions.id })
+      .from(resolutions)
+      .where(and(eq(resolutions.id, eventId), pending))
+      .for('update');
+    if (!item) return;
+    const old = await lockAction(original, d.actionId);
+    const status = d.approved ? 'approved' : 'rejected';
+    let current = old;
+    if (old.status === 'pending' && old.version === d.version - 1) {
+      current = await changeTool(
+        inner,
+        d.actionId,
+        {
+          status,
+          version: d.version,
+          ownerTurn: d.owner,
+          blockedContent: decisionContent(d.approved, d.text),
+        },
+        d.origin,
+      );
+    }
+    if (current.ownerTurn !== d.owner || current.version < d.version) fenced();
+    if (d.approved) await inheritApprovalPreference(original, target, d.actorId, eventId);
+    if (d.origin !== d.owner) await copyTransferredTool(inner, current);
+    let accepted = d.seq;
+    if (target.state.phase !== 'committed' && d.approved)
+      await scheduleDeadlines(target, [current]);
+    if (!d.successor && target.state.phase !== 'committed') {
+      const acceptedCommand = await appendCommand(
+        target,
+        create(CommandSchema, {
+          kind: 'decision',
+          commandId: d.commandId,
+          actorId: d.actorId,
+          text: d.text,
+          action: asAction({ ...current, version: d.version, status }),
+        }),
+        d.digest,
+      );
+      accepted = acceptedCommand.result.acceptedSeq;
+    }
+    if (d.origin !== d.owner || !d.approved)
+      await cancelDeadline(original, { kind: 'action', actionId: d.actionId });
+    if (original.state.phase === 'committed')
+      await writeState(original, {
+        ...original.state,
+        pendingCount: Math.max(0, original.state.pendingCount - 1),
       });
-      await publishCommitted(db, deployment, turnId, candidate?.ref);
-      return result;
-    },
-  );
+    const ack = new Date();
+    await tx
+      .update(resolutions)
+      .set({ producerAckAt: ack, terminalAt: ack, status: 'completed', updatedAt: ack })
+      .where(eq(resolutions.id, eventId));
+    await tx
+      .update(agentInterventions)
+      .set({ producerAckAt: ack })
+      .where(eq(agentInterventions.resolutionId, eventId));
+    return accepted;
+  });
+  if (d.successor) await startTurn(db, deployment, d.owner);
+  return seq;
 }

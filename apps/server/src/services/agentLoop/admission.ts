@@ -1,24 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import type { AgentShareVisitorIds, LoopReservation } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { rebindAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
-import { commandKey, commands } from '@/database/models/agentTurn/commands';
-import { agentLoopOutbox as grants, agentOperations, dueQueue } from '@/database/schemas';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { hasLoopState } from '@/database/utils/operationSource';
+import { attachedOperationSource, hasLoopState } from '@/database/utils/operationSource';
 
 import { bindRunFee, claimRunFee, type RunFeeClaim } from '../aiAgent/pipeline/runFee';
 import { bindRunSlot, claimRunSlot, type RunSlotClaim } from '../aiAgent/pipeline/runSlot';
+import { bindRuntime, connection, executionDeployment, records } from './execution';
 import { hostTurnId } from './identity';
-import { type Scope, scopeKey } from './state';
+import { type Scope } from './state';
+import { acknowledge, claim, peek, type Pending, retry, schedule } from './work';
 
 type Admission = {
-  inputKey: string;
   holdRequested: boolean;
   slotMode: 'enforced' | 'counted' | 'exempt';
   deploymentId: string;
@@ -27,11 +28,15 @@ type Admission = {
   turnId: string;
 };
 type Ticket = Pick<Admission, 'deploymentId' | 'turnId'> & { holderId: string };
-type Grant = {
+export type Grant = {
   fresh: boolean;
   check: (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) => void;
   reserve: (model?: string, provider?: string, agentShare?: AgentShareVisitorIds) => Promise<void>;
-  bind: (tx: LobeChatDatabase, branch: NonNullable<LoopReservation['branch']>) => Promise<void>;
+  bind: (
+    tx: LobeChatDatabase,
+    branch: NonNullable<LoopReservation['branch']>,
+    startedAt: Date,
+  ) => Promise<void>;
 };
 
 function unavailable(): never {
@@ -41,199 +46,141 @@ function unavailable(): never {
   });
 }
 
-const phase = sql<LoopReservation['phase']>`${grants.handoff}->>'phase'`;
-const actor = sql<string>`${grants.handoff}->>'userId'`;
-const holder = sql<string>`${grants.handoff}->>'holderId'`;
-const pending = () =>
-  and(
-    eq(grants.kind, 'admission'),
-    isNull(grants.ackAt),
-    inArray(phase, ['preparing', 'needs_review']),
-  );
-const matches = ({ turnId, holderId, deploymentId }: Ticket) =>
-  and(
-    eq(grants.turnId, turnId),
-    eq(holder, holderId),
-    eq(grants.deploymentId, deploymentId),
-    pending(),
-  );
-const decision = (next: LoopReservation['phase'], error?: string) =>
-  sql`${grants.handoff} || ${JSON.stringify({ phase: next, lastError: error ?? null })}::jsonb`;
-const bindReservation = (branch?: LoopReservation['branch']) => ({
-  handoff: sql`${decision('bound')} || ${JSON.stringify({ branch })}::jsonb`,
-  nextAt: sql`now()+interval '2 minutes'`,
-});
+const reservationId = (turnId: string) => 'admit:' + turnId;
+const exists = async (db: LobeChatDatabase, turnId: string) =>
+  !!(
+    await db
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(and(eq(agentOperations.id, turnId), hasLoopState()))
+      .limit(1)
+  )[0];
 
-// A new-topic retry can arrive after the Agent default has changed. Look
-// only for a binding here. The normal locked path must reauthorize the
-// original actor, visitor, topic, deployment and payload before returning it.
+// Retries use the deterministic operation key even after execution retirement.
+// Reauthorization and the immutable command digest are checked by the caller.
 export async function hasPriorAdmission(
   scope: Scope & { db: LobeChatDatabase },
   commandId: string,
   deploymentId?: string,
 ) {
-  const { db } = scope;
-  const key = commandKey(scopeKey(scope), commandId);
-  const receipts = db
-    .select({ id: commands.turnId })
-    .from(commands)
-    .where(eq(commands.id, key))
-    .unionAll(
-      db
-        .select({ id: agentOperations.id })
-        .from(agentOperations)
-        .where(and(eq(agentOperations.id, hostTurnId(scope, commandId)), hasLoopState())),
-    );
-  if (deploymentId)
-    receipts.unionAll(
-      db
-        .select({ id: grants.turnId })
-        .from(grants)
-        .where(
-          and(
-            eq(grants.deploymentId, deploymentId),
-            eq(grants.eventId, 'admit:' + key),
-            eq(grants.kind, 'admission'),
-            isNull(grants.ackAt),
-          ),
-        ),
-    );
-  return (await receipts).length > 0;
+  const turnId = hostTurnId(scope, commandId);
+  if (await exists(scope.db, turnId)) return true;
+  if (!deploymentId) return false;
+  connection(scope.db, deploymentId);
+  return !!(await peek(scope.db, 'admission', turnId, reservationId(turnId)));
 }
 
-/** A recoverable release intent exists before contacting either external
- * reservation service. Its row lock fences compensation against promotion. */
 async function prepare(db: LobeChatDatabase, input: Admission) {
+  const { turnId, deploymentId, digest, userId, holdRequested, slotMode } = input;
   const holderId = 'pending_loop_' + randomUUID();
-  const { turnId, deploymentId, inputKey, ...details } = input;
   const handoff: LoopReservation = {
-    ...details,
     kind: 'reservation',
+    digest,
+    userId,
+    slotMode,
+    holdRequested,
     holderId,
     phase: 'preparing',
-    lastError: null,
   };
-  const nextAt = sql`now()+interval '2 minutes'`;
-  // The operation ID includes the actor, the workspace command key does
-  // not. Competing members must not both provision a worker or fee hold.
-  const eventId = 'admit:' + inputKey;
-  const [prepared] = await db
-    .insert(grants)
-    .values({
-      kind: 'admission',
-      turnId,
-      deploymentId,
-      eventId,
-      handoff,
-      nextAt,
-      generation: 0,
-      acceptedSeq: 0,
-    })
-    .onConflictDoUpdate({
-      target: [grants.deploymentId, grants.eventId],
-      set: { handoff, nextAt, attempts: 0, ackAt: null, createdAt: sql`now()` },
-      setWhere: and(
-        eq(grants.kind, 'admission'),
-        eq(grants.turnId, turnId),
-        eq(phase, 'released'),
-        eq(actor, input.userId),
-      ),
-    })
-    .returning({ turnId: grants.turnId });
-  if (prepared) return { turnId, deploymentId, holderId };
-  for (const backoff of [20, 40, 80, 160, 320, 640, 1280, 1600]) {
-    const [prior] = await db
-      .select({ phase, digest: sql<string>`${grants.handoff}->>'digest'` })
-      .from(grants)
-      .where(
-        and(
-          eq(grants.eventId, eventId),
-          eq(grants.deploymentId, deploymentId),
-          eq(actor, input.userId),
-        ),
-      );
-    if (!prior || prior.digest !== input.digest || prior.phase !== 'preparing') break;
-    await delay(backoff);
+  const eventId = reservationId(turnId);
+  try {
+    if (
+      await schedule(
+        db,
+        'admission',
+        { turnId, eventId, handoff, kind: 'admission', userId, occurredAt: Date.now() },
+        Date.now() + 120000,
+      )
+    )
+      return { turnId, deploymentId, holderId, handoff };
+  } catch (error) {
+    if (!(error instanceof ConnectError) || error.code !== Code.AlreadyExists) throw error;
   }
+  for (const ms of [10, 20, 40, 80, 160, 320, 640, 1280, 1600]) {
+    const current = await peek(db, 'admission', turnId, eventId);
+    const h = current?.handoff;
+    if (h && (h.kind !== 'reservation' || h.digest !== digest || h.userId !== userId))
+      unavailable();
+    if (await exists(db, turnId)) return;
+    await delay(ms);
+  }
+  unavailable();
 }
 
-/** A failed Bind can lose its acknowledgement after the external rename.
- * Move a possibly-bound fee back before releasing the provisional key. This
- * leaves the deterministic operation key free for a genuine admission retry.
- * Never unwind a committed turn, including after a lost Postgres response. */
-async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true) {
+async function owns(db: LobeChatDatabase, ticket: Ticket) {
+  const event = await peek(db, 'admission', ticket.turnId, reservationId(ticket.turnId));
+  const h = event?.handoff;
+  if (h?.kind !== 'reservation' || h.holderId !== ticket.holderId) unavailable();
+  return h;
+}
+
+// Serialize promotion and compensation on the operation ID, including the
+// interval before the first insert. An ambiguous commit is resolved from the
+// writer's connection before any refund, never from a read replica.
+async function compensate(db: LobeChatDatabase, ticket: Ticket, contacted = true, event?: Pending) {
+  const { turnId, holderId } = ticket;
   await db.transaction(async (tx) => {
-    const [grant] = await tx
-      .select({
-        hold: sql<boolean>`(${grants.handoff}->>'holdRequested')::boolean`,
-        slotMode: sql<string>`${grants.handoff}->>'slotMode'`,
-        userId: actor,
-      })
-      .from(grants)
-      .where(matches(ticket))
-      .for('update');
-    if (!grant) return;
-    const { turnId, holderId } = ticket;
-    const { userId } = grant;
-    const [committed] = await tx
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${turnId},0))`);
+    const inner = tx as unknown as LobeChatDatabase;
+    bindRuntime(inner, executionDeployment(db));
+    const grant = await owns(inner, ticket);
+    const [op] = await inner
       .select({ id: agentOperations.id })
       .from(agentOperations)
-      // A host may have reserved an idle operation before admission. Only
-      // the committed loop metadata proves that the hold was bound.
-      .where(and(eq(agentOperations.id, turnId), hasLoopState()));
-    if (committed) {
-      // A bound ticket already has its immutable admission generation.
-      // Never replace it with the (possibly advanced) lease generation.
-      await tx.update(grants).set(bindReservation()).where(matches(ticket));
+      .where(and(eq(agentOperations.id, turnId), hasLoopState(), attachedOperationSource()))
+      .for('update');
+    if (op) {
+      if (event) await retry(db, event, Date.now() + 300000);
       return;
     }
-    if (contacted) {
+    const { userId } = grant;
+    const stored = await records(db, turnId).get<LoopReservation>('handoff', 'reservation');
+    const runtime = await connection(db).dispatch.inspect({ turnId });
+    if (stored?.data.phase === 'bound' && runtime.found) {
+      const { cleanupDetached } = await import('./cleanup');
+      const deletion = await peek(inner, 'cleanup', turnId, 'deleted:' + turnId);
+      await cleanupDetached(inner, turnId, stored.data, runtime, deletion?.occurredAt);
+    } else if (contacted) {
       const refunds: Promise<void>[] = [];
       if (grant.slotMode !== 'exempt')
         refunds.push(releaseAgentRunSlot(userId, holderId), releaseAgentRunSlot(userId, turnId));
-      if (grant.hold)
+      if (grant.holdRequested)
         refunds.push(
           (async () => {
             await rebindAgentRunFee(userId, turnId, holderId);
             await releaseAgentRunFee(userId, holderId);
           })(),
         );
-      const results = await Promise.allSettled(refunds);
-      if (results.some((item) => item.status === 'rejected')) {
-        await tx
-          .update(grants)
-          .set({
-            handoff: decision('needs_review', 'RELEASE_FAILED'),
-            nextAt: sql`now()+interval '1 second' * least(600,15*power(2,least(${grants.attempts},6)))`,
-            attempts: sql`${grants.attempts}+1`,
-          })
-          .where(matches(ticket));
-        return;
-      }
+      const failure = (await Promise.allSettled(refunds)).find(
+        (result) => result.status === 'rejected',
+      );
+      if (failure) throw failure.reason;
     }
-    await tx
-      .update(grants)
-      .set({ handoff: decision('released'), ackAt: sql`now()` })
-      .where(matches(ticket));
+    // The detached reservation and its dependent jobs are retired in one
+    // compare-and-delete. A stale epoch leaves the entire repair job intact.
+    await connection(db).execution.retire({ turnId, throughEpoch: runtime.epoch, deleted: true });
   });
 }
 
 export async function drainAdmissions(db: LobeChatDatabase, deploymentId: string) {
-  const candidates = await db
-    .select({ deploymentId: grants.deploymentId, holderId: holder, turnId: grants.turnId })
-    .from(grants)
-    .where(
-      and(
-        eq(grants.deploymentId, deploymentId),
-        eq(dueQueue(grants), 'admission'),
-        pending(),
-        lte(grants.nextAt, sql`now()`),
-      ),
-    )
-    .orderBy(grants.nextAt)
-    .limit(16);
-  for (const ticket of candidates) await compensate(db, ticket);
-  return candidates.length === 16;
+  connection(db, deploymentId);
+  const items = await claim(db, 'admission', 16, 120000);
+  for (const event of items) {
+    try {
+      const grant = event.handoff;
+      if (grant?.kind !== 'reservation') throw new Error('Invalid admission');
+      await compensate(
+        db,
+        { deploymentId, turnId: event.turnId, holderId: grant.holderId },
+        true,
+        event,
+      );
+    } catch {
+      console.warn('[AgentLoop] Reservation cleanup deferred', { turnId: event.turnId });
+      await retry(db, event).catch(() => undefined);
+    }
+  }
+  return items.length === 16;
 }
 
 export async function freezeSettlement(
@@ -243,35 +190,20 @@ export async function freezeSettlement(
   durationMs: number,
   parked = false,
 ) {
-  await db
-    .update(grants)
-    .set({
-      handoff: sql`${grants.handoff} || ${JSON.stringify({ reason, durationMs })}::jsonb`,
-      nextAt: parked ? sql`now()+interval '5 minutes'` : sql`now()`,
-    })
-    .where(
-      and(
-        eq(grants.turnId, turnId),
-        eq(grants.kind, 'admission'),
-        eq(phase, 'bound'),
-        sql`not jsonb_exists(${grants.handoff},'detachedAt')`,
-        isNull(grants.ackAt),
-      ),
-    );
+  const store = records(db, turnId);
+  const old = await store.get<LoopReservation>('handoff', 'reservation');
+  if (!old) throw new Error('Missing original reservation');
+  await store.write(
+    'handoff',
+    'reservation',
+    { ...old.data, reason, durationMs, parked },
+    old.version,
+  );
 }
 
 export async function markSettled(db: LobeChatDatabase, turnId: string) {
-  await db
-    .update(grants)
-    .set({ handoff: null, ackAt: sql`now()` })
-    .where(
-      and(
-        eq(grants.turnId, turnId),
-        eq(grants.kind, 'admission'),
-        eq(phase, 'bound'),
-        isNull(grants.ackAt),
-      ),
-    );
+  const item = await peek(db, 'admission', turnId, reservationId(turnId));
+  if (item && !(await acknowledge(db, item))) throw new Error('Reservation cleanup in progress');
 }
 
 export async function withAdmission<T>(
@@ -279,18 +211,8 @@ export async function withAdmission<T>(
   input: Admission,
   perform: (grant: Grant) => Promise<T>,
 ) {
-  // Consult the durable input after the short-lived delivery is retired.
-  // Never join a command belonging to another turn, even under a different
-  // gateway deployment. The PK remains the final arbiter at commit.
-  const prior = await db
-    .select({ id: agentOperations.id })
-    .from(agentOperations)
-    .where(and(eq(agentOperations.id, input.turnId), hasLoopState()))
-    .unionAll(
-      db.select({ id: commands.turnId }).from(commands).where(eq(commands.id, input.inputKey)),
-    );
-  if (prior.some((item) => item.id !== input.turnId)) unavailable();
-  const ticket = prior.length ? undefined : await prepare(db, input);
+  connection(db, input.deploymentId);
+  const ticket = (await exists(db, input.turnId)) ? undefined : await prepare(db, input);
   const fee: RunFeeClaim = {},
     slot: RunSlotClaim = {};
   let contacted = false;
@@ -304,49 +226,34 @@ export async function withAdmission<T>(
     check: (model, provider, agentShare) => {
       if (!ticket || !contacted || route !== identity(model, provider, agentShare)) unavailable();
     },
-    // Lock only this provisional ticket. A slow external hold must never
-    // pin an operation, branch or topic, or be refunded concurrently.
-    reserve: async (model, provider, agentShare) =>
-      db.transaction(async (tx) => {
-        if (!ticket || contacted) unavailable();
-        const [locked] = await tx
-          .select({ id: grants.turnId })
-          .from(grants)
-          .where(matches(ticket))
-          .for('update');
-        if (!locked) unavailable();
-        const [committed] = await tx
-          .select({ id: agentOperations.id })
-          .from(agentOperations)
-          .where(and(eq(agentOperations.id, turnId), hasLoopState()));
-        if (committed) unavailable();
-        contacted = true;
-        const holderId = ticket.holderId;
-        await claimRunSlot(slot, { userId, policy: input.slotMode, holderId });
-        await claimRunFee(fee, {
-          userId,
-          hold: input.holdRequested,
-          agentShare,
-          model,
-          provider,
-          holderId,
-        });
-        await bindRunSlot(slot, userId, turnId);
-        await bindRunFee(fee, userId, turnId);
-        route = identity(model, provider, agentShare);
-        await tx
-          .update(grants)
-          .set({ nextAt: sql`now()+interval '2 minutes'` })
-          .where(matches(ticket));
-      }),
-    bind: async (tx, branch) => {
+    reserve: async (model, provider, agentShare) => {
+      if (!ticket || contacted) unavailable();
+      await owns(db, ticket);
+      if (await exists(db, turnId)) unavailable();
+      contacted = true;
+      const holderId = ticket.holderId;
+      await claimRunSlot(slot, { userId, policy: input.slotMode, holderId });
+      await claimRunFee(fee, {
+        userId,
+        hold: input.holdRequested,
+        agentShare,
+        model,
+        provider,
+        holderId,
+      });
+      await bindRunSlot(slot, userId, turnId);
+      await bindRunFee(fee, userId, turnId);
+      route = identity(model, provider, agentShare);
+    },
+    bind: async (tx, branch, startedAt) => {
       if (!ticket || !route || bound) unavailable();
-      const [owned] = await tx
-        .update(grants)
-        .set(bindReservation(branch))
-        .where(matches(ticket))
-        .returning({ id: grants.turnId });
-      if (!owned) unavailable();
+      const h = await owns(tx, ticket);
+      await records(tx, turnId).write('handoff', 'reservation', {
+        ...h,
+        branch,
+        phase: 'bound',
+        startedAtMs: startedAt.getTime(),
+      });
       bound = true;
     },
   };

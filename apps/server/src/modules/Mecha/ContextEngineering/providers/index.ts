@@ -41,7 +41,7 @@ import type { TopicItem, UserSettingsItem } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
 import { getServerGlobalConfig } from '@/server/globalConfig';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
-import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
+import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
 import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
@@ -58,7 +58,7 @@ import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 import { type AgentDocumentIndexTurn, resolveServerAgentDocumentIndex } from './agentDocumentIndex';
 
 export interface ServerContextFactSource {
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   /**
    * The step's conversation and provider cache TTL. With it the documents
    * index renders from a snapshot kept across warm turns; without it, from

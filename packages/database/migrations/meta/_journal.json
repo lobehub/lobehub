@@ -1792,13 +1792,6 @@
       "when": 1797917592560,
       "tag": "0255_user_sessions_revoked_at",
       "breakpoints": true
-    },
-    {
-      "idx": 256,
-      "version": "7",
-      "when": 1797926844691,
-      "tag": "0256_agent_loop_outbox",
-      "breakpoints": true
     }
   ],
   "version": "6"

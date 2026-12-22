@@ -14,6 +14,7 @@ import { DeviceModel } from '@/database/models/device';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { readableOperationSource } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
@@ -64,7 +65,6 @@ export async function prepareExternal(
     !config.LOOP_DEVICE_GATEWAY_URL ||
     !config.LOOP_DEVICE_RECEIPT_TOKEN ||
     params.shareGate ||
-    params.fileIds?.length ||
     params.files?.length ||
     params.resume ||
     params.appContext?.threadId ||
@@ -119,27 +119,26 @@ export async function prepareExternal(
   );
   // Resume only the native session that produced this exact visible parent,
   // in the same account, provider and effective working directory.
+  const link = sql`${messages.metadata}->'loopLink'`;
   const [previous] = await db
-    .select({ metadata: messages.metadata })
-    .from(agentOperations)
-    .innerJoin(
-      messages,
-      sql`${messages.id}=${agentOperations.metadata}->'loop'->'external'->>'assistantId'`,
-    )
+    .select({ native: sql<string | null>`${link}->'external'->>'sessionId'` })
+    .from(messages)
+    .innerJoin(agentOperations, sql`${agentOperations.id}=${link}->>'turnId'`)
     .where(
       and(
-        sql`${agentOperations.metadata}->'loop'->'external'->>'deviceId'=${deviceId}`,
-        sql`${agentOperations.metadata}->'loop'->'external'->>'finishReason'='stop'`,
-        eq(agentOperations.topicId, turn.topicId),
-        eq(agentOperations.userId, userId),
+        sql`${messages.id}=(select parent_id from messages where id=${turn.userMessageId})`,
+        eq(messages.userId, userId),
         eq(messages.topicId, turn.topicId),
         notTrashed(messages.isDeleted),
-        sql`${agentOperations.metadata}->'loop'->'external'->>'binding'=${binding}`,
-        sql`${agentOperations.metadata}->'loop'->'external'->>'tailId'=(select parent_id from messages where id=${turn.userMessageId})`,
+        eq(agentOperations.userId, userId),
+        eq(agentOperations.topicId, turn.topicId),
+        eq(agentOperations.status, 'done'),
+        readableOperationSource(),
+        sql`${link}->'external'->>'binding'=${binding}`,
       ),
     )
     .limit(1);
-  const native = (previous?.metadata as { heteroSessionId?: unknown } | undefined)?.heteroSessionId;
+  const native = previous?.native;
   const resumeSessionId =
     typeof native === 'string' && /^[\w.-]{1,128}$/.test(native) ? native : undefined;
   const sessionId = randomUUID();
@@ -149,13 +148,18 @@ export async function prepareExternal(
     sessionId,
     agentType: agentType.data,
     prompt: params.prompt,
+    ...(params.fileIds?.length && { fileIds: [...new Set(params.fileIds)] }),
     model,
     cwd,
     resumeSessionId,
     systemPrompt,
   };
   const argumentsJson = JSON.stringify(args);
-  if (!params.prompt.trim() || Buffer.byteLength(argumentsJson) > 256 * 1024) unavailable();
+  if (
+    (!params.prompt.trim() && !params.fileIds?.length) ||
+    Buffer.byteLength(argumentsJson) > 256 * 1024
+  )
+    unavailable();
   const timeoutMs = Math.min(params.timeLimitMs ?? 3_600_000, 3_600_000);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) unavailable();
   const call = create(ToolCallSchema, {

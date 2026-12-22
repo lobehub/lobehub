@@ -17,18 +17,14 @@ import {
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { makeReceipt, record } from '@/server/services/agentLoop/actions';
 import { asAction, lockAction } from '@/server/services/agentLoop/actionState';
-import { loopApi, pendingQuery, ticket } from '@/server/services/agentLoop/api';
+import { loopHttpApi, ticket } from '@/server/services/agentLoop/api';
 import { appendCommand, replay, scheduleCommand } from '@/server/services/agentLoop/inbox';
-import { contextQuery } from '@/server/services/agentLoop/previewContext';
 import { fenced, revoked, sha256 } from '@/server/services/agentLoop/state';
 import {
   resolveTerminalGrant,
   terminalGrantInput,
 } from '@/server/services/agentLoop/terminalGrant';
-import {
-  authorizeTraceReads,
-  traceAccessInput,
-} from '@/server/services/agentLoop/traceArchive/authority';
+import { resolveTraceRequest, traceRequest } from '@/server/services/agentLoop/traceAccess';
 import { withLockedTurn } from '@/server/services/agentLoop/transaction';
 import { receiptSubject } from '@/server/services/agentLoop/workspaceDevice';
 
@@ -176,9 +172,9 @@ app.onError((error, c) => failure(error, c));
 app.post('/internal/trace-access', bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
   const config = traceReadService();
   if (!config || !authenticated(c, config.token)) return c.json({ error: 'Forbidden' }, 403);
-  const input = traceAccessInput.parse(await c.req.json());
+  const input = traceRequest.parse(await c.req.json());
   if (input.deploymentId !== config.deploymentId) return c.json({ error: 'Forbidden' }, 403);
-  return c.json(await authorizeTraceReads(await getServerDB(), input));
+  return c.json(await resolveTraceRequest(await getServerDB(), input));
 });
 app.use('*', async (c, next) => (readLoopDeployment() ? next() : c.notFound()));
 
@@ -219,15 +215,9 @@ app.post('/admin/turns/:turnId/stop', async (c) => {
 });
 
 async function caller(c: Context) {
-  return loopApi.createCaller(await createLambdaContext(c.req.raw));
+  return loopHttpApi.createCaller(await createLambdaContext(c.req.raw));
 }
 
-app.get('/actions', async (c) =>
-  c.json(await (await caller(c)).pendingActions(pendingQuery.parse(c.req.query()))),
-);
-app.get('/views/:operationId', async (c) =>
-  c.json(await (await caller(c)).view(c.req.param('operationId'))),
-);
 app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) => {
   const recorded = await (
     await caller(c)
@@ -239,16 +229,6 @@ app.post('/views/:operationId/timing', bodyLimit({ maxSize: 1024 }), async (c) =
   // The receipt must not disclose another user's operation or a prior observation.
   return c.json({ ok: true });
 });
-app.get('/context', async (c) =>
-  c.json(await (await caller(c)).previewContext(contextQuery.parse(c.req.query()))),
-);
-app.post('/context/compact', bodyLimit({ maxSize: 4096 }), async (c) => {
-  c.header('Cache-Control', 'no-store');
-  return c.json(await (await caller(c)).compactContext(await c.req.json()));
-});
-app.get('/context/:operationId', async (c) =>
-  c.json(await (await caller(c)).contextSummary(c.req.param('operationId'))),
-);
 app.post('/device/mcp', bodyLimit({ maxSize: 4096 }), async (c) => {
   c.header('Cache-Control', 'no-store');
   return c.json(await (await caller(c)).deviceMcp(await c.req.json()));
@@ -258,40 +238,6 @@ app.post('/turns/:turnId/external', bodyLimit({ maxSize: 640 * 1024 }), async (c
     await (await caller(c)).external({ turnId: c.req.param('turnId'), body: await c.req.json() }),
   ),
 );
-app.post('/turns/:turnId/commands', async (c) =>
-  c.json(
-    await (
-      await caller(c)
-    ).command({
-      turnId: c.req.param('turnId'),
-      body: await c.req.json(),
-    }),
-  ),
-);
-app.get('/actions/:actionId/input', async (c) => {
-  c.header('Cache-Control', 'no-store');
-  return c.json(await (await caller(c)).getInput({ actionId: c.req.param('actionId') }));
-});
-app.post('/actions/:actionId/input', async (c) => {
-  c.header('Cache-Control', 'no-store');
-  return c.json(
-    await (
-      await caller(c)
-    ).answerInput({ actionId: c.req.param('actionId'), body: await c.req.json() }),
-  );
-});
-for (const kind of ['claim', 'receipt', 'decision'] as const) {
-  app.post('/actions/:actionId/' + kind, async (c) =>
-    c.json(
-      await (
-        await caller(c)
-      )[kind]({
-        actionId: c.req.param('actionId')!,
-        body: await c.req.json(),
-      }),
-    ),
-  );
-}
 for (const kind of ['device', 'terminal'] as const) {
   app.post('/tickets/' + kind, async (c) =>
     c.json(await (await caller(c)).ticket(ticket.parse({ ...(await c.req.json()), kind }))),

@@ -1,47 +1,60 @@
+import './runtime.testHelper';
+
 import { randomUUID } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { commands } from '@/database/models/agentTurn/commands';
-import { delegatedEvents } from '@/database/models/agentTurn/delegate';
-import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import {
-  agentLoopOutbox,
   agentOperations,
   agents,
   devices,
+  files,
   messagePlugins,
   messages,
+  messagesFiles,
+  topics,
   users,
 } from '@/database/schemas';
+import * as loopConfiguration from '@/server/modules/AgentLoop/configuration';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { FileService } from '@/server/services/file';
+import { redisService } from '@/server/services/redis';
 
+import type { QueuedFollowUp } from '../aiAgent/steerQueue';
+import { enqueueHeteroControl, readHeteroControlResult } from '../aiAgent/steerQueue/heteroControl';
 import { claim, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
-import { clearDeliveries } from './delivery.testHelper';
+import { records } from './execution';
+import { readTool } from './execution/toolRequests';
 import { receiveExternal } from './external/ingress';
-import { deliverExternalUsage } from './external/usage';
 import { externalInput } from './external/wire';
-import { stopOwnedTurn, submitCommand } from './inbox';
-import { drainOutbox } from './outbox';
+import { inspectTurn } from './public';
 import { sha256 } from './state';
 import { withLockedTurn } from './transaction';
-import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
+import {
+  acquireRequest,
+  createAdmissionFixture,
+  runtimeFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
-const { consumer } = vi.hoisted(() => ({ consumer: vi.fn(async (..._args: unknown[]) => {}) }));
-vi.mock('@/business/server/agent-run/loopDelivery', () => ({
-  deliverHeteroTurnUsage: consumer,
-  reportLoopWebhookToChannel: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv('REDIS_URL', process.env.STEER_QUEUE_REAL_REDIS_URL);
+  vi.stubEnv('REDIS_PREFIX', 'loop-external-' + crypto.randomUUID());
+  for (const name of ['REDIS_DATABASE', 'REDIS_PASSWORD', 'REDIS_TLS', 'REDIS_USERNAME'])
+    vi.stubEnv(name, undefined);
+});
+afterAll(() => vi.unstubAllEnvs());
+
 vi.mock('./capabilities', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   negotiate: vi.fn(async () =>
@@ -60,6 +73,7 @@ vi.mock('./capabilities', async (importOriginal) => ({
     ]),
   ),
 }));
+vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
 
@@ -102,12 +116,11 @@ beforeEach(async () => {
     .values({ deviceId, userId, identitySource: 'machine-id', platform: 'linux' });
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
-async function begin() {
-  const { operationId: turnId } = await send({ deviceId, disableTools: false });
+async function begin(fileIds?: string[]) {
+  const { operationId: turnId } = await send({ deviceId, disableTools: false, fileIds });
   const request = acquireRequest(turnId);
   request.capabilities.push('hetero.v1', 'device.v1');
   const acquired = await store.acquire(request);
@@ -190,7 +203,7 @@ async function begin() {
         makeReceipt(actionId, dispatchId, 'dup', status, JSON.stringify(result), 1, 2),
       ),
     );
-  const commit = (finishReason = 'stop') => {
+  const commit = (finishReason = 'stop', seenSeq = 2n) => {
     const result = create(ModelResultSchema, {
       attemptId: call.id,
       finishReason,
@@ -201,191 +214,131 @@ async function begin() {
         turnId,
         epoch: 1n,
         historyRev: acquired.historyRev,
-        seenSeq: 2n,
+        seenSeq,
         commitId: 'commit',
         digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
         delta: { case: 'result', value: result },
       }),
     );
   };
-  return { identity, submit, event, duplicate, commit, turnId };
+  return { args, identity, submit, event, duplicate, commit, turnId };
 }
 
 describe('device-owned external sampling', () => {
-  it('durably meters the original actor after restart, fences stale ACKs, and drops the private envelope only on success', async () => {
-    const { turnId, event, submit } = await begin();
-    consumer.mockClear();
-    await submit({ mode: 'claim' });
-    const report = (seq: number, count: number) =>
-      event(seq, 'step_complete', {
-        phase: 'turn_metadata',
-        model: 'gpt-5',
-        provider: 'codex',
-        usage: {
-          totalOutputTokens: count,
-          inputCacheMissTokens: 89,
-          prompt: 'never retain this',
-          userId: 'wrong',
-          workspaceId: 'wrong',
-        },
-      });
-    const first = {
-      mode: 'batch',
-      events: [event(1, 'stream_start', { newStep: false }), report(2, 12), report(3, 50)],
-    };
-    const pending = async () =>
-      (
-        await db
-          .select({
-            id: agentLoopOutbox.id,
-            kind: agentLoopOutbox.kind,
-            acceptedSeq: agentLoopOutbox.acceptedSeq,
-            ackAt: agentLoopOutbox.ackAt,
-            externalUsage: agentLoopOutbox.externalUsage,
-            createdAt: agentLoopOutbox.createdAt,
-          })
-          .from(agentLoopOutbox)
-          .where(eq(agentLoopOutbox.turnId, turnId))
-      ).filter((item) => item.kind === 'external-usage');
-    expect(await submit(first)).toMatchObject({ sourceSeq: 3 });
-    expect(await submit(first)).toMatchObject({ sourceSeq: 3 });
-    expect(consumer).not.toHaveBeenCalled();
-    const [queued] = await pending();
-    expect(queued.externalUsage).toEqual({
-      messageId: 'msg_external_assistant',
-      model: 'gpt-5',
-      provider: 'codex',
-      subagent: false,
-      usage: { totalOutputTokens: 50, inputCacheMissTokens: 89 },
-    });
-    expect(queued.ackAt).toBeNull();
-
-    // A failed post-commit attempt leaves the charge pending. While an older
-    // delivery is running, the next report cannot lose its own acknowledgment.
-    consumer.mockRejectedValueOnce(new Error('offline'));
-    await expect(deliverExternalUsage(db, 'test', queued)).rejects.toThrow('offline');
-    expect((await pending())[0].ackAt).toBeNull();
-    consumer.mockImplementationOnce(async () => {
-      expect(await submit({ mode: 'batch', events: [report(4, 90)] })).toMatchObject({
-        sourceSeq: 4,
-      });
-    });
-    await deliverExternalUsage(db, 'test', queued);
-    await deliverExternalUsage(db, 'test', queued);
-    expect(consumer).toHaveBeenCalledTimes(2);
-    expect(await pending()).toMatchObject([
-      { acceptedSeq: 4, ackAt: null, externalUsage: { usage: { totalOutputTokens: 90 } } },
-    ]);
-
-    // Recover in an independent drainer with no request-local reducer or hooks.
+  it('keeps a Channel delegate with no receipt or tool card unconfirmed after retirement', async () => {
+    const { turnId, commit } = await begin();
     await db
-      .update(agentLoopOutbox)
-      .set({ nextAt: new Date(Date.now() + 60000) })
-      .where(eq(agentLoopOutbox.turnId, turnId));
-    await db
-      .update(agentLoopOutbox)
-      .set({ nextAt: new Date(0) })
-      .where(eq(agentLoopOutbox.id, queued.id));
-    await drainOutbox(db, deployment);
-    expect(consumer).toHaveBeenCalledTimes(3);
-    expect(consumer).toHaveBeenLastCalledWith(
-      {
-        messageId: 'msg_external_assistant',
-        model: 'gpt-5',
-        provider: 'codex',
-        subagent: false,
-        usage: { totalOutputTokens: 90, inputCacheMissTokens: 89 },
-        operationId: turnId,
-        userId,
-        workspaceId: undefined,
-      },
-      { sourceSeq: 4, occurredAt: queued.createdAt },
-    );
-    expect(await pending()).toMatchObject([
-      { acceptedSeq: 4, ackAt: expect.any(Date), externalUsage: null },
-    ]);
-    await drainOutbox(db, deployment);
-    expect(consumer).toHaveBeenCalledTimes(3);
-  });
-
-  it('revalidates the exact pending quota observation under the producer lock before stopping', async () => {
-    const { turnId, submit, event } = await begin();
-    await submit({ mode: 'claim' });
-    const report = (seq: number, count: number) =>
-      event(seq, 'step_complete', {
-        phase: 'turn_metadata',
-        model: 'gpt-5',
-        provider: 'codex',
-        usage: { totalOutputTokens: count },
-      });
-    await submit({
-      mode: 'batch',
-      events: [event(1, 'stream_start', { newStep: false }), report(2, 100)],
-    });
-    for (const [name, value] of Object.entries(deployment)) vi.stubEnv(name, String(value));
-    const current = {
-      expiresAt: new Date(Date.now() + 60000),
-      sourceSeq: 3,
-      messageId: 'msg_external_assistant',
-      serialize: async <T>(commit: () => Promise<T>) => commit(),
-    };
+      .update(agentOperations)
+      .set({
+        metadata: sql`${agentOperations.metadata} || '{"channelRun":{"requesterAuthored":true}}'::jsonb`,
+      })
+      .where(eq(agentOperations.id, turnId));
+    await commit('error', 1n);
+    runtimeFixture.values.delete(turnId);
+    runtimeFixture.heads.delete(turnId);
+    const env = vi.spyOn(loopConfiguration, 'requireLoopDeployment').mockReturnValue(deployment);
     try {
-      // A cheaper correction has reached the host but has yet to reach billing.
-      await stopOwnedTurn(
-        db,
-        turnId,
-        { userId },
-        {},
+      expect(await inspectTurn(db, turnId, { topicId })).toMatchObject({
+        phase: 'committed',
+        unknownDeviceOperation: true,
+      });
+    } finally {
+      env.mockRestore();
+    }
+  });
+  it('signs queued images and files only on a current claim and scrubs signed links from the transcript', async () => {
+    const download = (key: string) =>
+      'https://signed.invalid/' + key + '?X-Amz-Signature=fixture-private';
+    const signer = vi
+      .spyOn(FileService.prototype, 'getFullFileUrl')
+      .mockImplementation(async (key) => download(key!));
+    try {
+      await db.insert(files).values([
         {
-          ...current,
-          sourceSeq: 2,
-          serialize: async (commit) => {
-            await submit({ mode: 'batch', events: [report(3, 20)] });
-            return commit();
-          },
+          id: 'file_image',
+          userId,
+          name: 'image.png',
+          fileType: 'image/png',
+          size: 9,
+          url: 'image.png',
         },
+        {
+          id: 'file_note',
+          userId,
+          name: 'notes.txt',
+          fileType: 'text/plain',
+          size: 12,
+          url: 'notes.txt',
+        },
+      ]);
+      const { args, submit, event, commit } = await begin(['file_image', 'file_note']);
+      expect(args.fileIds).toEqual(['file_image', 'file_note']);
+      expect(JSON.stringify(args)).not.toContain('fixture-private');
+      signer.mockClear();
+      await expect(submit({ mode: 'claim' }, 'other')).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+      expect(signer).not.toHaveBeenCalled();
+      expect(await submit({ mode: 'claim' })).toMatchObject({
+        attachments: {
+          images: [{ id: 'file_image', url: download('image.png') }],
+          files: [
+            {
+              id: 'file_note',
+              url: download('notes.txt'),
+              fileType: 'text/plain',
+              name: 'notes.txt',
+            },
+          ],
+        },
+      });
+      expect(await submit({ mode: 'probe' })).not.toHaveProperty('attachments');
+      await submit({
+        mode: 'batch',
+        events: [
+          event(1, 'stream_start', { newStep: false }),
+          event(2, 'stream_chunk', { chunkType: 'text', content: download('notes.txt') }),
+        ],
+      });
+      expect(await submit({ mode: 'claim' })).not.toHaveProperty('attachments');
+      await submit({ mode: 'finish', sourceSeq: 2, finishReason: 'stop' });
+      await commit();
+      const stored = await db.select().from(messages).where(eq(messages.topicId, topicId));
+      expect(stored.find((row) => row.id === 'msg_external_assistant')?.content).toEqual(
+        '[redacted credential]',
       );
-      for (const changed of [
-        { messageId: 'wrong-message' },
-        { expiresAt: new Date(0) },
-        { serialize: async () => undefined },
-      ])
-        await stopOwnedTurn(db, turnId, { userId }, {}, { ...current, ...changed });
-      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: false });
-      await stopOwnedTurn(db, turnId, { userId }, {}, current);
-      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: true });
+      expect(JSON.stringify(stored)).not.toContain('fixture-private');
     } finally {
-      vi.unstubAllEnvs();
+      signer.mockRestore();
     }
   });
-
-  it('binds concurrent quota interrupts to the producer operation and never targets a replacement run', async () => {
-    const { turnId, submit } = await begin();
-    await submit({ mode: 'claim' });
-    for (const [name, value] of Object.entries(deployment)) vi.stubEnv(name, String(value));
+  it('rechecks attachment membership before issuing fresh URLs on a claim retry', async () => {
+    const signer = vi
+      .spyOn(FileService.prototype, 'getFullFileUrl')
+      .mockResolvedValue('https://signed.invalid/image');
     try {
-      await expect(stopOwnedTurn(db, turnId, { userId: 'someone-else' }, {})).rejects.toBeDefined();
-      await expect(
-        stopOwnedTurn(db, turnId, { userId, workspaceId: 'someone-else' }, {}),
-      ).rejects.toBeDefined();
-      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: false });
-      const stop = () => stopOwnedTurn(db, turnId, { userId }, {});
-      const results = await Promise.all([stop(), stop(), stop()]);
-      expect(results).toEqual(
-        Array.from({ length: 3 }, () => ({ success: true, operationId: turnId })),
-      );
-      const requests = await db
-        .select({ commandId: commands.commandId })
-        .from(commands)
-        .where(and(eq(commands.turnId, turnId), eq(commands.kind, 'stop')));
-      expect(requests).toEqual([{ commandId: 'stop:' + turnId }]);
-      expect(await submit({ mode: 'probe' })).toMatchObject({ stopRequested: true });
+      await db.insert(files).values({
+        id: 'file_image',
+        userId,
+        name: 'image.png',
+        fileType: 'image/png',
+        size: 9,
+        url: 'image.png',
+      });
+      const { submit } = await begin(['file_image']);
+      expect(await submit({ mode: 'claim' })).toHaveProperty('attachments');
+      await db.delete(messagesFiles).where(eq(messagesFiles.fileId, 'file_image'));
+      signer.mockClear();
+      await expect(submit({ mode: 'claim' })).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+      expect(signer).not.toHaveBeenCalled();
     } finally {
-      vi.unstubAllEnvs();
+      signer.mockRestore();
     }
   });
 
-  it('uses persisted subagent message ids and never exposes the child prompt in the delivery', async () => {
+  it('binds a device subagent to a host-issued message id without creating a billing delivery', async () => {
     const { turnId, submit, event } = await begin();
     await submit({ mode: 'claim' });
     const child = {
@@ -418,22 +371,21 @@ describe('device-owned external sampling', () => {
         ],
       }),
     ).toMatchObject({ sourceSeq: 3 });
-    const [{ externalUsage }] = await db
-      .select({ externalUsage: agentLoopOutbox.externalUsage })
-      .from(agentLoopOutbox)
-      .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'external-usage')));
-    expect(externalUsage?.messageId).toMatch(/^msg_/);
-    expect(externalUsage).toEqual({
-      messageId: expect.any(String),
-      subagent: true,
-      model: 'claude-sonnet-4-6[1m]',
-      usage: { inputCacheMissTokens: 19, totalOutputTokens: 7 },
-    });
     const [persisted] = await db
-      .select({ id: messages.id, role: messages.role })
+      .select({ id: messages.id, content: messages.content })
       .from(messages)
-      .where(eq(messages.id, externalUsage!.messageId));
-    expect(persisted).toEqual({ id: externalUsage?.messageId, role: 'assistant' });
+      .where(
+        and(
+          eq(messages.topicId, topicId),
+          eq(messages.role, 'assistant'),
+          isNotNull(messages.threadId),
+        ),
+      );
+    expect(persisted).toEqual({ id: expect.stringMatching(/^msg_/), content: 'partial' });
+    expect(persisted.id).not.toBe(child.subagentMessageId);
+    expect(
+      JSON.stringify((await records(db, turnId).list('delegate')).map((r) => r.data)),
+    ).not.toContain('private');
   });
 
   it('restores the actual tail after a same-batch boundary and rolls back a missing attachment without forking', async () => {
@@ -488,28 +440,138 @@ describe('device-owned external sampling', () => {
     expect(await children()).toContainEqual({ ...tail, content: 'BCD' });
   });
 
-  it('never activates a callback for invalid counters or arbitrary external metadata', async () => {
-    const { turnId, submit, event } = await begin();
-    await submit({ mode: 'claim' });
-    expect(
+  it.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)(
+    'holds a steer until its real replay and returns unread input to the original queue',
+    async () => {
+      const { turnId, submit, event } = await begin();
+      const queue = redisService.steerQueue;
+      const scope = { topicId, userId, threadId: null };
+      const append = async (id: string, fileIds?: string[]) => {
+        const entry: QueuedFollowUp = {
+          createdAt: Date.now(),
+          followUpMode: 'steer',
+          id,
+          userId,
+          request: { agentId, appContext: { topicId }, prompt: id, fileIds },
+        };
+        return queue.append(scope, entry, turnId);
+      };
+      await submit({ mode: 'claim' });
       await submit({
         mode: 'batch',
         events: [
           event(1, 'stream_start', { newStep: false }),
-          event(2, 'step_complete', { phase: 'turn_metadata', usage: { totalOutputTokens: -3 } }),
-          event(3, 'step_complete', {
-            phase: 'turn_metadata',
-            usage: { totalOutputTokens: 4, outputReasoningTokens: 5 },
-          }),
-          event(4, 'step_complete', { phase: 'turn_metadata', usage: { private: 'body' } }),
+          event(2, 'stream_chunk', { chunkType: 'text', content: 'original' }),
         ],
-      }),
-    ).toMatchObject({ sourceSeq: 4 });
-    const rows = await db
-      .select({ kind: agentLoopOutbox.kind })
-      .from(agentLoopOutbox)
-      .where(eq(agentLoopOutbox.turnId, turnId));
-    expect(rows.map((item) => item.kind)).not.toContain('external-usage');
+      });
+      expect(await append('unread')).toBe(1);
+      const unread = (await submit({ mode: 'steer' })).steering?.message;
+      expect(unread).toMatchObject({ content: 'unread' });
+      expect((await queue.snapshot(scope)).delivering).toHaveLength(1);
+      const controlId = await enqueueHeteroControl(turnId, 'cancel_steer', {
+        messageId: unread!.messageId,
+      });
+      const cancellation = await submit({ mode: 'steer', acceptsControl: true });
+      expect(cancellation.steering?.control).toMatchObject({
+        command: 'cancel_steer',
+        id: controlId,
+        params: { messageId: unread!.messageId },
+      });
+      await submit({
+        mode: 'steerControl',
+        controlId,
+        report: {
+          status: 'error',
+          error: 'https://signed.invalid/image?X-Amz-Signature=fixture-private',
+        },
+      });
+      expect(await readHeteroControlResult(turnId, controlId)).toEqual({
+        status: 'error',
+        error: '[redacted credential]',
+      });
+      await submit({ mode: 'returnSteer', messageId: unread!.messageId });
+      expect((await queue.snapshot(scope)).waiting).toMatchObject([{ id: 'unread' }]);
+      expect(await queue.remove(scope, 'unread')).toBe(true);
+      const url = 'https://signed.invalid/image?X-Amz-Signature=fixture-private';
+      const signer = vi.spyOn(FileService.prototype, 'getFullFileUrl').mockResolvedValue(url);
+      try {
+        await db.insert(files).values({
+          id: 'file_image',
+          userId,
+          name: 'image.png',
+          fileType: 'image/png',
+          size: 9,
+          url: 'image.png',
+        });
+        expect(await append('picture', ['file_image'])).toBe(1);
+        expect((await submit({ mode: 'steer' })).steering?.message).toBeNull();
+        expect((await queue.snapshot(scope)).waiting).toMatchObject([{ id: 'picture' }]);
+        const ack = await submit({
+          mode: 'steer',
+          acceptsImages: true,
+          acceptsImageAttachments: true,
+        });
+        const delivered = ack.steering?.message;
+        expect(delivered).toMatchObject({
+          content: 'picture',
+          imageList: [{ id: 'file_image', url }],
+          requiresImages: true,
+        });
+        const messageId = delivered!.messageId;
+        expect(JSON.stringify(await queue.listHeteroDeliveries(turnId))).not.toContain(
+          'fixture-private',
+        );
+        expect(await db.select().from(messages).where(eq(messages.id, messageId))).toHaveLength(0);
+        const replay = {
+          mode: 'batch',
+          events: [
+            event(3, 'step_complete', { phase: 'user_message', uuid: messageId }, 1),
+            event(4, 'stream_start', { newStep: true }, 2),
+            event(5, 'stream_chunk', { chunkType: 'text', content: 'reply after steering' }, 2),
+          ],
+        };
+        expect(await submit(replay)).toMatchObject({ sourceSeq: 5 });
+        expect(await submit(replay)).toMatchObject({ sourceSeq: 5 });
+        expect(await queue.snapshot(scope)).toEqual({ waiting: [], delivering: [] });
+        expect(await queue.listHeteroDeliveries(turnId)).toEqual({});
+        const stored = await db.select().from(messages).where(eq(messages.topicId, topicId));
+        expect(stored.filter((row) => row.id === messageId)).toMatchObject([
+          {
+            content: 'picture',
+            metadata: { steer: true, loopLink: { queuedEntryIds: ['picture'] } },
+            parentId: 'msg_external_assistant',
+          },
+        ]);
+        expect(stored.find((row) => row.content === 'reply after steering')).toMatchObject({
+          parentId: messageId,
+        });
+        expect(JSON.stringify(stored)).not.toContain('fixture-private');
+      } finally {
+        signer.mockRestore();
+      }
+    },
+  );
+  it('accepts steering only from the active producer bound to this device, dispatch and session', async () => {
+    const { identity, submit } = await begin();
+    const poll = { mode: 'steer', holdSteer: true };
+    await expect(submit(poll)).rejects.toMatchObject({ code: Code.PermissionDenied });
+    await submit({ mode: 'claim' });
+    for (const changes of [
+      { sessionId: randomUUID() },
+      { deviceId: 'other' },
+      { dispatchId: randomUUID() },
+    ]) {
+      await expect(submit({ ...poll, ...changes })).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+    }
+    await expect(submit({ ...poll, producerId: randomUUID() })).rejects.toMatchObject({
+      code: Code.AlreadyExists,
+    });
+    await expect(submit({ ...identity, ...poll }, 'other')).rejects.toMatchObject({
+      code: Code.PermissionDenied,
+    });
+    expect(externalInput.safeParse({ ...identity, ...poll, topicId: 'other' }).success).toBe(false);
   });
 
   it('binds one producer and acknowledges only its contiguous, durable, redacted history', async () => {
@@ -524,11 +586,6 @@ describe('device-owned external sampling', () => {
     await expect(submit({ mode: 'claim', producerId: randomUUID() })).rejects.toMatchObject({
       code: Code.AlreadyExists,
     });
-    await expect(
-      withLockedTurn(db, deployment, turnId, (turn) =>
-        submitCommand(turn, { commandId: 'steer', kind: 'steer', text: 'no' }, userId),
-      ),
-    ).rejects.toBeDefined();
     const first = event(1, 'stream_start', { sessionId: 'local-session', newStep: false });
     const second = event(2, 'stream_chunk', {
       chunkType: 'text',
@@ -568,18 +625,8 @@ describe('device-owned external sampling', () => {
     expect(rows).toHaveLength(2);
     expect(rows.find((r) => r.role === 'assistant')?.content).toContain('[redacted credential]');
     expect(JSON.stringify(rows)).not.toContain('fixture-not-visible');
-    expect(
-      await db
-        .select({ id: delegatedEvents.id })
-        .from(delegatedEvents)
-        .where(eq(delegatedEvents.turnId, turnId)),
-    ).toHaveLength(2);
-    expect(
-      await db
-        .select({ id: toolResults.receiptId })
-        .from(toolResults)
-        .where(eq(toolResults.actionId, actionId)),
-    ).toHaveLength(1);
+    expect(await records(db, turnId).list('delegate')).toHaveLength(2);
+    expect((await readTool(db, turnId, actionId))?.receiptId).toBeTruthy();
   });
   it('checks the UTF-8 budget independently of count and resumes an overlapping retry at the durable prefix', async () => {
     const { submit, event, commit, turnId } = await begin();
@@ -648,18 +695,8 @@ describe('device-owned external sampling', () => {
       content: '',
       metadata: { operationId: turnId },
     });
-    expect(
-      await db
-        .select({ id: delegatedEvents.id })
-        .from(delegatedEvents)
-        .where(eq(delegatedEvents.turnId, turnId)),
-    ).toHaveLength(4);
-    expect(
-      await db
-        .select({ id: toolResults.receiptId })
-        .from(toolResults)
-        .where(eq(toolResults.actionId, actionId)),
-    ).toHaveLength(1);
+    expect(await records(db, turnId).list('delegate')).toHaveLength(4);
+    expect((await readTool(db, turnId, actionId))?.receiptId).toBeTruthy();
   });
   it('commits a bounded prefix, restores tool pointers on a fresh replica and preserves empty results', async () => {
     const { submit, event, commit, turnId } = await begin();
@@ -797,6 +834,16 @@ describe('device-owned external sampling', () => {
       operationId: turnId,
       heteroSessionId: 'native-id-1',
     });
+    const [topic] = await db
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(eq(topics.id, topicId));
+    expect(topic.metadata?.heteroSessionId).toBe('native-id-1');
+    // An ordinary metadata edit cannot substitute another device session.
+    await db
+      .update(messages)
+      .set({ metadata: sql`jsonb_set(${messages.metadata},'{heteroSessionId}','"forged"')` })
+      .where(eq(messages.id, 'msg_external_assistant'));
     const next = await send({
       deviceId,
       disableTools: false,

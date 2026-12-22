@@ -1,19 +1,21 @@
 import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
+import type {
+  HourlyUserMemoryExtractionMetadata,
+  HourlyUserMemoryExtractionProgress,
+  UserMemoryExtractionMetadata,
+} from '@lobechat/types';
 import {
   AsyncTaskError,
   AsyncTaskErrorType,
   AsyncTaskStatus,
   AsyncTaskType,
-  type HourlyUserMemoryExtractionMetadata,
-  type HourlyUserMemoryExtractionProgress,
-  type UserMemoryExtractionMetadata,
 } from '@lobechat/types';
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 
-import { asyncTasks, type AsyncTaskSelectItem, type NewAsyncTaskItem } from '../schemas';
+import type { AsyncTaskSelectItem, NewAsyncTaskItem } from '../schemas';
+import { asyncTasks } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
-import { privateTask } from './agentTurn/tasks';
 
 export class AsyncTaskModel {
   private userId: string;
@@ -27,15 +29,11 @@ export class AsyncTaskModel {
   }
 
   private ownership = () =>
-    and(
-      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, asyncTasks),
-      sql`not ${privateTask()}`,
-    );
+    buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, asyncTasks);
 
   create = async (
     params: Pick<NewAsyncTaskItem, 'type' | 'status' | 'metadata' | 'parentId'>,
   ): Promise<string> => {
-    if (params.type?.startsWith('agent.turn.')) throw new Error('Internal async task');
     const data = await this.db
       .insert(asyncTasks)
       .values(
@@ -61,7 +59,7 @@ export class AsyncTaskModel {
 
   static findByInferenceId = async (db: LobeChatDatabase, inferenceId: string) => {
     return db.query.asyncTasks.findFirst({
-      where: and(eq(asyncTasks.inferenceId, inferenceId), sql`not ${privateTask()}`),
+      where: eq(asyncTasks.inferenceId, inferenceId),
     });
   };
 
@@ -107,7 +105,6 @@ export class AsyncTaskModel {
       .where(
         and(
           eq(asyncTasks.id, taskId),
-          sql`not ${privateTask()}`,
           inArray(asyncTasks.status, [AsyncTaskStatus.Pending, AsyncTaskStatus.Processing]),
           sql`NOT (COALESCE(${asyncTasks.metadata}, '{}'::jsonb) ? 'completionClaimedAt')`,
         ),
@@ -118,7 +115,6 @@ export class AsyncTaskModel {
   };
 
   update(taskId: string, value: Partial<AsyncTaskSelectItem>) {
-    if (value.type?.startsWith('agent.turn.')) throw new Error('Internal async task');
     return this.db
       .update(asyncTasks)
       .set({ ...value, updatedAt: new Date() })

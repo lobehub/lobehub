@@ -3,11 +3,13 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { agentGrantStamp } from '@/database/models/agent/defaultHarness';
-import { confirmGrants, workspaceGrantStamp } from '@/database/models/agentTurn/authorization';
+import { workspaceGrantStamp } from '@/database/models/agentTurn/authorization';
 import type { LobeChatDatabase } from '@/database/type';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { LlmExecutorSchema } from '@/server/routers/lambda/aiAgent/execSchemas';
 
 import { LoopHostError } from './admissionError';
+import { confirmGrants } from './execution/authorization';
 import { sha256 } from './state';
 
 const ids = z.array(z.string()).optional();
@@ -29,6 +31,15 @@ const executionPlan = z.discriminatedUnion('kind', [
   }),
 ]);
 export const hostSources = z.object({
+  followUpSettings: z
+    .object({
+      acceptsArtboardWorks: z.boolean().optional(),
+      acceptsFileWorks: z.boolean().optional(),
+      acceptsImageToolErrorCard: z.boolean().optional(),
+      clientProtocol: z.union([z.literal(1), z.literal(2)]).optional(),
+      llmExecutor: LlmExecutorSchema.optional(),
+    })
+    .optional(),
   activatedToolIds: ids,
   // Only selection identities survive. Never retain skill content, signed
   // archive URLs or the unfiltered discovery object in an admission record.

@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create, toBinary } from '@bufbuild/protobuf';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
 import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
@@ -5,11 +7,8 @@ import { type LobeToolManifest, ToolsEngine } from '@lobechat/context-engine';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { grantReceipts } from '@/database/models/agentTurn/authorization';
-import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import { MessageModel } from '@/database/models/message';
 import {
-  agentLoopOutbox,
   agentOperations,
   agents,
   agentSkills,
@@ -26,9 +25,9 @@ import {
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
-  RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import {
   CommitRequestSchema,
   ModelResultSchema,
@@ -37,16 +36,26 @@ import {
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 
-import { claim, decide, register } from './actions';
-import { clearDeliveries } from './delivery.testHelper';
+import { claim } from './actions';
+import { renderFollowUp } from './environment';
+import { records } from './execution';
+import { readTool } from './execution/toolRequests';
+import { frozenContext } from './frozenContext';
 import { storePlan } from './plan';
-import { forgetPlan } from './planProjection';
+import { saveProgress } from './progress';
+import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
+import { decide, deliverDecision } from './successor';
 import { invokeTool } from './toolAdapter';
 import { readCurrentPlanBundle, readPlanBundle, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import {
+  createAdmissionFixture,
+  createTurnFixture,
+  runtimeFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
 // Exercise the real resource mapping and skill gates. Only the file bytes
@@ -175,7 +184,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   if (activeBuiltin === docTool) {
     await db.delete(projectEnvironments).where(eq(projectEnvironments.projectId, 'prj_loop_docs'));
@@ -188,6 +196,9 @@ afterEach(async () => {
 async function start(apiName: string, args: object, options?: Parameters<typeof send>[0]) {
   const { turnId, acquired, dispatch } = await fixture(false, {
     disableTools: false,
+    userInterventionConfig: {
+      approvalMode: activeBuiltin === 'lobe-activator' ? 'headless' : 'manual',
+    },
     ...(activeBuiltin === docTool && { appContext: { projectId: 'prj_loop_docs' } }),
     ...options,
   });
@@ -196,41 +207,55 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
   const tool = plan.tools.find((t) => t.namespace === activeBuiltin && t.apiName === apiName)!;
   expect(tool).toMatchObject({
     executor: 'adapter',
-    approvalRequired: activeBuiltin !== 'lobe-activator' || apiName === 'activateTools',
+    approvalRequired: activeBuiltin === docTool || apiName === 'activateTools',
   });
   const argsDigest = Buffer.from(sha256(JSON.stringify(args)), 'hex');
   const actionId = 'directory-action';
   const dispatchId = 'directory-dispatch';
   const call = { id: 'call', name: tool.name, argumentsJson: JSON.stringify(args) };
-  await withLockedTurn(db, deployment, turnId, (turn) =>
-    register(
-      turn,
-      create(RegisterRequestSchema, {
-        turnId,
-        epoch: 1n,
-        registrationId: 'directory-registration',
-        versions: plan.versions,
-        proposals: [
-          {
-            actionId,
-            dispatchId,
-            definitionVersion: tool.version,
-            originTurn: turnId,
-            ownerTurn: turnId,
-            iterationNo: 1,
-            target: tool.target,
-            deadlineMs: BigInt(Date.now() + 120000),
-            argsDigest,
-            call,
-          },
-        ],
-      }),
-    ),
+  const registration = await saveProgress(
+    db,
+    deployment,
+    create(SaveProgressRequestSchema, {
+      turnId,
+      historyRev: acquired.historyRev,
+      run: {
+        attemptId: 'model-1',
+        iterationNo: 1,
+        requestKey: 'request1',
+        model: acquired.model,
+        provider: acquired.provider,
+        response: { id: 'first', role: 'assistant', toolCalls: [call] },
+      },
+
+      epoch: 1n,
+      registrationId: 'directory-registration',
+      versions: plan.versions,
+      proposals: [
+        {
+          actionId,
+          attemptId: 'model-1',
+          dispatchId,
+          definitionVersion: tool.version,
+          originTurn: turnId,
+          ownerTurn: turnId,
+          iterationNo: 1,
+          target: tool.target,
+          deadlineMs: BigInt(Date.now() + 120000),
+          argsDigest,
+          call,
+        },
+      ],
+    }),
   );
-  if (tool.approvalRequired)
-    await withLockedTurn(db, deployment, turnId, (turn) =>
+  const pending = registration.actions[0].status === 'pending';
+  if (apiName === 'activateTools') expect(pending).toBe(false);
+  if (pending) {
+    const decision = await withLockedTurn(db, deployment, turnId, (turn) =>
       decide(turn, actionId, { version: 1, commandId: 'approval', decision: 'approve' }, userId),
     );
+    await deliverDecision(db, deployment, decision.eventId!);
+  }
   const grant = await withLockedTurn(db, deployment, turnId, (turn) =>
     claim(
       turn,
@@ -239,7 +264,7 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
         turnId,
         epoch: 1n,
         actionId,
-        version: tool.approvalRequired ? 2n : 1n,
+        version: pending ? 2n : 1n,
         claimId: 'directory-claim',
         executor: tool.executor,
         target: tool.target,
@@ -260,8 +285,12 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
   const invoke = async (signal = new AbortController().signal) => {
     const frames = [];
     for await (const frame of invokeTool(db, deployment, request, signal)) frames.push(frame);
-    expect(frames[0].receiptPersisted).toBe(false);
-    expect(frames.at(-1)).toMatchObject({ complete: true, receiptPersisted: true });
+    expect(frames[0].accepted).toBe(true);
+    expect(frames.at(-1)).toMatchObject({
+      complete: true,
+      receipt: expect.objectContaining({ dispatchId }),
+    });
+    await acceptWorkerReceipt(db, deployment, request, frames.at(-1)!.receipt!, signal.aborted);
     return JSON.parse(frames.at(-1)!.receipt!.resultJson);
   };
   const sync = (versions = plan.versions) =>
@@ -292,7 +321,7 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
       planDigest: 'digest2',
     });
     await dispatch(second);
-    const version = step.commands.find((c) => c.kind === 'receipt')?.action?.version;
+    const version = (await readTool(db, turnId, actionId))?.version;
     expect(version).toBeDefined();
     const result = create(ModelResultSchema, {
       attemptId: 'model-2',
@@ -317,7 +346,7 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
               id: actionId + '/' + version,
               role: 'tool',
               toolCallId: call.id,
-              content: JSON.stringify(receipt),
+              content: receipt.content,
             },
           ],
           response: { id: 'second', role: 'assistant', content: 'enabled' },
@@ -339,17 +368,38 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
   return { turnId, plan, invoke, sync, bundle, finish };
 }
 
-const directory = (plan: Plan) =>
-  plan.materials.find((m) => m.id === 'available_tools')?.text ?? '';
+const directory = (plan: Plan) => {
+  const text = [
+    ...plan.materials.map((m) => m.text),
+    ...(frozenContext(plan)?.insertions.map((item) => item.content) ?? []),
+  ].join('\n');
+  return text.match(/<available_tools[^>]*>[\s\S]*?<\/available_tools>/)?.[0] ?? '';
+};
 async function pendingKinds(turnId: string) {
-  const events = await db
-    .select({ kind: agentLoopOutbox.kind })
-    .from(agentLoopOutbox)
-    .where(eq(agentLoopOutbox.turnId, turnId));
-  return events.map((e) => e.kind);
+  return [...runtimeFixture.scheduled.values()]
+    .filter((entry) => entry.turnId === turnId)
+    .map((entry) => entry.queue);
 }
 
 describe('scoped activation', () => {
+  it('persists only authorized selections in the single user row and carries them through reload', async () => {
+    const { acquired } = await fixture(false, {
+      disableTools: false,
+      selectedToolIds: ['catalog', 'denied'],
+    });
+    const [saved] = await db
+      .select({ content: messages.content, metadata: messages.metadata })
+      .from(messages)
+      .where(eq(messages.id, 'msg_loop_active_a'));
+    expect(saved.content?.match(/<selected_tool_context>/g)).toHaveLength(1);
+    expect(saved.content).toContain('reference for catalog');
+    expect(saved.content).not.toContain('reference for denied');
+    const user = acquired.messages.find((item) => item.id === 'msg_loop_active_a');
+    expect(user?.content).toBe(
+      await renderFollowUp('msg_loop_active_a', saved.content!, saved.metadata),
+    );
+    expect(user?.content.match(/<selected_tool_context>/g)).toHaveLength(1);
+  });
   it.each(['retained', 'cold', 'unselected', 'removed', 'revoked'] as const)(
     'uses the resolved skill pool for a later turn reading a library reference (%s)',
     async (mode) => {
@@ -375,6 +425,15 @@ describe('scoped activation', () => {
         resources: { [file]: { fileHash: 'abc', size: body.length } },
       });
       const first = await fixture(false, { disableTools: false, selectedSkillIds: [identifier] });
+      const [persisted] = await db
+        .select({ content: messages.content, metadata: messages.metadata })
+        .from(messages)
+        .where(eq(messages.id, 'msg_loop_active_a'));
+      expect(persisted.content?.match(/<selected_skill_context>/g)).toHaveLength(1);
+      expect(persisted.content).toContain('Read references/report.md');
+      expect(first.acquired.messages.find((item) => item.id === 'msg_loop_active_a')?.content).toBe(
+        await renderFollowUp('msg_loop_active_a', persisted.content!, persisted.metadata),
+      );
       await first.dispatch();
       await first.commit(1n);
       const topicId = 'tpc_loop_activate';
@@ -405,7 +464,7 @@ describe('scoped activation', () => {
           resources: { [file]: { fileHash: 'xyz', size: body.length } },
         });
       }
-      const { plan, invoke, bundle, turnId } = await start(
+      const { plan, invoke, bundle } = await start(
         'readReference',
         { id: mode === 'unselected' ? 'skill_other' : id, path: file },
         {
@@ -420,7 +479,7 @@ describe('scoped activation', () => {
           },
         },
       );
-      expect(plan.materials.some((m) => m.id === 'skill:' + identifier)).toBe(mode !== 'removed');
+      expect(plan.contextJson).not.toContain('library-hidden');
       const { sources } = await bundle();
       const offered = sources?.runSkillIds ?? [];
       expect(offered.includes(identifier)).toBe(mode !== 'removed');
@@ -431,8 +490,7 @@ describe('scoped activation', () => {
         expect(readFile).not.toHaveBeenCalled();
         return;
       }
-      if (mode === 'cold')
-        await withLockedTurn(db, deployment, turnId, async (turn) => forgetPlan(turn));
+      if (mode === 'cold') expect((await bundle()).plan).toEqual({ ...plan, leaseUntilMs: 0n });
       const result = await invoke();
       if (mode === 'retained' || mode === 'cold') {
         expect(result).toMatchObject({ success: true, content: body });
@@ -512,7 +570,7 @@ describe('scoped activation', () => {
       .where(eq(messages.id, card.id));
     expect(record.content).toBe('created');
   });
-  it('preserves the wake if the response channel has already closed', async () => {
+  it('preserves a single replayable receipt if the response channel closes during execution', async () => {
     const { invoke, sync, turnId } = await start('activateTools', {
       identifiers: ['catalog'],
       reason: 'show',
@@ -521,22 +579,23 @@ describe('scoped activation', () => {
     const inFlight = invoke(controller.signal);
     controller.abort();
     await inFlight;
-    expect(await pendingKinds(turnId)).toContain('receipt');
-    expect((await sync()).commands.filter((c) => c.kind === 'receipt')).toHaveLength(1);
+    expect((await readTool(db, turnId, 'directory-action'))?.receipt).toBeTruthy();
+    expect((await sync()).plan?.tools.some((tool) => tool.namespace === 'catalog')).toBe(true);
   });
 
-  it('commits activation and receipt together and removes a grant after a refresh', async () => {
+  it('records activation before the receipt and removes a grant after a refresh', async () => {
     const { invoke, plan, turnId, sync, bundle } = await start('activateTools', {
       identifiers: ['catalog____ask____mcp', 'catalog', 'denied'],
       reason: 'read',
     });
     expect(plan.tools.map((t) => t.namespace)).toEqual(['lobe-activator']);
-    expect(JSON.parse(directory(plan)).available_tools).toEqual(['catalog', 'second']);
+    expect(directory(plan)).toContain('catalog');
+    expect(directory(plan)).toContain('second');
     expect(directory(plan)).not.toContain('private tool schema');
     expect(plan.materials.some((item) => item.text.includes('reference for catalog'))).toBe(false);
     const result = await invoke();
     expect(await pendingKinds(turnId)).not.toContain('receipt');
-    expect(await pendingKinds(turnId)).toContain('watch');
+    expect(await readTool(db, turnId, 'directory-action')).toHaveProperty('receipt');
     expect(result.state).toMatchObject({
       activatedTools: [{ identifier: 'catalog', apiCount: 1 }],
       notFound: ['denied'],
@@ -544,22 +603,18 @@ describe('scoped activation', () => {
     await expect(invoke()).rejects.toThrow();
     const after = await sync();
     expect(after.plan?.tools.map((t) => t.namespace)).toEqual(['lobe-activator', 'catalog']);
-    expect(after.plan?.materials.some((item) => item.text.includes('reference for catalog'))).toBe(
-      true,
-    );
-    expect(directory(after.plan!)).not.toContain('catalog');
+    expect(frozenContext(after.plan)?.anchors?.[0].instructions).toContain('reference for catalog');
+    expect(directory(after.plan!)).toBe(directory(plan));
     expect((await sync(after.plan?.versions)).plan).toBeUndefined();
     expect((await bundle()).sources?.activatedToolIds).toEqual(['catalog']);
-    const receipts = await db
-      .select({ seq: toolResults.acceptedSeq })
-      .from(toolResults)
-      .where(eq(toolResults.actionId, 'directory-action'));
-    const changes = await db
-      .select({ anchor: grantReceipts.anchor })
-      .from(grantReceipts)
-      .where(eq(grantReceipts.turnId, turnId));
-    expect(receipts).toHaveLength(1);
-    expect(changes.map((row) => row.anchor).sort()).toEqual([1, receipts[0].seq]);
+    const completed = await readTool(db, turnId, 'directory-action');
+    const changes = (await records(db, turnId).list<{ anchor: number }>('grant')).map(
+      (r) => r.data,
+    );
+    // The grant becomes effective during activation. Its command cursor
+    // precedes the separate receipt accepted by the worker.
+    expect(changes.map((row) => row.anchor)).toEqual([1, 1]);
+    expect(completed?.acceptedSeq).toBe(2);
     available = ['second'];
     await db.update(agents).set({ plugins: available }).where(eq(agents.id, agentId));
     const revoked = await sync(after.plan?.versions);
@@ -599,6 +654,9 @@ describe('scoped activation', () => {
         commandId: 'follow-directory',
         prompt: 'continue',
         disableTools: false,
+        userInterventionConfig: {
+          approvalMode: activeBuiltin === 'lobe-activator' ? 'headless' : 'manual',
+        },
         appContext: { topicId },
         clientIds: {
           assistantMessageId: 'msg_loop_continue_a',
@@ -635,12 +693,13 @@ describe('scoped activation', () => {
       query: 'entry',
       offset: 32,
     });
-    expect(JSON.parse(directory(plan)).available_tools).toHaveLength(32);
+    expect(directory(plan)).toContain('entry00');
     const result = JSON.parse((await invoke()).content);
     expect(result.items).toHaveLength(8);
     expect(await pendingKinds(turnId)).not.toContain('receipt');
     const reads = await sync();
     expect(reads.commands.filter((c) => c.kind === 'receipt')).toHaveLength(1);
+    expect((await readTool(db, turnId, 'directory-action'))?.receipt).toBeTruthy();
     expect((await sync()).commands).toEqual(reads.commands);
     expect(result.items[7]).toMatchObject({ identifier: 'entry39' });
     expect((await sync()).plan).toBeUndefined();
@@ -653,9 +712,9 @@ describe('scoped activation', () => {
     await invoke();
     const prior = (await bundle()).plan;
     await withLockedTurn(db, deployment, turnId, async (turn) => {
-      const { plan } = await readPlanBundle(turn);
+      const { plan, sources } = await readPlanBundle(turn);
       plan.route!.model = 'text-model';
-      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan, undefined, sources);
     });
     await expect(bundle()).rejects.toThrow();
     const next = await sync(prior.versions);

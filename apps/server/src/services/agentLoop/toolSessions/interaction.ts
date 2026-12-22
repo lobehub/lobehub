@@ -3,17 +3,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { specTypeSchemas } from '@modelcontextprotocol/client';
 import { and, eq, gt } from 'drizzle-orm';
 
-import {
-  changeInteraction,
-  interactions as sessions,
-} from '@/database/models/agentTurn/interactions';
-import { actionKey } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpContinuation, McpInteraction } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { lockAction } from '../actionState';
-import { change } from '../controlReceipt';
+import { changeInteraction, readSession } from '../execution/interactions';
+import { actionKey } from '../execution/toolRequests';
+import { change } from '../mutation';
 import { fenced, invalid } from '../state';
 import { assertStillAuthorized, controlledTurn, withLockedTurn } from '../transaction';
 import { open } from './privateState';
@@ -59,16 +56,8 @@ export function interactionFor(
       });
       while (true) {
         await wait(750, undefined, { signal });
-        const [pending] = await db
-          .select({ phase: sessions.phase, version: sessions.version })
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.key, actionKey(actionId)),
-              eq(sessions.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
-              gt(sessions.deadline, new Date()),
-            ),
-          );
+        const pending = await readSession(db, turnId, actionId, deployment.LOOP_DEPLOYMENT_ID);
+        if (pending && pending.deadline <= new Date()) fenced();
         if (!pending || pending.phase === 'closed') fenced();
         if (pending.phase === 'input' && pending.version === version) continue;
         if (pending.phase !== 'queued' || pending.version !== version! + 1) fenced();

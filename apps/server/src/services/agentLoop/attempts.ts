@@ -1,14 +1,6 @@
 import { toBinary } from '@bufbuild/protobuf';
 import { type LoopAttemptTiming, type ModelUsage, ModelUsageSchema } from '@lobechat/types';
-import { and, eq, exists, sql } from 'drizzle-orm';
 
-import {
-  completeRequest,
-  hasDispatch,
-  modelRequests,
-  requestTask,
-} from '@/database/models/agentTurn/modelRequests';
-import { agentOperations, asyncTasks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type StreamModelRequest,
@@ -17,8 +9,10 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { completeRequest, modelRequests, registerRequest } from './execution/modelRequests';
+import { reconcileUsage } from './lateUsage';
 import { readModelChannel } from './modelRoute';
-import { switchRoute } from './plan';
+import { switchRoute, unappliedSwitch } from './plan';
 import { PlanChanged } from './sources';
 import { assertEpoch, encode, fenced, invalid, type LockedTurn, reused, sha256 } from './state';
 import { assertStillAuthorized, readCurrentPlan, writeState } from './transaction';
@@ -64,7 +58,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   const { db, row, state } = turn;
   if (state.phase === 'committed' || (!state.branchId && state.phase === 'dispatched')) reused();
   assertEpoch(state, input.epoch);
-  if (row.status !== 'idle' || !row.topicId || !row.agentId || state.stopRequested) fenced();
+  if (row.status !== 'running' || !row.topicId || !row.agentId || state.stopRequested) fenced();
   await assertStillAuthorized(turn);
   const plan = state.branchId ? await readCurrentPlan(turn) : undefined;
   const owner = {
@@ -74,6 +68,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   };
   let channel: Awaited<ReturnType<typeof readModelChannel>>;
   if (plan) {
+    if (unappliedSwitch(turn, plan)) throw new PlanChanged();
     const { route, versions, budget } = plan;
     if (
       !input.requestKey ||
@@ -104,43 +99,17 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       await switchRoute(turn, plan, route.model, route.provider);
       return;
     }
-    // The attempt and its visible head must advance together. A duplicate
-    // yields no row from the CTE, leaving the prior attempt untouched.
-    if (await hasDispatch(db, row.id, input.requestKey)) reused();
-    const reserved = db.$with('reserved_attempt').as(
-      db
-        .insert(asyncTasks)
-        .values(
-          requestTask(row, {
-            attemptId: input.attemptId,
-            digest: input.planDigest,
-            epoch: state.epoch,
-            model: route.model,
-            provider: route.provider,
-            requestKey: input.requestKey,
-            iterationNo: input.iterationNo,
-            status: 'dispatched',
-            turnId: row.id,
-          }),
-        )
-        .onConflictDoNothing()
-        .returning({ id: asyncTasks.id }),
-    );
-    const patch = { attemptId: input.attemptId, phase: 'dispatched' as const };
-    const [advanced] = await db
-      .with(reserved)
-      .update(agentOperations)
-      .set({
-        llmCalls: sql`coalesce(${agentOperations.llmCalls},0)+1`,
-        metadata: sql`jsonb_set(${agentOperations.metadata},'{loop}',(${agentOperations.metadata}->'loop') || ${JSON.stringify(patch)}::jsonb)`,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(eq(agentOperations.id, row.id), exists(db.select({ id: reserved.id }).from(reserved))),
-      )
-      .returning({ id: agentOperations.id });
-    if (!advanced) reused();
-    turn.state = { ...state, ...patch };
+    await registerRequest(turn, {
+      attemptId: input.attemptId,
+      digest: input.planDigest,
+      epoch: state.epoch,
+      model: route.model,
+      provider: route.provider,
+      requestKey: input.requestKey,
+      iterationNo: input.iterationNo,
+      status: 'dispatched',
+      turnId: row.id,
+    });
   } else {
     if (state.inputDigest !== sha256(toBinary(StreamModelRequestSchema, input))) fenced();
     // A queued first-generation turn also needs today's execution-site check.
@@ -176,33 +145,29 @@ export async function finalizeAttempt(
   timing?: LoopAttemptTiming,
   disposition?: string,
 ) {
-  await completeRequest(db, input, {
-    disposition:
-      disposition === 'not_sent' ||
-      disposition === 'rejected' ||
-      disposition === 'sent' ||
-      disposition === 'unknown'
-        ? disposition
-        : undefined,
-    status,
-    timing,
-    usage: parseUsage(usage),
-    upstreamId,
-  });
+  const late = await completeRequest(
+    db,
+    input,
+    {
+      disposition:
+        disposition === 'not_sent' ||
+        disposition === 'rejected' ||
+        disposition === 'sent' ||
+        disposition === 'unknown'
+          ? disposition
+          : undefined,
+      status,
+      timing,
+      usage: parseUsage(usage),
+      upstreamId,
+    },
+    usage?.evidenceVersion,
+  );
+  if (late) await reconcileUsage(db, input.turnId, input.attemptId);
 }
 
 export async function summarizeAttempts({ db, row }: LockedTurn) {
-  const attempts = await db
-    .select({
-      attemptId: modelRequests.attemptId,
-      model: modelRequests.model,
-      provider: modelRequests.provider,
-      iterationNo: modelRequests.iterationNo,
-      status: modelRequests.status,
-      usage: modelRequests.usage,
-    })
-    .from(modelRequests)
-    .where(eq(modelRequests.turnId, row.id));
+  const attempts = await modelRequests(db, row.id);
   return {
     attempts: new Map(attempts.map((item) => [item.attemptId, item])),
     needsReconciliation: attempts.some(

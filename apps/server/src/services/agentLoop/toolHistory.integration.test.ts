@@ -1,31 +1,23 @@
 import { create } from '@bufbuild/protobuf';
-import { eq, sql } from 'drizzle-orm';
+import { ActivatorApiName, LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { acceptInput } from '@/database/models/agentTurn/commands';
 import {
-  completeTool,
-  registerTools,
-  toolPredicate,
-} from '@/database/models/agentTurn/toolRequests';
-import {
-  agentOperations,
-  asyncTasks,
   messagePlugins,
   messages,
+  threads,
   topics,
   users,
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
-import { ProposalSchema, ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
-import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { loadSpine, persistHistory } from './history';
-import { encode, loopState, scopeKey, sha256 } from './state';
+import { loadSpine } from './loadSpine';
+import { historicalToolIds } from './toolActivation';
+import { toolDisplay } from './toolHistory';
 
 const db = await getTestDB();
 const userId = 'spine-tool-owner';
@@ -35,298 +27,165 @@ const topicId = 'tpc_spine_tool';
 const turnId = 'op_spine_tool';
 const sourceMessageId = 'msg_spine_user';
 const assistantMessageId = 'msg_spine_call';
+const id = 'msg_spine_result';
 const actionId = 'spine-action';
-const dispatchId = 'spine-dispatch';
 const call = { id: 'spine-call', name: 'inspect', argumentsJson: '{}' };
 const scope = { userId, topicId, workspaceId: null };
 const plan = create(PlanSchema, {
   generation: 2n,
   tools: [{ name: call.name, namespace: 'builtin', apiName: 'inspect' }],
 });
-const read = (state = {}) => loadSpine({ db, row: scope, state }, plan, 'msg_spine_done');
-const tool = async () => (await read()).find((entry) => entry.role === 'tool')!;
-const result = { content: 'display', success: true, state: { summary: 'structured detail' } };
-const ack = { actionId, executed: false, status: 'pending_approval' };
-const loop = {
-  assistantMessageId,
-  deploymentId: 'test-cold',
-  branchId: 'branch',
-  commandDigest: 'digest',
-  pending: false,
-  phase: 'committed',
-};
+const read = (user = userId, workspace: string | null = null) =>
+  loadSpine(
+    { db, row: { ...scope, userId: user, workspaceId: workspace }, state: {} },
+    plan,
+    'msg_spine_done',
+  );
+const ack =
+  '{"actionId":"spine-action","state":"pending_approval","executed":false,"instruction":"可继续独立工作，等待本动作的后续通知。"}';
+const image = { url: 'https://images.example.test/one.png', mediaType: 'image/png' };
+const extra = 'private structured display state';
 
 beforeEach(async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(topics).values({ id: topicId, userId });
-  await db.insert(messages).values([
-    { ...scope, id: sourceMessageId, role: 'user', content: 'inspect' },
-    { ...scope, id: assistantMessageId, parentId: sourceMessageId, role: 'assistant' },
-  ]);
 });
 afterEach(async () => {
-  await db.delete(agentOperations).where(eq(agentOperations.id, turnId));
   await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
   await db.delete(users).where(eq(users.id, collaborator));
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function complete(value = result, delayed = false, reason = '', consumed = false) {
-  const [row] = await db
-    .insert(agentOperations)
-    .values({
-      ...scope,
-      id: turnId,
-      status: 'done',
-      appContext: { sourceMessageId },
-      metadata: { loop },
-    })
-    .returning();
-  const state = loopState(row, 'test-cold')!;
-  const resultJson = JSON.stringify(value);
-  const proposal = create(ProposalSchema, {
-    actionId,
-    dispatchId,
-    ownerTurn: turnId,
-    originTurn: turnId,
-    attemptId: 'first',
-    call,
-  });
-  await registerTools(db, scope, [
+/** No execution or receipt fixture: these are the only durable business
+ * rows available when a collaborator continues a long-completed operation. */
+async function complete(content: string, delayed = false, success = true) {
+  const loopAction = { actionId, toolName: call.name, ownerTurn: turnId, version: 2 };
+  const ids = ['event:' + actionId + '/2', 'event:' + actionId + '/2'];
+  await db.insert(messages).values([
+    { ...scope, id: sourceMessageId, role: 'user', content: 'inspect' },
     {
-      id: actionId,
-      dispatchId,
-      ownerTurn: turnId,
-      originTurn: turnId,
-      status: 'completed',
-      deadline: new Date(),
-      proposal: encode(ProposalSchema, proposal),
-      executor: 'builtin',
-      registrationId: 'register',
-      registrationDigest: 'digest',
-      version: 3,
-      waitInTurn: true,
+      ...scope,
+      id: assistantMessageId,
+      parentId: sourceMessageId,
+      role: 'assistant',
+      tools: [
+        {
+          id: call.id,
+          identifier: 'builtin',
+          apiName: 'inspect',
+          arguments: '{}',
+          type: 'builtin',
+        },
+      ],
+    },
+    {
+      ...scope,
+      id,
+      parentId: assistantMessageId,
+      role: 'tool',
+      content,
+      metadata: { loopAction, ...(delayed && { loopAck: ack }) },
+    },
+    {
+      ...scope,
+      id: 'msg_spine_done',
+      parentId: id,
+      role: 'assistant',
+      content: 'answer',
+      metadata: delayed ? { loopNotifications: true, loopLink: { turnId, ids } } : {},
     },
   ]);
-  const receipt = create(ReceiptSchema, {
-    actionId,
-    dispatchId,
-    resultJson,
-    receiptId: 'receipt',
-    status: 'completed',
-    resultDigest: Buffer.from(sha256(resultJson), 'hex'),
+  await db.insert(messagePlugins).values({
+    id,
+    userId,
+    toolCallId: call.id,
+    type: 'builtin',
+    identifier: 'builtin',
+    apiName: 'inspect',
+    state: {
+      summary: extra,
+      status: success ? 'completed' : 'failed',
+      images: [{ ...image, private: extra }],
+    },
+    error: success ? null : { message: extra },
   });
-  await completeTool(db, scope, {
-    actionId,
-    dispatchId,
-    receiptId: 'receipt',
-    acceptedSeq: 2,
-    digest: 'digest',
-    receipt: encode(ReceiptSchema, receipt),
-  });
-  const steer = { id: 'msg_turn_steer', role: 'user', content: 'still here' };
-  if (reason) {
-    state.acceptedSeq = 3;
-    const command = create(CommandSchema, {
-      seq: 3n,
-      commandId: 'extra-input',
-      kind: 'steer',
-      messageId: steer.id,
-      text: steer.content,
-    });
-    await acceptInput(db, scope, {
-      command: encode(CommandSchema, command),
-      commandId: command.commandId,
-      digest: 'digest',
-      kind: command.kind,
-      scopeKey: scopeKey(scope),
-      seq: 3,
-      turnId,
-    });
-  }
-  const tail = await persistHistory(
-    { db, row, state },
-    create(ModelResultSchema, {
-      finishReason: reason,
-      runs: [
-        {
-          iterationNo: 1,
-          attemptId: 'first',
-          actionIds: [actionId],
-          response: { role: 'assistant', id: 'first', toolCalls: [call] },
-        },
-        ...(!reason || consumed
-          ? [
-              {
-                iterationNo: 2,
-                attemptId: 'second',
-                inputs: [
-                  {
-                    role: 'tool',
-                    toolCallId: call.id,
-                    id: actionId + (delayed ? '/1' : '/3'),
-                    content: delayed ? JSON.stringify(ack) : resultJson,
-                  },
-                  ...(consumed ? [steer] : []),
-                ],
-                response: { role: 'assistant', id: 'second', content: 'answer' },
-              },
-            ]
-          : []),
-        ...(delayed
-          ? [
-              {
-                iterationNo: 3,
-                attemptId: 'third',
-                inputs: [
-                  { role: 'user', name: call.name, id: actionId + '/3', content: 'runtime event' },
-                ],
-                response: { role: 'assistant', id: 'third', content: 'later' },
-              },
-            ]
-          : []),
-      ],
-    }),
-    plan,
-    undefined,
-    null,
-  );
-  await db
-    .insert(messages)
-    .values({ ...scope, id: 'msg_spine_done', role: 'user', parentId: tail, content: 'next' });
-  return receipt;
 }
 
-describe('durable tool inputs', () => {
-  it('does not publish or authorize an unregistered over-budget proposal', async () => {
-    const [row] = await db
-      .insert(agentOperations)
-      .values({
-        ...scope,
-        id: turnId,
-        status: 'done',
-        appContext: { sourceMessageId },
-        metadata: { loop },
-      })
-      .returning();
-    const state = loopState(row, 'test-cold')!;
-    const reply = create(ModelResultSchema, {
-      finishReason: 'max_steps',
-      runs: [
-        {
-          iterationNo: 1,
-          attemptId: 'first',
-          response: { role: 'assistant', id: 'first', toolCalls: [call] },
-        },
-      ],
-    });
-    const tail = await persistHistory({ db, row, state }, reply, plan, undefined, null);
-    expect(tail).toBe(assistantMessageId);
-    expect(reply.runs[0].response?.toolCalls[0].id).toBe(call.id);
-    const [message] = await db.select().from(messages).where(eq(messages.id, assistantMessageId));
-    expect(message.content).toMatch(/step limit/);
-    expect(message.tools).toBeNull();
-    expect(message.error).toBeNull();
-  });
-
-  it.each(['tool_call_repeat_limit', 'max_steps', 'interrupted'])(
-    'closes an outstanding tool exchange and preserves unconsumed steers at %s',
-    async (reason) => {
-      await complete(result, false, reason);
-      const history = await read();
-      expect(history.map((entry) => entry.role)).toEqual([
-        'user',
-        'assistant',
-        'tool',
-        'user',
-        'assistant',
-        'user',
-      ]);
-      expect(history[1].toolCalls.map((item) => item.id)).toEqual([call.id]);
-      expect(history[2].toolCallId).toBe(call.id);
-      expect(JSON.parse(history[2].content)).toEqual(result);
-      expect(history[3].content).toBe('still here');
-      expect(history[4].content).toMatch(
-        reason === 'interrupted' ? /^$/ : reason === 'max_steps' ? /step limit/ : /no progress/,
-      );
-      const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
-      expect(rows.filter((m) => m.role === 'assistant' && m.usage)).toHaveLength(0);
-      const [card] = await db
-        .select()
-        .from(messagePlugins)
-        .where(eq(messagePlugins.id, history[2].id));
-      expect(card.state).toMatchObject({ status: 'completed', summary: 'structured detail' });
-    },
-  );
-
-  it('does not duplicate the last result or steer when it was consumed before a stop', async () => {
-    await complete(result, false, 'stopped', true);
-    const history = await read();
-    expect(history.filter((m) => m.role === 'tool')).toHaveLength(1);
-    expect(history.filter((m) => m.content === 'still here')).toHaveLength(1);
-    expect(history.at(-2)?.content).toBe('answer');
-  });
-
-  it.each(['', 'x'.repeat(96 * 1024)])(
-    'restores the exact immediate result independently of the display card, case %#',
+describe('business history after execution records expire', () => {
+  it.each([
+    '',
+    'x'.repeat(96 * 1024),
+    '机密 tool output '.repeat(8192),
+    '{"content":"literal JSON","success":true}',
+  ])(
+    'restores verbatim tool text and image references from the selected rows, case %#',
     async (content) => {
-      const value = { ...result, content };
-      await complete(value);
-      const restored = await tool();
-      expect(restored.content === JSON.stringify(value)).toBe(true);
-      const [card] = await db
-        .select({ content: messages.content, state: messagePlugins.state })
-        .from(messages)
-        .innerJoin(messagePlugins, eq(messages.id, messagePlugins.id))
-        .where(eq(messages.id, restored.id));
-      expect(card.content === content).toBe(true);
-      expect(card.state).toEqual({ ...value.state, status: 'completed' });
+      await complete(content);
+      const history = await read();
+      expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
+      expect(history[2].content === content).toBe(true);
+      expect(history[2].parts.map((p) => [p.kind, JSON.parse(p.text)])).toEqual([
+        ['tool-image', image],
+      ]);
+      expect(history[2].parts[0].text).not.toContain(extra);
     },
   );
-
-  it('keeps the original acknowledgement and replays a late authorized result once', async () => {
-    await complete(result, true);
-    const history = await read();
-    expect(JSON.parse(history.find((entry) => entry.role === 'tool')!.content)).toEqual(ack);
-    expect(
-      history
-        .filter((entry) => entry.name === call.name && entry.role === 'user')
-        .map((entry) => JSON.parse(entry.content)),
-    ).toMatchObject([{ actionId, result }]);
+  it('reclaims at the original source even after tool progress and a follow-up have been committed', async () => {
+    await complete('persisted', true);
+    await db.insert(messages).values({
+      ...scope,
+      id: 'msg_steer',
+      parentId: 'msg_spine_done',
+      role: 'user',
+      content: 'steer',
+      metadata: { steer: true },
+    });
+    const history = await loadSpine(
+      { db, row: { ...scope, appContext: { sourceMessageId } }, state: { branchId: 'active' } },
+      plan,
+    );
+    expect(history.map((m) => m.id)).toEqual([sourceMessageId]);
+    expect(history[0].content).toBe('inspect');
+    const preview = await loadSpine({ db, row: scope, state: {} }, plan, 'msg_steer');
+    expect(preview.map((m) => m.content)).toEqual([
+      'inspect',
+      '',
+      ack,
+      'Tool update for inspect (spine-call): persisted',
+      'answer',
+      'steer',
+    ]);
   });
-
-  it('honors a later edit instead of resurrecting the old receipt', async () => {
-    await complete();
-    await db
-      .update(messages)
-      .set({ content: 'edited' })
-      .where(eq(messages.id, (await tool()).id));
-    expect((await tool()).content).toBe('edited');
+  it('uses the failure body and keeps structured error details private', async () => {
+    await complete('read failed', false, false);
+    expect((await read())[2].content).toBe('read failed');
   });
-
   it.each([false, true])(
-    'does not reattach restricted evidence after an operation is re-scoped, delayed=%s',
+    'honors edits and replays a delayed acknowledgement exactly once, delayed=%s',
     async (delayed) => {
-      await complete(result, delayed);
-      await db
-        .update(agentOperations)
-        .set({
-          metadata: {
-            loop: {
-              ...loop,
-              agentShare: { visitorUserId: 'visitor', agentId: 'agent', shareId: 'share' },
-            },
-          },
-        })
-        .where(eq(agentOperations.id, turnId));
-      expect(JSON.stringify(await read())).not.toContain(result.state.summary);
+      await complete('old body', delayed);
+      await db.update(messages).set({ content: 'edited' }).where(eq(messages.id, id));
+      const history = await read();
+      expect(history[2].content).toBe(delayed ? ack : 'edited');
+      expect(history.map((m) => m.content).join(' ')).not.toContain('old body');
+      if (delayed) {
+        expect(history[2].parts).toEqual([]);
+        expect(history.map((m) => m.role)).toEqual([
+          'user',
+          'assistant',
+          'tool',
+          'user',
+          'assistant',
+        ]);
+        expect(history[3].content).toBe('Tool update for inspect (spine-call): edited');
+        expect(history[3].parts.map((p) => JSON.parse(p.text))).toEqual([image]);
+      }
     },
   );
-
   it.each([false, true])(
-    'keeps workspace-visible cards separate from private receipts, delayed=%s',
+    'replays exactly the same message and approved media for a colleague, delayed=%s',
     async (delayed) => {
-      await complete(result, delayed);
+      await complete('shared body', delayed);
       await db.insert(users).values({ id: collaborator });
       await db
         .insert(workspaces)
@@ -336,44 +195,73 @@ describe('durable tool inputs', () => {
         { userId: collaborator, workspaceId },
       ]);
       await db.update(topics).set({ workspaceId }).where(eq(topics.id, topicId));
-      await db.update(agentOperations).set({ workspaceId }).where(eq(agentOperations.id, turnId));
       await db.update(messages).set({ workspaceId }).where(eq(messages.topicId, topicId));
       await db.update(messagePlugins).set({ workspaceId }).where(eq(messagePlugins.userId, userId));
-      const as = (userId: string) =>
-        loadSpine({ db, row: { workspaceId, userId, topicId }, state: {} }, plan, 'msg_spine_done');
-      expect(JSON.stringify(await as(userId))).toContain(result.state.summary);
-      const shared = await as(collaborator);
-      expect(JSON.stringify(shared)).not.toContain(result.state.summary);
-      expect(shared.find((entry) => entry.role === 'tool')?.content).toContain(
-        delayed ? ack.status : result.content,
-      );
+      const mine = await read(userId, workspaceId);
+      const shared = await read(collaborator, workspaceId);
+      expect(shared).toEqual(mine);
+      expect(shared.map((m) => m.content).join(' ')).toContain('shared body');
+      expect(shared.map((m) => m.content).join(' ')).not.toContain(extra);
     },
   );
-
-  it('reports a missing completed receipt instead of treating it as an empty success', async () => {
-    await complete({ ...result, content: '' });
-    await db
-      .update(asyncTasks)
-      .set({ metadata: sql`${asyncTasks.metadata} - 'receipt'` })
-      .where(toolPredicate(actionId));
-    await expect(read()).rejects.toThrow('MISSING_TOOL_RECEIPT');
+  it('refuses media from a plugin row outside the owner scope', async () => {
+    await complete('allowed');
+    await db.insert(users).values({ id: collaborator });
+    await db.update(messagePlugins).set({ userId: collaborator }).where(eq(messagePlugins.id, id));
+    expect((await read())[2].parts).toEqual([]);
   });
+  it('decodes raw payloads only at receipt ingestion', () => {
+    expect(toolDisplay(ack)).toMatchObject({
+      ack,
+      content: '',
+      state: { status: 'pending_approval' },
+    });
+    expect(
+      toolDisplay(
+        JSON.stringify({ content: 'failure', success: false, state: { summary: extra } }),
+      ),
+    ).toMatchObject({
+      content: 'failure',
+      state: { status: 'failed', summary: extra },
+    });
+  });
+});
 
-  it('refuses a corrupt receipt on a matching logical action', async () => {
-    const receipt = await complete();
-    receipt.resultJson = JSON.stringify({ ...result, state: { summary: 'forged' } });
+it.each(['continuation', 'isolation', 'standalone'] as const)(
+  'selects only the authorized activations before inserting the first user message in a %s thread',
+  async (type) => {
+    await complete('activated');
     await db
-      .update(asyncTasks)
+      .update(messagePlugins)
       .set({
-        metadata: sql`jsonb_set(${asyncTasks.metadata},'{receipt}',to_jsonb(${encode(ReceiptSchema, receipt)}::text))`,
+        identifier: LobeActivatorIdentifier,
+        apiName: ActivatorApiName.activateTools,
+        state: { activatedTools: [{ identifier: 'preview' }] },
       })
-      .where(toolPredicate(actionId));
-    await expect(read()).rejects.toThrow('INVALID_TOOL_RECEIPT');
-  });
-});
-
-it('recovers a large original result from PostgreSQL without any cache or trace object', async () => {
-  const value = { ...result, content: '机密 tool output '.repeat(8192) };
-  await complete(value);
-  expect(JSON.parse((await tool()).content)).toEqual(value);
-});
+      .where(eq(messagePlugins.id, id));
+    const branch = 'thread-selected';
+    await db
+      .insert(threads)
+      .values({ ...scope, id: branch, type, sourceMessageId: 'msg_spine_done' });
+    const read = (priorHeadId: string) =>
+      historicalToolIds(
+        { db, userId },
+        { topicId, priorHeadId, userMessageId: 'msg_not_yet_inserted' } as Parameters<
+          typeof historicalToolIds
+        >[1],
+        branch,
+      );
+    const expected = type === 'continuation' ? ['preview'] : undefined;
+    expect(await read('msg_spine_done')).toEqual(expected);
+    await db.insert(messages).values({
+      ...scope,
+      id: 'msg_thread_head',
+      threadId: branch,
+      parentId: 'msg_spine_done',
+      role: 'user',
+      content: 'follow-up',
+    });
+    expect(await read('msg_thread_head')).toEqual(expected);
+    expect(await read(id)).toBeUndefined();
+  },
+);

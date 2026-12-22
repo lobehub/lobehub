@@ -223,6 +223,8 @@ export const runControlRouter = router({
         workspaceId: ctx.workspaceId,
       });
 
+      if (operationId.startsWith('op_go_')) throw new TRPCError({ code: 'CONFLICT' });
+
       // Start execution using AgentRuntimeService
       const result = await ctx.agentRuntimeService.startExecution({
         context,

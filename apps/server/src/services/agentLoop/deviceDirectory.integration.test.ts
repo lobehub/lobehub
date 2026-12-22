@@ -1,36 +1,46 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { LocalSystemIdentifier, LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { actionKey, changeTool, toolRequests } from '@/database/models/agentTurn/toolRequests';
 import {
   agentOperations,
   agents,
   agentSkills,
-  asyncTasks,
   devices,
   globalFiles,
+  messages,
   topics,
   users,
 } from '@/database/schemas';
+import * as loopConfiguration from '@/server/modules/AgentLoop/configuration';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { claimForWorker, decide, registerActionGroup } from './actions';
-import { clearDeliveries } from './delivery.testHelper';
+import { claimForWorker, decide, makeReceipt, record, registerActionGroup } from './actions';
+import { lockAction } from './actionState';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
+import { changeTool, readTool } from './execution/toolRequests';
 import { storePlan } from './plan';
+import { inspectTurn } from './public';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
+import { deliverDecision } from './successor';
 import { readPlanBundle, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import {
+  createAdmissionFixture,
+  createTurnFixture,
+  runtimeFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 import { pendingActions, snapshot } from './views';
 
@@ -130,7 +140,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await db.delete(agentSkills).where(eq(agentSkills.userId, userId));
   await db.delete(globalFiles).where(eq(globalFiles.creator, userId));
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -141,7 +150,9 @@ async function setup(
   directories = new Set([deviceId]),
   activatedSkills?: { id: string; name: string }[],
 ) {
-  const { turnId, dispatch } = await fixture();
+  const { turnId, dispatch, commit } = await fixture(false, {
+    userInterventionConfig: { approvalMode: 'manual' },
+  });
   await dispatch();
   const argumentsJson = JSON.stringify(args);
   const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
@@ -219,8 +230,8 @@ async function setup(
   });
   const registerOnce = () => registerActionGroup(db, deployment, registration);
   await registerOnce();
-  const decideOnce = (resourceVersion?: string) =>
-    withLockedTurn(db, deployment, turnId, (turn) =>
+  const decideOnce = async (resourceVersion?: string) => {
+    const decision = await withLockedTurn(db, deployment, turnId, (turn) =>
       decide(
         turn,
         actionId,
@@ -228,6 +239,9 @@ async function setup(
         userId,
       ),
     );
+    await deliverDecision(db, deployment, decision.eventId!);
+    return decision;
+  };
   const claimOnce = () =>
     claimForWorker(
       db,
@@ -245,10 +259,55 @@ async function setup(
     );
   const current = () =>
     withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
-  return { turnId, decideOnce, claimOnce, current, argumentsJson, registerOnce };
+  return { turnId, decideOnce, claimOnce, current, argumentsJson, registerOnce, commit };
 }
 
 describe('authorized directory and approval', () => {
+  it.each([true, false])(
+    'checks a failed Channel writer after retirement (late receipt=%s)',
+    async (late) => {
+      vi.spyOn(loopConfiguration, 'requireLoopDeployment').mockReturnValue(deployment);
+      const { turnId, decideOnce, claimOnce, commit } = await setup();
+      await decideOnce();
+      await claimOnce();
+      await db
+        .update(agentOperations)
+        .set({
+          metadata: sql`${agentOperations.metadata} || '{"channelRun":{"requesterAuthored":true}}'::jsonb`,
+        })
+        .where(eq(agentOperations.id, turnId));
+      await commit(2n, 1n, undefined, { errorMessage: 'device disconnected' });
+      const inspect = () => inspectTurn(db, turnId, { topicId });
+      expect(await inspect()).toMatchObject({ phase: 'committed', unknownDeviceOperation: true });
+      if (late) {
+        const response = makeReceipt(
+          actionId,
+          'dispatch-dir',
+          'confirmed',
+          'completed',
+          '{"success":true}',
+          1,
+          2,
+        );
+        await withLockedTurn(db, deployment, turnId, async (turn) =>
+          record(turn, await lockAction(turn, actionId), response),
+        );
+        expect(await inspect()).toMatchObject({ unknownDeviceOperation: false });
+      }
+      runtimeFixture.values.delete(turnId);
+      runtimeFixture.heads.delete(turnId);
+      expect(await inspect()).toMatchObject({ unknownDeviceOperation: !late });
+      if (late) {
+        await db
+          .update(messages)
+          .set({
+            metadata: sql`jsonb_set(${messages.metadata},'{loopAction,dispatchId}','"unrelated"'::jsonb)`,
+          })
+          .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')));
+        expect(await inspect()).toMatchObject({ unknownDeviceOperation: true });
+      }
+    },
+  );
   it.each([false, true])(
     'signs a current skill only after claim commit (revoked %s)',
     async (revoke) => {
@@ -256,10 +315,7 @@ describe('authorized directory and approval', () => {
       const hash = 'f'.repeat(64);
       const url = 'https://local.test/signed?signature=private';
       sign.mockReset().mockImplementation(async () => {
-        const [action] = await db
-          .select()
-          .from(toolRequests)
-          .where(eq(toolRequests.key, actionKey(actionId)));
+        const action = (await readTool(db, turnId, actionId))!;
         expect(action.status).toBe('claimed');
         return url;
       });
@@ -302,7 +358,9 @@ describe('authorized directory and approval', () => {
       expect((await claimOnce()).deviceArgumentsJson).toBeUndefined();
       expect(sign).toHaveBeenCalledTimes(1);
       expect(sign).toHaveBeenCalledWith('files/report.zip', 120);
-      const rows = await db.select().from(asyncTasks).where(eq(asyncTasks.inferenceId, turnId));
+      const rows = [...runtimeFixture.values.get(turnId)!.values()].map((row) =>
+        Buffer.from(row.data).toString(),
+      );
       expect(
         JSON.stringify([rows, await current(), grant.action], (_, value) =>
           typeof value === 'bigint' ? String(value) : value,
@@ -375,16 +433,12 @@ describe('authorized directory and approval', () => {
   it.each([true, false])(
     'blocks a directory change before dispatch (approved=%s)',
     async (approved) => {
-      const { decideOnce, claimOnce, current } = await setup();
+      const { turnId, decideOnce, claimOnce, current } = await setup();
       if (approved) await decideOnce();
       await db.update(devices).set({ defaultCwd: '/next' }).where(eq(devices.deviceId, deviceId));
       expect((await current()).pendingActions[0].workingDirectory).toBeUndefined();
       await expect(approved ? claimOnce() : decideOnce()).rejects.toBeInstanceOf(PlanChanged);
-      const [action] = await db
-        .select({ sent: toolRequests.dispatchedAt })
-        .from(toolRequests)
-        .where(eq(toolRequests.key, actionKey(actionId)));
-      expect(action.sent).toBeNull();
+      expect((await readTool(db, turnId, actionId))!.dispatchedAt ?? null).toBeNull();
     },
   );
   it('binds the command identity and sandbox on the host', async () => {
@@ -479,18 +533,16 @@ describe('immutable device file versions', () => {
   );
   it.each([false, true])('blocks unversioned historical writes (approved=%s)', async (approved) => {
     vi.stubGlobal('fetch', async () => body());
-    const { decideOnce, claimOnce } = await setup('writeFile', {
+    const { turnId, decideOnce, claimOnce } = await setup('writeFile', {
       path: 'note.txt',
       content: 'new',
     });
     if (approved) await decideOnce(version);
-    await changeTool(db, actionId, { resourceVersion: null });
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      changeTool(turn.db, actionId, { resourceVersion: null }, turnId),
+    );
     await expect(approved ? claimOnce() : decideOnce(version)).rejects.toThrow();
-    const [action] = await db
-      .select({ sent: toolRequests.dispatchedAt })
-      .from(toolRequests)
-      .where(eq(toolRequests.key, actionKey(actionId)));
-    expect(action.sent).toBeNull();
+    expect((await readTool(db, turnId, actionId))!.dispatchedAt ?? null).toBeNull();
   });
   it.each([
     { api: 'writeFile', args: { path: 'x'.repeat(4097), content: 'private' } },
@@ -514,12 +566,9 @@ describe('immutable device file versions', () => {
     await expect(setup('writeFile', { path: 'note.txt', content: 'new' })).rejects.toBeInstanceOf(
       PlanChanged,
     );
-    expect(
-      await db
-        .select({ id: toolRequests.id })
-        .from(toolRequests)
-        .where(eq(toolRequests.key, actionKey(actionId))),
-    ).toEqual([]);
+    expect([...runtimeFixture.values.values()].some((rows) => rows.has('tool:' + actionId))).toBe(
+      false,
+    );
   });
   it.each([200, 403])(
     'fails closed before registration if version proof is invalid (%s)',
@@ -532,12 +581,9 @@ describe('immutable device file versions', () => {
       await expect(setup('writeFile', { path: 'note.txt', content: 'new' })).rejects.toThrow(
         'File version unavailable',
       );
-      expect(
-        await db
-          .select({ id: toolRequests.id })
-          .from(toolRequests)
-          .where(eq(toolRequests.key, actionKey(actionId))),
-      ).toEqual([]);
+      expect([...runtimeFixture.values.values()].some((rows) => rows.has('tool:' + actionId))).toBe(
+        false,
+      );
     },
   );
 });

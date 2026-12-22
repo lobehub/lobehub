@@ -1,8 +1,10 @@
+import './runtime.testHelper';
+
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { PolicyLoad } from '@lobechat/agent-templates';
 import { RequestTrigger } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,22 +21,16 @@ import {
 } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { grantReceipts, launchData, startInput } from '@/database/models/agentTurn/authorization';
-import { commands } from '@/database/models/agentTurn/commands';
 import { messageLinks } from '@/database/models/agentTurn/messageLinks';
-import { modelRequests } from '@/database/models/agentTurn/modelRequests';
-import { toolResults } from '@/database/models/agentTurn/toolRequests';
 import { TopicModel } from '@/database/models/topic';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import {
   agentInterventionResolutions,
   agentInterventions,
-  agentLoopOutbox,
   agentOperations,
   agents,
   agentShares,
   aiModels,
-  asyncTasks,
   documents,
   files,
   messagePlugins,
@@ -62,15 +58,24 @@ import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { drainAdmissions } from './admission';
 import { negotiate } from './capabilities';
-import { clearDeliveries, expireReservation, reservations } from './delivery.testHelper';
+import {
+  clearDeliveries,
+  deliveries,
+  expireReservation,
+  reservations,
+} from './delivery.testHelper';
+import { records } from './execution';
+import type { confirmGrants } from './execution/authorization';
+import { modelRequests } from './execution/modelRequests';
+import { readTool } from './execution/toolRequests';
 import { deliverCompletion, openHostHooks } from './hostHooks';
-import { submitCommand } from './inbox';
 import { payloadFor } from './modelInput';
 import { loopOperationStatus } from './operationStatus';
 import { resolveRoute } from './plan';
+import { readLaunch } from './planProjection';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
-import { startSuccessor } from './successor';
+import { decideForOwner, deliverDecision } from './successor';
 import { withLockedTurn, writeState } from './transaction';
 import {
   acquireRequest,
@@ -78,6 +83,7 @@ import {
   createParkFixture,
   createTurnFixture,
   registerBrowserFixture,
+  runtimeFixture,
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -234,6 +240,8 @@ describe('admission through the original turn setup', () => {
     expect(pair.map((row) => row.id)).toEqual([userMessageId, assistantMessageId]);
     expect(pair[1].createdAt.getTime()).toBeGreaterThan(pair[0].createdAt.getTime());
     const topicModel = new TopicModel(db, userId);
+    expect((await topicModel.findById(topicId))?.metadata?.conversationMode).toBe('agent');
+    expect(pair[0].metadata?.conversationMode).toBe('agent');
     await topicModel.update(topicId, { metadata: {} });
     await topicModel.updateMetadata(topicId, { harness: 'legacy', runningOperation: null });
     expect(
@@ -262,19 +270,16 @@ describe('admission through the original turn setup', () => {
       await db.select().from(agentOperations).where(eq(agentOperations.userId, userId)),
     ).toHaveLength(0);
     expect(afterUnscoped).not.toHaveBeenCalled();
-    const [grant] = await db
-      .select({ phase: reservations.phase, holder: reservations.holderId })
-      .from(reservations)
-      .where(eq(reservations.userId, userId));
-    expect(grant.phase).toBe('released');
-    expect(releaseAgentRunFee).toHaveBeenCalledWith(userId, grant.holder);
-    expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, grant.holder);
+    expect(reservations(userId)).toEqual([]);
+    const holder = vi.mocked(rebindAgentRunFee).mock.calls[0][1];
+    expect(releaseAgentRunFee).toHaveBeenCalledWith(userId, holder);
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, holder);
     const retry = await send();
     expect(await send()).toEqual(retry);
     expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
     expect(rebindAgentRunFee).toHaveBeenLastCalledWith(
       userId,
-      expect.not.stringMatching(grant.holder),
+      expect.not.stringMatching(holder),
       retry.operationId,
     );
   });
@@ -438,28 +443,35 @@ describe('coordinated multi-iteration turn', () => {
     });
     await docs.create(agentId, 'hidden.md', 'hidden content', { policyLoad: PolicyLoad.DISABLED });
     await new UserPersonaModel(db, userId).upsertPersona({ persona: 'personal context' });
-    const { turnId, acquired, request } = await fixture(false, {
-      instructions: 'extra instruction',
-    });
-    const materials = acquired.plan!.materials;
-    expect(materials.map((item) => [item.kind, item.text])).toEqual(
-      expect.arrayContaining([
-        ['system', 'role'],
-        ['instruction', 'extra instruction'],
-        ['identity', 'private identity'],
-        ['memory', 'personal context'],
-      ]),
+    const prepared = createAdmissionFixture(
+      db,
+      deployment,
+      userId,
+      agentId,
+      topicId,
+      userMessageId,
+      assistantMessageId,
+      {
+        systemRole: 'role\n\nextra instruction',
+      },
     );
-    expect(materials.map((item) => item.text)).not.toContain('hidden content');
+    const { turnId, acquired, request } = await createTurnFixture({
+      db,
+      deployment,
+      store,
+      userId,
+      send: prepared,
+    })(false, { instructions: 'extra instruction' });
+    const initial = acquired.plan!;
+    const text = (plan: typeof initial) =>
+      plan.materials.map((item) => item.text).join('\n') + plan.contextJson;
+    for (const token of ['role', 'extra instruction', 'private identity', 'personal context'])
+      expect(text(initial)).toContain(token);
+    expect(text(initial)).not.toContain('hidden content');
     await docs.delete(doc.id);
     await db.update(agents).set({ systemRole: 'updated role' }).where(eq(agents.id, agentId));
     await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
-    expect(
-      await db
-        .select({ id: modelRequests.id })
-        .from(modelRequests)
-        .where(eq(modelRequests.turnId, turnId)),
-    ).toHaveLength(0);
+    expect(await modelRequests(db, turnId)).toEqual([]);
     const sync = (versions = acquired.plan?.versions) =>
       store.sync(
         create(SyncRequestSchema, {
@@ -473,25 +485,20 @@ describe('coordinated multi-iteration turn', () => {
       );
     const fresh = await sync();
     expect(fresh.invalidateFrom).toBe('policy');
-    expect(fresh.plan?.materials.map((item) => item.text)).not.toContain('private identity');
-    expect(fresh.plan?.materials.map((item) => item.text)).toContain('extra instruction');
+    expect(text(fresh.plan!)).not.toContain('private identity');
+    expect(text(fresh.plan!)).toContain('extra instruction');
     expect(fresh.plan?.materials.find((item) => item.kind === 'system')?.text).toContain(
       'updated role',
     );
     expect((await sync(fresh.plan?.versions)).plan).toBeUndefined();
-    const changes = await db
-      .select({
-        revision: grantReceipts.revision,
-        previous: grantReceipts.previousRevision,
-        changes: grantReceipts.changes,
-      })
-      .from(grantReceipts)
-      .where(eq(grantReceipts.turnId, turnId));
+    const changes = (
+      await records(db, turnId).list<Parameters<typeof confirmGrants>[2]>('grant')
+    ).map((r) => r.data);
     expect(changes).toHaveLength(2);
-    const initial = changes.find((row) => !row.previous)!;
-    const next = changes.find((row) => row.previous === initial.revision);
+    const initialRevision = changes.find((row) => !row.previousRevision)!;
+    const next = changes.find((row) => row.previousRevision === initialRevision.revision);
     expect(next?.changes).toContainEqual(
-      expect.objectContaining({ key: 'document:' + doc.documentId, op: 'remove' }),
+      expect.objectContaining({ key: 'system', source: 'material', op: 'replace' }),
     );
     expect(JSON.stringify(changes)).not.toContain('private identity');
     await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
@@ -515,10 +522,10 @@ describe('coordinated multi-iteration turn', () => {
 
   it('returns ordered input, checks fixed routes and seals once at the accepted sequence', async () => {
     const { turnId, acquired, request, dispatch, commit, command } = await fixture();
-    expect(acquired.messages).toMatchObject([
-      { id: userMessageId, content: 'user input', role: 'user' },
+    expect(acquired.messages.filter((message) => message.id === userMessageId)).toMatchObject([
+      { id: userMessageId, content: expect.stringMatching(/^user input/), role: 'user' },
     ]);
-    expect(acquired.plan?.materials[0].text).toEqual('role');
+    expect(acquired.plan?.materials[0].text).toContain('role');
     const status = () => loopOperationStatus(db, deployment, { userId }, turnId);
     expect(await status()).toMatchObject({
       isActive: true,
@@ -539,8 +546,8 @@ describe('coordinated multi-iteration turn', () => {
     await expect(store.dispatch({ ...request, requestKey: 'another' })).rejects.toMatchObject({
       code: Code.AlreadyExists,
     });
-    expect((await command('steer')).result.acceptedSeq).toEqual(2);
-    expect((await command('steer')).result.duplicate).toBe(true);
+    expect(await command('steer')).toBe('accepted');
+    expect(await command('steer')).toBe('accepted');
     await expect(commit(1n)).rejects.toMatchObject({ code: Code.Aborted });
     const synced = await store.sync(
       create(SyncRequestSchema, {
@@ -553,7 +560,8 @@ describe('coordinated multi-iteration turn', () => {
       }),
     );
     expect(synced.plan).toBeUndefined();
-    expect(synced.commands).toMatchObject([{ kind: 'steer', text: 'steer', seq: 2n }]);
+    expect(synced.commands).toMatchObject([{ kind: 'followUps', seq: 2n }]);
+    expect(synced.commands[0].text).toBeFalsy();
     const receipt = await commit(2n);
     expect(receipt.committedRevision).toBe(2n);
     expect(await status()).toMatchObject({
@@ -570,9 +578,7 @@ describe('coordinated multi-iteration turn', () => {
     const settled = await topicModel.findById(topicId);
     expect(settled?.status).not.toBe('running');
     expect(settled?.metadata?.runningOperation).toBeNull();
-    expect(
-      await db.select().from(modelRequests).where(eq(modelRequests.turnId, turnId)),
-    ).toHaveLength(1);
+    expect(await modelRequests(db, turnId)).toHaveLength(1);
     const [op] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
     expect(op).toMatchObject({ totalTokens: 5, llmCalls: 1, status: 'done' });
     const branch = await branchHead(db, { userId }, topicId);
@@ -629,25 +635,29 @@ describe('coordinated multi-iteration turn', () => {
       ),
     ).toEqual({ items: [] });
     const approval = () =>
-      withLockedTurn(db, deployment, turnId, (turn) =>
-        decide(
-          turn,
-          actionId,
-          { version: 1, commandId: 'late-approval', decision: 'approve' },
-          userId,
-        ),
+      decideForOwner(
+        db,
+        deployment,
+        turnId,
+        actionId,
+        { version: 1, commandId: 'late-approval', decision: 'approve' },
+        userId,
+        async (turn) => {
+          expect(await authorizeProjection(turn, { userId })).toEqual('owner');
+        },
       );
     const reconnect = () =>
       withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
     const cards = () =>
       db.select().from(agentInterventions).where(eq(agentInterventions.operationId, turnId));
     expect(await cards()).toMatchObject([{ source: 'go-v1', status: 'pending', version: 1 }]);
-    expect((await approval()).result).toMatchObject({ acceptedSeq: 2, duplicate: false });
+    const granted = await approval();
+    expect(granted).toMatchObject({ acceptedSeq: 1, duplicate: false });
     expect(await cards()).toMatchObject([{ source: 'go-v1', status: 'resolved', version: 2 }]);
     expect(await pending()).toEqual({ items: [] });
-    expect(await reconnect()).toMatchObject({ pendingFollowUp: true });
-    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
-    const next = (await approval()).result;
+    expect(await reconnect()).toMatchObject({ successorTurnId: granted.turnId });
+    const next = await approval();
+    expect(next).toMatchObject({ turnId: granted.turnId, duplicate: true });
     expect(
       await db
         .select()
@@ -666,7 +676,6 @@ describe('coordinated multi-iteration turn', () => {
       originActionId: actionId,
     });
     expect(await reconnect()).toMatchObject({
-      pendingFollowUp: false,
       successorTurnId: next.turnId,
     });
     expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
@@ -694,15 +703,29 @@ describe('coordinated multi-iteration turn', () => {
       withLockedTurn(db, deployment, turnId, (turn) =>
         decide(turn, actionId, { version: 1, commandId: 'approve', decision: 'approve' }, userId),
       );
-    expect((await decision()).result).toMatchObject({ acceptedSeq: 2, duplicate: false });
+    const accepted = await decision();
+    expect(accepted.result).toMatchObject({ acceptedSeq: 2, duplicate: false });
+    await deliverDecision(db, deployment, accepted.eventId!);
     expect((await decision()).result).toMatchObject({ acceptedSeq: 2, duplicate: true });
     expect((await store.park(park)).parked).toBe(true);
+    // Retrying the earlier Park request must not roll back a committed approval.
+    const current = await withLockedTurn(db, deployment, turnId, async ({ row, state }) => ({
+      phase: state.phase,
+      status: row.status,
+    }));
+    expect(current).toEqual({ phase: 'queued', status: 'running' });
     await expect(store.acquire(acquireRequest(turnId))).rejects.toMatchObject({
       code: Code.FailedPrecondition,
     });
-    const resumed = await store.acquire(acquireRequest(turnId, 2n));
+    const resumed = await store.acquire(acquireRequest(turnId, 1n, 2n));
     expect(resumed.epoch).toBe(2n);
-    expect(resumed.recovery?.checkpoint).toEqual(checkpoint);
+    expect(resumed.recovery?.checkpoint.byteLength ?? 0).toBe(0);
+    expect(resumed.recovery?.actions).toMatchObject([
+      { status: 'approved', proposal: { actionId } },
+    ]);
+    expect(JSON.stringify(parkedHead).includes(Buffer.from(checkpoint).toString('base64'))).toBe(
+      false,
+    );
     expect(resumed.recovery?.commands).toMatchObject([{ kind: 'decision', seq: 2n }]);
     const claimInput = create(ClaimRequestSchema, {
       turnId,
@@ -732,9 +755,11 @@ describe('coordinated multi-iteration turn', () => {
       });
     expect((await result()).response).toMatchObject({ acceptedSeq: 3n, duplicate: false });
     expect((await result()).response.duplicate).toBe(true);
-    expect(
-      await db.select().from(toolResults).where(eq(toolResults.actionId, actionId)),
-    ).toHaveLength(1);
+    expect(await readTool(db, turnId, actionId)).toMatchObject({
+      receiptId: 'browser',
+      acceptedSeq: 3,
+      status: 'completed',
+    });
     const model = create(StreamModelRequestSchema, {
       turnId,
       epoch: 2n,
@@ -796,109 +821,6 @@ describe('coordinated multi-iteration turn', () => {
       llmCalls: 2,
       toolCalls: 1,
     });
-  });
-
-  it('freezes a verified relay while it is live, without putting the source id in worker commands', async () => {
-    const sourceAgentId = 'agt_from';
-    const sourceTopicId = 'tpc_from';
-    const sourceOperationId = 'op_live_sender';
-    await db.insert(agents).values({ id: sourceAgentId, userId, title: 'Sender' });
-    await db.insert(topics).values({ id: sourceTopicId, userId, agentId: sourceAgentId });
-    await db.insert(agentOperations).values({
-      id: sourceOperationId,
-      userId,
-      agentId: sourceAgentId,
-      topicId: sourceTopicId,
-      status: 'idle',
-    });
-    const { turnId, dispatch, commit } = await fixture(false, {
-      trigger: RequestTrigger.Cli,
-      sourceOperationId,
-    });
-    const [first] = await db
-      .select({ metadata: messages.metadata })
-      .from(messages)
-      .where(eq(messages.id, userMessageId));
-    expect(first.metadata?.agentSender).toMatchObject({ agentId: sourceAgentId, hop: 1 });
-    const follow = () =>
-      withLockedTurn(db, deployment, turnId, (turn) =>
-        submitCommand(
-          turn,
-          { commandId: 'queued', kind: 'followUp', text: 'new input', sourceOperationId },
-          userId,
-        ),
-      );
-    await dispatch();
-    await follow();
-    await db
-      .update(agentOperations)
-      .set({ status: 'done' })
-      .where(eq(agentOperations.id, sourceOperationId));
-    expect((await follow()).result.duplicate).toBe(true);
-    const [entry] = await db
-      .select({ sender: commands.agentSender, command: commands.command })
-      .from(commands)
-      .where(eq(commands.commandId, 'queued'));
-    expect(entry.sender).toEqual(first.metadata?.agentSender);
-    expect(Buffer.from(entry.command, 'base64').toString()).not.toContain(sourceOperationId);
-    await commit(2n);
-    await startSuccessor(db, deployment, turnId, 2);
-    const [queued] = await db
-      .select({ metadata: messages.metadata })
-      .from(messages)
-      .where(eq(messages.content, 'new input'));
-    expect(queued.metadata?.agentSender).toEqual(entry.sender);
-  });
-
-  it('hands a queued burst to one durable successor at a time even after a lost ACK', async () => {
-    const { turnId, dispatch, commit, command } = await fixture();
-    await dispatch();
-    for (let i = 0; i < 20; i++) await command('queued-' + i, 'followUp');
-    await commit(21n);
-    const events = () =>
-      db
-        .select({ seq: agentLoopOutbox.acceptedSeq })
-        .from(agentLoopOutbox)
-        .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'followUp')))
-        .orderBy(agentLoopOutbox.acceptedSeq);
-    expect(await events()).toEqual([{ seq: 2 }]);
-    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
-    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
-    expect(await events()).toEqual([{ seq: 2 }, { seq: 3 }]);
-    expect(await startSuccessor(db, deployment, turnId, 3)).toBe(false);
-    expect(await events()).toEqual([{ seq: 2 }, { seq: 3 }]);
-  });
-
-  it('deduplicates follow-ups and admits one independent successor after the seal', async () => {
-    const { turnId, dispatch, commit, command } = await fixture();
-    await dispatch();
-    await command('next', 'followUp');
-    await commit(2n);
-    const reconnect = () =>
-      withLockedTurn(db, deployment, turnId, (turn) => snapshot(turn, deployment, { userId }));
-    expect(await reconnect()).toMatchObject({ pendingFollowUp: true });
-    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
-    expect(await startSuccessor(db, deployment, turnId, 2)).toBe(true);
-    expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
-    expect(acquireAgentRunSlot).toHaveBeenLastCalledWith(
-      expect.objectContaining({ enforce: false, userId }),
-    );
-    const next = (await command('next', 'followUp')).result;
-    expect(next.turnId).not.toEqual(turnId);
-    expect(await reconnect()).toMatchObject({
-      pendingFollowUp: false,
-      successorTurnId: next.turnId,
-    });
-    const acquired = await store.acquire(acquireRequest(next.turnId, 2n));
-    expect(acquired.originActionId).toBeUndefined();
-    expect(acquired.messages.map((item) => item.content)).toEqual(['user input', 'answer', 'next']);
-    expect(acquired.plan?.causeId).toBe('next');
-    expect(
-      await db
-        .select({ metadata: messages.metadata })
-        .from(messages)
-        .where(eq(messages.id, acquired.assistantMessageId)),
-    ).toMatchObject([{ metadata: { operationId: next.turnId } }]);
   });
 });
 
@@ -978,26 +900,22 @@ describe('private lifecycle and delayed starts', () => {
       });
       expect(onOperationCreated).toHaveBeenCalledTimes(1);
       expect(acquired.plan?.route?.windowEstimated).toBe(true);
-      const [saved] = await db
-        .select({ encrypted: launchData.hostContext, plan: launchData.plan })
-        .from(asyncTasks)
-        .where(startInput(turnId));
-      expect(saved.encrypted).toBeTruthy();
-      expect(saved.encrypted).not.toContain(marker);
-      expect(Buffer.from(saved.plan, 'base64').toString('utf8')).not.toContain(marker);
-      expect(await openHostHooks(turnId, saved.encrypted!)).toMatchObject([
+      const { hostContext, plan } = await readLaunch(db, turnId);
+      expect(hostContext).toBeTruthy();
+      expect(hostContext).not.toContain(marker);
+      expect(
+        JSON.stringify(plan, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
+      ).not.toContain(marker);
+      expect(await openHostHooks(turnId, hostContext!)).toMatchObject([
         { id: 'task', webhook: { body: { key: marker } } },
       ]);
-      await expect(openHostHooks('other', saved.encrypted!)).rejects.toMatchObject({
+      await expect(openHostHooks('other', hostContext!)).rejects.toMatchObject({
         code: Code.PermissionDenied,
       });
       await dispatch();
       await commit(1n);
       await commit(1n);
-      const effects = await db
-        .select({ kind: agentLoopOutbox.kind })
-        .from(agentLoopOutbox)
-        .where(eq(agentLoopOutbox.turnId, turnId));
+      const effects = deliveries(turnId);
       expect(effects.filter((effect) => effect.kind === 'hook')).toHaveLength(1);
       await deliverCompletion(db, deployment, turnId);
       expect(callback).toHaveBeenCalledWith(
@@ -1024,10 +942,8 @@ describe('private lifecycle and delayed starts', () => {
       .from(agentOperations)
       .where(eq(agentOperations.userId, userId));
     expect(stored.status).toBe('error');
-    const effects = await db
-      .select({ kind: agentLoopOutbox.kind })
-      .from(agentLoopOutbox)
-      .where(eq(agentLoopOutbox.turnId, stored.id));
+    const effects = deliveries(stored.id);
+    expect(runtimeFixture.starts.has(stored.id)).toBe(false);
     expect(effects.map((event) => event.kind)).not.toContain('start');
   });
   it('admits a delayed send from the persisted user row with exactly one placeholder', async () => {
@@ -1101,27 +1017,24 @@ describe('host accounting fences', () => {
     vi.mocked(rebindAgentRunFee).mockRejectedValueOnce(new Error('lost Bind response'));
     vi.mocked(releaseAgentRunFee).mockRejectedValueOnce(new Error('transient outage'));
     await expect(send()).rejects.toThrow('lost Bind response');
-    const receipts = () =>
-      db
-        .select({ phase: reservations.phase, lastError: reservations.lastError })
-        .from(reservations)
-        .where(eq(reservations.userId, userId));
-    expect(await receipts()).toEqual([{ phase: 'needs_review', lastError: 'RELEASE_FAILED' }]);
+    expect(reservations(userId)).toMatchObject([{ phase: 'preparing' }]);
     await expect(send()).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
-    await expireReservation(db, userId);
-    await drainAdmissions(db, 'other');
+    expireReservation(userId);
+    await expect(drainAdmissions(db, 'other')).rejects.toThrow('Wrong execution deployment');
     expect(releaseAgentRunFee).toHaveBeenCalledTimes(1);
     await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
-    expect(await receipts()).toEqual([{ phase: 'released', lastError: null }]);
+    expect(reservations(userId)).toEqual([]);
     expect(releaseAgentRunFee).toHaveBeenCalledTimes(2);
-    await send();
-    expect(await receipts()).toEqual([{ phase: 'bound', lastError: null }]);
+    const { operationId } = await send();
+    expect((await records(db, operationId).get('handoff', 'reservation'))?.data).toMatchObject({
+      phase: 'bound',
+    });
   });
 
   it('never releases the holder of an operation that committed before an acknowledgement was lost', async () => {
     const sent = await send();
-    await expireReservation(db, userId, true);
+    expireReservation(userId);
     await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
     expect(releaseAgentRunFee).not.toHaveBeenCalled();
     expect(releaseAgentRunSlot).not.toHaveBeenCalled();

@@ -1,17 +1,15 @@
 import { Readable } from 'node:stream';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { readOrAnswerToolInput } from '../../api/agentLoop';
 import { parseToolAnswer } from './input';
 
-vi.mock('../../api/http', () => ({
-  resolveAgentStreamAuthInfo: async (workspace?: string) => ({
-    serverUrl: 'http://127.0.0.1:3010',
-    headers: { 'X-Workspace': workspace },
-  }),
-}));
-afterEach(() => vi.unstubAllGlobals());
+const { client, getTrpcClient } = vi.hoisted(() => {
+  const client = { agentLoop: { answerInput: { mutate: vi.fn() }, getInput: { query: vi.fn() } } };
+  return { client, getTrpcClient: vi.fn(async () => client) };
+});
+vi.mock('../../api/client', () => ({ getTrpcClient }));
 describe('lh agent input', () => {
   it('accepts a bounded answer only on stdin and reuses its command id', async () => {
     const reply = {
@@ -22,21 +20,23 @@ describe('lh agent input', () => {
     };
     const raw = JSON.stringify(reply);
     const body = await parseToolAnswer(Readable.from([raw.slice(0, 13), raw.slice(13)]));
-    const send = vi
-      .fn()
-      .mockResolvedValue(Response.json({ accepted: true, duplicate: false, version: 3 }));
-    vi.stubGlobal('fetch', send);
+    const send = client.agentLoop.answerInput.mutate;
+    send.mockResolvedValue({ accepted: true, duplicate: false, version: 3 });
     expect(await readOrAnswerToolInput('a/b', 'workspace', body)).toMatchObject({ accepted: true });
+    expect(getTrpcClient).toHaveBeenCalledWith('workspace');
     expect(send).toHaveBeenCalledWith(
-      'http://127.0.0.1:3010/api/loop/v1/actions/a%2Fb/input',
-      expect.objectContaining({
-        method: 'POST',
-        redirect: 'error',
-        headers: expect.objectContaining({ 'X-Workspace': 'workspace' }),
-        body: expect.any(String),
-      }),
+      { actionId: 'a/b', body: reply },
+      { signal: expect.any(AbortSignal) },
     );
-    expect(JSON.parse(send.mock.calls[0][1].body)).toEqual(reply);
+  });
+  it('queries the private input challenge over the same scoped client', async () => {
+    const question = { round: 1, version: 2, requests: {} };
+    client.agentLoop.getInput.query.mockResolvedValue(question);
+    expect(await readOrAnswerToolInput('a', 'workspace')).toEqual(question);
+    expect(client.agentLoop.getInput.query).toHaveBeenCalledWith(
+      { actionId: 'a' },
+      { signal: expect.any(AbortSignal) },
+    );
   });
   it('does not echo a malformed answer or submit an oversize request', async () => {
     await expect(parseToolAnswer(Readable.from(['private secret']))).rejects.toThrow(

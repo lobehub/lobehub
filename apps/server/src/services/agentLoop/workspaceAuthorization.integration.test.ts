@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,9 +19,9 @@ import {
 import { ClaimRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 
 import { claim, decide } from './actions';
-import { clearDeliveries } from './delivery.testHelper';
 import * as materials from './materials';
 import { PlanChanged } from './sources';
+import { deliverDecision } from './successor';
 import { readCurrentPlan, withLockedTurn } from './transaction';
 import {
   acquireRequest,
@@ -89,7 +91,6 @@ describe('workspace grant revisions', () => {
   });
   afterEach(async () => {
     vi.restoreAllMocks();
-    await clearDeliveries(db, userId);
     await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
     for (const id of [userId, owner]) await db.delete(users).where(eq(users.id, id));
   });
@@ -144,9 +145,10 @@ describe('workspace grant revisions', () => {
         deployment,
         fixture,
       );
-      await withLockedTurn(db, deployment, turnId, (turn) =>
+      const decision = await withLockedTurn(db, deployment, turnId, (turn) =>
         decide(turn, actionId, { commandId: 'approve', version: 1, decision: 'approve' }, userId),
       );
+      await deliverDecision(db, deployment, decision.eventId!);
       const current = () => withLockedTurn(db, deployment, turnId, (turn) => readCurrentPlan(turn));
       await current();
       if (kind === 'member') {

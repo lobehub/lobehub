@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { Code } from '@connectrpc/connect';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -15,6 +15,7 @@ const deps = vi.hoisted(() => ({
   loadActions: vi.fn(),
   loadSpine: vi.fn(),
   preview: vi.fn(),
+  estimateBranch: vi.fn(),
   getSnapshot: vi.fn(),
   readPlan: vi.fn(),
   readTurn: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('./contextAttempts', () => ({
   recentAttempts: deps.attempts,
   parkedContext: deps.parkedContext,
 }));
+vi.mock('./previewContext', () => ({ previewContext: deps.estimateBranch }));
 vi.mock('./views', () => ({ authorizeProjection: deps.authorizeProjection }));
 vi.mock('./actionState', () => ({ loadActions: deps.loadActions }));
 vi.mock('./transaction', () => ({ readPlan: deps.readPlan, readTurn: deps.readTurn }));
@@ -111,6 +113,40 @@ describe('read-only context preview', () => {
     expect(JSON.stringify(result)).not.toContain('private');
   });
 
+  it('rechecks branch scope after execution retirement and never reconstructs private attempt metadata', async () => {
+    const turn = fixture();
+    Object.assign(turn.row, {
+      topicId: 'topic',
+      agentId: 'agent',
+      model: 'model',
+      provider: 'provider',
+    });
+    deps.readPlan.mockRejectedValueOnce(new ConnectError('retired', Code.FailedPrecondition));
+    deps.estimateBranch.mockResolvedValue(publicEstimate(estimate));
+    const result = await contextSummary(turn, deployment, caller);
+    expect(deps.estimateBranch).toHaveBeenCalledWith(
+      turn.db,
+      deployment,
+      caller,
+      expect.objectContaining({
+        parentMessageId: 'answer',
+        topicId: 'topic',
+        agentId: 'agent',
+      }),
+    );
+    expect(result.attempts).toEqual([]);
+    expect(result.last).toBeUndefined();
+    expect(deps.attempts).not.toHaveBeenCalled();
+    expect(deps.loadActions).not.toHaveBeenCalled();
+    expect(deps.authorizeProjection).toHaveBeenCalledTimes(2);
+  });
+  it('does not treat a missing active snapshot as retired history', async () => {
+    deps.readPlan.mockRejectedValueOnce(new ConnectError('missing', Code.FailedPrecondition));
+    await expect(contextSummary(fixture('dispatched'), deployment, caller)).rejects.toThrow(
+      'missing',
+    );
+    expect(deps.estimateBranch).not.toHaveBeenCalled();
+  });
   it('does not query attempt metadata for another workspace member', async () => {
     deps.authorizeProjection.mockResolvedValue('workspace');
     await expect(contextSummary(fixture('parked'), deployment, caller)).rejects.toMatchObject({
@@ -161,7 +197,6 @@ describe('read-only context preview', () => {
   it('routes active summaries through the current owner and rejects a changed recipient', async () => {
     const turn = fixture('dispatched');
     turn.state.workerId = 'worker-a';
-    turn.state.checkpointStoreId = 'local';
     const result = await contextSummary(turn, deployment, caller);
     expect(deps.getSnapshot).toHaveBeenCalledWith(
       expect.objectContaining({ workerId: 'worker-a', scope: 'owner', epoch: 4n }),

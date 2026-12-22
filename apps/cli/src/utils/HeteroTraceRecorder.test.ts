@@ -71,6 +71,18 @@ describe('HeteroTraceRecorder', () => {
     });
   });
 
+  it('redacts signed downloads from local delegated traces without environment credentials', async () => {
+    const operationId = 'op_go_' + 'a'.repeat(32);
+    const delegated = new HeteroTraceRecorder({ agentType: 'claude-code', operationId, store });
+    const url = 'https://files.invalid/key?X-Amz-Signature=fixture-private';
+    delegated.observe(event('stream_start', { model: 'model' }));
+    delegated.observe(event('stream_chunk', { chunkType: 'text', content: url }));
+    delegated.observe(event('stream_end'));
+    await delegated.finalize({ result: 'error', error: { message: url, type: 'error' } });
+    expect(store.saved).toHaveLength(1);
+    expect(JSON.stringify(store.saved)).toContain('[redacted]');
+    expect(JSON.stringify(store.saved)).not.toContain('fixture-private');
+  });
   it('records an assistant turn as a call_llm step with usage', async () => {
     recorder.observe(event('stream_start', { model: 'claude-opus-4', provider: 'claude-code' }));
     recorder.observe(event('stream_chunk', { chunkType: 'reasoning', content: 'thinking' }));

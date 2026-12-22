@@ -1,23 +1,26 @@
 import { ConnectError } from '@connectrpc/connect';
-import { and, eq } from 'drizzle-orm';
 
-import { dispatchKey, toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { makeReceipt, record } from '../actions';
 import { asAction, lockAction } from '../actionState';
-import { change } from '../controlReceipt';
+import { records } from '../execution';
 import { scheduleCommand } from '../inbox';
+import { change } from '../mutation';
 import { fenced, invalid, type LockedTurn, reused, revoked, type Scope } from '../state';
 import { assertStillAuthorized, controlledTurn, withLockedTurn, writeState } from '../transaction';
+import { claimAttachments } from './attachments';
 import { delegatedCallId } from './plan';
 import { projectExternal } from './projection';
+import { confirmSteers, pollSteering } from './steering';
 import { type ExternalFinishReason, externalHead, terminalPayload } from './terminal';
-import { scheduleUsage, type UsageDelivery } from './usage';
 import { type ExternalInput, type PreparedEvent, prepareEvents } from './wire';
 
 type Ack = {
+  attachments?: Awaited<ReturnType<typeof claimAttachments>>;
+  confirmedSteers?: string[];
+  steering?: Awaited<ReturnType<typeof pollSteering>>;
   sourceSeq: number;
   topicId?: string;
   finishReason?: ExternalFinishReason;
@@ -31,7 +34,6 @@ async function ingest(
   actor: Scope,
   body: ExternalInput,
   slice: PreparedEvent[],
-  deliveries: UsageDelivery[],
 ): Promise<Ack> {
   const { db, state, row } = turn;
   if (
@@ -44,18 +46,10 @@ async function ingest(
   await assertStillAuthorized(turn);
   const head = await externalHead(turn);
   if (head.sessionId !== body.sessionId || head.deviceId !== body.deviceId) revoked();
-  const [grant] = await db
-    .select({ id: actions.id })
-    .from(actions)
-    .where(
-      and(
-        eq(actions.ownerTurn, row.id),
-        eq(actions.dispatchKey, dispatchKey(body.dispatchId)),
-        eq(actions.dispatchId, body.dispatchId),
-      ),
-    );
+  const grant = await records(db, row.id).get<string>('dispatch', body.dispatchId);
   if (!grant) revoked();
-  const stored = await lockAction(turn, grant.id);
+  const stored = await lockAction(turn, grant.data);
+  if (stored.ownerTurn !== row.id || stored.dispatchId !== body.dispatchId) revoked();
   const { proposal } = asAction(stored);
   if (
     !stored.dispatchedAt ||
@@ -80,21 +74,29 @@ async function ingest(
       stored.deadline.getTime() <= Date.now(),
   };
   if (body.mode === 'claim') {
+    if (!head.producerId && (stored.status !== 'claimed' || ack.stopRequested)) fenced();
+    const attachments =
+      !sourceSeq && !ack.stopRequested && !head.finishReason && stored.status === 'claimed'
+        ? await claimAttachments(turn, proposal.call.argumentsJson)
+        : undefined;
     if (!head.producerId) {
-      if (stored.status !== 'claimed' || ack.stopRequested) fenced();
       await writeState(turn, {
         ...state,
         external: { ...head, producerId: body.producerId, dispatchId: body.dispatchId },
       });
     }
-    return { ...ack, topicId: row.topicId ?? undefined };
+    return { ...ack, topicId: row.topicId ?? undefined, ...(attachments && { attachments }) };
   }
   if (!head.producerId) revoked();
   if (body.mode === 'probe') return ack;
+  if (body.mode === 'steer' || body.mode === 'returnSteer' || body.mode === 'steerControl') {
+    if (head.finishReason || ack.stopRequested || stored.status !== 'claimed') return ack;
+    return { ...ack, steering: await pollSteering(turn, body) };
+  }
   if (body.mode === 'batch') {
     if (ack.stopRequested && !head.finishReason) return ack;
     if (!head.finishReason && stored.status !== 'claimed') fenced();
-    return projectExternal(turn, head, slice, deliveries);
+    return projectExternal(turn, head, slice);
   }
   if (head.finishReason) {
     if (head.finishReason !== body.finishReason || sourceSeq !== body.sourceSeq) reused();
@@ -147,14 +149,13 @@ export async function receiveExternal(
       bytes += item.size;
       slice.push(item);
     }
-    const deliveries: UsageDelivery[] = [];
     let ack: Ack;
     try {
-      const apply = (turn: LockedTurn) => ingest(turn, actor, body, slice, deliveries);
+      const apply = (turn: LockedTurn) => ingest(turn, actor, body, slice);
       // Event batches have their own monotonic producer sequence. Only
       // transitions that change control or close the action need a handoff.
       ack =
-        body.mode === 'batch' || body.mode === 'probe'
+        body.mode !== 'claim' && body.mode !== 'finish'
           ? await withLockedTurn(db, config, turnId, apply)
           : await controlledTurn(
               db,
@@ -186,7 +187,12 @@ export async function receiveExternal(
       if (last) return { ...last, retryFrom: last.sourceSeq + 1 };
       throw new Error('External transcript was not acknowledged', { cause: error });
     }
-    scheduleUsage(db, config.LOOP_DEPLOYMENT_ID, deliveries);
+    if (ack.confirmedSteers) {
+      await confirmSteers(turnId, ack.confirmedSteers).catch(() => {
+        console.warn('[AgentLoop] External steer acknowledgement deferred');
+      });
+      delete ack.confirmedSteers;
+    }
     if (ack.eventId) scheduleCommand(db, config, ack.eventId);
     delete ack.eventId;
     last = ack;

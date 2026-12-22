@@ -1,15 +1,12 @@
 import { TRPCError } from '@trpc/server';
-import { and, sql } from 'drizzle-orm';
 
-import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { liveOperationSource } from '@/database/utils/operationSource';
 import { FileS3 } from '@/server/modules/S3';
 
-import { archiveRoot, selectStep, type TraceObjects } from './codec';
-import { readPublishedSegment, unavailableSteps } from './health';
+import { type TraceObjects } from './codec';
+import { unavailableSteps } from './health';
 import { TraceManifest } from './manifest';
-import { recordable, summaryColumn, unexpired } from './registry';
+import { retainedHeads } from './registry';
 import { frozenSteps } from './resolve';
 
 export type TraceQuery = { operationId: string; version?: number };
@@ -20,21 +17,9 @@ function missing(): never {
 /** A frozen version controls content only. The current tenant, permission,
  * capture policy and original expiry are checked on every read. */
 export async function activeHead(db: LobeChatDatabase, id: string) {
-  const [row] = await db
-    .select({
-      workspaceId: op.workspaceId,
-      userId: op.userId,
-      head: summaryColumn,
-      deployment: sql<string>`${op.metadata}->'loop'->>'deploymentId'`,
-    })
-    .from(op)
-    .where(and(recordable(id), liveOperationSource(), unexpired()));
-  if (!row?.head || row.head.format !== 2) missing();
-  return {
-    head: row.head,
-    deployment: row.deployment,
-    root: archiveRoot(JSON.stringify([row.workspaceId, row.userId]), id),
-  };
+  const head = (await retainedHeads(db, [id])).get(id);
+  if (!head || head.state === 'expired' || head.expiresAt <= Date.now()) missing();
+  return { head, deployment: process.env.LOOP_DEPLOYMENT_ID, root: head.root };
 }
 
 export async function publicationRecord(
@@ -55,11 +40,18 @@ export async function publicationRecord(
     id,
     head.revision,
   );
-  if (current.archive.deploymentId !== deployment || current.archive.expiresAt <= new Date())
+  if (
+    current.archive.deploymentId !== deployment ||
+    !(current.archive.expiresAt > new Date()) ||
+    current.archive.expiresAt.getTime() !== head.expiresAt ||
+    current.archive.state !== head.state ||
+    current.archive.coveredSeq !== head.covered ||
+    current.archive.receivedSeq !== head.received
+  )
     missing();
   const index = input.version === undefined ? current : await current.at(input.version);
   const archive = index.archive;
-  if (archive.deploymentId !== deployment || archive.expiresAt <= new Date()) missing();
+  if (archive.deploymentId !== deployment || !(archive.expiresAt > new Date())) missing();
   const gaps = unavailableSteps(current.archive.missingReason).filter(
     (n) => n < archive.coveredSeq,
   );
@@ -147,29 +139,4 @@ export async function traceStep(
   );
   await assertRetained(db, input.operationId, root);
   return { ...version, comparison, operationId: input.operationId, step };
-}
-
-export async function* streamSteps(db: LobeChatDatabase, index: TraceManifest) {
-  const { operationId, coveredSeq } = index.archive;
-  let cached: { bytes: Buffer; key: string } | undefined;
-  let next = 1;
-  while (next <= coveredSeq) {
-    const page = await index.range(next, Math.min(coveredSeq, next + 63));
-    if (!page.length) missing();
-    for (const entry of page) {
-      if (entry.seq !== next++) missing();
-      if (!cached || entry.objectKey !== cached.key)
-        cached = {
-          bytes: await readPublishedSegment(
-            db,
-            index.objects,
-            operationId,
-            entry.objectKey,
-            index.root,
-          ),
-          key: entry.objectKey,
-        };
-      yield index.withCompletion(selectStep(entry, cached.bytes));
-    }
-  }
 }

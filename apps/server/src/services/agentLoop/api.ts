@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import {
   loopActionClaimInputSchema,
   loopActionClaimResultSchema,
@@ -25,18 +26,19 @@ import {
 } from '@/server/routers/lambda/device/guards';
 import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
-import { claim, decide, makeReceipt, receiptChange, record, verifyGrant } from './actions';
+import { claim, makeReceipt, receiptChange, record, verifyGrant } from './actions';
 import { actionOwner, decisionOwner, lockAction } from './actionState';
 import { recordBrowserTiming } from './browserTiming';
 import { decideProxy, proxyOwner } from './code/ledger';
 import { contextSummary } from './contextSummary';
-import { change } from './controlReceipt';
 import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
 import { scheduleCommand, submitCommand } from './inbox';
+import { change } from './mutation';
 import { compactContext, contextQuery, previewContext } from './previewContext';
 import { refreshPlan } from './sourceRefresh';
 import { revoked } from './state';
+import { decideForOwner } from './successor';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
 import { controlledTurn, readPlan, readTurn } from './transaction';
@@ -44,7 +46,20 @@ import { authorizeProjection, pendingActions, snapshot } from './views';
 import { workspaceDeviceGrant } from './workspaceDevice';
 
 const id = z.string().min(1).max(512);
-const write = aiAgentBaseProcedure.use(withScopedPermission('message:create'));
+// Preserve the RPC contract when the executor reports a stale revision.
+// Keep private Connect details (receipts, tool arguments) on the host.
+const read = aiAgentBaseProcedure.use(async ({ next }) => {
+  const result = await next();
+  if (result.ok || !(result.error.cause instanceof ConnectError)) return result;
+  const { code } = result.error.cause;
+  if ([Code.AlreadyExists, Code.FailedPrecondition, Code.Aborted].includes(code))
+    throw new TRPCError({ code: 'CONFLICT' });
+  if (code === Code.PermissionDenied) throw new TRPCError({ code: 'FORBIDDEN' });
+  if (code === Code.NotFound) throw new TRPCError({ code: 'NOT_FOUND' });
+  if (code === Code.InvalidArgument) throw new TRPCError({ code: 'BAD_REQUEST' });
+  throw new TRPCError({ code: 'SERVICE_UNAVAILABLE' });
+});
+const write = read.use(withScopedPermission('message:create'));
 const deviceId = z.string().min(1).max(128);
 export const pendingQuery = z.object({ topicId: id, threadId: id.optional() });
 export const ticket = z.discriminatedUnion('kind', [
@@ -57,73 +72,30 @@ export const ticket = z.discriminatedUnion('kind', [
   }),
 ]);
 
-/** REST is a compact JSON facade. The same authentication, workspace,
- * API-key scope and RBAC middleware as the main application runs here. */
+/** Owner-facing procedures mounted on the main lambda router. */
 export const loopApi = router({
-  pendingActions: aiAgentBaseProcedure
+  pendingActions: read
     .input(pendingQuery)
     .query(({ ctx, input }) => pendingActions(ctx.serverDB, requireLoopDeployment(), ctx, input)),
-  compactContext: aiAgentBaseProcedure
+  compactContext: read
     .use(withScopedPermission('message:update'))
     .input(loopCompactionInputSchema.strict())
     .mutation(({ ctx, input }) =>
       compactContext(ctx.serverDB, requireLoopDeployment(), ctx, input),
     ),
-  previewContext: aiAgentBaseProcedure
+  previewContext: read
     .input(contextQuery)
     .query(({ ctx, input }) => previewContext(ctx.serverDB, requireLoopDeployment(), ctx, input)),
-  contextSummary: aiAgentBaseProcedure.input(id).query(async ({ ctx, input }) => {
+  contextSummary: read.input(id).query(async ({ ctx, input }) => {
     const config = requireLoopDeployment();
     const turn = await readTurn(ctx.serverDB, config, input);
     return contextSummary(turn, config, ctx);
   }),
-  view: aiAgentBaseProcedure.input(id).query(async ({ ctx, input }) => {
+  view: read.input(id).query(async ({ ctx, input }) => {
     const config = requireLoopDeployment();
     const turn = await readTurn(ctx.serverDB, config, input);
     return snapshot(turn, config, ctx);
   }),
-  browserTiming: write
-    .input(
-      z.object({
-        operationId: z.string().regex(/^op_go_[\da-f]{32}$/),
-        timing: loopBrowserTimingSchema,
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const recorded = await recordBrowserTiming(
-        ctx.serverDB,
-        requireLoopDeployment().LOOP_DEPLOYMENT_ID,
-        ctx,
-        input.operationId,
-        input.timing,
-      );
-      return recorded ? input.timing : null;
-    }),
-  deviceMcp: deviceProcedure
-    .use(withScopedPermission('message:create'))
-    .input(deviceMcpInput)
-    .mutation(async ({ ctx, input }) => {
-      const device = ctx.workspaceId
-        ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-        : await ctx.deviceModel.findPersonalByDeviceId(input.deviceId);
-      if (!device || device.userId !== ctx.userId) revoked();
-      await assertDeviceOperable(ctx, input.deviceId, 'dispatch an MCP tool');
-      await assertDeviceExecAllowed(ctx, input.deviceId);
-      return redeemDeviceMcp(ctx.serverDB, requireLoopDeployment(), ctx, input);
-    }),
-  external: deviceProcedure
-    .use(withScopedPermission('message:create'))
-    .input(z.object({ turnId: id, body: externalInput }))
-    .mutation(async ({ ctx, input }) => {
-      const { deviceId } = input.body;
-      const device = ctx.workspaceId
-        ? await ctx.deviceModel.findWorkspaceDeviceById(deviceId)
-        : await ctx.deviceModel.findPersonalByDeviceId(deviceId);
-      if (!device || device.userId !== ctx.userId) revoked();
-      await assertDeviceOperable(ctx, deviceId, 'stream a delegated agent');
-      await assertDeviceExecAllowed(ctx, deviceId);
-      return receiveExternal(ctx.serverDB, requireLoopDeployment(), input.turnId, ctx, input.body);
-    }),
   command: write
     .input(z.object({ turnId: id, body: loopCommandInputSchema }))
     .mutation(async ({ ctx, input }) => {
@@ -164,7 +136,7 @@ export const loopApi = router({
     .input(z.object({ actionId: id, body: loopActionDecisionSchema }))
     .mutation(async ({ ctx, input }) => {
       const config = requireLoopDeployment();
-      if (/^code_[a-f0-9]{64}$/.test(input.actionId)) {
+      if (/^code_[\w-]+\.[a-f0-9]{64}$/.test(input.actionId)) {
         const { owner, parent } = await proxyOwner(ctx.serverDB, input.actionId);
         return controlledTurn(
           ctx.serverDB,
@@ -181,21 +153,17 @@ export const loopApi = router({
         );
       }
       const owner = await decisionOwner(ctx.serverDB, input.actionId);
-      const accepted = await controlledTurn(
+      return decideForOwner(
         ctx.serverDB,
         config,
         owner,
-        change('input', input.body.commandId, ctx.userId, input),
+        input.actionId,
+        input.body,
+        ctx.userId,
         async (turn) => {
           if ((await authorizeProjection(turn, ctx, true)) !== 'owner') revoked();
-          return decide(turn, input.actionId, input.body, ctx.userId);
-        },
-        async (snapshot) => {
-          if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();
         },
       );
-      scheduleCommand(ctx.serverDB, config, accepted.eventId);
-      return accepted.result;
     }),
   claim: write
     .input(z.object({ actionId: id, body: loopActionClaimInputSchema }))
@@ -295,6 +263,52 @@ export const loopApi = router({
         version: Number(response.version),
         acceptedSeq: Number(response.acceptedSeq),
       });
+    }),
+});
+
+/** Private adapters for the device process and pagehide keepalive only. */
+export const loopHttpApi = router({
+  browserTiming: write
+    .input(
+      z.object({
+        operationId: z.string().regex(/^op_go_[\da-f]{32}$/),
+        timing: loopBrowserTimingSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const recorded = await recordBrowserTiming(
+        ctx.serverDB,
+        requireLoopDeployment().LOOP_DEPLOYMENT_ID,
+        ctx,
+        input.operationId,
+        input.timing,
+      );
+      return recorded ? input.timing : null;
+    }),
+  deviceMcp: deviceProcedure
+    .use(withScopedPermission('message:create'))
+    .input(deviceMcpInput)
+    .mutation(async ({ ctx, input }) => {
+      const device = ctx.workspaceId
+        ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+        : await ctx.deviceModel.findPersonalByDeviceId(input.deviceId);
+      if (!device || device.userId !== ctx.userId) revoked();
+      await assertDeviceOperable(ctx, input.deviceId, 'dispatch an MCP tool');
+      await assertDeviceExecAllowed(ctx, input.deviceId);
+      return redeemDeviceMcp(ctx.serverDB, requireLoopDeployment(), ctx, input);
+    }),
+  external: deviceProcedure
+    .use(withScopedPermission('message:create'))
+    .input(z.object({ turnId: id, body: externalInput }))
+    .mutation(async ({ ctx, input }) => {
+      const { deviceId } = input.body;
+      const device = ctx.workspaceId
+        ? await ctx.deviceModel.findWorkspaceDeviceById(deviceId)
+        : await ctx.deviceModel.findPersonalByDeviceId(deviceId);
+      if (!device || device.userId !== ctx.userId) revoked();
+      await assertDeviceOperable(ctx, deviceId, 'stream a delegated agent');
+      await assertDeviceExecAllowed(ctx, deviceId);
+      return receiveExternal(ctx.serverDB, requireLoopDeployment(), input.turnId, ctx, input.body);
     }),
   ticket: deviceProcedure.input(ticket).mutation(async ({ ctx, input }) => {
     const config = requireLoopDeployment();

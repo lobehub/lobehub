@@ -13,6 +13,8 @@ import { applyShareGateToAgentConfig } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { MarketService } from '../market';
 import { lockChildApprovals } from './childApprovals';
+import { frozenContext, instructionVersion } from './frozenContext';
+import { frozenIntervention } from './intervention';
 import { type PlanDeps, projectSources } from './plan';
 import { planServices } from './planServices';
 import { bindToolGrants, type HostSources, version } from './sources';
@@ -22,17 +24,11 @@ import type { Activation } from './toolActivation';
 /** The original user, workspace, branch and visitor are fenced before each
  * refresh. Recreate short-lived service objects and credentials from that
  * scope. The serialized source descriptor contains only selection IDs. */
-export async function reproject(
-  turn: LockedTurn,
-  deployment: LoopDeployment,
-  plan: Plan,
-  sources: HostSources,
-  activation?: Activation,
-) {
+export async function resolvePlanScope(turn: LockedTurn, instructions?: string) {
   const { db, row, state } = turn;
   const { agentId, topicId, userId } = row;
   const workspaceId = row.workspaceId ?? undefined;
-  if (!topicId || !agentId || !plan.route) revoked();
+  if (!topicId || !agentId) revoked();
   let shareGate: InternalExecAgentParams['shareGate'];
   if (state.agentShare) {
     const { shareId, visitorUserId } = state.agentShare;
@@ -56,6 +52,7 @@ export async function reproject(
       },
       {
         identifier: agentId,
+        instructions,
         appContext: {
           topicId,
           threadId: row.threadId ?? undefined,
@@ -81,6 +78,32 @@ export async function reproject(
       return new MarketService({ accessToken, userInfo: { userId } });
     },
   };
+  const input = {
+    agentConfig,
+    agentSlug,
+    resolvedAgentId,
+    runFacts,
+    autoSkillIds,
+    disabledPluginIds,
+    operationTaskId: row.taskId ?? undefined,
+    throwIfExecutionAborted: async () => {},
+  };
+  return { deps, input, shareGate, topicId, agentId };
+}
+
+export async function reproject(
+  turn: LockedTurn,
+  deployment: LoopDeployment,
+  plan: Plan,
+  sources: HostSources,
+  activation?: Activation,
+) {
+  const { db, row, state } = turn;
+  if (!plan.route) revoked();
+  const { deps, input, shareGate, topicId, agentId } = await resolvePlanScope(
+    turn,
+    frozenContext(plan)?.instructions,
+  );
   const userMessageId = row.appContext?.sourceMessageId;
   const [source] = userMessageId
     ? await db
@@ -98,6 +121,7 @@ export async function reproject(
         threadId: row.threadId ?? undefined,
         groupId: row.chatGroupId ?? undefined,
       },
+      ...sources.followUpSettings,
       additionalPluginIds: sources.additionalPluginIds,
       disableLocalSystem: sources.disableLocalSystem,
       disableTools: sources.disableTools,
@@ -108,21 +132,18 @@ export async function reproject(
       selectedSkillIds: sources.selectedSkillIds,
       selectedToolIds: sources.selectedToolIds,
       trigger: state.trigger,
+      userInterventionConfig: frozenIntervention(plan),
       prompt: source?.content ?? '',
       shareGate,
-      instructions: plan.materials.find((item) => item.id === 'request')?.text,
+      instructions:
+        frozenContext(plan)?.instructions ??
+        plan.materials.find((item) => item.id === 'request')?.text,
     },
     {
-      agentConfig,
-      agentSlug,
-      resolvedAgentId,
-      runFacts,
-      autoSkillIds,
-      disabledPluginIds,
+      ...input,
       historicalSkillCalls: sources.historicalSkillCalls,
       inheritedSkillIds: sources.inheritedSkillIds,
       operationTaskId: sources.taskId,
-      throwIfExecutionAborted: async () => {},
     },
     {
       topicId,
@@ -143,6 +164,7 @@ export async function reproject(
     sources.canBindDirectory,
     sources,
     activation,
+    plan,
   );
 }
 
@@ -151,15 +173,19 @@ export async function reproject(
  * authorize and record the replacement before a worker can dispatch. */
 export async function rebuild(turn: LockedTurn, seed: Plan, sources: HostSources, clock: string) {
   if (!turn.deployment || !seed.versions || seed.delegatedCall) revoked();
-  const { materials, tools } = await reproject(turn, turn.deployment, seed, sources);
+  const { materials, tools, contextJson } = await reproject(turn, turn.deployment, seed, sources);
   bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = seed.materials.find((item) => item.id === 'parent-context');
   if (turn.state.child && inherited) materials.push(inherited);
-  if (version(tools) !== seed.versions.tools || version(materials) !== seed.versions.instructions)
+  if (
+    version(tools) !== seed.versions.tools ||
+    instructionVersion(materials, contextJson) !== seed.versions.instructions
+  )
     return;
   const plan = clone(PlanSchema, seed);
   plan.tools = tools;
   plan.materials = materials;
+  plan.contextJson = contextJson;
   return plan;
 }

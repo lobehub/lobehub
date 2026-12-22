@@ -11,7 +11,7 @@ import {
 import { GatewayRouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { negotiate, requireFeatures, validGateway } from './capabilities';
-import { baseFeatures, controlFeature, protocol } from './protocol';
+import { baseFeatures, executionFeature, protocol } from './protocol';
 
 vi.mock('./plan', () => {
   throw new Error('Gateway discovery must work without loading the turn planner');
@@ -102,7 +102,7 @@ describe('host to worker negotiation', () => {
         LOOP_ENABLED_AGENTS: ['agent'],
       };
       const [first, second] = await Promise.all([negotiate(deployment), negotiate(deployment)]);
-      expect(first).toEqual({ gateway, supported: [...baseFeatures, controlFeature] });
+      expect(first).toEqual({ gateway, supported: [...baseFeatures, executionFeature] });
       expect(first).toBe(second);
       expect(count).toBe(1);
       expect(() => requireFeatures(first.supported, ['visitor.v1'])).toThrow();
@@ -119,7 +119,7 @@ describe('host to worker negotiation', () => {
       mode = 'ok';
       expect(await negotiate(upgraded)).toEqual({
         gateway,
-        supported: [...baseFeatures, controlFeature],
+        supported: [...baseFeatures, executionFeature],
       });
       expect(count).toBe(6);
       expect(protocol).toBe('lobehub.loop.v1');

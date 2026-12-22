@@ -36,6 +36,7 @@ import {
   rememberPrefix,
 } from './modelInput';
 import { NativePolicy } from './modelNative';
+import { modelOutput, saveGeneratedImage } from './modelOutput';
 import { modelTail, ModelTailTimeout } from './modelTail';
 import { ToolChanges } from './modelToolChanges';
 import { PlanChanged } from './sources';
@@ -66,7 +67,14 @@ function toUsage(usage?: ModelUsage) {
 }
 
 type Owner = Awaited<ReturnType<TurnStore['dispatch']>>;
-type Attempt = AttemptBoundary & { usage?: ModelUsage; upstreamId?: string };
+type Attempt = AttemptBoundary & {
+  usage?: ModelUsage;
+  upstreamId?: string;
+  completion?: OnFinishData;
+  grounding?: unknown;
+  fileIds?: string[];
+  answerSalvagedFromReasoning?: boolean;
+};
 type Frame = Partial<
   Pick<
     StreamModelResponse,
@@ -79,6 +87,10 @@ type Frame = Partial<
     | 'evidence'
     | 'reasoningSignature'
     | 'toolCalls'
+    | 'metadataJson'
+    | 'fileIds'
+    | 'searchJson'
+    | 'contextAccountingJson'
   >
 >;
 
@@ -117,6 +129,26 @@ async function callModel(
   let failure: unknown;
   let streamedText = false;
   let streamedReasoning = false;
+  let thinking = '';
+  const imageUploads: Promise<string>[] = [];
+  const image = (data: string, mimeType?: string) => {
+    if (!data) return;
+    timing.firstUsefulAtMs ??= Date.now();
+    timing.lastUsefulAtMs = Date.now();
+    boundary.output = true;
+    const upload = saveGeneratedImage(db, owner, data, mimeType);
+    // Await the ordered set at completion. A fast rejection during the stream
+    // must not become an unhandled promise.
+    upload.catch(() => undefined);
+    imageUploads.push(upload);
+  };
+  const textDelta = async (text: string) => {
+    if (!text) return;
+    if (text.trim()) noteOutput(timing, 'text');
+    streamedText = true;
+    boundary.output = true;
+    await emit({ textDelta: text });
+  };
   // The provider can report usage before a failed trailer, or repeat only
   // part of it on completion. These are cumulative snapshots for one
   // reserved attempt. Billing and settlement stay in the runtime hooks.
@@ -141,6 +173,16 @@ async function callModel(
       beforeProviderRequest: native.validate,
       callback: {
         onProviderAction: native.providerAction,
+        onGrounding: async (value) => {
+          boundary.grounding = value;
+        },
+        onBase64Image: async ({ image: value }) => {
+          image(value.data);
+        },
+        onContentPart: async (part) => {
+          if (part.partType === 'image') image(part.content, part.mimeType);
+          else await textDelta(part.content);
+        },
         onUsage: noteUsage,
         onFinishReason: () => {
           boundary.output = true;
@@ -151,6 +193,7 @@ async function callModel(
           // finalization hooks that run after this callback.
           tail.finish();
           completion = data;
+          boundary.completion = data;
           boundary.upstreamId = data.routeAttempt?.requestId ?? boundary.upstreamId;
           if (data.usage) noteUsage(data.usage);
           if (data.toolsCalling?.length && !provisional?.length) noteOutput(timing, 'tool');
@@ -171,16 +214,11 @@ async function callModel(
           failure = error;
           failed = true;
         },
-        onText: async (text) => {
-          if (!text) return;
-          noteOutput(timing, 'text');
-          streamedText = true;
-          boundary.output = true;
-          await emit({ textDelta: text });
-        },
+        onText: textDelta,
         onThinking: async (reasoning) => {
           if (!reasoning) return;
-          noteOutput(timing, 'reasoning');
+          if (reasoning.trim()) noteOutput(timing, 'reasoning');
+          thinking += reasoning;
           streamedReasoning = true;
           boundary.output = true;
           await emit({ reasoningDelta: reasoning });
@@ -216,12 +254,30 @@ async function callModel(
   // A syntactically valid tool fragment is still provisional. Only the
   // completion can authorize the assembled parameters for this attempt.
   const calls = completion?.toolsCalling;
+  if (imageUploads.length) boundary.fileIds = [...new Set(await Promise.all(imageUploads))];
+  // Match the server runtime's terminal answer-in-thinking recovery. Never
+  // promote a partial stream, a tool call, or a failed completion.
+  const answer = completion?.reasoning?.content ?? thinking;
+  if (
+    completion &&
+    (completion.finishReason === 'stop' || completion.finishReason === 'end_turn') &&
+    !calls?.length &&
+    !provisional?.length &&
+    !failed &&
+    !streamedText &&
+    !completion.text?.trim() &&
+    !boundary.fileIds?.length &&
+    answer.trim()
+  ) {
+    boundary.answerSalvagedFromReasoning = true;
+    completion = { ...completion, text: answer, reasoning: undefined };
+  }
   native.observe(boundary.diagnostics, calls, provisional);
   if (
     native.failure ||
     failed ||
     !completion ||
-    (!streamedText && !completion.text && !calls?.length)
+    (!streamedText && !completion.text && !calls?.length && !boundary.fileIds?.length)
   ) {
     const evidence = evidenceFor(
       boundary,
@@ -367,6 +423,18 @@ export async function* streamModel(
   const emit = async (frame: Frame) => {
     if (frame.complete) {
       frame.usage = toUsage(boundary.usage);
+      if (boundary.payload && boundary.startedAt) {
+        Object.assign(
+          frame,
+          modelOutput(
+            boundary.payload,
+            finishTiming(timing, boundary.diagnostics, boundary.startedAt),
+            boundary.startedAt,
+            boundary,
+            frame.finishReason,
+          ),
+        );
+      }
       if (frame.evidence && boundary.upstreamId) frame.evidence.upstreamId = boundary.upstreamId;
     }
     if (frame.complete && owner.plan) {

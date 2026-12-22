@@ -17,6 +17,7 @@ import {
 import { streamModel } from './modelAdapter';
 import { releasePrefix } from './modelInput';
 import { type AnchorMode, toolAnchorFeature } from './modelToolChanges';
+import { sha256 } from './state';
 import type { TurnStore } from './turnStore';
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
@@ -38,11 +39,33 @@ const names = (body: Wire) => body.tools?.map((t) => t.name);
 let sequence = 0;
 afterEach(() => vi.unstubAllEnvs());
 
-function reply(model: string, id: string) {
+function reply(model: string, id: string, anthropic = false) {
   const events: string[] = [];
   const frame = (type: string, item: object) =>
     events.push('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...item }) + '\n\n');
-  if (model.startsWith('claude')) {
+  if (model.startsWith('deepseek') && !anthropic) {
+    const chunk = (delta: object, finish_reason: string | null = null) =>
+      'data: ' +
+      JSON.stringify({
+        id,
+        model,
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta, finish_reason }],
+      }) +
+      '\n\n';
+    return new Response(
+      chunk({
+        role: 'assistant',
+        tool_calls: [
+          { id, index: 0, type: 'function', function: { name: 'lookup', arguments: '{"n":1}' } },
+        ],
+      }) +
+        chunk({}, 'tool_calls') +
+        'data: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } },
+    );
+  }
+  if (model.startsWith('claude') || anthropic) {
     frame('message_start', {
       message: {
         id: 'message',
@@ -105,13 +128,19 @@ function tool(name: string, version = 1n) {
   });
 }
 
-function fixture(mode: AnchorMode, tracePolicy = 'full') {
-  const provider = mode === 'tool_addition' ? 'anthropic' : 'openai';
+function fixture(mode: AnchorMode, tracePolicy = 'full', official = false, compatible = false) {
+  const provider =
+    mode === 'tool_result' ? 'deepseek' : mode === 'tool_addition' ? 'anthropic' : 'openai';
   vi.stubEnv(
     provider === 'anthropic' ? 'ANTHROPIC_ENABLE_INLINE_TOOLS' : 'OPENAI_RESPONSES_TOOL_ANCHORING',
-    provider === 'anthropic' ? '1' : mode,
+    official ? undefined : provider === 'anthropic' ? '1' : mode,
   );
-  const model = provider === 'anthropic' ? 'claude-opus-4-8' : 'gpt-5.6-sol';
+  const model =
+    provider === 'deepseek'
+      ? 'deepseek-v4-pro'
+      : provider === 'anthropic'
+        ? 'claude-opus-4-8'
+        : 'gpt-5.6-sol';
   const turnId = 'turn-' + ++sequence;
   const input = create(StreamModelRequestSchema, {
     epoch: 1n,
@@ -161,17 +190,19 @@ function fixture(mode: AnchorMode, tracePolicy = 'full') {
           },
           { status: 400 },
         );
-      return reply(model, id);
+      return reply(model, id, compatible);
     };
     input.attemptId = 'attempt-' + attempt;
     input.planDigest = 'digest-' + attempt;
     input.requestKey = 'request-' + attempt;
     const settings = {
-      baseURL: 'http://127.0.0.1:1',
+      ...(!official && { baseURL: 'http://127.0.0.1:1' }),
+      ...(provider === 'deepseek' && { sdkType: compatible ? 'anthropic' : 'openai' }),
       apiKey: 'local-only',
-      ...(provider === 'anthropic' && {
-        defaultHeaders: { 'anthropic-beta': 'inline-tools-2026-09-15' },
-      }),
+      ...(!official &&
+        provider === 'anthropic' && {
+          defaultHeaders: { 'anthropic-beta': 'inline-tools-2026-09-15' },
+        }),
       fetch: capture as typeof fetch,
       maxRetries: 0,
     };
@@ -179,7 +210,7 @@ function fixture(mode: AnchorMode, tracePolicy = 'full') {
       ModelRuntime.initializeWithProvider(provider, settings),
     );
     vi.mocked(resolveProviderResponseApiMode).mockResolvedValueOnce(
-      provider === 'anthropic' ? undefined : 'responses',
+      provider === 'openai' ? 'responses' : undefined,
     );
     const frames = await Array.fromAsync(
       streamModel({} as LobeChatDatabase, store, input, new AbortController().signal),
@@ -187,7 +218,10 @@ function fixture(mode: AnchorMode, tracePolicy = 'full') {
     const final = frames.at(-1)!;
     expect(requests.length).toBe(1);
     if (!error) {
-      expect(final.evidence?.disposition).toBe('sent');
+      expect(
+        final.evidence?.disposition,
+        final.evidence?.errorClass + ' ' + final.evidence?.mappingJson,
+      ).toBe('sent');
       expect(final.toolCalls[0]?.id).toBe(id);
       input.messages = [
         ...input.messages,
@@ -301,6 +335,7 @@ describe.each(['additional_tools', 'tool_search', 'tool_addition'] as const)(
 
 it.each([
   'missing',
+  'no activation',
   'compacted',
   'changed',
   'scope',
@@ -313,6 +348,13 @@ it.each([
   try {
     await f.send();
     f.plan.tools.push(tool('read'));
+    if (reason === 'no activation')
+      f.plan.contextJson = JSON.stringify({
+        sources: [],
+        insertions: [],
+        anchors: [],
+        modelParameters: {},
+      });
     if (reason === 'missing') f.input.messages = f.input.messages.slice(0, -1);
     if (reason === 'compacted') f.input.messages.at(-1)!.version = 'excerpt';
     if (reason === 'changed') f.input.messages[0] = { ...f.input.messages[0], content: 'revision' };
@@ -329,3 +371,49 @@ it.each([
     f.close();
   }
 });
+
+it.each([
+  ['additional_tools', false],
+  ['tool_addition', false],
+  ['tool_result', false],
+  ['tool_result', true],
+] as const)(
+  'lets the SDK choose %s for its official channel across a cold host and new epoch, Anthropic-compatible=%s',
+  async (mode, compatible) => {
+    const f = fixture(mode, 'full', true, compatible);
+    try {
+      const first = await f.send();
+      f.plan.tools.push(tool('read'));
+      const result = f.input.messages.at(-1)!;
+      const instructions = 'Use read with a single record ID.';
+      f.plan.contextJson = JSON.stringify({
+        sources: [],
+        insertions: [],
+        modelParameters: {},
+        anchors: [
+          {
+            callId: result.toolCallId,
+            names: ['read'],
+            contentHash: sha256(result.content),
+            routeRef: f.plan.route!.routeRef,
+            instructions,
+          },
+        ],
+      });
+      f.close();
+      f.input.epoch = 9n;
+      const second = await f.send();
+      expect(second.report).toMatchObject({ mode, additions: 1 });
+      expect(second.body.tools).toEqual(first.body.tools);
+      expect(JSON.stringify(second.body).split(instructions)).toHaveLength(2);
+      if (mode === 'tool_result') expect(JSON.stringify(second.body)).toContain('<tools_added>');
+      f.close();
+      const third = await f.send();
+      expect(third.report).toMatchObject({ mode, additions: 1 });
+      expect(third.body.tools).toEqual(first.body.tools);
+      expect(JSON.stringify(third.body).split(instructions)).toHaveLength(2);
+    } finally {
+      f.close();
+    }
+  },
+);

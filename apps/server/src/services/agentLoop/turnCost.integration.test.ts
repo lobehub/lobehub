@@ -1,10 +1,12 @@
+import './runtime.testHelper';
+
 import { create, toBinary } from '@bufbuild/protobuf';
 import { count, eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
 import { getTestDatabaseUrl, getTestDB } from '@/database/core/getTestDB';
-import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import * as schema from '@/database/schemas';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import {
   CommitRequestSchema,
   ModelResultSchema,
@@ -14,7 +16,10 @@ import {
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { finalizeAttempt } from './attempts';
+import { startTurn } from './delivery';
 import { clearDeliveries } from './delivery.testHelper';
+import { modelRequests } from './execution/modelRequests';
+import { saveProgress } from './progress';
 import { empty, probe } from './sqlProbe.testHelper';
 import { sha256 } from './state';
 import { actionPhases, runBrowserAction } from './turnCost.testHelper';
@@ -22,6 +27,7 @@ import {
   acquireRequest,
   createAdmissionFixture,
   installBrowserTool,
+  runtimeFixture,
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -71,6 +77,9 @@ async function record(
   const phases = {
     ...(workload === 'plain' ? {} : actions),
     admit: empty(),
+    progress: empty(),
+    placeholder: empty(),
+    start: empty(),
     acquire: empty(),
     dispatch: empty(),
     finalize: empty(),
@@ -97,6 +106,7 @@ async function record(
     const { operationId: turnId, generation } = await measure(phases.admit, () =>
       send({ maxSteps: Math.max(500, steps) }),
     );
+    await measure(phases.start, () => startTurn(db, deployment, turnId));
     const tool = workload !== 'plain',
       approval = workload === 'approval';
     // Test-only policy injection is not an invocation or a business write.
@@ -129,35 +139,32 @@ async function record(
         planDigest: 'digest-' + iterationNo,
         requestKey: 'key-' + iterationNo,
       });
+      if (iterationNo > 1)
+        await measure(phases.placeholder, () =>
+          saveProgress(
+            db,
+            deployment,
+            create(SaveProgressRequestSchema, {
+              turnId,
+              epoch,
+              historyRev,
+              placeholderIteration: iterationNo,
+            }),
+          ),
+        );
       await measure(phases.dispatch, () => store.dispatch(input));
       await measure(phases.finalize, () => finalizeAttempt(db, input, 'completed', usage));
       result.attemptId = attemptId;
       result.outputText = 'answer-' + iterationNo;
       const calls = tool && iterationNo < steps;
       const call = { id: 'call-' + iterationNo, name: 'read', argumentsJson: '{}' };
-      if (calls)
-        seenSeq = await runBrowserAction({
-          db,
-          measure,
-          store,
-          deployment,
-          userId,
-          turnId,
-          epoch,
-          historyRev,
-          versions: plan.versions,
-          call,
-          iterationNo,
-          approval,
-          lastApplied: seenSeq,
-          phases: actions,
-        });
       result.runs.push(
         create(ModelResultSchema, {
           runs: [
             {
               iterationNo,
               attemptId,
+              requestKey: input.requestKey,
               provider,
               model,
               inputs:
@@ -181,6 +188,33 @@ async function record(
           ],
         }).runs[0],
       );
+      const run = result.runs.at(-1)!;
+      if (calls)
+        seenSeq = await runBrowserAction({
+          db,
+          measure,
+          store,
+          deployment,
+          userId,
+          turnId,
+          epoch,
+          historyRev,
+          versions: plan.versions,
+          call,
+          iterationNo,
+          run,
+          approval,
+          lastApplied: seenSeq,
+          phases: actions,
+        });
+      else if (iterationNo < steps)
+        await measure(phases.progress, () =>
+          saveProgress(
+            db,
+            deployment,
+            create(SaveProgressRequestSchema, { turnId, epoch, historyRev, run }),
+          ),
+        );
       stepMs.push(performance.now() - start);
       if (capture) plans?.report({ ...tags, iterationNo }, phases);
     }
@@ -203,15 +237,27 @@ async function record(
       .select({ n: count() })
       .from(messages)
       .where(eq(messages.userId, userId));
-    const [attempts] = await db
-      .select({ n: count() })
-      .from(modelRequests)
-      .where(eq(modelRequests.turnId, turnId));
-    const [op] = await db
-      .select({ status: agentOperations.status })
-      .from(agentOperations)
-      .where(eq(agentOperations.id, turnId));
-    expect([saved.n, attempts.n, op.status]).toEqual([tool ? steps * 2 : steps + 1, steps, 'done']);
+    const attempts = await modelRequests(db, turnId);
+    const [op] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+    expect([saved.n, attempts.length, op.status]).toEqual([
+      tool ? steps * 2 : steps + 1,
+      steps,
+      'done',
+    ]);
+    expect(op).toMatchObject({
+      totalTokens: steps * 5,
+      totalInputTokens: steps * 2,
+      totalOutputTokens: steps * 3,
+      llmCalls: steps,
+      stepCount: steps + (tool ? steps - 1 : 0),
+      toolCalls: tool ? steps - 1 : 0,
+    });
+    expect(phases.admit.writesByTable).toEqual({ topics: 1, messages: 2, agent_operations: 1 });
+    expect(phases.dispatch.writes + phases.finalize.writes).toBe(0);
+    if (workload === 'tool') {
+      const writes = Object.values(phases).reduce((n, phase) => n + phase.writes, 0);
+      expect(writes).toBe(8 + 9 * (steps - 1));
+    }
     expect(phases.acquire.spine).toBe(1);
     expect(phases.dispatch.spine + phases.finalize.spine + phases.commit.spine).toBe(0);
     expect(phases.dispatch.received).toBeGreaterThan(0);
@@ -239,7 +285,16 @@ async function record(
       }),
     );
   } finally {
+    const turns = await db
+      .select({ id: agentOperations.id })
+      .from(agentOperations)
+      .where(eq(agentOperations.userId, userId));
     await clearDeliveries(db, userId);
+    for (const { id } of turns) {
+      runtimeFixture.commands.delete(id);
+      runtimeFixture.heads.delete(id);
+      runtimeFixture.values.delete(id);
+    }
     await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
   }
@@ -262,7 +317,7 @@ it.skipIf(process.env.LOOP_TURN_PROFILE !== '1' || process.env.TEST_SERVER_DB !=
       const workload = process.env.LOOP_PROFILE_WORKLOAD ?? 'plain';
       if (workload !== 'plain' && workload !== 'tool' && workload !== 'approval')
         throw new Error('Unknown workload');
-      const sizes = [1, 3, 20, 50, 200, 300, 400, 500, 816].filter(
+      const sizes = [1, 2, 3, 20, 50, 200, 300, 400, 500, 816].filter(
         (n) =>
           n >= Number(process.env.LOOP_PROFILE_MIN ?? 1) &&
           n <= Number(process.env.LOOP_PROFILE_MAX ?? 816),

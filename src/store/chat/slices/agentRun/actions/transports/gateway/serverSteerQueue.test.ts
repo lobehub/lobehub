@@ -68,11 +68,16 @@ const startRun = () =>
 describe('canQueueOnServer', () => {
   it('queues behind a Gateway run on an existing main-topic conversation', () => {
     expect(canQueueOnServer(get, key, { context, isGatewayRun: true })).toBe(true);
+    expect(
+      canQueueOnServer(get, key, {
+        context: { ...context, threadId: 'thd-1', scope: 'thread' },
+        isGatewayRun: true,
+      }),
+    ).toBe(true);
   });
 
   it.each([
     ['the run is not on the Gateway', () => {}, context, false],
-    ['the conversation is a thread', () => {}, { ...context, threadId: 'thd-1' }, true],
     ['the visitor is on a share', () => {}, { ...context, agentShareId: 'shr-1' }, true],
     // The server queue is per topic: these share one topic between several
     // message buckets it cannot tell apart.
@@ -487,15 +492,7 @@ describe('server queue watch while a run delivers', () => {
 });
 
 describe('server queue watch after the run ended without taking them', () => {
-  // ROOT CAUSE:
-  //
-  // A stopped (or failed) run starts nothing next, but the watch kept polling
-  // the server queue every 1.5s for as long as the page stayed open, and the
-  // follow-ups stayed on the server, waiting to join whatever run came next.
-  //
-  // Before: the follow-ups never came back to this client.
-  // After: with no run here and nothing taken, they come back after a while.
-  it('takes the follow-ups back and stops polling', async () => {
+  it('keeps the queue on the server but stops polling when the run ends', async () => {
     vi.spyOn(aiAgentService, 'appendQueuedFollowUp').mockResolvedValue({
       id: 'q1',
       length: 1,
@@ -513,15 +510,15 @@ describe('server queue watch after the run ended without taking them', () => {
     await handOffQueuedMessage(get, key, context, 'q1', async () => request);
     await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 25);
 
-    expect(remove).toHaveBeenCalledWith({ id: 'q1', threadId: null, topicId: 'tpc-1' });
+    expect(remove).not.toHaveBeenCalled();
     expect(queue()).toEqual([expect.objectContaining({ id: 'q1' })]);
-    expect(queue()[0].serverDelivery).toBeUndefined();
+    expect(queue()[0].serverDelivery).toBe('server');
     const polls = list.mock.calls.length;
     await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 5);
     expect(list).toHaveBeenCalledTimes(polls);
   });
 
-  it('takes them back at once when the run was stopped elsewhere', async () => {
+  it('keeps them editable on every device when the run was stopped elsewhere', async () => {
     const { operationId } = startRun();
     vi.spyOn(aiAgentService, 'appendQueuedFollowUp').mockResolvedValue({
       id: 'q1',
@@ -543,8 +540,8 @@ describe('server queue watch after the run ended without taking them', () => {
     get().updateOperationMetadata(operationId, { endedWithoutCompletion: true });
     await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 2);
 
-    expect(remove).toHaveBeenCalledWith({ id: 'q1', threadId: null, topicId: 'tpc-1' });
-    expect(queue()[0].serverDelivery).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+    expect(queue()[0].serverDelivery).toBe('server');
   });
 
   it('keeps watching while the run is still going here', async () => {
@@ -595,7 +592,7 @@ describe('server queue watch behind a hetero run this tab no longer follows', ()
 
   // The run failed or its CLI was killed: no stream tells this tab, and a failed
   // run leaves its queue to the user.
-  it('takes them back once the server no longer names the run', async () => {
+  it('retains them after the server no longer names the run', async () => {
     vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
       id: 'tpc-1',
       metadata: { runningOperation: null },
@@ -608,8 +605,8 @@ describe('server queue watch behind a hetero run this tab no longer follows', ()
     await handOffQueuedMessage(get, key, context, 'q1', async () => request);
     await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 45);
 
-    expect(remove).toHaveBeenCalledWith({ id: 'q1', threadId: null, topicId: 'tpc-1' });
-    expect(queue()[0].serverDelivery).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+    expect(queue()[0].serverDelivery).toBe('server');
   });
 
   // The answer is about the run the follow-up was handed off behind; a run
@@ -832,7 +829,7 @@ describe('restoreServerQueuedMessages', () => {
     expect(queue()).toEqual([expect.objectContaining({ content: 'earlier', id: 'q1' })]);
   });
 
-  it('adds nothing twice and stays out of threads', async () => {
+  it('restores main and thread queues separately without duplicating entries', async () => {
     const list = vi
       .spyOn(aiAgentService, 'listQueuedFollowUps')
       .mockResolvedValue([pending('q1', { createdAt: 5, prompt: 'later' })]);
@@ -842,7 +839,13 @@ describe('restoreServerQueuedMessages', () => {
     expect(queue()).toHaveLength(1);
 
     list.mockClear();
-    await restoreServerQueuedMessages(get, { ...context, threadId: 'thd-1' });
+    const thread = { ...context, threadId: 'thd-1', scope: 'thread' as const };
+    await restoreServerQueuedMessages(get, thread);
+    expect(list).toHaveBeenCalledWith({ topicId: 'tpc-1', threadId: 'thd-1' });
+    expect(
+      get().queuedMessages[messageMapKey(thread)]?.[0].serverRequest?.appContext?.threadId,
+    ).toBe('thd-1');
+    list.mockClear();
     await restoreServerQueuedMessages(get, { ...context, documentId: 'doc-1', scope: 'page' });
     await restoreServerQueuedMessages(get, { ...context, groupId: 'grp-1' });
     expect(list).not.toHaveBeenCalled();

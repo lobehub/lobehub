@@ -26,7 +26,7 @@ vi.mock('@/server/services/agentLoop/traceArchive/export', () => ({
 vi.mock('@/server/services/agentLoop/traceArchive/read', () => ({
   publication: mocks.publication,
 }));
-vi.mock('@/server/services/agentLoop/traceArchive/store', () => ({
+vi.mock('@/server/services/agentLoop/traceArchive/registry', () => ({
   archiveSummaries: mocks.archiveSummaries,
 }));
 
@@ -118,7 +118,7 @@ describe('agentTraceRouter', () => {
   describe('old CLI downloads', () => {
     const id = 'op_go_' + 'e'.repeat(32);
     const operation = { id, agentId: 'agt_a', topicId: 'tpc_b', metadata: { loop: {} } };
-    const trace = { version: 3, state: 'ready', covered: 1 };
+    const trace = { version: 3, state: 'ready', covered: 1, exported: true };
     const list = async (caller = router) => {
       const { data } = await caller.listOperations({ topicId: 'tpc_b' });
       return (data[0] as { legacyTraceId?: string }).legacyTraceId;
@@ -150,7 +150,7 @@ describe('agentTraceRouter', () => {
         data: { operationId: id, url: 'signed' },
       });
       expect(mocks.findOwnOperationById).toHaveBeenCalledWith(id);
-      expect(mocks.exportTrace).toHaveBeenCalledWith(mockServerDB, operation, expect.anything(), 3);
+      expect(mocks.exportTrace).toHaveBeenCalledWith(mockServerDB, operation, 3);
       mocks.assertCanViewTopicTargets.mockRejectedValueOnce(forbidden());
       await expect(router.getSnapshotUrl({ operationId: legacy! })).rejects.toMatchObject({
         code: 'FORBIDDEN',
@@ -184,11 +184,13 @@ describe('agentTraceRouter', () => {
       await expect(router.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
         code: 'NOT_FOUND',
       });
-      mocks.publication.mockResolvedValueOnce({ ...trace, state: 'expired' });
+      mocks.publication.mockResolvedValueOnce({ ...trace, exported: false, state: 'expired' });
       await expect(router.getSnapshotUrl({ operationId: first! })).rejects.toMatchObject({
         code: 'NOT_FOUND',
       });
-      mocks.archiveSummaries.mockResolvedValueOnce(new Map([[id, { ...trace, state: 'expired' }]]));
+      mocks.archiveSummaries.mockResolvedValueOnce(
+        new Map([[id, { ...trace, exported: false, state: 'expired' }]]),
+      );
       expect(await list()).toBeUndefined();
       expect(mocks.exportTrace).not.toHaveBeenCalled();
       expect(mocks.createPreSignedUrlForPreview).not.toHaveBeenCalled();

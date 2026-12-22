@@ -1,3 +1,4 @@
+import { redactSignedDownloads } from '@lobechat/heterogeneous-agents/protocol';
 import { z } from 'zod';
 
 import { REDACTED_SECRET, redactOutputSecrets } from '../../heterogeneousAgent/outputSecrets';
@@ -23,6 +24,29 @@ const entry = z
 export const externalInput = z.discriminatedUnion('mode', [
   z.object({ ...identity, mode: z.literal('claim') }).strict(),
   z.object({ ...identity, mode: z.literal('probe') }).strict(),
+  z.strictObject({
+    ...identity,
+    mode: z.literal('steer'),
+    acceptsControl: z.boolean().optional(),
+    acceptsImageAttachments: z.boolean().optional(),
+    acceptsImages: z.boolean().optional(),
+    holdSteer: z.boolean().optional(),
+  }),
+  z.strictObject({
+    ...identity,
+    mode: z.literal('returnSteer'),
+    messageId: z.string().min(1).max(128),
+  }),
+  z.strictObject({
+    ...identity,
+    mode: z.literal('steerControl'),
+    controlId: z.string().uuid(),
+    report: z.discriminatedUnion('status', [
+      z.object({ status: z.literal('unsupported') }),
+      z.object({ status: z.literal('error'), error: z.string().max(4000) }),
+      z.object({ status: z.literal('ok'), data: z.object({ cancelled: z.boolean() }).optional() }),
+    ]),
+  }),
   z
     .object({ ...identity, mode: z.literal('batch'), events: z.array(entry).min(1).max(128) })
     .strict(),
@@ -44,11 +68,15 @@ const inText =
 /** Chunks can split a credential. Recheck the composed text at each write
  * boundary, including on a cold reducer resumed from the previous batch. */
 export function scrubText(text: string) {
-  return redactOutputSecrets([text]).events[0].replaceAll(inText, REDACTED_SECRET);
+  return redactOutputSecrets([redactSignedDownloads(text, REDACTED_SECRET)]).events[0].replaceAll(
+    inText,
+    REDACTED_SECRET,
+  );
 }
 function sanitize(value: unknown, depth = 0): unknown {
   if (depth > 32) invalid();
-  if (typeof value === 'string') return value.replaceAll(inText, REDACTED_SECRET);
+  if (typeof value === 'string')
+    return redactSignedDownloads(value, REDACTED_SECRET).replaceAll(inText, REDACTED_SECRET);
   if (Array.isArray(value)) return value.map((item) => sanitize(item, depth + 1));
   if (value && typeof value === 'object') {
     const result: Record<string, unknown> = {};

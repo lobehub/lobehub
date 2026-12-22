@@ -1,6 +1,5 @@
 import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
 import type { LoopAction } from '@lobechat/types';
-import { nanoid } from 'nanoid';
 import { useEffect, useState } from 'react';
 
 import type { PendingLoopAction } from '@/services/agentLoop';
@@ -128,30 +127,4 @@ export const reconcileApprovals = (
       resolved.add(operationId);
   }
   return { next: after, resolved };
-};
-
-type Subscription = NonNullable<ReturnType<typeof loopForTopic>>;
-const pending = new WeakMap<Subscription, { key: string; commandId: string }>();
-
-/** Preserve the identity if the user retries a draft after an uncertain response. */
-export const sendLoopText = async (
-  loop: Subscription,
-  kind: 'followUp' | 'steer',
-  text: string,
-) => {
-  const view = loop.getSnapshot();
-  if (!view || view.scope !== 'owner' || view.heteroType) return false;
-  const key = JSON.stringify([view.turnId, view.generation, kind, text]);
-  const previous = pending.get(loop);
-  const command = previous?.key === key ? previous : { commandId: nanoid(), key };
-  pending.set(loop, command);
-  await loop.client.command(view.turnId, {
-    commandId: command.commandId,
-    generation: view.generation,
-    kind,
-    text,
-  });
-  if (pending.get(loop) === command) pending.delete(loop);
-  loop.refresh();
-  return true;
 };

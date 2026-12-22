@@ -46,7 +46,7 @@ const SUCCESSOR_SYNC_ATTEMPTS = 5;
 const LOCAL_RUN_SETTLE_TIMEOUT_MS = 30 * 60 * 1000;
 /**
  * Checks with no run here and the follow-ups still waiting on the server. The
- * run that ended took nothing (it failed or was stopped), so they come back.
+ * run may have failed or stopped. Leave the tray on the server and stop polling.
  */
 const ORPHANED_QUEUE_TICKS = 20;
 /**
@@ -86,17 +86,18 @@ const hasLocalRun = (get: Get, context: ConversationContext) =>
 /**
  * Whether the server queue — one per user, topic and thread — is this
  * conversation's alone: an agent's own main conversation on an existing
- * topic. Group, group-member, page-document, builder, thread and shared
+ * topic or thread. Group, group-member, page-document, builder and shared
  * conversations split one topic into several message buckets the server
  * cannot tell apart, so they keep the client queue.
  */
 const ownsTopicQueue = (context: ConversationContext): boolean =>
   !!context.topicId &&
-  !context.threadId &&
   !context.groupId &&
   !context.agentShareId &&
   !context.topicShareId &&
-  (!context.scope || context.scope === 'main');
+  (!context.scope ||
+    context.scope === 'main' ||
+    (context.scope === 'thread' && !!context.threadId));
 
 /**
  * Whether a send queued behind this conversation's run can be queued on the
@@ -450,16 +451,16 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
       await refreshUntrackedHeteroMarker(get, context.topicId!);
     const runHolds = hasLocalRun(get, context) || !!findUntrackedHeteroMarker(get, context);
     ticksWithoutRun = runHolds ? 0 : ticksWithoutRun + 1;
-    // Stopped elsewhere: that run starts nothing next, take them back now.
+    // No automatic withdrawal on stop/failure. Another tab must still be able to see and edit them.
     const stopped =
       operationSelectors.getIdleQueueHost(context)(get())?.metadata.endedWithoutCompletion;
-    if (stopped || ticksWithoutRun >= ORPHANED_QUEUE_TICKS) {
-      await reclaimServerQueuedMessages(get, contextKey);
-      // One still on its way stays the server's until it lands or comes back.
-      if (!queueOf(get, contextKey).some((message) => message.serverDelivery === 'server')) {
-        watchers.delete(contextKey);
-        return;
-      }
+    if (
+      !failures &&
+      (stopped || ticksWithoutRun >= ORPHANED_QUEUE_TICKS) &&
+      !queueOf(get, contextKey).some((item) => item.serverUnconfirmed || item.serverDelivering)
+    ) {
+      watchers.delete(contextKey);
+      return;
     }
 
     setTimeout(tick, nextPollDelay(failures));
@@ -469,7 +470,7 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
 };
 
 /** Read the queue, retrying with backoff: a failed read is unknown, not empty. */
-const listWithRetry = async (surface: { threadId: null; topicId: string }) => {
+const listWithRetry = async (surface: { threadId: string | null; topicId: string }) => {
   for (let attempt = 0; attempt < RESTORE_ATTEMPTS; attempt++) {
     try {
       return await aiAgentService.listQueuedFollowUps(surface);
@@ -497,7 +498,7 @@ export const restoreServerQueuedMessages = async (
   // up to a day and must remain visible and withdrawable after it is turned off.
   if (!agentId || !topicId || !ownsTopicQueue(context)) return;
 
-  const surface = { threadId: null, topicId };
+  const surface = { threadId: context.threadId ?? null, topicId };
   const pending = await listWithRetry(surface);
   if (pending.length === 0) return;
 
@@ -523,7 +524,7 @@ export const restoreServerQueuedMessages = async (
       ...(entry.delivering && { serverDelivering: true }),
       serverRequest: {
         agentId,
-        appContext: { threadId: null, topicId },
+        appContext: surface,
         fileIds: entry.fileIds ?? undefined,
         mentionedAgents: entry.mentionedAgents ?? undefined,
         prompt: entry.prompt,
@@ -547,7 +548,7 @@ const ownsWithdrawn = (message: QueuedMessage, state: string) =>
 
 /**
  * Take the follow-ups back from the server queue, so only this client holds
- * them again — for a stopped run, which starts nothing next. The ones the
+ * them again when the user explicitly sends after a stop. The ones the
  * server already took are gone from the tray.
  */
 export const reclaimServerQueuedMessages = (get: Get, contextKey: string): Promise<void> => {

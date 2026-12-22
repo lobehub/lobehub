@@ -1,8 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { interactions as sessions } from '@/database/models/agentTurn/interactions';
 import { messageLinks as history } from '@/database/models/agentTurn/messageLinks';
-import { toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -11,6 +9,8 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { canReadLoopApp, type ConnectorExecContext } from '@/server/services/connector/exec';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
+import { readSession } from '../execution/interactions';
+import { readTool } from '../execution/toolRequests';
 import { decode } from '../state';
 import { readCurrentPlan, readTurn } from '../transaction';
 import { authorizeProjection } from '../views';
@@ -36,29 +36,17 @@ export async function getLoopAppState(
 ) {
   if (!deployment || !(await isMcpAppsEnabled(ctx.userId))) return null;
   const db = ctx.serverDB;
-  const [source] = await db
+  const [anchor] = await db
     .select({
-      id: actions.id,
-      dispatchId: actions.dispatchId,
-      proposal: actions.proposal,
-      originTurn: actions.originTurn,
-      owner: actions.ownerTurn,
+      id: sql<string>`${messages.metadata}->'loopAction'->>'actionId'`,
+      owner: sql<string>`${messages.metadata}->'loopAction'->>'ownerTurn'`,
       topic: messages.topicId,
       thread: messages.threadId,
       arguments: messagePlugins.arguments,
-      checkpoint: sessions.checkpoint,
     })
     .from(history)
     .innerJoin(messages, eq(messages.id, history.messageId))
     .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
-    .innerJoin(
-      actions,
-      and(
-        eq(actions.originTurn, history.turnId),
-        sql`${actions.id}=split_part(${history.logicalId},'/',1)`,
-      ),
-    )
-    .innerJoin(sessions, eq(sessions.key, actions.key))
     .where(
       and(
         eq(history.messageId, request.messageId),
@@ -71,18 +59,25 @@ export async function getLoopAppState(
         eq(messagePlugins.identifier, request.identifier),
         eq(messagePlugins.apiName, request.apiName),
         eq(messagePlugins.toolCallId, request.toolCallId),
-        eq(actions.executor, 'mcp'),
-        eq(actions.status, 'completed'),
-        eq(sessions.phase, 'closed'),
-        eq(sessions.kind, 'mcp'),
-        eq(sessions.binding, appBinding),
-        eq(sessions.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
       ),
     )
     .limit(1);
-  if (!source?.checkpoint || !source.topic) return null;
+  if (!anchor?.owner || !anchor.id || !anchor.topic) return null;
   try {
-    const turn = await readTurn(db, deployment, source.owner);
+    const turn = await readTurn(db, deployment, anchor.owner);
+    const action = await readTool(db, anchor.owner, anchor.id);
+    const session = await readSession(db, anchor.owner, anchor.id, deployment.LOOP_DEPLOYMENT_ID);
+    if (
+      !action ||
+      action.executor !== 'mcp' ||
+      action.status !== 'completed' ||
+      session?.phase !== 'closed' ||
+      session.kind !== 'mcp' ||
+      session.binding !== appBinding ||
+      !session.checkpoint
+    )
+      return null;
+    const source = { ...anchor, topic: anchor.topic, ...action, checkpoint: session.checkpoint };
     if (
       turn.row.userId !== ctx.userId ||
       turn.row.agentId !== request.agentId ||

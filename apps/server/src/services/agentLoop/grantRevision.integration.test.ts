@@ -1,11 +1,11 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
-import { grantReceipts } from '@/database/models/agentTurn/authorization';
-import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
 import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { agentOperations, agents, users } from '@/database/schemas';
 import {
@@ -15,8 +15,11 @@ import {
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
 import { claim, decide, register } from './actions';
-import { clearDeliveries } from './delivery.testHelper';
+import { records } from './execution';
+import type { confirmGrants } from './execution/authorization';
+import { readTool } from './execution/toolRequests';
 import { sha256 } from './state';
+import { deliverDecision } from './successor';
 import { withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -100,7 +103,6 @@ beforeEach(async () => {
     .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' }, plugins: catalog });
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -179,10 +181,12 @@ describe('grant revision', () => {
       plans.push(plan!);
     }
     expect(plans.at(-1)?.tools[1].version).not.toBe(plans[0].tools[0].version);
-    const rows = await db.select().from(grantReceipts).where(eq(grantReceipts.turnId, turnId));
+    const rows = (await records(db, turnId).list<Parameters<typeof confirmGrants>[2]>('grant')).map(
+      (r) => r.data,
+    );
     expect(rows).toHaveLength(plans.length);
     const effective = new Map<string, string>();
-    let previous: string | null = null;
+    let previous: string | undefined;
     for (const plan of plans) {
       const row = rows.find((r) => r.previousRevision === previous)!;
       for (const change of row.changes) {
@@ -205,7 +209,10 @@ describe('grant revision', () => {
   it.each(['pending', 'approved'])(
     'fences %s proposals after removal and identical reinstall between two syncs',
     async (status) => {
-      const { turnId, acquired } = await fixture(false, { disableTools: false });
+      const { turnId, acquired } = await fixture(false, {
+        disableTools: false,
+        userInterventionConfig: { approvalMode: 'manual' },
+      });
       const tool = acquired.plan!.tools[0];
       expect(tool).toMatchObject({ namespace: 'a', approvalRequired: true });
       const argsDigest = Buffer.from(sha256('{}'), 'hex');
@@ -231,10 +238,12 @@ describe('grant revision', () => {
         ],
       });
       await withLockedTurn(db, deployment, turnId, (turn) => register(turn, registration));
-      if (status === 'approved')
-        await withLockedTurn(db, deployment, turnId, (turn) =>
+      if (status === 'approved') {
+        const decision = await withLockedTurn(db, deployment, turnId, (turn) =>
           decide(turn, actionId, { version: 1, commandId: 'approve', decision: 'approve' }, userId),
         );
+        await deliverDecision(db, deployment, decision.eventId!);
+      }
       const sync = (versions = acquired.plan?.versions) =>
         store.sync(
           create(SyncRequestSchema, {
@@ -246,16 +255,10 @@ describe('grant revision', () => {
             versions,
           }),
         );
-      const read = async () =>
-        (
-          await db
-            .select({
-              status: toolRequests.status,
-              dispatchedAt: toolRequests.dispatchedAt,
-            })
-            .from(toolRequests)
-            .where(eq(toolRequests.key, actionKey(actionId)))
-        )[0];
+      const read = async () => {
+        const { status, dispatchedAt } = (await readTool(db, turnId, actionId))!;
+        return { status, dispatchedAt: dispatchedAt ?? null };
+      };
       const model = new AgentModel(db, userId);
       for (const newTopicHarness of ['go-v1', 'legacy', 'go-v1'] as const) {
         await model.updateConfig(agentId, { chatConfig: { newTopicHarness } });
@@ -296,10 +299,9 @@ describe('grant revision', () => {
         ),
       ).rejects.toThrow();
       expect((await read()).dispatchedAt).toBeNull();
-      const changes = await db
-        .select({ changes: grantReceipts.changes })
-        .from(grantReceipts)
-        .where(eq(grantReceipts.turnId, turnId));
+      const changes = (
+        await records(db, turnId).list<Parameters<typeof confirmGrants>[2]>('grant')
+      ).map((r) => r.data);
       expect(changes.flatMap((v) => v.changes)).toContainEqual(
         expect.objectContaining({ source: 'tool', op: 'replace' }),
       );

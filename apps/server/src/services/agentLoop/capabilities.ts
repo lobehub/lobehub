@@ -4,7 +4,7 @@ import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { GatewayRoute } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { viewService } from './delivery';
-import { baseFeatures, controlFeature, protocol } from './protocol';
+import { baseFeatures, executionFeature, protocol } from './protocol';
 import { sha256 } from './state';
 
 type Profile = { gateway: GatewayRoute; supported: readonly string[] };
@@ -51,7 +51,7 @@ export async function negotiate(deployment: LoopDeployment) {
   const cached = pool.get(key);
   if (cached) return cached;
   const promise = viewService(deployment)
-    .capabilities({ protocol, required: [...baseFeatures, controlFeature] }, { timeoutMs: 2500 })
+    .capabilities({ protocol, required: [...baseFeatures, executionFeature] }, { timeoutMs: 2500 })
     .then((reply) => {
       if (
         reply.protocol !== protocol ||
@@ -64,7 +64,7 @@ export async function negotiate(deployment: LoopDeployment) {
           message: 'Incompatible agent worker protocol.',
         });
       }
-      requireFeatures(reply.supported, [...baseFeatures, controlFeature]);
+      requireFeatures(reply.supported, [...baseFeatures, executionFeature]);
       const supported =
         reply.gateway.deviceAuthority === 'disabled'
           ? reply.supported.filter(

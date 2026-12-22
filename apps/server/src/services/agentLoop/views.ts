@@ -1,11 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { type LoopViewSnapshot, loopViewSnapshotSchema } from '@lobechat/types';
-import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
-import { commands } from '@/database/models/agentTurn/commands';
-import { interactions as sessions } from '@/database/models/agentTurn/interactions';
-import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
-import { agentLoopOutbox, agentOperations, messages } from '@/database/schemas';
+import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { branchHead } from '@/database/utils/loopBranch';
 import { withoutLoopShare } from '@/database/utils/operationSource';
@@ -21,6 +18,7 @@ import { asAction, loadStoredActions, projectAction } from './actionState';
 import { pendingCodeCalls } from './code/ledger';
 import { viewService } from './delivery';
 import { deviceSkill } from './deviceSkill';
+import { readSession } from './execution/interactions';
 import { externalHead } from './external/terminal';
 import { projectedContext as context, readParkedView } from './parkedView';
 import { type LockedTurn, revoked, type Scope } from './state';
@@ -72,22 +70,11 @@ async function ownerActions(turn: LockedTurn) {
     .filter((a) => a.status === 'claimed' && ['mcp', 'plugin', 'code'].includes(a.executor))
     .map((a) => a.actionId);
   if (!claimed.length) return actions;
-  const requests = await turn.db
-    .select({
-      actionId: sessions.actionId,
-      kind: sessions.kind,
-      round: sessions.round,
-      version: sessions.version,
-    })
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.deploymentId, turn.state.deploymentId),
-        eq(sessions.phase, 'input'),
-        gt(sessions.deadline, new Date()),
-        inArray(sessions.key, claimed.map(actionKey)),
-      ),
-    );
+  const requests = (
+    await Promise.all(
+      claimed.map((id) => readSession(turn.db, turn.row.id, id, turn.state.deploymentId)),
+    )
+  ).flatMap((v) => (v && v.phase === 'input' && v.deadline > new Date() ? [v] : []));
   for (const request of requests) {
     const action = actions.find((item) => item.actionId === request.actionId);
     if (action && request.kind === 'mcp') {
@@ -124,7 +111,6 @@ export async function threadProjection(
     state.child ||
     state.agentShare ||
     state.phase === 'committed' ||
-    row.status !== 'idle' ||
     state.generation < head.generation ||
     state.branchId !== head.id
   )
@@ -155,9 +141,12 @@ export async function pendingActions(
   { topicId, threadId }: { topicId: string; threadId?: string },
 ) {
   const owners = await db
-    .selectDistinct({ operationId: toolRequests.ownerTurn })
-    .from(toolRequests)
-    .innerJoin(agentOperations, eq(toolRequests.ownerTurn, agentOperations.id))
+    .selectDistinct({ operationId: agentOperations.id })
+    .from(messages)
+    .innerJoin(
+      agentOperations,
+      sql`${messages.metadata}#>>'{loopAction,ownerTurn}'=${agentOperations.id}`,
+    )
     .where(
       and(
         eq(agentOperations.topicId, topicId),
@@ -168,11 +157,12 @@ export async function pendingActions(
           : isNull(agentOperations.workspaceId),
         sql`${agentOperations.metadata}->'loop'->>'deploymentId' = ${deployment.LOOP_DEPLOYMENT_ID}`,
         withoutLoopShare(),
-        or(
-          eq(toolRequests.status, 'pending'),
-          and(eq(toolRequests.status, 'claimed'), inArray(toolRequests.executor, ['mcp', 'code'])),
-        ),
-        gt(toolRequests.deadline, new Date()),
+        eq(messages.topicId, topicId),
+        eq(messages.role, 'tool'),
+        notTrashed(messages.isDeleted),
+        sql`(${messages.metadata}#>>'{loopAction,status}'='pending' or
+          (${messages.metadata}#>>'{loopAction,status}' in ('claimed','approved')
+           and ${messages.metadata}#>>'{loopAction,executor}' in ('mcp','plugin','code')))`,
       ),
     );
   const items = [];
@@ -211,53 +201,31 @@ export async function snapshot(
     scope,
     viewSeq: 0,
     historyRev: state.historyRev,
-    messageId: state.assistantMessageId,
+    messageId: state.activeAssistantId ?? state.assistantMessageId,
     ...(state.external && { heteroType: state.external.agentType }),
     text: '',
     status: state.phase === 'committed' ? row.status : state.phase,
     pendingActions,
     ...(scope === 'owner' && { context: context(state.contextJson), attemptId: state.attemptId }),
   };
-  // Browser recovery can race successor admission. Commands are distinct
-  // from tool actions, and only the owner may follow this private queue.
-  if (scope === 'owner') {
-    const admitted = isNotNull(commands.successorTurnId);
-    const queued = await db
-      .selectDistinctOn([admitted], { successor: commands.successorTurnId })
-      .from(commands)
+  if (scope === 'owner' && row.topicId && !state.external) {
+    const [forward] = await db
+      .select({
+        owner: sql<string>`${messages.metadata}#>>'{loopDecision,owner}'`,
+      })
+      .from(messages)
       .where(
         and(
-          eq(commands.turnId, row.id),
-          or(
-            eq(commands.kind, 'followUp'),
-            admitted,
-            // A post-seal denial is a resolved input, never a queued follow-up.
-            // A pending approval or receipt has its own durable wake.
-            state.sealedSeq === undefined
-              ? undefined
-              : and(
-                  gt(commands.seq, state.sealedSeq),
-                  exists(
-                    db
-                      .select({ id: agentLoopOutbox.id })
-                      .from(agentLoopOutbox)
-                      .where(
-                        and(
-                          eq(agentLoopOutbox.deploymentId, state.deploymentId),
-                          eq(agentLoopOutbox.turnId, row.id),
-                          eq(agentLoopOutbox.kind, 'followUp'),
-                          eq(agentLoopOutbox.acceptedSeq, commands.seq),
-                          isNull(agentLoopOutbox.ackAt),
-                        ),
-                      ),
-                  ),
-                ),
-          ),
+          eq(messages.topicId, row.topicId),
+          eq(messages.role, 'tool'),
+          sql`${messages.metadata}#>>'{loopDecision,origin}'=${row.id}`,
+          sql`${messages.metadata}#>>'{loopDecision,owner}'<>${row.id}`,
+          notTrashed(messages.isDeleted),
         ),
       )
-      .orderBy(admitted, desc(commands.seq));
-    base.pendingFollowUp = queued.some(({ successor }) => !successor);
-    base.successorTurnId = queued.findLast(({ successor }) => !!successor)?.successor ?? undefined;
+      .orderBy(desc(messages.updatedAt))
+      .limit(1);
+    if (forward?.owner) base.successorTurnId = forward.owner;
   }
   if (state.phase === 'committed' || state.external) {
     const external = state.external ? await externalHead(turn) : undefined;
@@ -288,7 +256,7 @@ export async function snapshot(
   const live = await viewService(deployment)
     .getSnapshot({
       operationId: row.id,
-      workerId: state.checkpointStoreId ? state.workerId : undefined,
+      workerId: state.workerId,
       userId: caller.userId,
       workspaceId: row.workspaceId ?? '',
       scope,

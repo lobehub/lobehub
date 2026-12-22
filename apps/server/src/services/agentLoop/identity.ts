@@ -13,7 +13,7 @@ export function hostCommandId(source: HostSource, agentId: string) {
 }
 
 export function hostTurnId(owner: Scope, commandId: string) {
-  return 'op_go_' + sha256(JSON.stringify([scopeKey(owner), owner.userId, commandId])).slice(0, 32);
+  return 'op_go_' + sha256(JSON.stringify([scopeKey(owner), commandId])).slice(0, 32);
 }
 
 export function directCommandId(

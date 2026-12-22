@@ -878,30 +878,6 @@ table agent_labels {
   }
 }
 
-table agent_loop_outbox {
-  id uuid [pk, not null, default: `gen_random_uuid()`]
-  turn_id text [not null]
-  deployment_id text [not null]
-  event_id text [not null]
-  kind text [not null]
-  generation integer [not null]
-  accepted_seq integer [not null]
-  external_usage jsonb
-  handoff jsonb
-  attempts integer [not null, default: 0]
-  next_at "timestamp with time zone" [not null, default: `now()`]
-  ack_at "timestamp with time zone"
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (deployment_id, event_id) [name: 'agent_loop_outbox_event', unique]
-    (deployment_id, ack_at) [name: 'agent_loop_outbox_retire']
-    turn_id [name: 'agent_loop_outbox_turn']
-    (deployment_id, ack_at) [name: 'agent_loop_outbox_publication']
-    (deployment_id, kind, handoff, kind, kind, next_at, id) [name: 'agent_loop_outbox_due']
-  }
-}
-
 table agent_mails {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   agent_id text [not null]

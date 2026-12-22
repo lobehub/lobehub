@@ -16,6 +16,7 @@ export function planServices(
   const { db, userId, workspaceId } = scope;
   return {
     ...scope,
+    senderTopic: includeShareVisitor,
     agentDocumentsService: new AgentDocumentsService(db, userId, workspaceId),
     composioService: new ComposioService(scope),
     connectorModel: new ConnectorModel(db, userId, workspaceId),

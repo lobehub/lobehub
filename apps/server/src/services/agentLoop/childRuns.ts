@@ -2,19 +2,21 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { RequestTrigger } from '@lobechat/types';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import { actionKey, toolRequests } from '@/database/models/agentTurn/toolRequests';
 import { agentOperations, messages, threads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
+import { queueSubAgentSteer } from '../aiAgent/steerQueue/subAgent';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { makeReceipt, record } from './actions';
-import { lockAction } from './actionState';
+import { decisionOwner, lockAction } from './actionState';
 import { childInvocation, sameScope } from './childPolicy';
 import type { ChildSource } from './childTypes';
 import { childCancelPrefix, childStartPrefix } from './delivery';
+import { readTool } from './execution/toolRequests';
+import { childInstructionWritten } from './followUps';
 import { submitCommand } from './inbox';
-import { fenced, type LockedTurn, revoked, type Scope } from './state';
+import { fenced, type LockedTurn, revoked, type Scope, sha256 } from './state';
 import { assertStillAuthorized, readTurn, withLockedTurn } from './transaction';
 
 type Execute = (scope: Scope, params: InternalExecAgentParams) => Promise<{ operationId: string }>;
@@ -95,31 +97,53 @@ export async function launchChild(
     if (args.subAgentId) {
       const prior = await resolvePriorChild(db, deployment, parent, args.subAgentId);
       if (prior.row.agentId !== target) revoked();
-      if (prior.state.phase !== 'committed') {
-        await withLockedTurn(db, deployment, prior.row.id, (turn) =>
-          submitCommand(
-            turn,
-            {
-              kind: 'steer',
-              commandId: 'child-steer:' + actionId,
-              text: args.instruction,
-            },
-            parent.row.userId,
-          ),
-        );
+      if (!prior.row.threadId) revoked();
+      threadId = prior.row.threadId;
+      const entryId = 'child-steer:' + sha256(JSON.stringify([parentId, actionId]));
+      // The child's final read can win the race with the parent's receipt.
+      // A retried launch must not start a continuation with the same prompt.
+      if (prior.state.phase === 'committed' && (await childInstructionWritten(prior, entryId))) {
         await withLockedTurn(db, deployment, parentId, (turn) =>
           complete(
             turn,
             source,
             'completed',
-            'The running child received the new instruction.',
+            'The child received the instruction.',
             prior.row.id,
-            prior.row.threadId,
+            threadId,
           ),
         );
         return;
       }
-      threadId = prior.row.threadId ?? undefined;
+      if (prior.state.phase !== 'committed') {
+        if (prior.state.stopRequested) fenced();
+        const result = await queueSubAgentSteer(
+          { db, userId: parent.row.userId, workspaceId: parent.row.workspaceId ?? undefined },
+          {
+            agentId: target,
+            id: entryId,
+            instruction: args.instruction,
+            operationId: prior.row.id,
+            threadId,
+            topicId,
+          },
+        );
+        if (result.queued) {
+          await withLockedTurn(db, deployment, parentId, (turn) =>
+            complete(
+              turn,
+              source,
+              'completed',
+              'The instruction was queued for the running child.',
+              prior.row.id,
+              threadId,
+            ),
+          );
+          return;
+        }
+        if (result.reason !== 'ended')
+          throw new ConnectError('Child instruction queue unavailable', Code.Unavailable);
+      }
     }
     await exec(parent.row, {
       ...selector,
@@ -172,11 +196,8 @@ export async function deliverChild(
     if (!sameScope(parent.row, row)) revoked();
     const linked = await childOf(parent.db, parent, child.actionId);
     if (linked?.id !== row.id) revoked();
-    const [current] = await parent.db
-      .select({ owner: toolRequests.ownerTurn })
-      .from(toolRequests)
-      .where(eq(toolRequests.key, actionKey(child.actionId)));
-    if (current?.owner !== parent.row.id) return;
+    const current = await readTool(parent.db, parent.row.id, child.actionId);
+    if (current?.ownerTurn !== parent.row.id) return;
     try {
       await assertStillAuthorized(parent);
       await assertStillAuthorized({ ...turn, db: parent.db });
@@ -245,13 +266,11 @@ async function resolvePriorChild(
     if (!existing.state.child || existing.row.threadId !== actionId) revoked();
     actionId = existing.state.child.actionId;
   }
-  const [stored] = await db
-    .select({ owner: toolRequests.originTurn })
-    .from(toolRequests)
-    .where(eq(toolRequests.key, actionKey(actionId)));
-  if (!stored) revoked();
-  const original =
-    stored.owner === parent.row.id ? parent : await readTurn(db, deployment, stored.owner);
+  const owner = await decisionOwner(db, actionId).catch((error) => {
+    if (error instanceof ConnectError && error.code === Code.NotFound) revoked();
+    throw error;
+  });
+  const original = owner === parent.row.id ? parent : await readTurn(db, deployment, owner);
   if (
     !sameScope(parent.row, original.row) ||
     parent.state.branchId !== original.state.branchId ||

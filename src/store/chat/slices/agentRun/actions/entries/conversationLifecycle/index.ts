@@ -7,9 +7,7 @@ import type {
   ChatTopicMetadata,
   ConversationContext,
   MessageMetadata,
-  SendMessageParams,
   SendMessageServerResponse,
-  UIChatMessage,
 } from '@lobechat/types';
 import {
   applicableAgentDeviceOverride,
@@ -22,7 +20,6 @@ import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { type ChatInputEditor } from '@/features/ChatInput';
 import { saveDraft } from '@/features/ChatInput/draftStorage';
 import {
   ensureAgentManagementAccess,
@@ -135,7 +132,7 @@ import { type ContextCompressionOptions, executeContextCompression } from './com
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
-import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
+import { resolveSendProjectRun, resolveSendRunCwd } from './runCwd';
 import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
 import {
@@ -145,54 +142,9 @@ import {
   shouldUseGateway,
 } from './sendHarness';
 import { submitFirstSendWorktree } from './submitFirstSendWorktree';
+import type { SendMessageResult, SendMessageWithContextParams } from './types';
 
-/**
- * Extended params for sendMessage with context
- */
-export interface SendMessageWithContextParams extends SendMessageParams {
-  browserSubmittedAt?: number;
-  /**
-   * Conversation context (required for cross-store usage)
-   * Contains sessionId, topicId, and threadId
-   */
-  context: ConversationContext;
-  /** Raw counterpart of the display snapshot shown when the composer submitted. */
-  historyAtSend?: UIChatMessage[];
-  /**
-   * Editor owned by the calling ConversationProvider. Embedded conversations
-   * must not fall back to ChatStore's global editor, which may belong to a
-   * sibling panel. Pass `null` when the send is not backed by a composer editor
-   * at all, so a failed send is not written into the global one.
-   */
-  inputEditor?: ChatInputEditor | null;
-  /** Restore composer-owned context when sending fails before a message owns it. */
-  onPreflightFailure?: () => void;
-  /**
-   * Called as soon as the backend reports a newly created topic id, so callers
-   * with an isolated topic scope (e.g. Task Manager) can switch their UI to the
-   * new topic while the AI response is still streaming.
-   *
-   * Only invoked when `context.isolatedTopic` is true; otherwise the store's
-   * own `switchTopic` handles the transition on the global chat store.
-   */
-  onTopicCreated?: (topicId: string) => void | Promise<void>;
-  /** Topic a new topic continues (a handoff): only its cwd carries over, never its CLI session. */
-  sourceTopic?: SourceTopicDirectory;
-}
-
-/**
- * Result returned from sendMessage
- */
-export interface SendMessageResult {
-  /** The created assistant message ID */
-  assistantMessageId: string;
-  /** The created thread ID (if a new thread was created) */
-  createdThreadId?: string;
-  /** The created topic ID (if a new topic was created in this call) */
-  createdTopicId?: string;
-  /** The created user message ID */
-  userMessageId: string;
-}
+export type { SendMessageResult, SendMessageWithContextParams } from './types';
 
 type SendMessageServerResponseMeta = SendMessageServerResponse & {
   __isPartialMessages?: boolean;
@@ -388,9 +340,15 @@ export class ConversationLifecycleActionImpl {
     // A single explicit @Agent is an execution route, not a supervisor turn.
     // Keep the current conversation as the owner, but resolve runtime/config
     // from the mentioned agent so Lobe AI is never invoked for this message.
-    const directMentionRoute = !context.groupId
-      ? parseSingleAgentMentionDirectRoute(editorData)
-      : undefined;
+    // During a live run an @mention belongs to the queued composer request.
+    // Re-routing it now would bypass the conversation's own queue.
+    const hasBlockingRun =
+      !!context.topicId &&
+      operationSelectors.getRunningQueueBlockingOperationIds(context)(this.#get()).length > 0;
+    const directMentionRoute =
+      !context.groupId && !hasBlockingRun
+        ? parseSingleAgentMentionDirectRoute(editorData)
+        : undefined;
     const agentId = directMentionRoute?.agent.id ?? ownerAgentId;
 
     let agentState = getAgentStoreState();
@@ -518,7 +476,7 @@ export class ConversationLifecycleActionImpl {
       unavailable ||
       (external &&
         (external.unsupported ||
-          files?.length ||
+          (files?.length && !hasBlockingRun) ||
           localFileReferences.length ||
           context.threadId ||
           isCreatingNewThread ||
@@ -665,8 +623,7 @@ export class ConversationLifecycleActionImpl {
       !onlyAddUserMessage &&
       canQueueOnServer(this.#get, key, {
         context: operationContext,
-        isGatewayRun:
-          !go && runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
+        isGatewayRun: runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
       });
     /** This send as a queued message. */
     const toQueuedMessage = (): QueuedMessage => ({

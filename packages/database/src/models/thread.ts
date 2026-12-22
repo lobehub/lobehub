@@ -9,6 +9,7 @@ import { and, desc, eq, exists, inArray, isNull, notExists, sql } from 'drizzle-
 import { agentOperations, messages, type ThreadItem, threads, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { keepThreadBranch, withoutBranch } from '../utils/loopBranch';
+import { deleteLoopSource } from '../utils/loopDeletion';
 import { notShareVisitorTopic } from '../utils/shareVisitor';
 import {
   hasLiveParentTopic,
@@ -141,11 +142,18 @@ export class ThreadModel {
   };
 
   delete = async (id: string) => {
-    return this.db.delete(threads).where(and(eq(threads.id, id), this.ownership()));
+    return deleteLoopSource(
+      this.db,
+      threads,
+      and(eq(threads.id, id), this.ownership()),
+      (tx, filter) => tx.delete(threads).where(filter),
+    );
   };
 
   deleteAll = async () => {
-    return this.db.delete(threads).where(this.mine());
+    return deleteLoopSource(this.db, threads, this.mine(), (tx, filter) =>
+      tx.delete(threads).where(filter),
+    );
   };
 
   query = async () => {

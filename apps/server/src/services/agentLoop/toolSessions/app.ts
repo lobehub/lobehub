@@ -1,11 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { interactions as sessions, putInteraction } from '@/database/models/agentTurn/interactions';
-import { toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { McpAppResult } from '@/libs/mcp/catalog';
 
 import type { StoredAction } from '../actionState';
+import { putInteraction } from '../execution/interactions';
+import { listTurnTools } from '../execution/toolRequests';
 import { type LockedTurn, sha256 } from '../state';
 import { open, seal } from './privateState';
 
@@ -85,22 +85,19 @@ export async function readApp(turn: LockedTurn, action: Identity, value: string)
   return appSchema.parse(await open(turn.state.deploymentId, binding(turn, action), 1, value));
 }
 
-export const hasApp = () => sql<boolean>`EXISTS(
-  SELECT 1 FROM ${sessions} WHERE ${sessions.key}=${actions.key}
-    AND ${sessions.binding}=${appBinding} AND ${sessions.phase}='closed'
-)`;
-
 export async function toolAppIds({ db, row }: LockedTurn) {
-  const views = await db
-    .select({ id: actions.id })
-    .from(actions)
-    .where(
-      and(
-        eq(actions.ownerTurn, row.id),
-        eq(actions.executor, 'mcp'),
-        eq(actions.status, 'completed'),
-        hasApp(),
-      ),
+  const { readSession } = await import('../execution/interactions');
+  const { executionDeployment } = await import('../execution');
+  const ids = new Set<string>();
+  for (const action of await listTurnTools(db, row.id)) {
+    if (action.executor !== 'mcp' || action.status !== 'completed') continue;
+    const session = await readSession(
+      db,
+      row.id,
+      action.id,
+      executionDeployment(db).LOOP_DEPLOYMENT_ID,
     );
-  return new Set(views.map((view) => view.id));
+    if (session?.phase === 'closed' && session.binding === appBinding) ids.add(action.id);
+  }
+  return ids;
 }

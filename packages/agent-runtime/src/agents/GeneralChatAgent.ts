@@ -1,14 +1,7 @@
 import { planAttachmentPreviews, ToolNameResolver } from '@lobechat/context-engine';
-import {
-  type ChatToolPayload,
-  describeLockedDevicePicker,
-  type ExtendedHumanInterventionConfig,
-  type HumanInterventionConfig,
-  type HumanInterventionPolicy,
-} from '@lobechat/types';
+import { type ChatToolPayload, describeLockedDevicePicker } from '@lobechat/types';
 
 import { createDefaultGlobalAudits, DEFAULT_SECURITY_BLACKLIST } from '../audit';
-import { InterventionChecker } from '../core';
 import {
   type Agent,
   type AgentInstruction,
@@ -56,6 +49,7 @@ import {
   isFoldedAssistantGroup,
   pendingToolMessagesFromGroup,
 } from './pendingToolMessages';
+import { checkToolIntervention, unavailableIntervention } from './toolIntervention';
 
 const TOOL_NOT_ALLOWED_CONTENT =
   'Tool execution blocked because the tool is not allowed in the current execution scope.';
@@ -143,52 +137,6 @@ export class GeneralChatAgent implements Agent {
   }
 
   /**
-   * Get intervention configuration for a specific tool call
-   */
-  private getToolInterventionConfig(
-    toolCalling: ChatToolPayload,
-    state: AgentState,
-  ): ExtendedHumanInterventionConfig | undefined {
-    const { identifier, apiName } = toolCalling;
-    const manifest = selectEffectiveToolManifestMap(state)[identifier];
-
-    if (!manifest) return undefined;
-
-    // Find the specific API in the manifest
-    const api = manifest.api?.find((a: any) => a.name === apiName);
-
-    // API-level config takes precedence over tool-level config
-    return api?.humanIntervention ?? manifest.humanIntervention;
-  }
-
-  private isDynamicInterventionConfig(
-    config: ExtendedHumanInterventionConfig | undefined,
-  ): config is {
-    dynamic: { default?: HumanInterventionPolicy; policy?: HumanInterventionPolicy; type: string };
-  } {
-    return !!config && typeof config === 'object' && !Array.isArray(config) && 'dynamic' in config;
-  }
-
-  private resolveDynamicPolicy(
-    config: ExtendedHumanInterventionConfig | undefined,
-    toolArgs: Record<string, any>,
-    metadata?: Record<string, any>,
-  ): Promise<HumanInterventionPolicy | undefined> {
-    if (!this.isDynamicInterventionConfig(config)) {
-      return Promise.resolve(undefined);
-    }
-
-    const { dynamic } = config;
-    const resolver = this.config.dynamicInterventionAudits?.[dynamic.type];
-
-    if (!resolver) return Promise.resolve(dynamic.default ?? 'never');
-
-    return Promise.resolve(resolver(toolArgs, metadata)).then((shouldIntervene) =>
-      shouldIntervene ? (dynamic.policy ?? 'always') : (dynamic.default ?? 'never'),
-    );
-  }
-
-  /**
    * Check if tool calls need human intervention
    * Combines user's global config with tool's own config
    * Returns [toolsNeedingIntervention, toolsToExecute]
@@ -218,139 +166,32 @@ export class GeneralChatAgent implements Agent {
 
     // Get user config (default to 'manual' mode)
     const userConfig = selectUserInterventionConfig(state) || { approvalMode: 'manual' };
-    const { approvalMode, allowList = [] } = userConfig;
 
     // Global audits: default to security blacklist audit if not provided
     const globalResolvers = this.config.globalInterventionAudits ?? createDefaultGlobalAudits();
 
-    for (const toolCalling of toolsCalling) {
-      const { identifier, apiName } = toolCalling;
-      const toolKey = `${identifier}/${apiName}`;
-
-      // Parse arguments for intervention checking
-      let toolArgs: Record<string, any> = {};
-      try {
-        toolArgs = JSON.parse(toolCalling.arguments || '{}');
-      } catch {
-        // Invalid JSON, treat as empty args
-      }
-
-      // Phase 1: Run global resolvers (e.g., security blacklist)
-      let globalPolicy: HumanInterventionPolicy | undefined;
-
-      // Evaluate every audit and retain the strictest match. Security does not
-      // depend on registration order: a preceding `required` match must never
-      // hide a later non-bypassable `always` match.
-      const policyRank: Record<HumanInterventionPolicy, number> = {
-        always: 2,
-        never: 0,
-        required: 1,
-      };
-      for (const globalResolver of globalResolvers) {
-        if (await globalResolver.resolver(toolArgs, resolverMetadata)) {
-          const matchedPolicy = globalResolver.policy ?? 'always';
-          if (!globalPolicy || policyRank[matchedPolicy] > policyRank[globalPolicy]) {
-            globalPolicy = matchedPolicy;
-          }
-        }
-      }
-
-      // Global `always` is non-bypassable in every interactive mode (headless
-      // is converted to a blocked tool result by the runner).
-      if (globalPolicy === 'always') {
-        toolsNeedingIntervention.push(toolCalling);
-        continue;
-      }
-
-      // Phase 2.5: Get manifest for later use
-      const manifest = selectEffectiveToolManifestMap(state)[identifier];
-
-      // Phase 3: Per-tool dynamic resolver
-      const config = this.getToolInterventionConfig(toolCalling, state);
-      const isDynamicConfig = this.isDynamicInterventionConfig(config);
-      const dynamicPolicy = await this.resolveDynamicPolicy(config, toolArgs, resolverMetadata);
-      const staticConfig = isDynamicConfig
-        ? undefined
-        : (config as HumanInterventionConfig | undefined);
-      const staticPolicy = InterventionChecker.shouldIntervene({
-        config: staticConfig,
-        // Global audits already performed the security pass above. Passing an
-        // explicit empty list reuses the canonical rule matcher without
-        // re-running the default blacklist or maintaining a divergent matcher.
-        securityBlacklist: [],
-        toolArgs,
+    const manifests = selectEffectiveToolManifestMap(state);
+    for (const tool of toolsCalling) {
+      const { identifier, apiName } = tool;
+      const manifest = manifests[identifier];
+      const api = manifest?.api?.find((item: { name: string }) => item.name === apiName);
+      const needsApproval = await checkToolIntervention({
+        identifier,
+        apiName,
+        arguments: tool.arguments,
+        config: api?.humanIntervention ?? manifest?.humanIntervention,
+        dynamicInterventionAudits: this.config.dynamicInterventionAudits,
+        globalInterventionAudits: globalResolvers,
+        known: !!manifest,
+        metadata: resolverMetadata,
+        userConfig,
       });
-
-      if (dynamicPolicy !== undefined) {
-        if (dynamicPolicy === 'always') {
-          toolsNeedingIntervention.push(toolCalling);
-          continue;
-        }
-      } else if (staticPolicy === 'always') {
-        toolsNeedingIntervention.push(toolCalling);
-        continue;
-      }
-
-      // A global `required` match is a rule a person may wave through. Auto-run
-      // is the user's own standing approval for it; a headless run has nobody
-      // to ask, so the call comes back as a blocked result (like `always`)
-      // instead of running unreviewed.
-      if (approvalMode === 'headless' && globalPolicy === 'required') {
-        toolsNeedingIntervention.push(toolCalling);
-        continue;
-      }
-
-      // auto-run/headless bypass per-tool `required` policies, but never
-      // `always` (already handled above).
-      if (approvalMode === 'headless' || approvalMode === 'auto-run') {
-        toolsToExecute.push(toolCalling);
-        continue;
-      }
-
-      // A global `required` audit is stronger than a per-tool dynamic `never`.
-      // It remains mandatory in manual/allow-list modes; previously the early
-      // dynamic branch could silently execute the audited call.
-      if (globalPolicy === 'required') {
-        toolsNeedingIntervention.push(toolCalling);
-        continue;
-      }
-
-      if (dynamicPolicy !== undefined) {
-        if (dynamicPolicy === 'never') toolsToExecute.push(toolCalling);
-        else if (allowList.includes(toolKey)) toolsToExecute.push(toolCalling);
-        else toolsNeedingIntervention.push(toolCalling);
-        continue;
-      }
-
-      // Phase 5.5: Unknown tool guard — require intervention for tools not in manifest
-      // Only applies to manual/allow-list modes; auto-run users accept the risk
-      if (!manifest) {
+      if (needsApproval && !manifest) {
         console.warn(
-          `[InterventionGuard] Unknown tool "${identifier}/${apiName}" not found in effective toolManifestMap (keys: ${Object.keys(selectEffectiveToolManifestMap(state)).join(', ')}), requiring intervention`,
+          `[InterventionGuard] Unknown tool "${identifier}/${apiName}" not found in effective toolManifestMap (keys: ${Object.keys(manifests).join(', ')}), requiring intervention`,
         );
-        toolsNeedingIntervention.push(toolCalling);
-        continue;
       }
-
-      // Phase 6: User config is 'allow-list', check if tool is in whitelist
-      if (approvalMode === 'allow-list') {
-        if (allowList.includes(toolKey)) {
-          toolsToExecute.push(toolCalling);
-        } else {
-          toolsNeedingIntervention.push(toolCalling);
-        }
-        continue;
-      }
-
-      // Phase 7: User config is 'manual' (default), use tool's own config —
-      // except for tools the user approved with "don't ask again for similar
-      // actions", which joined the allow-list. Calls that must always ask
-      // never reach here (handled above).
-      if (staticPolicy === 'never' || allowList.includes(toolKey)) {
-        toolsToExecute.push(toolCalling);
-      } else {
-        toolsNeedingIntervention.push(toolCalling);
-      }
+      (needsApproval ? toolsNeedingIntervention : toolsToExecute).push(tool);
     }
 
     return [toolsNeedingIntervention, toolsToExecute];
@@ -760,9 +601,7 @@ export class GeneralChatAgent implements Agent {
             if (intervention?.approvalMode === 'headless' || intervention?.unattended) {
               instructions.push({
                 payload: {
-                  blockedContent:
-                    'This run cannot wait for user interaction. Continue in a user-facing conversation to answer questions or approve tools.',
-                  blockedReason: 'human_intervention_unavailable',
+                  ...unavailableIntervention,
                   parentMessageId,
                   toolsCalling: toolsNeedingIntervention,
                 },

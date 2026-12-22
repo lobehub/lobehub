@@ -159,3 +159,12 @@ export interface RuntimeExecutorContext {
    */
   workspaceId?: string;
 }
+
+/** Prompt compilation is read-only and may run before a stream or tool executor exists. */
+export type RuntimePromptContext = Omit<
+  RuntimeExecutorContext,
+  'streamManager' | 'toolExecutionService'
+> & {
+  /** A channel or share visitor topic whose sender was checked at admission. */
+  senderTopic?: boolean;
+};

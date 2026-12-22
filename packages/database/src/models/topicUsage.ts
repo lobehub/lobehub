@@ -261,6 +261,8 @@ export const recomputeTopicUsage = async (
   userId: string,
   topicId: string,
   workspaceId?: string,
+  /** The caller already owns the topic lock. Settle its branch in the rollup write. */
+  settlement?: { metadata: SQL; status: SQL; updatedAt: Date },
 ): Promise<void> => {
   // Serialize concurrent recomputes for the same topic before any aggregate
   // read (see the concurrency note above). Every caller touches messages /
@@ -327,6 +329,7 @@ export const recomputeTopicUsage = async (
         totalTokens: null,
         updatedAt: topics.updatedAt,
         usage: null,
+        ...settlement,
       })
       .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)));
     return;
@@ -432,6 +435,7 @@ export const recomputeTopicUsage = async (
       totalTokens: hasLlmGroups ? totalTokens : null,
       updatedAt: topics.updatedAt,
       usage,
+      ...settlement,
     })
     .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)));
 };

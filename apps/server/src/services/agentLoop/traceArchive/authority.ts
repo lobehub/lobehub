@@ -16,8 +16,9 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { assertCanViewTopicTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
+import { snapshotRevision } from '../traceDestination';
 import { archiveRoot } from './codec';
-import { summaryColumn } from './registry';
+import { prefixColumn, publicationHeads, type Summary } from './registry';
 
 const id = z.string().trim().min(1).max(512);
 const binding = z.strictObject({
@@ -68,7 +69,7 @@ function candidates(db: LobeChatDatabase, ids: string[]) {
       deployment: sql<string | null>`${op.metadata} #>> '{loop,deploymentId}'`,
       full: sql<boolean>`${op.metadata} #>> '{loop,tracePolicy}' = 'full'`,
       go: hasLoopState(),
-      head: summaryColumn,
+      prefix: prefixColumn,
       id: op.id,
       key: op.traceS3Key,
       messageId: messages.id,
@@ -111,7 +112,7 @@ function candidates(db: LobeChatDatabase, ids: string[]) {
       ),
     );
 }
-type Candidate = Awaited<ReturnType<typeof candidates>>[number];
+type Candidate = Awaited<ReturnType<typeof candidates>>[number] & { head?: Summary };
 
 function matches(
   row: Candidate,
@@ -134,7 +135,7 @@ function matches(
       !row.full ||
       !row.agentId ||
       !row.topicId ||
-      (head && (head.format !== 2 || !(head.expiresAt > Date.now()) || head.state === 'expired')))
+      (head && (!(head.expiresAt > Date.now()) || head.state === 'expired')))
   )
     return false;
   if (purpose === 'metadata') {
@@ -146,7 +147,7 @@ function matches(
       b.agentId === row.agentId &&
       b.threadId === row.threadId &&
       b.sourceMessageId === row.sourceMessageId &&
-      (key === undefined || key === row.key)
+      (key === undefined || key === (go ? head?.exportKey : row.key))
     );
   }
   const directory = purpose === 'index' || purpose === 'step';
@@ -170,8 +171,8 @@ function matches(
     head.state === 'ready' &&
     head.covered === head.received &&
     head.covered === head.expected &&
-    key === row.key &&
-    key === root + 'snapshot-' + version + '.json.zst'
+    key === head.exportKey &&
+    snapshotRevision(root, key, version, head.state) !== undefined
   );
 }
 
@@ -198,28 +199,56 @@ async function granted(db: LobeChatDatabase, row: Candidate) {
  * the recording owner's grant and the exact published snapshot as well, using
  * the same primary read as DC. Never infer authorization from a stored key.
  */
-export async function currentGoSnapshot(
+export async function currentGoSnapshots(
   db: LobeChatDatabase,
-  id: string,
-  key: string,
+  ids: string[],
   deploymentId?: string,
 ) {
-  if (!deploymentId || !id.startsWith('op_go_')) return false;
-  const [row] = await candidates(db, [id]);
-  if (
-    !row?.head ||
-    !row.go ||
-    !row.head.ref ||
-    !Number.isSafeInteger(row.head.revision) ||
-    row.head.revision < 1
-  )
-    return false;
-  const request = { id, key, ref: row.head.ref, version: row.head.revision };
-  return (
-    matches(row, request, { purpose: 'snapshot', deploymentId }) &&
-    (await granted(db, row)) &&
-    row.head.expiresAt > Date.now()
-  );
+  const keys = new Map<string, string>();
+  const distinct = [...new Set(ids.filter((id) => id.startsWith('op_go_')))];
+  if (!deploymentId || !distinct.length) return keys;
+  const ctx = { deploymentId, purpose: 'snapshot' } as const;
+  for (let i = 0; i < distinct.length; i += 100) {
+    const rows = await candidates(db, distinct.slice(i, i + 100));
+    const allowed = [];
+    const scopes = new Map<string, boolean>();
+    for (const row of rows) {
+      if (
+        !row.go ||
+        !row.full ||
+        row.deployment !== deploymentId ||
+        !row.topicId ||
+        !row.agentId ||
+        row.sourceMessageId !== row.messageId
+      )
+        continue;
+      if (await scopeGranted(db, row, scopes)) allowed.push(row);
+    }
+    const heads = await publicationHeads(allowed, deploymentId);
+    for (const row of allowed) {
+      const head = heads.get(row.id);
+      if (!head?.exportKey) continue;
+      const request = { id: row.id, key: head.exportKey, ref: head.ref, version: head.revision };
+      if (matches({ ...row, head }, request, ctx)) keys.set(row.id, head.exportKey);
+    }
+  }
+  return keys;
+}
+
+export async function currentGoSnapshot(db: LobeChatDatabase, id: string, deploymentId?: string) {
+  return (await currentGoSnapshots(db, [id], deploymentId)).get(id);
+}
+
+async function scopeGranted(db: LobeChatDatabase, row: Candidate, scopes: Map<string, boolean>) {
+  const scope = JSON.stringify([
+    row.workspaceId,
+    row.userId,
+    row.agentId,
+    row.chatGroupId,
+    row.topicId,
+  ]);
+  if (!scopes.has(scope)) scopes.set(scope, await granted(db, row));
+  return scopes.get(scope);
 }
 
 /** No bearer data, source content, object keys or reusable tickets leave the host.
@@ -231,22 +260,23 @@ export async function authorizeTraceReads(db: LobeChatDatabase, input: Access) {
   );
   const allowed: string[] = [];
   const grants = new Map<string, boolean>();
+  const authorized: Candidate[] = [];
+  for (const row of rows) {
+    if (row.go && row.deployment !== input.deploymentId) continue;
+    if (await scopeGranted(db, row, grants)) authorized.push(row);
+  }
+  // Status (including the lookup and feed preflight) never grants object
+  // access. Blob and directory reads must match a live Go publication.
+  const heads =
+    input.purpose === 'status'
+      ? new Map<string, Summary>()
+      : await publicationHeads(
+          authorized.filter((row) => row.go && row.full && row.sourceMessageId === row.messageId),
+          input.deploymentId,
+        );
   for (const entry of input.items) {
-    const row = rows.find((row) => row.id === entry.id);
-    if (!row || !matches(row, entry, input)) continue;
-    const scope = JSON.stringify([
-      row.workspaceId,
-      row.userId,
-      row.agentId,
-      row.chatGroupId,
-      row.topicId,
-    ]);
-    if (!grants.has(scope)) grants.set(scope, await granted(db, row));
-    if (
-      grants.get(scope) &&
-      (input.purpose === 'status' || !row.head || row.head.expiresAt > Date.now())
-    )
-      allowed.push(row.id);
+    const row = authorized.find((row) => row.id === entry.id);
+    if (row && matches({ ...row, head: heads.get(entry.id) }, entry, input)) allowed.push(row.id);
   }
   console.info('loop.trace.authorize', {
     actorId: input.actorId,

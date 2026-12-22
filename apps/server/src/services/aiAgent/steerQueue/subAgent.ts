@@ -1,15 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import debug from 'debug';
-
 import { redisService } from '@/server/services/redis';
-import { SteerQueueWriteUnknownError } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
+import { appendBoundFollowUp } from './append';
 import type { QueuedFollowUp } from './index';
 import { isRunAlive } from './liveRuns';
-
-const log = debug('lobe-server:steer-queue');
 
 export type SubAgentSteerOutcome =
   | { queued: true }
@@ -34,6 +30,7 @@ export const queueSubAgentSteer = async (
   params: {
     agentId: string;
     groupId?: string | null;
+    id?: string;
     instruction: string;
     operationId: string;
     threadId: string;
@@ -44,7 +41,9 @@ export const queueSubAgentSteer = async (
   const scope = { threadId, topicId, userId: ctx.userId };
   const entry: QueuedFollowUp = {
     createdAt: Date.now(),
-    id: randomUUID(),
+    followUpMode: 'steer',
+    id: params.id ?? randomUUID(),
+    joinOnly: true,
     request: {
       agentId,
       appContext: { groupId: groupId ?? undefined, threadId, topicId },
@@ -54,55 +53,10 @@ export const queueSubAgentSteer = async (
     userId: ctx.userId,
   };
 
-  const appendOnce = async () => {
-    try {
-      return await redisService.steerQueue.append(scope, entry, operationId);
-    } catch (error) {
-      if (!(error instanceof SteerQueueWriteUnknownError)) throw error;
-      log('[%s] Steer for thread %s may not be queued: %O', operationId, threadId, error);
-      return 'unknown' as const;
-    }
-  };
-
-  // A timed-out write may still have landed. Retrying with the same entry id
-  // appends at most once, so it settles the outcome without a duplicate.
-  let length = await appendOnce();
-  const uncertain = length === 'unknown';
-  if (uncertain) length = await appendOnce();
-  if (length === 'unknown') return { queued: false, reason: 'unknown' };
-  // A retry that finds the entry already taken: the run read the earlier write.
-  if (length === 'taken') return { queued: true };
-  if (length === 'full') return { queued: false, reason: 'full' };
-  if (length === undefined || length === 'notStored') {
-    // After an unknown write, no Redis on the retry proves nothing either way.
-    return { queued: false, reason: uncertain && length === undefined ? 'unknown' : 'unavailable' };
-  }
-
-  // The run may have ended between the caller's check and the append, after
-  // its last chance to read the queue: it seals itself before its final read
-  // (`steerQueue.seal`), or its row already says it ended. Take the entry back
-  // so the caller can start a new run with it; losing the take-back means the
-  // run already took it. The entry is stored by now, so a check that fails
-  // leaves it unknown whether the run follows it: a resend could run it twice.
-  try {
-    if (
-      (await isPastLastRead(ctx, operationId)) &&
-      (await redisService.steerQueue.remove(scope, entry.id))
-    ) {
-      return { queued: false, reason: 'ended' };
-    }
-  } catch (error) {
-    log(
-      '[%s] Checking the steer for thread %s after queuing failed: %O',
-      operationId,
-      threadId,
-      error,
-    );
-    return { queued: false, reason: 'unknown' };
-  }
-
-  log('[%s] Queued a steer instruction for thread %s', operationId, threadId);
-  return { queued: true };
+  const outcome = await appendBoundFollowUp(ctx, operationId, { entry, scope }, () =>
+    isPastLastRead(ctx, operationId),
+  );
+  return outcome === 'queued' ? { queued: true } : { queued: false, reason: outcome };
 };
 
 /** A seal that cannot be read counts as set: taking the entry back is the safe side. */

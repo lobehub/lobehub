@@ -11,10 +11,214 @@ import { fileDesc, messageDesc, serviceDesc } from '@bufbuild/protobuf/codegenv2
 export const file_lobehub_loop_v1_trace: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chtsb2JlaHViL2xvb3AvdjEvdHJhY2UucHJvdG8SD2xvYmVodWIubG9vcC52MSK8AQoJVHJhY2VTdGVwEgsKA3NlcRgBIAEoBBIUCgxpdGVyYXRpb25fbm8YAiABKA0SDAoEdHlwZRgDIAEoCRISCgphdHRlbXB0X2lkGAQgASgJEhEKCWFjdGlvbl9pZBgFIAEoCRIQCghzdGFydF9tcxgGIAEoAxIOCgZlbmRfbXMYByABKAMSDwoHcGF5bG9hZBgIIAEoDBIOCgZkaWdlc3QYCSABKAwSFAoMZGVwZW5kZW5jaWVzGAogAygJIo8BCgpUcmFjZUJhdGNoEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRIPCgd0dXJuX2lkGAIgASgJEg0KBWVwb2NoGAMgASgEEhAKCGJhdGNoX2lkGAQgASgJEikKBXN0ZXBzGAUgAygLMhoubG9iZWh1Yi5sb29wLnYxLlRyYWNlU3RlcBIOCgZzY2hlbWEYBiABKAkiiwEKCVRyYWNlU2VhbBIUCgxvcGVyYXRpb25faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRINCgVlcG9jaBgDIAEoBBIUCgxleHBlY3RlZF9zZXEYBCABKAQSDgoGc3RhdHVzGAUgASgJEg4KBnJlYXNvbhgGIAEoCRISCgppbmNvbXBsZXRlGAcgASgIIlUKCFRyYWNlQWNrEhMKC2NvdmVyZWRfc2VxGAEgASgEEg8KB3ZlcnNpb24YAiABKAkSDQoFc3RhdGUYAyABKAkSFAoMYWNjZXB0ZWRfc2VxGAQgASgEMo8BCgxUcmFjZVNlcnZpY2USQAoGQXBwZW5kEhsubG9iZWh1Yi5sb29wLnYxLlRyYWNlQmF0Y2gaGS5sb2JlaHViLmxvb3AudjEuVHJhY2VBY2sSPQoEU2VhbBIaLmxvYmVodWIubG9vcC52MS5UcmFjZVNlYWwaGS5sb2JlaHViLmxvb3AudjEuVHJhY2VBY2tCOlo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWItZ28vZ2VuL2xvYmVodWIvbG9vcC92MTtsb29wdjFiBnByb3RvMw',
+    'Chtsb2JlaHViL2xvb3AvdjEvdHJhY2UucHJvdG8SD2xvYmVodWIubG9vcC52MSJRCgtUcmFjZUxvb2t1cBIVCg1vcGVyYXRpb25faWRzGAEgAygJEg4KBmN1cnNvchgCIAEoCRINCgVsaW1pdBgDIAEoDRIMCgRmZWVkGAQgASgIIrUCChBUcmFjZVB1YmxpY2F0aW9uEhQKDG9wZXJhdGlvbl9pZBgBIAEoCRILCgNyZWYYAiABKAkSEAoIcmV2aXNpb24YAyABKAQSDQoFc3RhdGUYBCABKAkSEwoLY292ZXJlZF9zZXEYBSABKAQSFAoMYWNjZXB0ZWRfc2VxGAYgASgEEhQKDGV4cGVjdGVkX3NlcRgHIAEoBBIVCg1leHBpcmVzX2F0X21zGAggASgDEg4KBmN1cnNvchgJIAEoCRISCgpleHBvcnRfa2V5GAogASgJEg4KBnJlYXNvbhgLIAEoCRIMCgRyb290GAwgASgJEg8KB3ZlcnNpb24YDSABKAkSFwoPcHVibGlzaGVkX2F0X3VzGA4gASgDEhkKEXVuYXZhaWxhYmxlX3N0ZXBzGA8gAygNIlUKEVRyYWNlUHVibGljYXRpb25zEjAKBWl0ZW1zGAEgAygLMiEubG9iZWh1Yi5sb29wLnYxLlRyYWNlUHVibGljYXRpb24SDgoGY3Vyc29yGAIgASgJImcKDFRyYWNlU2lnbmFscxIUCgxvcGVyYXRpb25faWQYASABKAkSEAoIZXZlbnRfaWQYAiABKAkSDQoFZXBvY2gYAyABKAQSCwoDc2VxGAQgASgEEhMKC3Jlc3VsdF9qc29uGAUgASgMIicKD1RyYWNlUmV0aXJlbWVudBIUCgxvcGVyYXRpb25faWQYASABKAkivAEKCVRyYWNlU3RlcBILCgNzZXEYASABKAQSFAoMaXRlcmF0aW9uX25vGAIgASgNEgwKBHR5cGUYAyABKAkSEgoKYXR0ZW1wdF9pZBgEIAEoCRIRCglhY3Rpb25faWQYBSABKAkSEAoIc3RhcnRfbXMYBiABKAMSDgoGZW5kX21zGAcgASgDEg8KB3BheWxvYWQYCCABKAwSDgoGZGlnZXN0GAkgASgMEhQKDGRlcGVuZGVuY2llcxgKIAMoCSKPAQoKVHJhY2VCYXRjaBIUCgxvcGVyYXRpb25faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRINCgVlcG9jaBgDIAEoBBIQCghiYXRjaF9pZBgEIAEoCRIpCgVzdGVwcxgFIAMoCzIaLmxvYmVodWIubG9vcC52MS5UcmFjZVN0ZXASDgoGc2NoZW1hGAYgASgJIosBCglUcmFjZVNlYWwSFAoMb3BlcmF0aW9uX2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSDQoFZXBvY2gYAyABKAQSFAoMZXhwZWN0ZWRfc2VxGAQgASgEEg4KBnN0YXR1cxgFIAEoCRIOCgZyZWFzb24YBiABKAkSEgoKaW5jb21wbGV0ZRgHIAEoCCJVCghUcmFjZUFjaxITCgtjb3ZlcmVkX3NlcRgBIAEoBBIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEhQKDGFjY2VwdGVkX3NlcRgEIAEoBDLsAQoMVHJhY2VTZXJ2aWNlEkoKBkxvb2t1cBIcLmxvYmVodWIubG9vcC52MS5UcmFjZUxvb2t1cBoiLmxvYmVodWIubG9vcC52MS5UcmFjZVB1YmxpY2F0aW9ucxJJCg1BdHRhY2hTaWduYWxzEh0ubG9iZWh1Yi5sb29wLnYxLlRyYWNlU2lnbmFscxoZLmxvYmVodWIubG9vcC52MS5UcmFjZUFjaxJFCgZSZXRpcmUSIC5sb2JlaHViLmxvb3AudjEuVHJhY2VSZXRpcmVtZW50GhkubG9iZWh1Yi5sb29wLnYxLlRyYWNlQWNrQjpaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViLWdvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxYgZwcm90bzM',
   );
 
 /**
+ * @generated from message lobehub.loop.v1.TraceLookup
+ */
+export type TraceLookup = Message<'lobehub.loop.v1.TraceLookup'> & {
+  /**
+   * @generated from field: repeated string operation_ids = 1;
+   */
+  operationIds: string[];
+
+  /**
+   * An ordered publication feed for an authorized batch consumer.
+   *
+   * @generated from field: string cursor = 2;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: uint32 limit = 3;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: bool feed = 4;
+   */
+  feed: boolean;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.TraceLookup.
+ * Use `create(TraceLookupSchema)` to create a new message.
+ */
+export const TraceLookupSchema: GenMessage<TraceLookup> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_trace, 0);
+
+/**
+ * @generated from message lobehub.loop.v1.TracePublication
+ */
+export type TracePublication = Message<'lobehub.loop.v1.TracePublication'> & {
+  /**
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * @generated from field: string ref = 2;
+   */
+  ref: string;
+
+  /**
+   * @generated from field: uint64 revision = 3;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: string state = 4;
+   */
+  state: string;
+
+  /**
+   * @generated from field: uint64 covered_seq = 5;
+   */
+  coveredSeq: bigint;
+
+  /**
+   * @generated from field: uint64 accepted_seq = 6;
+   */
+  acceptedSeq: bigint;
+
+  /**
+   * @generated from field: uint64 expected_seq = 7;
+   */
+  expectedSeq: bigint;
+
+  /**
+   * @generated from field: int64 expires_at_ms = 8;
+   */
+  expiresAtMs: bigint;
+
+  /**
+   * @generated from field: string cursor = 9;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: string export_key = 10;
+   */
+  exportKey: string;
+
+  /**
+   * @generated from field: string reason = 11;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: string root = 12;
+   */
+  root: string;
+
+  /**
+   * @generated from field: string version = 13;
+   */
+  version: string;
+
+  /**
+   * @generated from field: int64 published_at_us = 14;
+   */
+  publishedAtUs: bigint;
+
+  /**
+   * @generated from field: repeated uint32 unavailable_steps = 15;
+   */
+  unavailableSteps: number[];
+};
+
+/**
+ * Describes the message lobehub.loop.v1.TracePublication.
+ * Use `create(TracePublicationSchema)` to create a new message.
+ */
+export const TracePublicationSchema: GenMessage<TracePublication> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_trace, 1);
+
+/**
+ * @generated from message lobehub.loop.v1.TracePublications
+ */
+export type TracePublications = Message<'lobehub.loop.v1.TracePublications'> & {
+  /**
+   * @generated from field: repeated lobehub.loop.v1.TracePublication items = 1;
+   */
+  items: TracePublication[];
+
+  /**
+   * @generated from field: string cursor = 2;
+   */
+  cursor: string;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.TracePublications.
+ * Use `create(TracePublicationsSchema)` to create a new message.
+ */
+export const TracePublicationsSchema: GenMessage<TracePublications> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_trace, 2);
+
+/**
+ * @generated from message lobehub.loop.v1.TraceSignals
+ */
+export type TraceSignals = Message<'lobehub.loop.v1.TraceSignals'> & {
+  /**
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * @generated from field: string event_id = 2;
+   */
+  eventId: string;
+
+  /**
+   * @generated from field: uint64 epoch = 3;
+   */
+  epoch: bigint;
+
+  /**
+   * @generated from field: uint64 seq = 4;
+   */
+  seq: bigint;
+
+  /**
+   * @generated from field: bytes result_json = 5;
+   */
+  resultJson: Uint8Array;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.TraceSignals.
+ * Use `create(TraceSignalsSchema)` to create a new message.
+ */
+export const TraceSignalsSchema: GenMessage<TraceSignals> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_trace, 3);
+
+/**
+ * @generated from message lobehub.loop.v1.TraceRetirement
+ */
+export type TraceRetirement = Message<'lobehub.loop.v1.TraceRetirement'> & {
+  /**
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+};
+
+/**
+ * Describes the message lobehub.loop.v1.TraceRetirement.
+ * Use `create(TraceRetirementSchema)` to create a new message.
+ */
+export const TraceRetirementSchema: GenMessage<TraceRetirement> =
+  /*@__PURE__*/
+  messageDesc(file_lobehub_loop_v1_trace, 4);
+
+/**
+ * Private Go diagnostic spool records.
+ *
  * @generated from message lobehub.loop.v1.TraceStep
  */
 export type TraceStep = Message<'lobehub.loop.v1.TraceStep'> & {
@@ -77,7 +281,7 @@ export type TraceStep = Message<'lobehub.loop.v1.TraceStep'> & {
  */
 export const TraceStepSchema: GenMessage<TraceStep> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_trace, 0);
+  messageDesc(file_lobehub_loop_v1_trace, 5);
 
 /**
  * @generated from message lobehub.loop.v1.TraceBatch
@@ -120,7 +324,7 @@ export type TraceBatch = Message<'lobehub.loop.v1.TraceBatch'> & {
  */
 export const TraceBatchSchema: GenMessage<TraceBatch> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_trace, 1);
+  messageDesc(file_lobehub_loop_v1_trace, 6);
 
 /**
  * @generated from message lobehub.loop.v1.TraceSeal
@@ -168,7 +372,7 @@ export type TraceSeal = Message<'lobehub.loop.v1.TraceSeal'> & {
  */
 export const TraceSealSchema: GenMessage<TraceSeal> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_trace, 2);
+  messageDesc(file_lobehub_loop_v1_trace, 7);
 
 /**
  * @generated from message lobehub.loop.v1.TraceAck
@@ -201,29 +405,37 @@ export type TraceAck = Message<'lobehub.loop.v1.TraceAck'> & {
  */
 export const TraceAckSchema: GenMessage<TraceAck> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_trace, 3);
+  messageDesc(file_lobehub_loop_v1_trace, 8);
 
 /**
- * Batches travel off the execution path and are independently retryable.
- * Acknowledgement requires durable storage, not just a place in a RAM queue.
+ * Private host -> Go. The authenticated caller authorizes every read.
+ * Step payloads never travel through the host on the write path.
  *
  * @generated from service lobehub.loop.v1.TraceService
  */
 export const TraceService: GenService<{
   /**
-   * @generated from rpc lobehub.loop.v1.TraceService.Append
+   * @generated from rpc lobehub.loop.v1.TraceService.Lookup
    */
-  append: {
+  lookup: {
     methodKind: 'unary';
-    input: typeof TraceBatchSchema;
+    input: typeof TraceLookupSchema;
+    output: typeof TracePublicationsSchema;
+  };
+  /**
+   * @generated from rpc lobehub.loop.v1.TraceService.AttachSignals
+   */
+  attachSignals: {
+    methodKind: 'unary';
+    input: typeof TraceSignalsSchema;
     output: typeof TraceAckSchema;
   };
   /**
-   * @generated from rpc lobehub.loop.v1.TraceService.Seal
+   * @generated from rpc lobehub.loop.v1.TraceService.Retire
    */
-  seal: {
+  retire: {
     methodKind: 'unary';
-    input: typeof TraceSealSchema;
+    input: typeof TraceRetirementSchema;
     output: typeof TraceAckSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_trace, 0);

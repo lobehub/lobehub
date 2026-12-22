@@ -15,6 +15,7 @@ import {
   messageTTS,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { loopFieldNames } from './loopMessageMetadata';
 
 export type IdPair = [sourceId: string, newId: string];
 
@@ -217,7 +218,7 @@ export const copyMessagesInDatabase = async ({
   // token/cost chips and push the context engine onto heuristic estimation.
   const metadataExpr = sql`case
     when jsonb_typeof(${messages.metadata}) = 'object'
-      then jsonb_set(${messages.metadata} - 'operationId' - 'loopHistoryRev' - 'loopRoute', '{copied}', 'true'::jsonb)
+      then jsonb_set(${messages.metadata} - 'operationId' - ${loopFieldNames}, '{copied}', 'true'::jsonb)
     else '{"copied": true}'::jsonb
   end`;
 

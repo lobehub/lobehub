@@ -15,7 +15,7 @@ import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/wor
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 
 import { createUserTurnAnchor } from '../aiAgent/pipeline/resolveUserMessageParentId';
-import { publicEstimate } from './contextSummary';
+import { publicEstimate } from './contextEstimate';
 import { contextService } from './delivery';
 import { loadSpine } from './history';
 import { checkSelection, compactThrough, saveSelection, staleSelection } from './manualCompaction';
@@ -138,8 +138,10 @@ async function source(
     );
   if (topic?.metadata?.harness !== 'go-v1') revoked();
   const thread = threadId ? await readThread(db, caller, topicId, threadId) : undefined;
-  const branch = await branchHead(db, caller, topicId, threadId);
-  const head = await previewHead(db, caller, topicId, threadId, parentMessageId);
+  const [branch, head] = await Promise.all([
+    branchHead(db, caller, topicId, threadId),
+    previewHead(db, caller, topicId, threadId, parentMessageId),
+  ]);
   const inherited =
     !head && thread && ['continuation', 'standalone'].includes(thread.type) ? thread : undefined;
   return {

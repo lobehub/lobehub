@@ -15,7 +15,7 @@ import {
 } from '@/server/services/agentLoop/traceArchive/legacyId';
 import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
 import { publication, traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
-import { archiveSummaries } from '@/server/services/agentLoop/traceArchive/store';
+import { archiveSummaries } from '@/server/services/agentLoop/traceArchive/registry';
 import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import {
@@ -159,7 +159,7 @@ export const agentTraceRouter = router({
   getSnapshotUrl: scopeOperation(true).query(async ({ ctx }) => {
     try {
       const { operation } = ctx;
-      let key = operation.traceS3Key;
+      let key = operation.id.startsWith('op_go_') ? null : operation.traceS3Key;
       if (operation.metadata?.loop) {
         const version = await publication(ctx.serverDB, { operationId: operation.id });
         if (
@@ -174,7 +174,7 @@ export const agentTraceRouter = router({
           });
         }
         key = await hostPhase('trace.export', () =>
-          exportTrace(ctx.serverDB, operation, new FileS3(), version.version),
+          exportTrace(ctx.serverDB, operation, version.version),
         );
       }
 
@@ -308,14 +308,21 @@ export const agentTraceRouter = router({
           // know whether there is a snapshot to fetch.
           data: operations.map(({ traceS3Key, ...operation }) => {
             const trace = archived.get(operation.id);
-            if (!trace) return { ...operation, hasTrace: Boolean(traceS3Key) };
+            if (!trace)
+              return {
+                ...operation,
+                hasTrace: !operation.id.startsWith('op_go_') && Boolean(traceS3Key),
+              };
             return {
               ...operation,
               archiveState: trace.state,
-              legacyTraceId: legacyTraceId(ctx, operation, input.topicId, trace),
+              legacyTraceId: trace.exported
+                ? legacyTraceId(ctx, operation, input.topicId, trace)
+                : undefined,
               coveredSteps: trace.covered,
               traceVersion: trace.version,
-              hasTrace: trace.covered > 0 && ['recording', 'ready'].includes(trace.state),
+              hasTrace: trace.exported,
+              stageSnapshot: trace.exported && trace.state === 'recording',
             };
           }),
           success: true as const,

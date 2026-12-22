@@ -5,8 +5,8 @@ import { expect, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { RegisterRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ParkRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import {
   AcquireRequestSchema,
   CommitRequestSchema,
@@ -18,13 +18,18 @@ import {
 import { GatewayRouteSchema, ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { acceptLoopTurn } from './accept';
-import { register } from './actions';
 import { finalizeAttempt } from './attempts';
-import { submitCommand } from './inbox';
+import { notifyFollowUp } from './inbox';
 import { storePlan } from './plan';
+import { saveProgress } from './progress';
+import { runtimeFixture, testClaim } from './runtime.testHelper';
 import { sha256 } from './state';
 import { readPlan, withLockedTurn } from './transaction';
 import type { TurnStore } from './turnStore';
+
+// Tests using these controls install the mock via a side-effect import
+// of './runtime.testHelper' before services that bind runtimeClient.
+export { runtimeFixture, testClaim };
 
 export function createParkFixture(turnId: string, actionId: string) {
   const checkpoint = toBinary(
@@ -129,14 +134,16 @@ export function createAdmissionFixture(
 
   return send;
 }
-export const acquireRequest = (turnId: string, generation = 1n) =>
+export const acquireRequest = (turnId: string, generation = 1n, epoch = 1n) =>
   create(AcquireRequestSchema, {
+    epoch: testClaim(turnId, generation, undefined, undefined, epoch).epoch,
     turnId,
     generation,
     claimId: 'claim-' + generation,
     workerId: 'worker',
     capabilities: [
       'turn.v1',
+      'execution.redis.v1',
       'sync.v1',
       'park.v1',
       'view.v1',
@@ -195,9 +202,7 @@ export function createTurnFixture({
       );
     };
     const command = (id: string, kind: 'steer' | 'followUp' = 'steer') =>
-      withLockedTurn(db, deployment, turnId, (turn) =>
-        submitCommand(turn, { commandId: id, kind, text: id }, userId),
-      );
+      notifyFollowUp(db, turnId, id, userId, kind === 'steer' ? 'steer' : 'queue');
     const commit = (
       seq: bigint,
       epoch = 1n,
@@ -250,10 +255,20 @@ export async function registerBrowserFixture(
 ) {
   const { turnId, acquired, dispatch, commit } = await fixture(true, undefined, waitInTurn);
   await dispatch();
-  const actionId = 'browser-action',
+  const actionId = 'browser-action-' + turnId,
     argsDigest = Buffer.from(sha256('{}'), 'hex');
-  const registration = create(RegisterRequestSchema, {
+  const call = { id: 'call', name: 'read', argumentsJson: '{}' };
+  const registration = create(SaveProgressRequestSchema, {
     turnId,
+    historyRev: acquired.historyRev,
+    run: {
+      attemptId: 'model-1',
+      iterationNo: 1,
+      requestKey: 'request1',
+      model: acquired.model,
+      provider: acquired.provider,
+      response: { role: 'assistant', id: 'response-1', toolCalls: [call] },
+    },
     epoch: 1n,
     registrationId: 'reg',
     versions: acquired.plan?.versions,
@@ -268,17 +283,14 @@ export async function registerBrowserFixture(
         definitionVersion: 1n,
         dispatchId: 'dispatch',
         argsDigest,
-        call: { id: 'call', name: 'read', argumentsJson: '{}' },
+        call,
+        attemptId: 'model-1',
       },
     ],
   });
-  const registered = await withLockedTurn(db, deployment, turnId, (turn) =>
-    register(turn, registration),
-  );
-  expect(registered.actions[0].status).toEqual('pending');
-  expect(
-    await withLockedTurn(db, deployment, turnId, (turn) => register(turn, registration)),
-  ).toEqual(registered);
+  const registered = await saveProgress(db, deployment, registration);
+  expect(registered.actions[0].status).toBe('pending');
+  expect(await saveProgress(db, deployment, registration)).toEqual(registered);
 
   return { turnId, acquired, commit, actionId, argsDigest, dispatch };
 }
@@ -292,6 +304,7 @@ export async function installBrowserTool(
 ) {
   await withLockedTurn(db, deployment, turnId, async (turn) => {
     const plan = await readPlan(turn);
+    plan.interventionJson = JSON.stringify({ approvalMode: 'manual' });
     plan.tools.push(
       create(ToolDefinitionSchema, {
         name: 'read',

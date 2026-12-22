@@ -367,6 +367,7 @@ export const consumeHeteroSteer = async (
   messageModel: MessageModel,
   params: {
     agentId?: string | null;
+    delegated?: boolean;
     operationId: string;
     parentId: string;
     threadId?: string | null;
@@ -387,6 +388,13 @@ export const consumeHeteroSteer = async (
   const held = await redisService.steerQueue.listHeteroDeliveries<HeteroSteerDelivery>(operationId);
   const delivery = held[messageId];
 
+  if (
+    params.delegated &&
+    (!delivery ||
+      delivery.scope.topicId !== params.topicId ||
+      (delivery.scope.threadId ?? null) !== (params.threadId ?? null))
+  )
+    return;
   if (!delivery) {
     const written = await messageModel.findById(messageId);
     if (written?.role !== 'user' || written.topicId !== params.topicId) return;
@@ -412,7 +420,12 @@ export const consumeHeteroSteer = async (
     operationId,
   };
 
-  if (!(await messageModel.findById(messageId))) {
+  const written = await messageModel.findById(messageId);
+  if (params.delegated && written) return;
+  if (!written) {
+    const queueReceipt: [undefined?, string[]?] = params.delegated
+      ? [undefined, delivery.entryIds ?? [delivery.entryId]]
+      : [];
     await messageModel.create(
       {
         agentId: params.agentId ?? undefined,
@@ -427,6 +440,7 @@ export const consumeHeteroSteer = async (
         topicId: params.topicId,
       } as any,
       messageId,
+      ...queueReceipt,
     );
   }
 
@@ -434,8 +448,10 @@ export const consumeHeteroSteer = async (
     ? await readSteerImages(messageModel, messageId)
     : undefined;
 
-  await ackFollowUps(delivery.scope, delivery);
-  await redisService.steerQueue.removeHeteroDelivery(operationId, messageId);
+  if (!params.delegated) {
+    await ackFollowUps(delivery.scope, delivery);
+    await redisService.steerQueue.removeHeteroDelivery(operationId, messageId);
+  }
 
   return {
     content: delivery.content,

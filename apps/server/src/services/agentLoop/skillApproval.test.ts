@@ -26,7 +26,7 @@ function project(manifest: BuiltinToolManifest, deviceId?: string) {
 }
 
 describe('agent skill authoring policy', () => {
-  it('routes script execution to the selected device under explicit approval', () => {
+  it('routes script execution to the selected device under its declared policy', () => {
     const script = (deviceId?: string) =>
       project(SkillsManifest, deviceId).find((tool) => tool.apiName === 'execScript');
     expect(script()).toMatchObject({ executor: 'adapter' });
@@ -38,7 +38,7 @@ describe('agent skill authoring policy', () => {
       scopes: ['builtin', 'builtin', 'skill.device.v1'],
     });
   });
-  it('only auto-runs the two explicit authoring reads', () => {
+  it('keeps explicit read grants independent of the declared intervention rule', () => {
     const tools = project(SkillsManifest);
     expect(
       tools.filter((tool) => tool.readOnly && !tool.approvalRequired).map((tool) => tool.apiName),
@@ -49,8 +49,9 @@ describe('agent skill authoring policy', () => {
       SkillsApiName.runCommand,
       SkillsApiName.execScript,
     ]) {
+      const rule = SkillsManifest.api.find((api) => api.name === apiName)?.humanIntervention;
       expect(tools.find((tool) => tool.apiName === apiName)).toMatchObject({
-        approvalRequired: true,
+        interventionJson: JSON.stringify(rule ?? null),
         readOnly: false,
       });
     }

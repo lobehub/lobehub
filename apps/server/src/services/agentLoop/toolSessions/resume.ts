@@ -1,8 +1,3 @@
-import {
-  changeInteraction,
-  dueInteractions,
-  interruptInteractions,
-} from '@/database/models/agentTurn/interactions';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult } from '@/libs/mcp/catalog';
 import { type McpContinuation, McpSuspended, McpTaskExpired } from '@/libs/mcp/continuation';
@@ -12,9 +7,16 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { makeReceipt, record } from '../actions';
 import { lockAction, type StoredAction } from '../actionState';
 import { resumeCode } from '../code/run';
+import { executionDeployment } from '../execution';
+import {
+  changeInteraction,
+  dueInteractions,
+  interruptInteractions,
+} from '../execution/interactions';
 import { scheduleCommand } from '../inbox';
 import { decode, type LockedTurn, revoked } from '../state';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from '../transaction';
+import { acknowledge, retry } from '../work';
 import { executeConnector, scopedRun } from './connector';
 import { interactionFor } from './interaction';
 import { open, seal } from './privateState';
@@ -213,7 +215,9 @@ const running = new Map<
 >();
 
 export async function cancelToolSessions(db: LobeChatDatabase, turnId: string) {
-  const due = await db.transaction((tx) => interruptInteractions(tx, turnId));
+  const due = await withLockedTurn(db, executionDeployment(db), turnId, (turn) =>
+    interruptInteractions(turn.db, turnId),
+  );
   // Release a local reader or update even if all scheduler slots are busy.
   // The durable row remains authoritative for a new claimant on any host.
   for (const task of due) {
@@ -233,7 +237,12 @@ export async function drainToolSessions(db: LobeChatDatabase, config: LoopDeploy
   if (capacity <= 0) return;
   const tasks = await dueInteractions(db, config.LOOP_DEPLOYMENT_ID, capacity);
   for (const task of tasks) {
-    if (running.has(task.actionId)) continue;
+    if (running.has(task.actionId)) {
+      // A local abort can still be unwinding when the cancellation wake
+      // becomes due. Yield its lease so the next poll can run it promptly.
+      await retry(db, task.event, 0);
+      continue;
+    }
     // Keep slow peers out of admission, settlement and trace delivery.
     const controller = task.kind === 'mcp' ? new AbortController() : undefined;
     const run =
@@ -250,6 +259,12 @@ export async function drainToolSessions(db: LobeChatDatabase, config: LoopDeploy
       turnId: task.owner,
       version: task.version + 1,
     });
-    void run.catch(() => {}).finally(() => running.delete(task.actionId));
+    void run
+      .then(
+        () => acknowledge(db, task.event),
+        () => retry(db, task.event),
+      )
+      .catch(() => {})
+      .finally(() => running.delete(task.actionId));
   }
 }

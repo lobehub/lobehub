@@ -10,6 +10,7 @@ import type {
   LoopDeviceCredential,
   ToolCallRequestMessage,
 } from '@lobechat/device-gateway-client';
+import { appendAttachedFilesToPrompt } from '@lobechat/heterogeneous-agents';
 import {
   buildHeteroExecStdinPayload,
   HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
@@ -21,6 +22,7 @@ import { z } from 'zod';
 import { CLI_API_KEY_ENV_NAMES } from '../constants/auth';
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
 import { cancelAgentRun, isAgentRunStopRequested, registerAgentRun } from './agentRunRegistry';
+import { forwardSteering } from './delegatedSteering';
 import { DelegatedTransport, type Finish } from './delegatedTransport';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -28,7 +30,8 @@ const input = z
   .object({
     agentType: LocalExecutionHeterogeneousAgentTypeSchema,
     sessionId: z.string().uuid(),
-    prompt: z.string().min(1),
+    prompt: z.string(),
+    fileIds: z.array(z.string().min(1)).optional(),
     systemPrompt: z.string().optional(),
     cwd: z.string().min(1).max(4096).optional(),
     model: z
@@ -99,7 +102,12 @@ export async function runDelegatedAgent(
   )
     throw new Error('Invalid delegated agent request');
   const args = input.parse(JSON.parse(toolCall.arguments));
-  if (Object.values(args).some((value) => value?.includes('\0')))
+  if (
+    (!args.prompt.trim() && !args.fileIds?.length) ||
+    Object.values(args)
+      .flat()
+      .some((value) => value?.includes('\0'))
+  )
     throw new Error('Invalid delegated field');
   const transport = new DelegatedTransport({
     argsDigest: digest(toolCall.arguments),
@@ -110,7 +118,7 @@ export async function runDelegatedAgent(
     sessionId: args.sessionId,
     workspaceId,
   });
-  const topicId = await transport.claim();
+  const { attachments, topicId } = await transport.claim();
   let pending = false;
   let finishReason: Finish = 'error';
   let pid: number | undefined;
@@ -129,11 +137,19 @@ export async function runDelegatedAgent(
     await stopping;
   };
   try {
+    if (args.fileIds?.length) {
+      const received = new Set(
+        [...(attachments?.images ?? []), ...(attachments?.files ?? [])].map((entry) => entry.id),
+      );
+      if (args.fileIds.some((id) => !received.has(id)))
+        throw new Error('External attachments unavailable');
+    }
     const { agentType, cwd, model, prompt, resumeSessionId, systemPrompt } = args;
     const dir = cwd ?? homedir();
     if (!path.isAbsolute(dir)) throw new Error('External working directory must be absolute');
     const stdin = buildHeteroExecStdinPayload({
-      prompt,
+      imageList: attachments?.images,
+      prompt: appendAttachedFilesToPrompt(prompt, attachments?.files),
       systemPrompt,
       isNewSession: !resumeSessionId,
       denyToolPermissions: true,
@@ -170,10 +186,11 @@ export async function runDelegatedAgent(
         cwd: dir,
         detached: true,
         env: { ...env, [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1' },
-        stdio: ['pipe', 'pipe', 'ignore'],
+        stdio: ['pipe', 'pipe', 'ignore', 'ipc'],
         windowsHide: true,
       },
     );
+    forwardSteering(child, transport);
     const exited = new Promise<number | null>((resolve) => {
       child.once('close', (code) => resolve(code));
       child.once('error', () => resolve(null));
@@ -181,7 +198,7 @@ export async function runDelegatedAgent(
     await once(child, 'spawn');
     registerAgentRun(operationId, child);
     pid = child.pid;
-    if (!pid) throw new Error('No external process');
+    if (!pid || !child.stdin || !child.stdout) throw new Error('Missing external process pipes');
     saveTask({
       pid,
       operationId,

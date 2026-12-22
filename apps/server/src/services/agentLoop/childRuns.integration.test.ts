@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { ThreadStatus } from '@lobechat/types';
@@ -7,15 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { toolResults } from '@/database/models/agentTurn/toolRequests';
-import {
-  agentLoopOutbox,
-  agentOperations,
-  agents,
-  threads,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, threads, topics, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
@@ -28,7 +22,8 @@ import { lockAction } from './actionState';
 import { childInvocation } from './childPolicy';
 import { cancelChildren, cancelNamedChild, deliverChild, launchChild } from './childRuns';
 import { childStartPrefix } from './delivery';
-import { clearDeliveries } from './delivery.testHelper';
+import { clearDeliveries, deliveries } from './delivery.testHelper';
+import { readTool } from './execution/toolRequests';
 import { submitCommand } from './inbox';
 import { storePlan } from './plan';
 import { sha256 } from './state';
@@ -202,11 +197,9 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
   ]);
   expect(frames[1].receipt).toBeUndefined();
   await expect(invoke()).rejects.toMatchObject({ code: Code.AlreadyExists });
-  const [event] = await db
-    .select({ id: agentLoopOutbox.eventId })
-    .from(agentLoopOutbox)
-    .where(eq(agentLoopOutbox.eventId, childStartPrefix + actionId));
-  expect(event.id).toEqual(childStartPrefix + actionId);
+  expect(
+    deliveries(turnId).filter((item) => item.eventId === childStartPrefix + actionId),
+  ).toHaveLength(1);
   const source = { kind: 'child' as const, sourceId: actionId, parentTurn: turnId, dispatchId };
   const run = async () => {
     const start = delegate
@@ -226,10 +219,10 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
       params = { ...input, clientIds: undefined, commandId: undefined, interactiveStart: false };
       return start(params);
     };
-    await launchChild(db, deployment, turnId, event.id, exec);
+    await launchChild(db, deployment, turnId, childStartPrefix + actionId, exec);
     expect(params).toBeDefined();
     const retry = vi.fn(exec);
-    await launchChild(db, deployment, turnId, event.id, retry);
+    await launchChild(db, deployment, turnId, childStartPrefix + actionId, retry);
     expect(retry).not.toHaveBeenCalled();
     return createTurnFixture({ db, deployment, userId, store, send: start })(false, params);
   };
@@ -258,7 +251,11 @@ describe('child operation admission and delivery', () => {
       parentTurn: turnId,
       maxRuns: 100,
     });
-    expect(child.acquired.messages.map((message) => message.content)).toEqual(['child task']);
+    const childHistory = child.acquired.messages.filter((message) => message.id.startsWith('msg_'));
+    expect(childHistory).toMatchObject([
+      { role: 'user', content: expect.stringMatching(/^child task\n/) },
+    ]);
+    expect(childHistory[0].content).not.toContain('user input');
     expect(
       child.acquired.plan?.materials.find((item) => item.id === 'parent-context')?.text,
     ).toContain('user input');
@@ -284,12 +281,11 @@ describe('child operation admission and delivery', () => {
       .where(eq(threads.id, op.threadId!));
     expect(thread.status).toBe(ThreadStatus.Completed);
     expect((await readTurn(db, deployment, turnId)).state.acceptedSeq).toBe(2);
-    expect(
-      await db
-        .select({ id: toolResults.actionId })
-        .from(toolResults)
-        .where(eq(toolResults.actionId, actionId)),
-    ).toHaveLength(1);
+    expect(await readTool(db, turnId, actionId)).toMatchObject({
+      actionId,
+      receipt: expect.any(String),
+      acceptedSeq: 2,
+    });
     expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
       status: 'completed',
       waitInTurn: true,

@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import type { LoopViewSnapshot } from '@lobechat/types';
@@ -7,19 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { requestTask } from '@/database/models/agentTurn/modelRequests';
-import { releaseWait, waitRecord } from '@/database/models/agentTurn/waits';
-import {
-  agentLoopOutbox,
-  agentOperations,
-  agents,
-  asyncTasks,
-  messages,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { RecoverySchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   AcquireRequestSchema,
   CommitRequestSchema,
@@ -31,11 +22,16 @@ import {
 
 import { finalizeAttempt } from './attempts';
 import { parkedContext, recentAttempts } from './contextAttempts';
+import { bindRuntime, connection, records } from './execution';
+import { registerRequest } from './execution/modelRequests';
+import { releaseWait, waitRecord } from './execution/waits';
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
 import { parkedView, readParkedView } from './parkedView';
-import { encode, loopState, sha256 } from './state';
-import { withLockedTurn } from './transaction';
+import { type LoopState, loopState, sha256 } from './state';
+import { archiveRoot } from './traceDestination';
+import { withLockedTurn, writeState } from './transaction';
+import { runtimeFixture, testClaim } from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({ releaseAgentRunSlot: vi.fn() }));
@@ -55,6 +51,7 @@ const store = new TurnStore(db, deployment);
 const operation = async () =>
   (await db.select().from(agentOperations).where(eq(agentOperations.id, 'turn')))[0];
 const acquire = create(AcquireRequestSchema, {
+  epoch: 1n,
   claimId: 'one',
   generation: 1n,
   turnId: 'turn',
@@ -73,7 +70,7 @@ const dispatch = create(StreamModelRequestSchema, {
   systemRole: 'role',
   turnId: 'turn',
 });
-function commit(interrupted = false, seal?: { traceSealStatus: string; traceSeq: bigint }) {
+function commit(interrupted = false) {
   const result = create(
     ModelResultSchema,
     interrupted
@@ -95,7 +92,6 @@ function commit(interrupted = false, seal?: { traceSealStatus: string; traceSeq:
           },
         },
   );
-  if (seal) Object.assign(result, seal);
   return create(CommitRequestSchema, {
     commitId: 'commit',
     delta: { case: 'result', value: result },
@@ -108,7 +104,9 @@ function commit(interrupted = false, seal?: { traceSealStatus: string; traceSeq:
 }
 
 beforeEach(async () => {
-  vi.resetAllMocks();
+  vi.clearAllMocks();
+  bindRuntime(db, deployment);
+  testClaim('turn', 1n, 'one', 'worker');
   await db.insert(users).values({ id: 'user' });
   await db.insert(agents).values({ id: 'agent', userId: 'user' });
   await db.insert(topics).values({
@@ -116,7 +114,7 @@ beforeEach(async () => {
     id: 'topic',
     metadata: {
       harness: 'go-v1',
-      runningOperation: { assistantMessageId: 'reply', engine: 'go-v1', operationId: 'turn' },
+      runningOperation: { assistantMessageId: 'reply-turn', engine: 'go-v1', operationId: 'turn' },
     },
     status: 'running',
     userId: 'user',
@@ -127,7 +125,7 @@ beforeEach(async () => {
     { ...base, id: 'a', role: 'assistant', parentId: 'q', content: 'answer' },
     { ...base, id: 'sibling', role: 'assistant', parentId: 'q', content: 'different branch' },
     { ...base, id: 'prompt', role: 'user', parentId: 'a', content: 'more' },
-    { ...base, id: 'reply', role: 'assistant', parentId: 'prompt', content: '...' },
+    { ...base, id: 'reply-turn', role: 'assistant', parentId: 'prompt', content: '...' },
   ]);
   await db.insert(agentOperations).values({
     ...base,
@@ -135,10 +133,10 @@ beforeEach(async () => {
     id: 'turn',
     model: 'model',
     provider: 'provider',
-    status: 'idle',
+    status: 'running',
     metadata: {
       loop: {
-        assistantMessageId: 'reply',
+        assistantMessageId: 'reply-turn',
         commandDigest: 'command',
         deploymentId: 'loop-test',
         pending: true,
@@ -150,10 +148,11 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, 'turn'));
   await db.delete(agentOperations).where(eq(agentOperations.id, 'turn'));
   await db.delete(users).where(eq(users.id, 'user'));
 });
+
+const current = async () => (await records(db, 'turn', 1n).get<LoopState>('head', 'state'))?.data;
 
 describe('durable single-model turn', () => {
   it.each([0, 1, 2])(
@@ -175,37 +174,43 @@ describe('durable single-model turn', () => {
     withLockedTurn(db, deployment, 'turn', (turn) =>
       submitCommand(turn, { kind: 'stop', commandId: 'stop:turn' }, actor),
     );
-  it('keeps a live pre-upgrade attempt on its original generation and cursor', async () => {
+  it('keeps the original generation and applies a stop only after its cursor has been consumed', async () => {
     await store.acquire(acquire);
     await store.dispatch(dispatch);
-    // Only a first-generation worker has an implicit epoch/revision.
-    const oldState = { ...loopState(await operation(), 'loop-test') };
-    delete oldState.epoch;
-    delete oldState.historyRev;
-    await db
-      .update(agentOperations)
-      .set({ metadata: { loop: oldState } })
-      .where(eq(agentOperations.id, 'turn'));
     await expect(stop('other')).rejects.toMatchObject({ code: Code.FailedPrecondition });
-    expect(await stop()).toMatchObject({ eventId: 'turn:stop:one', result: { acceptedSeq: 1 } });
+    expect((await stop()).result.acceptedSeq).toBe(2);
     expect((await stop()).result.duplicate).toBe(true);
-    expect(await store.commit(commit())).toMatchObject({
-      finalEventId: 'turn:2',
-      committedRevision: 2n,
-    });
-    await store.commit(commit());
+    await expect(store.commit(commit())).rejects.toMatchObject({ code: Code.Aborted });
+    const terminal = { ...commit(), seenSeq: 2n };
+    const receipt = await store.commit(terminal);
+    expect(await store.commit(terminal)).toEqual(receipt);
     expect(await operation()).toMatchObject({ status: 'interrupted', totalTokens: 3, llmCalls: 1 });
-    const [event] = await db
-      .select({ ackAt: agentLoopOutbox.ackAt })
-      .from(agentLoopOutbox)
-      .where(eq(agentLoopOutbox.eventId, 'turn:stop:one'));
-    expect(event.ackAt).not.toBeNull();
     expect(releaseAgentRunSlot).toHaveBeenCalledTimes(1);
   });
-  it.each([true, false])('fences an old stop before dispatch, claimed=%s', async (claimed) => {
-    if (claimed) await store.acquire(acquire);
+  it('recovers a lost stop acknowledgement from the scheduler before any new dispatch', async () => {
+    await store.acquire(acquire);
+    const client = connection(db).dispatch;
+    const append = client.append.bind(client);
+    const lost = vi.spyOn(client, 'append').mockImplementationOnce(async (input) => {
+      await append(input);
+      throw new Error('lost reply');
+    });
+    try {
+      await expect(stop()).rejects.toThrow('lost reply');
+      await expect(store.dispatch(dispatch)).rejects.toThrow();
+      expect((await stop()).result).toMatchObject({ duplicate: true, acceptedSeq: 2 });
+      expect(runtimeFixture.commands.get('turn')?.size).toBe(1);
+      await store.commit({ ...commit(true), seenSeq: 2n });
+      expect((await operation()).status).toBe('interrupted');
+    } finally {
+      lost.mockRestore();
+    }
+  });
+  it('fences a confirmed stop before any provider dispatch', async () => {
+    await store.acquire(acquire);
     await stop();
-    if (claimed) await store.commit(commit(true));
+    await expect(store.dispatch(dispatch)).rejects.toThrow();
+    await store.commit({ ...commit(true), seenSeq: 2n });
     await store.settle('turn');
     expect(await operation()).toMatchObject({ status: 'interrupted', llmCalls: 0, stepCount: 0 });
     expect((await store.acquire(acquire)).settled).toBe(true);
@@ -234,39 +239,34 @@ describe('durable single-model turn', () => {
     );
   });
 
-  it.each([
-    ['full', 'done', 2, 1, 'done'],
-    ['full', 'error', 2, 1, undefined],
-    ['full', 'arbitrary', 2, 1, undefined],
-    ['full', '', 2, 1, undefined],
-    ['full', 'done', 1, 2, undefined],
-    ['full', 'done', 0, 0, undefined],
-    ['off', 'done', 2, 1, undefined],
-  ] as const)(
-    'binds only a valid seal to Commit (%s, %s, %i after %i)',
-    async (tracePolicy, traceSealStatus, end, prior, expected) => {
-      const { metadata } = await operation();
-      const state = loopState({ metadata }, 'loop-test')!;
-      await db
-        .update(agentOperations)
-        .set({
-          metadata: { loop: { ...state, tracePolicy, traceSeq: prior } },
-        })
-        .where(eq(agentOperations.id, 'turn'));
+  it('commits without diagnostic payloads or a host-owned trace seal', async () => {
+    await store.acquire(acquire);
+    await store.dispatch(dispatch);
+    const ack = await store.commit(commit());
+    expect(JSON.parse(ack.summaryJson)).toMatchObject({ operationId: 'turn', totalTokens: 3 });
+    const row = await operation();
+    expect(row.metadata?.loop).not.toHaveProperty('traceSeq');
+    expect(row.metadata).not.toHaveProperty('loopTrace');
+    expect(row.traceS3Key).toBeNull();
+    expect(runtimeFixture.attachSignals).not.toHaveBeenCalled();
+  });
+  it.each([true, false])(
+    'stores only a tenant-bound first snapshot during terminal commit (bound=%s)',
+    async (bound) => {
       await store.acquire(acquire);
       await store.dispatch(dispatch);
-      const req = commit(false, { traceSealStatus, traceSeq: BigInt(end) });
-      const receipt = await store.commit(req);
-      expect(await store.commit(req)).toEqual(receipt);
-      const row = await operation();
-      expect(row.status).toBe('done');
-      expect(loopState(row, 'loop-test')?.traceSealStatus).toBe(expected);
-      await expect(
-        store.commit(commit(false, { traceSealStatus: 'invalid', traceSeq: BigInt(end) })),
-      ).rejects.toMatchObject({ code: Code.FailedPrecondition });
+      const prefix = archiveRoot(JSON.stringify([null, 'user']), 'turn');
+      await withLockedTurn(db, deployment, 'turn', (turn) =>
+        writeState(turn, {
+          ...turn.state,
+          tracePolicy: 'full',
+          traceRef: bound ? prefix : 'foreign/',
+        }),
+      );
+      await store.commit(commit());
+      expect((await operation()).traceS3Key).toBe(bound ? prefix + 'snapshot.json.zst' : null);
     },
   );
-
   it('persists exactly one answer, usage and receipt, even after a lost Commit response', async () => {
     await store.acquire(acquire);
     await store.dispatch(dispatch);
@@ -292,7 +292,7 @@ describe('durable single-model turn', () => {
     });
     expect(row.usage).not.toHaveProperty('secret');
     expect(loopState(row, 'loop-test')).toMatchObject({ pending: false, phase: 'committed' });
-    const [reply] = await db.select().from(messages).where(eq(messages.id, 'reply'));
+    const [reply] = await db.select().from(messages).where(eq(messages.id, 'reply-turn'));
     expect(reply).toMatchObject({
       content: 'final',
       reasoning: { content: 'reason' },
@@ -314,7 +314,7 @@ describe('durable single-model turn', () => {
       await store.acquire(acquire);
       if (sent) await store.dispatch(dispatch);
       await store.commit(commit(true));
-      expect(loopState(await operation(), 'loop-test')).toMatchObject({
+      expect(await current()).toMatchObject({
         needsReconciliation: sent,
         phase: 'committed',
       });
@@ -335,10 +335,11 @@ describe('durable single-model turn', () => {
           .from(agentOperations)
           .where(eq(agentOperations.id, 'turn'))
           .for('update', { noWait: true });
-        expect(loopState(source, 'loop-test')).toMatchObject({ pending: true, phase: 'committed' });
+        expect(source.status).toBe('done');
+        expect(await current()).toMatchObject({ pending: true, phase: 'committed' });
       });
       await store.commit(commit());
-      expect(loopState(await operation(), 'loop-test')).toMatchObject({ pending: false });
+      expect(await current()).toMatchObject({ pending: false });
     },
   );
   it('recovers failed settlement without touching the provider or losing the answer', async () => {
@@ -346,24 +347,13 @@ describe('durable single-model turn', () => {
     await store.dispatch(dispatch);
     vi.mocked(settleAgentRunFee).mockRejectedValueOnce(new Error('temporary failure'));
     await expect(store.commit(commit())).rejects.toThrow('temporary failure');
-    expect(loopState(await operation(), 'loop-test')).toMatchObject({
+    expect(await current()).toMatchObject({
       pending: true,
       phase: 'committed',
     });
-    // The outbox defaults and retry leases use the database clock. Simulate
-    // a recovering host behind that clock, without moving the actual leases.
-    // PGlite uses the same JS Date as the caller, so exercising this skew
-    // requires the server-backed database with its own independent clock.
-    if (process.env.TEST_SERVER_DB === '1') {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(Date.now() - 60_000);
-    }
-    try {
-      await drainOutbox(db, deployment);
-    } finally {
-      if (vi.isFakeTimers()) vi.useRealTimers();
-    }
-    expect(loopState(await operation(), 'loop-test')).toMatchObject({ pending: false });
+    // Redis claims have an independent clock and survive an API retry.
+    await drainOutbox(db, deployment);
+    expect(await current()).toMatchObject({ pending: false });
     expect(settleAgentRunFee).toHaveBeenCalledTimes(2);
   });
 });
@@ -396,7 +386,7 @@ describe('parked view recovery', () => {
         epoch: turn.state.epoch,
         generation: turn.state.generation,
         historyRev: turn.state.historyRev,
-        messageId: 'reply',
+        messageId: 'reply-turn',
         operationId: 'turn',
         pendingActions: [],
         scope,
@@ -408,39 +398,20 @@ describe('parked view recovery', () => {
       return readParkedView(turn, base);
     });
 
-  async function insert(legacy: boolean) {
+  async function insert(withoutView: boolean) {
     const state = loopState(await operation(), 'loop-test')!;
-    const checkpoint = toBinary(
-      RecoveryDeltaSchema,
-      create(RecoveryDeltaSchema, {
-        ...delta,
-        historyRev: BigInt(state.historyRev),
+    await withLockedTurn(db, deployment, 'turn', (turn) =>
+      waitRecord(turn.db, {
+        deadline: new Date(Date.now() + 60_000),
+        deploymentId: state.deploymentId,
+        digest: 'park',
+        epoch: state.epoch,
+        parkId: 'park',
+        parkedView: withoutView ? null : parkedView(delta),
+        seenSeq: state.acceptedSeq,
+        turnId: 'turn',
+        waitFor: ['pending'],
       }),
-    );
-    await db.insert(asyncTasks).values(
-      waitRecord(
-        { userId: 'user' },
-        {
-          deadline: new Date(Date.now() + 60_000),
-          deploymentId: state.deploymentId,
-          digest: 'park',
-          epoch: state.epoch,
-          parkId: 'park',
-          parkedView: legacy ? null : parkedView(delta),
-          recovery: legacy
-            ? encode(
-                RecoverySchema,
-                create(RecoverySchema, {
-                  checkpoint,
-                  digest: Buffer.from(sha256(checkpoint), 'hex'),
-                }),
-              )
-            : 'intentionally not a recovery record',
-          seenSeq: state.acceptedSeq,
-          turnId: 'turn',
-          waitFor: ['pending'],
-        },
-      ),
     );
   }
 
@@ -458,21 +429,16 @@ describe('parked view recovery', () => {
     expect(publicView).toMatchObject({ text: '', viewSeq: 3 });
     expect(publicView).not.toHaveProperty('attemptId');
     expect(publicView).not.toHaveProperty('context');
-    await releaseWait(db, 'turn');
+    await withLockedTurn(db, deployment, 'turn', (turn) => releaseWait(turn.db, 'turn'));
     await expect(read('owner')).rejects.toMatchObject({ code: Code.Aborted });
     await expect(read('workspace')).rejects.toMatchObject({ code: Code.Aborted });
   });
 
-  it('decodes a pre-projection wait only for its owner', async () => {
+  it('rejects a missing projection for both audiences without reading a private checkpoint', async () => {
     await insert(true);
-    await expect(read('workspace')).resolves.toMatchObject({ text: '', viewSeq: 0 });
-    await expect(read('owner')).resolves.toMatchObject({
-      attemptId: 'last',
-      text: 'private draft',
-      viewSeq: 10,
-    });
+    for (const scope of ['owner', 'workspace'])
+      await expect(read(scope)).rejects.toMatchObject({ code: Code.Aborted });
   });
-
   it.each(['viewSeq', 'publicViewSeq'])('rejects an unsafe %s for the final frame', (key) => {
     expect(() => parkedView({ ...delta, [key]: BigInt(Number.MAX_SAFE_INTEGER) })).toThrow(
       'Invalid turn request',
@@ -495,15 +461,22 @@ describe('context attempt history', () => {
     status: 'dispatched' as const,
   });
   it('keeps a refusal, partial response, missing output and a later reservation separate', async () => {
-    await db
-      .insert(asyncTasks)
-      .values(
-        [row(1), row(2), { ...row(3), iterationNo: 2 }, { ...row(4), iterationNo: 2 }].map(
-          (value) => requestTask({ userId: 'user' }, value),
-        ),
-      );
+    await withLockedTurn(db, deployment, 'turn', async (turn) => {
+      for (const item of [
+        row(1),
+        row(2),
+        { ...row(3), iterationNo: 2 },
+        { ...row(4), iterationNo: 2 },
+      ])
+        await registerRequest(turn, item);
+    });
     const req = (n: number) =>
-      create(StreamModelRequestSchema, { ...dispatch, attemptId: 'try-' + n });
+      create(StreamModelRequestSchema, {
+        ...dispatch,
+        attemptId: 'try-' + n,
+        requestKey: 'request-' + n,
+        iterationNo: n <= 2 ? 1 : 2,
+      });
     await finalizeAttempt(db, req(1), 'failed', undefined, undefined, undefined, 'rejected');
     await finalizeAttempt(
       db,
@@ -552,19 +525,15 @@ describe('context attempt history', () => {
     expect(JSON.stringify(attempts)).not.toMatch(/private|request-/);
   });
   it('numbers attempts before clipping the window and preserves genuine zeros', async () => {
-    await db.insert(asyncTasks).values(
-      Array.from({ length: 12 }, (_, n) =>
-        requestTask(
-          { userId: 'user' },
-          {
-            ...row(n + 1),
-            usage: { totalInputTokens: 0 },
-            status: 'failed' as const,
-            disposition: 'not_sent' as const,
-          },
-        ),
-      ),
-    );
+    await withLockedTurn(db, deployment, 'turn', async (turn) => {
+      for (let n = 1; n <= 12; n++)
+        await registerRequest(turn, {
+          ...row(n),
+          usage: { totalInputTokens: 0 },
+          status: 'failed',
+          disposition: 'not_sent',
+        });
+    });
     const { attempts, moreAttempts } = await read();
     expect(moreAttempts).toBe(true);
     expect(attempts).toHaveLength(8);

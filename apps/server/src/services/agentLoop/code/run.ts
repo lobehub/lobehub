@@ -1,12 +1,12 @@
-import { changeInteraction, putInteraction } from '@/database/models/agentTurn/interactions';
 import type { LobeChatDatabase } from '@/database/type';
 import { McpSuspended } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { HeteroToolBridgeError, type HeteroToolRun } from '@/server/services/heteroToolBridge';
 
-import { makeReceipt, record } from '../actions';
+import { makeReceipt, record, stageAdapterReceipt } from '../actions';
 import { lockAction } from '../actionState';
+import { changeInteraction, putInteraction } from '../execution/interactions';
 import { scheduleCommand } from '../inbox';
 import { fenced, revoked, sha256 } from '../state';
 import { executeConnector, scopedRun } from '../toolSessions/connector';
@@ -59,7 +59,7 @@ const interrupted = {
   content: 'Code execution stopped. Check the recorded child calls before continuing.',
 };
 
-async function settle(scope: CodeRun, version: number, result: Result) {
+async function settle(scope: CodeRun, version: number, result: Result, inline = false) {
   const { db, deployment, turnId, actionId } = scope;
   const final = await withLockedTurn(db, deployment, turnId, async (turn) => {
     const action = await lockAction(turn, actionId);
@@ -94,6 +94,10 @@ async function settle(scope: CodeRun, version: number, result: Result) {
       action.dispatchedAt.getTime(),
       Date.now(),
     );
+    if (inline) {
+      await stageAdapterReceipt(turn, action, receipt);
+      return { receipt, eventId: undefined };
+    }
     const { eventId } = await record(turn, action, receipt);
     return { eventId, receipt };
   });
@@ -148,7 +152,7 @@ export async function runCode(scope: CodeRun, args: string, signal: AbortSignal)
     if (error instanceof McpSuspended) throw error;
     result = interrupted;
   }
-  const receipt = await settle(scope, 1, result);
+  const receipt = await settle(scope, 1, result, true);
   if (!receipt) fenced();
   return receipt;
 }

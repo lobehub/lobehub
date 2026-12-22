@@ -3,8 +3,6 @@ import { isShareToolApiGranted } from '@lobechat/const';
 
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
-import { type BuiltinEvidence } from '@/database/models/agentTurn/toolRequests';
-import { changeTool } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult, McpDispatch } from '@/libs/mcp/catalog';
 import { McpSuspended } from '@/libs/mcp/continuation';
@@ -20,13 +18,15 @@ import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
 import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
-import { makeReceipt, receive, record, verifyGrant } from './actions';
+import { makeReceipt, stageAdapterReceipt, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { builtinContext, collectBuiltinEvidence } from './builtinContext';
 import { cancelNamedChild } from './childRuns';
 import { runCode } from './code/run';
 import { enqueueChild } from './delivery';
 import { isSkillScript } from './deviceSkill';
+import { type BuiltinEvidence } from './execution/toolRequests';
+import { changeTool } from './execution/toolRequests';
 import { refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
@@ -40,12 +40,7 @@ import {
   withLockedTurn,
 } from './transaction';
 
-async function begin(
-  db: LobeChatDatabase,
-  config: LoopDeployment,
-  request: InvokeToolRequest,
-  signal: AbortSignal,
-) {
+async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
   return withLockedTurn(db, config, request.turnId, async (turn) => {
     const { db: tx, row, state } = turn;
     assertEpoch(state, request.epoch);
@@ -124,6 +119,7 @@ async function begin(
     let activationReceipt;
     if (isCatalogTool(tool)) {
       const activation: Activation = {
+        callId: proposal.call.id,
         apiName: tool.apiName,
         argumentsJson: proposal.call.argumentsJson,
       };
@@ -139,10 +135,7 @@ async function begin(
         dispatchedAt.getTime(),
         Date.now(),
       );
-      await record(turn, { ...stored, dispatchedAt }, activationReceipt, undefined, {
-        epoch: request.epoch,
-        signal,
-      });
+      await stageAdapterReceipt(turn, { ...stored, dispatchedAt }, activationReceipt);
     }
     const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
     if (startChild) await enqueueChild(turn, stored.id);
@@ -240,7 +233,7 @@ export async function* invokeTool(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  const input = await begin(db, config, request, signal);
+  const input = await begin(db, config, request);
   const { actionId, dispatchId } = request;
   if (input.startChild || input.activationReceipt) {
     yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
@@ -250,7 +243,6 @@ export async function* invokeTool(
       dispatchId,
       seq: 2n,
       receipt: input.activationReceipt,
-      receiptPersisted: !!input.activationReceipt,
     });
     return;
   }
@@ -303,18 +295,11 @@ export async function* invokeTool(
         Date.now(),
       );
     }
-    await receive(
-      db,
-      config,
-      {
-        ...request,
-        $typeName: 'lobehub.loop.v1.RecordReceiptRequest',
-        receipt,
-      },
-      app,
-      signal,
-      evidence,
-    );
+    await withLockedTurn(db, config, request.turnId, async (turn) => {
+      const stored = await lockAction(turn, actionId);
+      verifyGrant(config, stored, request.grant);
+      await stageAdapterReceipt(turn, stored, receipt, app, evidence);
+    });
     return receipt;
   })();
   // Persist even if the caller disconnects while a side effect is in flight.
@@ -331,15 +316,13 @@ export async function* invokeTool(
       seq: ++seq,
       progress: update,
     });
-  // All non-empty adapter receipts have passed the durable host write,
-  // including code execution. Suspended and delegated calls stay pending.
-  const persisted = await finished;
+  // Go accepts the command before asking the host to write business rows.
+  const completed = await finished;
   yield create(InvokeToolResponseSchema, {
     accepted: true,
     complete: true,
     dispatchId,
-    receipt: persisted,
-    receiptPersisted: !!persisted,
+    receipt: completed,
     seq: ++seq,
   });
 }

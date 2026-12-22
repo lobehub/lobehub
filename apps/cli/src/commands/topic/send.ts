@@ -12,7 +12,7 @@ import { generateEntityId } from '@lobechat/utils/entityId';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
-import { queueLoopFollowUp, readLoopThread, startCliTurn } from '../../api/agentLoop';
+import { startCliTurn } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
@@ -107,47 +107,20 @@ export const sendToConversation = async (
   const loop = topic.metadata?.harness === 'go-v1';
   let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
-    if (loop) {
-      const current =
-        attempt === 0 ? topic : await client.topic.getTopicDetail.query({ id: topicId });
-      if (current?.agentId !== topic.agentId || current.metadata?.harness !== 'go-v1') {
-        throw new Error(`Topic ${topicId} changed while sending. Refresh the conversation.`);
-      }
-      const active = current.metadata.runningOperation;
-      const running = threadId
-        ? await readLoopThread(topic.agentId, topicId, threadId, params.workspaceId)
-        : active?.threadId
-          ? undefined
-          : active;
-      if (running) {
-        if (running.engine !== 'go-v1' || running.heteroType)
-          throw new Error(`Wait for the current turn of ${topicId} to finish before sending.`);
-        const queued = await queueLoopFollowUp(
-          running.turnId ?? running.operationId,
-          {
-            commandId: entryId,
-            generation: running.generation,
-            kind: 'followUp',
-            sourceOperationId,
-            text: content,
-          },
-          params.workspaceId,
-        );
-        if (queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
-        continue;
-      }
-    } else {
-      const queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
-      if (queued.queued) {
-        return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
-      }
-      if (queued.reason !== 'idle') {
-        throw new Error(
-          queued.reason === 'full'
-            ? `Topic ${topicId} already has too many messages waiting behind its running turn; try again after it finishes.`
-            : `Could not queue the message behind the running turn of ${topicId}; try again.`,
-        );
-      }
+    try {
+      const result = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
+      if (result.queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
+      // A definite idle/full/unavailable result means this entry was not stored.
+      // The non-superseding direct start below still cannot interrupt a busy turn.
+    } catch (error) {
+      const code = (error as { data?: { code?: string } })?.data?.code;
+      if (
+        attempt + 1 >= MAX_DELIVERY_ATTEMPTS ||
+        (code && !['SERVICE_UNAVAILABLE', 'BAD_GATEWAY', 'TIMEOUT'].includes(code))
+      )
+        throw error;
+      // An uncertain append may have landed. Retry only with the same entry ID.
+      continue;
     }
     try {
       started = await client.aiAgent.execAgent.mutate({

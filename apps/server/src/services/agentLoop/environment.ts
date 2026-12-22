@@ -1,7 +1,8 @@
 import { create } from '@bufbuild/protobuf';
 import { WORKSPACE_SLUG_MAX, WORKSPACE_SLUG_PATTERN } from '@lobechat/const';
+import { formatAgentSenderHeader, SentAtInjector } from '@lobechat/context-engine';
 import { agentIdentityPrompt, formatSentAtTag, workspaceContextPrompt } from '@lobechat/prompts';
-import { SentAtMetadataSchema } from '@lobechat/types';
+import { AgentSenderMetadataSchema, SentAtMetadataSchema } from '@lobechat/types';
 
 import { WorkspaceModel } from '@/database/models/workspace';
 import { appEnv } from '@/envs/app';
@@ -51,4 +52,32 @@ export function messageTimestamp(id: string, metadata: unknown) {
   if (!text) return;
   const value = { id: 'sent-at:' + id, origin: 'sent-at', kind: 'text', text };
   return create(MaterialSchema, { ...value, version: version(value) });
+}
+
+/** A steer joins the existing invocation after the frozen system prompt.
+ * The same per-user providers must run here as on the next history read. */
+export async function renderFollowUp(id: string, content: string, metadata: unknown) {
+  if (!metadata || typeof metadata !== 'object') return content;
+  const sender = AgentSenderMetadataSchema.safeParse(
+    'agentSender' in metadata ? metadata.agentSender : undefined,
+  );
+  const sent = SentAtMetadataSchema.safeParse('sentAt' in metadata ? metadata.sentAt : undefined);
+  if (sender.success) {
+    const link = 'loopLink' in metadata ? metadata.loopLink : undefined;
+    const canRunLhCommand =
+      !!link &&
+      typeof link === 'object' &&
+      'canRunLhCommand' in link &&
+      link.canRunLhCommand === true;
+    content = formatAgentSenderHeader(id, sender.data, { canRunLhCommand }) + '\n\n' + content;
+  }
+  if (!sent.success) return content;
+  const result = await new SentAtInjector({ enabled: true }).process({
+    initialState: { messages: [] },
+    isAborted: false,
+    metadata: {},
+    messages: [{ id, role: 'user', content, metadata: { sentAt: sent.data } }],
+  });
+  const text = result.messages[0].content;
+  return typeof text === 'string' ? text : content;
 }

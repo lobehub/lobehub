@@ -2,7 +2,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { putInteraction } from '@/database/models/agentTurn/interactions';
 import type { LobeChatDatabase } from '@/database/type';
 import type { DeviceMcpInvocation } from '@/libs/mcp/catalog';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -10,6 +9,7 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 
 import { grantFor } from '../actions';
 import { lockAction } from '../actionState';
+import { putInteraction } from '../execution/interactions';
 import { decode, fenced, reused, revoked, type Scope, sha256 } from '../state';
 import { readCurrentPlan, withLockedTurn } from '../transaction';
 import { authorizeProjection } from '../views';

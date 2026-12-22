@@ -11,6 +11,7 @@ import urlJoin from 'url-join';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { legacyOperation } from '@/database/utils/operationSource';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 import { QueueService } from '@/server/services/queue';
 
@@ -233,6 +234,7 @@ export class StaleOperationReaper {
       .where(
         and(
           eq(agentOperations.status, 'running'),
+          legacyOperation(),
           isNotNull(agentOperations.topicId),
           isNull(agentOperations.threadId),
           isNull(agentOperations.parentOperationId),
@@ -302,6 +304,7 @@ export class StaleOperationReaper {
         .where(
           and(
             eq(agentOperations.status, 'running'),
+            legacyOperation(),
             lt(agentOperations.updatedAt, staleBefore),
             // See DEFAULT_LOOKBACK_MS: without this floor the oldest-first
             // window is permanently filled by long-dead rows.

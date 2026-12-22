@@ -57,34 +57,6 @@ const broken = (): never => {
   throw new PoolIntegrityError();
 };
 
-// The index contains hashes and list edges only. In particular, a new
-// message or tool definition stays in its original private segment.
-export function indexContext(ce?: Context) {
-  if (!ce?.pool && !ce?.inputRefs && !ce?.outputRef) return null;
-  if (
-    Object.keys(ce.pool ?? {}).length > maxValues ||
-    Object.keys(ce.inputRefs ?? {}).length > maxInputs
-  )
-    return broken();
-  const entries = Object.entries(ce.pool ?? {}).map(([name, value]) => [
-    digest(name),
-    digest(JSON.stringify(value)),
-  ]);
-  const inputs = Object.values(ce.inputRefs ?? {}).map((key) => digest(key));
-  const output = ce.outputRef === undefined ? undefined : digest(ce.outputRef);
-  const node =
-    ce.outputRef && Object.hasOwn(ce.pool ?? {}, ce.outputRef)
-      ? list.parse(ce.pool![ce.outputRef])
-      : undefined;
-  return {
-    entries,
-    inputs,
-    output,
-    version: 1,
-    list: node && { base: node.base && digest(node.base), refs: node.refs.map((id) => digest(id)) },
-  };
-}
-
 // One tuple per step. The range [start, seq] joins consecutive list
 // nodes whose message values are local. Earlier message and parameter
 // owners are direct pointers, not their own unrelated list histories.
@@ -194,44 +166,4 @@ export function expandStep<T extends StepSnapshot>(
     input,
     Array.isArray(input.tools) ? input.tools : undefined,
   );
-}
-
-// Legacy CLI readers use context.payload for generation parameters and
-// inherit the last recorded tools array. Keep the pooled messages intact
-// and only repeat definitions when they change, including an explicit reset.
-export function legacyCalls(
-  coldRead: (seq: number, ids: string[]) => Promise<Map<string, unknown>>,
-) {
-  const parameters = new Map<string, unknown>();
-  let previousTools: string | undefined;
-  return async <T extends StepSnapshot>(step: T): Promise<T> => {
-    const ce = step.contextEngine;
-    if (!ce?.inputRefs) return step;
-    // Different request keys may share one interned value (e.g. 0). Keep
-    // input parameters only, never the growing list of message bodies.
-    for (const id of Object.values(ce.inputRefs)) {
-      if (Object.hasOwn(ce.pool ?? {}, id)) parameters.set(id, ce.pool![id]);
-    }
-    const refs = ce.inputRefs;
-    const keys = [...MODEL_GENERATION_KEYS, 'tools'].filter((key) => Object.hasOwn(refs, key));
-    const missing = new Set(keys.map((key) => refs[key]).filter((id) => !parameters.has(id)));
-    if (missing.size) {
-      const extra = await coldRead(step.stepIndex + 1, [...missing]);
-      for (const id of missing) {
-        if (!extra.has(id)) return broken();
-        parameters.set(id, extra.get(id));
-      }
-    }
-    const input: Record<string, unknown> = Object.create(null);
-    for (const key of keys) input[key] = parameters.get(refs[key]);
-    const id = Object.hasOwn(ce.inputRefs, 'tools') ? ce.inputRefs.tools : undefined;
-    const changed = id !== previousTools;
-    previousTools = id;
-    if (id && !Array.isArray(input.tools)) return broken();
-    return withPayload(
-      step,
-      input,
-      changed ? ((input.tools as unknown[] | undefined) ?? []) : undefined,
-    );
-  };
 }

@@ -11,6 +11,7 @@ import * as schema from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
+import { runtimeFixture } from './runtime.testHelper';
 import { createAdmissionFixture, createTurnFixture } from './turnFixture';
 import { TurnStore } from './turnStore';
 
@@ -31,14 +32,7 @@ export async function profileWorkspace(connectionString: string, base: LoopDeplo
   const pool = new Pool({ connectionString, application_name: app, max: size });
   const monitor = new Pool({ connectionString, max: 1 });
   const db = drizzle(pool, { schema }) as unknown as LobeChatDatabase;
-  const {
-    users,
-    agentOperations: ops,
-    messages,
-    topics,
-    asyncTasks,
-    agentLoopOutbox: jobs,
-  } = schema;
+  const { users, agentOperations: ops, messages, topics } = schema;
   const workspaceId = 'hot-workspace',
     agentId = 'hot-agent';
   const members = Array.from({ length: size }, (_, i) => 'hot-member-' + (i + 2));
@@ -98,14 +92,10 @@ export async function profileWorkspace(connectionString: string, base: LoopDeplo
         if (!end) await delay(10);
       } while (!end);
     })();
-    const nTickets = async () =>
-      (
-        await db
-          .select({ id: jobs.id })
-          .from(jobs)
-          .where(and(eq(jobs.deploymentId, app), eq(jobs.kind, 'admission')))
-      ).length;
-    const before = await nTickets();
+    const nTickets = () =>
+      [...runtimeFixture.scheduled.values()].filter((row) => row.queue === 'admission').length;
+    const before = nTickets();
+    const admittedTurns = new Set<string>();
     const gate = Promise.withResolvers<void>();
     let done = 0;
     const t0 = performance.now();
@@ -121,6 +111,13 @@ export async function profileWorkspace(connectionString: string, base: LoopDeplo
           try {
             const admitted = await req.send();
             accepted = performance.now();
+            // Settlement removes the admission lease. Observe it while the
+            // winner is still live and verify removal after all commits.
+            const leases = [...runtimeFixture.scheduled.values()].filter(
+              (row) => row.queue === 'admission' && row.turnId === admitted.operationId,
+            );
+            expect(leases).toHaveLength(1);
+            admittedTurns.add(admitted.operationId);
             return admitted;
           } finally {
             if (++done === requests.length) gate.resolve();
@@ -166,8 +163,9 @@ export async function profileWorkspace(connectionString: string, base: LoopDeplo
         attempts.flatMap((r) => (r.status === 'rejected' ? [r.reason] : [])),
         'Unexpected admission count ' + passed.length,
       );
-    const tickets = (await nTickets()) - before;
-    if (scenario === 'same-command') expect(tickets).toBe(1);
+    const tickets = admittedTurns.size;
+    expect(tickets).toBe(expected);
+    expect(nTickets()).toBe(before);
     const ids = rows.map((r) => r.topicId);
     const saved = await db
       .select({ id: ops.id, status: ops.status })
@@ -223,15 +221,6 @@ export async function profileWorkspace(connectionString: string, base: LoopDeplo
       if (created.size)
         await db.transaction(async (tx) => {
           const owned = and(eq(ops.workspaceId, workspaceId), inArray(ops.topicId, [...created]));
-          await tx.delete(jobs).where(eq(jobs.deploymentId, app));
-          await tx
-            .delete(asyncTasks)
-            .where(
-              and(
-                eq(asyncTasks.workspaceId, workspaceId),
-                inArray(asyncTasks.inferenceId, tx.select({ id: ops.id }).from(ops).where(owned)),
-              ),
-            );
           await tx.delete(ops).where(owned);
           await tx
             .delete(topics)

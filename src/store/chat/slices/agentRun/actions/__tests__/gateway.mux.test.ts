@@ -715,7 +715,7 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
         topicId: 'topic-1',
       });
 
-      expect(aiAgentService.listQueuedFollowUps).toHaveBeenCalledTimes(engine === 'go-v1' ? 0 : 1);
+      expect(aiAgentService.listQueuedFollowUps).toHaveBeenCalledTimes(1);
       expect(connectToGateway).toHaveBeenCalledWith(
         expect.objectContaining({ executor: false, gatewayUrl, operationId: 'server-op-1' }),
       );

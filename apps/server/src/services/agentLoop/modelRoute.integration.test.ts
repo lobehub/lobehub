@@ -1,24 +1,24 @@
+import './runtime.testHelper';
+
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 import { clone, create, toBinary } from '@bufbuild/protobuf';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { startInput } from '@/database/models/agentTurn/authorization';
-import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import {
   agentOperations,
   agents,
   aiModels,
   aiProviders,
-  asyncTasks,
   messages,
   users,
 } from '@/database/schemas';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import {
   ModelMessageSchema,
   StreamModelRequestSchema,
@@ -29,11 +29,14 @@ import { resolveProviderResponseApiMode } from '@/server/modules/ModelRuntime';
 
 import { ClientRelayUnavailable, rethrowLoopAdmissionError } from './admissionError';
 import { finalizeAttempt } from './attempts';
-import { clearDeliveries } from './delivery.testHelper';
+import { connection, records } from './execution';
+import { modelRequests } from './execution/modelRequests';
+import { submitCommand } from './inbox';
 import { streamModel } from './modelAdapter';
 import { payloadFor, releasePrefix } from './modelInput';
 import { resolveRoute, storePlan } from './plan';
-import { forgetPlan, planProjection } from './planProjection';
+import { readLaunch } from './planProjection';
+import { saveProgress } from './progress';
 import { PlanChanged } from './sources';
 import { attemptIdFor } from './state';
 import { readPlan, withLockedTurn, writeState } from './transaction';
@@ -41,6 +44,7 @@ import {
   acquireRequest,
   createAdmissionFixture,
   createTurnFixture,
+  runtimeFixture,
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -118,13 +122,67 @@ beforeEach(async () => {
     .values({ id: provider, userId, enabled: true, keyVaults: await seal() });
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
   vi.unstubAllEnvs();
 });
 
 describe('provider channel isolation', () => {
+  it.each(['sealed', 'lost'])(
+    'applies only scheduler-accepted route switches after a %s reply',
+    async (mode) => {
+      const next = 'second-model';
+      await db.insert(aiModels).values({
+        id: next,
+        providerId: provider,
+        userId,
+        enabled: true,
+        abilities: { reasoning: true, functionCall: true },
+      });
+      const { acquired, request, turnId } = await fixture();
+      const client = connection(db).dispatch;
+      const append = client.append.bind(client);
+      const head = runtimeFixture.heads.get(turnId)!;
+      if (mode === 'sealed') head.phase = 'committing';
+      const lost = vi.spyOn(client, 'append').mockImplementationOnce(async (input) => {
+        const reply = await append(input);
+        if (mode === 'lost') throw new Error('lost reply');
+        return reply;
+      });
+      try {
+        await expect(
+          withLockedTurn(db, deployment, turnId, (turn) =>
+            submitCommand(
+              turn,
+              { kind: 'switch', commandId: 'switch-now', model: next, provider },
+              userId,
+            ),
+          ),
+        ).rejects.toThrow();
+        expect((await readLaunch(db, turnId)).plan.route?.model).toBe(model);
+        if (mode === 'sealed') {
+          expect(head.latestSwitch).toBeUndefined();
+          return;
+        }
+        await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
+        expect(await modelRequests(db, turnId)).toHaveLength(0);
+        const response = await store.sync(
+          create(SyncRequestSchema, {
+            workerId: 'worker',
+            turnId,
+            epoch: acquired.epoch,
+            historyRev: acquired.historyRev,
+            lastApplied: 2n,
+            versions: acquired.plan!.versions,
+          }),
+        );
+        expect(response.plan?.route?.model).toBe(next);
+        expect((await readLaunch(db, turnId)).plan.route?.model).toBe(next);
+      } finally {
+        lost.mockRestore();
+      }
+    },
+  );
   it('declines client-only relay before accepting a turn or creating a billable attempt', async () => {
     relay.enabled = true;
     await db.update(aiProviders).set({ fetchOnClient: true }).where(eq(aiProviders.userId, userId));
@@ -159,10 +217,7 @@ describe('provider channel isolation', () => {
         errorClass: 'client_relay_unavailable',
       },
     });
-    const rows = await db
-      .select({ id: modelRequests.id })
-      .from(modelRequests)
-      .where(eq(modelRequests.turnId, turnId));
+    const rows = await modelRequests(db, turnId);
     expect(rows).toHaveLength(0);
   });
 
@@ -377,8 +432,8 @@ describe('provider channel isolation', () => {
           ],
         });
         expect(received).toHaveLength(2);
-        const bound = rejectSampling ? 64 : Number(request.plan!.route!.reservedOutput);
-        expect(bound).toBeGreaterThan(0);
+        const bound = rejectSampling ? 64 : undefined;
+        expect(Number(request.plan!.route!.reservedOutput)).toBeGreaterThan(0);
         for (const body of received) expect(JSON.parse(body.toString()).max_tokens).toBe(bound);
         expect(first.prefix.baseline).toBe('cold');
         expect(first.cacheRead).toBeUndefined();
@@ -435,10 +490,7 @@ describe('provider channel isolation', () => {
       .set({ keyVaults: await seal(synthetic()) })
       .where(eq(aiProviders.userId, userId));
     await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
-    const ledger = await db
-      .select({ id: modelRequests.id })
-      .from(modelRequests)
-      .where(eq(modelRequests.turnId, turnId));
+    const ledger = await modelRequests(db, turnId);
     expect(ledger).toHaveLength(0);
     const sync = await store.sync(
       create(SyncRequestSchema, {
@@ -542,54 +594,25 @@ describe('authorized plan reads', () => {
   it('reuses a verified body, isolates mutable callers and validates changes within one transaction', async () => {
     const { turnId } = await fixture();
     await withLockedTurn(db, deployment, turnId, async (turn) => {
-      const scope = startInput(turnId);
-      const select = async () => {
-        const projection = planProjection(turn);
-        const [stored] = await turn.db.select(projection.fields).from(asyncTasks).where(scope);
-        return { stored, read: () => projection.read(stored) };
-      };
-      forgetPlan(turn);
-      const cold = await select();
-      expect(cold.stored.plan).toBeTruthy();
-      expect(
-        cold
-          .read()
-          .materials.every((m) => !m.text || m.id === 'request' || m.id === 'parent-context'),
-      ).toBe(true);
-      expect(cold.read().tools.every((t) => !t.schemaJson)).toBe(true);
+      const storage = records(turn.db, turnId);
+      const cold = await storage.get<{ plan: string; digest: string }>('launch', 'plan');
+      expect(cold?.data.plan).toBeTruthy();
       const initial = await readPlan(turn);
+      expect(initial.route?.model).toBe(model);
       initial.route!.model = 'mutated';
-      const hit = await select();
-      expect(hit.stored.plan).toBeNull();
-      expect(hit.read().route!.model).toBe(model);
-      const peer = planProjection({ ...turn, row: { ...turn.row, userId: 'different-scope' } });
-      const [other] = await turn.db.select(peer.fields).from(asyncTasks).where(scope);
-      expect(other.plan).toBeTruthy();
-      await turn.db
-        .update(asyncTasks)
-        .set({
-          metadata: sql`jsonb_set(${asyncTasks.metadata},'{plan}',to_jsonb(${cold.stored.plan!}::text))`,
-        })
-        .where(scope);
-      const replacement = await select();
-      expect(replacement.stored.plan).toBeTruthy();
-      expect(replacement.read().route!.model).toBe(model);
-      await turn.db
-        .update(asyncTasks)
-        .set({
-          metadata: sql`jsonb_set(${asyncTasks.metadata},'{plan}',to_jsonb(${'damaged'}::text))`,
-        })
-        .where(scope);
-      await expect(readPlan(turn)).rejects.toThrow('Plan unavailable');
-      await turn.db
-        .update(asyncTasks)
-        .set({
-          metadata: sql`jsonb_set(${asyncTasks.metadata},'{plan}',to_jsonb(${cold.stored.plan!}::text))`,
-        })
-        .where(scope);
+      expect((await readLaunch(turn.db, turnId)).plan.route?.model).toBe(model);
+      await expect(readLaunch(turn.db, 'different-scope')).rejects.toThrow();
+      const damaged = await storage.write(
+        'launch',
+        'plan',
+        { ...cold!.data, plan: 'damaged' },
+        cold!.version,
+      );
+      await expect(readPlan(turn)).rejects.toThrow('Missing or invalid launch plan');
+      const restored = await storage.write('launch', 'plan', cold!.data, damaged);
       expect((await readPlan(turn)).route!.model).toBe(model);
-      await turn.db.delete(asyncTasks).where(scope);
-      await expect(readPlan(turn)).rejects.toThrow('Plan unavailable');
+      await storage.remove('launch', 'plan', restored);
+      await expect(readPlan(turn)).rejects.toThrow('Missing or invalid launch plan');
     });
   });
   it('counts retries separately from visible steps and ignores repeated final receipts', async () => {
@@ -599,6 +622,23 @@ describe('authorized plan reads', () => {
     await dispatch(next);
     await finalizeAttempt(db, next, 'failed');
     await expect(dispatch({ ...request, attemptId: 'conflict' })).rejects.toThrow();
+    await saveProgress(
+      db,
+      deployment,
+      create(SaveProgressRequestSchema, {
+        turnId,
+        epoch: next.epoch,
+        historyRev: 1n,
+        run: {
+          attemptId: next.attemptId,
+          iterationNo: 1,
+          requestKey: next.requestKey,
+          model: next.model,
+          provider: next.provider,
+          response: { id: next.attemptId, role: 'assistant', content: 'after retry' },
+        },
+      }),
+    );
     const [progress] = await db
       .select()
       .from(agentOperations)
@@ -610,25 +650,22 @@ describe('authorized plan reads', () => {
       totalOutputTokens: 6,
       totalTokens: 10,
     });
-    expect(progress.processingTimeMs).toBeGreaterThanOrEqual(0);
+    expect(progress.updatedAt.getTime()).toBeGreaterThanOrEqual(progress.createdAt.getTime());
   });
   it('never moves an existing attempt backwards on a retry with a used request key', async () => {
     const { turnId, request, dispatch } = await fixture();
     await dispatch();
     await dispatch({ ...request, attemptId: 'new-attempt', requestKey: 'new-key', iterationNo: 2 });
     await expect(dispatch({ ...request, attemptId: 'another', iterationNo: 3 })).rejects.toThrow();
-    const [operation] = await db
-      .select({ metadata: agentOperations.metadata })
-      .from(agentOperations)
-      .where(eq(agentOperations.id, turnId));
-    expect(operation.metadata?.loop).toMatchObject({
+    const state = await withLockedTurn(db, deployment, turnId, async (turn) => turn.state);
+    expect(state).toMatchObject({
       phase: 'dispatched',
       attemptId: 'new-attempt',
     });
-    const persisted = await db
-      .select({ id: modelRequests.attemptId })
-      .from(modelRequests)
-      .where(eq(modelRequests.turnId, turnId));
-    expect(persisted.map(({ id }) => id).sort()).toEqual([request.attemptId, 'new-attempt']);
+    const persisted = await modelRequests(db, turnId);
+    expect(persisted.map(({ attemptId }) => attemptId).sort()).toEqual([
+      request.attemptId,
+      'new-attempt',
+    ]);
   });
 });

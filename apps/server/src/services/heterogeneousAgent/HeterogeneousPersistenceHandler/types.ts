@@ -81,7 +81,6 @@ export interface HeterogeneousPersistenceHandlerDeps {
   delegated?: {
     assistantId: string;
     restoreSubagents: (parents: ReadonlySet<string>) => Promise<MainAgentRunState['subagents']>;
-    recordUsage: (observation: unknown) => void;
     createdAssistants: Set<string>;
     lastStepIndex: number;
     scrubText: (text: string) => string;

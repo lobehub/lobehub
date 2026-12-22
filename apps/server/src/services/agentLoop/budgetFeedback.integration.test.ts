@@ -1,16 +1,17 @@
+import './runtime.testHelper';
+
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import { agentOperations, agents, messages, users } from '@/database/schemas';
 import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { negotiate } from './capabilities';
-import { clearDeliveries } from './delivery.testHelper';
+import { modelRequests } from './execution/modelRequests';
 import { sha256 } from './state';
 import {
   acquireRequest,
@@ -62,7 +63,6 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' } });
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -107,7 +107,7 @@ describe('context budget feedback', () => {
     const acquired = await store.acquire(request);
     expect(acquired.plan?.features).toContain(feature);
     expect(acquired.plan?.manualCompactThrough).toBe(reply);
-    expect(acquired.messages.map((m) => m.id)).toEqual([
+    expect(acquired.messages.filter((m) => !m.id.startsWith('context:')).map((m) => m.id)).toEqual([
       userMessageId,
       reply,
       options.clientIds.userMessageId,
@@ -178,12 +178,7 @@ describe('context budget feedback', () => {
       expect(feedback).toContain('larger context window');
       if (blocked.source === 'estimated') expect(feedback).toContain('about 152 tokens');
       expect(feedback).not.toContain('private-');
-      expect(
-        await db
-          .select({ id: modelRequests.id })
-          .from(modelRequests)
-          .where(eq(modelRequests.turnId, turnId)),
-      ).toHaveLength(0);
+      expect(await modelRequests(db, turnId)).toHaveLength(0);
     },
   );
 });

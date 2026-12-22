@@ -101,6 +101,43 @@ describe('operation source lifetime on the original schema', () => {
     expect((await model.findById(operation.id))?.llmCalls).toBeNull();
   });
 
+  it.each(['linked', 'reserved'])(
+    'excludes %s Go rows from every legacy lease and wait transition',
+    async (kind) => {
+      const id = kind === 'linked' ? operation.id : 'op_go_' + 'f'.repeat(32);
+      const metadata = kind === 'linked' ? { loop: { deploymentId: 'local' } } : {};
+      if (kind === 'reserved') {
+        await expect(model.recordStart({ ...scope, operationId: id })).rejects.toThrow('Reserved');
+        await db.insert(ops).values({ ...scope, id, status: 'running' });
+      }
+      const old = new Date(Date.now() - 3600_000);
+      const update = async (status: typeof ops.$inferSelect.status) =>
+        db.update(ops).set({ metadata, status, updatedAt: old }).where(eq(ops.id, id));
+      await update('running');
+      expect(await model.claimForAbandonment(id, 'stale')).toBe(false);
+      expect(await model.settleStaleRunning(id, new Date())).toBe(false);
+      expect(await model.touchRunning(id)).toBe(false);
+      expect(await model.recordDispatchFailure(id, 'stale')).toBe(false);
+      expect(await model.settleRunning(id, 'error')).toBe(false);
+      expect(await model.revertClientWaitResume(id)).toBe(false);
+      expect(await model.findById(id)).toMatchObject({
+        status: 'running',
+        updatedAt: old,
+        metadata,
+      });
+      await update('waiting_for_human');
+      expect(await model.findLatestParkedOperationId(scope.topicId)).toBeUndefined();
+      expect(await model.settleLive(id, 'interrupted')).toBe(false);
+      await update('waiting_for_async_tool');
+      expect(await model.tryResumeFromAsyncTool(id)).toBe(false);
+      await update('waiting_for_client');
+      expect(await model.tryResumeFromClientWait(id)).toBe(false);
+      expect(await model.settleClientWait(id)).toBe(false);
+      expect(await model.listWaitingForClient()).toEqual([]);
+      expect(await model.findById(id)).toMatchObject({ status: 'waiting_for_client', metadata });
+    },
+  );
+
   it('rechecks bindings across callers and after revoke', async () => {
     expect(await model.stillReadable([operation])).toBe(true);
     expect(await new AgentOperationModel(db, 'another').stillReadable([operation])).toBe(false);

@@ -1,30 +1,25 @@
+import './runtime.testHelper';
+
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { RequestTrigger } from '@lobechat/types';
-import { and, eq, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import {
-  agentLoopOutbox as jobs,
-  agentOperations,
-  agents,
-  agentShares,
-  topics,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, agentShares, topics, users } from '@/database/schemas';
 import { emitAgentSignalSourceEvent } from '@/server/services/agentSignal';
 
 import { shouldUseAgentS3Tracing } from '../agentRuntime/snapshotStore';
 import { createRunFacts } from '../aiAgent/runFacts';
-import { clearDeliveries } from './delivery.testHelper';
+import { records } from './execution';
 import { drainOutbox } from './outbox';
 import { drainSignals } from './signals';
-import { publishTerminalSignals } from './traceArchive/store';
 import {
   acquireRequest,
   createAdmissionFixture,
   createTurnFixture,
+  runtimeFixture,
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -62,10 +57,9 @@ vi.mock('@/server/services/agentSignal', () => ({
   enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
 }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
-vi.mock('./traceArchive/store', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  publishTerminalSignals: vi.fn(),
-}));
+const publishTerminalSignals = runtimeFixture.attachSignals;
+const eventsAt = (i: number) =>
+  JSON.parse(Buffer.from(publishTerminalSignals.mock.calls[i][0].resultJson!).toString());
 
 const db = await getTestDB();
 const id = randomUUID().slice(0, 10);
@@ -100,12 +94,18 @@ const fixture = createTurnFixture({
   store: new TurnStore(db, deployment),
   send,
 });
-const signalJobs = and(
-  eq(jobs.kind, 'signal'),
-  eq(jobs.deploymentId, deployment.LOOP_DEPLOYMENT_ID),
-);
 const drain = () => drainOutbox(db, deployment);
-const readJobs = () => db.select().from(jobs).where(signalJobs);
+const queue = () => [...runtimeFixture.scheduled.values()].filter((job) => job.queue === 'signal');
+const readJobs = () =>
+  Promise.all(
+    queue().map(async (job) => {
+      const record = await records(db, job.turnId, 1n).get<{ kind: string }>('signal', job.id);
+      return { ...job, handoff: record?.data };
+    }),
+  );
+const expire = () => {
+  for (const job of queue()) job.dueAtMs = 1n;
+};
 const optOut = () =>
   db
     .update(users)
@@ -134,7 +134,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -173,26 +172,20 @@ describe('Go completion signals', () => {
       expect.anything(),
     );
     const [pending] = await readJobs();
-    expect(pending.ackAt).toBeNull();
+    expect(pending.dueAtMs).toBeGreaterThan(0n);
     expect(pending.handoff).toMatchObject({ kind: 'signal' });
     expect(JSON.stringify(pending.handoff)).not.toContain('agent.execution.completed');
-    await db
-      .update(jobs)
-      .set({ nextAt: new Date(1) })
-      .where(and(signalJobs, isNull(jobs.ackAt)));
+    expire();
     await drain();
     expect(emitAgentSignalSourceEvent).toHaveBeenCalledTimes(1);
     expect(publishTerminalSignals).toHaveBeenCalledTimes(2);
     const [first, second] = vi.mocked(publishTerminalSignals).mock.calls;
-    expect(first[3]).toEqual(second[3]);
-    expect(second[3]).toMatchObject({
-      operationId: turnId,
-      expectedSeq: 1n,
-      completionEvents: [
-        { type: 'agent_signal.source', data: { sourceType: 'agent.execution.completed' } },
-      ],
-    });
-    expect((await readJobs())[0]).toMatchObject({ ackAt: expect.any(Date), handoff: null });
+    expect(first[0]).toEqual(second[0]);
+    expect(second[0]).toMatchObject({ operationId: turnId, epoch: 1n });
+    expect(eventsAt(1)).toMatchObject([
+      { type: 'agent_signal.source', data: { sourceType: 'agent.execution.completed' } },
+    ]);
+    expect(await readJobs()).toHaveLength(0);
   });
   it('serializes duplicate consumers and records the committed failure without provider details', async () => {
     const { dispatch, commit, turnId } = await fixture();
@@ -213,9 +206,7 @@ describe('Go completion signals', () => {
       expect.anything(),
       expect.anything(),
     );
-    expect(
-      JSON.stringify(vi.mocked(publishTerminalSignals).mock.calls[0][3].completionEvents),
-    ).not.toContain('private provider response');
+    expect(JSON.stringify(eventsAt(0))).not.toContain('private provider response');
   });
   it('erases a deferred signal when the topic is revoked before upload retry', async () => {
     const { dispatch, commit } = await fixture();
@@ -225,14 +216,31 @@ describe('Go completion signals', () => {
     await drain();
     expect((await readJobs())[0].handoff?.kind).toBe('signal');
     await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, topicId));
-    await db
-      .update(jobs)
-      .set({ nextAt: new Date(1) })
-      .where(signalJobs);
+    expire();
     await drain();
-    expect((await readJobs())[0]).toMatchObject({ ackAt: expect.any(Date), handoff: null });
+    expect(await readJobs()).toHaveLength(0);
     expect(emitAgentSignalSourceEvent).toHaveBeenCalledTimes(1);
     expect(publishTerminalSignals).toHaveBeenCalledTimes(1);
+  });
+  it('discards the sealed result if the source was revoked during policy execution', async () => {
+    const { dispatch, commit } = await fixture();
+    await dispatch();
+    await commit(1n, 1n, undefined, { traceSeq: 1n });
+    const [job] = queue();
+    const emit = vi.mocked(emitAgentSignalSourceEvent);
+    const original = emit.getMockImplementation()!;
+    emit.mockImplementationOnce(async (input, context, options) => {
+      const result = await original(input, context, options);
+      await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, topicId));
+      return result;
+    });
+    await drainSignals(db, deployment);
+    expect(queue()).toHaveLength(0);
+    expect((await records(db, job.turnId, 1n).get('signal', job.id))?.data).toEqual({
+      kind: 'delivered',
+    });
+    expect(publishTerminalSignals).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
   });
   it('does not run the policy twice when a lease expires during the first dispatch', async () => {
     const { dispatch, commit } = await fixture();
@@ -241,35 +249,35 @@ describe('Go completion signals', () => {
     const emit = vi.mocked(emitAgentSignalSourceEvent);
     const original = emit.getMockImplementation()!;
     emit.mockImplementationOnce(async (input, context, options) => {
-      await db
-        .update(jobs)
-        .set({ nextAt: new Date(1) })
-        .where(signalJobs);
+      expire();
       await drainSignals(db, deployment);
       return original(input, context, options);
     });
     await drainSignals(db, deployment);
+    // A stale claimant cannot erase the replacement's lease. The next
+    // pass consumes the delivered marker without repeating either effect.
+    expire();
+    await drainSignals(db, deployment);
     expect(emit).toHaveBeenCalledTimes(1);
     expect(publishTerminalSignals).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(publishTerminalSignals).mock.calls[0][3].completionEvents[0].type).toBe(
-      'agent_signal.source',
-    );
-    expect((await readJobs())[0]).toMatchObject({ ackAt: expect.any(Date), handoff: null });
+    expect(eventsAt(0)[0].type).toBe('agent_signal.source');
+    expect(await readJobs()).toHaveLength(0);
   });
   it('reports an uncertain dispatch after process loss without repeating the policy', async () => {
     const { dispatch, commit } = await fixture();
     await dispatch();
     await commit(1n, 1n, undefined, { traceSeq: 1n });
-    await db
-      .update(jobs)
-      .set({ handoff: { kind: 'signal-started', timestamp: 100, until: 1 }, nextAt: new Date(1) })
-      .where(signalJobs);
+    const [job] = queue();
+    await records(db, job.turnId, 1n).write('signal', job.id, {
+      kind: 'signal-started',
+      timestamp: 100,
+      until: 1,
+    });
+    expire();
     await drainSignals(db, deployment);
     expect(emitAgentSignalSourceEvent).not.toHaveBeenCalled();
-    expect(vi.mocked(publishTerminalSignals).mock.calls[0][3].completionEvents).toEqual([
-      { type: 'loop.signal.unknown', timestamp: 100, data: {} },
-    ]);
-    expect((await readJobs())[0]).toMatchObject({ ackAt: expect.any(Date), handoff: null });
+    expect(eventsAt(0)).toEqual([{ type: 'loop.signal.unknown', timestamp: 100, data: {} }]);
+    expect(await readJobs()).toHaveLength(0);
   });
   it('does not enable learning for a visitor to an opted-in owner', async () => {
     const visitorUserId = 'visitor-' + id;
@@ -328,7 +336,7 @@ describe('Go completion signals', () => {
       await drain();
       expect(emitAgentSignalSourceEvent).not.toHaveBeenCalled();
       expect(publishTerminalSignals).not.toHaveBeenCalled();
-      expect((await readJobs())[0].ackAt).not.toBeNull();
+      expect(await readJobs()).toHaveLength(0);
     },
   );
   it('delivers the business event even with diagnostic recording off', async () => {

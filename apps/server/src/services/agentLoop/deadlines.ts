@@ -1,44 +1,44 @@
 import type { LoopHandoff } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
 
-import { waitKey, waits } from '@/database/models/agentTurn/waits';
-import { agentLoopOutbox } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { expireAction } from './actions';
-import { actionOwner } from './actionState';
-import { change } from './controlReceipt';
-import { type LockedTurn, sha256 } from './state';
+import { readTool } from './execution/toolRequests';
+import { readWait } from './execution/waits';
+import { change } from './mutation';
+import { type LockedTurn } from './state';
 import { controlledTurn } from './transaction';
+import { acknowledge, alarmId, schedule } from './work';
 
 type Alarm = Extract<LoopHandoff, { kind: 'action' | 'wait' }>;
-function alarm({ row, state }: LockedTurn, nextAt: Date, handoff: Alarm) {
-  return {
-    eventId: 'deadline:' + sha256(JSON.stringify([row.id, handoff])),
-    kind: 'deadline' as const,
-    deploymentId: state.deploymentId,
+
+function alarm({ row, db }: LockedTurn, nextAt: Date, handoff: Alarm) {
+  return schedule(
+    db,
+    'delivery',
+    { turnId: row.id, kind: 'deadline', handoff, eventId: alarmId(row.id, handoff) },
+    nextAt.getTime(),
+  );
+}
+export function cancelDeadline({ row, db }: LockedTurn, handoff: Alarm) {
+  return acknowledge(db, {
+    id: alarmId(row.id, handoff),
     turnId: row.id,
-    generation: state.generation,
-    acceptedSeq: state.acceptedSeq,
-    nextAt,
-    handoff,
-  };
+    queue: 'delivery',
+    lease: '',
+  });
 }
 export function scheduleWait(turn: LockedTurn, parkId: string, deadline: Date) {
-  return turn.db
-    .insert(agentLoopOutbox)
-    .values(alarm(turn, deadline, { kind: 'wait', parkId, epoch: turn.state.epoch }));
+  return alarm(turn, deadline, { kind: 'wait', parkId, epoch: turn.state.epoch });
 }
-
 export async function scheduleDeadlines(
   turn: LockedTurn,
   jobs: { id: string; status: string; deadline: Date }[],
 ) {
-  const alarms = jobs
-    .filter((j) => j.status !== 'limited')
-    .map((job) => alarm(turn, job.deadline, { kind: 'action', actionId: job.id }));
-  if (alarms.length) await turn.db.insert(agentLoopOutbox).values(alarms);
+  for (const job of jobs)
+    if (['pending', 'approved', 'claimed'].includes(job.status))
+      await alarm(turn, job.deadline, { kind: 'action', actionId: job.id });
 }
 
 // The due index is only a candidate list. After a transfer the current owner
@@ -62,23 +62,22 @@ export async function deliverDeadline(
           turn.state.parkId !== alarm.parkId
         )
           return;
-        const [row] = await turn.db
-          .select({ ids: waits.waitFor })
-          .from(waits)
-          .where(and(eq(waits.id, waitKey(turnId, alarm.parkId)), eq(waits.active, true)));
-        if (!row) throw new Error('Missing wait receipt');
-        await expireAction(turn, row.ids, true);
+        const wait = await readWait(turn.db, turnId);
+        if (!wait?.active || wait.parkId !== alarm.parkId) throw new Error('Missing wait receipt');
+        await expireAction(turn, wait.waitFor, true);
       },
     );
   } else if (alarm?.kind === 'action') {
-    const id = await actionOwner(db, alarm.actionId);
+    const stored = await readTool(db, turnId, alarm.actionId);
+    if (!stored || !['pending', 'approved', 'claimed'].includes(stored.status)) return;
+    const id = stored.ownerTurn;
     await controlledTurn(
       db,
       config,
       id,
       { ...change('deadline', turnId + '/' + alarm.actionId, alarm), finish: true },
       async (turn) => {
-        if ((await actionOwner(turn.db, alarm.actionId)) !== id)
+        if ((await readTool(turn.db, id, alarm.actionId))?.ownerTurn !== id)
           throw new Error('Action transferred');
         await expireAction(turn, [alarm.actionId]);
       },

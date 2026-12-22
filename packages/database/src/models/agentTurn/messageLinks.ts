@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { and, eq, sql } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
@@ -72,3 +74,12 @@ export async function bindExternalMessages(
     .returning({ id: m.id });
   if (changed.length !== entries.length) throw new Error('External message binding conflict');
 }
+
+// The worker action ID is scoped by operation, model attempt and call index.
+// Deriving the card PK avoids a JSON scan of all chat messages on approval.
+export const toolCardId = (actionId: string) =>
+  'msg_' +
+  createHash('sha256')
+    .update(JSON.stringify(['tool', actionId]))
+    .digest('hex')
+    .slice(0, 18);

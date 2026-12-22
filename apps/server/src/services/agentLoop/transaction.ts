@@ -1,49 +1,33 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
-import { and, eq, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 
-import { launchData, startInput } from '@/database/models/agentTurn/authorization';
-import { commands, commandWindow } from '@/database/models/agentTurn/commands';
-import { toolResults } from '@/database/models/agentTurn/toolRequests';
-import {
-  agentOperations,
-  agents,
-  agentShares,
-  asyncTasks,
-  threads,
-  topics,
-} from '@/database/schemas';
+import { agentOperations, agents, agentShares, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { matchesSource } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
-import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import type { Command } from '@/server/modules/AgentLoop/proto/control_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 
 import { directoryChanged } from './agentDirectory';
 import { senderScope } from './channelBinding';
 import { childThreadScope } from './childThread';
-import {
-  type Change,
-  confirmControl,
-  publishCommitted,
-  publishControl,
-  stage,
-} from './controlReceipt';
 import { directoryStamp } from './deviceDirectory';
-import { planProjection } from './planProjection';
-import { rebuild } from './rebuild';
-import { retireSnapshots } from './snapshotRegistry';
+import { bindEpoch, bindRuntime, connection, records } from './execution';
+import { readLaunch } from './planProjection';
 import { hostSources, PlanChanged, sourceClock } from './sources';
 import {
-  decode,
+  conflict,
+  fenced,
   invalid,
   type LockedTurn,
   type LoopState,
   loopState,
+  operationLink,
   revoked,
   sha256,
+  stateSchema,
 } from './state';
 import { visibleThread } from './threadScope';
 import { currentWebhook } from './webhook';
@@ -85,7 +69,61 @@ export async function readTurn(
   const [row] = await (lock ? query.for('update') : query);
   const state = row && loopState(row, deployment.LOOP_DEPLOYMENT_ID);
   if (!state) throw new ConnectError('Turn not found', Code.NotFound);
-  return { db, row, state, deployment };
+  const { dispatch } = bindRuntime(db, deployment);
+  // Permanent rows must remain readable after Redis retirement. A terminal
+  // replay never needs an execution plan to identify the original operation.
+  if (!lock && state.phase === 'committed') return { db, row, state, deployment };
+  const [runtime, stored] = await Promise.all([
+    dispatch.inspect({ turnId }),
+    records(db, turnId).get<LoopState>('head', 'state'),
+  ]);
+  if (lock) bindEpoch(db, turnId, runtime.found ? runtime.epoch : 0n);
+  const live = stored ? stateSchema.parse(stored.data) : state;
+  if (live.deploymentId !== state.deploymentId || live.commandDigest !== state.commandDigest)
+    fenced();
+  // A previous Commit response may have been lost. Only PostgreSQL can
+  // confirm that the terminal transaction succeeded.
+  if (state.phase === 'committed') {
+    return {
+      db,
+      row,
+      state: {
+        ...live,
+        ...operationLink(state),
+        phase: 'committed',
+        epoch: state.epoch,
+        pending: live.pending,
+        pendingCount: live.pendingCount,
+      },
+      deployment,
+      runtime,
+      headVersion: stored?.version,
+    };
+  }
+  if (live.phase === 'committed') {
+    live.phase = state.phase;
+    live.commitDigest = undefined;
+    live.commitId = undefined;
+  }
+  if (runtime.found) {
+    if (runtime.epoch < BigInt(state.epoch)) fenced();
+    live.acceptedSeq = Number(runtime.acceptedSeq);
+    // A lost Append reply cannot permit a new dispatch after stop.
+    if (runtime.stopRequested) live.stopRequested = true;
+    if (runtime.epoch > BigInt(state.epoch)) {
+      // A new lease must cross the DB fence via Acquire before any business
+      // write can use it. The previous worker loses authority immediately.
+      live.epoch = state.epoch;
+      live.phase = 'queued';
+      live.leaseUntilMs = undefined;
+    } else if (runtime.epoch > 0n) {
+      live.leaseUntilMs = Number(runtime.leaseUntilMs) || undefined;
+      if (live.epoch !== state.epoch) fenced();
+    }
+  } else if (state.epoch > 0) {
+    throw new ConnectError('EXECUTION_MISSING', Code.DataLoss);
+  }
+  return { db, row, state: live, deployment, runtime, headVersion: stored?.version };
 }
 
 export function withLockedTurn<T>(
@@ -94,105 +132,118 @@ export function withLockedTurn<T>(
   turnId: string,
   callback: (turn: LockedTurn) => Promise<T>,
 ) {
-  return db.transaction(async (tx) =>
-    callback(await readTurn(tx as unknown as LobeChatDatabase, deployment, turnId, true)),
-  );
+  return db.transaction(async (tx) => {
+    const db = tx as unknown as LobeChatDatabase;
+    return callback(await readTurn(db, deployment, turnId, true));
+  });
 }
 
-class ChangedPredecessor extends Error {}
+export async function lockBranch(db: LobeChatDatabase, turnId: string) {
+  const [scope] = await db
+    .select({ topicId: agentOperations.topicId, threadId: agentOperations.threadId })
+    .from(agentOperations)
+    .where(eq(agentOperations.id, turnId));
+  if (!scope?.topicId) return;
+  await db.select({ id: topics.id }).from(topics).where(eq(topics.id, scope.topicId)).for('update');
+  if (scope.threadId)
+    await db
+      .select({ id: threads.id })
+      .from(threads)
+      .where(eq(threads.id, scope.threadId))
+      .for('update');
+}
 
-/** Prepare outside the DB transaction. A loser of the head CAS retries only
- * its read and preparation. It never re-enters an effectful callback. */
+// Business transactions serialize on the original operation. The execution
+// store separately checks the current epoch and the exact record versions.
 export async function controlledTurn<T>(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   turnId: string,
-  mutation: Change,
+  _change: { kind: string; id: string; digest: string; finish?: boolean },
   callback: (turn: LockedTurn) => Promise<T>,
   authorize?: (turn: LockedTurn) => Promise<unknown>,
-  // A Cloud quota stop serializes the business commit with the live hold.
-  // No worker or Redis I/O runs while the subscription is locked.
   serialize: NoInfer<(commit: () => Promise<T>) => Promise<T>> = (commit) => commit(),
 ) {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const snapshot = await readTurn(db, deployment, turnId);
-    const previous = snapshot.state.control;
-    if (!previous) return serialize(() => withLockedTurn(db, deployment, turnId, callback));
-    if (authorize) await authorize(snapshot);
-    let candidate;
-    try {
-      candidate = await stage(deployment, snapshot.row, turnId, mutation, previous);
-    } catch (error) {
-      if (!(error instanceof ConnectError) || error.code !== Code.Aborted) throw error;
-      await publishControl(db, deployment, turnId, previous.ref);
-      continue;
-    }
-    let publish: string | undefined;
-    try {
-      const result = await serialize(() =>
-        withLockedTurn(db, deployment, turnId, async (turn) => {
-          const before = turn.state;
-          if (before.control?.ref !== previous.ref) throw new ChangedPredecessor();
-          const value = await callback(turn);
-          if (turn.controlChanged || turn.state !== before) {
-            const receipt = await confirmControl(turn.db, turnId, turn.state, candidate);
-            publish = receipt.head.ref;
-          }
-          return value;
-        }),
-      );
-      await publishCommitted(db, deployment, turnId, publish);
-      return result;
-    } catch (error) {
-      if (!(error instanceof ChangedPredecessor)) throw error;
-    }
-  }
-  throw new ConnectError('Concurrent control update', Code.Aborted);
+  const enter = async (turn: LockedTurn) => {
+    if (authorize) await authorize(turn);
+    return callback(turn);
+  };
+  if (!['commit', 'park'].includes(_change.kind))
+    return serialize(() => withLockedTurn(db, deployment, turnId, enter));
+  return serialize(() =>
+    db.transaction(async (tx) => {
+      const inner = tx as unknown as LobeChatDatabase;
+      await lockBranch(inner, turnId);
+      const turn = await readTurn(inner, deployment, turnId, true);
+      if (turn.state.phase !== 'committed') {
+        const { pendingDecisions } = await import('./successor');
+        if ((await pendingDecisions(inner, turnId)).length) conflict(turn.state, 'INBOX_AHEAD');
+      }
+      return enter(turn);
+    }),
+  );
 }
 
-export async function writeState(turn: LockedTurn, state: LoopState, toolCalls = 0) {
+export function businessMetadata(state: LoopState) {
+  return sql`jsonb_set(coalesce(${agentOperations.metadata},'{}'::jsonb),'{loop}',${JSON.stringify(operationLink(state))}::jsonb)`;
+}
+
+export async function writeState(turn: LockedTurn, state: LoopState, _toolCalls = 0) {
   const { db, row } = turn;
-  await db
-    .update(agentOperations)
-    .set({
-      toolCalls: toolCalls ? sql`coalesce(${agentOperations.toolCalls},0)+${toolCalls}` : undefined,
-      metadata: sql`jsonb_set(coalesce(${agentOperations.metadata},'{}'::jsonb),'{loop}',${JSON.stringify(state)}::jsonb)`,
-      updatedAt: new Date(),
-    })
-    .where(eq(agentOperations.id, row.id));
-  if (
-    state.checkpointStoreId &&
-    state.phase !== turn.state.phase &&
-    (state.phase === 'parked' || state.phase === 'committed')
-  )
-    await retireSnapshots(db, row.id, state.deploymentId);
+  // Do not create an execution namespace again on a terminal replay.
+  if (!turn.runtime?.found && state.phase === 'committed' && !turn.headVersion) {
+    turn.state = state;
+    return;
+  }
+  turn.headVersion = await records(db, row.id).write('head', 'state', state, turn.headVersion);
   turn.state = state;
+}
+
+export async function saveOwnership(turn: LockedTurn, state: LoopState) {
+  if (
+    !turn.runtime?.found ||
+    turn.runtime.epoch !== BigInt(state.epoch) ||
+    turn.runtime.claimId !== state.claimId ||
+    turn.runtime.workerId !== state.workerId
+  )
+    fenced();
+  const now = new Date();
+  await writeState(turn, { ...state, lastHeartbeatMs: now.getTime() });
+  const [saved] = await turn.db
+    .update(agentOperations)
+    .set({ metadata: businessMetadata(state), status: 'running', updatedAt: now })
+    .where(
+      and(
+        eq(agentOperations.id, turn.row.id),
+        sql`coalesce((${agentOperations.metadata}->'loop'->>'epoch')::bigint,0) <= ${state.epoch}`,
+        sql`${agentOperations.status} in ('running','waiting_for_human','waiting_for_client','waiting_for_async_tool')`,
+      ),
+    )
+    .returning({ id: agentOperations.id });
+  if (!saved) fenced();
 }
 
 export async function readPlan(turn: LockedTurn) {
   return (await readPlanBundle(turn)).plan;
 }
 
-/** The stamp and persisted inputs share one statement snapshot. Only a dirty
- * stamp requires reconstructing the discovery context. */
 export async function readPlanBundle(turn: LockedTurn) {
   const { db, row, state } = turn;
-  const body = planProjection(turn);
   if (!row.agentId) revoked();
-  const directory = sql`${launchData.hostSources}->'deviceDirectory'`;
-  const stamp = directoryStamp(
-    row.topicId,
-    row.workspaceId,
-    sql`${directory}->>'ownerId'`,
-    sql`${directory}->>'deviceId'`,
-  );
+  const { plan, sources: raw } = await readLaunch(db, row.id);
+  const sources = raw ? hostSources.parse(raw) : undefined;
+  const directory = sources?.deviceDirectory;
+  const stamp = directory
+    ? directoryStamp(
+        row.topicId,
+        row.workspaceId,
+        sql`${directory.ownerId}::text`,
+        sql`${directory.deviceId}::text`,
+      )
+    : sql`null`;
   const [stored] = await db
     .select({
-      ...body.fields,
-      sources: launchData.hostSources,
-      directoryRevision: sql<
-        string | null
-      >`case when jsonb_exists(${launchData.hostSources}, 'deviceDirectory') then ${stamp} end`,
+      directoryRevision: sql<string | null>`${stamp}`,
       clock: sourceClock(
         row.userId,
         row.agentId,
@@ -202,12 +253,11 @@ export async function readPlanBundle(turn: LockedTurn) {
         row.topicId,
       ),
     })
-    .from(asyncTasks)
-    .where(startInput(row.id));
-  let plan = body.read(stored);
-  const sources = stored.sources ? hostSources.parse(stored.sources) : undefined;
+    .from(agentOperations)
+    .where(eq(agentOperations.id, row.id));
+  if (!stored) revoked();
   const snapshot = sha256(stored.clock);
-  let changed =
+  const changed =
     !!sources &&
     (sources.snapshot !== snapshot ||
       (!!sources.delegation?.directory &&
@@ -222,14 +272,6 @@ export async function readPlanBundle(turn: LockedTurn) {
       (!!sources.deviceDirectory &&
         (!stored.directoryRevision ||
           sha256(stored.directoryRevision) !== sources.deviceDirectory.revision)));
-  if (!changed && sources && body.cold(stored) && !state.accessRevoked) {
-    const compiled = await rebuild(turn, plan, sources, stored.clock);
-    if (!compiled) changed = true;
-    else {
-      body.compiled(stored, compiled);
-      plan = compiled;
-    }
-  }
   return { plan, sources, snapshot, clock: stored.clock, changed };
 }
 
@@ -245,37 +287,23 @@ export async function readCurrentPlan(turn: LockedTurn) {
 
 export async function readCommands({ db, row, state }: LockedTurn, lastApplied: bigint) {
   if (lastApplied > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
-  const after = Math.max(1, Number(lastApplied));
-  if (after >= state.acceptedSeq) return [];
-  const expected = state.acceptedSeq - after;
-  const window = commandWindow(row.id, after + 1, state.acceptedSeq);
-  const read = (where: ReturnType<typeof commandWindow>) =>
-    db
-      .select({
-        seq: commands.seq,
-        command: commands.command,
-        receipt: toolResults.receipt,
-        actionId: toolResults.actionId,
-      })
-      .from(commands)
-      .leftJoin(toolResults, eq(toolResults.id, commands.resultKey))
-      .where(where ?? and(eq(commands.turnId, row.id), gt(commands.seq, after)))
-      .orderBy(commands.seq);
-  let inbox = await read(window);
-  // Read through older receipts (whose parent was the tool key) on a miss.
-  // Neither a stale cache nor a missing PG row may silently skip a decision.
-  if (window && inbox.length !== expected) inbox = await read(undefined);
-  if (inbox.length !== expected) invalid();
-  return inbox.map(({ command, receipt, actionId, seq }, index) => {
-    const value = decode(CommandSchema, command);
-    if (seq !== after + index + 1 || value.seq !== BigInt(seq)) invalid();
-    if (value.kind === 'receipt') {
-      if (!value.action?.proposal || !receipt || value.action.proposal.actionId !== actionId)
-        invalid();
-      value.action.receipt = decode(ReceiptSchema, receipt);
+  const commands: Command[] = [];
+  let seq = lastApplied > 1n ? lastApplied : 1n;
+  const end = BigInt(state.acceptedSeq);
+  while (seq < end) {
+    const page = await connection(db).dispatch.inspect({
+      turnId: row.id,
+      afterSeq: seq,
+      limit: Number(end - seq > 64n ? 64n : end - seq),
+    });
+    if (!page.commands.length) fenced();
+    for (const item of page.commands) {
+      if (item.seq !== seq + 1n || item.seq > end) fenced();
+      commands.push(item);
+      seq = item.seq;
     }
-    return value;
-  });
+  }
+  return commands;
 }
 
 export async function assertStillAuthorized({ db, row, state }: LockedTurn) {

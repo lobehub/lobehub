@@ -1,13 +1,15 @@
-import type { AgentTraceArchive, LoopHandoff } from '@lobechat/types';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, inArray, sql } from 'drizzle-orm';
 
-import { agentLoopOutbox as jobs, agentOperations as op } from '@/database/schemas';
+import { agentOperations as op } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { attachedOperationSource, loopAccessNotRevoked } from '@/database/utils/operationSource';
+import { readableOperationSource } from '@/database/utils/operationSource';
+import type { TracePublication } from '@/server/modules/AgentLoop/proto/trace_pb';
 
-type Publication = Extract<LoopHandoff, { kind: 'publication' }>;
+import { archiveRoot, snapshotRevision } from '../traceDestination';
+import { lookupTracePublications } from './publications';
+
 export type Summary = {
-  format: 2;
+  root: string;
   ref: string;
   revision: number;
   state: string;
@@ -15,186 +17,144 @@ export type Summary = {
   received: number;
   expected: number | null;
   expiresAt: number;
+  exportKey?: string;
 };
-export const summaryColumn = sql<Summary | null>`${op.metadata}->'loopTrace'`;
-export const canRetainTrace = () => and(attachedOperationSource(), loopAccessNotRevoked());
-export const recordable = (id: string, deployment?: string) =>
-  and(
-    eq(op.id, id),
-    canRetainTrace(),
-    sql`${op.metadata}->'loop'->>'tracePolicy'='full'`,
-    deployment ? sql`${op.metadata}->'loop'->>'deploymentId'=${deployment}` : undefined,
-  );
-export const unexpired = () =>
-  sql`(${summaryColumn}->>'expiresAt')::bigint>extract(epoch from clock_timestamp())*1000`;
 
-/** Register the only prefix an uploader may use before sending its first byte.
- * This row has no cascading FK, including for a workspace hard delete. */
-export async function trackPrefix(
-  db: LobeChatDatabase,
-  deploymentId: string,
-  turnId: string,
-  prefix: string,
-  expiresAt: Date,
-) {
-  await db
-    .insert(jobs)
-    .values({
-      kind: 'purge',
-      eventId: 'purge:' + turnId,
-      deploymentId,
-      turnId,
-      generation: 0,
-      acceptedSeq: 0,
-      handoff: { kind: 'purge', prefix, expiresAt: expiresAt.getTime() },
-      nextAt: new Date(Math.min(expiresAt.getTime(), Date.now() + 300_000)),
-    })
-    .onConflictDoNothing();
-}
+type Owner = {
+  id: string;
+  userId: string;
+  workspaceId: string | null;
+  deployment: string | null;
+  prefix: string | null;
+};
 
-export async function checkAt(
-  db: LobeChatDatabase,
-  deploymentId: string,
-  turnId: string,
-  revision: number,
-  at: Date | 'now' | null,
-) {
-  // The queue compares next_at against PostgreSQL now(). Even a few
-  // milliseconds of host skew must not defer a ready snapshot by a poll.
-  const nextAt = at === 'now' ? sql`now()` : at;
-  const eventId = 'archive:' + turnId;
-  if (!nextAt) {
-    await db
-      .update(jobs)
-      .set({ ackAt: new Date() })
-      .where(
-        and(eq(jobs.deploymentId, deploymentId), eq(jobs.eventId, eventId), isNull(jobs.ackAt)),
-      );
+export const prefixColumn = sql<string | null>`${op.metadata} #>> '{loop,traceRef}'`;
+export const deploymentColumn = sql<string | null>`${op.metadata} #>> '{loop,deploymentId}'`;
+
+// Treat the publication as an untrusted locator. The original plan fixes the
+// tenant and operation namespace. No host reader creates objects or revisions.
+export function checkedPublication(owner: Owner, p: TracePublication): Summary | undefined {
+  const root = archiveRoot(JSON.stringify([owner.workspaceId, owner.userId]), owner.id);
+  if (owner.id !== p.operationId || root !== owner.prefix) return;
+  const [revision, covered, received, expected, expiresAt] = [
+    p.revision,
+    p.coveredSeq,
+    p.acceptedSeq,
+    p.expectedSeq,
+    p.expiresAtMs,
+  ].map(Number);
+  if (
+    ![revision, covered, received, expected, expiresAt].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) ||
+    !revision
+  )
     return;
-  }
-  await db
-    .insert(jobs)
-    .values({
-      kind: 'archive',
-      turnId,
-      deploymentId,
-      eventId,
-      nextAt,
-      generation: revision,
-      acceptedSeq: 0,
-    })
-    .onConflictDoUpdate({
-      target: [jobs.deploymentId, jobs.eventId],
-      set: { nextAt, generation: revision, ackAt: null, attempts: 0 },
-    });
-}
-
-// Serialize only cursor allocation, after all object IO. A commit-order
-// cursor covers late exports and restorations of very old operations.
-export async function publishEvent(
-  db: LobeChatDatabase,
-  deploymentId: string,
-  turnId: string,
-  publication: Omit<Publication, 'kind'>,
-) {
-  const { revision, event } = publication;
-  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${deploymentId},422))`);
-  const cursor = sql`greatest(clock_timestamp(),
-  (select ack_at + interval '1 microsecond' from agent_loop_outbox
-   where deployment_id=${deploymentId} and ack_at is not null and kind='published' order by ack_at desc limit 1))`;
-  await db
-    .insert(jobs)
-    .values({
-      kind: 'published',
-      eventId: 'trace:' + turnId + ':' + revision + ':' + event,
-      turnId,
-      deploymentId,
-      generation: revision,
-      acceptedSeq: 0,
-      ackAt: cursor,
-      handoff: { kind: 'publication', ...publication },
-    })
-    .onConflictDoNothing();
-}
-
-export async function publishRoot(
-  db: LobeChatDatabase,
-  next: AgentTraceArchive,
-  ref: string,
-  previous: string | undefined,
-  epoch: number,
-) {
-  const { operationId: id, deploymentId, revision, state, retryAt } = next;
-  const head: Summary = {
-    format: 2,
-    ref,
+  if (p.state === 'revoked' || p.state === 'expired' || expiresAt <= Date.now())
+    return {
+      root,
+      ref: '',
+      revision,
+      state: 'expired',
+      covered: 0,
+      received: 0,
+      expected: null,
+      expiresAt,
+    };
+  if (
+    p.root !== root ||
+    p.ref !== p.version ||
+    !/^[a-f0-9]{64}$/.test(p.ref) ||
+    covered > received ||
+    !['ready', 'recording', 'pending', 'incomplete'].includes(p.state) ||
+    (p.state === 'ready' && (expected !== covered || received !== covered))
+  )
+    return;
+  const exportKey =
+    covered > 0 && snapshotRevision(root, p.exportKey, revision, p.state) !== undefined
+      ? p.exportKey
+      : undefined;
+  return {
+    root,
+    ref: p.ref,
     revision,
-    state,
-    covered: next.coveredSeq,
-    received: next.receivedSeq,
-    expected: next.expectedSeq,
-    expiresAt: next.expiresAt.getTime(),
+    state: p.state,
+    covered,
+    received,
+    expected: p.state === 'recording' ? null : expected,
+    expiresAt,
+    exportKey,
   };
-  return db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(op)
-      .set({
-        metadata: sql`jsonb_set(${op.metadata},'{loopTrace}',${JSON.stringify(head)}::jsonb)`,
-        traceS3Key: null,
-      })
-      .where(
-        and(
-          recordable(id, deploymentId),
-          sql`coalesce(${summaryColumn}->>'ref','')=${previous ?? ''}`,
-          sql`(${op.metadata}->'loop'->>'epoch')::int=${epoch}`,
-          sql`clock_timestamp()<${next.expiresAt.toISOString()}::timestamptz`,
-          sql`(coalesce(${op.metadata}->'loop'->>'phase','')<>'committed'
-        or coalesce((${op.metadata}->'loop'->>'traceSeq')::int,0)>=${next.receivedSeq})`,
-        ),
-      )
-      .returning({ id: op.id, completedAt: op.completedAt });
-    if (!updated) return false;
-    const schedule =
-      updated.completedAt &&
-      state !== 'incomplete' &&
-      next.coveredSeq &&
-      (state === 'ready' || !retryAt)
-        ? 'now'
-        : retryAt;
-    await checkAt(tx, deploymentId, id, revision, schedule);
-    await publishEvent(tx, deploymentId, id, { revision, state, event: 'revision' });
-    return true;
-  });
 }
 
-export async function archiveSummaries(db: LobeChatDatabase, ids: string[]) {
-  if (!ids.length) return new Map();
+export async function publicationHeads(
+  owners: Owner[],
+  deploymentId = process.env.LOOP_DEPLOYMENT_ID,
+) {
+  const heads = new Map<string, Summary>();
+  if (!deploymentId) return heads;
+  const authorized = new Map(
+    owners.filter((o) => o.deployment === deploymentId && o.prefix).map((o) => [o.id, o]),
+  );
+  const ids = [...authorized.keys()];
+  for (let start = 0; start < ids.length; start += 256) {
+    const operationIds = ids.slice(start, start + 256);
+    const { items } = await lookupTracePublications({
+      deploymentId,
+      operationIds,
+      feed: false,
+      limit: operationIds.length,
+      cursor: '',
+    });
+    for (const p of items) {
+      const row = authorized.get(p.operationId);
+      if (!row || !operationIds.includes(p.operationId) || heads.has(p.operationId))
+        throw new Error('Invalid publication batch');
+      const head = checkedPublication(row, p);
+      if (head) heads.set(p.operationId, head);
+    }
+  }
+  return heads;
+}
+
+export async function retainedHeads(db: LobeChatDatabase, ids: string[]) {
+  if (!ids.length) return new Map<string, Summary>();
   const rows = await db
-    .select({ id: op.id, head: summaryColumn })
+    .select({
+      id: op.id,
+      userId: op.userId,
+      workspaceId: op.workspaceId,
+      deployment: deploymentColumn,
+      prefix: prefixColumn,
+    })
     .from(op)
     .where(
       and(
         inArray(op.id, ids),
-        canRetainTrace(),
-        sql`${op.metadata}->'loop'->>'tracePolicy'='full'`,
+        readableOperationSource(),
+        sql`jsonb_exists(${op.appContext},'sourceBinding')`,
+        sql`${op.metadata} #>> '{loop,tracePolicy}'='full'`,
       ),
     );
+  return publicationHeads(rows);
+}
+
+export async function archiveSummaries(db: LobeChatDatabase, ids: string[]) {
+  const heads = await retainedHeads(db, ids);
   return new Map(
-    rows.flatMap(({ id, head }) =>
-      !head
-        ? []
-        : [
-            [
-              id,
-              {
-                id,
-                covered: head.covered,
-                expected: head.expected,
-                version: head.revision,
-                state: head.expiresAt <= Date.now() ? 'expired' : head.state,
-              },
-            ] as const,
-          ],
+    [...heads].map(
+      ([id, h]) =>
+        [
+          id,
+          {
+            id,
+            covered: h.covered,
+            expected: h.expected,
+            version: h.revision,
+            state: h.state,
+            exported: !!h.exportKey,
+          },
+        ] as const,
     ),
   );
 }

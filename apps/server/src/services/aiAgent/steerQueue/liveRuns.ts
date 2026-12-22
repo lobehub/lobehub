@@ -1,5 +1,5 @@
 import type { AgentOperationStatus } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations } from '@/database/schemas';
@@ -24,6 +24,7 @@ export interface LiveRunContext {
 export const isRunAlive = (ctx: LiveRunContext, userId: string, operationId: string) =>
   new TopicModel(ctx.db, userId, ctx.workspaceId ?? undefined).isRunningOperationAlive(ctx.db, {
     assistantMessageId: '',
+    ...(operationId.startsWith('op_go_') && { engine: 'go-v1' as const }),
     operationId,
   });
 
@@ -49,6 +50,11 @@ export const findOwnLiveRuns = async (
           : isNull(agentOperations.threadId),
         isNull(agentOperations.parentOperationId),
         eq(agentOperations.userId, scope.userId),
+        ctx.workspaceId
+          ? eq(agentOperations.workspaceId, ctx.workspaceId)
+          : isNull(agentOperations.workspaceId),
+        // A Go Channel reservation is an idle placeholder until admission.
+        sql`(${agentOperations.status} <> 'idle' or left(${agentOperations.id},6) <> 'op_go_')`,
         inArray(agentOperations.status, LIVE_STATUSES),
       ),
     )
@@ -59,3 +65,22 @@ export const findOwnLiveRuns = async (
   for (const { id } of candidates) if (await isRunAlive(ctx, scope.userId, id)) live.push(id);
   return live;
 };
+
+/** A failed or stopped turn leaves its queue to the user. A concurrent
+ * completion can only start the next send after a normal commit. */
+export async function completedNormally(ctx: LiveRunContext, userId: string, operationId: string) {
+  const [operation] = await ctx.db
+    .select({ status: agentOperations.status })
+    .from(agentOperations)
+    .where(
+      and(
+        eq(agentOperations.id, operationId),
+        eq(agentOperations.userId, userId),
+        ctx.workspaceId
+          ? eq(agentOperations.workspaceId, ctx.workspaceId)
+          : isNull(agentOperations.workspaceId),
+      ),
+    )
+    .limit(1);
+  return operation?.status === 'done';
+}

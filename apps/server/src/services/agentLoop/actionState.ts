@@ -1,15 +1,12 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { type LoopAction, loopActionSchema } from '@lobechat/types';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
-import {
-  actionColumns,
-  actionKey,
-  toolRequests,
-  toolResults,
-} from '@/database/models/agentTurn/toolRequests';
+import { toolCardId } from '@/database/models/agentTurn/messageLinks';
+import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { notTrashed } from '@/database/utils/softDelete';
 import {
   type Action,
   ActionSchema,
@@ -17,6 +14,7 @@ import {
   ReceiptSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 
+import { listTurnTools, readTool } from './execution/toolRequests';
 import { decode, invalid, type LockedTurn } from './state';
 
 export type StoredAction = Awaited<ReturnType<typeof lockAction>>;
@@ -25,6 +23,7 @@ export function asAction(row: StoredAction, receipt?: string | null) {
   proposal.ownerTurn = row.ownerTurn;
   return create(ActionSchema, {
     executor: row.executor,
+    decisionContent: row.blockedContent,
     proposal,
     receipt: receipt ? decode(ReceiptSchema, receipt) : undefined,
     status: row.status,
@@ -57,27 +56,33 @@ export async function loadActions(turn: LockedTurn, pendingOnly = false) {
 }
 
 export async function loadStoredActions({ db, row }: LockedTurn, pendingOnly = false) {
-  const actions = await db
-    .select({ action: actionColumns, receipt: toolResults.receipt })
-    .from(toolRequests)
-    .leftJoin(toolResults, eq(toolRequests.key, toolResults.id))
-    .where(
-      and(
-        eq(toolRequests.ownerTurn, row.id),
-        pendingOnly ? inArray(toolRequests.status, ['pending', 'approved', 'claimed']) : undefined,
-      ),
-    )
-    .orderBy(toolRequests.createdAt, toolRequests.id);
-  return actions;
+  const actions = await listTurnTools(db, row.id);
+  return actions
+    .filter((item) => !pendingOnly || ['pending', 'approved', 'claimed'].includes(item.status))
+    .map((action) => ({ action, receipt: action.receipt ?? null }));
 }
 
+// Browser grants and intervention requests both have a visible card. Resolve
+// the immutable origin separately from the operation executing a late approval.
 async function actionTurns(db: LobeChatDatabase, actionId: string) {
-  const [action] = await db
-    .select({ owner: toolRequests.ownerTurn, origin: toolRequests.originTurn })
-    .from(toolRequests)
-    .where(eq(toolRequests.key, actionKey(actionId)));
-  if (!action) throw new ConnectError('Action not found', Code.NotFound);
-  return action;
+  const action = sql`${messages.metadata}->'loopAction'`;
+  const rows = await db
+    .select({
+      owner: sql<string>`${action}->>'ownerTurn'`,
+      origin: sql<string>`${action}->>'originTurn'`,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.id, toolCardId(actionId)),
+        eq(messages.role, 'tool'),
+        notTrashed(messages.isDeleted),
+        sql`${action}->>'actionId'=${actionId}`,
+      ),
+    );
+  if (rows.length !== 1 || !rows[0].origin || !rows[0].owner)
+    throw new ConnectError('Action not found', Code.NotFound);
+  return rows[0];
 }
 
 export async function actionOwner(db: LobeChatDatabase, actionId: string) {
@@ -91,11 +96,7 @@ export async function decisionOwner(db: LobeChatDatabase, actionId: string) {
 }
 
 export async function lockAction({ db, row }: LockedTurn, actionId: string) {
-  const [result] = await db
-    .select()
-    .from(toolRequests)
-    .where(and(eq(toolRequests.key, actionKey(actionId)), eq(toolRequests.ownerTurn, row.id)))
-    .for('update');
+  const result = await readTool(db, row.id, actionId);
   if (!result) throw new ConnectError('Action not found', Code.NotFound);
   return result;
 }

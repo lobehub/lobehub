@@ -8,19 +8,6 @@ import "lobehub/loop/v1/plan.proto";
 
 option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
 
-// Private service traffic only. The caller authenticates the transport; user
-// identity is obtained from the claimed turn, never from the wake-up request.
-service DispatchService {
-  rpc Wake(WakeRequest) returns (WakeResponse);
-}
-
-service TurnService {
-  rpc Acquire(AcquireRequest) returns (AcquireResponse);
-  rpc Sync(SyncRequest) returns (SyncResponse);
-  rpc Park(ParkRequest) returns (ParkResponse);
-  rpc Commit(CommitRequest) returns (CommitResponse);
-}
-
 service AdapterService {
   rpc InvokeTool(InvokeToolRequest) returns (stream InvokeToolResponse);
   rpc StreamModel(StreamModelRequest) returns (stream StreamModelResponse);
@@ -41,22 +28,6 @@ message PreviewRequest {
   repeated string unknown = 6;
 }
 
-message WakeRequest {
-  string event_id = 1;
-  string turn_id = 2;
-  uint64 generation = 3;
-  uint64 accepted_seq = 4;
-  string kind = 5;
-  string workspace_key = 6;
-  string final_event_id = 7;
-  uint64 route_version = 8;
-}
-
-message WakeResponse {
-  // Highest durably queued input, not confirmation of execution.
-  uint64 accepted_seq = 1;
-}
-
 message AcquireRequest {
   string turn_id = 1;
   string claim_id = 2;
@@ -69,6 +40,7 @@ message AcquireRequest {
   // Opt in to fenced cross-worker recovery for this deployment only.
   // Empty for standalone local journals. Never a URL or credential.
   string checkpoint_store_id = 7;
+  uint64 epoch = 8;
 }
 
 message ModelMessage {
@@ -114,8 +86,7 @@ message AcquireResponse {
   // Immutable source of an approval-created successor. Send with history_rev
   // only as an owner hint. A viewer must still re-read the authorized state.
   optional string origin_action_id = 21;
-  // Only the accepted host owner can import a predecessor's checkpoint.
-  LeaseTransfer lease_transfer = 22;
+  reserved 22;
 }
 
 message StreamModelRequest {
@@ -169,6 +140,10 @@ message StreamModelResponse {
   RequestEvidence evidence = 10;
   string reasoning_signature = 11;
   string response_id = 12;
+  string metadata_json = 13;
+  string search_json = 14;
+  repeated string file_ids = 15;
+  string context_accounting_json = 16;
 }
 
 message ModelResult {
@@ -180,12 +155,11 @@ message ModelResult {
   TokenUsage usage = 6;
   repeated RunRecord runs = 7;
   repeated Action actions = 8;
-  uint64 trace_seq = 9;
+  reserved 9;
   string context_json = 10;
   string cause_id = 11;
-  // Optional producer seal, bound to this commit's epoch, trace_seq and digest.
-  // Empty for older or incomplete captures. Publication still requires every step.
-  string trace_seal_status = 12;
+  reserved 12;
+  string tool_usage_json = 13;
 }
 
 message CommitRequest {
@@ -208,6 +182,8 @@ message CommitResponse {
   string final_event_id = 2;
   uint64 pending_count = 3;
   uint64 epoch = 4;
+  // Redacted terminal statistics for the compatible diagnostic export.
+  string summary_json = 5;
 }
 
 message ConflictDetail {
@@ -231,6 +207,11 @@ message RunRecord {
   string request_key = 12;
   string digest = 13;
   repeated ModelMessage inputs = 14;
+  string metadata_json = 15;
+  string search_json = 16;
+  repeated string file_ids = 17;
+  string context_accounting_json = 18;
+  repeated ModelMessage adopted = 19;
 }
 
 // Bound only to a previously dispatched action. Never authorizes new work,
@@ -261,4 +242,5 @@ message RecoveryDelta {
   ProjectionCursor evidence_base = 14;
   uint64 evidence_seq = 15;
   repeated DeviceBinding device_bindings = 16;
+  bool pending_follow_ups = 17;
 }

@@ -1,44 +1,39 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { commands } from '@/database/models/agentTurn/commands';
-import {
-  actionKey,
-  changeTool,
-  registeredTools,
-  toolRequests,
-  toolResults,
-} from '@/database/models/agentTurn/toolRequests';
-import {
-  agentLoopOutbox,
-  agentOperations,
-  agents,
-  asyncTasks,
-  messagePlugins,
-  users,
-} from '@/database/schemas';
+import { agentOperations, agents, messagePlugins, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 
-import { claim, decide, expireAction, makeReceipt, record, register } from './actions';
+import { claim, expireAction, makeReceipt, record, register } from './actions';
 import { lockAction } from './actionState';
 import { clearDeliveries } from './delivery.testHelper';
-import { submitCommand } from './inbox';
+import { connection } from './execution';
+import { changeTool, listTurnTools, readTool, registeredTools } from './execution/toolRequests';
+import { notifyFollowUp, submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
+import { reconcileStarts, repairDecisions } from './outboxClaims';
 import { storePlan } from './plan';
+import { saveProgress } from './progress';
 import { sha256 } from './state';
+import { decideForOwner, decisionPage } from './successor';
 import { readCommands, readPlan, withLockedTurn } from './transaction';
 import {
   acquireRequest,
   createAdmissionFixture,
   createTurnFixture,
+  installBrowserTool,
+  runtimeFixture,
   workerProfile,
 } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -61,6 +56,7 @@ vi.mock('./capabilities', async (importOriginal) => ({
   negotiate: vi.fn(async () =>
     workerProfile([
       'turn.v1',
+      'execution.redis.v1',
       'sync.v1',
       'park.v1',
       'view.v1',
@@ -69,12 +65,6 @@ vi.mock('./capabilities', async (importOriginal) => ({
       'trace.v1',
     ]),
   ),
-}));
-// Drop every delivery, including the wake that would normally reach a running
-// worker. Only persisted commands, outbox leases and a new worker may recover it.
-vi.mock('./delivery', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  deliver: vi.fn(),
 }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
@@ -105,6 +95,7 @@ const fixture = createTurnFixture({ db, deployment, userId, store, send });
 const argsDigest = Buffer.from(sha256('{}'), 'hex');
 const B = 'race-B';
 const D = 'race-D';
+let originalTurnId: string;
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -119,6 +110,7 @@ afterEach(async () => {
 
 async function propose(ids = [B], policy?: { maxCallsPerOperation?: number; ordered?: boolean }) {
   const { turnId, acquired, dispatch, commit } = await fixture(true, undefined, false);
+  originalTurnId = turnId;
   await dispatch();
   if (policy)
     await withLockedTurn(db, deployment, turnId, async (turn) => {
@@ -136,6 +128,7 @@ async function propose(ids = [B], policy?: { maxCallsPerOperation?: number; orde
     versions: acquired.plan?.versions,
     proposals: ids.map((actionId, index) => ({
       actionId,
+      attemptId: 'model-1',
       originTurn: turnId,
       ownerTurn: turnId,
       target: 'reader',
@@ -147,11 +140,40 @@ async function propose(ids = [B], policy?: { maxCallsPerOperation?: number; orde
       call: { id: 'call-' + actionId, index, name: 'read', argumentsJson: '{}' },
     })),
   });
-  const result = await withLockedTurn(db, deployment, turnId, (turn) => register(turn, request));
+  const result = await saveProgress(
+    db,
+    deployment,
+    create(SaveProgressRequestSchema, {
+      turnId,
+      epoch: 1n,
+      historyRev: acquired.historyRev,
+      registrationId: request.registrationId,
+      versions: request.versions,
+      proposals: request.proposals,
+      run: {
+        attemptId: 'model-1',
+        iterationNo: 1,
+        requestKey: 'request1',
+        model: acquired.model,
+        provider: acquired.provider,
+        response: {
+          role: 'assistant',
+          id: 'response-1',
+          toolCalls: request.proposals.map((p) => p.call!),
+        },
+      },
+    }),
+  );
   if (!policy) expect(result.actions.map((a) => a.status)).toEqual(ids.map(() => 'pending'));
   const approve = (actionId: string, commandId = 'approve-' + actionId) =>
-    withLockedTurn(db, deployment, turnId, (turn) =>
-      decide(turn, actionId, { version: 1, commandId, decision: 'approve' }, userId),
+    decideForOwner(
+      db,
+      deployment,
+      turnId,
+      actionId,
+      { version: 1, commandId, decision: 'approve' },
+      userId,
+      async () => {},
     );
   const sync = () =>
     store.sync(
@@ -200,25 +222,18 @@ async function completeOnce(turnId: string, actionId: string) {
     );
   expect((await deliver()).response.duplicate).toBe(false);
   expect((await deliver()).response.duplicate).toBe(true);
-  expect(
-    await db
-      .select({ id: toolResults.actionId })
-      .from(toolResults)
-      .where(eq(toolResults.actionId, actionId)),
-  ).toHaveLength(1);
+  expect((await readTool(db, turnId, actionId))?.receipt).toBeDefined();
 }
 
 const successors = (turnId: string) =>
   db
-    .select({ seq: agentLoopOutbox.acceptedSeq, ack: agentLoopOutbox.ackAt })
-    .from(agentLoopOutbox)
-    .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'followUp')));
-const statuses = () =>
-  db
-    .select({ id: toolRequests.id, status: toolRequests.status })
-    .from(toolRequests)
-    .where(eq(toolRequests.registrationId, 'reg'))
-    .orderBy(toolRequests.id);
+    .select({ id: agentOperations.id })
+    .from(agentOperations)
+    .where(and(eq(agentOperations.userId, userId), ne(agentOperations.id, turnId)));
+const statuses = async () =>
+  (await listTurnTools(db, originalTurnId))
+    .map(({ id, status }) => ({ id, status }))
+    .sort((a, b) => a.id.localeCompare(b.id));
 
 describe('manifest constraints', () => {
   it('rejects the complete burst before requesting approvals', async () => {
@@ -267,12 +282,7 @@ describe('manifest constraints', () => {
     expect((await next(2)).actions[0].status).toBe('pending');
     expect((await next(3)).actions[0]).toMatchObject({ status: 'limited', version: 1n });
     await expect(approve(D + '3')).rejects.toBeDefined();
-    expect(
-      await db
-        .select({ id: toolResults.id })
-        .from(toolResults)
-        .where(eq(toolResults.actionId, D + '3')),
-    ).toHaveLength(0);
+    expect((await readTool(db, turnId, D + '3'))?.receipt).toBeFalsy();
   });
 
   it('applies the cap inside one batch and preserves other approvals', async () => {
@@ -351,15 +361,8 @@ describe('durable approval ordering', () => {
       ).rejects.toMatchObject({ code: Code.AlreadyExists });
       expect(await statuses()).toEqual([{ id: B, status: 'completed' }]);
       expect(await successors(turnId)).toEqual([]);
-      expect(
-        await db
-          .select({ id: toolResults.actionId })
-          .from(toolResults)
-          .where(eq(toolResults.actionId, B)),
-      ).toHaveLength(1);
-      expect(
-        await db.select({ id: commands.id }).from(commands).where(eq(commands.turnId, turnId)),
-      ).toHaveLength(3);
+      expect((await readTool(db, turnId, B))?.receipt).toBeDefined();
+      expect(runtimeFixture.heads.get(turnId)?.acceptedSeq).toBe(3n);
       expect(
         await db
           .select({ status: agentOperations.status })
@@ -389,22 +392,16 @@ describe('durable approval ordering', () => {
 
   it('matches a full cold replay to bounded suffix reads on either side of the window', async () => {
     const { turnId } = await propose();
+    for (let i = 1; i <= 66; i++) await notifyFollowUp(db, turnId, 'steer-' + i, userId, 'steer');
     await withLockedTurn(db, deployment, turnId, async (turn) => {
-      for (let i = 1; i <= 66; i++) {
-        await submitCommand(
-          turn,
-          { kind: 'steer', commandId: 'steer-' + i, text: 'instruction ' + i },
-          userId,
-        );
-      }
       const all = await readCommands(turn, 1n);
       expect(all).toHaveLength(66);
-      expect(all.at(-1)).toMatchObject({ seq: 67n, text: 'instruction 66' });
+      expect(all.at(-1)).toMatchObject({ seq: 67n, kind: 'followUps' });
       for (const applied of [2, 3, 4, 66, 67])
         expect(await readCommands(turn, BigInt(applied))).toEqual(all.slice(applied - 1));
     });
   });
-  it('reads a contiguous command suffix across receipt storage formats and refuses a missing decision', async () => {
+  it('reads a contiguous command suffix in execution storage and refuses a missing decision', async () => {
     const { turnId, approve, sync } = await propose();
     await approve(B);
     await completeOnce(turnId, B);
@@ -413,24 +410,50 @@ describe('durable approval ordering', () => {
       { seq: 2n, kind: 'decision' },
       { seq: 3n, kind: 'receipt', action: { receipt: { actionId: B } } },
     ]);
-    const inputs = await db
-      .select({ id: commands.id, seq: commands.seq })
-      .from(commands)
-      .where(eq(commands.turnId, turnId))
-      .orderBy(commands.seq);
-    // Previous versions used the action as parent and stored no position.
-    await db
-      .update(asyncTasks)
-      .set({ parentId: actionKey(B), metadata: sql`${asyncTasks.metadata}-'resultKey'` })
-      .where(eq(asyncTasks.id, inputs[2].id));
-    expect((await sync()).commands).toEqual(first);
-    await db.delete(asyncTasks).where(eq(asyncTasks.id, inputs[1].id));
-    await expect(sync()).rejects.toMatchObject({ code: Code.InvalidArgument });
+    runtimeFixture.commands.get(turnId)!.delete('approve-' + B);
+    await expect(sync()).rejects.toMatchObject({ code: Code.FailedPrecondition });
   });
 
+  it.each(['before', 'after'])(
+    'repairs a lost decision %s Redis acceptance while fencing Commit',
+    async (mode) => {
+      const { turnId, approve, commit, sync } = await propose();
+      const client = connection(db).dispatch;
+      const append = client.append.bind(client);
+      const lost = vi.spyOn(client, 'append').mockImplementationOnce(async (input) => {
+        if (mode === 'after') await append(input);
+        throw new Error('lost delivery');
+      });
+      try {
+        await approve(B);
+        await expect(commit(mode === 'before' ? 1n : 2n)).rejects.toMatchObject({
+          code: Code.Aborted,
+        });
+        expect(await decisionPage(db, 'other-cluster')).toEqual([]);
+        const page = await decisionPage(db, deployment.LOOP_DEPLOYMENT_ID);
+        expect(page).toHaveLength(1);
+        expect(
+          await decisionPage(db, deployment.LOOP_DEPLOYMENT_ID, {
+            id: page[0].id,
+            at: page[0].cursorAt,
+          }),
+        ).toEqual([]);
+        await repairDecisions(db, deployment);
+        expect(await decisionPage(db, deployment.LOOP_DEPLOYMENT_ID)).toEqual([]);
+        expect((await sync()).commands).toMatchObject([
+          { seq: 2n, kind: 'decision', action: { status: 'approved' } },
+        ]);
+        await completeOnce(turnId, B);
+        await commit(3n);
+        expect(await statuses()).toEqual([{ id: B, status: 'completed' }]);
+      } finally {
+        lost.mockRestore();
+      }
+    },
+  );
   it('prevents an old close after approval even when the wake is lost', async () => {
     const { turnId, approve, commit, sync } = await propose();
-    expect((await approve(B)).result).toMatchObject({ acceptedSeq: 2 });
+    expect(await approve(B)).toMatchObject({ acceptedSeq: 2 });
     await expect(commit(1n)).rejects.toMatchObject({ code: Code.Aborted });
     expect((await sync()).commands).toMatchObject([
       { seq: 2n, kind: 'decision', action: { status: 'approved' } },
@@ -452,17 +475,18 @@ describe('durable approval ordering', () => {
           .where(eq(messagePlugins.toolCallId, 'call-' + B));
       expect(await card()).toMatchObject([{ state: { status: 'pending_approval' } }]);
       const reject = (text = 'declined') =>
-        withLockedTurn(db, deployment, turnId, (turn) =>
-          decide(
-            turn,
-            B,
-            { commandId: 'reject-' + B, version: 1, decision: 'reject', text },
-            userId,
-          ),
+        decideForOwner(
+          db,
+          deployment,
+          turnId,
+          B,
+          { commandId: 'reject-' + B, version: 1, decision: 'reject', text },
+          userId,
+          async () => {},
         );
       if (decision === 'reject') {
-        expect((await reject()).result).toMatchObject({ acceptedSeq: 2, duplicate: false });
-        expect((await reject()).result).toMatchObject({ acceptedSeq: 2, duplicate: true });
+        expect(await reject()).toMatchObject({ acceptedSeq: 2, duplicate: false });
+        expect(await reject()).toMatchObject({ acceptedSeq: 2, duplicate: true });
         await expect(reject('other')).rejects.toMatchObject({ code: Code.AlreadyExists });
       } else {
         await withLockedTurn(db, deployment, turnId, (turn) => expireAction(turn, [B], true));
@@ -478,7 +502,7 @@ describe('durable approval ordering', () => {
       const view = await withLockedTurn(db, deployment, turnId, (turn) =>
         snapshot(turn, deployment, { userId }),
       );
-      expect(view.pendingFollowUp).toBe(false);
+      expect(view.pendingActions).toEqual([]);
       await drainOutbox(db, deployment);
       expect(
         await db
@@ -488,39 +512,80 @@ describe('durable approval ordering', () => {
       ).toEqual([{ id: turnId }]);
     },
   );
+  it.each(['approve', 'reject'] as const)(
+    'routes a late %s to the already active turn without creating a third',
+    async (decision) => {
+      const { turnId, commit } = await propose();
+      await commit(1n, 1n, { actionId: B, callId: 'call-' + B });
+      const topicId = 'tpc_loop_approval';
+      const next = await send({
+        appContext: { topicId },
+        commandId: 'message-2',
+        clientIds: {
+          topicId,
+          userMessageId: 'msg_race_second_user',
+          assistantMessageId: 'msg_race_second_asst',
+        },
+      });
+      await installBrowserTool(db, deployment, next.operationId, true, false);
+      await store.acquire(acquireRequest(next.operationId, BigInt(next.generation!)));
+      const decide = () =>
+        decideForOwner(
+          db,
+          deployment,
+          turnId,
+          B,
+          { version: 1, commandId: 'late-' + B, decision },
+          userId,
+          async () => {},
+        );
+      expect(await decide()).toMatchObject({
+        turnId: next.operationId,
+        duplicate: false,
+        acceptedSeq: 2,
+      });
+      expect(await decide()).toMatchObject({
+        turnId: next.operationId,
+        duplicate: true,
+        acceptedSeq: 2,
+      });
+      expect(await successors(turnId)).toEqual([{ id: next.operationId }]);
+      expect((await readTool(db, turnId, B))?.ownerTurn).toBe(next.operationId);
+      expect(
+        [...runtimeFixture.commands.get(next.operationId)!.values()].map((x) => x.command.kind),
+      ).toEqual(['decision']);
+      if (decision === 'approve') await completeOnce(next.operationId, B);
+      else {
+        const command = [...runtimeFixture.commands.get(next.operationId)!.values()][0].command;
+        expect(command.action?.decisionContent).toBe('The user rejected this tool call.');
+        expect(command.action?.receipt).toBeUndefined();
+        await expect(dispatchOnce(next.operationId, B)).rejects.toBeDefined();
+      }
+    },
+  );
   it('starts one successor after a late approval and a lost scheduler lease', async () => {
     const { turnId, approve, commit } = await propose();
     await commit(1n);
+    const start = vi
+      .spyOn(connection(db).dispatch, 'start')
+      .mockRejectedValueOnce(new Error('Lost Start'));
     const decisions = await Promise.allSettled([approve(B), approve(B, 'other-window')]);
     expect(decisions.filter((item) => item.status === 'fulfilled')).toHaveLength(1);
-    expect(await successors(turnId)).toEqual([{ seq: 2, ack: null }]);
-    const event = and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'followUp'));
-    // Simulate process loss after claiming the event, before creating a turn.
+    const nextOperations = await successors(turnId);
+    expect(nextOperations).toHaveLength(1);
+    const next = nextOperations[0].id;
+    expect(runtimeFixture.heads.has(next)).toBe(false);
+    start.mockRestore();
     await db
-      .update(agentLoopOutbox)
-      .set({ attempts: 1, nextAt: new Date(0) })
-      .where(event);
-    await Promise.all([drainOutbox(db, deployment), drainOutbox(db, deployment)]);
-    const [source] = await db
-      .select({ id: commands.successorTurnId })
-      .from(commands)
-      .where(and(eq(commands.turnId, turnId), eq(commands.seq, 2)));
-    expect(source.id).toBeTruthy();
-    expect(source.id).not.toBe(turnId);
-    const next = source.id!;
-    const original = registeredTools(turnId, 'reg');
-    expect(await db.select({ owner: original.ownerTurn }).from(original)).toEqual([
-      { owner: next },
-    ]);
-    expect(await db.select().from(registeredTools(next, 'reg'))).toEqual([]);
-    expect(await successors(turnId)).toEqual([{ seq: 2, ack: expect.any(Date) }]);
-    // Losing acknowledgement after startup must not reserve another fee or run.
-    await db
-      .update(agentLoopOutbox)
-      .set({ ackAt: null, nextAt: new Date(0) })
-      .where(event);
+      .update(agentOperations)
+      .set({ createdAt: new Date(0) })
+      .where(eq(agentOperations.id, next));
+    await Promise.all([reconcileStarts(db, deployment), reconcileStarts(db, deployment)]);
     await drainOutbox(db, deployment);
-    expect(await successors(turnId)).toEqual([{ seq: 2, ack: expect.any(Date) }]);
+    expect(runtimeFixture.heads.get(next)?.found).toBe(true);
+    expect((await registeredTools(db, turnId, 'reg')).map((r) => r.ownerTurn)).toEqual([next]);
+    expect(await registeredTools(db, next, 'reg')).toEqual([]);
+    expect(await successors(turnId)).toEqual([{ id: next }]);
     const fresh = new TurnStore(db, deployment);
     expect((await fresh.acquire(acquireRequest(next, 2n))).originActionId).toBe(B);
     await completeOnce(next, B);
@@ -537,11 +602,16 @@ describe('durable approval ordering', () => {
     await approve(D);
     await completeOnce(turnId, D);
     await commit(3n);
-    await changeTool(db, B, { deadline: new Date(0) });
-    await db
-      .update(agentLoopOutbox)
-      .set({ nextAt: new Date(0) })
-      .where(and(eq(agentLoopOutbox.turnId, turnId), eq(agentLoopOutbox.kind, 'deadline')));
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      changeTool(turn.db, B, { deadline: new Date(0) }, turnId),
+    );
+    for (const entry of runtimeFixture.scheduled.values()) {
+      if (
+        entry.turnId === turnId &&
+        JSON.parse(Buffer.from(entry.payload).toString()).kind === 'deadline'
+      )
+        entry.dueAtMs = 0n;
+    }
     await drainOutbox(db, deployment);
     await drainOutbox(db, deployment);
     await expect(approve(B)).rejects.toMatchObject({ code: Code.FailedPrecondition });
@@ -550,8 +620,6 @@ describe('durable approval ordering', () => {
       { id: D, status: 'completed' },
     ]);
     expect(await successors(turnId)).toEqual([]);
-    expect(
-      await db.select({ id: commands.id }).from(commands).where(eq(commands.turnId, turnId)),
-    ).toHaveLength(3);
+    expect(runtimeFixture.heads.get(turnId)?.acceptedSeq).toBe(3n);
   });
 });

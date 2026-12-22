@@ -94,6 +94,9 @@ export const recoverAbandonedTask = async (
     };
   }
 
+  // Go owns its lease and terminal delivery, including quiet parked turns.
+  if (operationId.startsWith('op_go_')) return undefined;
+
   // A run that may still be writing must not get a replacement beside it; only
   // a device known to be offline is left to the offline-device recovery below.
   const latestUsage = await new AgentRuntimeCoordinator().getOperationMetadata(operationId);

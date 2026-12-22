@@ -15,9 +15,10 @@ import {
   SteerQueueWriteUnknownError,
 } from '@/server/services/redis/steerQueue';
 
+import { notifyBoundFollowUp } from './append';
 import { cancelHeteroDelivery } from './heteroCancelSteer';
 import type { QueuedFollowUp, QueuedFollowUpRequest } from './index';
-import { findOwnLiveRuns, isRunAlive } from './liveRuns';
+import { completedNormally, findOwnLiveRuns, isRunAlive } from './liveRuns';
 
 const log = debug('lobe-server:steer-queue');
 
@@ -88,9 +89,6 @@ export const queueFollowUp = async (
   // user types behind the newest one (the list is newest first); an older
   // run that ends later leaves entries bound to a live run alone.
   const [behindOperationId] = liveRuns;
-  // A Go Turn consumes its durable inbox only. In particular, an older
-  // client's successful Redis append here would never have a consumer.
-  if (behindOperationId.startsWith('op_go_')) return { queued: false, reason: 'idle' };
   if (params.behindOperationId && params.behindOperationId !== behindOperationId) {
     return { queued: false, reason: 'idle' };
   }
@@ -143,14 +141,27 @@ export const queueFollowUp = async (
   // on its way, so the client must not send it again.
   if (length === 'taken') return { id: entry.id, length: 0, queued: true, state: 'taken' };
 
+  await notifyBoundFollowUp(ctx, behindOperationId, entry);
+
   // The run may have ended between the check above and the append, after its
   // drain: then nothing would ever start this entry. Take it back and let the
   // client send it. If the take-back loses, a drain already started it.
   if (
-    !(await isRunAlive({ db: ctx.db, workspaceId: ctx.workspaceId }, ctx.userId, behindOperationId))
+    !(await isRunAlive(
+      { db: ctx.db, workspaceId: ctx.workspaceId },
+      ctx.userId,
+      behindOperationId,
+    )) &&
+    (await completedNormally(ctx, ctx.userId, behindOperationId))
   ) {
-    const removed = await redisService.steerQueue.remove(scope, entry.id);
-    if (removed) return { queued: false, reason: 'idle' };
+    if (behindOperationId.startsWith('op_go_')) {
+      // A very late write can even follow the durable completion check.
+      // Drain in order instead of bypassing earlier queued messages.
+      const { drainFollowUps } = await import('@/server/services/agentLoop/followUps');
+      await drainFollowUps(ctx.db, behindOperationId);
+    } else if (await redisService.steerQueue.remove(scope, entry.id)) {
+      return { queued: false, reason: 'idle' };
+    }
   }
 
   log(

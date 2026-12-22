@@ -1,12 +1,14 @@
-import { eq, sql } from 'drizzle-orm';
+import './runtime.testHelper';
+
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, messages, threads, topics, users } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
 
-import { clearDeliveries } from './delivery.testHelper';
 import { loadSpine } from './history';
+import { withLockedTurn, writeState } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 import { pendingActions, threadProjection } from './views';
@@ -83,7 +85,6 @@ beforeEach(async () => {
   ]);
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -119,12 +120,9 @@ describe('selected legacy thread boundaries', () => {
       await threadProjection(db, deployment, { userId }, topicId, branch, right.operationId),
     ).toBeUndefined();
     // A wake or lease transfer advances the operation within this branch.
-    await db
-      .update(agentOperations)
-      .set({
-        metadata: sql`jsonb_set(${agentOperations.metadata}, '{loop,generation}', '3'::jsonb)`,
-      })
-      .where(eq(agentOperations.id, left.operationId));
+    await withLockedTurn(db, deployment, left.operationId, (turn) =>
+      writeState(turn, { ...turn.state, generation: 3 }),
+    );
     expect(
       await threadProjection(db, deployment, { userId }, topicId, branch, left.operationId),
     ).toMatchObject({
@@ -164,7 +162,11 @@ describe('selected legacy thread boundaries', () => {
       appContext: { topicId, threadId: branch },
       parentMessageId: source,
     });
-    expect(acquired.messages.map((m) => m.id)).toEqual([origin, source, 'msg_thread_user']);
+    expect(acquired.messages.filter((m) => !m.id.startsWith('context:')).map((m) => m.id)).toEqual([
+      origin,
+      source,
+      'msg_thread_user',
+    ]);
     await db.update(threads).set({ isDeleted: true }).where(eq(threads.id, branch));
     await expect(store.dispatch(request)).rejects.toThrow();
   });

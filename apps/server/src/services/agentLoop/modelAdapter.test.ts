@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import type { ChatMethodOptions, ChatStreamPayload } from '@lobechat/model-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

@@ -1,397 +1,307 @@
 import { create } from '@bufbuild/protobuf';
 import { LOADING_FLAT } from '@lobechat/const';
-import {
-  type ChatToolPayload,
-  type DBMessageItem,
-  type MessagePluginItem,
-  type ModelUsage,
-} from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { type ChatToolPayload, GroundingSearchSchema } from '@lobechat/types';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { link } from '@/database/models/agentTurn/messageLinks';
-import { messagePlugins, messages, threads } from '@/database/schemas';
+import { files, messages, messagesFiles } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
-  type ModelMessage,
   ModelMessageSchema,
   type ModelResult,
   type RunRecord,
+  RunRecordSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import { type Plan, ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { attachmentMaterial, readAttachments } from './attachments';
 import { parseUsage, type summarizeAttempts } from './attempts';
-import { registerBuiltinWorks } from './builtinWork';
-import { composerContent } from './composerContent';
-import { messageTimestamp } from './environment';
-import { countHistoryOmissions } from './historyOmissions';
-import { messageScope, readSelectedHistory, type SpineSource } from './spineRows';
+import { messageScope } from './spineRows';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
-import { closeHistory } from './terminalHistory';
-import {
-  initialToolContent,
-  projectNotification,
-  restoreToolResults,
-  toolDisplay,
-} from './toolHistory';
-import { toolAppIds } from './toolSessions/app';
+import { policyNotice } from './terminalHistory';
+import { projectNotification, toolSource, toolType } from './toolCard';
+import { writeState } from './transaction';
 
-export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {
+export { loadSpine } from './loadSpine';
+
+type Evidence = Awaited<ReturnType<typeof summarizeAttempts>>;
+function answerId(turn: LockedTurn, n: number) {
+  return n === 1
+    ? turn.state.assistantMessageId
+    : 'msg_' + sha256(JSON.stringify([turn.row.id, 'assistant', n])).slice(0, 18);
+}
+
+const answerWhere = (turn: LockedTurn, id: string) =>
+  and(
+    eq(messages.id, id),
+    eq(messages.role, 'assistant'),
+    messageScope(turn),
+    eq(messages.topicId, turn.row.topicId!),
+    eq(messages.agentId, turn.row.agentId!),
+    sql`${messages.threadId} IS NOT DISTINCT FROM ${turn.row.threadId}`,
+    notTrashed(messages.isDeleted),
+  );
+
+export async function ensureAssistant(turn: LockedTurn, n: number) {
   const { db, row, state } = turn;
-  const { extended, head, rows, topicId } = await readSelectedHistory(turn, { selectedHead });
-  if (!rows.length) return [];
-  const history: ModelMessage[] = [];
-  const marked: string[] = [];
-  const render = composerContent(row.userId);
-  for (const current of rows) {
-    const { id, role, parentId, metadata, provider } = current;
-    if (!['user', 'assistant', 'tool', 'system'].includes(role)) fenced();
-    if (
-      metadata &&
-      typeof metadata === 'object' &&
-      ((role === 'assistant' && 'loopNotifications' in metadata) ||
-        (role === 'tool' && 'operationId' in metadata && !('loopAck' in metadata)))
-    )
-      marked.push(id);
-    const tools = Array.isArray(current.tools) ? (current.tools as ChatToolPayload[]) : [];
-    const routeRef =
-      metadata &&
-      typeof metadata === 'object' &&
-      'loopRoute' in metadata &&
-      typeof metadata.loopRoute === 'string'
-        ? metadata.loopRoute
-        : '';
-    // Persisted rows belong to a previous generation or to a read-only
-    // preview. Matching a provider name and route alone cannot prove that
-    // the original signed prefix, policy and parent chain still match.
-    // Only the worker's in-flight iteration records can supply private state.
-    history.push(
-      create(ModelMessageSchema, {
-        role,
-        content:
-          role === 'tool'
-            ? initialToolContent(current.content ?? '', metadata)
-            : role === 'user' && extended
-              ? await render(current.content ?? '', metadata)
-              : (current.content ?? ''),
-        ...(extended && {
-          id,
-          parentId: turn.sourceOnly ? '' : (parentId ?? ''),
-          provider: provider ?? '',
-          routeRef,
-          toolCallId: current.toolCallId ?? '',
-          toolCalls: tools.map((tool, index) =>
-            create(ToolCallSchema, {
-              id: tool.id,
-              index,
-              argumentsJson: tool.arguments,
-              name:
-                plan?.tools.find(
-                  (t) => t.namespace === tool.identifier && t.apiName === tool.apiName,
-                )?.name ?? [tool.identifier, tool.apiName].join('____'),
-            }),
-          ),
-        }),
-      }),
-    );
-  }
-  if (extended && history.length) {
-    if (turn.historyOmissions && !state.agentShare)
-      countHistoryOmissions(turn.historyOmissions, rows, new Set(history.map((m) => m.id)));
-    const attached = await readAttachments(
-      db,
-      { ...row, topicId, agentShare: state.agentShare },
-      history.map((item) => item.id),
-    );
-    const byMessage = new Map(history.map((item) => [item.id, item]));
-    for (const file of attached) {
-      const material = attachmentMaterial(file, file.messageId === head);
-      if (material) byMessage.get(file.messageId)?.parts.push(material);
-    }
-    for (const { id, role, metadata } of rows) {
-      const message = byMessage.get(id);
-      if (!message || role !== 'user') continue;
-      const timestamp = messageTimestamp(id, metadata);
-      if (timestamp) message.parts.push(timestamp);
-    }
-  }
-  return restoreToolResults(db, history, marked, {
-    ...row,
-    topicId,
-    agentShare: state.agentShare,
-  });
-}
-
-type UsageEvidence = Awaited<ReturnType<typeof summarizeAttempts>>;
-type Write = {
-  message: ModelMessage;
-  run?: RunRecord;
-  iterationNo: number;
-  toolStatus?: string;
-  usage?: ModelUsage;
-};
-
-function records(result: ModelResult, evidence: UsageEvidence | undefined): Write[] {
-  const writes: Write[] = [];
-  let last = 0;
-  for (const run of result.runs) {
-    if (run.iterationNo <= last) invalid();
-    last = run.iterationNo;
-    const attempt = evidence?.attempts.get(run.attemptId);
-    if (
-      attempt &&
-      (attempt.model !== run.model ||
-        attempt.provider !== run.provider ||
-        attempt.iterationNo !== run.iterationNo)
-    )
-      fenced();
-    for (const message of run.inputs) {
-      if (!['tool', 'user'].includes(message.role)) invalid();
-      writes.push({ message, iterationNo: run.iterationNo });
-    }
-    if (!run.response) continue;
-    if (run.response.role !== 'assistant') invalid();
-    writes.push({
-      message: run.response,
-      run,
-      iterationNo: run.iterationNo,
-      usage: attempt?.usage ?? parseUsage(run.usage),
-    });
-  }
-  if (!writes.some((item) => item.run))
-    writes.push({
-      message: create(ModelMessageSchema, {
-        content: result.outputText,
-        reasoning: result.reasoning,
+  if (!row.topicId || !n || n > (state.completedIteration ?? 0) + 1) fenced();
+  const id = answerId(turn, n);
+  if (n > 1) {
+    const [prior] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(answerWhere(turn, id), sql`${messages.metadata}->>'operationId'=${row.id}`));
+    if (!prior) {
+      if (!state.tailMessageId || state.tailMessageId === id) fenced();
+      await db.insert(messages).values({
+        id,
         role: 'assistant',
-      }),
-      iterationNo: Math.max(1, last),
-      usage: evidence?.usage ?? parseUsage(result.usage),
-    });
-  return writes;
+        parentId: state.tailMessageId,
+        userId: row.userId,
+        workspaceId: row.workspaceId,
+        agentId: row.agentId,
+        groupId: row.chatGroupId,
+        topicId: row.topicId,
+        threadId: row.threadId,
+        model: row.model,
+        provider: row.provider,
+        content: LOADING_FLAT,
+        metadata: { operationId: row.id },
+      });
+    }
+  }
+  if (n > (state.placeholderIteration ?? 1))
+    await writeState(turn, { ...state, activeAssistantId: id, placeholderIteration: n });
+  return id;
 }
 
-type ToolWrite = Pick<
-  MessagePluginItem,
-  'id' | 'apiName' | 'identifier' | 'arguments' | 'userId'
-> & {
-  type?: string;
-  toolCallId: string;
-  workspaceId: string | null;
-  state: unknown;
-  error: unknown;
-};
-type HistoryWrite = Pick<
-  DBMessageItem,
-  | 'agentId'
-  | 'content'
-  | 'createdAt'
-  | 'id'
-  | 'model'
-  | 'parentId'
-  | 'provider'
-  | 'reasoning'
-  | 'role'
-  | 'threadId'
-  | 'topicId'
-  | 'updatedAt'
-  | 'usage'
-  | 'userId'
-  | 'workspaceId'
-> & {
-  error: unknown;
-  groupId: string | null;
-  metadata: Record<string, unknown>;
-  tools: ChatToolPayload[] | null;
-};
+function object(raw: string) {
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw);
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return value as Record<string, unknown>;
+  } catch {}
+  invalid();
+}
 
-/** Keep database IDs under host control. The first response owns the original
- * optimistic ID. Other logical IDs map to real messages in the same transaction. */
+// The worker supplies a model projection, never message identity, ownership,
+// work attribution or permission to associate a file from another workspace.
+function annotations(run: RunRecord) {
+  const value = object(run.metadataJson);
+  const fields = [
+    'answerSalvagedFromReasoning',
+    'executionSite',
+    'finishType',
+    'interruptedMidStream',
+    'isMultimodal',
+    'latency',
+    'performance',
+    'promptCache',
+    'tps',
+    'ttft',
+    'duration',
+    'usageEstimated',
+  ];
+  return {
+    ...Object.fromEntries(fields.filter((k) => value[k] !== undefined).map((k) => [k, value[k]])),
+    ...(run.contextAccountingJson && { contextAccounting: object(run.contextAccountingJson) }),
+  };
+}
+
+async function attachFiles({ row, db }: LockedTurn, messageId: string, ids: string[]) {
+  if (!ids.length) return;
+  const unique = [...new Set(ids)];
+  const owned = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(
+      and(
+        inArray(files.id, unique),
+        eq(files.userId, row.userId),
+        sql`${files.workspaceId} IS NOT DISTINCT FROM ${row.workspaceId}`,
+      ),
+    );
+  if (owned.length !== unique.length) fenced();
+  await db
+    .insert(messagesFiles)
+    .values(
+      owned.map(({ id }) => ({
+        messageId,
+        fileId: id,
+        userId: row.userId,
+        workspaceId: row.workspaceId,
+      })),
+    )
+    .onConflictDoNothing();
+}
+
+export async function saveAssistant(
+  turn: LockedTurn,
+  run: RunRecord,
+  plan: Plan | undefined,
+  evidence: Evidence | undefined,
+  final?: { error: unknown; work: boolean; reason: string },
+) {
+  const { row, db, state } = turn;
+  const { iterationNo: n, response } = run;
+  if (!row.topicId || !response || response.role !== 'assistant' || !n) invalid();
+  const attempt = evidence?.attempts.get(run.attemptId);
+  if (
+    attempt &&
+    (attempt.iterationNo !== n ||
+      (run.model && attempt.model !== run.model) ||
+      (run.provider && attempt.provider !== run.provider))
+  )
+    fenced();
+  const id = await ensureAssistant(turn, n);
+  const [existing] = await db
+    .select({
+      attempt: sql<string | null>`${messages.metadata}->'loopLink'->'ids'->>0`,
+      turnId: sql<string | null>`${messages.metadata}->'loopLink'->>'turnId'`,
+      final: sql<string | null>`${messages.metadata}->>'loopHistoryRev'`,
+      parent: messages.parentId,
+    })
+    .from(messages)
+    .where(answerWhere(turn, id))
+    .for('update');
+  if (!existing) fenced();
+  const logicalId = response.id || run.attemptId || 'assistant:' + n;
+  if (existing.turnId) {
+    if (existing.attempt !== logicalId || existing.turnId !== row.id) fenced();
+    if (!final || existing.final) return id;
+  }
+  const usage = attempt?.usage ?? parseUsage(run.usage);
+  const tools: ChatToolPayload[] = response.toolCalls.map((call) => {
+    const tool = plan?.tools.find((item) => item.name === call.name);
+    return {
+      id: call.id,
+      apiName: tool?.apiName ?? call.name,
+      arguments: call.argumentsJson,
+      identifier: tool?.namespace ?? call.name,
+      type: toolType(tool),
+      source: toolSource(tool),
+      thoughtSignature: call.signature || undefined,
+    };
+  });
+  const events = run.inputs.filter((m) => m.role === 'user' && m.name);
+  for (const event of events) await projectNotification(turn, event);
+  const metadata = {
+    ...usage,
+    ...annotations(run),
+    operationId: row.id,
+    loopLink: {
+      ...link(
+        { logicalId, iterationNo: n, turnId: row.id },
+        events.map((e) => e.id),
+      ),
+      attemptId: run.attemptId || undefined,
+    },
+    ...(events.length > 0 && { loopNotifications: true }),
+    ...(final && { loopHistoryRev: state.historyRev + 1 }),
+    ...(final?.work && {
+      work: {
+        rootOperationId: state.child?.parentTurn ?? row.id,
+        userMessageId: row.appContext?.sourceMessageId,
+      },
+    }),
+    loopRoute: response.routeRef || plan?.route?.routeRef,
+  };
+  const reparent =
+    !existing.turnId &&
+    state.tailMessageId &&
+    state.tailMessageId !== id &&
+    state.tailMessageId !== existing.parent;
+  await db
+    .update(messages)
+    .set({
+      content: response.content,
+      tools: tools.length ? tools : null,
+      ...(reparent && { parentId: state.tailMessageId, createdAt: new Date() }),
+      reasoning:
+        response.reasoning || response.signature
+          ? { content: response.reasoning, signature: response.signature || undefined }
+          : null,
+      search: run.searchJson ? GroundingSearchSchema.parse(object(run.searchJson)) : undefined,
+      error: final?.error ?? null,
+      model: run.model || row.model,
+      provider: run.provider || row.provider,
+      metadata: sql`coalesce(${messages.metadata},'{}'::jsonb)||${JSON.stringify(metadata)}::jsonb`,
+      usage,
+      updatedAt: new Date(),
+    })
+    .where(answerWhere(turn, id));
+  await attachFiles(turn, id, run.fileIds);
+  if (!existing.turnId || n > (turn.state.completedIteration ?? 0))
+    await writeState(turn, {
+      ...turn.state,
+      tailMessageId: id,
+      completedIteration: n,
+      activeAssistantId: id,
+    });
+  return id;
+}
+
+// A Commit only projects the last unfinished answer. Adopted user messages
+// and accepted tools already have permanent, individually addressable rows.
 export async function persistHistory(
   turn: LockedTurn,
   result: ModelResult,
   plan: Plan | undefined,
-  evidence: UsageEvidence | undefined,
+  evidence: Evidence | undefined,
   error: unknown,
 ) {
-  const { db, row, state } = turn;
-  const source = row.appContext?.sourceMessageId;
-  if (!source || !row.topicId) return;
-  const where = and(
-    eq(messages.id, state.assistantMessageId),
-    eq(messages.topicId, row.topicId),
-    messageScope(turn),
-    eq(messages.role, 'assistant'),
-    eq(messages.parentId, source),
-    notTrashed(messages.isDeleted),
-  );
+  const { db, state, row } = turn;
+  if (!row.topicId || !row.appContext?.sourceMessageId) return;
   if (state.accessRevoked) {
     await db
       .update(messages)
       .set({ content: '' })
-      .where(and(where, eq(messages.content, LOADING_FLAT)));
-    return;
-  }
-  const [placeholder] = await db
-    .select({ createdAt: messages.createdAt })
-    .from(messages)
-    .where(where)
-    .for('update');
-  if (!placeholder) return;
-  const notifications = new Map<number, ModelMessage[]>();
-  const writes = records(result, evidence).filter(({ message, iterationNo }) => {
-    if (message.role !== 'user' || !message.name) return true;
-    const events = notifications.get(iterationNo) ?? [];
-    events.push(message);
-    notifications.set(iterationNo, events);
-    return false;
-  });
-  await closeHistory(turn, result, writes);
-  const apps =
-    plan?.tools.some((t) => t.executor === 'mcp') &&
-    writes.some(({ message }) => message.role === 'tool')
-      ? await toolAppIds(turn)
-      : undefined;
-  const plugins: ToolWrite[] = [];
-  const originalCards = new Map<string, { id: string; toolCallId: string }>();
-  const inserts: HistoryWrite[] = [];
-  const calls = new Map<string, ChatToolPayload>();
-  const base = {
-    agentId: row.agentId,
-    groupId: row.chatGroupId,
-    threadId: row.threadId,
-    topicId: row.topicId,
-    userId: row.userId,
-    workspaceId: row.workspaceId,
-  };
-  let parentId = source;
-  let first = true;
-  const lastAssistant = writes.findLastIndex((item) => item.message.role === 'assistant');
-  for (const [index, { message, run, iterationNo, toolStatus, usage }] of writes.entries()) {
-    const { role, content, reasoning } = message;
-    const logicalId = message.id || [role, iterationNo, index].join(':');
-    const placeholderRow = role === 'assistant' && first;
-    const id = placeholderRow
-      ? state.assistantMessageId
-      : 'msg_' + sha256(JSON.stringify([row.id, logicalId])).slice(0, 18);
-    const tools = message.toolCalls.map((call) => {
-      const definition = plan?.tools.find((item) => item.name === call.name);
-      const tool: ChatToolPayload = {
-        id: call.id,
-        apiName: definition?.apiName ?? call.name,
-        arguments: call.argumentsJson,
-        identifier: definition?.namespace ?? call.name,
-        type: 'default',
-        thoughtSignature: call.signature || undefined,
-      };
-      calls.set(tool.id, tool);
-      return tool;
-    });
-    const events = role === 'assistant' && run ? notifications.get(iterationNo) : undefined;
-    const display = role === 'tool' ? toolDisplay(content, toolStatus) : undefined;
-    const metadata = {
-      ...(state.branchId && {
-        loopLink: link(
-          { logicalId, iterationNo, turnId: row.id },
-          events?.map((e) => e.id),
-        ),
-      }),
-      loopRoute: message.routeRef || plan?.route?.routeRef,
-      ...(role === 'assistant' &&
-        index === lastAssistant &&
-        state.branchId && { loopHistoryRev: state.historyRev + 1 }),
-      ...(role !== 'user' && { operationId: row.id }),
-      ...(events && { loopNotifications: true }),
-      ...(display?.ack && { loopAck: display.ack }),
-    };
-    const values = {
-      content: display?.content ?? content,
-      createdAt: new Date(placeholder.createdAt.getTime() + index),
-      error: index === lastAssistant ? error : null,
-      model: role === 'assistant' ? run?.model || row.model : null,
-      parentId,
-      provider: role === 'assistant' ? run?.provider || row.provider : null,
-      reasoning:
-        reasoning || message.signature
-          ? { content: reasoning, signature: message.signature || undefined }
-          : null,
-      tools: tools.length ? tools : null,
-      updatedAt: new Date(),
-      usage,
-    };
-    if (placeholderRow) {
-      await db
-        .update(messages)
-        .set({
-          ...values,
-          ...(state.branchId && {
-            metadata: sql`COALESCE(${messages.metadata},'{}'::jsonb) ||
-        ${JSON.stringify(metadata)}::jsonb`,
-          }),
-        })
-        .where(where);
-      first = false;
-    } else {
-      const item = {
-        ...base,
-        ...values,
-        id,
-        role,
-        metadata,
-      };
-      if (first) {
-        // A user steer can precede the original placeholder. The FK must
-        // already exist before the placeholder's parent can be switched.
-        await db.insert(messages).values(item);
-      } else inserts.push(item);
-    }
-    if (role === 'tool') {
-      const call = calls.get(message.toolCallId);
-      const [actionId, revision] = logicalId.split('/');
-      if (actionId && revision && !revision.startsWith('reuse-') && !originalCards.has(actionId))
-        originalCards.set(actionId, { id, toolCallId: message.toolCallId });
-      plugins.push({
-        id,
-        userId: row.userId,
-        workspaceId: row.workspaceId,
-        toolCallId: message.toolCallId,
-        identifier: call?.identifier,
-        apiName: call?.apiName,
-        arguments: call?.arguments,
-        type: call?.type,
-        state: apps?.has(logicalId.split('/')[0])
-          ? { ...display?.state, loopMcpApp: true }
-          : display?.state,
-        error: display?.error,
-      });
-    }
-    parentId = id;
-  }
-  // Bound the number of SQL bind variables for long turns.
-  for (let i = 0; i < inserts.length; i += 500)
-    await db.insert(messages).values(inserts.slice(i, i + 500));
-  for (let i = 0; i < plugins.length; i += 500)
-    await db.insert(messagePlugins).values(plugins.slice(i, i + 500));
-  if (plan?.tools.some((tool) => tool.executor === 'adapter'))
-    await registerBuiltinWorks(turn, originalCards, evidence);
-  // The parent tool row only exists once history commits. Link the child's
-  // thread to it by immutable call id, including for parallel children.
-  for (const plugin of plugins) {
-    if (!plugin.toolCallId || !['callSubAgent', 'callAgent'].includes(plugin.apiName ?? ''))
-      continue;
-    await db
-      .update(threads)
-      .set({ sourceMessageId: plugin.id })
       .where(
         and(
-          eq(threads.topicId, row.topicId),
-          eq(threads.userId, row.userId),
-          sql`${threads.metadata}->>'loopParentTurn'=${row.id}`,
-          sql`${threads.metadata}->>'sourceToolCallId'=${plugin.toolCallId}`,
+          answerWhere(turn, state.activeAssistantId ?? state.assistantMessageId),
+          eq(messages.content, LOADING_FLAT),
         ),
       );
+    return;
   }
-  for (const events of notifications.values())
-    for (const event of events) await projectNotification(turn, event);
-  return parentId;
+  const last = result.runs.at(-1);
+  const completed = state.completedIteration ?? 0;
+  if (last && last.iterationNo < completed) fenced();
+  const pendingPlaceholder = (state.placeholderIteration ?? 1) > completed;
+  const hasWork =
+    !!result.actions.length || result.runs.some((run) => run.response?.toolCalls.length);
+  const notice = policyNotice(result.finishReason);
+  if (completed && !pendingPlaceholder && (!last || last.iterationNo === completed) && !notice)
+    return state.tailMessageId;
+  // A proposal cut off by policy has no registered tool or durable card.
+  // Leave the immutable model response intact for the diagnostic transcript.
+  const blocked = !!notice && !!last?.response?.toolCalls.length && !last.actionIds.length;
+  const run =
+    last?.response && last.iterationNo > completed && !blocked
+      ? last
+      : create(RunRecordSchema, {
+          model: last?.model,
+          provider: last?.provider,
+          contextAccountingJson: last?.iterationNo === completed ? '' : last?.contextAccountingJson,
+          attemptId:
+            pendingPlaceholder && last?.iterationNo !== completed
+              ? last?.attemptId || result.attemptId
+              : '',
+          iterationNo: Math.max(completed + 1, state.placeholderIteration ?? 1),
+          response: create(ModelMessageSchema, {
+            role: 'assistant',
+            content: notice ?? result.outputText,
+            reasoning: result.reasoning,
+          }),
+          usage: completed ? undefined : result.usage,
+          inputs: last?.iterationNo === completed ? [] : (last?.inputs ?? []),
+          metadataJson: last?.iterationNo === completed ? '' : last?.metadataJson,
+          searchJson: last?.iterationNo === completed ? '' : last?.searchJson,
+          fileIds: last?.iterationNo === completed ? [] : last?.fileIds,
+        });
+  return saveAssistant(turn, run, plan, evidence, {
+    error,
+    work: hasWork,
+    reason: result.finishReason,
+  });
 }

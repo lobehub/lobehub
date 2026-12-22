@@ -6,14 +6,15 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ActionService } from '@/server/modules/AgentLoop/proto/action_pb';
-import { AdapterService, TurnService } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { TurnService } from '@/server/modules/AgentLoop/proto/dispatch_pb';
+import { AdapterService } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { hostPhase, hostStream } from '@/server/utils/loopHostObservation';
 
 import { claimForWorker, receive, registerActionGroup } from './actions';
+import { adoptFollowUps } from './followUps';
 import { streamModel } from './modelAdapter';
-import { registerRecovery } from './recoveryObjects';
+import { saveProgress } from './progress';
 import { invokeTool } from './toolAdapter';
-import { registerLoopTrace } from './trace';
 import { TurnStore } from './turnStore';
 
 const sanitize: Interceptor = (next) => async (request) => {
@@ -36,15 +37,15 @@ export function createLoopHandlers(db: LobeChatDatabase, deployment: LoopDeploym
     readMaxBytes: 8 * 1024 * 1024,
     writeMaxBytes: 8 * 1024 * 1024,
   });
-  registerLoopTrace(router, db, deployment);
-  registerRecovery(router, db, deployment);
   router.service(ActionService, {
-    register: (request) =>
+    requestApproval: (request) =>
       hostPhase('action.register', () => registerActionGroup(db, deployment, request)),
     claim: (request) => hostPhase('action.claim', () => claimForWorker(db, deployment, request)),
     recordReceipt: (request) => hostPhase('action.receipt', () => receive(db, deployment, request)),
   });
   router.service(TurnService, {
+    saveProgress: (request) => saveProgress(db, deployment, request),
+    adoptFollowUps: (request) => adoptFollowUps(db, deployment, request),
     sync: (request) => hostPhase('turn.sync', () => store.sync(request)),
     park: (request) => hostPhase('turn.park', () => store.park(request)),
     acquire: (request) => hostPhase('turn.acquire', () => store.acquire(request)),

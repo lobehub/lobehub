@@ -505,11 +505,7 @@ export class HeterogeneousPersistenceHandler {
   private async handleEvent(state: OperationState, event: AgentStreamEvent): Promise<void> {
     if (this.deps.delegated) {
       // External progress is not a user command or a permission grant.
-      if (
-        isSteerReplay(event) ||
-        event.type === 'agent_intervention_response' ||
-        event.type === 'caller_tool_response'
-      )
+      if (event.type === 'agent_intervention_response' || event.type === 'caller_tool_response')
         throw new Error('Unsupported delegated control event');
       if (
         event.type === 'step_complete' &&
@@ -550,12 +546,16 @@ export class HeterogeneousPersistenceHandler {
   private async consumeSteer(state: OperationState, messageId: string): Promise<void> {
     const steer = await consumeHeteroSteer(this.deps.messageModel, {
       agentId: state.agentId,
+      ...(this.deps.delegated && { delegated: true }),
       messageId,
       operationId: state.operationId,
       parentId: state.main.lastSpineMessageId,
       threadId: state.threadId,
       topicId: state.topicId,
     });
+    // A delegated producer can only acknowledge an issued delivery. It may
+    // neither point at another user row nor supply a new message body.
+    if (!steer && this.deps.delegated) throw new Error('Unknown delegated steer');
     if (!steer) return;
 
     state.main = { ...state.main, lastSpineMessageId: steer.id };

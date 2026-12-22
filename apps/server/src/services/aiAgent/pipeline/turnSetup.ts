@@ -62,11 +62,31 @@ export interface TurnSetupDeps {
   /** Defer side effects when acceptance is part of a larger transaction. */
   afterCommit?: (work: () => void) => void;
   db: LobeChatDatabase;
+  initialLoop?: Parameters<TopicModel['create']>[3];
   /** Optional gateway-specific liveness check after directory authorization. */
   isProjectDeviceOnline?: (deviceId: string) => Promise<boolean>;
   messageModel: MessageModel;
   /** An atomic admission already knows its operation before creating the placeholder. */
   operationId?: string;
+  /** Resolve persisted selection context after branch and device selection, before the insert. */
+  prepareUserContent?: (
+    turn: Pick<
+      TurnSetupResult,
+      | 'canUseDevice'
+      | 'deviceAccessReason'
+      | 'effectiveRequestedDeviceId'
+      | 'isFixedDeviceTarget'
+      | 'model'
+      | 'priorHeadId'
+      | 'priorMessages'
+      | 'projectId'
+      | 'provider'
+      | 'requestTriggerMetadata'
+      | 'topicBoundDeviceId'
+      | 'topicId'
+    >,
+  ) => Promise<{ assistantMessageId: string; content: string; userMessageId: string }>;
+  queuedEntryIds?: string[];
   /** The turn's shared facts; the signal enqueue reuses its preference read. */
   runFacts?: RunFacts;
   topicModel: TopicModel;
@@ -647,7 +667,14 @@ export const setupTurn = async (
             newTopicParams,
             clientIds?.topicId,
           )
-        : await deps.topicModel.create(newTopicParams, clientIds?.topicId);
+        : deps.initialLoop
+          ? await deps.topicModel.create(
+              newTopicParams,
+              clientIds?.topicId,
+              undefined,
+              deps.initialLoop,
+            )
+          : await deps.topicModel.create(newTopicParams, clientIds?.topicId);
       if (deps.operationId && newTopic.metadata?.harness !== 'go-v1')
         throw new TRPCError({
           code: 'CONFLICT',
@@ -922,9 +949,26 @@ export const setupTurn = async (
         threadId: appContext?.threadId,
         chatConfig: agentConfig.chatConfig,
       });
+      const selection =
+        runFromHistory || isHeteroAgent
+          ? undefined
+          : await deps.prepareUserContent?.({
+              canUseDevice,
+              deviceAccessReason,
+              effectiveRequestedDeviceId,
+              isFixedDeviceTarget,
+              model,
+              priorHeadId: userMessageParentId,
+              priorMessages: anchor.getPriorMessages(),
+              projectId: turnProjectId,
+              provider,
+              requestTriggerMetadata: persistedTurnMetadata,
+              topicBoundDeviceId,
+              topicId,
+            });
       const userMessageParams = {
         agentId: conversationAgentId,
-        content: prompt,
+        content: selection?.content ?? prompt,
         // Rich text as the composer authored it, like a client-runtime send stores.
         editorData: userMessage?.editorData,
         files: runAttachments.fileIds,
@@ -942,6 +986,9 @@ export const setupTurn = async (
       // insert the user message in ONE locked transaction — see
       // `reserveShareVisitorTurn`'s JSDoc for the race this closes. Non-share
       // runs (no per-visitor cap) keep the plain unlocked insert.
+      const queueReceipt: [undefined?, string[]?] = deps.queuedEntryIds?.length
+        ? [undefined, deps.queuedEntryIds]
+        : [];
       const userMessageRecord = runFromHistory
         ? undefined
         : shareGate
@@ -956,12 +1003,13 @@ export const setupTurn = async (
               },
               userMessageParams,
               // The id the client's optimistic user row already renders under.
-              clientIds?.userMessageId,
+              selection?.userMessageId ?? clientIds?.userMessageId,
             )
           : await deps.messageModel.create(
               userMessageParams,
               // The id the client's optimistic user row already renders under.
-              clientIds?.userMessageId,
+              selection?.userMessageId ?? clientIds?.userMessageId,
+              ...queueReceipt,
             );
       if (userMessageRecord) {
         selfMessageIds.add(userMessageRecord.id);
@@ -1040,7 +1088,7 @@ export const setupTurn = async (
           // Generic intervention continuations use a stable placeholder so a
           // crash after this insert but before operation-state creation can
           // safely re-enter without creating a second assistant turn.
-          continuationAssistantId ?? clientIds?.assistantMessageId,
+          continuationAssistantId ?? selection?.assistantMessageId ?? clientIds?.assistantMessageId,
         ));
       selfMessageIds.add(assistantMessageRecord.id);
       log('execAgent: created assistant message %s', assistantMessageRecord.id);

@@ -18,6 +18,7 @@ import {
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { legacyOperation } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 
 import { AgentRuntimeService } from './AgentRuntimeService';
@@ -156,7 +157,7 @@ export class ParkedInterventionExpiry {
       .where(
         and(
           eq(agentOperations.status, 'waiting_for_human'),
-          sql`${agentOperations.metadata}->'loop' is null`,
+          legacyOperation(),
           lt(agentOperations.createdAt, staleBefore),
           lt(agentOperations.updatedAt, staleBefore),
         ),
@@ -243,7 +244,7 @@ export class ParkedInterventionExpiry {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'waiting_for_human'),
-          sql`${agentOperations.metadata}->'loop' is null`,
+          legacyOperation(),
           lt(agentOperations.updatedAt, staleBefore),
         ),
       )

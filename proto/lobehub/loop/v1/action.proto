@@ -7,7 +7,7 @@ import "lobehub/loop/v1/plan.proto";
 option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
 
 service ActionService {
-  rpc Register(RegisterRequest) returns (RegisterResponse);
+  rpc RequestApproval(RegisterRequest) returns (RegisterResponse);
   rpc Claim(ClaimRequest) returns (ClaimResponse);
   rpc RecordReceipt(RecordReceiptRequest) returns (RecordReceiptResponse);
 }
@@ -40,6 +40,9 @@ message Action {
   Receipt receipt = 4;
   string executor = 5;
   bool wait_in_turn = 6;
+  // Model-facing content when policy or the reviewer blocked execution.
+  // This is not an executor receipt.
+  string decision_content = 7;
 }
 
 message RegisterRequest {
@@ -63,6 +66,7 @@ message ClaimRequest {
   string executor = 6;
   bytes args_digest = 7;
   string target = 8;
+  string dispatch_id = 9;
 }
 
 message ClaimResponse {
@@ -125,8 +129,5 @@ message InvokeToolResponse {
   bool accepted = 5;
   bool complete = 6;
   string error_class = 7;
-  // The adapter committed this exact receipt in the authoritative action
-  // store before replying. The worker still verifies it at Sync. If false
-  // or absent the worker must submit RecordReceipt as before.
-  bool receipt_persisted = 8;
+  reserved 8;
 }

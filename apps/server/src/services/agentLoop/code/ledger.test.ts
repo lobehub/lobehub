@@ -7,6 +7,9 @@ import { type LockedTurn, sha256 } from '../state';
 import * as privateState from '../toolSessions/privateState';
 import { pendingCodeCalls } from './ledger';
 
+const listProxies = vi.hoisted(() => vi.fn());
+vi.mock('../execution/proxyRequests', () => ({ listProxies }));
+
 it('bounds private argument reads, preserving parent bindings and rejecting stale digests', async () => {
   vi.stubEnv('KEY_VAULTS_SECRET', Buffer.alloc(32, 42).toString('base64'));
   const deploymentId = 'ledger-test';
@@ -55,9 +58,13 @@ it('bounds private argument reads, preserving parent bindings and rejecting stal
         sealedArguments: await privateState.seal(deploymentId, id, 1, { args, target: 'test' }),
       });
     }
+    listProxies.mockImplementation(async () =>
+      rows.map((r) => ({ ...r, parentActionId: r.parent, status: 'pending' })),
+    );
     const turn = {
+      row: { id: 'turn' },
       state: { deploymentId },
-      db: { select: () => ({ from: () => ({ where: async () => rows }) }) },
+      db: {},
     } as unknown as LockedTurn;
     const pending = await pendingCodeCalls(turn, parents.toReversed());
     expect(pending.map((row) => [row.parentActionId, row.deadlineMs, row.arguments])).toEqual(

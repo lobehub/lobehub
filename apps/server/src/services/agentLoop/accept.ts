@@ -3,17 +3,16 @@ import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { acceptInput, commandKey } from '@/database/models/agentTurn/commands';
 import { TopicModel } from '@/database/models/topic';
 import { agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { initialBranch } from '@/database/utils/loopBranch';
 import { hasLoopState, sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { isSelfLearningEnabledInPreference } from '@/server/services/agentSignal/featureGate';
@@ -37,19 +36,21 @@ import { negotiate, requireFeatures } from './capabilities';
 import { channelBinding, senderScope } from './channelBinding';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
-import { confirmControl, publishCommitted, stage } from './controlReceipt';
-import { deliver, enqueue, scheduleWatch } from './delivery';
+import { deliver } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
+import { bindEpoch, bindRuntime, records } from './execution';
 import { prepareExternal } from './external/plan';
+import { operationModelConfig } from './frozenContext';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
+import { launchSourceDigest } from './launchSource';
 import { writeOutcome } from './outcome';
-import { buildPlan, reserveBranch, setSignalCapture, storePlan } from './plan';
+import { buildPlan, prepareSelection, reserveBranch, setSignalCapture, storePlan } from './plan';
 import { planServices } from './planServices';
-import { controlFeature } from './protocol';
 import { resolveRelay } from './sender';
-import { encode, type LoopState, loopState, scopeKey, sha256 } from './state';
+import { type LoopState, loopState, operationLink, sha256 } from './state';
 import { allowedParent, createTurnThread, readThread } from './threadScope';
+import { setTraceDestination } from './traceDestination';
 import { assertStillAuthorized, readTurn, withLockedTurn, writeState } from './transaction';
 import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
@@ -110,7 +111,7 @@ export async function acceptLoopTurn(
   const webhook = loopSource?.kind === 'webhook' ? loopSource : undefined;
   if (webhook) {
     requireWakeSource(webhook, params);
-    // Cloud posts via the durable host outbox, never a second in-memory hook.
+    // Cloud delivers through the post-commit queue.
     params = { ...params, hooks: undefined };
   } else if (
     params.trigger === RequestTrigger.Webhook ||
@@ -149,6 +150,7 @@ export async function acceptLoopTurn(
       )
     : directCommandId(params, resolvedAgentId, agentShare);
   const deployment = requireLoopDeployment(input.deployment);
+  bindRuntime(deps.db, deployment);
   // A reservation belongs to a host, never to the optimistic IDs in a
   // client request. An accepted operation keeps that exact ID throughout.
   const reserved = params.reservedOperationId;
@@ -169,6 +171,7 @@ export async function acceptLoopTurn(
     params.trigger === RequestTrigger.Chat;
   if (
     !commandId ||
+    commandId.length > 512 ||
     (params.legacySteerDelivery && !queued) ||
     (!queued && !loopSource && !params.clientCapabilities?.includes('go-v1')) ||
     (!params.interactiveStart &&
@@ -274,7 +277,6 @@ export async function acceptLoopTurn(
   const accepted = await withAdmission(
     deps.db,
     {
-      inputKey: commandKey(scopeKey(deps), commandId),
       slotMode,
       // Approval and steering continuations use the inbox. A direct retry
       // from history is an independent turn, even with resume=true.
@@ -330,13 +332,6 @@ export async function acceptLoopTurn(
         reservation?.existing?.appContext?.channelBinding,
       );
       if (preflightChannel && agentShare) conflict();
-      const candidate = supported?.includes(controlFeature)
-        ? await stage(deployment, { userId, workspaceId }, operationId, {
-            kind: 'input',
-            id: commandId,
-            digest: commandDigest,
-          })
-        : undefined;
       const hostContext = grant.fresh ? await sealHostHooks(operationId, params.hooks) : undefined;
       let inheritedSender = false;
       if (grant.fresh && loopSource?.kind === 'child') {
@@ -422,6 +417,7 @@ export async function acceptLoopTurn(
         optedIn = await signals;
       }
       const result = await deps.db.transaction(async (tx) => {
+        bindRuntime(tx as unknown as LobeChatDatabase, deployment);
         // Serialize only this user's command, including its first insert. A retry
         // observes the existing receipt before touching concurrency or fee holds.
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${operationId}, 0))`);
@@ -461,6 +457,7 @@ export async function acceptLoopTurn(
 
         if (!grant.fresh) conflict();
         const db = tx as unknown as LobeChatDatabase;
+        bindEpoch(db, operationId, 0);
         await checkOwner(db);
         // Locked reads must also work with a one-connection pool.
         const runFacts = input.runFacts.withDatabase?.(db) ?? input.runFacts;
@@ -572,8 +569,46 @@ export async function acceptLoopTurn(
           !agentShare && !!supported?.includes(workspaceDeviceFeature),
         );
         const readers = planServices({ db, userId, workspaceId }, senderTopic);
+        const selection = prepareSelection(
+          preview?.plan,
+          {
+            ...readers,
+            getMarketService: (facts, options) => deps.getMarketService(facts, options),
+            projectDevice,
+          },
+          { ...params, appContext },
+          { ...input, runFacts },
+          deployment,
+          supported ?? [],
+          profile?.gateway,
+        );
+        const startedAt = new Date();
+        const initialLoop =
+          !appContext?.topicId && !agentShare && preview
+            ? {
+                branch: {
+                  ...initialBranch(),
+                  activeTurnId: operationId,
+                  generation: 1,
+                  historyRev: 1,
+                },
+                running: {
+                  assistantMessageId: preview.ids.assistantMessageId,
+                  engine: 'go-v1' as const,
+                  generation: 1,
+                  turnId: operationId,
+                  heteroType: null,
+                  operationId,
+                  scope: appContext?.scope ?? undefined,
+                  startedAt: startedAt.toISOString(),
+                },
+              }
+            : undefined;
         const turn = await setupTurn(
           {
+            initialLoop,
+            queuedEntryIds: queued ? params.queuedEntryIds : undefined,
+            prepareUserContent: selection.prepareUserContent,
             isProjectDeviceOnline: projectDevice.check,
             afterCommit: (work) => afterCommit.push(work),
             operationId,
@@ -646,14 +681,16 @@ export async function acceptLoopTurn(
           input,
           turn,
         );
-        const branch = await reserveBranch(
-          db,
-          deps,
-          turn.topicId,
-          operationId,
-          appContext?.threadId,
-          preview?.historyRev ?? params.historyRev,
-        );
+        const branch =
+          initialLoop?.branch ??
+          (await reserveBranch(
+            db,
+            deps,
+            turn.topicId,
+            operationId,
+            appContext?.threadId,
+            preview?.historyRev ?? params.historyRev,
+          ));
         const { plan, sources } = await buildPlan(
           {
             ...readers,
@@ -670,7 +707,7 @@ export async function acceptLoopTurn(
           external,
           profile?.gateway,
           child || external || agentShare ? undefined : (branch.manualCompactThrough ?? undefined),
-          preview?.plan,
+          selection.plan,
         );
         if (child) await constrainChildPlan(plan, child);
         if (!profile) conflict();
@@ -678,9 +715,12 @@ export async function acceptLoopTurn(
         setSignalCapture(plan, profile.supported, agentSignals);
         requireFeatures(profile.supported, plan.features);
         plan.gateway = profile.gateway;
-        const startedAt = new Date();
+        const traceRef = setTraceDestination(plan, { userId, workspaceId }, operationId, startedAt);
         const state: LoopState = {
-          ...(queued && { legacyQueue: sha256(commandId) }),
+          traceRef,
+          originalMessageId: userMessageId,
+          activeAssistantId: turn.assistantMessageId,
+          placeholderIteration: 1,
           gatewayRouteVersion: Number(profile.gateway.agentRouteVersion),
           slotMode,
           slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
@@ -692,6 +732,11 @@ export async function acceptLoopTurn(
           billingAgentId: child?.billingAgentId ?? resolvedAgentId,
           branchId: branch.id,
           causeId: commandId,
+          sourceDigest: launchSourceDigest(
+            { ...params, appContext },
+            turn,
+            selection.plan?.selectedContent,
+          ),
           child: child?.child,
           external: external?.head,
           generation: branch.generation,
@@ -732,13 +777,13 @@ export async function acceptLoopTurn(
           chatGroupId: appContext?.groupId,
           workspaceId,
           id: operationId,
-          metadata: { ...existing?.metadata, loop: state },
+          metadata: { ...existing?.metadata, loop: operationLink(state) },
           parentOperationId: child?.child.parentTurn,
           model: turn.model,
+          modelRuntimeConfig: operationModelConfig(plan, turn.model, turn.provider),
           provider: turn.provider,
-          // In flight, but not owned by the legacy running-operation reaper.
           startedAt,
-          status: 'idle' as const,
+          status: 'running' as const,
           topicId: turn.topicId,
           taskId: input.operationTaskId,
           trigger: params.trigger,
@@ -761,26 +806,9 @@ export async function acceptLoopTurn(
               .returning(projection)
           : tx.insert(agentOperations).values(values).returning(projection));
         if (!operation) conflict();
-        const [admitted] = await acceptInput(db, deps, {
-          turnId: operationId,
-          scopeKey: scopeKey(deps),
-          commandId,
-          seq: 1,
-          kind: 'start',
-          digest: commandDigest,
-          command: encode(
-            CommandSchema,
-            create(CommandSchema, {
-              seq: 1n,
-              commandId,
-              kind: 'start',
-              actorId: agentShare?.visitorUserId ?? userId,
-              messageId: userMessageId,
-              acceptedAtMs: BigInt(startedAt.getTime()),
-            }),
-          ),
-        });
-        if (!admitted) conflict();
+        // The host can now recover a crash between SQL commit and Start.
+        // The provisional record cannot be claimed until Start publishes it.
+        await records(db, operationId).write('head', 'state', state);
         await storePlan(db, operationId, branch.id, plan, hostContext, sources);
         if (webhook)
           await webhook.accept(db, operationId, {
@@ -789,14 +817,8 @@ export async function acceptLoopTurn(
             agentId: resolvedAgentId,
             topicId: turn.topicId,
           });
-        // Local lifecycle consumers (e.g. task linkage) must finish before a
-        // worker can acquire this turn, even if it finishes in one RPC.
-        if (state.startPending)
-          await scheduleWatch(db, operationId, { ...state, leaseUntilMs: Date.now() + 120_000 });
-        const eventId = state.startPending
-          ? undefined
-          : await enqueue(db, operationId, state, 'start');
-        if (!child && !appContext?.threadId) {
+        const eventId = state.startPending ? undefined : operationId;
+        if (!initialLoop && !child && !appContext?.threadId) {
           const [saved] = await topicModel.updateMetadata(
             turn.topicId,
             {
@@ -816,14 +838,17 @@ export async function acceptLoopTurn(
           );
           if (!saved) conflict();
         }
-        if (candidate) await confirmControl(db, operationId, state, candidate);
-        await grant.bind(db, {
-          id: branch.id,
-          generation: branch.generation,
-          workspaceId,
-          topicId: turn.topicId,
-          threadId: appContext?.threadId,
-        });
+        await grant.bind(
+          db,
+          {
+            id: branch.id,
+            generation: branch.generation,
+            workspaceId,
+            topicId: turn.topicId,
+            threadId: appContext?.threadId,
+          },
+          startedAt,
+        );
         return {
           createdThreadId,
           startPending: state.startPending,
@@ -837,7 +862,6 @@ export async function acceptLoopTurn(
           eventId,
         };
       });
-      await publishCommitted(deps.db, deployment, operationId, candidate?.ref);
       return result;
     },
   );
@@ -850,7 +874,7 @@ export async function acceptLoopTurn(
       accepted.eventId = await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
         if (!turn.state.startPending || turn.state.phase !== 'queued') conflict();
         await writeState(turn, { ...turn.state, startPending: undefined });
-        return enqueue(turn.db, operationId, turn.state, 'start');
+        return operationId;
       });
     } catch (error) {
       await withLockedTurn(deps.db, deployment, operationId, async (turn) => {

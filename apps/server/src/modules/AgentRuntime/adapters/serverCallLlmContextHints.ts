@@ -23,10 +23,10 @@ import {
   toUserModelRowFacts,
 } from '@/server/modules/Mecha/ModelParams/providers';
 
-import type { RuntimeExecutorContext } from '../context';
+import type { RuntimePromptContext } from '../context';
 
 interface ResolveServerCallLlmContextHintsInput {
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   llmPayload: CallLLMPayload;
   model: string;
   provider: string;

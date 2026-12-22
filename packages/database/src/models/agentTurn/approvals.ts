@@ -9,12 +9,14 @@ import {
   type NewAgentIntervention,
 } from '../../schemas/agentIntervention';
 import type { LobeChatDatabase } from '../../type';
+import { toolCardId } from './messageLinks';
 import { taskId, type TaskOwner, taskScope } from './tasks';
 
 type Owner = TaskOwner & { id: string };
 type Approval = {
   actionId: string;
   apiName: string;
+  approvalMode?: string;
   callId: string;
   deadline: Date;
   registrationDigest: string;
@@ -39,7 +41,7 @@ export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending
       id,
       operationId: owner.id,
       source: 'go-v1',
-      batchId: id,
+      batchId: toolCardId(p.actionId),
       activityKey: id,
       itemCount: 1,
       itemIndex: 0,
@@ -58,7 +60,7 @@ export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending
       sanitizedRequest: { apiName: p.apiName },
     };
   });
-  await db.insert(items).values(values);
+  await db.insert(items).values(values).onConflictDoNothing({ target: items.id });
 }
 
 // The operation and action locks are held by the caller. The decision,
@@ -80,17 +82,16 @@ export async function resolveReview(
     id: resolutionId,
     resolutionRequestId: resolutionId,
     source: 'go-v1',
-    batchId: id,
+    batchId: toolCardId(action.id),
     operationId: owner.id,
     scope: 'single',
     selectedInterventionIds: [id],
     expectedVersions: { [id]: input.version },
     expectedRequestRevisionHashes: { [id]: hash },
     expectedItemCount: 1,
-    status: 'completed',
+    status: 'published',
     publishedAt: now,
-    producerAckAt: now,
-    terminalAt: now,
+    producerAckAt: null,
     action:
       input.decision === 'approve'
         ? { type: 'approve' }
@@ -105,7 +106,7 @@ export async function resolveReview(
       resolvingAt: now,
       publishedAt: now,
       resolvedAt: now,
-      producerAckAt: now,
+      producerAckAt: null,
       updatedAt: now,
     })
     .where(
@@ -121,7 +122,7 @@ export async function resolveReview(
       ),
     )
     .returning({ id: items.id });
-  return !!row;
+  return row ? resolutionId : undefined;
 }
 
 export async function closeReviews(

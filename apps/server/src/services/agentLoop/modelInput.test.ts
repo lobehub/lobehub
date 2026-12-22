@@ -83,6 +83,75 @@ describe('frozen provider requests', () => {
     expect((await payloadFor(db, owner, input)).max_tokens).toBe(64);
   });
 
+  it.each(['tool', 'user'])(
+    'renders %s result images with the legacy media processor',
+    async (role) => {
+      const { db, owner, input } = fixture();
+      const url = 'https://localhost.invalid/tool.png';
+      const pending = role === 'user' ? 'Tool update for read (c1): ' : '';
+      const text = pending + 'text';
+      input.messages = create(StreamModelRequestSchema, {
+        messages: [
+          {
+            role,
+            content: text + ' ![](' + url + ')',
+            id: 'msg_result',
+            toolCallId: role === 'tool' ? 'c1' : undefined,
+            parts: [{ kind: 'tool-image', text: JSON.stringify({ url, mediaType: 'image/png' }) }],
+          },
+        ],
+      }).messages;
+      const plain = (await payloadFor(db, owner, input)).messages[0];
+      expect(plain.content).toEqual(
+        expect.stringContaining(
+          text + '\n\n[image omitted: native vision is not supported. Media ref: msg_',
+        ),
+      );
+      expect(plain.content).not.toContain(url);
+      owner.plan.route!.capabilities.push('image');
+      const vision = (await payloadFor(db, owner, input)).messages[0];
+      expect(vision.role).toBe(role);
+      expect(vision.content).toEqual([
+        { type: 'text', text },
+        { type: 'image_url', image_url: { url, detail: 'auto' } },
+      ]);
+      if (role === 'tool') expect(vision.tool_call_id).toBe('c1');
+    },
+  );
+
+  it('never copies inline image bytes or unsupported SVG into text on downgrade', async () => {
+    const { db, owner, input } = fixture();
+    input.messages = create(StreamModelRequestSchema, {
+      messages: [
+        {
+          role: 'tool',
+          id: 'msg_example',
+          toolCallId: 'c1',
+          content: '',
+          parts: [
+            {
+              kind: 'tool-image',
+              text: JSON.stringify({
+                url: 'data:image/svg+xml;base64,QUJD',
+                mediaType: 'image/svg+xml',
+              }),
+            },
+          ],
+        },
+      ],
+    }).messages;
+    for (const vision of [false, true]) {
+      if (vision) owner.plan.route!.capabilities.push('image');
+      const result = (await payloadFor(db, owner, input)).messages[0];
+      expect(result.content).toEqual(
+        expect.stringContaining(
+          vision ? 'image/svg+xml is not a supported' : 'native vision is not supported',
+        ),
+      );
+      expect(result.content).not.toContain('QUJD');
+    }
+  });
+
   it('uses the selected subset and the trusted definitions', async () => {
     const { db, owner, input } = fixture();
     expect((await payloadFor(db, owner, input)).tools).toEqual([

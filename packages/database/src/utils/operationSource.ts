@@ -61,6 +61,12 @@ export function liveOperationSource() {
 export const hasLoopState = () =>
   sql<boolean>`coalesce(jsonb_exists(${op.metadata}, 'loop'), false)`;
 
+// Both markers are authoritative for excluding operations from legacy writes.
+// An idle reservation may not have a loop link yet. A retained or imported
+// operation may still carry its link after losing its original identity.
+export const legacyOperation = () =>
+  sql<boolean>`(left(${op.id},6)<>'op_go_' and not ${hasLoopState()})`;
+
 export const withoutLoopShare = () =>
   sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'loop', 'agentShare'), false)`;
 

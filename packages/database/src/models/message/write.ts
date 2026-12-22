@@ -26,6 +26,7 @@ import {
   topics,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { preserveLoopFields, withoutLoopFields } from '../../utils/loopMessageMetadata';
 import { notShareVisitorTopic } from '../../utils/shareVisitor';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { recomputeTopicUsage } from '../topicUsage';
@@ -174,15 +175,17 @@ export class MessageWriteMutations extends MessageScope {
   private buildMessageInsertValue = (
     { createdAt, fromModel, fromProvider, message, updatedAt }: CreateMessageInsertParams,
     id: string,
+    queuedEntryIds?: string[],
   ) => {
     // Ensure group message does not populate sessionId
     const normalizedMessage = message.groupId ? { ...message, sessionId: null } : message;
-    const {
-      usage: legacyUsage,
-      loopLink: _reserved,
-      ...metadata
-    } = (normalizedMessage.metadata as Record<string, any> | undefined) || {};
+    const { usage: legacyUsage, ...metadata } = withoutLoopFields(
+      (normalizedMessage.metadata as Record<string, any> | undefined) || {},
+    );
 
+    // A receipt may only be supplied by the host as a separate argument.
+    // It is never accepted from the message payload itself.
+    if (message.role === 'user' && queuedEntryIds?.length) metadata.loopLink = { queuedEntryIds };
     return buildWorkspacePayload(
       { userId: this.userId, workspaceId: this.workspaceId },
       {
@@ -192,7 +195,7 @@ export class MessageWriteMutations extends MessageScope {
         // TODO: remove this when the client is updated
         createdAt: createdAt ? new Date(createdAt) : undefined,
         id,
-        metadata: normalizedMessage.metadata ? metadata : undefined,
+        metadata: normalizedMessage.metadata || metadata.loopLink ? metadata : undefined,
         model: fromModel,
         provider: fromProvider,
         updatedAt: updatedAt ? new Date(updatedAt) : undefined,
@@ -293,6 +296,7 @@ export class MessageWriteMutations extends MessageScope {
     id: string,
     timing?: ModelTimingContext,
     timingPrefix: string = 'db.message.create',
+    queuedEntryIds?: string[],
   ): Promise<DBMessageItem> => {
     await this.commitConversationMode(trx, params);
     const { insert, relations } = this.splitCreateMessageParams(params);
@@ -300,7 +304,11 @@ export class MessageWriteMutations extends MessageScope {
     const [item] = (await runTimedStage(
       timing,
       `${timingPrefix}.messages.insert`,
-      () => trx.insert(messages).values(this.buildMessageInsertValue(insert, id)).returning(),
+      () =>
+        trx
+          .insert(messages)
+          .values(this.buildMessageInsertValue(insert, id, queuedEntryIds))
+          .returning(),
       {
         hasGroupId: !!insert.message.groupId,
         hasTopicId: !!insert.message.topicId,
@@ -324,13 +332,21 @@ export class MessageWriteMutations extends MessageScope {
     params: CreateMessageParams,
     id: string = this.genId(),
     timing?: ModelTimingContext,
+    queuedEntryIds?: string[],
   ): Promise<DBMessageItem> => {
     return runTimedStage(
       timing,
       'db.message.create.transaction',
       () =>
         this.db.transaction(async (trx) => {
-          const item = await this.createInTransaction(trx, params, id, timing);
+          const item = await this.createInTransaction(
+            trx,
+            params,
+            id,
+            timing,
+            'db.message.create',
+            queuedEntryIds,
+          );
 
           return item;
         }),
@@ -434,7 +450,7 @@ export class MessageWriteMutations extends MessageScope {
         // TODO: need a better way to handle this
         {
           ...m,
-          metadata: m.metadata && { ...m.metadata, loopLink: undefined },
+          metadata: m.metadata && withoutLoopFields(m.metadata),
           role: m.role as any,
         },
       ),
@@ -463,11 +479,9 @@ export class MessageWriteMutations extends MessageScope {
   ): Promise<{ success: boolean }> => {
     // Accept legacy callers that still send `metadata.usage`, but persist usage
     // exclusively in the dedicated top-level column.
-    const {
-      usage: legacyUsage,
-      loopLink: _reserved,
-      ...metadataPatch
-    } = (metadata as Record<string, any>) || {};
+    const { usage: legacyUsage, ...metadataPatch } = withoutLoopFields(
+      (metadata as Record<string, any>) || {},
+    );
     const usageToWrite = usage ?? (legacyUsage as ModelUsage | undefined);
     const shouldUpdateMetadata = !!metadata || !!usageToWrite;
     // A patch that matches no row is a lost write, not a no-op: the caller asked
@@ -525,7 +539,7 @@ export class MessageWriteMutations extends MessageScope {
                   .set({
                     ...message,
                     ...(metadataToWrite && {
-                      metadata: sql`(${JSON.stringify(metadataToWrite)}::jsonb - 'loopLink') || (case when jsonb_exists(${messages.metadata},'loopLink') then jsonb_build_object('loopLink',${messages.metadata}->'loopLink') else '{}'::jsonb end)`,
+                      metadata: preserveLoopFields(sql`${messages.metadata}`, metadataToWrite),
                     }),
                     ...(usageToWrite && { usage: usageToWrite }),
                   })
@@ -610,7 +624,7 @@ export class MessageWriteMutations extends MessageScope {
       textSeq?: number;
     },
   ): Promise<{ applied: boolean }> => {
-    const { usage, loopLink: _reserved, ...metadataPatch } = metadata ?? {};
+    const { usage, ...metadataPatch } = withoutLoopFields(metadata ?? {});
 
     const storedSeq = (key: string): SQL =>
       sql`(CASE WHEN jsonb_typeof(${messages.metadata} -> ${key}) = 'number' THEN (${messages.metadata} ->> ${key})::numeric ELSE 0 END)`;
@@ -676,18 +690,14 @@ export class MessageWriteMutations extends MessageScope {
 
     if (!item) return;
 
-    const {
-      usage: usageToWrite,
-      loopLink: _reserved,
-      ...metadataPatch
-    } = metadata as Record<string, any>;
+    const { usage: usageToWrite, ...metadataPatch } = withoutLoopFields(metadata);
     const mergedMetadata = merge(item.metadata || {}, metadataPatch);
     if (usageToWrite) delete mergedMetadata.usage;
 
     return this.db
       .update(messages)
       .set({
-        metadata: sql`(${JSON.stringify(mergedMetadata)}::jsonb - 'loopLink') || (case when jsonb_exists(${messages.metadata},'loopLink') then jsonb_build_object('loopLink',${messages.metadata}->'loopLink') else '{}'::jsonb end)`,
+        metadata: preserveLoopFields(sql`${messages.metadata}`, mergedMetadata),
         ...(usageToWrite && { usage: usageToWrite }),
       })
       .where(and(eq(messages.id, id), this.ownership()));

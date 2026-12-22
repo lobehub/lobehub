@@ -16,6 +16,7 @@ import type { MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
+import { stopOwnedTurn } from '@/server/services/agentLoop/inbox';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
@@ -54,6 +55,7 @@ interface InterventionControllerDeps {
   threadModel: ThreadModel;
   topicModel: TopicModel;
   userId: string;
+  workspaceId?: string;
 }
 
 /**
@@ -103,6 +105,7 @@ export class InterventionController {
     pending: boolean;
   }): Promise<{ success: boolean }> {
     const { followUpMode, operationId, pending } = params;
+    if (operationId.startsWith('op_go_')) return { success: false };
     const success = await this.deps.agentRuntimeService.setQueuedMessages(
       operationId,
       pending,
@@ -162,6 +165,13 @@ export class InterventionController {
 
     if (!resolvedOperationId) {
       throw new Error('Operation ID not found');
+    }
+
+    // Thread-only cancellation obtains the same durable identity here as a
+    // direct stop. No legacy process or device fallback may receive this id.
+    if (resolvedOperationId.startsWith('op_go_')) {
+      const { db, userId, workspaceId } = this.deps;
+      return stopOwnedTurn(db, resolvedOperationId, { userId, workspaceId }, params);
     }
 
     // Not every cancellation entry point knows the topic (reconnect, task,
@@ -415,6 +425,8 @@ export class InterventionController {
     const operation = await this.deps.agentOperationModel.findById(operationId);
     if (
       !operation ||
+      operationId.startsWith('op_go_') ||
+      !!operation.metadata?.loop ||
       operation.topicId !== topicId ||
       (operation.status !== 'waiting_for_human' && operation.status !== 'interrupted')
     ) {
@@ -576,9 +588,10 @@ export class InterventionController {
    * this call is safe, including after Cloud supersession won the race.
    */
   async retirePendingApprovalOperation(operationId: string): Promise<void> {
-    await this.deps.agentRuntimeService.interruptOperation(operationId);
-
     const operation = await this.deps.agentOperationModel.findById(operationId);
+    if (operationId.startsWith('op_go_') || operation?.metadata?.loop)
+      throw new Error('Cannot retire a Go operation through a legacy approval');
+    await this.deps.agentRuntimeService.interruptOperation(operationId);
     if (!operation) {
       throw new Error(`retirePendingApprovalOperation: operation not found: ${operationId}`);
     }

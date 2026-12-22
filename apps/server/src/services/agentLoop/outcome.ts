@@ -1,31 +1,32 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRuntimeErrorType, type LoopContext, loopContextSchema } from '@lobechat/types';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
-import { retireDrafts } from '@/database/models/agentTurn/drafts';
-import { expireTools, toolRequests } from '@/database/models/agentTurn/toolRequests';
-import { releaseWait } from '@/database/models/agentTurn/waits';
-import { TopicModel } from '@/database/models/topic';
-import { agentLoopOutbox, agentOperations } from '@/database/schemas';
+import { recomputeTopicUsage } from '@/database/models/topicUsage';
+import { agentOperations, topics } from '@/database/schemas';
+import type { Transaction } from '@/database/type';
 import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 import { type ModelResult, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { freezeSettlement } from './admission';
 import { parseUsage, summarizeAttempts } from './attempts';
 import { budgetFeedback, canCompactAfterFailure } from './budgetFeedback';
+import { channelDeviceDigest } from './channelDevices';
 import { finishChildThread } from './childThread';
+import { cancelDeadline } from './deadlines';
 import { enqueue } from './delivery';
+import { expireTools, listTurnTools } from './execution/toolRequests';
+import { releaseWait } from './execution/waits';
 import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
-import { retireLease } from './leaseTransfer';
-import { forgetPlan } from './planProjection';
-import { retireSnapshots } from './snapshotRegistry';
+import { ownUsage, rollup } from './operationUsage';
 import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
-import { scheduleNextFollowUp } from './successor';
 import { policyNotice } from './terminalHistory';
-import { assertStillAuthorized, readPlan } from './transaction';
+import { closeToolCard } from './toolCard';
+import { terminalSnapshot } from './traceDestination';
+import { assertStillAuthorized, businessMetadata, readPlan, writeState } from './transaction';
 
 function failureMessage(state: LoopState, reason: string, context?: LoopContext) {
   if (state.external) return 'External agent execution failed.';
@@ -92,28 +93,6 @@ export async function closeIfRevoked(turn: LockedTurn) {
   return true;
 }
 
-// This is a producer assertion covered by the Commit digest, never inferred
-// from an operation's success or the largest step currently in the archive.
-// Unknown, absent and inconsistent assertions leave the independent Seal
-// path intact. A diagnostic fault must not invalidate a business result.
-function captureSeal(state: LoopState, result: ModelResult): LoopState['traceSealStatus'] {
-  if (
-    !result.traceSealStatus ||
-    state.tracePolicy !== 'full' ||
-    state.leaseTransfer?.acknowledged === 'missing' ||
-    state.accessRevoked ||
-    result.traceSeq === 0n ||
-    result.traceSeq < BigInt(state.traceSeq)
-  )
-    return;
-  const expected = ['interrupted', 'stopped'].includes(result.finishReason)
-    ? 'interrupted'
-    : result.errorMessage
-      ? 'error'
-      : 'done';
-  return result.traceSealStatus === expected ? expected : undefined;
-}
-
 export async function writeOutcome(
   turn: LockedTurn,
   result: ModelResult,
@@ -152,7 +131,6 @@ export async function writeOutcome(
         }
       : null;
   const now = new Date();
-  if (result.traceSeq > BigInt(Number.MAX_SAFE_INTEGER)) invalid();
   const finished: LoopState = {
     ...state,
     ...receipt,
@@ -170,29 +148,36 @@ export async function writeOutcome(
     parkDeadlineMs: undefined,
     sealedSeq: state.acceptedSeq,
     systemRole: undefined,
-    traceSealStatus: captureSeal(state, result),
-    traceSeq: Math.max(state.traceSeq, Number(result.traceSeq)),
+    pending: true,
   };
   const plan =
     !state.accessRevoked && state.branchId && row.topicId ? await readPlan(turn) : undefined;
-  if (state.branchId && row.topicId) {
-    if (state.parkId) {
-      await releaseWait(db, row.id, true);
-      await retireDrafts(db, row.id);
+  await releaseWait(db, row.id, true);
+  if (stopped || failed) {
+    const closed = await expireTools(db, row.id);
+    for (const action of closed) {
+      await closeToolCard(turn, action);
+      await cancelDeadline(turn, { kind: 'action', actionId: action.id });
     }
-    const pending = and(
-      eq(toolRequests.ownerTurn, row.id),
-      inArray(toolRequests.status, ['pending', 'approved', 'claimed']),
-    );
-    if (stopped || failed) {
-      await expireTools(db, row.id);
-    }
-    const [count] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(toolRequests)
-      .where(pending);
-    finished.pendingCount = count.n;
   }
+  const tools = await listTurnTools(db, row.id);
+  finished.channelDeviceDigest = channelDeviceDigest(turn, tools);
+  finished.pendingCount = tools.filter((t) =>
+    ['pending', 'approved', 'claimed'].includes(t.status),
+  ).length;
+  const own = ownUsage(turn, result, evidence, tools, usage, external);
+  const totals = await rollup(db, row, own.usage, own.cost);
+  const completionReason =
+    status === 'done' &&
+    (result.finishReason === 'cost_limit' ||
+      result.finishReason === 'max_steps' ||
+      result.finishReason === 'tool_call_repeat_limit')
+      ? result.finishReason
+      : status;
+  const completedAt = now.getTime(),
+    startedAt = (row.startedAt ?? row.createdAt).getTime();
+  const model = plan?.route?.model ?? row.model,
+    provider = plan?.route?.provider ?? row.provider;
   if (row.topicId) {
     finished.billingReason =
       status === 'done' &&
@@ -205,91 +190,107 @@ export async function writeOutcome(
           : status;
     finished.tailMessageId =
       external?.tailId ?? (await persistHistory(turn, result, plan, evidence, error));
-    if (state.branchId) {
-      // A revoked owner may still release its own slot. Never publish a
-      // result or touch a successor's branch after an ownership change.
-      const head = await branchHead(db, row, row.topicId, row.threadId, true);
-      if (
-        head &&
-        head.id === state.branchId &&
-        head.activeTurnId === row.id &&
-        head.historyRev === state.historyRev
-      ) {
-        if (
-          !(await writeBranch(db, row, row.topicId, row.threadId, head, {
-            ...head,
-            activeTurnId: null,
-            generation: state.generation,
-            historyRev: finished.historyRev,
-            tailMessageId: state.accessRevoked
-              ? head.tailMessageId
-              : (finished.tailMessageId ?? null),
-          }))
-        )
-          conflict(state, 'HISTORY_CHANGED');
-      } else if (!state.accessRevoked) conflict(state, 'HISTORY_CHANGED');
-    }
-    if (state.child)
-      await finishChildThread(turn, status, now, plan?.route?.model ?? row.model, {
-        totalLlmCalls: evidence?.attempts.size ?? result.runs.length,
-        totalTokens: usage?.totalTokens ?? 0,
-        totalToolCalls: result.runs.reduce(
-          (n, run) => n + (run.response?.toolCalls.length ?? 0),
-          0,
-        ),
-        totalCost: usage?.cost ?? 0,
-      });
-    else if (!row.threadId)
-      await new TopicModel(
-        db,
-        row.userId,
-        row.workspaceId ?? undefined,
-        undefined,
-        state.agentShare || row.appContext?.channelBinding
-          ? { includeShareVisitor: true }
-          : undefined,
-      ).settleRunningOperation(row.topicId, row.id, stopped ? 'active' : 'unread');
   }
+  finished.summaryJson = JSON.stringify({
+    agentId: row.agentId,
+    completedAt,
+    completionReason,
+    error: error ?? undefined,
+    model,
+    operationId: row.id,
+    provider,
+    startedAt,
+    topicId: row.topicId,
+    totalCost: totals.totalCost,
+    totalTokens: totals.totalTokens,
+    traceId: row.id,
+    userId: row.userId,
+  });
   await db
-    .with(retireLease(turn))
     .update(agentOperations)
     .set({
+      ...totals,
       completedAt: now,
-      completionReason: status,
+      completionReason,
       error,
-      llmCalls:
-        external?.llmCalls ?? evidence?.attempts.size ?? (state.phase === 'dispatched' ? 1 : 0),
-      metadata: sql`jsonb_set(coalesce(${agentOperations.metadata},'{}'::jsonb),'{loop}',${JSON.stringify(finished)}::jsonb)`,
-      model: plan?.route?.model ?? row.model,
-      provider: plan?.route?.provider ?? row.provider,
-      processingTimeMs: Math.min(
-        2147483647,
-        Math.max(0, now.getTime() - (row.startedAt ?? row.createdAt).getTime()),
-      ),
+      model,
+      provider,
       status,
-      stepCount:
-        external?.stepCount ??
-        (state.branchId ? result.runs.length : state.phase === 'dispatched' ? 1 : 0),
-      toolCalls:
-        external?.toolCalls ??
-        result.runs.reduce((n, run) => n + (run.response?.toolCalls.length ?? 0), 0),
-      totalCost: usage?.cost,
-      totalInputTokens: usage?.totalInputTokens,
-      totalOutputTokens: usage?.totalOutputTokens,
-      totalTokens: usage?.totalTokens,
       updatedAt: now,
-      usage: usage && { ...usage },
+      humanInterventions: own.usage.humanInteraction.approvalRequests,
+      humanWaitingTimeMs: Math.min(2147483647, own.usage.humanInteraction.totalWaitingTimeMs),
+      interruption:
+        stopped || result.finishReason === 'interrupted'
+          ? {
+              canResume: false,
+              interruptedAt: now.toISOString(),
+              reason: finished.finishReason || status,
+            }
+          : null,
+      metadata: businessMetadata(finished),
+      traceS3Key: terminalSnapshot(row, row.id, finished),
+      processingTimeMs: Math.min(2147483647, Math.max(0, completedAt - startedAt)),
+      stepCount: own.stepCount,
+      usage: { ...own.usage },
+      cost: { ...own.cost },
     })
     .where(eq(agentOperations.id, row.id));
-  if (state.branchId) {
-    if (!state.accessRevoked) await scheduleNextFollowUp({ ...turn, state: finished });
+
+  if (row.topicId && !state.branchId && !row.threadId) {
+    const { TopicModel } = await import('@/database/models/topic');
+    await new TopicModel(db, row.userId, row.workspaceId ?? undefined).settleRunningOperation(
+      row.topicId,
+      row.id,
+      stopped ? 'active' : 'unread',
+    );
+  }
+  if (row.topicId && state.branchId) {
+    const head = await branchHead(db, row, row.topicId, row.threadId, true);
+    if (
+      head &&
+      head.id === state.branchId &&
+      head.activeTurnId === row.id &&
+      head.historyRev === state.historyRev
+    ) {
+      const next = {
+        ...head,
+        activeTurnId: null,
+        generation: state.generation,
+        historyRev: finished.historyRev,
+        tailMessageId: state.accessRevoked ? head.tailMessageId : (finished.tailMessageId ?? null),
+      };
+      const ownMarker = sql`${topics.metadata}#>>'{runningOperation,operationId}'=${row.id}`;
+      const settlement = row.threadId
+        ? undefined
+        : {
+            metadata: sql`jsonb_set(case when ${ownMarker}
+           then ${topics.metadata}||jsonb_build_object('lastSettledOperationId',${row.id}::text,'runningOperation',null)
+           else ${topics.metadata} end,'{loopBranch}',${JSON.stringify(next)}::jsonb)`,
+            status: sql`case when ${ownMarker} and ${topics.status} in ('running','waitingForHuman')
+          then ${stopped ? 'active' : 'unread'}::text else ${topics.status} end`,
+            updatedAt: now,
+          };
+      if (row.threadId && !(await writeBranch(db, row, row.topicId, row.threadId, head, next)))
+        conflict(state, 'HISTORY_CHANGED');
+      await recomputeTopicUsage(
+        db as unknown as Transaction,
+        row.userId,
+        row.topicId,
+        row.workspaceId ?? undefined,
+        settlement,
+      );
+    } else if (!state.accessRevoked) conflict(state, 'HISTORY_CHANGED');
+    if (state.child)
+      await finishChildThread(turn, status, now, model, {
+        totalLlmCalls: totals.llmCalls,
+        totalTokens: totals.totalTokens,
+        totalToolCalls: totals.toolCalls,
+        totalCost: totals.totalCost,
+      });
+    if (!state.accessRevoked && (status === 'done' || state.external))
+      await enqueue(db, row.id, finished, 'followUp');
     await enqueue(db, row.id, finished, 'final');
   }
-  if (!state.branchId && stopped)
-    await db
-      .update(agentLoopOutbox)
-      .set({ ackAt: now })
-      .where(and(eq(agentLoopOutbox.turnId, row.id), eq(agentLoopOutbox.kind, 'stop')));
   if (state.branchId)
     await freezeSettlement(
       db,
@@ -304,14 +305,10 @@ export async function writeOutcome(
   await enqueue(db, row.id, finished, 'settle');
   if (finished.agentSignals && !finished.agentShare && !finished.accessRevoked)
     await enqueue(db, row.id, finished, 'signal');
-  if (finished.legacyQueue && !finished.accessRevoked)
-    await enqueue(db, row.id, finished, 'legacy-queue');
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');
   if (state.branchId && (failed || stopped)) await enqueue(db, row.id, finished, 'cancel-children');
   if (state.hasHooks || state.webhookWake?.channel || hasServerHook('onComplete'))
     await enqueue(db, row.id, finished, 'hook');
-  forgetPlan(turn);
-  if (state.checkpointStoreId) await retireSnapshots(db, row.id, state.deploymentId);
-  turn.state = finished;
+  await writeState(turn, finished);
   return finished;
 }

@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +23,6 @@ import {
 
 import { receiveInboundWebhook } from '../inboundWebhook/receiver';
 import { wakeInboundWebhook } from '../inboundWebhook/waker';
-import { clearDeliveries } from './delivery.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -57,6 +58,7 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
 vi.mock('@/server/services/redis', async (orig) => ({
   ...(await orig<object>()),
   redisService: {
+    contextReplay: { getMany: async () => ({ snapshots: {}, storeFailed: false }) },
     inboundWebhook: {
       countDelivery: async () => 1,
       claimDelivery: async () => true,
@@ -69,6 +71,7 @@ vi.mock('./capabilities', async (original) => ({
   negotiate: async () =>
     workerProfile([
       'turn.v1',
+      'execution.redis.v1',
       'sync.v1',
       'park.v1',
       'view.v1',
@@ -126,7 +129,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -191,8 +193,9 @@ describe('MCP event admission', () => {
     expect(decisions).toEqual([{ op: ops[0].operationId, outcome: 'wake' }]);
     expect(await pending()).toEqual([{ attempts: 1, status: 'processed' }]);
     const turn = await store.acquire(acquireRequest(ops[0].operationId));
-    expect(turn.messages.at(-1)?.content).toContain('synthetic issue');
-    expect(turn.messages.at(-1)?.content).toContain('Summarize new issues.');
+    const event = turn.messages.findLast((m) => !m.id.startsWith('context:'));
+    expect(event?.content).toContain('synthetic issue');
+    expect(event?.content).toContain('Summarize new issues.');
     expect(
       JSON.stringify(turn, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
     ).not.toContain(receiverTestSecret);

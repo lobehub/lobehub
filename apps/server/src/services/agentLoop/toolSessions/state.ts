@@ -7,44 +7,21 @@ import { type LoopToolAnswer, loopToolInputSchema } from '@lobechat/types';
 import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
 import { and, eq, sql } from 'drizzle-orm';
 
-import {
-  changeInteraction,
-  interactions as sessions,
-  putInteraction,
-} from '@/database/models/agentTurn/interactions';
-import { actionKey } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpContinuation, McpPause } from '@/libs/mcp/continuation';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { actionOwner, lockAction, type StoredAction } from '../actionState';
-import { change } from '../controlReceipt';
+import { changeInteraction, putInteraction, readSession } from '../execution/interactions';
+import { actionKey } from '../execution/toolRequests';
+import { change } from '../mutation';
 import { fenced, invalid, type LockedTurn, reused, revoked, type Scope, sha256 } from '../state';
 import { assertStillAuthorized, controlledTurn, withLockedTurn } from '../transaction';
 import { authorizeProjection } from '../views';
 import { open, seal } from './privateState';
 
-export async function lockSession({ db, state }: LockedTurn, actionId: string) {
-  const [current] = await db
-    .select({
-      actionId: sessions.actionId,
-      phase: sessions.phase,
-      version: sessions.version,
-      round: sessions.round,
-      kind: sessions.kind,
-      binding: sessions.binding,
-      deadline: sessions.deadline,
-      nextDue: sessions.nextDue,
-      due: sql<boolean>`coalesce(${sessions.nextDue}<=now(),false)`,
-      checkpoint: sessions.checkpoint,
-      responseDigests: sessions.responseDigests,
-    })
-    .from(sessions)
-    .where(
-      and(eq(sessions.key, actionKey(actionId)), eq(sessions.deploymentId, state.deploymentId)),
-    )
-    .for('update');
-  return current;
+export function lockSession({ db, row, state }: LockedTurn, actionId: string) {
+  return readSession(db, row.id, actionId, state.deploymentId);
 }
 export type Session = Awaited<ReturnType<typeof lockSession>>;
 
@@ -146,7 +123,6 @@ export async function putPause(
   };
   if (current) await changeInteraction(turn.db, action.id, values);
   else await putInteraction(turn.db, { ...values, actionId: action.id, deploymentId, kind: 'mcp' });
-  turn.controlChanged = true;
   return version;
 }
 
@@ -252,7 +228,6 @@ export async function answerInput(
         responseDigests: { ...current.responseDigests, [key]: digest },
         updatedAt: new Date(),
       });
-      turn.controlChanged = true;
       return { accepted: true, duplicate: false, version };
     },
     async (snapshot) => {

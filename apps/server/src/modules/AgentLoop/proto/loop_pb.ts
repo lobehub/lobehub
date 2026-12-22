@@ -7,14 +7,7 @@ import { fileDesc, messageDesc, serviceDesc } from '@bufbuild/protobuf/codegenv2
 
 import type { Action, InvokeToolRequestSchema, InvokeToolResponseSchema } from './action_pb';
 import { file_lobehub_loop_v1_action } from './action_pb';
-import type {
-  LeaseTransfer,
-  ParkRequestSchema,
-  ParkResponseSchema,
-  Recovery,
-  SyncRequestSchema,
-  SyncResponseSchema,
-} from './control_pb';
+import type { Recovery } from './control_pb';
 import { file_lobehub_loop_v1_control } from './control_pb';
 import type {
   ContextEstimateSchema,
@@ -32,7 +25,7 @@ import { file_lobehub_loop_v1_plan } from './plan_pb';
 export const file_lobehub_loop_v1_loop: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chpsb2JlaHViL2xvb3AvdjEvbG9vcC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIrsBCg5QcmV2aWV3UmVxdWVzdBIUCgxvcGVyYXRpb25faWQYASABKAkSEwoLaGlzdG9yeV9yZXYYAiABKAQSIwoEcGxhbhgDIAEoCzIVLmxvYmVodWIubG9vcC52MS5QbGFuEi8KCG1lc3NhZ2VzGAQgAygLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZRIXCg9wZW5kaW5nX2FjdGlvbnMYBSABKA0SDwoHdW5rbm93bhgGIAMoCSKuAQoLV2FrZVJlcXVlc3QSEAoIZXZlbnRfaWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRISCgpnZW5lcmF0aW9uGAMgASgEEhQKDGFjY2VwdGVkX3NlcRgEIAEoBBIMCgRraW5kGAUgASgJEhUKDXdvcmtzcGFjZV9rZXkYBiABKAkSFgoOZmluYWxfZXZlbnRfaWQYByABKAkSFQoNcm91dGVfdmVyc2lvbhgIIAEoBCIkCgxXYWtlUmVzcG9uc2USFAoMYWNjZXB0ZWRfc2VxGAEgASgEIskBCg5BY3F1aXJlUmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEhAKCGNsYWltX2lkGAIgASgJEhEKCXdvcmtlcl9pZBgDIAEoCRISCgpnZW5lcmF0aW9uGAQgASgEEhQKDGNhcGFiaWxpdGllcxgFIAMoCRIhChR3b3JrZXJfc3RhcnRlZF9hdF9tcxgGIAEoA0gAiAEBEhsKE2NoZWNrcG9pbnRfc3RvcmVfaWQYByABKAlCFwoVX3dvcmtlcl9zdGFydGVkX2F0X21zIqUCCgxNb2RlbE1lc3NhZ2USDAoEcm9sZRgBIAEoCRIPCgdjb250ZW50GAIgASgJEgoKAmlkGAMgASgJEhEKCXBhcmVudF9pZBgEIAEoCRItCgp0b29sX2NhbGxzGAUgAygLMhkubG9iZWh1Yi5sb29wLnYxLlRvb2xDYWxsEhQKDHRvb2xfY2FsbF9pZBgGIAEoCRIMCgRuYW1lGAcgASgJEigKBXBhcnRzGAggAygLMhkubG9iZWh1Yi5sb29wLnYxLk1hdGVyaWFsEhEKCXJlYXNvbmluZxgJIAEoCRIRCglzaWduYXR1cmUYCiABKAkSEAoIcHJvdmlkZXIYCyABKAkSEQoJcm91dGVfcmVmGAwgASgJEg8KB3ZlcnNpb24YDSABKAkihAUKD0FjcXVpcmVSZXNwb25zZRIPCgd0dXJuX2lkGAEgASgJEhQKDG9wZXJhdGlvbl9pZBgCIAEoCRIPCgd1c2VyX2lkGAMgASgJEhAKCGFnZW50X2lkGAQgASgJEhAKCHRvcGljX2lkGAUgASgJEhcKD3VzZXJfbWVzc2FnZV9pZBgGIAEoCRIcChRhc3Npc3RhbnRfbWVzc2FnZV9pZBgHIAEoCRINCgVlcG9jaBgIIAEoBBITCgtoaXN0b3J5X3JldhgJIAEoBBIUCgxhY2NlcHRlZF9zZXEYCiABKAQSDQoFbW9kZWwYCyABKAkSEAoIcHJvdmlkZXIYDCABKAkSEwoLc3lzdGVtX3JvbGUYDSABKAkSLwoIbWVzc2FnZXMYDiADKAsyHS5sb2JlaHViLmxvb3AudjEuTW9kZWxNZXNzYWdlEhkKDHdvcmtzcGFjZV9pZBgPIAEoCUgAiAEBEg8KB3NldHRsZWQYECABKAgSIwoEcGxhbhgRIAEoCzIVLmxvYmVodWIubG9vcC52MS5QbGFuEisKCHJlY292ZXJ5GBIgASgLMhkubG9iZWh1Yi5sb29wLnYxLlJlY292ZXJ5EhsKDnZpZXdlcl91c2VyX2lkGBMgASgJSAGIAQESEgoKdmlld19zY29wZRgUIAEoCRIdChBvcmlnaW5fYWN0aW9uX2lkGBUgASgJSAKIAQESNgoObGVhc2VfdHJhbnNmZXIYFiABKAsyHi5sb2JlaHViLmxvb3AudjEuTGVhc2VUcmFuc2ZlckIPCg1fd29ya3NwYWNlX2lkQhEKD192aWV3ZXJfdXNlcl9pZEITChFfb3JpZ2luX2FjdGlvbl9pZCKZAwoSU3RyZWFtTW9kZWxSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSDQoFZXBvY2gYAiABKAQSEgoKYXR0ZW1wdF9pZBgDIAEoCRINCgVtb2RlbBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRIvCghtZXNzYWdlcxgGIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2USEwoLc3lzdGVtX3JvbGUYByABKAkSIwoEcGxhbhgIIAEoCzIVLmxvYmVodWIubG9vcC52MS5QbGFuEhQKDGl0ZXJhdGlvbl9ubxgJIAEoDRITCgtyZXF1ZXN0X2tleRgKIAEoCRITCgtiYXNlX2RpZ2VzdBgLIAEoCRIVCg1yZXRhaW5fcHJlZml4GAwgASgNEhMKC3BsYW5fZGlnZXN0GA0gASgJEh0KFWFjY2VwdF9ldmlkZW5jZV9kZWx0YRgOIAEoCBI4Cg1ldmlkZW5jZV9iYXNlGA8gASgLMiEubG9iZWh1Yi5sb29wLnYxLlByb2plY3Rpb25DdXJzb3IilAMKClRva2VuVXNhZ2USGQoMaW5wdXRfdG9rZW5zGAEgASgESACIAQESGgoNb3V0cHV0X3Rva2VucxgCIAEoBEgBiAEBEhkKDHRvdGFsX3Rva2VucxgDIAEoBEgCiAEBEhcKCnVzYWdlX2pzb24YBCABKAlIA4gBARIXCgpjYWNoZV9yZWFkGAUgASgESASIAQESGAoLY2FjaGVfd3JpdGUYBiABKARIBYgBARIdChByZWFzb25pbmdfdG9rZW5zGAcgASgESAaIAQESDgoGc291cmNlGAggASgJEhgKEGV2aWRlbmNlX3ZlcnNpb24YCSABKAQSGAoLY29zdF9taWNyb3MYCiABKARIB4gBAUIPCg1faW5wdXRfdG9rZW5zQhAKDl9vdXRwdXRfdG9rZW5zQg8KDV90b3RhbF90b2tlbnNCDQoLX3VzYWdlX2pzb25CDQoLX2NhY2hlX3JlYWRCDgoMX2NhY2hlX3dyaXRlQhMKEV9yZWFzb25pbmdfdG9rZW5zQg4KDF9jb3N0X21pY3JvcyLkAgoTU3RyZWFtTW9kZWxSZXNwb25zZRILCgNzZXEYASABKAQSEgoKYXR0ZW1wdF9pZBgCIAEoCRISCgp0ZXh0X2RlbHRhGAMgASgJEhcKD3JlYXNvbmluZ19kZWx0YRgEIAEoCRIVCg1lcnJvcl9tZXNzYWdlGAUgASgJEhAKCGNvbXBsZXRlGAYgASgIEhUKDWZpbmlzaF9yZWFzb24YByABKAkSKgoFdXNhZ2UYCCABKAsyGy5sb2JlaHViLmxvb3AudjEuVG9rZW5Vc2FnZRItCgp0b29sX2NhbGxzGAkgAygLMhkubG9iZWh1Yi5sb29wLnYxLlRvb2xDYWxsEjIKCGV2aWRlbmNlGAogASgLMiAubG9iZWh1Yi5sb29wLnYxLlJlcXVlc3RFdmlkZW5jZRIbChNyZWFzb25pbmdfc2lnbmF0dXJlGAsgASgJEhMKC3Jlc3BvbnNlX2lkGAwgASgJIs0CCgtNb2RlbFJlc3VsdBISCgphdHRlbXB0X2lkGAEgASgJEhMKC291dHB1dF90ZXh0GAIgASgJEhEKCXJlYXNvbmluZxgDIAEoCRIVCg1lcnJvcl9tZXNzYWdlGAQgASgJEhUKDWZpbmlzaF9yZWFzb24YBSABKAkSKgoFdXNhZ2UYBiABKAsyGy5sb2JlaHViLmxvb3AudjEuVG9rZW5Vc2FnZRIoCgRydW5zGAcgAygLMhoubG9iZWh1Yi5sb29wLnYxLlJ1blJlY29yZBIoCgdhY3Rpb25zGAggAygLMhcubG9iZWh1Yi5sb29wLnYxLkFjdGlvbhIRCgl0cmFjZV9zZXEYCSABKAQSFAoMY29udGV4dF9qc29uGAogASgJEhAKCGNhdXNlX2lkGAsgASgJEhkKEXRyYWNlX3NlYWxfc3RhdHVzGAwgASgJIt8BCg1Db21taXRSZXF1ZXN0Eg8KB3R1cm5faWQYASABKAkSEQoJY29tbWl0X2lkGAIgASgJEg0KBWVwb2NoGAMgASgEEhMKC2hpc3RvcnlfcmV2GAQgASgEEhAKCHNlZW5fc2VxGAUgASgEEg4KBmRpZ2VzdBgGIAEoDBIWCgxpbmxpbmVfZGVsdGEYByABKAxIABITCglkZWx0YV9yZWYYCCABKAlIABIuCgZyZXN1bHQYCSABKAsyHC5sb2JlaHViLmxvb3AudjEuTW9kZWxSZXN1bHRIAEIHCgVkZWx0YSJqCg5Db21taXRSZXNwb25zZRIaChJjb21taXR0ZWRfcmV2aXNpb24YASABKAQSFgoOZmluYWxfZXZlbnRfaWQYAiABKAkSFQoNcGVuZGluZ19jb3VudBgDIAEoBBINCgVlcG9jaBgEIAEoBCJLCg5Db25mbGljdERldGFpbBIOCgZyZWFzb24YASABKAkSFAoMYWNjZXB0ZWRfc2VxGAIgASgEEhMKC2hpc3RvcnlfcmV2GAMgASgEIvYCCglSdW5SZWNvcmQSFAoMaXRlcmF0aW9uX25vGAEgASgNEhIKCmF0dGVtcHRfaWQYAiABKAkSEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkSLwoIcmVzcG9uc2UYBSABKAsyHS5sb2JlaHViLmxvb3AudjEuTW9kZWxNZXNzYWdlEioKBXVzYWdlGAYgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRva2VuVXNhZ2USFQoNZmluaXNoX3JlYXNvbhgHIAEoCRISCgphY3Rpb25faWRzGAggAygJEhUKDXN0YXJ0ZWRfYXRfbXMYCSABKAMSFgoOZmluaXNoZWRfYXRfbXMYCiABKAMSEwoLZXJyb3JfY2xhc3MYCyABKAkSEwoLcmVxdWVzdF9rZXkYDCABKAkSDgoGZGlnZXN0GA0gASgJEi0KBmlucHV0cxgOIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2UiaAoNRGV2aWNlQmluZGluZxIRCglhY3Rpb25faWQYASABKAkSFgoOZ2F0ZXdheV9kaWdlc3QYAiABKAkSFQoNcm91dGVfdmVyc2lvbhgDIAEoBBIVCg1zZXNzaW9uX2Vwb2NoGAQgASgEItEDCg1SZWNvdmVyeURlbHRhEigKBHJ1bnMYASADKAsyGi5sb2JlaHViLmxvb3AudjEuUnVuUmVjb3JkEi4KB3BlbmRpbmcYAiADKAsyHS5sb2JlaHViLmxvb3AudjEuTW9kZWxNZXNzYWdlEhAKCHByb3ZpZGVyGAMgASgJEg0KBW1vZGVsGAQgASgJEhMKC25leHRfaW50ZW50GAUgASgJEhMKC2hpc3RvcnlfcmV2GAYgASgEEhMKC3VzZWRfdG9rZW5zGAcgASgEEhAKCHZpZXdfc2VxGAggASgEEhQKDGNvbnRleHRfanNvbhgJIAEoCRIXCg9wdWJsaWNfdmlld19zZXEYCiABKAQSDwoHc3RhbGxlZBgLIAEoDRIVCg1sYXN0X3Byb2dyZXNzGAwgASgJEhQKDGRpc3BhdGNoX3NlcRgNIAEoBBI4Cg1ldmlkZW5jZV9iYXNlGA4gASgLMiEubG9iZWh1Yi5sb29wLnYxLlByb2plY3Rpb25DdXJzb3ISFAoMZXZpZGVuY2Vfc2VxGA8gASgEEjcKD2RldmljZV9iaW5kaW5ncxgQIAMoCzIeLmxvYmVodWIubG9vcC52MS5EZXZpY2VCaW5kaW5nMlYKD0Rpc3BhdGNoU2VydmljZRJDCgRXYWtlEhwubG9iZWh1Yi5sb29wLnYxLldha2VSZXF1ZXN0Gh0ubG9iZWh1Yi5sb29wLnYxLldha2VSZXNwb25zZTKwAgoLVHVyblNlcnZpY2USTAoHQWNxdWlyZRIfLmxvYmVodWIubG9vcC52MS5BY3F1aXJlUmVxdWVzdBogLmxvYmVodWIubG9vcC52MS5BY3F1aXJlUmVzcG9uc2USQwoEU3luYxIcLmxvYmVodWIubG9vcC52MS5TeW5jUmVxdWVzdBodLmxvYmVodWIubG9vcC52MS5TeW5jUmVzcG9uc2USQwoEUGFyaxIcLmxvYmVodWIubG9vcC52MS5QYXJrUmVxdWVzdBodLmxvYmVodWIubG9vcC52MS5QYXJrUmVzcG9uc2USSQoGQ29tbWl0Eh4ubG9iZWh1Yi5sb29wLnYxLkNvbW1pdFJlcXVlc3QaHy5sb2JlaHViLmxvb3AudjEuQ29tbWl0UmVzcG9uc2UyxQEKDkFkYXB0ZXJTZXJ2aWNlElcKCkludm9rZVRvb2wSIi5sb2JlaHViLmxvb3AudjEuSW52b2tlVG9vbFJlcXVlc3QaIy5sb2JlaHViLmxvb3AudjEuSW52b2tlVG9vbFJlc3BvbnNlMAESWgoLU3RyZWFtTW9kZWwSIy5sb2JlaHViLmxvb3AudjEuU3RyZWFtTW9kZWxSZXF1ZXN0GiQubG9iZWh1Yi5sb29wLnYxLlN0cmVhbU1vZGVsUmVzcG9uc2UwATJeCg5Db250ZXh0U2VydmljZRJMCgdQcmV2aWV3Eh8ubG9iZWh1Yi5sb29wLnYxLlByZXZpZXdSZXF1ZXN0GiAubG9iZWh1Yi5sb29wLnYxLkNvbnRleHRFc3RpbWF0ZUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
+    'Chpsb2JlaHViL2xvb3AvdjEvbG9vcC5wcm90bxIPbG9iZWh1Yi5sb29wLnYxIrsBCg5QcmV2aWV3UmVxdWVzdBIUCgxvcGVyYXRpb25faWQYASABKAkSEwoLaGlzdG9yeV9yZXYYAiABKAQSIwoEcGxhbhgDIAEoCzIVLmxvYmVodWIubG9vcC52MS5QbGFuEi8KCG1lc3NhZ2VzGAQgAygLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZRIXCg9wZW5kaW5nX2FjdGlvbnMYBSABKA0SDwoHdW5rbm93bhgGIAMoCSLYAQoOQWNxdWlyZVJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIQCghjbGFpbV9pZBgCIAEoCRIRCgl3b3JrZXJfaWQYAyABKAkSEgoKZ2VuZXJhdGlvbhgEIAEoBBIUCgxjYXBhYmlsaXRpZXMYBSADKAkSIQoUd29ya2VyX3N0YXJ0ZWRfYXRfbXMYBiABKANIAIgBARIbChNjaGVja3BvaW50X3N0b3JlX2lkGAcgASgJEg0KBWVwb2NoGAggASgEQhcKFV93b3JrZXJfc3RhcnRlZF9hdF9tcyKlAgoMTW9kZWxNZXNzYWdlEgwKBHJvbGUYASABKAkSDwoHY29udGVudBgCIAEoCRIKCgJpZBgDIAEoCRIRCglwYXJlbnRfaWQYBCABKAkSLQoKdG9vbF9jYWxscxgFIAMoCzIZLmxvYmVodWIubG9vcC52MS5Ub29sQ2FsbBIUCgx0b29sX2NhbGxfaWQYBiABKAkSDAoEbmFtZRgHIAEoCRIoCgVwYXJ0cxgIIAMoCzIZLmxvYmVodWIubG9vcC52MS5NYXRlcmlhbBIRCglyZWFzb25pbmcYCSABKAkSEQoJc2lnbmF0dXJlGAogASgJEhAKCHByb3ZpZGVyGAsgASgJEhEKCXJvdXRlX3JlZhgMIAEoCRIPCgd2ZXJzaW9uGA0gASgJItIECg9BY3F1aXJlUmVzcG9uc2USDwoHdHVybl9pZBgBIAEoCRIUCgxvcGVyYXRpb25faWQYAiABKAkSDwoHdXNlcl9pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIQCgh0b3BpY19pZBgFIAEoCRIXCg91c2VyX21lc3NhZ2VfaWQYBiABKAkSHAoUYXNzaXN0YW50X21lc3NhZ2VfaWQYByABKAkSDQoFZXBvY2gYCCABKAQSEwoLaGlzdG9yeV9yZXYYCSABKAQSFAoMYWNjZXB0ZWRfc2VxGAogASgEEg0KBW1vZGVsGAsgASgJEhAKCHByb3ZpZGVyGAwgASgJEhMKC3N5c3RlbV9yb2xlGA0gASgJEi8KCG1lc3NhZ2VzGA4gAygLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZRIZCgx3b3Jrc3BhY2VfaWQYDyABKAlIAIgBARIPCgdzZXR0bGVkGBAgASgIEiMKBHBsYW4YESABKAsyFS5sb2JlaHViLmxvb3AudjEuUGxhbhIrCghyZWNvdmVyeRgSIAEoCzIZLmxvYmVodWIubG9vcC52MS5SZWNvdmVyeRIbCg52aWV3ZXJfdXNlcl9pZBgTIAEoCUgBiAEBEhIKCnZpZXdfc2NvcGUYFCABKAkSHQoQb3JpZ2luX2FjdGlvbl9pZBgVIAEoCUgCiAEBQg8KDV93b3Jrc3BhY2VfaWRCEQoPX3ZpZXdlcl91c2VyX2lkQhMKEV9vcmlnaW5fYWN0aW9uX2lkSgQIFhAXIpkDChJTdHJlYW1Nb2RlbFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRINCgVlcG9jaBgCIAEoBBISCgphdHRlbXB0X2lkGAMgASgJEg0KBW1vZGVsGAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEi8KCG1lc3NhZ2VzGAYgAygLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZRITCgtzeXN0ZW1fcm9sZRgHIAEoCRIjCgRwbGFuGAggASgLMhUubG9iZWh1Yi5sb29wLnYxLlBsYW4SFAoMaXRlcmF0aW9uX25vGAkgASgNEhMKC3JlcXVlc3Rfa2V5GAogASgJEhMKC2Jhc2VfZGlnZXN0GAsgASgJEhUKDXJldGFpbl9wcmVmaXgYDCABKA0SEwoLcGxhbl9kaWdlc3QYDSABKAkSHQoVYWNjZXB0X2V2aWRlbmNlX2RlbHRhGA4gASgIEjgKDWV2aWRlbmNlX2Jhc2UYDyABKAsyIS5sb2JlaHViLmxvb3AudjEuUHJvamVjdGlvbkN1cnNvciKUAwoKVG9rZW5Vc2FnZRIZCgxpbnB1dF90b2tlbnMYASABKARIAIgBARIaCg1vdXRwdXRfdG9rZW5zGAIgASgESAGIAQESGQoMdG90YWxfdG9rZW5zGAMgASgESAKIAQESFwoKdXNhZ2VfanNvbhgEIAEoCUgDiAEBEhcKCmNhY2hlX3JlYWQYBSABKARIBIgBARIYCgtjYWNoZV93cml0ZRgGIAEoBEgFiAEBEh0KEHJlYXNvbmluZ190b2tlbnMYByABKARIBogBARIOCgZzb3VyY2UYCCABKAkSGAoQZXZpZGVuY2VfdmVyc2lvbhgJIAEoBBIYCgtjb3N0X21pY3JvcxgKIAEoBEgHiAEBQg8KDV9pbnB1dF90b2tlbnNCEAoOX291dHB1dF90b2tlbnNCDwoNX3RvdGFsX3Rva2Vuc0INCgtfdXNhZ2VfanNvbkINCgtfY2FjaGVfcmVhZEIOCgxfY2FjaGVfd3JpdGVCEwoRX3JlYXNvbmluZ190b2tlbnNCDgoMX2Nvc3RfbWljcm9zIsMDChNTdHJlYW1Nb2RlbFJlc3BvbnNlEgsKA3NlcRgBIAEoBBISCgphdHRlbXB0X2lkGAIgASgJEhIKCnRleHRfZGVsdGEYAyABKAkSFwoPcmVhc29uaW5nX2RlbHRhGAQgASgJEhUKDWVycm9yX21lc3NhZ2UYBSABKAkSEAoIY29tcGxldGUYBiABKAgSFQoNZmluaXNoX3JlYXNvbhgHIAEoCRIqCgV1c2FnZRgIIAEoCzIbLmxvYmVodWIubG9vcC52MS5Ub2tlblVzYWdlEi0KCnRvb2xfY2FsbHMYCSADKAsyGS5sb2JlaHViLmxvb3AudjEuVG9vbENhbGwSMgoIZXZpZGVuY2UYCiABKAsyIC5sb2JlaHViLmxvb3AudjEuUmVxdWVzdEV2aWRlbmNlEhsKE3JlYXNvbmluZ19zaWduYXR1cmUYCyABKAkSEwoLcmVzcG9uc2VfaWQYDCABKAkSFQoNbWV0YWRhdGFfanNvbhgNIAEoCRITCgtzZWFyY2hfanNvbhgOIAEoCRIQCghmaWxlX2lkcxgPIAMoCRIfChdjb250ZXh0X2FjY291bnRpbmdfanNvbhgQIAEoCSLEAgoLTW9kZWxSZXN1bHQSEgoKYXR0ZW1wdF9pZBgBIAEoCRITCgtvdXRwdXRfdGV4dBgCIAEoCRIRCglyZWFzb25pbmcYAyABKAkSFQoNZXJyb3JfbWVzc2FnZRgEIAEoCRIVCg1maW5pc2hfcmVhc29uGAUgASgJEioKBXVzYWdlGAYgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRva2VuVXNhZ2USKAoEcnVucxgHIAMoCzIaLmxvYmVodWIubG9vcC52MS5SdW5SZWNvcmQSKAoHYWN0aW9ucxgIIAMoCzIXLmxvYmVodWIubG9vcC52MS5BY3Rpb24SFAoMY29udGV4dF9qc29uGAogASgJEhAKCGNhdXNlX2lkGAsgASgJEhcKD3Rvb2xfdXNhZ2VfanNvbhgNIAEoCUoECAkQCkoECAwQDSLfAQoNQ29tbWl0UmVxdWVzdBIPCgd0dXJuX2lkGAEgASgJEhEKCWNvbW1pdF9pZBgCIAEoCRINCgVlcG9jaBgDIAEoBBITCgtoaXN0b3J5X3JldhgEIAEoBBIQCghzZWVuX3NlcRgFIAEoBBIOCgZkaWdlc3QYBiABKAwSFgoMaW5saW5lX2RlbHRhGAcgASgMSAASEwoJZGVsdGFfcmVmGAggASgJSAASLgoGcmVzdWx0GAkgASgLMhwubG9iZWh1Yi5sb29wLnYxLk1vZGVsUmVzdWx0SABCBwoFZGVsdGEigAEKDkNvbW1pdFJlc3BvbnNlEhoKEmNvbW1pdHRlZF9yZXZpc2lvbhgBIAEoBBIWCg5maW5hbF9ldmVudF9pZBgCIAEoCRIVCg1wZW5kaW5nX2NvdW50GAMgASgEEg0KBWVwb2NoGAQgASgEEhQKDHN1bW1hcnlfanNvbhgFIAEoCSJLCg5Db25mbGljdERldGFpbBIOCgZyZWFzb24YASABKAkSFAoMYWNjZXB0ZWRfc2VxGAIgASgEEhMKC2hpc3RvcnlfcmV2GAMgASgEIoUECglSdW5SZWNvcmQSFAoMaXRlcmF0aW9uX25vGAEgASgNEhIKCmF0dGVtcHRfaWQYAiABKAkSEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkSLwoIcmVzcG9uc2UYBSABKAsyHS5sb2JlaHViLmxvb3AudjEuTW9kZWxNZXNzYWdlEioKBXVzYWdlGAYgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRva2VuVXNhZ2USFQoNZmluaXNoX3JlYXNvbhgHIAEoCRISCgphY3Rpb25faWRzGAggAygJEhUKDXN0YXJ0ZWRfYXRfbXMYCSABKAMSFgoOZmluaXNoZWRfYXRfbXMYCiABKAMSEwoLZXJyb3JfY2xhc3MYCyABKAkSEwoLcmVxdWVzdF9rZXkYDCABKAkSDgoGZGlnZXN0GA0gASgJEi0KBmlucHV0cxgOIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2USFQoNbWV0YWRhdGFfanNvbhgPIAEoCRITCgtzZWFyY2hfanNvbhgQIAEoCRIQCghmaWxlX2lkcxgRIAMoCRIfChdjb250ZXh0X2FjY291bnRpbmdfanNvbhgSIAEoCRIuCgdhZG9wdGVkGBMgAygLMh0ubG9iZWh1Yi5sb29wLnYxLk1vZGVsTWVzc2FnZSJoCg1EZXZpY2VCaW5kaW5nEhEKCWFjdGlvbl9pZBgBIAEoCRIWCg5nYXRld2F5X2RpZ2VzdBgCIAEoCRIVCg1yb3V0ZV92ZXJzaW9uGAMgASgEEhUKDXNlc3Npb25fZXBvY2gYBCABKAQi7QMKDVJlY292ZXJ5RGVsdGESKAoEcnVucxgBIAMoCzIaLmxvYmVodWIubG9vcC52MS5SdW5SZWNvcmQSLgoHcGVuZGluZxgCIAMoCzIdLmxvYmVodWIubG9vcC52MS5Nb2RlbE1lc3NhZ2USEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkSEwoLbmV4dF9pbnRlbnQYBSABKAkSEwoLaGlzdG9yeV9yZXYYBiABKAQSEwoLdXNlZF90b2tlbnMYByABKAQSEAoIdmlld19zZXEYCCABKAQSFAoMY29udGV4dF9qc29uGAkgASgJEhcKD3B1YmxpY192aWV3X3NlcRgKIAEoBBIPCgdzdGFsbGVkGAsgASgNEhUKDWxhc3RfcHJvZ3Jlc3MYDCABKAkSFAoMZGlzcGF0Y2hfc2VxGA0gASgEEjgKDWV2aWRlbmNlX2Jhc2UYDiABKAsyIS5sb2JlaHViLmxvb3AudjEuUHJvamVjdGlvbkN1cnNvchIUCgxldmlkZW5jZV9zZXEYDyABKAQSNwoPZGV2aWNlX2JpbmRpbmdzGBAgAygLMh4ubG9iZWh1Yi5sb29wLnYxLkRldmljZUJpbmRpbmcSGgoScGVuZGluZ19mb2xsb3dfdXBzGBEgASgIMsUBCg5BZGFwdGVyU2VydmljZRJXCgpJbnZva2VUb29sEiIubG9iZWh1Yi5sb29wLnYxLkludm9rZVRvb2xSZXF1ZXN0GiMubG9iZWh1Yi5sb29wLnYxLkludm9rZVRvb2xSZXNwb25zZTABEloKC1N0cmVhbU1vZGVsEiMubG9iZWh1Yi5sb29wLnYxLlN0cmVhbU1vZGVsUmVxdWVzdBokLmxvYmVodWIubG9vcC52MS5TdHJlYW1Nb2RlbFJlc3BvbnNlMAEyXgoOQ29udGV4dFNlcnZpY2USTAoHUHJldmlldxIfLmxvYmVodWIubG9vcC52MS5QcmV2aWV3UmVxdWVzdBogLmxvYmVodWIubG9vcC52MS5Db250ZXh0RXN0aW1hdGVCOlo4Z2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWItZ28vZ2VuL2xvYmVodWIvbG9vcC92MTtsb29wdjFiBnByb3RvMw',
     [file_lobehub_loop_v1_action, file_lobehub_loop_v1_control, file_lobehub_loop_v1_plan],
   );
 
@@ -80,79 +73,6 @@ export const PreviewRequestSchema: GenMessage<PreviewRequest> =
   messageDesc(file_lobehub_loop_v1_loop, 0);
 
 /**
- * @generated from message lobehub.loop.v1.WakeRequest
- */
-export type WakeRequest = Message<'lobehub.loop.v1.WakeRequest'> & {
-  /**
-   * @generated from field: string event_id = 1;
-   */
-  eventId: string;
-
-  /**
-   * @generated from field: string turn_id = 2;
-   */
-  turnId: string;
-
-  /**
-   * @generated from field: uint64 generation = 3;
-   */
-  generation: bigint;
-
-  /**
-   * @generated from field: uint64 accepted_seq = 4;
-   */
-  acceptedSeq: bigint;
-
-  /**
-   * @generated from field: string kind = 5;
-   */
-  kind: string;
-
-  /**
-   * @generated from field: string workspace_key = 6;
-   */
-  workspaceKey: string;
-
-  /**
-   * @generated from field: string final_event_id = 7;
-   */
-  finalEventId: string;
-
-  /**
-   * @generated from field: uint64 route_version = 8;
-   */
-  routeVersion: bigint;
-};
-
-/**
- * Describes the message lobehub.loop.v1.WakeRequest.
- * Use `create(WakeRequestSchema)` to create a new message.
- */
-export const WakeRequestSchema: GenMessage<WakeRequest> =
-  /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 1);
-
-/**
- * @generated from message lobehub.loop.v1.WakeResponse
- */
-export type WakeResponse = Message<'lobehub.loop.v1.WakeResponse'> & {
-  /**
-   * Highest durably queued input, not confirmation of execution.
-   *
-   * @generated from field: uint64 accepted_seq = 1;
-   */
-  acceptedSeq: bigint;
-};
-
-/**
- * Describes the message lobehub.loop.v1.WakeResponse.
- * Use `create(WakeResponseSchema)` to create a new message.
- */
-export const WakeResponseSchema: GenMessage<WakeResponse> =
-  /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 2);
-
-/**
  * @generated from message lobehub.loop.v1.AcquireRequest
  */
 export type AcquireRequest = Message<'lobehub.loop.v1.AcquireRequest'> & {
@@ -196,6 +116,11 @@ export type AcquireRequest = Message<'lobehub.loop.v1.AcquireRequest'> & {
    * @generated from field: string checkpoint_store_id = 7;
    */
   checkpointStoreId: string;
+
+  /**
+   * @generated from field: uint64 epoch = 8;
+   */
+  epoch: bigint;
 };
 
 /**
@@ -204,7 +129,7 @@ export type AcquireRequest = Message<'lobehub.loop.v1.AcquireRequest'> & {
  */
 export const AcquireRequestSchema: GenMessage<AcquireRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 3);
+  messageDesc(file_lobehub_loop_v1_loop, 1);
 
 /**
  * @generated from message lobehub.loop.v1.ModelMessage
@@ -282,7 +207,7 @@ export type ModelMessage = Message<'lobehub.loop.v1.ModelMessage'> & {
  */
 export const ModelMessageSchema: GenMessage<ModelMessage> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 4);
+  messageDesc(file_lobehub_loop_v1_loop, 2);
 
 /**
  * @generated from message lobehub.loop.v1.AcquireResponse
@@ -400,13 +325,6 @@ export type AcquireResponse = Message<'lobehub.loop.v1.AcquireResponse'> & {
    * @generated from field: optional string origin_action_id = 21;
    */
   originActionId?: string | undefined;
-
-  /**
-   * Only the accepted host owner can import a predecessor's checkpoint.
-   *
-   * @generated from field: lobehub.loop.v1.LeaseTransfer lease_transfer = 22;
-   */
-  leaseTransfer?: LeaseTransfer | undefined;
 };
 
 /**
@@ -415,7 +333,7 @@ export type AcquireResponse = Message<'lobehub.loop.v1.AcquireResponse'> & {
  */
 export const AcquireResponseSchema: GenMessage<AcquireResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 5);
+  messageDesc(file_lobehub_loop_v1_loop, 3);
 
 /**
  * @generated from message lobehub.loop.v1.StreamModelRequest
@@ -510,7 +428,7 @@ export type StreamModelRequest = Message<'lobehub.loop.v1.StreamModelRequest'> &
  */
 export const StreamModelRequestSchema: GenMessage<StreamModelRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 6);
+  messageDesc(file_lobehub_loop_v1_loop, 4);
 
 /**
  * @generated from message lobehub.loop.v1.TokenUsage
@@ -575,7 +493,7 @@ export type TokenUsage = Message<'lobehub.loop.v1.TokenUsage'> & {
  */
 export const TokenUsageSchema: GenMessage<TokenUsage> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 7);
+  messageDesc(file_lobehub_loop_v1_loop, 5);
 
 /**
  * @generated from message lobehub.loop.v1.StreamModelResponse
@@ -642,6 +560,26 @@ export type StreamModelResponse = Message<'lobehub.loop.v1.StreamModelResponse'>
    * @generated from field: string response_id = 12;
    */
   responseId: string;
+
+  /**
+   * @generated from field: string metadata_json = 13;
+   */
+  metadataJson: string;
+
+  /**
+   * @generated from field: string search_json = 14;
+   */
+  searchJson: string;
+
+  /**
+   * @generated from field: repeated string file_ids = 15;
+   */
+  fileIds: string[];
+
+  /**
+   * @generated from field: string context_accounting_json = 16;
+   */
+  contextAccountingJson: string;
 };
 
 /**
@@ -650,7 +588,7 @@ export type StreamModelResponse = Message<'lobehub.loop.v1.StreamModelResponse'>
  */
 export const StreamModelResponseSchema: GenMessage<StreamModelResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 8);
+  messageDesc(file_lobehub_loop_v1_loop, 6);
 
 /**
  * @generated from message lobehub.loop.v1.ModelResult
@@ -697,11 +635,6 @@ export type ModelResult = Message<'lobehub.loop.v1.ModelResult'> & {
   actions: Action[];
 
   /**
-   * @generated from field: uint64 trace_seq = 9;
-   */
-  traceSeq: bigint;
-
-  /**
    * @generated from field: string context_json = 10;
    */
   contextJson: string;
@@ -712,12 +645,9 @@ export type ModelResult = Message<'lobehub.loop.v1.ModelResult'> & {
   causeId: string;
 
   /**
-   * Optional producer seal, bound to this commit's epoch, trace_seq and digest.
-   * Empty for older or incomplete captures. Publication still requires every step.
-   *
-   * @generated from field: string trace_seal_status = 12;
+   * @generated from field: string tool_usage_json = 13;
    */
-  traceSealStatus: string;
+  toolUsageJson: string;
 };
 
 /**
@@ -726,7 +656,7 @@ export type ModelResult = Message<'lobehub.loop.v1.ModelResult'> & {
  */
 export const ModelResultSchema: GenMessage<ModelResult> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 9);
+  messageDesc(file_lobehub_loop_v1_loop, 7);
 
 /**
  * @generated from message lobehub.loop.v1.CommitRequest
@@ -798,7 +728,7 @@ export type CommitRequest = Message<'lobehub.loop.v1.CommitRequest'> & {
  */
 export const CommitRequestSchema: GenMessage<CommitRequest> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 10);
+  messageDesc(file_lobehub_loop_v1_loop, 8);
 
 /**
  * @generated from message lobehub.loop.v1.CommitResponse
@@ -823,6 +753,13 @@ export type CommitResponse = Message<'lobehub.loop.v1.CommitResponse'> & {
    * @generated from field: uint64 epoch = 4;
    */
   epoch: bigint;
+
+  /**
+   * Redacted terminal statistics for the compatible diagnostic export.
+   *
+   * @generated from field: string summary_json = 5;
+   */
+  summaryJson: string;
 };
 
 /**
@@ -831,7 +768,7 @@ export type CommitResponse = Message<'lobehub.loop.v1.CommitResponse'> & {
  */
 export const CommitResponseSchema: GenMessage<CommitResponse> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 11);
+  messageDesc(file_lobehub_loop_v1_loop, 9);
 
 /**
  * @generated from message lobehub.loop.v1.ConflictDetail
@@ -859,7 +796,7 @@ export type ConflictDetail = Message<'lobehub.loop.v1.ConflictDetail'> & {
  */
 export const ConflictDetailSchema: GenMessage<ConflictDetail> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 12);
+  messageDesc(file_lobehub_loop_v1_loop, 10);
 
 /**
  * @generated from message lobehub.loop.v1.RunRecord
@@ -934,6 +871,31 @@ export type RunRecord = Message<'lobehub.loop.v1.RunRecord'> & {
    * @generated from field: repeated lobehub.loop.v1.ModelMessage inputs = 14;
    */
   inputs: ModelMessage[];
+
+  /**
+   * @generated from field: string metadata_json = 15;
+   */
+  metadataJson: string;
+
+  /**
+   * @generated from field: string search_json = 16;
+   */
+  searchJson: string;
+
+  /**
+   * @generated from field: repeated string file_ids = 17;
+   */
+  fileIds: string[];
+
+  /**
+   * @generated from field: string context_accounting_json = 18;
+   */
+  contextAccountingJson: string;
+
+  /**
+   * @generated from field: repeated lobehub.loop.v1.ModelMessage adopted = 19;
+   */
+  adopted: ModelMessage[];
 };
 
 /**
@@ -942,7 +904,7 @@ export type RunRecord = Message<'lobehub.loop.v1.RunRecord'> & {
  */
 export const RunRecordSchema: GenMessage<RunRecord> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 13);
+  messageDesc(file_lobehub_loop_v1_loop, 11);
 
 /**
  * Bound only to a previously dispatched action. Never authorizes new work,
@@ -978,7 +940,7 @@ export type DeviceBinding = Message<'lobehub.loop.v1.DeviceBinding'> & {
  */
 export const DeviceBindingSchema: GenMessage<DeviceBinding> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 14);
+  messageDesc(file_lobehub_loop_v1_loop, 12);
 
 /**
  * @generated from message lobehub.loop.v1.RecoveryDelta
@@ -1066,6 +1028,11 @@ export type RecoveryDelta = Message<'lobehub.loop.v1.RecoveryDelta'> & {
    * @generated from field: repeated lobehub.loop.v1.DeviceBinding device_bindings = 16;
    */
   deviceBindings: DeviceBinding[];
+
+  /**
+   * @generated from field: bool pending_follow_ups = 17;
+   */
+  pendingFollowUps: boolean;
 };
 
 /**
@@ -1074,62 +1041,7 @@ export type RecoveryDelta = Message<'lobehub.loop.v1.RecoveryDelta'> & {
  */
 export const RecoveryDeltaSchema: GenMessage<RecoveryDelta> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_loop, 15);
-
-/**
- * Private service traffic only. The caller authenticates the transport; user
- * identity is obtained from the claimed turn, never from the wake-up request.
- *
- * @generated from service lobehub.loop.v1.DispatchService
- */
-export const DispatchService: GenService<{
-  /**
-   * @generated from rpc lobehub.loop.v1.DispatchService.Wake
-   */
-  wake: {
-    methodKind: 'unary';
-    input: typeof WakeRequestSchema;
-    output: typeof WakeResponseSchema;
-  };
-}> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_loop, 0);
-
-/**
- * @generated from service lobehub.loop.v1.TurnService
- */
-export const TurnService: GenService<{
-  /**
-   * @generated from rpc lobehub.loop.v1.TurnService.Acquire
-   */
-  acquire: {
-    methodKind: 'unary';
-    input: typeof AcquireRequestSchema;
-    output: typeof AcquireResponseSchema;
-  };
-  /**
-   * @generated from rpc lobehub.loop.v1.TurnService.Sync
-   */
-  sync: {
-    methodKind: 'unary';
-    input: typeof SyncRequestSchema;
-    output: typeof SyncResponseSchema;
-  };
-  /**
-   * @generated from rpc lobehub.loop.v1.TurnService.Park
-   */
-  park: {
-    methodKind: 'unary';
-    input: typeof ParkRequestSchema;
-    output: typeof ParkResponseSchema;
-  };
-  /**
-   * @generated from rpc lobehub.loop.v1.TurnService.Commit
-   */
-  commit: {
-    methodKind: 'unary';
-    input: typeof CommitRequestSchema;
-    output: typeof CommitResponseSchema;
-  };
-}> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_loop, 1);
+  messageDesc(file_lobehub_loop_v1_loop, 13);
 
 /**
  * @generated from service lobehub.loop.v1.AdapterService
@@ -1151,7 +1063,7 @@ export const AdapterService: GenService<{
     input: typeof StreamModelRequestSchema;
     output: typeof StreamModelResponseSchema;
   };
-}> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_loop, 2);
+}> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_loop, 0);
 
 /**
  * Pure host-authorized projection. This service has no turn mutation,
@@ -1168,4 +1080,4 @@ export const ContextService: GenService<{
     input: typeof PreviewRequestSchema;
     output: typeof ContextEstimateSchema;
   };
-}> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_loop, 3);
+}> = /*@__PURE__*/ serviceDesc(file_lobehub_loop_v1_loop, 1);

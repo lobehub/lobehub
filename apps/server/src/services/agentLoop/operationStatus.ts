@@ -1,57 +1,34 @@
-import type { ModelUsage } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { hasPendingToolInput } from '@/database/models/agentTurn/interactions';
-import { messageLinks } from '@/database/models/agentTurn/messageLinks';
-import { modelRequests } from '@/database/models/agentTurn/modelRequests';
-import { agentOperations } from '@/database/schemas';
+import { agentOperations, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { readableOperationSource } from '@/database/utils/operationSource';
+import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import type { OperationStatusResult } from '../agentRuntime/types';
+import { readSession } from './execution/interactions';
+import { listTurnTools } from './execution/toolRequests';
 import type { Scope } from './state';
 import { readTurn } from './transaction';
 import { authorizeProjection } from './views';
 
-// Keep the two snapshots on the same scale, including explicit zeroes and
-// prices more precise than the operation table's rounded total_cost column.
-const counters = [
-  'totalInputTokens',
-  'totalOutputTokens',
-  'totalTokens',
-  'inputCachedTokens',
-  'inputWriteCacheTokens',
-  'inputCacheMissTokens',
-  'outputReasoningTokens',
-  'cost',
-  'credits',
-] as const satisfies (keyof ModelUsage)[];
-
-function reportedUsage(source: 'committed' | 'latest') {
-  const fields = counters.map((key) =>
-    source === 'latest'
-      ? sql`${key}::text, sum((${modelRequests.usage}->>${key}::text)::numeric)`
-      : sql`${key}::text, ${agentOperations.usage}->${key}::text`,
+export async function hasPendingToolInput(
+  db: LobeChatDatabase,
+  turnId: string,
+  deploymentId: string,
+) {
+  const actions = (await listTurnTools(db, turnId)).filter(
+    (action) => action.deadline.getTime() > Date.now(),
   );
-  return sql<
-    Pick<ModelUsage, (typeof counters)[number]>
-  >`jsonb_strip_nulls(jsonb_build_object(${sql.join(fields, sql`, `)}))`;
-}
-
-// Receipt updates can race the final Commit. Aggregate only for an authorized
-// owner requesting an unresolved operation. This reuses the attempt count's
-// scan and never loads raw completion data or updates the sealed history.
-function receiptSummary(db: LobeChatDatabase, operationId: string, reconcile: boolean) {
-  const latest = reconcile ? reportedUsage('latest') : sql<null>`null`;
-  return db
-    .select({
-      attempts: sql<number>`count(*)::int`.as('attempts'),
-      latest: latest.as('latest'),
-    })
-    .from(modelRequests)
-    .where(eq(modelRequests.turnId, operationId))
-    .as('receipt_summary');
+  if (actions.some((action) => action.status === 'pending')) return true;
+  const claimed = actions.filter(
+    (action) => action.status === 'claimed' && ['mcp', 'code', 'plugin'].includes(action.executor),
+  );
+  const entries = await Promise.all(
+    claimed.map((action) => readSession(db, turnId, action.id, deploymentId)),
+  );
+  return entries.some((item) => item?.phase === 'input' && item.deadline.getTime() > Date.now());
 }
 
 /** Compatibility for polling clients. Return bounded counters, not the model
@@ -67,27 +44,27 @@ export async function loopOperationStatus(
   const { state, row } = turn;
   const done = state.phase === 'committed';
   const parked = state.phase === 'parked';
-  const reconcile = owner && done && !!state.branchId && !!state.needsReconciliation;
-  const receipts = receiptSummary(db, operationId, reconcile);
+  // Completed operations must remain readable after all execution records
+  // expire. Their usage and costs have already been reconciled in storage.
   const [stats] = await db
     .select({
       stepCount: agentOperations.stepCount,
       totalCost: agentOperations.totalCost,
-      committed: reconcile ? reportedUsage('committed') : sql<null>`null`,
       totalTokens: agentOperations.totalTokens,
-      attempts: receipts.attempts,
-      latest: receipts.latest,
-      messages: sql<number>`(select count(distinct ${messageLinks.messageId})::int from ${messageLinks} where ${messageLinks.topicId}=${row.topicId} and ${messageLinks.turnId}=${operationId})`,
-      needsHumanInput:
-        owner && parked && !state.external
-          ? hasPendingToolInput(operationId, state.deploymentId)
-          : sql<boolean>`false`,
+      usage: agentOperations.usage,
+      cost: agentOperations.cost,
+      messages: sql<number>`(select count(*)::int from ${messages}
+        where ${messages.topicId}=${row.topicId} and ${notTrashed(messages.isDeleted)}
+        and ${messages.metadata}#>>'{loopLink,turnId}'=${operationId})`,
     })
     .from(agentOperations)
-    .crossJoin(receipts)
     .where(and(eq(agentOperations.id, operationId), readableOperationSource()));
   if (!stats) return null;
-  const { needsHumanInput } = stats;
+  const needsHumanInput =
+    owner &&
+    parked &&
+    !state.external &&
+    (await hasPendingToolInput(db, row.id, state.deploymentId));
   const status = done
     ? row.status
     : needsHumanInput
@@ -95,16 +72,18 @@ export async function loopOperationStatus(
       : parked
         ? 'waiting_for_async_tool'
         : 'running';
-  const totalSteps = done ? (stats.stepCount ?? stats.attempts) : stats.attempts;
+  const totalSteps = stats.stepCount ?? 0;
   const totalCost = owner ? Number(stats.totalCost ?? 0) : 0;
   return {
     currentState: {
       status,
       stepCount: totalSteps,
       lastModified: row.updatedAt.toISOString(),
-      ...(owner && stats.totalCost !== null && { cost: { total: totalCost } }),
+      ...(owner && stats.totalCost !== null && { cost: stats.cost ?? { total: totalCost } }),
       ...(owner &&
-        stats.totalTokens !== null && { usage: { llm: { tokens: { total: stats.totalTokens } } } }),
+        stats.totalTokens !== null && {
+          usage: stats.usage ?? { llm: { tokens: { total: stats.totalTokens } } },
+        }),
     },
     hasError: status === 'error',
     isActive: !done,
@@ -115,15 +94,6 @@ export async function loopOperationStatus(
       engine: 'go-v1',
       generation: state.generation,
       historyRev: state.historyRev,
-      // Both are cumulative snapshots. They must never be added together.
-      ...(reconcile &&
-        stats.latest &&
-        Object.keys(stats.latest).length && {
-          usageReconciliation: {
-            committed: stats.committed,
-            latest: stats.latest,
-          },
-        }),
     },
     stats: {
       totalCost,

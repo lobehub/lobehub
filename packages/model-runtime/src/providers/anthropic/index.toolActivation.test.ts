@@ -58,7 +58,8 @@ function capture(baseURL?: string) {
     .mockImplementation(() => Promise.resolve(new ReadableStream()) as never);
   return { runtime, create };
 }
-it('preserves tools and system across activation and sends the schema after the paired result', async () => {
+it('by default preserves tools and system on the official endpoint and sends the schema after the paired result', async () => {
+  vi.stubEnv('ANTHROPIC_ENABLE_INLINE_TOOLS', undefined);
   const { runtime, create } = capture();
   await runtime.chat(initial, { getToolActivationContext: async () => ({ additions: [] }) });
   await runtime.chat(next, { getToolActivationContext: async () => delta });
@@ -225,8 +226,8 @@ it('replays the addition before a later call to the activated tool', async () =>
   ]);
 });
 
-it('leaves both the cold and activated request unchanged unless the server opts in', async () => {
-  vi.stubEnv('ANTHROPIC_ENABLE_INLINE_TOOLS', undefined);
+it('leaves both the cold and activated request unchanged when explicitly disabled', async () => {
+  vi.stubEnv('ANTHROPIC_ENABLE_INLINE_TOOLS', '0');
   const { runtime, create } = capture();
   const resolve = vi.fn(async () => delta);
   for (const payload of [initial, next]) {

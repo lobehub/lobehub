@@ -4,13 +4,53 @@ package lobehub.loop.v1;
 
 option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
 
-// Batches travel off the execution path and are independently retryable.
-// Acknowledgement requires durable storage, not just a place in a RAM queue.
+// Private host -> Go. The authenticated caller authorizes every read.
+// Step payloads never travel through the host on the write path.
 service TraceService {
-  rpc Append(TraceBatch) returns (TraceAck);
-  rpc Seal(TraceSeal) returns (TraceAck);
+  rpc Lookup(TraceLookup) returns (TracePublications);
+  rpc AttachSignals(TraceSignals) returns (TraceAck);
+  rpc Retire(TraceRetirement) returns (TraceAck);
+}
+message TraceLookup {
+  repeated string operation_ids = 1;
+  // An ordered publication feed for an authorized batch consumer.
+  string cursor = 2;
+  uint32 limit = 3;
+  bool feed = 4;
+}
+message TracePublication {
+  string operation_id = 1;
+  string ref = 2;
+  uint64 revision = 3;
+  string state = 4;
+  uint64 covered_seq = 5;
+  uint64 accepted_seq = 6;
+  uint64 expected_seq = 7;
+  int64 expires_at_ms = 8;
+  string cursor = 9;
+  string export_key = 10;
+  string reason = 11;
+  string root = 12;
+  string version = 13;
+  int64 published_at_us = 14;
+  repeated uint32 unavailable_steps = 15;
+}
+message TracePublications {
+  repeated TracePublication items = 1;
+  string cursor = 2;
+}
+message TraceSignals {
+  string operation_id = 1;
+  string event_id = 2;
+  uint64 epoch = 3;
+  uint64 seq = 4;
+  bytes result_json = 5;
+}
+message TraceRetirement {
+  string operation_id = 1;
 }
 
+// Private Go diagnostic spool records.
 message TraceStep {
   uint64 seq = 1;
   uint32 iteration_no = 2;

@@ -367,6 +367,35 @@ return taken
 `;
 
 /**
+ * A committed user message is the receipt for these entry ids. A host can
+ * die between committing and acknowledging a drain. Its lease may already
+ * have lapsed into the waiting list, or a later drain, by the time it
+ * retries. Remove only the committed ids and preserve the order and lease of
+ * every other entry. The existing taken tombstones make append idempotent.
+ */
+const CONFIRM_SCRIPT = `${LUA_HELPERS}
+local written = {}
+for _, id in ipairs(ARGV) do written[id] = true end
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
+  if written[header(item)] then redis.call('LREM', KEYS[1], 1, item) end
+end
+local batches = redis.call('HGETALL', KEYS[2])
+for i = 1, #batches, 2 do
+  local expiry, items = splitBatch(batches[i + 1])
+  local kept = {}
+  for _, item in ipairs(items) do
+    if not written[header(item)] then table.insert(kept, item) end
+  end
+  if #kept == 0 then
+    redis.call('HDEL', KEYS[2], batches[i])
+  elseif #kept < #items then
+    redis.call('HSET', KEYS[2], batches[i], joinBatch(expiry, kept))
+  end
+end
+return 1
+`;
+
+/**
  * Settles part or all of a drained batch: the listed entries go back to the
  * head of the queue, unbound, in order; the batch keeps the rest, or is gone
  * once nothing is left. An empty list acknowledges the whole batch (delivered).
@@ -541,6 +570,13 @@ export const steerQueue = {
         ...endedOperationIds,
       ),
     );
+  },
+
+  async confirmWritten(scope: SteerQueueScope, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const redis = await getClient();
+    if (!redis) throw new SteerQueueUnavailableError('acknowledge written follow-ups');
+    await redis.eval(CONFIRM_SCRIPT, 2, keyOf(scope), drainedKeyOf(scope), ...ids);
   },
 
   /**

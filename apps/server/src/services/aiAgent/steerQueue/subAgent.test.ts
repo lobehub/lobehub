@@ -6,11 +6,13 @@ import { queueSubAgentSteer } from './subAgent';
 
 const mocks = vi.hoisted(() => ({
   append: vi.fn(),
+  notifyFollowUp: vi.fn(),
   isRunAlive: vi.fn(),
   isSealed: vi.fn(),
   remove: vi.fn(),
 }));
 
+vi.mock('@/server/services/agentLoop/inbox', () => ({ notifyFollowUp: mocks.notifyFollowUp }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: { append: mocks.append, isSealed: mocks.isSealed, remove: mocks.remove },
@@ -49,6 +51,27 @@ describe('queueSubAgentSteer', () => {
       'op-child',
     );
     expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it('binds a retried Go child instruction to the same id and always steers', async () => {
+    const child = { ...params, id: 'stable', operationId: 'op_go_' + 'e'.repeat(32) };
+    await queueSubAgentSteer(ctx, child);
+    await queueSubAgentSteer(ctx, child);
+    expect(mocks.append).toHaveBeenCalledTimes(2);
+    for (const [, entry] of mocks.append.mock.calls)
+      expect(entry).toMatchObject({
+        id: 'stable',
+        subAgentSteer: true,
+        joinOnly: true,
+        followUpMode: 'steer',
+      });
+    expect(mocks.notifyFollowUp).toHaveBeenCalledWith(
+      ctx.db,
+      child.operationId,
+      'stable',
+      ctx.userId,
+      'steer',
+    );
   });
 
   it('takes the instruction back when the run ended meanwhile', async () => {

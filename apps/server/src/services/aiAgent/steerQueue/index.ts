@@ -32,7 +32,8 @@ import {
   entryFollowUpMode,
   takeLeadingSteers,
 } from './entryFollowUpMode';
-import { findOwnLiveRuns, isRunAlive } from './liveRuns';
+import { completedNormally, findOwnLiveRuns, isRunAlive } from './liveRuns';
+import { unwrittenFollowUps } from './written';
 
 const log = debug('lobe-server:steer-queue');
 
@@ -254,18 +255,20 @@ export const drainOwnFollowUps = async (
   scope: SteerQueueScope,
   operationId: string,
   /** Whether to take the join-only follow-ups this run holds (it can join them now). */
-  { joinOnly = true }: { joinOnly?: boolean } = {},
+  { drainId: stableId, joinOnly = true }: { drainId?: string; joinOnly?: boolean } = {},
 ): Promise<DrainedFollowUps> => {
-  const drainId = randomUUID();
+  const drainId = stableId ?? randomUUID();
   const { operationIds, total } = await redisService.steerQueue.boundOperations(scope);
-  if (total === 0) return { drainId, entries: [] };
+  // A retry may own a leased batch even when the waiting list is empty.
+  if (total === 0 && !stableId) return { drainId, entries: [] };
 
   // Entries behind another run are left to it unless that run is confirmed
   // ended — checked one by one, so a run that starts meanwhile (and the
   // follow-ups queued behind it) is never mistaken for an orphan.
   const ended: string[] = [];
   for (const id of operationIds) {
-    if (id !== operationId && !(await isRunAlive(ctx, ctx.userId, id))) ended.push(id);
+    if (id === operationId || (await isRunAlive(ctx, ctx.userId, id))) continue;
+    if (!id.startsWith('op_go_') || (await completedNormally(ctx, ctx.userId, id))) ended.push(id);
   }
   const drain = () =>
     redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId, {
@@ -387,13 +390,17 @@ const isUserMessageWritten = async (
 export const startQueuedFollowUp = async (
   ctx: ComposerRunContext,
   params: { operationId: string; scope: SteerQueueScope },
-  inherit?: (operationId: string, messageId: string) => Promise<boolean>,
 ): Promise<{ operationId: string } | undefined> => {
   const { scope } = params;
 
   // A join-only follow-up the run never took stays held by it, for whoever
   // queued it to take out: it is never started as a turn of its own.
-  const drained = await drainOwnFollowUps(ctx, scope, params.operationId, { joinOnly: false });
+  const drained = await drainOwnFollowUps(ctx, scope, params.operationId, {
+    drainId: params.operationId.startsWith('op_go_') ? 'next:' + params.operationId : undefined,
+    joinOnly: false,
+  });
+  const go = params.operationId.startsWith('op_go_');
+  if (go) drained.entries = await unwrittenFollowUps(ctx.db, scope, drained.entries);
   if (drained.entries.length === 0) return;
 
   // One author per turn; the run this starts picks the others up when it ends.
@@ -407,7 +414,19 @@ export const startQueuedFollowUp = async (
     ? sameSender.taken.slice(0, 1)
     : await takeLeadingSteers(sameSender.taken, resolveMode);
   const rest = drained.entries.filter((entry) => !entries.includes(entry));
-  await returnFollowUps(scope, drained, rest, oneEach ? 'one turn each' : 'waits for its own turn');
+  // Never acknowledge the whole batch if returning its suffix failed.
+  if (rest.length) {
+    try {
+      await redisService.steerQueue.settle(
+        scope,
+        drained.drainId,
+        rest.map((entry) => entry.id),
+      );
+    } catch (error) {
+      if (params.operationId.startsWith('op_go_')) throw error;
+      return;
+    }
+  }
 
   const merged = mergeQueuedFollowUps(entries);
   const userMessageId = queuedUserMessageId(ctx.userId, entries, merged);
@@ -430,8 +449,15 @@ export const startQueuedFollowUp = async (
     // interrupt it: the follow-ups go back, unbound, and that run takes them.
     const others = (await findOwnLiveRuns(ctx, scope)).filter((id) => id !== params.operationId);
     if (others.length > 0) {
-      await returnFollowUps(scope, drained, entries, `left to live run ${others[0]}`);
-      if (others[0].startsWith('op_go_')) await inherit?.(others[0], userMessageId);
+      await redisService.steerQueue.settle(
+        scope,
+        drained.drainId,
+        entries.map(({ id }) => id),
+      );
+      // If the winner completed between observation and restoration, its
+      // own completion check may have missed this lease. Schedule a retry.
+      if (go && (await completedNormally(ctx, ctx.userId, others[0])))
+        throw new Error('Follow-up owner completed while restoring its queue');
       return;
     }
 
@@ -457,6 +483,7 @@ export const startQueuedFollowUp = async (
         clientIp: audit?.clientIp,
         supersedeLiveRun: false,
         legacySteerDelivery: true,
+        queuedEntryIds: entries.map(({ id }) => id),
         userAgent: audit?.userAgent,
       },
       {
@@ -491,12 +518,7 @@ export const startQueuedFollowUp = async (
     await returnFollowUps(scope, drained, entries, error);
     // A competing Go admission may win between the liveness read and
     // startup. Only follow the same actor's already-authorized surface.
-    if (inherit) {
-      const next = (await findOwnLiveRuns(ctx, scope)).find(
-        (id) => id.startsWith('op_go_') && id !== params.operationId,
-      );
-      if (next && (await inherit(next, userMessageId))) return;
-    }
+    if (go && (await findOwnLiveRuns(ctx, scope)).some((id) => id !== params.operationId)) return;
     if (params.operationId.startsWith('op_go_')) throw error;
     return;
   }

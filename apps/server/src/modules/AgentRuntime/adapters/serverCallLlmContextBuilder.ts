@@ -49,7 +49,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
-import type { RuntimeExecutorContext } from '../context';
+import type { RuntimePromptContext } from '../context';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -59,7 +59,7 @@ import { createToolActivationResolver } from './serverToolActivationContext';
 
 interface BuildServerCallLlmContextInput {
   contextReplay?: ContextBuildInput['contextReplay'];
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   llmPayload: CallLLMPayload;
   model: string;
   provider: string;
@@ -96,6 +96,7 @@ export interface ServerCallLlmContextBuildResult {
   processedMessages: ChatStreamPayload['messages'];
   resolvedExtendParams?: ServerCallLlmContextHints['resolvedExtendParams'];
   shouldReplayAssistantReasoning: boolean;
+  sourceMessageIds?: (string | undefined)[];
   /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
   stream?: boolean;
 }
@@ -283,7 +284,10 @@ export const buildServerCallLlmContext = async ({
       )
     : { invalidatedBy: [], snapshots: {}, storeFailed: false };
   const runTopicLoader =
-    !ctx.agentShareVisitor && !!topicId && topicId === (state.origin?.topicId ?? ctx.topicId)
+    !ctx.agentShareVisitor &&
+    !ctx.senderTopic &&
+    !!topicId &&
+    topicId === (state.origin?.topicId ?? ctx.topicId)
       ? factProviders.readRunTopic
       : undefined;
   const executionBinding =
@@ -297,7 +301,7 @@ export const buildServerCallLlmContext = async ({
         workspaceId: ctx.workspaceId,
         agentId: agentId!,
         topicId,
-        includeShareVisitor: !!ctx.agentShareVisitor,
+        includeShareVisitor: !!ctx.agentShareVisitor || !!ctx.senderTopic,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
@@ -531,6 +535,7 @@ export const buildServerCallLlmContext = async ({
 
   return {
     contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
+    sourceMessageIds: ceMetadata.sourceMessageIds,
     ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,

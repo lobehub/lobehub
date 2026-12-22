@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { messageLinks as history } from '@/database/models/agentTurn/messageLinks';
-import { messages } from '@/database/schemas';
+import { messages, topics } from '@/database/schemas';
 import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { fenced, invalid, type LockedTurn } from '../state';
@@ -114,6 +114,34 @@ export async function finishExternal(turn: LockedTurn, result: ModelResult, comp
     )
     .returning({ id: messages.id });
   if (completed && !tail) fenced();
+  if (completed && head.nativeSessionId) {
+    // The execution head may be reclaimed. Keep the native-session binding
+    // on the exact branch tail, protected from public metadata edits.
+    const continuation = { binding: head.binding, sessionId: head.nativeSessionId };
+    const [saved] = await db
+      .update(messages)
+      .set({
+        metadata: sql`jsonb_set(${messages.metadata},'{loopLink,external}',${JSON.stringify(continuation)}::jsonb)`,
+      })
+      .where(
+        and(
+          eq(messages.id, head.tailId),
+          eq(messages.userId, row.userId),
+          eq(messages.topicId, row.topicId!),
+          sql`${messages.metadata}->'loopLink'->>'turnId'=${row.id}`,
+        ),
+      )
+      .returning({ id: messages.id });
+    if (!saved) fenced();
+    // Mirror the native id for existing topic readers. Resume decisions use
+    // the immutable tail binding above, including after the user forks.
+    await db
+      .update(topics)
+      .set({
+        metadata: sql`jsonb_set(coalesce(${topics.metadata},'{}'::jsonb),'{heteroSessionId}',to_jsonb(${head.nativeSessionId}::text))`,
+      })
+      .where(eq(topics.id, row.topicId!));
+  }
   const records = await db
     .select({
       role: messages.role,

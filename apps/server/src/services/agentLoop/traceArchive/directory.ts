@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { TraceManifest } from './manifest';
-import { PoolIntegrityError, type PoolLink, TracePool } from './pool';
+import { PoolIntegrityError, TracePool } from './pool';
 
 const width = 128;
 const header = (seq: number) => seq - ((seq - 1) % width);
@@ -12,22 +12,6 @@ const linkSchema = z.tuple([
   z.array(sequence),
   z.array(sequence),
 ]);
-
-// Immutable backlinks are produced while sealing a continuous revision.
-export class PoolDirectory {
-  private pages = new Map<number, Record<number, PoolLink>>();
-
-  add(seq: number, link: PoolLink) {
-    const head = header(seq);
-    const page = this.pages.get(head) ?? {};
-    page[seq] = link;
-    this.pages.set(head, page);
-  }
-
-  publish(index: TraceManifest) {
-    for (const [n, links] of this.pages) index.addLinks(n, links);
-  }
-}
 
 export const needsDirectory = (end: number) => end > width;
 

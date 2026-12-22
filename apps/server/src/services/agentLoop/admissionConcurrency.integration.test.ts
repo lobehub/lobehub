@@ -1,11 +1,12 @@
+import './runtime.testHelper';
+
 import { RequestTrigger, ThreadType } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentModel } from '@/database/models/agent';
 import {
-  agentLoopOutbox,
   agentOperations,
   agents,
   aiModels,
@@ -20,10 +21,10 @@ import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 
 import { AiAgentService } from '../aiAgent';
 import * as legacySetup from '../aiAgent/pipeline/turnSetup';
-import { hasPriorAdmission } from './admission';
+import { drainAdmissions, hasPriorAdmission } from './admission';
 import { negotiate } from './capabilities';
-import { drainDeletedTurns } from './cleanup';
-import { clearDeliveries } from './delivery.testHelper';
+import { startTurn } from './delivery';
+import { clearDeliveries, expireReservation, reservations } from './delivery.testHelper';
 import * as materials from './materials';
 import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
 
@@ -157,7 +158,6 @@ describe('concurrent admission', () => {
       LOOP_DEPLOYMENT_ID: 'workspace-command',
       LOOP_ENABLED_USERS: [userId, other],
     };
-    const scope = eq(agentLoopOutbox.deploymentId, config.LOOP_DEPLOYMENT_ID);
     await db.insert(users).values({ id: other });
     try {
       await db
@@ -187,20 +187,18 @@ describe('concurrent admission', () => {
       const winner = race.findIndex((item) => item.status === 'fulfilled');
       expect(race.filter((item) => item.status === 'fulfilled')).toHaveLength(1);
       expect(negotiate).toHaveBeenCalledTimes(1);
-      const tickets = () =>
-        db
-          .select({ id: agentLoopOutbox.id })
-          .from(agentLoopOutbox)
-          .where(and(scope, eq(agentLoopOutbox.kind, 'admission')));
-      expect(await tickets()).toHaveLength(1);
-      await db.delete(agentLoopOutbox).where(scope);
+      const tickets = () => [...reservations(userId), ...reservations(other)];
+      expect(tickets()).toHaveLength(1);
+      await clearDeliveries(db, userId);
+      await clearDeliveries(db, other);
       await expect(senders[1 - winner]()).rejects.toMatchObject({ code: 'CONFLICT' });
-      expect(await tickets()).toHaveLength(0);
+      expect(tickets()).toHaveLength(0);
       expect(negotiate).toHaveBeenCalledTimes(1);
       const duplicate = await senders[winner]();
       expect(race[winner]).toMatchObject({ value: { operationId: duplicate.operationId } });
     } finally {
-      await db.delete(agentLoopOutbox).where(scope);
+      await clearDeliveries(db, userId);
+      await clearDeliveries(db, other);
       await db.delete(workspaces).where(eq(workspaces.id, workspaceId));
       await db.delete(users).where(eq(users.id, other));
     }
@@ -272,7 +270,9 @@ describe('engine selection through the public service', () => {
       expect(
         await hasPriorAdmission({ db, userId }, request.commandId, deployment.LOOP_DEPLOYMENT_ID),
       ).toBe(true);
-      expect(await hasPriorAdmission({ db, userId }, request.commandId, 'other')).toBe(false);
+      await expect(hasPriorAdmission({ db, userId }, request.commandId, 'other')).rejects.toThrow(
+        'Wrong execution deployment',
+      );
       await new AgentModel(db, userId).updateConfig(agentId, {
         chatConfig: { newTopicHarness: 'legacy' },
       });
@@ -303,9 +303,7 @@ describe('engine selection through the public service', () => {
       const exec = (commandId: string) =>
         new AiAgentService(db, userId).execAgent({ ...request, commandId, appContext });
       const { operationId, createdThreadId } = await exec('missing-op-' + kind);
-      onTestFinished(async () => {
-        await db.delete(agentLoopOutbox).where(eq(agentLoopOutbox.turnId, operationId));
-      });
+      await startTurn(db, deployment, operationId);
       const head = () => branchHead(db, { userId }, topicId, createdThreadId);
       const before = await head();
       expect(before?.activeTurnId).toBe(operationId);
@@ -320,11 +318,8 @@ describe('engine selection through the public service', () => {
           })
           .where(eq(topics.id, topicId));
       }
-      await db
-        .update(agentLoopOutbox)
-        .set({ nextAt: new Date(0) })
-        .where(eq(agentLoopOutbox.turnId, operationId));
-      await drainDeletedTurns(db, deployment.LOOP_DEPLOYMENT_ID);
+      expireReservation(userId);
+      await drainAdmissions(db, deployment.LOOP_DEPLOYMENT_ID);
       expect((await head())?.activeTurnId).toBe(kind === 'newer' ? 'successor' : null);
       const [source] = await db.select().from(topics).where(eq(topics.id, topicId));
       if (kind === 'newer')

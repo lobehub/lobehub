@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import type { InspectResponse } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { childLinkSchema } from './childTypes';
@@ -15,35 +16,37 @@ import { historyOmissionsSchema } from './historyOmissions';
 // Timing is shared by the durable queue deadline and the transfer lease.
 export const queueTimeoutMs = 120_000;
 
-/** The head holds only ownership, revision counters and identifiers. Large
- * plans, checkpoints, commands and diagnostics are stored independently. */
-export const controlHeadSchema = z.object({
-  acceptedSeq: z.number().int().positive(),
-  epoch: z.number().int().nonnegative(),
-  generation: z.number().int().positive(),
-  ref: z.string().regex(/^[a-f0-9]{64}$/),
-  revision: z.number().int().positive(),
-});
-const stateSchema = z.object({
-  control: controlHeadSchema.optional(),
+// The full head is private to execution Redis. operationLink projects the
+// bounded set of identity, timing and business fields used after retirement.
+export const stateSchema = z.object({
   acceptedSeq: z.number().int().positive().default(1),
   // Only APIs with an explicit cap have counters. Scope is this operation,
   // independent of argument rewrites, route changes and worker ownership.
   toolCallCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
   // Consecutive todo calls at the end of the most recently registered batch.
   todoCallStreak: z.number().int().nonnegative().optional(),
-  // Existing async_tasks primary key. The list itself lives only in the receipt.
+  // The list itself lives only in the accepted receipt.
   todoReceiptKey: z.string().length(36).optional(),
   assistantMessageId: z.string(),
   attemptId: z.string().optional(),
+  // The mutable dispatch cursor lives only in execution Redis.
+  attemptCursor: z
+    .object({
+      count: z.number().int().positive(),
+      iterationNo: z.number().int().positive(),
+      attemptNo: z.number().int().positive(),
+    })
+    .optional(),
   // Set by the host at admission. Nested calls keep the initiating agent's
   // budget even when their model, tools and thread belong to another agent.
   billingAgentId: z.string().min(1).optional(),
   branchId: z.string().optional(),
   causeId: z.string().optional(),
+  sourceDigest: z.string().length(64).optional(),
   child: childLinkSchema.optional(),
   claimId: z.string().optional(),
   claimedAtMs: z.number().int().positive().optional(),
+  channelDeviceDigest: z.string().length(64).optional(),
   commandDigest: z.string(),
   commitDigest: z.string().optional(),
   commitId: z.string().optional(),
@@ -59,6 +62,10 @@ const stateSchema = z.object({
       assistantId: z.string(),
       tailId: z.string(),
       sessionId: z.string().uuid(),
+      nativeSessionId: z
+        .string()
+        .regex(/^[-.\w]{1,128}$/)
+        .optional(),
       committedSeq: z.number().int().nonnegative(),
       lastStepIndex: z.number().int().nonnegative(),
       dispatchId: z.string().max(512).optional(),
@@ -78,24 +85,20 @@ const stateSchema = z.object({
     })
     .optional(),
   startPending: z.boolean().optional(),
-  legacyQueue: z.string().length(64).optional(),
+  activeAssistantId: z.string().optional(),
+  completedIteration: z.number().int().nonnegative().optional(),
+  placeholderIteration: z.number().int().positive().optional(),
+  lastHeartbeatMs: z.number().optional(),
+  originalMessageId: z.string().optional(),
+  waitingStatus: z
+    .enum(['waiting_for_human', 'waiting_for_client', 'waiting_for_async_tool'])
+    .optional(),
+  traceRef: z.string().optional(),
   historyCount: z.number().optional(),
   historyOmissions: historyOmissionsSchema.optional(),
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),
   modelDeployment: z.string().optional(),
-  checkpointStoreId: z.string().min(1).max(80).optional(),
-  leaseTransfers: z.number().int().nonnegative().optional(),
-  leaseTransfer: z
-    .object({
-      priorClaimId: z.string().min(1).max(256),
-      priorEpoch: z.number().int().positive(),
-      priorGeneration: z.number().int().positive(),
-      lastAttemptId: z.string().optional(),
-      acknowledged: z.enum(['ready', 'missing']).optional(),
-      coveredTrace: z.number().int().nonnegative().optional(),
-    })
-    .optional(),
   leaseUntilMs: z.number().optional(),
   needsReconciliation: z.boolean().optional(),
   originActionId: z.string().min(1).max(512).optional(),
@@ -117,7 +120,7 @@ const stateSchema = z.object({
   systemRole: z.string().optional(),
   agentSignals: z.literal(true).optional(),
   tracePolicy: z.enum(['full', 'off']).default('off'),
-  traceSealStatus: z.enum(['done', 'interrupted', 'error']).optional(),
+  summaryJson: z.string().optional(),
   traceSeq: z.number().nonnegative().default(0),
   workerId: z.string().optional(),
   workerStartedAtMs: z.number().int().positive().optional(),
@@ -132,27 +135,108 @@ const stateSchema = z.object({
 
 export type LoopState = z.infer<typeof stateSchema>;
 export type LockedTurn = {
-  controlChanged?: boolean;
+  runtime?: InspectResponse;
+  headVersion?: bigint;
   deployment?: LoopDeployment;
   db: LobeChatDatabase;
   row: AgentTurnHead;
   state: LoopState;
 };
 export type Scope = { userId: string; workspaceId?: string | null };
-export function loopState(row: Pick<AgentTurnHead, 'metadata'>, deploymentId: string) {
-  const state = stateSchema.safeParse(row.metadata?.loop);
-  if (!state.success || state.data.deploymentId !== deploymentId) return;
-  // A single-model owner always acquired epoch 1. Its earlier journal
-  // omitted counters that were constants on that protocol.
-  const data = state.data;
-  if (!data.branchId && data.claimId && data.epoch === 0) {
-    data.epoch = 1;
-    if (data.phase === 'committed') {
-      data.sealedSeq = 1;
-      data.historyRev = 2;
-    }
-  }
-  return data;
+// The operation survives the execution namespace. It never owns the
+// command stream, mutable lease, pending work, plan or tool receipts.
+export function operationLink(s: LoopState) {
+  const {
+    agentShare,
+    assistantMessageId,
+    billingAgentId,
+    branchId,
+    child,
+    channelDeviceDigest,
+    commandDigest,
+    causeId,
+    sourceDigest,
+    deploymentId,
+    epoch,
+    trigger,
+    historyRev,
+    generation,
+    claimedAtMs,
+    workerStartedAtMs,
+    originActionId,
+    commitDigest,
+    commitId,
+    sealedSeq,
+    finishReason,
+    tracePolicy,
+    traceRef,
+    webhookWake,
+    gatewayRouteVersion,
+    agentSignals,
+    hasHooks,
+    tailMessageId,
+    accessRevoked,
+    waitDurationMs,
+  } = s;
+  return {
+    agentShare,
+    assistantMessageId,
+    billingAgentId,
+    branchId,
+    child,
+    channelDeviceDigest,
+    commandDigest,
+    causeId,
+    sourceDigest,
+    deploymentId,
+    epoch: epoch || undefined,
+    trigger,
+    historyRev,
+    generation,
+    claimedAtMs,
+    workerStartedAtMs,
+    originActionId,
+    commitDigest,
+    commitId,
+    sealedSeq,
+    finishReason,
+    tracePolicy,
+    traceRef,
+    webhookWake,
+    gatewayRouteVersion,
+    agentSignals,
+    hasHooks,
+    tailMessageId,
+    accessRevoked,
+    waitDurationMs,
+    externalType: s.external?.agentType,
+  };
+}
+
+export function loopState(
+  row: Pick<AgentTurnHead, 'metadata'> & Partial<Pick<AgentTurnHead, 'status'>>,
+  deploymentId: string,
+) {
+  const link = row.metadata?.loop;
+  if (!link || typeof link !== 'object') return;
+  const phase =
+    'commitId' in link ||
+    (row.status &&
+      ![
+        'running',
+        'waiting_for_human',
+        'waiting_for_client',
+        'waiting_for_async_tool',
+        'idle',
+      ].includes(row.status))
+      ? 'committed'
+      : row.status?.startsWith('waiting_for_')
+        ? 'parked'
+        : 'epoch' in link && link.epoch
+          ? 'claimed'
+          : 'queued';
+  const result = stateSchema.safeParse({ ...link, phase, pending: phase !== 'committed' });
+  if (result.success && result.data.deploymentId === deploymentId) return result.data;
 }
 
 export const sha256 = (value: string | Uint8Array) =>
@@ -198,14 +282,14 @@ export function conflict(state: LoopState, reason: 'HISTORY_CHANGED' | 'INBOX_AH
 export function assertEpoch(
   state: LoopState,
   epoch: bigint,
-  purpose: 'effect' | 'sync' | 'interrupt' = 'effect',
+  _purpose: 'effect' | 'sync' | 'interrupt' = 'effect',
 ) {
   if (
-    (purpose === 'effect' && state.leaseTransfer && state.leaseTransfer.acknowledged !== 'ready') ||
     !epoch ||
     epoch !== BigInt(state.epoch) ||
     !['claimed', 'dispatched'].includes(state.phase) ||
-    (state.leaseUntilMs && state.leaseUntilMs <= Date.now())
+    !state.leaseUntilMs ||
+    state.leaseUntilMs <= Date.now()
   )
     fenced();
 }

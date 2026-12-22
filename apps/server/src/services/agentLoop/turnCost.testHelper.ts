@@ -2,17 +2,18 @@ import { create } from '@bufbuild/protobuf';
 import { expect } from 'vitest';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import {
-  ClaimRequestSchema,
-  RegisterRequestSchema,
-} from '@/server/modules/AgentLoop/proto/action_pb';
+import { ClaimRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
+import { type RunRecord } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { claim, decide, makeReceipt, record, register, verifyGrant } from './actions';
+import { claim, makeReceipt, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
+import { saveProgress } from './progress';
 import { empty, type probe } from './sqlProbe.testHelper';
 import { sha256 } from './state';
+import { decide, deliverDecision } from './successor';
 import { withLockedTurn } from './transaction';
 import type { TurnStore } from './turnStore';
 
@@ -35,6 +36,7 @@ type Profile = Pick<Awaited<ReturnType<typeof probe>>, 'db' | 'measure'> & {
   versions: Plan['versions'];
   call: { id: string; name: string; argumentsJson: string };
   iterationNo: number;
+  run: RunRecord;
   approval: boolean;
   lastApplied: bigint;
   phases: ReturnType<typeof actionPhases>;
@@ -62,7 +64,9 @@ export async function runBrowserAction(input: Profile) {
   const actionId = turnId + '-action-' + iterationNo,
     dispatchId = actionId + '-dispatch';
   const argsDigest = Buffer.from(sha256(call.argumentsJson), 'hex');
-  const registration = create(RegisterRequestSchema, {
+  const registration = create(SaveProgressRequestSchema, {
+    run: input.run,
+    historyRev,
     turnId,
     epoch,
     registrationId: 'reg-' + iterationNo,
@@ -70,6 +74,7 @@ export async function runBrowserAction(input: Profile) {
     proposals: [
       {
         actionId,
+        attemptId: input.run.attemptId,
         dispatchId,
         originTurn: turnId,
         ownerTurn: turnId,
@@ -83,20 +88,21 @@ export async function runBrowserAction(input: Profile) {
     ],
   });
   const registered = await measure(phases.register, () =>
-    withLockedTurn(db, deployment, turnId, (turn) => register(turn, registration)),
+    saveProgress(db, deployment, registration),
   );
   expect(registered.actions[0].status).toBe(approval ? 'pending' : 'approved');
   if (approval)
-    await measure(phases.approve, () =>
-      withLockedTurn(db, deployment, turnId, (turn) =>
+    await measure(phases.approve, async () => {
+      const decision = await withLockedTurn(db, deployment, turnId, (turn) =>
         decide(
           turn,
           actionId,
           { version: 1, commandId: 'approve-' + actionId, decision: 'approve' },
           userId,
         ),
-      ),
-    );
+      );
+      await deliverDecision(db, deployment, decision.eventId!);
+    });
   const request = create(ClaimRequestSchema, {
     turnId,
     epoch,

@@ -1,44 +1,47 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
-import { QueryBuilder } from 'drizzle-orm/pg-core';
+import { eq } from 'drizzle-orm';
 
-import { agentLoopOutbox as outbox, agentOperations } from '@/database/schemas';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-const actor = sql<string>`${outbox.handoff}->>'userId'`;
-export const reservations = new QueryBuilder()
-  .select({
-    userId: actor.as('reservation_owner'),
-    turnId: outbox.turnId,
-    phase: sql<string>`${outbox.handoff}->>'phase'`.as('phase'),
-    holderId: sql<string>`${outbox.handoff}->>'holderId'`.as('holder'),
-    lastError: sql<string | null>`${outbox.handoff}->>'lastError'`.as('last_error'),
-  })
-  .from(outbox)
-  .where(eq(outbox.kind, 'admission'))
-  .as('reservation');
+import { runtimeFixture } from './runtime.testHelper';
+import type { Work } from './work';
 
-export function clearDeliveries(db: LobeChatDatabase, userId: string) {
-  return db
-    .delete(outbox)
-    .where(
-      or(
-        eq(actor, userId),
-        inArray(
-          outbox.turnId,
-          db
-            .select({ id: agentOperations.id })
-            .from(agentOperations)
-            .where(eq(agentOperations.userId, userId)),
-        ),
-      ),
-    );
+function scheduled() {
+  return Array.from(runtimeFixture.scheduled, ([key, entry]) => {
+    const work = JSON.parse(Buffer.from(entry.payload).toString()) as Work;
+    return { key, entry, work };
+  });
 }
-export function expireReservation(db: LobeChatDatabase, userId: string, lost = false) {
-  return db
-    .update(outbox)
-    .set({
-      nextAt: new Date(0),
-      ...(lost && { handoff: sql`jsonb_set(${outbox.handoff},'{phase}','"preparing"')` }),
-    })
-    .where(and(eq(outbox.kind, 'admission'), eq(actor, userId)));
+
+export function deliveries(turnId: string) {
+  return scheduled()
+    .filter(({ work }) => work.turnId === turnId)
+    .map(({ work }) => work);
+}
+export function reservations(userId: string) {
+  return scheduled().flatMap(({ work }) =>
+    work.kind === 'admission' &&
+    work.handoff?.kind === 'reservation' &&
+    work.handoff.userId === userId
+      ? [{ ...work.handoff, turnId: work.turnId }]
+      : [],
+  );
+}
+
+export async function clearDeliveries(db: LobeChatDatabase, userId: string) {
+  const operations = await db
+    .select({ id: agentOperations.id })
+    .from(agentOperations)
+    .where(eq(agentOperations.userId, userId));
+  const turns = new Set([
+    ...operations.map((row) => row.id),
+    ...reservations(userId).map((r) => r.turnId),
+  ]);
+  for (const { key, work } of scheduled())
+    if (turns.has(work.turnId)) runtimeFixture.scheduled.delete(key);
+}
+export function expireReservation(userId: string) {
+  for (const { entry, work } of scheduled()) {
+    if (work.kind === 'admission' && work.userId === userId) entry.dueAtMs = 0n;
+  }
 }

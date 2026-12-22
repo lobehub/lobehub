@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { DocumentLoadPosition, DocumentLoadRule, PolicyLoad } from '@lobechat/agent-templates';
 import { eq } from 'drizzle-orm';
@@ -5,13 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { grantReceipts } from '@/database/models/agentTurn/authorization';
 import { agentOperations, agents, users } from '@/database/schemas';
 import { appEnv } from '@/envs/app';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
-import { clearDeliveries } from './delivery.testHelper';
 import { routeInstructions } from './environment';
+import { records } from './execution';
+import { frozenContext } from './frozenContext';
 import { PlanChanged } from './sources';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -56,6 +58,7 @@ const send = createAdmissionFixture(
   'tpc_loop_refresh',
   'msg_loop_refresh_user',
   'msg_loop_refresh_reply',
+  { systemRole: 'role\n\nrun-only-rule' },
 );
 const fixture = createTurnFixture({ db, deployment, send, store, userId });
 
@@ -66,7 +69,6 @@ beforeEach(async () => {
     .values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' }, systemRole: 'role' });
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -92,28 +94,28 @@ it('refreshes trusted rules at their original layer and fences a revoked progres
       }),
     );
   const initial = acquired.plan!;
-  expect(initial.materials).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ kind: 'instruction', text: 'obsolete-rule' }),
-      expect.objectContaining({ kind: 'identity', text: 'identity-v4' }),
-      expect.objectContaining({ kind: 'catalog', text: expect.stringContaining('guide.md') }),
-    ]),
-  );
-  const texts = (plan: typeof initial) => plan.materials.map((m) => m.text).join('\n');
+  const texts = (plan: typeof initial) =>
+    [
+      ...plan.materials.map((m) => m.text),
+      ...frozenContext(plan)!.insertions.map((m) => m.content),
+      ...frozenContext(plan)!.sources.map((m) => m.content),
+    ].join('\n');
+  expect(initial.materials.map((m) => [m.kind, m.origin])).toEqual([['system', 'messages-engine']]);
+  expect(texts(initial)).toContain('obsolete-rule');
+  expect(texts(initial)).toContain('identity-v4');
+  expect(texts(initial)).toContain(catalog.id);
   expect(texts(initial)).not.toContain('private-guide');
   await docs.update(identity.id, { content: 'identity-v5' });
   await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
   const second = (await sync()).plan!;
-  expect(second.materials.filter((m) => m.kind === 'identity').map((m) => m.text)).toEqual([
-    'identity-v5',
-  ]);
+  expect(texts(second).match(/identity-v5/g)).toHaveLength(1);
   expect(texts(second)).not.toContain('identity-v4');
   expect(texts(second)).toContain('obsolete-rule');
   const extra = await docs.create(agentId, 'changes.md', 'private-extra', {
     policyLoad: PolicyLoad.PROGRESSIVE,
   });
   const third = (await sync(second.versions)).plan!;
-  expect(texts(third).match(/changes\.md/g)).toHaveLength(1);
+  expect(texts(third).split(extra.id).slice(1)).toHaveLength(1);
   expect(texts(third)).not.toContain('private-extra');
   expect((await sync(third.versions)).plan).toBeUndefined();
   await docs.delete(policy.id);
@@ -121,27 +123,21 @@ it('refreshes trusted rules at their original layer and fences a revoked progres
   await expect(store.dispatch({ ...request, plan: third })).rejects.toBeInstanceOf(PlanChanged);
   const last = (await sync(third.versions)).plan!;
   expect(texts(last)).not.toMatch(
-    /identity-v4|obsolete-rule|guide\.md|private-extra|private-guide/,
+    /identity-v4|obsolete-rule|\bguide\b|private-extra|private-guide/,
   );
-  expect(last.materials.filter((m) => m.kind === 'instruction').map((m) => m.text)).toEqual([
-    'run-only-rule',
-    ...links,
-  ]);
-  expect(last.materials.filter((m) => m.kind === 'catalog')).toEqual([
-    expect.objectContaining({ text: expect.stringContaining(extra.documentId) }),
-  ]);
-  const revisions = await db
-    .select({ changes: grantReceipts.changes })
-    .from(grantReceipts)
-    .where(eq(grantReceipts.turnId, turnId));
+  expect(texts(last).match(/run-only-rule/g)).toHaveLength(1);
+  expect(texts(last)).toContain(extra.id);
+  expect(texts(last)).not.toContain(catalog.id);
+  for (const link of links) expect(texts(last)).toContain(link);
+  const revisions = (await records(db, turnId).list('grant')).map((row) => row.data);
   expect(revisions).toHaveLength(4);
   expect(JSON.stringify(revisions)).not.toMatch(
-    /identity-v4|obsolete-rule|guide\.md|private-extra|private-guide/,
+    /identity-v4|obsolete-rule|\bguide\b|private-extra|private-guide/,
   );
   await store.dispatch({ ...request, plan: last });
 });
 
-it('honors trusted template order and load rules without promoting arbitrary system positions', async () => {
+it('retains engine-selected document positions and user-message keyword conditions', async () => {
   const docs = new AgentDocumentModel(db, userId);
   const always = { templateId: 'claw', policyLoad: PolicyLoad.ALWAYS };
   await docs.create(agentId, 'SOUL.md', 'soul', always);
@@ -165,20 +161,16 @@ it('honors trusted template order and load rules without promoting arbitrary sys
     loadRules: { rule: DocumentLoadRule.BY_KEYWORDS, keywords: ['input'] },
   });
   const { acquired } = await fixture(false, { instructions: 'run-only-rule' });
-  const materials = acquired.plan!.materials;
-  const system = materials.filter((m) => ['system', 'instruction', 'identity'].includes(m.kind));
-  expect(system.map((m) => m.text)).toEqual([
-    'agency',
-    'role',
-    'run-only-rule',
-    ...links,
-    'bootstrap',
-    'identity',
-    'soul',
-  ]);
-  const references = materials
-    .filter((m) => m.kind === 'document')
-    .map((m) => m.text)
-    .sort();
-  expect(references).toEqual(['right keyword', 'unregistered']);
+  const system = acquired.plan!.materials.map((m) => m.text).join('\n');
+  expect(system).toContain('unregistered\n\nrole\n\nrun-only-rule');
+  const { insertions } = frozenContext(acquired.plan!)!;
+  const documents = insertions.find((m) =>
+    m.content.includes('source="AgentDocumentContextInjector"'),
+  );
+  expect(documents?.role).toBe('user');
+  for (const content of ['bootstrap', 'agency', 'identity', 'soul', 'right keyword'])
+    expect(documents?.content).toContain(content);
+  expect([system, ...insertions.map((m) => m.content)].join('\n')).not.toMatch(
+    /do not inject|wrong keyword/,
+  );
 });

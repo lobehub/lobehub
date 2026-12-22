@@ -87,7 +87,7 @@ export type HeteroRunResult = 'cancelled' | 'error' | 'interrupted' | 'success';
 export class HeteroTraceRecorder {
   private llmStep: OpenLlmStep | null = null;
   /** The run's credentials stay off the disk too, which other runs on this device can read. */
-  private readonly masker = SecretMasker.fromEnv(process.env);
+  private readonly masker: SecretMasker | undefined;
   private nextStepIndex = 0;
   private readonly partial: Partial<ExecutionSnapshot>;
   private readonly toolSteps = new Map<string, OpenToolStep>();
@@ -102,6 +102,12 @@ export class HeteroTraceRecorder {
   private writing: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: HeteroTraceRecorderOptions) {
+    // Signed downloads are issued at device claim or a live steer, outside
+    // the process environment. Mask their echoes even on an otherwise
+    // credential-free delegated run.
+    this.masker =
+      SecretMasker.fromEnv(process.env) ??
+      (options.operationId.startsWith('op_go_') ? new SecretMasker([]) : undefined);
     this.partial = {
       agentId: undefined,
       operationId: options.operationId,

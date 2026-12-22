@@ -2,6 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createLoopClient } from './agentLoop';
 
+const { rpc, scoped } = vi.hoisted(() => {
+  const rpc = {
+    answerInput: { mutate: vi.fn() },
+    getInput: { query: vi.fn() },
+    command: { mutate: vi.fn() },
+    compactContext: { mutate: vi.fn() },
+    contextSummary: { query: vi.fn() },
+    pendingActions: { query: vi.fn() },
+    previewContext: { query: vi.fn() },
+    view: { query: vi.fn() },
+  };
+  return { rpc, scoped: vi.fn(() => ({ agentLoop: rpc })) };
+});
+vi.mock('@/libs/trpc/client', () => ({ scopedLambdaClient: scoped }));
 vi.mock('@/business/client/trpc-headers', () => ({
   getBusinessTrpcHeaders: async () => ({ 'X-Workspace-Id': 'current' }),
 }));
@@ -16,6 +30,7 @@ const input = { commandId: 'command-a', generation: 1, kind: 'stop' as const };
 
 describe('loop control client', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -28,10 +43,10 @@ describe('loop control client', () => {
       version: 5,
       requests: { signIn: { mode: 'url', message: 'authorize', url: 'https://example.com/oauth' } },
     };
-    fetchMock
-      .mockResolvedValueOnce(Response.json(request))
+    rpc.getInput.query.mockResolvedValueOnce(request);
+    rpc.answerInput.mutate
       .mockRejectedValueOnce(new TypeError('network'))
-      .mockResolvedValueOnce(Response.json({ accepted: true, duplicate: true, version: 6 }));
+      .mockResolvedValueOnce({ accepted: true, duplicate: true, version: 6 });
     expect(await client.toolInput('a/b')).toEqual(request);
     const answer = {
       round: 3,
@@ -40,14 +55,12 @@ describe('loop control client', () => {
       responses: { signIn: { action: 'accept' as const } },
     };
     expect(await client.answer('a/b', answer)).toMatchObject({ duplicate: true });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    for (const [url, init] of fetchMock.mock.calls) {
-      expect(url).toBe('/api/loop/v1/actions/a%2Fb/input');
-      expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('w');
-    }
-    expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined();
-    expect(fetchMock.mock.calls[1][1]?.body).toBe(fetchMock.mock.calls[2][1]?.body);
-    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual(answer);
+    expect(scoped).toHaveBeenCalledWith('w');
+    expect(rpc.getInput.query).toHaveBeenCalledWith({ actionId: 'a/b' }, expect.anything());
+    expect(rpc.answerInput.mutate).toHaveBeenCalledTimes(2);
+    for (const [input] of rpc.answerInput.mutate.mock.calls)
+      expect(input).toEqual({ actionId: 'a/b', body: answer });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('sends only fixed clock offsets, pinned to the submitting workspace', async () => {
@@ -81,18 +94,13 @@ describe('loop control client', () => {
     },
   );
 
-  it.each([
-    ['original', 'original'],
-    [null, null],
-    [undefined, 'current'],
-  ] as const)(
+  it.each(['original', null, undefined])(
     'pins the subscription workspace for a background operation (%s)',
-    async (workspace, expected) => {
-      fetchMock.mockResolvedValueOnce(Response.json(accepted));
+    async (workspace) => {
+      rpc.command.mutate.mockResolvedValueOnce(accepted);
       await createLoopClient(workspace).command('turn', input);
-      const headers = new Headers(fetchMock.mock.calls[0][1]?.headers);
-      expect(headers.get('X-Workspace-Id')).toBe(expected);
-      expect(headers.get('X-Client-Version')).toBe('test');
+      expect(scoped).toHaveBeenCalledWith(workspace);
+      expect(fetchMock).not.toHaveBeenCalled();
     },
   );
 
@@ -108,9 +116,8 @@ describe('loop control client', () => {
       sections: [],
     };
     const summary = { operationId: 'op/1', turnId: 't', generation: 1, historyRev: 5, preview };
-    fetchMock
-      .mockResolvedValueOnce(Response.json(preview))
-      .mockResolvedValueOnce(Response.json(summary));
+    rpc.previewContext.query.mockResolvedValueOnce(preview);
+    rpc.contextSummary.query.mockResolvedValueOnce(summary);
     const client = createLoopClient('workspace');
     const input = {
       agentId: 'a',
@@ -123,14 +130,9 @@ describe('loop control client', () => {
     };
     await expect(client.preview(input)).resolves.toEqual(preview);
     await expect(client.context('op/1')).resolves.toEqual(summary);
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      '/api/loop/v1/context?agentId=a&model=m%2F1&provider=p&topicId=topic&threadId=thread&parentMessageId=a%2Fselected',
-    );
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/loop/v1/context/op%2F1');
-    for (const [, init] of fetchMock.mock.calls) {
-      expect(init).toMatchObject({ method: 'GET', cache: 'no-store', body: undefined });
-      expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('workspace');
-    }
+    const { draft: _private, ...expected } = input;
+    expect(rpc.previewContext.query).toHaveBeenCalledWith(expected, expect.anything());
+    expect(rpc.contextSummary.query).toHaveBeenCalledWith('op/1', expect.anything());
   });
 
   it('submits only branch, model and the protected retry boundary when compacting', async () => {
@@ -151,80 +153,73 @@ describe('loop control client', () => {
       afterTokens: 90,
     };
     const payload = { ...input, prompt: 'draft', files: ['private'] };
-    fetchMock.mockResolvedValueOnce(
-      Response.json({
-        applied: true,
-        manualCompaction: { ...manualCompaction, prompt: 'private' },
-      }),
-    );
+    rpc.compactContext.mutate.mockResolvedValueOnce({
+      applied: true,
+      manualCompaction: { ...manualCompaction, prompt: 'private' },
+    });
     await expect(createLoopClient('pinned').compact(payload)).resolves.toEqual({
       applied: true,
       manualCompaction,
     });
-    const [path, init] = fetchMock.mock.calls[0];
-    expect(path).toBe('/api/loop/v1/context/compact');
-    expect(init?.method).toBe('POST');
-    expect(new Headers(init?.headers).get('X-Workspace-Id')).toBe('pinned');
-    expect(JSON.parse(String(init?.body))).toEqual(input);
+    expect(rpc.compactContext.mutate).toHaveBeenCalledWith(input, expect.anything());
+    expect(scoped).toHaveBeenCalledWith('pinned');
   });
 
   it.each([401, 403, 404, 409, 412, 502, 503, 504, 'disconnect'])(
     'does not replay manual compaction after %s',
     async (status) => {
-      if (typeof status === 'number')
-        fetchMock.mockResolvedValueOnce(new Response(null, { status }));
-      else fetchMock.mockRejectedValueOnce(new TypeError('network'));
+      rpc.compactContext.mutate.mockRejectedValueOnce(
+        typeof status === 'number' ? { data: { httpStatus: status } } : new TypeError('network'),
+      );
       await expect(
         createLoopClient().compact({ agentId: 'a', topicId: 't', model: 'm', provider: 'p' }),
       ).rejects.toThrow();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(rpc.compactContext.mutate).toHaveBeenCalledTimes(1);
     },
   );
 
   it('reads pending approvals only under the requested branch with no private payload', async () => {
     const client = createLoopClient('w');
-    fetchMock
-      .mockResolvedValueOnce(Response.json({ items: [], private: 'do not retain' }))
-      .mockResolvedValueOnce(
-        Response.json({ items: [{ operationId: 'other', action: { actionId: 'incomplete' } }] }),
-      );
+    rpc.pendingActions.query
+      .mockResolvedValueOnce({ items: [], private: 'do not retain' })
+      .mockResolvedValueOnce({
+        items: [{ operationId: 'other', action: { actionId: 'incomplete' } }],
+      });
     await expect(client.actions('t/1', 'b?2')).resolves.toEqual({ items: [] });
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/loop/v1/actions?topicId=t%2F1&threadId=b%3F2');
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({
-      method: 'GET',
-      cache: 'no-store',
-      body: undefined,
-    });
+    expect(rpc.pendingActions.query).toHaveBeenCalledWith(
+      { topicId: 't/1', threadId: 'b?2' },
+      expect.anything(),
+    );
     await expect(client.actions('topic')).rejects.toThrow();
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/loop/v1/actions?topicId=topic');
   });
   it.each([{}, { items: null }])('rejects a missing approval list %j', async (body) => {
-    fetchMock.mockResolvedValueOnce(Response.json(body));
+    rpc.pendingActions.query.mockResolvedValueOnce(body);
     await expect(createLoopClient().actions('topic')).rejects.toThrow();
   });
   it('reuses the exact command after an ambiguous network response', async () => {
-    fetchMock
-      .mockRejectedValueOnce(new TypeError('connection closed'))
-      .mockResolvedValueOnce(Response.json({ ...accepted, duplicate: true }));
+    rpc.command.mutate
+      .mockRejectedValueOnce({ cause: new TypeError('connection closed') })
+      .mockResolvedValueOnce({ ...accepted, duplicate: true });
     const result = await createLoopClient().command('turn', input);
     expect(result.duplicate).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    for (const [url, init] of fetchMock.mock.calls) {
-      expect(url).toBe('/api/loop/v1/turns/turn/commands');
-      expect(JSON.parse(String(init?.body))).toEqual(input);
-    }
+    expect(rpc.command.mutate).toHaveBeenCalledTimes(2);
+    for (const [sent] of rpc.command.mutate.mock.calls)
+      expect(sent).toEqual({ turnId: 'turn', body: input });
   });
-  it('rejects unauthorized snapshots without retrying or leaking response details', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ error: 'private details' }, { status: 403 }));
-    await expect(createLoopClient().view('op')).rejects.toMatchObject({ status: 403 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+  it.each([403, 409])(
+    'rejects status %s without retrying or leaking response details',
+    async (httpStatus) => {
+      rpc.view.query.mockRejectedValueOnce({ data: { httpStatus }, message: 'private details' });
+      await expect(createLoopClient().view('op')).rejects.toMatchObject({
+        status: httpStatus,
+        message: expect.not.stringContaining('private'),
+      });
+      expect(rpc.view.query).toHaveBeenCalledTimes(1);
+    },
+  );
   it('rejects a malformed snapshot and never replaces the operation with partial data', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ operationId: 'op', viewSeq: 6 }));
+    rpc.view.query.mockResolvedValueOnce({ operationId: 'op', viewSeq: 6 });
     await expect(createLoopClient().view('op')).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/loop/v1/views/op',
-      expect.objectContaining({ cache: 'no-store', method: 'GET' }),
-    );
+    expect(rpc.view.query).toHaveBeenCalledWith('op', expect.anything());
   });
 });

@@ -5,6 +5,7 @@ import { agentOperations, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { copyMessagesInDatabase } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
+import { legacyOperation } from '../../utils/operationSource';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { pruneCopiedGroups, readCopyRows, readCopySource, selectPrefix } from './copyScope';
 import { batchCreateTopics, createTopic } from './create';
@@ -91,6 +92,7 @@ export class TopicRepository {
             eq(agentOperations.topicId, id),
             eq(agentOperations.userId, this.userId),
             eq(agentOperations.status, 'idle'),
+            legacyOperation(),
           ),
         );
       await tx

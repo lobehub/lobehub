@@ -8,11 +8,6 @@ import type { LobeToolManifest } from '@lobechat/context-engine';
 import { isDeviceCapablePlan, type StepActivatedSkill } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
-import {
-  type BuiltinEvidence,
-  builtinEvidence,
-  readTodoReceipt,
-} from '@/database/models/agentTurn/toolRequests';
 import { ProjectModel } from '@/database/models/project';
 import { topics } from '@/database/schemas';
 import { ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
@@ -20,6 +15,7 @@ import type { Plan, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan
 
 import { resolveTurnProjectId } from '../aiAgent/pipeline/topicProject';
 import type { ToolExecutionResult } from '../toolExecution/types';
+import { type BuiltinEvidence, builtinEvidence, readTodoReceipt } from './execution/toolRequests';
 import type { PlanTurn } from './plan';
 import type { HostSources } from './sources';
 import { readSelectedHistory } from './spineRows';

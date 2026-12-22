@@ -240,13 +240,6 @@ export type LoopViewEvent = z.infer<typeof loopViewEventSchema>;
 const commandIdentity = { commandId: z.string().min(1).max(128), generation: seq.optional() };
 export const loopCommandInputSchema = z.discriminatedUnion('kind', [
   z.object({ ...commandIdentity, kind: z.literal('stop') }),
-  z.object({ ...commandIdentity, kind: z.literal('steer'), text: z.string().min(1) }),
-  z.object({
-    ...commandIdentity,
-    kind: z.literal('followUp'),
-    sourceOperationId: id.optional(),
-    text: z.string().min(1),
-  }),
   z.object({ ...commandIdentity, kind: z.literal('switch'), model: id, provider: id }),
 ]);
 export type LoopCommandInput = z.infer<typeof loopCommandInputSchema>;

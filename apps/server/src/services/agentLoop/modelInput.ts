@@ -11,12 +11,14 @@ import type { ProjectionCursor } from '@/server/modules/AgentLoop/proto/plan_pb'
 import { FileService } from '@/server/services/file';
 
 import { attachmentMaterial, readAttachments } from './attachments';
+import { frozenContext } from './frozenContext';
 import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { PrefixComparison, type PrefixSample } from './modelPrefix';
 import { selectedOptions } from './modelSampling';
 import type { ToolBaseline } from './modelToolChanges';
 import { invalid, revoked } from './state';
+import { renderToolImages } from './toolMedia';
 import type { TurnStore } from './turnStore';
 
 // Rendering and prefix comparison never read credentials or billing authority.
@@ -289,20 +291,23 @@ export async function payloadFor(
   // on retries. Keep an implicit default out of the options inherited by
   // switchRoute so the next model can choose its own reservation.
   const reserved = Number(plan?.route?.reservedOutput ?? 0n);
-  if (reserved > 0) {
+  const frozen = frozenContext(plan);
+  if (reserved > 0 && (!frozen || typeof options.max_tokens === 'number')) {
     if (!Number.isSafeInteger(reserved)) invalid();
     options.max_tokens =
       typeof options.max_tokens === 'number' ? Math.min(options.max_tokens, reserved) : reserved;
   }
   const payload: ChatStreamPayload = {
+    ...frozen?.modelParameters,
     ...options,
     ...deploymentOptions(input.provider, owner.modelDeployment),
     messages: [],
     model,
-    stream: true,
+    stream: frozen?.modelParameters.stream ?? true,
   };
   if (systemRole) payload.messages.push({ content: systemRole, role: 'system' });
   const attached = await attachments(db, owner, input);
+  const history = new Map(frozen?.sources?.map((source) => [source.id, source]));
   for (const item of input.messages) {
     const { role, content, toolCalls, toolCallId, reasoning, signature } = item;
     if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'tool') invalid();
@@ -317,6 +322,12 @@ export async function payloadFor(
     if ((toolCallId || toolCalls.length || role === 'tool') && !supports('tools'))
       throw new UnsupportedFeature();
     if (toolCallId) message.tool_call_id = toolCallId;
+    const historical = history.get(item.id);
+    if (role === 'tool' && item.name) message.name = item.name;
+    if (role === 'assistant' && historical) {
+      if (historical.model) message.model = historical.model;
+      if (historical.provider) message.provider = historical.provider;
+    }
     if (toolCalls.length)
       message.tool_calls = toolCalls.map((call) => ({
         function: { name: call.name, arguments: call.argumentsJson },
@@ -330,8 +341,22 @@ export async function payloadFor(
         signature: scoped && signature ? signature : undefined,
       };
     if (item.parts.length) {
-      message.content = content ? [{ type: 'text', text: content }] : [];
-      for (const part of item.parts) {
+      const visibleImages = item.parts.filter(
+        (part) => part.kind === 'tool-image' && visiblePart(owner, input, part),
+      );
+      const parts = item.parts.filter((part) => part.kind !== 'tool-image');
+      if (visibleImages.length) {
+        message.content = await renderToolImages(
+          { ...item, parts: visibleImages },
+          model,
+          input.provider,
+          !!supports('image'),
+        );
+      }
+      if (parts.length && typeof message.content === 'string')
+        message.content = message.content ? [{ type: 'text', text: message.content }] : [];
+      for (const part of parts) {
+        if (!Array.isArray(message.content)) invalid();
         if (!visiblePart(owner, input, part)) {
           // Match the worker's portable projection, including attachment-only turns.
           message.content.push({

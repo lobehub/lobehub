@@ -73,6 +73,8 @@ export interface ComposerRunContext {
   /** Internal server provenance, never taken from the composer request. */
   legacySteerDelivery?: true;
   oauthClientId?: string;
+  /** Server-verified ids of entries being consumed by this successor. */
+  queuedEntryIds?: string[];
   /**
    * Whether the start may take the topic over from a run that still owns it,
    * as a person at the composer does (default). A server-started follow-up
@@ -206,7 +208,10 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     prompt: input.prompt,
     provider: newTopicModel?.provider,
     queuedSuccessor: input.queuedSuccessor,
-    ...(ctx.legacySteerDelivery && { legacySteerDelivery: true }),
+    ...(ctx.legacySteerDelivery && {
+      legacySteerDelivery: true,
+      queuedEntryIds: ctx.queuedEntryIds,
+    }),
     sentAt: input.sentAt,
     replacesOperationId: input.replacesOperationId,
     // When parentMessageId is provided, this is a regeneration/continue or a

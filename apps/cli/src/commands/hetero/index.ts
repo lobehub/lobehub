@@ -32,6 +32,7 @@ import {
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
+import { delegatedSteeringClient } from '../../device/delegatedSteering';
 import { cliVersion } from '../../pkg';
 import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
@@ -734,8 +735,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
       deferredVisibleOutputEnd = undefined;
     };
     try {
-      const steerContext = !!sink && {
-        getTrpcClient,
+      const delegated =
+        !sink && operationId.startsWith('op_go_') && !!process.send && process.connected;
+      const steerContext = (!!sink || delegated) && {
+        getTrpcClient: delegated ? async () => delegatedSteeringClient() : getTrpcClient,
         isWaitingForUser: () => (askBridge?.pendingCount ?? 0) > 0,
         operationId,
       };

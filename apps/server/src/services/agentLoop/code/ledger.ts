@@ -1,22 +1,20 @@
 import type { LoopAction, LoopActionDecision } from '@lobechat/types';
-import { and, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
-import { changeInteraction } from '@/database/models/agentTurn/interactions';
-import {
-  abortProxies,
-  changeProxy,
-  proxyKey,
-  proxyRequests as calls,
-  startProxy,
-} from '@/database/models/agentTurn/proxyRequests';
-import { actionKey, toolRequests as actions } from '@/database/models/agentTurn/toolRequests';
 import type { LobeChatDatabase } from '@/database/type';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { parseArgs } from '../actions';
 import { lockAction, type StoredAction } from '../actionState';
+import { changeInteraction } from '../execution/interactions';
+import {
+  abortProxies,
+  changeProxy,
+  listProxies,
+  readProxy,
+  startProxy,
+} from '../execution/proxyRequests';
 import { decode, fenced, invalid, type LockedTurn, reused, revoked, sha256 } from '../state';
 import { open, seal } from '../toolSessions/privateState';
 import { active, lockSession } from '../toolSessions/state';
@@ -30,8 +28,11 @@ export type CodeEffect = Readonly<{
   status: string;
   resultDigest?: string | null;
 }>;
-export const proxyId = (parent: string, position: number) =>
-  'code_' + sha256(JSON.stringify([parent, position]));
+export const proxyId = (turnId: string, parent: string, position: number) =>
+  'code_' +
+  Buffer.from(turnId).toString('base64url') +
+  '.' +
+  sha256(JSON.stringify([turnId, parent, position]));
 
 export async function authorizedTools(turn: LockedTurn, action: StoredAction) {
   active(turn, action);
@@ -62,7 +63,7 @@ export async function addCall(
   args: string,
   position: number,
 ) {
-  const id = proxyId(action.id, position);
+  const id = proxyId(turn.row.id, action.id, position);
   const session = await lockSession(turn, action.id);
   if (
     !session ||
@@ -112,25 +113,12 @@ async function unseal(
 
 export async function pendingCodeCalls(turn: LockedTurn, parents: LoopAction[]) {
   if (!parents.length) return [];
-  const rows = await turn.db
-    .select({
-      id: calls.id,
-      parent: calls.parentActionId,
-      name: calls.name,
-      argsDigest: calls.argsDigest,
-      sealedArguments: calls.sealedArguments,
-      version: calls.version,
-    })
-    .from(calls)
-    .where(
-      and(
-        eq(calls.status, 'pending'),
-        inArray(
-          calls.parentKey,
-          parents.map((parent) => actionKey(parent.actionId)),
-        ),
-      ),
-    );
+  const rows = (await listProxies(turn.db, turn.row.id))
+    .filter(
+      (call) =>
+        call.status === 'pending' && parents.some((p) => p.actionId === call.parentActionId),
+    )
+    .map((call) => ({ ...call, parent: call.parentActionId }));
   return pMap(
     rows,
     async (item) => {
@@ -156,13 +144,11 @@ export async function pendingCodeCalls(turn: LockedTurn, parents: LoopAction[]) 
 }
 
 export async function proxyOwner(db: LobeChatDatabase, id: string) {
-  const [item] = await db
-    .select({ owner: actions.ownerTurn, parent: calls.parentActionId })
-    .from(calls)
-    .innerJoin(actions, eq(actions.key, calls.parentKey))
-    .where(eq(calls.key, proxyKey(id)));
-  if (!item) invalid();
-  return item;
+  const owner = Buffer.from(id.slice(5, id.indexOf('.')), 'base64url').toString();
+  if (!owner || owner.length > 256) invalid();
+  const item = await readProxy(db, owner, id);
+  if (!item || proxyId(owner, item.parentActionId, item.position) !== id) invalid();
+  return { owner, parent: item.parentActionId };
 }
 
 export async function decideProxy(
@@ -175,12 +161,8 @@ export async function decideProxy(
   const action = await lockAction(turn, parent);
   const current = await lockSession(turn, parent);
   if (!current || current.kind !== 'code' || turn.row.userId !== userId) revoked();
-  const [item] = await turn.db
-    .select({ version: calls.version, status: calls.status, decisionDigest: calls.decisionDigest })
-    .from(calls)
-    .where(and(eq(calls.key, proxyKey(id)), eq(calls.parentKey, actionKey(parent))))
-    .for('update');
-  if (!item) invalid();
+  const item = await readProxy(turn.db, turn.row.id, id);
+  if (!item || item.parentActionId !== parent) invalid();
   const digest = sha256(JSON.stringify([turn.row.id, userId, id, input]));
   const key = sha256(input.commandId);
   if (item.decisionDigest) {
@@ -216,26 +198,13 @@ export async function decideProxy(
     nextDue: 'now',
     updatedAt: new Date(),
   });
-  turn.controlChanged = true;
   return { acceptedSeq, duplicate: false, turnId: turn.row.id };
 }
 
 export async function claimApproved(turn: LockedTurn, action: StoredAction, position: number) {
-  const id = proxyId(action.id, position);
-  const [item] = await turn.db
-    .select({
-      id: calls.id,
-      name: calls.name,
-      argsDigest: calls.argsDigest,
-      sealedArguments: calls.sealedArguments,
-      version: calls.version,
-      status: calls.status,
-      definitionVersion: calls.definitionVersion,
-      dispatchedAt: calls.dispatchedAt,
-    })
-    .from(calls)
-    .where(and(eq(calls.key, proxyKey(id)), eq(calls.parentActionId, action.id)))
-    .for('update');
+  const id = proxyId(turn.row.id, action.id, position);
+  const item = await readProxy(turn.db, turn.row.id, id);
+  if (item?.parentActionId !== action.id) fenced();
   if (!item || item.status !== 'approved' || item.dispatchedAt) fenced();
   const tool = (await authorizedTools(turn, action)).find((t) => t.name === item.name);
   if (!tool || !tool.approvalRequired || String(tool.version) !== item.definitionVersion) revoked();
@@ -269,15 +238,13 @@ export async function abortOpenProxies(turn: LockedTurn, parent: string) {
 }
 
 export async function codeHistory(turn: LockedTurn, parent: string): Promise<CodeEffect[]> {
-  return turn.db
-    .select({
-      id: calls.id,
-      position: calls.position,
-      name: calls.name,
-      status: calls.status,
-      resultDigest: calls.resultDigest,
-    })
-    .from(calls)
-    .where(eq(calls.parentKey, actionKey(parent)))
-    .orderBy(calls.position);
+  return (await listProxies(turn.db, turn.row.id))
+    .filter((call) => call.parentActionId === parent)
+    .map(({ id, position, name, status, resultDigest }) => ({
+      id,
+      position,
+      name,
+      status,
+      resultDigest,
+    }));
 }

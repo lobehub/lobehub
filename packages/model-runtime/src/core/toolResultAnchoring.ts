@@ -9,7 +9,7 @@ import {
 export const TOOL_RESULT_TOOLS_NOTICE =
   'This is an incremental tools update. Previously declared tools remain available, and the functions below are available in addition to them. Call them as regular function calls.';
 
-const renderDeclaredTools = (tools: ChatCompletionTool[]) =>
+export const renderDeclaredTools = (tools: ChatCompletionTool[]) =>
   [
     '<tools_added>',
     TOOL_RESULT_TOOLS_NOTICE,

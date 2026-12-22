@@ -1257,11 +1257,6 @@ export class GatewayActionImpl {
         { agentShareId, topicId: result.topicId },
       );
       if (agentShareId || independentThread) return;
-      await serverSteerQueue.reclaimServerQueuedMessages(
-        this.#get,
-        messageMapKey(resolvedMessageContext),
-      );
-
       if (result.topicId) {
         this.#settleLocalTopicAfterConfirmedStop({
           agentId: resolvedMessageContext.agentId,
@@ -1584,12 +1579,10 @@ export class GatewayActionImpl {
     });
 
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
-    if (params.engine !== 'go-v1')
-      void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
+    if (!agentShareId) void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
     this.#get().onOperationCancel(gatewayOpId, async () => {
       await interruptGatewayTaskOrThrow({ operationId }, params, { agentShareId, topicId });
       if (agentShareId || independentThread) return;
-      await serverSteerQueue.reclaimServerQueuedMessages(this.#get, messageMapKey(context));
 
       this.#settleLocalTopicAfterConfirmedStop({
         agentId: context.agentId,

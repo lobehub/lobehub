@@ -116,6 +116,8 @@ export const supersedeRunningForegroundOperation = async (
 
   const holder = await deps.agentOperationModel.findById(holderId);
   if (holder?.status !== 'running') return;
+  if (holderId.startsWith('op_go_') || holder.metadata?.loop)
+    throw new ForeignLiveRunError('The topic is already running on its Go worker');
 
   // A teammate's run the send would retire (or run next to, for a device
   // process) refuses the send. One whose lease froze is dead — often a

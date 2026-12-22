@@ -1,7 +1,5 @@
 import { clone } from '@bufbuild/protobuf';
-import { and, eq, inArray } from 'drizzle-orm';
 
-import { toolRequests } from '@/database/models/agentTurn/toolRequests';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
@@ -10,7 +8,9 @@ import { expireAction } from './actions';
 import { lockChildApprovals } from './childApprovals';
 import { directoryFeature } from './deviceDirectory';
 import { deviceSkill, skillDeviceFeature } from './deviceSkill';
-import { storePlan } from './plan';
+import { listTurnTools } from './execution/toolRequests';
+import { instructionVersion } from './frozenContext';
+import { storePlan, switchRoute, unappliedSwitch } from './plan';
 import { reproject } from './rebuild';
 import { bindToolGrants, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
@@ -19,15 +19,9 @@ import { readPlanBundle } from './transaction';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
 async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
-  const pending = await turn.db
-    .select({ id: toolRequests.id, proposal: toolRequests.proposal })
-    .from(toolRequests)
-    .where(
-      and(
-        eq(toolRequests.ownerTurn, turn.row.id),
-        inArray(toolRequests.status, ['pending', 'approved']),
-      ),
-    );
+  const pending = (await listTurnTools(turn.db, turn.row.id)).filter(
+    (row) => row.status === 'pending' || row.status === 'approved',
+  );
   const stale = pending.flatMap((row) => {
     const proposal = decode(ProposalSchema, row.proposal);
     return plan.tools.some(
@@ -48,13 +42,13 @@ export async function refreshPlan(
   activation?: Activation,
   bundle?: Awaited<ReturnType<typeof readPlanBundle>>,
 ) {
-  const {
-    plan: previous,
-    sources,
-    snapshot,
-    changed,
-    clock,
-  } = bundle ?? (await readPlanBundle(turn));
+  let current = bundle ?? (await readPlanBundle(turn));
+  const requested = !activation && unappliedSwitch(turn, current.plan);
+  if (requested) {
+    await switchRoute(turn, current.plan, requested.model, requested.provider);
+    current = await readPlanBundle(turn);
+  }
+  const { plan: previous, sources, snapshot, changed, clock } = current;
   if (activation && changed) revoked();
   if ((!changed && !activation) || !sources) return previous;
   // A running delegate owns a frozen lease. Never reinterpret it as an LLM
@@ -62,7 +56,7 @@ export async function refreshPlan(
   if (previous.delegatedCall) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
-  const { materials, tools, deviceDirectory } = await reproject(
+  const { materials, tools, deviceDirectory, contextJson } = await reproject(
     turn,
     deployment,
     previous,
@@ -74,10 +68,11 @@ export async function refreshPlan(
   bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = previous.materials.find((item) => item.id === 'parent-context');
-  if (turn.state.child && inherited) materials.push(inherited);
+  if (turn.state.child && inherited && !activation) materials.push(inherited);
   const plan = clone(PlanSchema, previous);
   plan.tools = tools;
   plan.materials = materials;
+  plan.contextJson = contextJson;
   const features = previous.features.filter(
     (f) =>
       ![
@@ -104,20 +99,13 @@ export async function refreshPlan(
   plan.versions = {
     ...previous.versions,
     tools: version(tools),
-    instructions: version(materials),
+    instructions: instructionVersion(materials, contextJson),
     policy: version(snapshot),
     capabilities: version([features, previous.route.capabilities]),
   };
   sources.projectedModel = [previous.route.provider, previous.route.model];
   sources.snapshot = snapshot;
-  await recordPlanChange(
-    db,
-    row.id,
-    plan,
-    sources,
-    state.acceptedSeq + (activation ? 1 : 0),
-    previous,
-  );
+  await recordPlanChange(db, row.id, plan, sources, state.acceptedSeq, previous);
   await storePlan(db, row.id, state.branchId, plan, undefined, sources);
   if (plan.versions.tools !== previous.versions.tools) await expireChangedGrants(turn, plan);
   return plan;

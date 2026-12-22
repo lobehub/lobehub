@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import type { LoopCommandInput, LoopToolAnswer, LoopViewSnapshot } from '@lobechat/types';
+import type { LoopToolAnswer, LoopViewSnapshot } from '@lobechat/types';
 import {
-  loopCommandResultSchema,
-  loopPendingActionsSchema,
   loopToolAnswerResultSchema,
   loopToolInputSchema,
   loopViewSnapshotSchema,
 } from '@lobechat/types';
 
-import type { TrpcClient } from './client';
-import { resolveAgentStreamAuthInfo } from './http';
+import { getTrpcClient, type TrpcClient } from './client';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -43,74 +40,19 @@ export async function startCliTurn(client: TrpcClient, input: Record<string, unk
   }
 }
 
-async function request(
-  path: string,
-  options: {
-    body?: LoopCommandInput | LoopToolAnswer;
-    signal?: AbortSignal;
-    workspaceId?: string;
-  } = {},
-) {
-  const auth = await resolveAgentStreamAuthInfo(options.workspaceId);
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  return fetch(`${auth.serverUrl}/api/loop/v1/${path}`, {
-    body: options.body && JSON.stringify(options.body),
-    headers: { ...auth.headers, ...(options.body && { 'Content-Type': 'application/json' }) },
-    method: options.body ? 'POST' : 'GET',
-    redirect: 'error',
-    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-  });
-}
-
 export async function readLoopView(
   operationId: string,
   signal?: AbortSignal,
 ): Promise<LoopViewSnapshot> {
-  const response = await request(`views/${encodeURIComponent(operationId)}`, { signal });
-  if (!response.ok)
-    throw new Error(`Could not read turn ${operationId} (HTTP ${response.status}).`);
-  const view = loopViewSnapshotSchema.parse(await response.json());
+  const client = await getTrpcClient();
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const view = loopViewSnapshotSchema.parse(
+    await client.agentLoop.view.query(operationId, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }),
+  );
   if (view.operationId !== operationId) throw new Error('Unexpected operation in turn snapshot.');
   return view;
-}
-
-export async function readLoopThread(
-  agentId: string,
-  topicId: string,
-  threadId: string,
-  workspaceId?: string,
-) {
-  const query = new URLSearchParams({ topicId, threadId });
-  const response = await request('actions?' + query.toString(), { workspaceId });
-  if (!response.ok)
-    throw new Error('Could not read the active thread (HTTP ' + response.status + ').');
-  const { runningOperation: active } = loopPendingActionsSchema.parse(await response.json());
-  if (
-    active &&
-    (active.agentId !== agentId || active.topicId !== topicId || active.threadId !== threadId)
-  )
-    throw new Error('Conversation changed while reading the active thread.');
-  return active;
-}
-
-/** Only an explicit conflict permits another delivery attempt. A lost
- * response may already have queued the message on this turn. */
-export async function queueLoopFollowUp(
-  turnId: string,
-  command: Extract<LoopCommandInput, { kind: 'followUp' }>,
-  workspaceId?: string,
-) {
-  const response = await request(`turns/${encodeURIComponent(turnId)}/commands`, {
-    body: command,
-    workspaceId,
-  });
-  if (response.status === 409) return false;
-  if (!response.ok)
-    throw new Error(`Could not queue message on turn ${turnId} (HTTP ${response.status}).`);
-  if (loopCommandResultSchema.parse(await response.json()).turnId !== turnId) {
-    throw new Error('Unexpected turn in follow-up acknowledgement.');
-  }
-  return true;
 }
 
 export async function readOrAnswerToolInput(
@@ -120,11 +62,11 @@ export async function readOrAnswerToolInput(
 ) {
   if (!actionId || actionId === '.' || actionId === '..' || actionId.length > 512)
     throw new Error('Invalid action ID.');
-  const response = await request('actions/' + encodeURIComponent(actionId) + '/input', {
-    body,
-    workspaceId,
-  });
-  if (!response.ok) throw new Error('MCP input request failed (HTTP ' + response.status + ').');
-  const payload = await response.json();
-  return body ? loopToolAnswerResultSchema.parse(payload) : loopToolInputSchema.parse(payload);
+  const { agentLoop } = await getTrpcClient(workspaceId);
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  return body
+    ? loopToolAnswerResultSchema.parse(
+        await agentLoop.answerInput.mutate({ actionId, body }, { signal }),
+      )
+    : loopToolInputSchema.parse(await agentLoop.getInput.query({ actionId }, { signal }));
 }

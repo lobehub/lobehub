@@ -300,6 +300,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * setting for the model; `null` means none is sent. Set by evals only.
    */
   preserveThinkingOverride?: boolean | null;
+  /** Server-verified ids of entries being consumed by this successor. */
+  queuedEntryIds?: string[];
   /**
    * A server-started turn that takes over where a finished run left off (the
    * server-side drain of queued follow-ups). Non-interactive thread starts

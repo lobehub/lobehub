@@ -1,21 +1,22 @@
 import { create } from '@bufbuild/protobuf';
 import { isTodoMutationCall } from '@lobechat/agent-runtime';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { mayRequireMandatoryApproval } from '@lobechat/const/plugin';
 import { ToolNameResolver } from '@lobechat/context-engine';
 import { hasHistoricalSkillCalls } from '@lobechat/mecha';
 import { isDeviceOnlyMcpEndpoint } from '@lobechat/utils/mcpEndpoint';
 import { TRPCError } from '@trpc/server';
 import { eq, sql } from 'drizzle-orm';
 
-import { launchData, startInput } from '@/database/models/agentTurn/authorization';
 import { AiModelModel } from '@/database/models/aiModel';
-import { agents, asyncTasks } from '@/database/schemas';
+import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { idGenerator } from '@/database/utils/idGenerator';
 import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   type GatewayRoute,
-  MaterialSchema,
+  type Material,
   type Plan,
   PlanSchema,
   RouteSchema,
@@ -28,7 +29,7 @@ import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
 import { collectSelectedSkillIds } from '../aiAgent/pipeline/operationSkillSet';
 import { resolveRunSettings } from '../aiAgent/pipeline/runSettings';
 import { discoverTools, type ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
-import type { TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
+import type { TurnSetupDeps, TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { Acceptance } from './accept';
@@ -38,11 +39,16 @@ import { includeCodeMode } from './code/definition';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery';
 import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
+import { records } from './execution';
 import type { prepareExternal } from './external/plan';
-import { buildMaterials, scopedDocuments } from './materials';
+import { instructionVersion } from './frozenContext';
+import { interventionFor } from './intervention';
+import { defaultMaxRuns, defaultTimeLimitMs } from './launchSource';
+import { buildMaterials, scopedDocuments, selectedContext } from './materials';
+import { buildPrompt } from './modelContext';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
-import { toolAnchorFeature, toolAnchorMode } from './modelToolChanges';
-import { warmPlan } from './planProjection';
+import { toolAnchorFeature } from './modelToolChanges';
+import { readLaunch } from './planProjection';
 import { baseFeatures } from './protocol';
 import {
   bindToolGrants,
@@ -62,7 +68,7 @@ import {
   selectedHistory,
   withDiscoverableTools,
 } from './toolActivation';
-import { inlineVisualsMaterial, toolInstructions } from './toolInstructions';
+import { activatedContext } from './toolAnchors';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
@@ -70,8 +76,7 @@ type ProjectLookup = {
   afterAdmission?: (work: () => void) => void;
   projectDevice?: ReturnType<typeof projectDeviceLookup>;
 };
-export type PlanDeps = ProjectLookup &
-  Pick<
+export type PlanDeps = ProjectLookup & { senderTopic?: boolean } & Pick<
     ExecAgentTurnDeps,
     | 'agentDocumentsService'
     | 'composioService'
@@ -209,24 +214,25 @@ export function projectTools(
             : source === 'composio' || source === 'lobehubSkill'
               ? 'plugin'
               : 'adapter';
-    // No inferred write permission: a missing/dynamic policy requires review.
+    // The read grant and the approval decision are independent.
     const readOnly = policy
       ? policy.readOnly
       : api?.annotations?.readOnlyHint === true || api?.readOnly === true;
-    const approvalRequired =
-      skill ||
-      (identifier === 'lobe-local-system' &&
-        ['writeFile', 'editFile', 'moveFiles'].includes(apiName)) ||
-      api?.humanIntervention === 'always' ||
-      api?.humanIntervention === 'required' ||
-      typeof api?.humanIntervention === 'object' ||
-      (policy ? !policy.automaticRead : !readOnly && api?.humanIntervention !== 'never');
+    const ownRule = api?.humanIntervention ?? manifest?.humanIntervention;
+    const intervention =
+      policy?.intervention === 'required' && mayRequireMandatoryApproval(ownRule)
+        ? 'always'
+        : (policy?.intervention ?? ownRule);
+    // Scheduling hint only. SaveProgress checks the frozen rule against the actual call.
+    const approvalRequired = !!intervention && intervention !== 'never';
     const target = device ? selected! : identifier;
-    const schemaJson = canonical(fn.parameters ?? { type: 'object', properties: {} });
+    const schemaJson = JSON.stringify(fn.parameters ?? { type: 'object', properties: {} });
     claimed.add(fn.name);
     const definition = {
       apiName,
       approvalRequired,
+      interventionJson: JSON.stringify(intervention ?? null),
+      sourceType: binding.type,
       description: fn.description ?? '',
       executor,
       name: fn.name,
@@ -264,7 +270,7 @@ export function projectTools(
 }
 
 export async function projectSources(...args: Parameters<typeof prepareProjection>) {
-  return (await prepareProjection(...args))(args[0]);
+  return (await prepareProjection(...args)).finish(args[0]);
 }
 
 // Resolve remote services before admission. Only after the real topic exists
@@ -290,12 +296,14 @@ async function prepareProjection(
     | 'delegation'
   > = {},
   activation?: Activation,
+  previous?: Plan,
 ) {
   const deps = {
     ...inputDeps,
     agentDocumentsService: scopedDocuments(inputDeps, params, input, turn.topicId),
   };
   const { agentConfig, runFacts, resolvedAgentId, disabledPluginIds = [] } = input;
+  const intervention = interventionFor(params);
   const settings = await resolveRunSettings({
     agentConfig,
     runFacts,
@@ -312,8 +320,24 @@ async function prepareProjection(
     grants.executionPlan = undefined;
     grants.delegation = undefined;
     grants.runSkillIds = undefined;
-    const { materials } = await buildMaterials(deps, params, input, turn, settings);
-    return async () => ({ tools: [], materials, deviceDirectory: undefined });
+    const { skills } = await buildMaterials(deps, params, input, turn);
+    const selectedContent = selectedContext(params, skills);
+    return {
+      selectedContent,
+      finish: async (committing: PlanDeps) => ({
+        tools: [],
+        deviceDirectory: undefined,
+        ...(await buildPrompt({
+          deps: committing,
+          params,
+          input,
+          turn,
+          settings,
+          tools: [],
+          skills,
+        })),
+      }),
+    };
   }
   const policy = {
     canUseDevice: turn.canUseDevice && !params.shareGate,
@@ -395,14 +419,9 @@ async function prepareProjection(
   }
   // The resolved skill pool narrows the two affected manifests before
   // projecting either callable functions or their prompt instructions.
-  const { materials, runSkillIds } = await buildMaterials(
-    deps,
-    params,
-    input,
-    turn,
-    settings,
-    result,
-  );
+  const { skills } = await buildMaterials(deps, params, input, turn, result);
+  const runSkillIds = skills?.skills.map((skill) => skill.identifier);
+  const workspace: Material[] = [];
   const pool = withDiscoverableTools(
     result,
     turn,
@@ -415,6 +434,11 @@ async function prepareProjection(
     turn.canUseDevice,
     deps.workspaceId,
   ).filter((tool) => {
+    if (
+      (intervention.approvalMode === 'headless' || intervention.unattended) &&
+      tool.interventionJson === '"always"'
+    )
+      return false;
     if (tool.scopes[2] === 'mcp.device.v1') return deviceDiscovery.mcp.has(tool.target);
     if (tool.executor !== 'device') return true;
     if (deviceSkill(tool))
@@ -456,34 +480,19 @@ async function prepareProjection(
           (tool.scopes[2] !== 'mcp.device.v1' || grants.canUseDeviceMcp) &&
           (!isDeviceFileWrite(tool) || deviceDiscovery.fileVersions.has(tool.target)),
       );
-  if (
-    !params.shareGate &&
-    !params.exclusivePluginIds &&
-    !params.botContext &&
-    !params.discordContext &&
-    params.trigger !== 'bot' &&
-    eligible.some(
-      (tool) =>
-        tool.namespace === 'lobe-a2ui' &&
-        tool.scopes[0] === 'builtin' &&
-        tool.scopes[1] === 'builtin',
-    )
-  ) {
-    const visuals = inlineVisualsMaterial(turn.model);
-    if (visuals) materials.push(visuals);
-  }
-  const selected = await selectActivatedTools(eligible, pool, grants, materials, activation);
+  const selectedContent = selectedContext(params, skills, result, eligible);
+  const selected = await selectActivatedTools(eligible, pool, grants, workspace, activation);
   const tools = includeCodeMode(
     selected,
     !params.shareGate && !!grants.canUseCode && agentConfig.chatConfig?.enableCodeMode === true,
   );
-  return async (committing: PlanDeps) => {
+  const finish = async (committing: PlanDeps) => {
     const deviceDirectory = await bindDeviceDirectory(
       committing,
       input,
       turn,
       tools,
-      materials,
+      workspace,
       result.executionPlan?.target === 'local',
       deviceDiscovery.directories,
     );
@@ -509,7 +518,14 @@ async function prepareProjection(
       enabled.some((t) => t.executor === 'adapter' && t.namespace === SkillsIdentifier)
         ? runSkillIds
         : undefined;
-    materials.push(...toolInstructions(result, enabled));
+    if (activation && previous) {
+      return {
+        tools: enabled,
+        materials: previous.materials,
+        contextJson: activatedContext(previous, enabled, pool.discovery, activation),
+        deviceDirectory,
+      };
+    }
     const directory = await agentDirectory(
       committing,
       resolvedAgentId,
@@ -517,9 +533,23 @@ async function prepareProjection(
       grants.delegation,
       enabled,
     );
-    if (directory) materials.push(directory);
-    return { tools: enabled, materials, deviceDirectory };
+    const prompt = await buildPrompt({
+      deps: committing,
+      params,
+      input,
+      turn,
+      settings,
+      tools: enabled,
+      eligible,
+      discovery: pool.discovery,
+      skills,
+      workspace,
+      workingDirectory: deviceDirectory?.path,
+      mentionedAgents: directory && JSON.parse(directory.text).mentionedAgents,
+    });
+    return { tools: enabled, ...prompt, deviceDirectory };
   };
+  return { finish, selectedContent };
 }
 
 export async function reserveBranch(
@@ -553,7 +583,7 @@ export async function reserveBranch(
 async function readPlanInputs(
   deps: PlanDeps,
   params: InternalExecAgentParams,
-  input: Acceptance,
+  input: PlanInput,
   turn: PlanTurn,
   supported?: readonly string[],
   external?: Awaited<ReturnType<typeof prepareExternal>>,
@@ -597,6 +627,13 @@ async function readPlanInputs(
     deviceId: turn.effectiveRequestedDeviceId ?? turn.topicBoundDeviceId ?? undefined,
     disableLocalSystem: params.disableLocalSystem,
     disableTools: !!params.disableTools,
+    followUpSettings: {
+      acceptsArtboardWorks: params.acceptsArtboardWorks,
+      acceptsFileWorks: params.acceptsFileWorks,
+      acceptsImageToolErrorCard: params.acceptsImageToolErrorCard,
+      clientProtocol: params.clientProtocol,
+      llmExecutor: params.llmExecutor,
+    },
     exclusivePluginIds: params.exclusivePluginIds,
     fileIds: params.fileIds,
     historicalSkillCalls: hasHistoricalSkillCalls(turn.priorMessages ?? []),
@@ -638,7 +675,7 @@ async function readPlanInputs(
 async function planRoute(
   deps: PlanDeps,
   params: InternalExecAgentParams,
-  input: Acceptance,
+  input: PlanInput,
   turn: PlanTurn,
 ) {
   const { agentConfig } = input;
@@ -660,10 +697,10 @@ export async function prepareNativePlan(
   preview: PlanTurn,
   deployment: LoopDeployment,
   supported: readonly string[],
-  gateway: GatewayRoute,
+  gateway?: GatewayRoute,
 ) {
   const { binding, sources, turn } = await readPlanInputs(deps, params, input, preview, supported);
-  const finish = await prepareProjection(
+  const { finish, selectedContent } = await prepareProjection(
     deps,
     params,
     input,
@@ -675,14 +712,69 @@ export async function prepareNativePlan(
     sources,
   );
   const route = await planRoute(deps, params, input, turn);
-  return { binding, finish, route, sources };
+  return {
+    binding,
+    finish,
+    route,
+    sources,
+    selectedContent,
+    userMessageId: turn.userMessageId,
+    assistantMessageId: turn.assistantMessageId,
+  };
+}
+
+type Prepared = Awaited<ReturnType<typeof prepareNativePlan>>;
+
+/** Reuse the preview discovery. For thread and shared sends the target is
+ * known only inside setupTurn, immediately before inserting the user row. */
+export function prepareSelection(
+  preview: Prepared | undefined,
+  deps: PlanDeps,
+  params: InternalExecAgentParams,
+  input: Acceptance,
+  deployment: LoopDeployment,
+  supported: readonly string[],
+  gateway?: GatewayRoute,
+) {
+  let plan = preview;
+  const prepareUserContent: TurnSetupDeps['prepareUserContent'] = async (turn) => {
+    const userMessageId =
+      plan?.userMessageId ?? params.clientIds?.userMessageId ?? idGenerator('messages', 18);
+    const assistantMessageId =
+      plan?.assistantMessageId ??
+      params.clientIds?.assistantMessageId ??
+      idGenerator('messages', 18);
+    plan ??= await prepareNativePlan(
+      deps,
+      params,
+      input,
+      {
+        ...turn,
+        userMessageId,
+        assistantMessageId,
+      },
+      deployment,
+      supported,
+      gateway,
+    );
+    return { assistantMessageId, userMessageId, content: plan.selectedContent ?? params.prompt };
+  };
+  return {
+    get plan() {
+      return plan;
+    },
+    prepareUserContent:
+      params.selectedSkillIds?.length || params.selectedToolIds?.length
+        ? prepareUserContent
+        : undefined,
+  };
 }
 
 export async function buildPlan(
   deps: PlanDeps,
   params: InternalExecAgentParams,
-  input: Acceptance,
-  turn: TurnSetupResult,
+  input: PlanInput,
+  turn: PlanTurn,
   deployment: LoopDeployment,
   generation: number,
   causeId: string,
@@ -699,8 +791,8 @@ export async function buildPlan(
       message: 'Plan inputs changed during admission. Retry the command.',
     });
   const sources = prepared?.sources ?? checked.sources;
-  const { tools, materials, deviceDirectory } = external
-    ? { tools: [external.tool], materials: [], deviceDirectory: undefined }
+  const { tools, materials, deviceDirectory, contextJson } = external
+    ? { tools: [external.tool], materials: [], deviceDirectory: undefined, contextJson: undefined }
     : prepared
       ? await prepared.finish(deps)
       : await projectSources(
@@ -724,10 +816,7 @@ export async function buildPlan(
     ...(external ? ['hetero.v1'] : []),
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
-    ...(!external &&
-    tools.length &&
-    supported?.includes(toolAnchorFeature) &&
-    toolAnchorMode(turn.provider)
+    ...(!external && tools.length && supported?.includes(toolAnchorFeature)
       ? [toolAnchorFeature]
       : []),
     ...(tools.some((tool) => tool.executor === 'device') ? ['device.v1'] : []),
@@ -741,15 +830,17 @@ export async function buildPlan(
   ];
   const plan = create(PlanSchema, {
     budget: {
-      maxRuns: external ? 1 : (params.maxSteps ?? 500),
+      maxRuns: external ? 1 : (params.maxSteps ?? defaultMaxRuns),
       maxParallel: external ? 1 : 4,
       maxDepth: 8,
       deadlineMs: BigInt(
-        Date.now() + (external?.timeoutMs ?? params.timeLimitMs ?? 24 * 60 * 60 * 1000),
+        Date.now() + (external?.timeoutMs ?? params.timeLimitMs ?? defaultTimeLimitMs),
       ),
       parentTurn: params.parentOperationId,
     },
     causeId,
+    contextJson,
+    interventionJson: JSON.stringify(interventionFor(params)),
     delegatedCall: external?.call,
     manualCompactThrough,
     features,
@@ -763,7 +854,7 @@ export async function buildPlan(
     versions: {
       policy: version(sources.snapshot),
       tools: version(tools),
-      instructions: version(materials),
+      instructions: instructionVersion(materials, contextJson),
       capabilities: version([features, route.capabilities]),
       authorization: version(route.authorizationRef),
       route: version(route.routeRef),
@@ -796,53 +887,37 @@ export async function storePlan(
   plan: Plan,
   hostContext?: string,
   sources?: HostSources,
+  restoredHead?: Pick<LockedTurn, 'headVersion' | 'state'>,
 ) {
   if (sources && !sources.revision) await recordPlanChange(db, turnId, plan, sources, 1);
-  // Request-only instructions and the inherited child context have no
-  // independent mutable source. Keep these, plus the binding of each grant.
-  // The shared catalog, document bodies and system prompt are recompiled.
-  const rebuild = !!sources && !plan.delegatedCall;
-  const seed = rebuild
-    ? create(PlanSchema, {
-        ...plan,
-        tools: plan.tools.map(({ name, target, namespace, apiName, version }) =>
-          create(ToolDefinitionSchema, { name, target, namespace, apiName, version }),
-        ),
-        materials: plan.materials.map((item) =>
-          item.id === 'request' || item.id === 'parent-context'
-            ? item
-            : create(MaterialSchema, { id: item.id, version: item.version }),
-        ),
-      })
-    : plan;
-  const encoded = encode(PlanSchema, seed);
+  const store = records(db, turnId);
+  const existing = await store.get<{ hostContext?: string; sources?: HostSources }>(
+    'launch',
+    'plan',
+  );
+  const encoded = encode(PlanSchema, plan);
   const data = {
     branchId,
     causeId: plan.causeId,
     plan: encoded,
-    planDigest: sha256(encoded),
-    hostContext,
-    sources,
-    rebuild,
+    digest: sha256(encoded),
+    hostContext: hostContext ?? existing?.data.hostContext,
+    sources: sources ?? existing?.data.sources,
   };
-  const [saved] = await db
-    .update(asyncTasks)
-    .set({
-      metadata: sql`${asyncTasks.metadata} || ${JSON.stringify(data)}::jsonb`,
-    })
-    .where(startInput(turnId))
-    .returning({
-      userId: asyncTasks.userId,
-      workspaceId: asyncTasks.workspaceId,
-      stamp: launchData.stamp,
-      agentId: sql<string | null>`(select agent_id from agent_operations where id=${turnId})`,
-      deploymentId: sql<string>`(select metadata->'loop'->>'deploymentId' from agent_operations where id=${turnId})`,
-    });
-  if (!saved) throw new Error('Missing accepted input');
-  warmPlan({ ...saved, id: turnId }, plan, data.planDigest, saved.stamp);
+  if (restoredHead) {
+    await store.mutate([
+      {
+        collection: 'head',
+        id: 'state',
+        data: restoredHead.state,
+        version: restoredHead.headVersion,
+      },
+      { collection: 'launch', id: 'plan', data, version: existing?.version },
+    ]);
+  } else await store.write('launch', 'plan', data, existing?.version);
 }
 
-export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, provider: string) {
+export async function prepareSwitch(turn: LockedTurn, plan: Plan, model: string, provider: string) {
   if (!plan.versions || !turn.state.branchId || !model || !provider) revoked();
   const { db, row } = turn;
   const available = await new AiModelModel(
@@ -864,16 +939,33 @@ export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, p
   plan.versions.route = version(route.routeRef);
   plan.versions.authorization = version(route.authorizationRef);
   plan.versions.capabilities = version([plan.features, route.capabilities]);
-  const [recipe] = await db
-    .select({ sources: launchData.hostSources })
-    .from(asyncTasks)
-    .where(startInput(row.id));
-  await storePlan(
-    db,
-    row.id,
-    turn.state.branchId,
-    plan,
-    undefined,
-    recipe?.sources ? hostSources.parse(recipe.sources) : undefined,
-  );
+  // Do not publish an unaccepted route. The command stream retains the
+  // latest accepted intent if the caller loses its response before saving.
+  const branchId = turn.state.branchId;
+  return async () => {
+    const recipe = await readLaunch(db, row.id);
+    await storePlan(
+      db,
+      row.id,
+      branchId,
+      plan,
+      undefined,
+      recipe?.sources ? hostSources.parse(recipe.sources) : undefined,
+    );
+  };
+}
+
+export async function switchRoute(turn: LockedTurn, plan: Plan, model: string, provider: string) {
+  const publish = await prepareSwitch(turn, plan, model, provider);
+  await publish();
+}
+
+export function unappliedSwitch(turn: LockedTurn, plan: Plan) {
+  const requested = turn.runtime?.latestSwitch;
+  if (
+    !turn.state.stopRequested &&
+    requested?.kind === 'switch' &&
+    (requested.model !== plan.route?.model || requested.provider !== plan.route?.provider)
+  )
+    return requested;
 }

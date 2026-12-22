@@ -2,7 +2,6 @@ import { create } from '@bufbuild/protobuf';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { changeTool } from '@/database/models/agentTurn/toolRequests';
 import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -15,6 +14,7 @@ import { DEFAULT_SUB_AGENT_MAX_STEPS } from '../aiAgent/subAgentStepBudget';
 import { asAction, lockAction } from './actionState';
 import { lockChildApprovals } from './childApprovals';
 import { childLinkSchema, type ChildSource } from './childTypes';
+import { changeTool } from './execution/toolRequests';
 import { loadSpine } from './history';
 import { appendCommand } from './inbox';
 import { version } from './sources';
@@ -204,7 +204,7 @@ export async function bindChild(
     const command = create(CommandSchema, {
       action: asAction(started),
       commandId: 'child-running:' + action.dispatchId,
-      kind: 'receipt',
+      kind: 'decision',
     });
     await appendCommand(parent, command, sha256(command.commandId));
   }

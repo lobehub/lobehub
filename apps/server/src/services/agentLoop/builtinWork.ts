@@ -1,10 +1,10 @@
 import { type Cost, type Usage, UsageCounter } from '@lobechat/agent-runtime';
 
-import { builtinEvidence } from '@/database/models/agentTurn/toolRequests';
 import { registerWorkFromIntent } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration/shareWorkScope';
 
 import type { summarizeAttempts } from './attempts';
+import { builtinEvidence } from './execution/toolRequests';
 import type { LockedTurn } from './state';
 
 type Card = { id: string; toolCallId: string };

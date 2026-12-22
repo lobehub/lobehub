@@ -6,7 +6,7 @@ import {
   type ResolveAgentDocumentIndexInput,
 } from '@lobechat/context-engine/agent-document';
 
-import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
+import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { redisService } from '@/server/services/redis';
 
 /** What the agent-document index decision needs to know about the step. */
@@ -21,7 +21,7 @@ export interface AgentDocumentIndexTurn {
 
 interface ResolveInput {
   agentId: string;
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   docs: AgentContextDocument[];
   state: AgentState;
   turn: AgentDocumentIndexTurn;

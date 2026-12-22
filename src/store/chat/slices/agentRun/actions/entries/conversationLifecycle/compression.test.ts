@@ -22,6 +22,7 @@ vi.mock('@/services/resourcePermission', () => ({
 }));
 
 vi.mock('@/libs/trpc/client', () => ({
+  scopedLambdaClient: () => ({ agentLoop: {} }),
   lambdaClient: {
     session: { updateSession: { mutate: vi.fn().mockResolvedValue(undefined) } },
   },

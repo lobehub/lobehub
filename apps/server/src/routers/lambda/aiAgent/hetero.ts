@@ -210,7 +210,7 @@ const ReportHeteroControlResultSchema = z.discriminatedUnion('status', [
  */
 type WaitHeteroSteerAnswer = {
   control?: HeteroControlMessage | null;
-  message: Awaited<ReturnType<typeof takeHeteroSteer>> | null;
+  message: NonNullable<Awaited<ReturnType<typeof takeHeteroSteer>>> | null;
   steerable?: false;
 };
 

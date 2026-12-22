@@ -12,9 +12,25 @@ import {
 } from '@lobechat/heterogeneous-agents/textSnapshot';
 import { z } from 'zod';
 
+import { type SteeringRequest, steeringResult } from './delegatedSteering';
+
 const finish = z.enum(['stop', 'error', 'interrupted']);
 export type Finish = z.infer<typeof finish>;
+const imageRef = z.object({ id: z.string().min(1), url: z.url({ protocol: /^https?$/ }) });
 const ack = z.object({
+  attachments: z
+    .object({
+      images: z.array(imageRef),
+      files: z.array(
+        imageRef.extend({
+          fileType: z.string(),
+          name: z.string(),
+          size: z.number().nonnegative().optional(),
+        }),
+      ),
+    })
+    .optional(),
+  steering: steeringResult.optional(),
   sourceSeq: z.number().int().nonnegative(),
   retryFrom: z.number().int().positive().optional(),
   topicId: z.string().min(1).optional(),
@@ -71,7 +87,10 @@ export class DelegatedTransport {
     });
     if (Buffer.byteLength(serialized) > 512 * 1024)
       throw new Error('External batch exceeds byte limit');
-    for (let retry = 0; retry < 6; retry++) {
+    // A poll hands out a lease. A missing reply must not take the next
+    // message as well. Unconfirmed deliveries are released on termination.
+    const attempts = body.mode === 'steer' ? 1 : 6;
+    for (let retry = 0; retry < attempts; retry++) {
       if (this.closed) break;
       const auth = this.opts.getAuth();
       const server = normalizeDeviceGatewayUrl(auth.serverUrl);
@@ -96,7 +115,7 @@ export class DelegatedTransport {
         const received = ack.safeParse(value);
         if (received.success) return received.data;
       } else if (response && response.status < 500 && ![408, 429].includes(response.status)) break;
-      if (retry < 5) await delay(100 * 2 ** retry);
+      if (retry + 1 < attempts) await delay(100 * 2 ** retry);
     }
     throw new Error('External transcript was not acknowledged');
   }
@@ -107,7 +126,12 @@ export class DelegatedTransport {
     const result = await this.post({ mode: 'claim' });
     if (result.stopRequested || result.sourceSeq || result.finishReason || !result.topicId)
       throw new Error('External run is closed');
-    return result.topicId;
+    return { attachments: result.attachments, topicId: result.topicId };
+  }
+  async steering(body: SteeringRequest) {
+    const ack = await this.post(body);
+    if (ack.stopRequested || ack.finishReason) return { message: null, steerable: false as const };
+    return ack.steering ?? { message: null };
   }
   async probe() {
     const result = await this.post({ mode: 'probe' });

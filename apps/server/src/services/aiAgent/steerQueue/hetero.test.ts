@@ -38,6 +38,7 @@ vi.mock('@/server/services/file/resolveAttachments', () => ({
   resolveAttachmentMetadata: mocks.resolveAttachmentMetadata,
 }));
 
+vi.mock('../composerRun', () => ({ startComposerRun: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: {
@@ -476,6 +477,34 @@ describe('consumeHeteroSteer', () => {
       parentId: 'asst-1',
       topicId: 'tpc-1',
     });
+
+  it('requires a live delivery on the same branch and defers acknowledgement until a delegated commit', async () => {
+    const input = {
+      operationId: 'op_go_session',
+      messageId: 'msg-a',
+      parentId: 'prior',
+      topicId: scope.topicId,
+      delegated: true,
+    };
+    await expect(consumeHeteroSteer(messageModel, input)).resolves.toBeUndefined();
+    mocks.deliveries.set(
+      'msg-a',
+      JSON.stringify({ content: 'from queue', drainId: 'd1', entryId: 'a', scope }),
+    );
+    await expect(
+      consumeHeteroSteer(messageModel, { ...input, threadId: 'other' }),
+    ).resolves.toBeUndefined();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(await consumeHeteroSteer(messageModel, input)).toMatchObject({ content: 'from queue' });
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ steer: true }) }),
+      'msg-a',
+      undefined,
+      ['a'],
+    );
+    expect(mocks.settle).not.toHaveBeenCalled();
+    expect(mocks.deliveries.size).toBe(1);
+  });
 
   it('writes the picked-up message as a steer user message and acknowledges it', async () => {
     mocks.deliveries.set(

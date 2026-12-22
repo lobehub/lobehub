@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentSteerQueueRouter } from '../agentSteerQueue';
 import { createTestUser } from './integration/setup';
 
-const { append } = vi.hoisted(() => ({ append: vi.fn() }));
+const { append, notify } = vi.hoisted(() => ({ append: vi.fn(), notify: vi.fn() }));
+vi.mock('@/server/services/agentLoop/inbox', () => ({ notifyFollowUp: notify }));
 
 vi.mock('@/server/services/redis', () => ({
   redisService: { steerQueue: { append, remove: vi.fn() } },
@@ -56,6 +57,43 @@ describe('agentSteerQueueRouter.append — live run on the requested surface', (
     threadId = `thd_${Math.random().toString(36).slice(2)}`;
     await db.insert(topics).values({ id: topicId, userId });
     await db.insert(threads).values({ id: threadId, topicId, type: 'continuation', userId });
+  });
+
+  it.each([
+    'running',
+    'waiting_for_async_tool',
+    'waiting_for_human',
+    'waiting_for_client',
+  ] as const)(
+    'retains an old %s Go thread and notifies by entry id without resending its body',
+    async (status) => {
+      const id = 'op_go_' + crypto.randomUUID().replaceAll('-', '');
+      const createdAt = new Date(Date.now() - 7 * 86400000);
+      await startRun({
+        id,
+        status,
+        threadId,
+        createdAt,
+        updatedAt: createdAt,
+        metadata: { loop: { deploymentId: 'local' } },
+      });
+      const result = await appendTo({ threadId });
+      expect(result).toMatchObject({ queued: true });
+      expect(append.mock.calls[0][2]).toBe(id);
+      expect(notify).toHaveBeenCalledExactlyOnceWith(
+        db,
+        id,
+        append.mock.calls[0][1].id,
+        userId,
+        'steer',
+      );
+    },
+  );
+  it('ignores idle Go reservations even on an otherwise matching surface', async () => {
+    await startRun({ id: 'op_go_' + crypto.randomUUID().replaceAll('-', ''), status: 'idle' });
+    await expect(appendTo({})).resolves.toEqual({ queued: false, reason: 'idle' });
+    expect(append).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('queues behind a live thread run, which never claims the topic marker', async () => {

@@ -1,11 +1,11 @@
-import { hasMandatoryApproval } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
+import { connectorToolIntervention } from '@lobechat/mecha';
 import { isDeclaredMcpReadOnly } from '@lobechat/utils/mcpModelResult';
 
 import type { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 
 type Row = Parameters<typeof buildConnectorManifests>[1][number];
-type Grant = { automaticRead: boolean; readOnly: boolean };
+type Grant = { intervention?: 'required' | 'always'; readOnly: boolean };
 
 /** Pinned MCP manifests are part of the engine's initial invocation set,
  * where the activation source map may legitimately be empty. Keep exact,
@@ -23,11 +23,11 @@ export function connectorPolicies(rows: Row[]) {
       apis.set(row.toolName, null);
       continue;
     }
-    // A server's advisory hint cannot grant a write or bypass an explicit decision.
+    // Device routing and read-only authorization stay independent from approval.
     const readOnly = row.crudType === 'read' && isDeclaredMcpReadOnly(row.metadata?.annotations);
     apis.set(row.toolName, {
       readOnly,
-      automaticRead: readOnly && row.permission === 'auto' && !hasMandatoryApproval(row.metadata),
+      intervention: connectorToolIntervention(row),
     });
   }
   return policies;

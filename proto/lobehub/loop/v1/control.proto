@@ -41,7 +41,8 @@ message ListDevicesResponse {
 message Command {
   uint64 seq = 1;
   string command_id = 2;
-  // steer, followUp, stop, switch, decision, receipt, invalidate, expire.
+  // followUps (notification only), stop, switch, decision, receipt,
+  // invalidate, expire or an authenticated parent instruction.
   string kind = 3;
   string text = 4;
   string provider = 5;
@@ -59,29 +60,7 @@ message SyncRequest {
   Versions versions = 4;
   uint64 history_rev = 5;
   string worker_id = 6;
-  // Acknowledge import before any new side effect can be reserved.
-  TransferReceipt transfer = 7;
-  // Supplied only for a verified, contiguous command cache. The host
-  // decides under the operation lock whether this exact prefix is current.
-  string cached_control_ref = 8;
-  uint64 cached_through = 9;
-}
-
-message LeaseTransfer {
-  string checkpoint_store_id = 1;
-  uint64 prior_epoch = 2;
-  uint64 prior_generation = 3;
-  string prior_claim_id = 4;
-  // A checkpoint behind this durable attempt cannot authorize replay.
-  string last_attempt_id = 5;
-}
-
-message TransferReceipt {
-  uint64 prior_epoch = 1;
-  uint64 trace_seq = 2;
-  // False means no complete checkpoint was found. Only an interrupted
-  // terminal outcome is allowed, never another paid dispatch.
-  bool recovered = 3;
+  reserved 7, 8, 9;
 }
 
 message SyncResponse {
@@ -93,8 +72,7 @@ message SyncResponse {
   string invalidate_from = 5;
   int64 lease_until_ms = 6;
   bool revoked = 7;
-  // On an empty or stale cache this stays false and commands are returned.
-  bool use_cached_commands = 8;
+  reserved 8;
 }
 
 message Recovery {
@@ -125,6 +103,8 @@ message ParkRequest {
 message ParkResponse {
   bool parked = 1;
   uint64 accepted_seq = 2;
+  // Compact business totals for the worker's private stage snapshot.
+  string summary_json = 3;
 }
 
 message CapabilitiesRequest {

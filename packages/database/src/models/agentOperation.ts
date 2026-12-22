@@ -17,7 +17,7 @@ import {
   type NewAgentOperation,
 } from '../schemas/agentOperations';
 import type { LobeChatDatabase } from '../type';
-import { hasLoopState, readableOperationSource } from '../utils/operationSource';
+import { legacyOperation, readableOperationSource } from '../utils/operationSource';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import {
   findLiveTopicOperations,
@@ -175,6 +175,8 @@ export class AgentOperationModel {
     this.workspaceId = workspaceId;
   }
 
+  private legacyOwnership = () => and(this.ownership(), legacyOperation());
+
   private ownership = () =>
     buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agentOperations);
 
@@ -183,11 +185,12 @@ export class AgentOperationModel {
    * the primary key; only an idle reservation with the same identity may be initialized.
    */
   async recordStart(params: RecordOperationStartParams): Promise<void> {
+    if (params.operationId.startsWith('op_go_')) throw new Error('Reserved operation identity');
     const values = operationStart(params, this.userId, this.workspaceId);
     const reservationIdentity = and(
       eq(agentOperations.id, params.operationId),
       eq(agentOperations.status, 'idle'),
-      sql`not ${hasLoopState()}`,
+      legacyOperation(),
       eq(agentOperations.userId, this.userId),
       sql`${agentOperations.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
       sql`${agentOperations.topicId} IS NOT DISTINCT FROM ${params.topicId ?? null}`,
@@ -218,7 +221,7 @@ export class AgentOperationModel {
         set: values,
         setWhere: and(
           eq(agentOperations.status, 'idle'),
-          sql`not ${hasLoopState()}`,
+          legacyOperation(),
           eq(agentOperations.userId, this.userId),
           sql`${agentOperations.workspaceId} IS NOT DISTINCT FROM ${this.workspaceId ?? null}`,
           sql`${agentOperations.topicId} IS NOT DISTINCT FROM ${params.topicId ?? null}`,
@@ -244,6 +247,7 @@ export class AgentOperationModel {
           eq(agentOperations.topicId, topicId),
           eq(agentOperations.userId, this.userId),
           eq(agentOperations.status, 'waiting_for_human'),
+          legacyOperation(),
         ),
       )
       .orderBy(sql`${agentOperations.createdAt} desc`)
@@ -294,9 +298,7 @@ export class AgentOperationModel {
       const [previous] = await tx
         .select({ status: agentOperations.status })
         .from(agentOperations)
-        .where(
-          and(eq(agentOperations.id, operationId), this.ownership(), sql`not ${hasLoopState()}`),
-        )
+        .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()))
         .for('update');
       if (!previous) return undefined;
 
@@ -315,7 +317,7 @@ export class AgentOperationModel {
               ]),
               eq(agentOperations.status, params.status),
             ),
-            this.ownership(),
+            this.legacyOwnership(),
           ),
         )
         .returning({
@@ -345,7 +347,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`${agentOperations.metadata}->'agentInterventionContinuation'->>'resolutionRequestId' = ${marker.resolutionRequestId}`,
         ),
       )
@@ -371,7 +373,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`${agentOperations.metadata}->'agentInterventionContinuation'->>'resolutionRequestId' = ${marker.resolutionRequestId}`,
         ),
       )
@@ -401,7 +403,7 @@ export class AgentOperationModel {
           eq(agentOperations.status, 'running'),
           eq(agentOperations.model, invocation.model),
           eq(agentOperations.provider, invocation.provider),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`${agentOperations.metadata}->>'serverDefaultHeterogeneous' = 'true'`,
           sql`${agentOperations.metadata}->>'agentType' = ${invocation.agentType}`,
           sql`NOT COALESCE(jsonb_exists(${agentOperations.metadata}, 'serverDefaultRelayInvocation'), false)`,
@@ -432,7 +434,7 @@ export class AgentOperationModel {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -501,7 +503,7 @@ export class AgentOperationModel {
             'waiting_for_async_tool',
             'waiting_for_client',
           ]),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -520,7 +522,7 @@ export class AgentOperationModel {
       .set({
         metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
       })
-      .where(and(eq(agentOperations.id, operationId), this.ownership()));
+      .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()));
   }
 
   /**
@@ -548,7 +550,7 @@ export class AgentOperationModel {
       .set({
         metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || ${JSON.stringify({ abandonment: mark })}::jsonb`,
       })
-      .where(and(eq(agentOperations.id, operationId), this.ownership()));
+      .where(and(eq(agentOperations.id, operationId), this.legacyOwnership()));
   }
 
   private async settleFrom(
@@ -567,7 +569,7 @@ export class AgentOperationModel {
         and(
           eq(agentOperations.id, operationId),
           inArray(agentOperations.status, fromStatuses),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -593,7 +595,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           sql`NOT (coalesce(${agentOperations.metadata}, '{}'::jsonb) ? 'heteroIngestRejection')`,
         ),
       )
@@ -645,7 +647,7 @@ export class AgentOperationModel {
         and(
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -673,7 +675,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
           eq(agentOperations.topicId, topicId),
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .limit(1);
@@ -696,7 +698,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
           sql`${agentOperations.updatedAt} <= ${dispatchedAt}`,
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -734,7 +736,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.status, 'running'),
           sql`${agentOperations.updatedAt} < ${staleBefore}`,
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -786,7 +788,7 @@ export class AgentOperationModel {
           eq(agentOperations.status, 'running'),
           sql`${agentOperations.updatedAt} < ${staleBefore}`,
           sql`${attempts} < ${maxAttempts}::int`,
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ metadata: agentOperations.metadata });
@@ -824,7 +826,7 @@ export class AgentOperationModel {
         and(
           eq(agentOperations.id, operationId),
           sql`(${agentOperations.metadata} #>> '{staleRedrive,attempts}')::int = ${attempt}::int`,
-          this.ownership(),
+          this.legacyOwnership(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -1089,6 +1091,7 @@ export class AgentOperationModel {
           eq(agentOperations.id, operationId),
           eq(agentOperations.userId, this.userId),
           eq(agentOperations.status, 'waiting_for_async_tool'),
+          legacyOperation(),
         ),
       )
       .returning({ id: agentOperations.id });
@@ -1107,7 +1110,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           eq(agentOperations.status, 'waiting_for_client'),
         ),
       )
@@ -1127,7 +1130,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.id, operationId),
-          this.ownership(),
+          this.legacyOwnership(),
           eq(agentOperations.status, 'running'),
         ),
       )
@@ -1165,7 +1168,7 @@ export class AgentOperationModel {
       .where(
         and(
           eq(agentOperations.status, 'waiting_for_client'),
-          this.ownership(),
+          this.legacyOwnership(),
           providers ? inArray(agentOperations.provider, providers) : undefined,
         ),
       )

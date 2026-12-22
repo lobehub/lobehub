@@ -3,7 +3,7 @@ import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { agents, topics } from '../../schemas';
-import { withoutBranch } from '../../utils/loopBranch';
+import { type BranchHead, withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicModelContext } from './context';
@@ -41,6 +41,7 @@ export const create = async (
   topicParams: Omit<CreateTopicParams, 'messages'>,
   id: string = ctx.genId(),
   timing?: ModelTimingContext,
+  loop?: { branch: BranchHead; running: NonNullable<ChatTopicMetadata['runningOperation']> },
 ) => {
   // The type rejects a literal `messages` key; this also catches a widened
   // `CreateTopicParams` value so a missed caller fails instead of silently
@@ -59,7 +60,24 @@ export const create = async (
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {
       ...params,
-      metadata: creationContext ? metadata : newTopicMetadata(ctx, params.agentId, metadata),
+      metadata: creationContext
+        ? metadata
+        : newTopicMetadata(
+            ctx,
+            params.agentId,
+            // A newly admitted turn already knows the first user message's
+            // conversation mode. Seed it with the branch so message insertion
+            // can validate the topic without a second UPDATE.
+            loop
+              ? ({
+                  ...metadata,
+                  conversationMode: 'agent',
+                  loopBranch: loop.branch,
+                  runningOperation: loop.running,
+                } as ChatTopicMetadata)
+              : metadata,
+          ),
+      ...(loop && { status: 'running' as const }),
       agentId: params.agentId || null,
       groupId: params.groupId || null,
       id,

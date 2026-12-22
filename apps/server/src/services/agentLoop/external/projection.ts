@@ -1,7 +1,6 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { and, eq, inArray, like, or } from 'drizzle-orm';
 
-import { acknowledgeBatch, readDelegated } from '@/database/models/agentTurn/delegate';
 import {
   bindExternalMessages,
   messageLinks as history,
@@ -15,14 +14,19 @@ import {
   HeterogeneousPersistenceHandler,
   type HeterogeneousPersistenceHandlerDeps,
 } from '../../heterogeneousAgent/HeterogeneousPersistenceHandler';
+import { acknowledgeBatch, readDelegated } from '../execution/delegate';
 import { fenced, invalid, type LockedTurn, reused } from '../state';
 import { writeState } from '../transaction';
 import { restoreExternalSubagents } from './subagents';
 import type { ExternalHead } from './terminal';
-import { collectExternalUsage, enqueueExternalUsage, type UsageDelivery } from './usage';
 import { type PreparedEvent, scrubText } from './wire';
 
-type Cursor = { sourceSeq: number; resyncSnapshots?: string[]; retryFrom?: number };
+type Cursor = {
+  confirmedSteers?: string[];
+  sourceSeq: number;
+  resyncSnapshots?: string[];
+  retryFrom?: number;
+};
 const toolPrefix = 'external-tool:';
 
 /** Only restore IDs named by the batch or belonging to the active assistant,
@@ -85,7 +89,6 @@ export async function projectExternal(
   turn: LockedTurn,
   head: ExternalHead,
   events: PreparedEvent[],
-  deliveries: UsageDelivery[],
 ): Promise<Cursor> {
   const { db, row, state } = turn;
   if (!row.topicId) fenced();
@@ -94,9 +97,7 @@ export async function projectExternal(
   if (!fresh.length) return { sourceSeq };
   if (head.finishReason || state.phase === 'committed' || state.stopRequested) fenced();
   if (fresh[0].sourceSeq !== sourceSeq + 1) return { sourceSeq, retryFrom: sourceSeq + 1 };
-  const usage = collectExternalUsage();
   const delegated: NonNullable<HeterogeneousPersistenceHandlerDeps['delegated']> = {
-    recordUsage: usage.collect,
     restoreSubagents: (parents) => restoreExternalSubagents(turn, parents),
     assistantId: head.assistantId,
     lastStepIndex: head.lastStepIndex,
@@ -139,17 +140,25 @@ export async function projectExternal(
   }
   await bindExternalMessages(db, row, mappings);
   const committedSeq = fresh.at(-1)!.sourceSeq;
+  // A child may have its own native session. Only a main stream can update
+  // the resume token for the current branch.
+  const native = fresh.findLast(
+    ({ event }) =>
+      event.type === 'stream_start' &&
+      !event.data.subagent &&
+      typeof event.data.sessionId === 'string',
+  )?.event.data.sessionId;
   await acknowledgeBatch(db, row, fresh);
   await writeState(turn, {
     ...state,
     external: {
       ...head,
       committedSeq,
+      nativeSessionId: typeof native === 'string' ? native : head.nativeSessionId,
       lastStepIndex: projected.lastStepIndex,
       assistantId: projected.main.currentAssistantId,
       tailId: projected.main.lastSpineMessageId,
     },
   });
-  deliveries.push(...(await enqueueExternalUsage(turn, usage.pending, committedSeq)));
-  return { sourceSeq: committedSeq };
+  return { sourceSeq: committedSeq, confirmedSteers: [...projected.steerMessages.keys()] };
 }

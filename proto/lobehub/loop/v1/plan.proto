@@ -70,6 +70,8 @@ message ToolDefinition {
   // Calls sharing this argument's value across APIs in a namespace
   // must preserve emission order. An empty field disables this constraint.
   string serialize_by = 18;
+  string intervention_json = 19;
+  string source_type = 20;
 }
 
 message ToolCall {
@@ -129,6 +131,12 @@ message Plan {
   // Inclusive end of an explicitly selected history prefix. Only applies
   // to the authorized spine. The worker must rebuild extracts on each plan.
   string manual_compact_through = 16;
+  string intervention_json = 17;
+  // No credentials or URLs. Empty when recording is disabled.
+  string trace_prefix = 18;
+  int64 trace_expires_at_ms = 19;
+  reserved 20;
+  string context_json = 21;
 }
 
 // An opaque content address of an ordered, sanitized adapter projection.

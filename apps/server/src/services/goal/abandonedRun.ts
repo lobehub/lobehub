@@ -27,7 +27,13 @@ export const isOrphanedRun = async (
   const operation = await operationModel.findById(operationId);
   // Still-owned states (including a run parked for a client) are the lease
   // path's to reclaim, not this.
-  if (!operation || isAgentOperationInFlight(operation.status)) return false;
+  if (
+    !operation ||
+    operationId.startsWith('op_go_') ||
+    operation.metadata?.loop ||
+    isAgentOperationInFlight(operation.status)
+  )
+    return false;
   const endedAt = operation.completedAt ?? operation.updatedAt;
   return new Date(endedAt) < staleBefore;
 };
@@ -87,6 +93,7 @@ export const stopStaleRun = async (
 ): Promise<'fresh' | 'not_running' | 'stopped' | 'unconfirmed'> => {
   const operationModel = new AgentOperationModel(db, owner.userId, owner.workspaceId);
   const operation = await operationModel.findById(run.operationId);
+  if (run.operationId.startsWith('op_go_') || operation?.metadata?.loop) return 'fresh';
   // A row this reclaim already claimed on an earlier tick, whose stop was not
   // confirmed then.
   const claimedEarlier =

@@ -1,13 +1,14 @@
+import './runtime.testHelper';
+
 import { type ChatMethodOptions, type ChatStreamPayload } from '@lobechat/model-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { modelRequests } from '@/database/models/agentTurn/modelRequests';
 import { agentOperations, agents, topics, users } from '@/database/schemas';
 
 import { finalizeAttempt } from './attempts';
-import { clearDeliveries } from './delivery.testHelper';
+import { modelRequests } from './execution/modelRequests';
 import { submitCommand } from './inbox';
 import { streamModel } from './modelAdapter';
 import { loopOperationStatus } from './operationStatus';
@@ -68,7 +69,6 @@ beforeEach(async () => {
   await db.insert(agents).values({ id: agentId, userId, chatConfig: { newTopicHarness: 'go-v1' } });
 });
 afterEach(async () => {
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -139,22 +139,23 @@ describe('adapter usage evidence on interruption', () => {
         await commit(2n);
         const [op] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
         expect(op.status).toBe('interrupted');
-        if (mode === 'stopped') expect(op.usage).toMatchObject(usage);
+        if (mode === 'stopped') {
+          expect(op.usage).toMatchObject({
+            llm: { apiCalls: 1, tokens: { cachedInput: 0, input: 19, output: 3, total: 22 } },
+          });
+          expect(op.cost).toMatchObject({ llm: { total: usage.cost } });
+        }
         if (mode === 'late') {
           const status = () => loopOperationStatus(db, deployment, { userId }, turnId);
-          expect(op.totalTokens).toBe(5);
+          expect(op.totalTokens).toBe(27);
           const snapshot = await status();
-          expect(snapshot?.currentState.usage.llm.tokens.total).toBe(5);
-          expect(snapshot?.metadata.usageReconciliation).toEqual({
-            committed: { totalInputTokens: 2, totalOutputTokens: 3, totalTokens: 5 },
-            latest: {
-              totalInputTokens: 21,
-              totalOutputTokens: 6,
-              totalTokens: 27,
-              inputCachedTokens: 0,
-              cost: 0.000007,
-            },
+          expect(snapshot?.currentState.usage.llm.tokens).toMatchObject({
+            input: 21,
+            output: 6,
+            total: 27,
+            cachedInput: 0,
           });
+          expect(snapshot?.currentState.cost.llm.total).toBe(usage.cost);
           expect((await status())?.metadata).toEqual(snapshot?.metadata);
           await expect(
             loopOperationStatus(db, deployment, { userId: 'other' }, turnId),
@@ -165,9 +166,7 @@ describe('adapter usage evidence on interruption', () => {
       }
       // Delayed teardown must not overwrite a finalized attempt.
       await finalizeAttempt(db, request, 'failed');
-      const rows = (
-        await db.select().from(modelRequests).where(eq(modelRequests.turnId, turnId))
-      ).filter((row) => row.attemptId === request.attemptId);
+      const rows = await modelRequests(db, turnId, [request.attemptId]);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ attemptId: request.attemptId, status: 'unknown', usage });
       expect(rows[0].usage).not.toHaveProperty('providerReportedCost');

@@ -4,26 +4,23 @@ import pMap from 'p-map';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { selectStep, type Step, type TraceObjects } from './codec';
-import { indexedPool, needsDirectory, PoolDirectory } from './directory';
+import { indexedPool } from './directory';
 import { readPublishedSegment } from './health';
 import type { TraceManifest } from './manifest';
 import { digest, expandStep, PoolIntegrityError, TracePool, type ValueLocation } from './pool';
 
 // Read only immutable reference metadata. Tool steps without a model call
 // carry no pool, so they never need to be downloaded to reconstruct a call.
-export async function readPool(index: TraceManifest, end: number, seal = false) {
+export async function readPool(index: TraceManifest, end: number) {
   const pool = new TracePool();
-  const directory = seal && needsDirectory(end) ? new PoolDirectory() : undefined;
   for (let start = 1; start <= end; start += 128) {
     const rows = await index.range(start, Math.min(end, start + 127));
     if (rows.length !== Math.min(128, end - start + 1)) throw new PoolIntegrityError();
     for (const row of rows) {
       if (!row.poolIndex) continue;
-      const link = pool.add(row);
-      directory?.add(row.seq, link);
+      pool.add(row);
     }
   }
-  directory?.publish(index);
   return pool;
 }
 
@@ -104,24 +101,6 @@ async function loadValues(
   }
   await load(remaining, collect);
   return values;
-}
-
-// Legacy dictionaries can publish a parameter before its first use. Resolve
-// only the missing values. Never materialize the step's output message chain.
-export function archivedParameters(
-  db: LobeChatDatabase,
-  storage: TraceObjects,
-  operationId: string,
-  root: string,
-  index: TraceManifest,
-) {
-  const load = segmentLoader(db, storage, operationId, root);
-  return async (seq: number, ids: string[]) => {
-    const pool = (await indexedPool(index, [seq])) ?? (await readPool(index, seq));
-    const keys = ids.map((id) => digest(id));
-    const values = await loadValues(load, pool, keys);
-    return new Map(ids.map((id, i) => [id, values.get(keys[i])]));
-  };
 }
 
 export async function frozenSteps(

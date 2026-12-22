@@ -13,7 +13,6 @@ import { messagePlugins, messages } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import {
   type Material,
-  MaterialSchema,
   type ToolDefinition,
   ToolDefinitionSchema,
 } from '@/server/modules/AgentLoop/proto/plan_pb';
@@ -21,7 +20,7 @@ import {
 import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
 import type { PlanDeps, PlanTurn } from './plan';
 import { version } from './sources';
-import { threadedSpine } from './threadScope';
+import { readThread, threadedSpine } from './threadScope';
 
 const activate = ActivatorApiName.activateTools;
 const search = 'searchTools';
@@ -38,6 +37,7 @@ const searchSchema = z.object({
 export interface Activation {
   apiName: string;
   argumentsJson: string;
+  callId?: string;
   changed?: boolean;
   result?: BuiltinServerRuntimeOutput;
 }
@@ -91,6 +91,18 @@ export async function historicalToolIds(
     if (!scope.workspaceId || !ids?.length) return ids;
   }
   const { db, userId, workspaceId } = scope;
+  // User content is prepared before its row is inserted. Anchor the walk at
+  // the actual selected parent, crossing only a verified new thread edge.
+  let sourceOnly = false;
+  let selectedThread = threadId;
+  if (threadId) {
+    const thread = await readThread(db, scope, turn.topicId, threadId);
+    if (thread.source === turn.priorHeadId) {
+      if (thread.type !== 'continuation' && thread.type !== 'standalone') return;
+      sourceOnly = thread.type === 'standalone';
+      selectedThread = thread.parent;
+    }
+  }
   const where = and(
     eq(messages.topicId, turn.topicId),
     isNull(messages.threadId),
@@ -99,15 +111,16 @@ export async function historicalToolIds(
       ? eq(messages.workspaceId, workspaceId)
       : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
   );
-  const chain =
-    threadId && turn.userMessageId
-      ? threadedSpine(
-          { ...scope, topicId: turn.topicId },
-          threadId,
-          turn.userMessageId,
-          2147483647,
-          false,
-        )
+  const chain = selectedThread
+    ? threadedSpine(
+        { ...scope, topicId: turn.topicId },
+        selectedThread,
+        turn.priorHeadId,
+        sourceOnly ? 1 : 2147483647,
+        false,
+      )
+    : sourceOnly
+      ? sql`SELECT id FROM ${messages} WHERE ${where} AND id=${turn.priorHeadId}`
       : sql`WITH RECURSIVE ancestors(id,parent_id) AS (
          SELECT id,parent_id FROM ${messages} WHERE ${where} AND id=${turn.priorHeadId}
          UNION
@@ -181,20 +194,23 @@ export function withDiscoverableTools(
   return { deferred, discovery: { ...result, tools: [...(result.tools ?? []), ...extras] } };
 }
 
-function manifests(tools: ToolDefinition[]) {
+function manifests(tools: ToolDefinition[], discovery: ToolDiscoveryResult) {
   const result = new Map<string, ToolManifestInfo>();
   for (const tool of tools) {
+    const manifest = discovery.toolManifestMap[tool.namespace];
     let row = result.get(tool.namespace);
     if (!row) {
       row = {
         identifier: tool.namespace,
-        name: tool.namespace,
-        type: tool.scopes[1],
+        name: manifest?.meta?.title || tool.namespace,
+        avatar: manifest?.meta?.avatar,
+        systemRole: manifest?.systemRole,
+        type: manifest?.type ?? tool.sourceType,
         apiDescriptions: [],
       };
       result.set(row.identifier, row);
     }
-    row.apiDescriptions.push({ name: tool.apiName, description: '' });
+    row.apiDescriptions.push({ name: tool.apiName, description: tool.description });
   }
   return [...result.values()];
 }
@@ -267,7 +283,7 @@ export async function selectActivatedTools(
   eligible: ToolDefinition[],
   pool: DiscoveryPool,
   grants: { activatedToolIds?: string[] },
-  materials: Material[],
+  _materials: Material[],
   request?: Activation,
 ) {
   const { discovery, deferred } = pool;
@@ -294,7 +310,7 @@ export async function selectActivatedTools(
   const known = new Set(candidates.map((t) => t.namespace));
   const active = new Set((grants.activatedToolIds ?? []).filter((id) => known.has(id)));
   const applied = new Set([...primary.map((tool) => tool.namespace), ...active]);
-  const entries = manifests(candidates);
+  const entries = manifests(candidates, discovery);
   if (request) {
     const input = parsedInput(request.argumentsJson);
     if (request.apiName === search)
@@ -310,7 +326,7 @@ export async function selectActivatedTools(
           content: 'Provide tool identifiers and a reason for activation.',
         };
       else {
-        const all = manifests([...primary, ...candidates]);
+        const all = manifests([...primary, ...candidates], discovery);
         const runtime = new ActivatorExecutionRuntime({
           service: {
             getActivatedToolIds: () => [...applied],
@@ -330,24 +346,9 @@ export async function selectActivatedTools(
     }
   }
   grants.activatedToolIds = active.size ? [...active] : undefined;
-  const available = entries.filter((row) => !active.has(row.identifier));
   const tools = [...primary, ...candidates.filter((t) => active.has(t.namespace))];
-  if (available.length) {
-    const searchEnabled = available.length > pageSize;
-    if (searchEnabled) tools.push(searchTool(available));
-    const text = JSON.stringify({
-      available_tools: available.slice(0, pageSize).map((row) => row.identifier),
-      ...(searchEnabled ? { more: available.length - pageSize, search } : {}),
-    });
-    materials.push(
-      create(MaterialSchema, {
-        id: 'available_tools',
-        kind: 'catalog',
-        origin: 'builtin-tools',
-        text,
-        version: version(text),
-      }),
-    );
-  }
+  // The activator can search a large directory even after its last activation.
+  // Keep its definition stable. MessagesEngine owns the full available_tools catalogue.
+  if (entries.length > pageSize) tools.push(searchTool(entries));
   return tools;
 }

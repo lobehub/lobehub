@@ -1,3 +1,5 @@
+import './runtime.testHelper';
+
 import { create } from '@bufbuild/protobuf';
 import { LobeAgentManifest } from '@lobechat/builtin-tool-lobe-agent';
 import { ToolsEngine } from '@lobechat/context-engine';
@@ -17,11 +19,16 @@ import {
   InvokeToolRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
+import { AdoptFollowUpsRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 
+import * as steer from '../aiAgent/steerQueue';
+import { redisService } from '../redis';
 import { claim, decide, register } from './actions';
-import { clearDeliveries } from './delivery.testHelper';
+import { adoptFollowUps } from './followUps';
+import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { sha256 } from './state';
+import { deliverDecision } from './successor';
 import { invokeTool } from './toolAdapter';
 import { withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
@@ -104,7 +111,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
-  await clearDeliveries(db, userId);
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
@@ -162,8 +168,10 @@ async function start(options?: Parameters<typeof send>[0]) {
     const results = [];
     for (const { tool, proposal } of entries) {
       const { actionId, dispatchId, argsDigest, call } = proposal;
-      if (tool.approvalRequired)
-        await withLockedTurn(db, deployment, turnId, (turn) =>
+      const approval =
+        replay.actions.find((item) => item.proposal?.actionId === actionId)?.status === 'pending';
+      if (approval) {
+        const decision = await withLockedTurn(db, deployment, turnId, (turn) =>
           decide(
             turn,
             actionId,
@@ -171,6 +179,8 @@ async function start(options?: Parameters<typeof send>[0]) {
             userId,
           ),
         );
+        await deliverDecision(db, deployment, decision.eventId!);
+      }
       const grant = await withLockedTurn(db, deployment, turnId, (turn) =>
         claim(
           turn,
@@ -179,7 +189,7 @@ async function start(options?: Parameters<typeof send>[0]) {
             turnId,
             epoch: 1n,
             actionId,
-            version: tool.approvalRequired ? 2n : 1n,
+            version: approval ? 2n : 1n,
             claimId: 'claim-' + actionId,
             executor: tool.executor,
             target: tool.target,
@@ -201,7 +211,11 @@ async function start(options?: Parameters<typeof send>[0]) {
       for await (const frame of invokeTool(db, deployment, request, new AbortController().signal))
         frames.push(frame);
       const last = frames.at(-1);
-      expect(last).toMatchObject({ complete: true, receiptPersisted: true });
+      expect(last).toMatchObject({
+        complete: true,
+        receipt: expect.objectContaining({ dispatchId }),
+      });
+      await acceptWorkerReceipt(db, deployment, request, last!.receipt!);
       results.push(JSON.parse(last!.receipt!.resultJson));
     }
     return results;
@@ -276,18 +290,40 @@ describe('ordered todo tools without a plan document', () => {
   });
 
   it('pauses the eleventh consecutive mutation and resets on user input without losing the list', async () => {
-    const { batch, command } = await start();
+    const { batch, turnId } = await start();
+    const drain = vi.spyOn(steer, 'drainOwnFollowUps');
+    vi.spyOn(redisService.steerQueue, 'settle').mockResolvedValue();
+    vi.spyOn(redisService.steerQueue, 'confirmWritten').mockResolvedValue();
+    const command = (prompt: string, iterationNo: number, followUpMode: 'queue' | 'steer') => {
+      drain.mockResolvedValueOnce({
+        drainId: 'batch-' + iterationNo,
+        entries: [
+          {
+            userId,
+            id: 'cmd-' + iterationNo,
+            followUpMode,
+            createdAt: Date.now(),
+            request: { agentId, prompt, appContext: { topicId } },
+          },
+        ],
+      });
+      return adoptFollowUps(
+        db,
+        deployment,
+        create(AdoptFollowUpsRequestSchema, { turnId, epoch: 1n, iterationNo, seenSeq: 1n }),
+      );
+    };
     const first = await batch(...Array.from({ length: 9 }, (_, index) => add('task ' + index)));
     expect(first.every((item) => item.success)).toBe(true);
     // A queued follow-up belongs to the successor. Only steering interrupts this turn.
-    await command('next turn', 'followUp');
+    expect((await command('next turn', 2, 'queue')).messages).toHaveLength(0);
     const [last, paused] = await batch(add('last'), clear);
     expect(last.state.todos.items).toHaveLength(10);
     expect(paused).toMatchObject({
       success: false,
       content: expect.stringContaining('Todo tools paused'),
     });
-    await command('continue with a new task');
+    expect((await command('continue with a new task', 3, 'steer')).messages).toHaveLength(1);
     const [next] = await batch(add('after user input'));
     expect(next.state.todos.items).toHaveLength(11);
     expect(next.state.todos.items[10]).toEqual({ text: 'after user input', status: 'todo' });

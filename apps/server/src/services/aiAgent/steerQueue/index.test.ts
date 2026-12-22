@@ -35,7 +35,14 @@ const { boundOperations, findOwnLiveRuns, isRunAlive, settle } = vi.hoisted(() =
 vi.mock('@/server/services/redis', () => ({
   redisService: { steerQueue: { boundOperations, drain, restore, settle } },
 }));
-vi.mock('./liveRuns', () => ({ findOwnLiveRuns, isRunAlive }));
+vi.mock('./liveRuns', () => ({
+  completedNormally: vi.fn(async () => false),
+  findOwnLiveRuns,
+  isRunAlive,
+}));
+vi.mock('./written', () => ({
+  unwrittenFollowUps: async (_db: unknown, _scope: unknown, entries: unknown[]) => entries,
+}));
 const { readFollowUpMode } = vi.hoisted(() => ({ readFollowUpMode: vi.fn() }));
 vi.mock('./followUpMode', () => ({ readFollowUpMode }));
 const { findMessageById } = vi.hoisted(() => ({ findMessageById: vi.fn() }));
@@ -494,9 +501,7 @@ describe('startQueuedFollowUp', () => {
     const next = 'op_go_' + 'b'.repeat(32);
     drain.mockResolvedValue([followUp('a', 1, {})]);
     findOwnLiveRuns.mockResolvedValue(['op-1', next]);
-    const inherit = vi.fn(async () => true);
-    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }), inherit);
-    expect(inherit).toHaveBeenCalledWith(next, expect.any(String));
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
     expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['a']);
     expect(startComposerRun).not.toHaveBeenCalled();
   });

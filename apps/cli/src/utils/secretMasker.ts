@@ -1,3 +1,4 @@
+import { redactSignedDownloads } from '@lobechat/heterogeneous-agents/protocol';
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { IngestSink } from './BatchIngester';
@@ -57,7 +58,8 @@ export class SecretMasker {
 
   /** Every printed string in `value`, with the secrets and one cut off at its end replaced. */
   mask<T>(value: T): T {
-    if (typeof value === 'string') return this.maskText(value) as unknown as T;
+    if (typeof value === 'string')
+      return redactSignedDownloads(this.maskText(value), MARKER) as unknown as T;
     if (Array.isArray(value)) return value.map((item) => this.mask(item)) as unknown as T;
     if (value !== null && typeof value === 'object' && !(value instanceof Date))
       return Object.fromEntries(
