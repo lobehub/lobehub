@@ -55,6 +55,7 @@ import { FileVersionBatch, requireResourceVersion } from './fileVersion';
 import { appendCommand } from './inbox';
 import { evaluateIntervention } from './intervention';
 import { change } from './mutation';
+import { visitorAccess } from './shareTools';
 import { refreshedPlan } from './sourceRefresh';
 import {
   assertEpoch,
@@ -285,7 +286,6 @@ export async function prepareRegistration(
         proposal.deviceOwnerId &&
         (!row.workspaceId ||
           state.external ||
-          state.agentShare ||
           proposal.deviceOwnerId === row.userId ||
           !plan.features.includes(workspaceDeviceFeature) ||
           !tool.deviceGrantRevision ||
@@ -455,7 +455,6 @@ async function deviceAllowed(
   return (
     plan.features.includes(workspaceDeviceFeature) &&
     !state.external &&
-    !state.agentShare &&
     visible.userId === proposal.deviceOwnerId &&
     visible.visibility === 'public' &&
     (await holdsWorkspaceDeviceGrant(db, row, definition, proposal))
@@ -511,9 +510,12 @@ export async function claim(
   )
     revoked();
   await assertStillAuthorized(turn);
-  if (stored.executor === 'device' && !(await deviceAllowed(turn, config, plan, proposal))) {
+  if (
+    (stored.executor === 'device' && !(await deviceAllowed(turn, config, plan, proposal))) ||
+    !(await visitorAccess(turn, definition, sources)).allowed
+  ) {
     if (state.external || stored.status !== 'approved') revoked();
-    // Only this call lost its device. Close it, or it would stay open for a day.
+    // Only this call lost its access. Close it, or it would stay open for a day.
     const [closed] = await expireAction(turn, [stored.id], {
       mode: 'all',
       notice: notices.changed,
@@ -607,21 +609,25 @@ export async function validateDecision(
   turn: LockedTurn,
   action: StoredAction,
   input: LoopActionDecision,
+  files?: FileVersionBatch,
 ) {
   const { db } = turn;
   if (action.executor === 'device' && input.decision === 'approve') {
     const { plan, sources } = await readCurrentPlanBundle(turn);
     const proposal = decode(ProposalSchema, action.proposal);
-    deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
+    const wire = deviceArguments(turn, plan, sources?.deviceDirectory, proposal);
     const definition = plan.tools.find((item) => item.name === proposal.call?.name);
     if (!definition) revoked();
-    if (
-      isDeviceFileWrite(definition) &&
-      input.resourceVersion !== requireResourceVersion(action.resourceVersion)
-    )
+    const writes = isDeviceFileWrite(definition);
+    if (writes && input.resourceVersion !== requireResourceVersion(action.resourceVersion))
       fenced();
     if (proposal.deviceOwnerId) {
       await assertWorkspaceDeviceGrant(db, turn.row, definition, proposal);
+    }
+    // Corrected arguments can name another file. Bind the approval to that one.
+    if (writes && files) {
+      if (!wire) revoked();
+      return files.prepare(turn, definition, proposal, wire, action.registrationDigest);
     }
   }
 }

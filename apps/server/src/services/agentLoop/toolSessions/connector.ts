@@ -9,7 +9,7 @@ import { HeteroToolBridge, type HeteroToolRun } from '@/server/services/heteroTo
 import { type LockedTurn, revoked } from '../state';
 
 export function scopedRun({ row, state }: LockedTurn): HeteroToolRun {
-  if (state.agentShare || !row.agentId || !row.topicId) revoked();
+  if (!row.agentId || !row.topicId) revoked();
   return {
     agentId: row.agentId,
     billingAgentId: state.billingAgentId ?? row.agentId,

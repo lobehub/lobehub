@@ -76,6 +76,7 @@ type Change = Partial<
   Pick<
     Job,
     | 'ownerTurn'
+    | 'proposal'
     | 'blockedContent'
     | 'status'
     | 'version'

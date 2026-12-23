@@ -1,7 +1,6 @@
 import { clone } from '@bufbuild/protobuf';
 import { and, eq } from 'drizzle-orm';
 
-import { AgentShareModel } from '@/database/models/agentShare';
 import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -11,7 +10,7 @@ import { AgentService } from '../agent';
 import { resolveRunAgentConfig } from '../aiAgent/pipeline/resolveRunAgentConfig';
 import { createRunFacts } from '../aiAgent/runFacts';
 import { applyShareGateToAgentConfig } from '../aiAgent/shareGate';
-import type { InternalExecAgentParams } from '../aiAgent/types';
+import { resolveShareAutoAgentGrants } from '../aiAgent/shareGate/autoGrants';
 import { MarketService } from '../market';
 import { lockChildApprovals } from './childApprovals';
 import { frozenContext, instructionVersion } from './frozenContext';
@@ -20,6 +19,7 @@ import { frozenIntervention } from './intervention';
 import { type PlanDeps, projectSources } from './plan';
 import { readTurnHistory } from './planProjection';
 import { planServices } from './planServices';
+import { currentShareGate } from './shareTools';
 import { bindToolGrants, type HostSources, version } from './sources';
 import { type LockedTurn, revoked } from './state';
 import type { Activation } from './toolActivation';
@@ -28,43 +28,41 @@ import type { Activation } from './toolActivation';
  * refresh. Recreate short-lived service objects and credentials from that
  * scope. The serialized source descriptor contains only selection IDs. */
 export async function resolvePlanScope(turn: LockedTurn, instructions?: string) {
-  const { db, row, state } = turn;
+  const { db, row } = turn;
   const { agentId, topicId, userId } = row;
   const workspaceId = row.workspaceId ?? undefined;
   if (!topicId || !agentId) revoked();
-  let shareGate: InternalExecAgentParams['shareGate'];
-  if (state.agentShare) {
-    const { shareId, visitorUserId } = state.agentShare;
-    const share = await AgentShareModel.findByShareIdWithAccessCheck(db, shareId, visitorUserId);
-    if (share.visibility !== 'link' || share.agentId !== agentId || share.ownerId !== userId)
-      revoked();
-    shareGate = { ...state.agentShare, shareConfig: share.shareConfig, canUseDevice: false };
-  }
+  let shareGate = await currentShareGate(turn);
   const scope = { db, userId, workspaceId };
   const senderTopic = !!shareGate || !!row.appContext?.channelBinding;
   const runFacts = createRunFacts(scope);
-  const { agentConfig, agentSlug, resolvedAgentId, autoSkillIds, disabledPluginIds } =
-    await resolveRunAgentConfig(
-      {
-        ...scope,
-        includeShareVisitor: senderTopic,
-        runFacts,
-        resolveAgentConfigOrThrow: async (id) =>
-          (await new AgentService(db, userId, workspaceId).getAgentConfig(id, runFacts)) ??
-          revoked(),
+  const {
+    agentConfig,
+    agentSlug,
+    resolvedAgentId,
+    autoSkillIds,
+    disabledPluginIds,
+    shareGrantChatConfig,
+  } = await resolveRunAgentConfig(
+    {
+      ...scope,
+      includeShareVisitor: senderTopic,
+      runFacts,
+      resolveAgentConfigOrThrow: async (id) =>
+        (await new AgentService(db, userId, workspaceId).getAgentConfig(id, runFacts)) ?? revoked(),
+    },
+    {
+      identifier: agentId,
+      instructions,
+      appContext: {
+        topicId,
+        threadId: row.threadId ?? undefined,
+        groupId: row.chatGroupId ?? undefined,
       },
-      {
-        identifier: agentId,
-        instructions,
-        appContext: {
-          topicId,
-          threadId: row.threadId ?? undefined,
-          groupId: row.chatGroupId ?? undefined,
-        },
-        shareVisitorUserId: shareGate?.visitorUserId,
-        throwIfExecutionAborted: async () => {},
-      },
-    );
+      shareVisitorUserId: shareGate?.visitorUserId,
+      throwIfExecutionAborted: async () => {},
+    },
+  );
   if (resolvedAgentId !== agentId) revoked();
   if (shareGate) applyShareGateToAgentConfig(agentConfig);
   const deps: PlanDeps = {
@@ -81,6 +79,22 @@ export async function resolvePlanScope(turn: LockedTurn, instructions?: string) 
       return new MarketService({ accessToken, userInfo: { userId } });
     },
   };
+  // Resolve the grants that follow the Agent's own tools, as admission did.
+  if (shareGate)
+    shareGate = await resolveShareAutoAgentGrants(shareGate, {
+      agent: {
+        autoSkillIds,
+        chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
+        createdAt: agentConfig.createdAt,
+        disabledPluginIds,
+        plugins: agentConfig.plugins,
+      },
+      db,
+      listLobehubSkillProviderIds: async () =>
+        (await deps.getMarketService(runFacts)).listLobehubSkillProviderIds(),
+      userId,
+      workspaceId,
+    });
   const input = {
     agentConfig,
     agentSlug,
@@ -171,7 +185,7 @@ export async function reproject(
       model: plan.route.model,
       provider: plan.route.provider,
       requestTriggerMetadata: { trigger: state.trigger },
-      canUseDevice: sources.canUseDevice && !shareGate,
+      canUseDevice: sources.canUseDevice && (!shareGate || shareGate.canUseDevice),
       deviceAccessReason: sources.deviceAccessReason,
       isFixedDeviceTarget: sources.isFixedDeviceTarget,
       effectiveRequestedDeviceId: sources.deviceId,

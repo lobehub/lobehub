@@ -164,6 +164,7 @@ export function createTurnFixture({
   store,
   deployment,
   send,
+  workerFeatures = [],
 }: {
   db: LobeChatDatabase;
   userId: string;
@@ -172,6 +173,7 @@ export function createTurnFixture({
   send: (
     override?: Partial<Parameters<typeof acceptLoopTurn>[1]>,
   ) => ReturnType<typeof acceptLoopTurn>;
+  workerFeatures?: string[];
 }) {
   return async function fixture(
     tool = false,
@@ -180,7 +182,9 @@ export function createTurnFixture({
   ) {
     const { operationId: turnId, generation } = await send(options);
     if (tool) await installBrowserTool(db, deployment, turnId, true, waitInTurn);
-    const acquired = await store.acquire(acquireRequest(turnId, BigInt(generation ?? 1)));
+    const claim = acquireRequest(turnId, BigInt(generation ?? 1));
+    claim.capabilities.push(...workerFeatures);
+    const acquired = await store.acquire(claim);
     const request = create(StreamModelRequestSchema, {
       turnId,
       epoch: 1n,

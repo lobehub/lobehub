@@ -8,7 +8,7 @@ import {
   type OperationToolSet,
 } from '@lobechat/context-engine';
 import { type ChatStreamPayload, getModelPropertyWithFallback } from '@lobechat/model-runtime';
-import type { AgentShareVisitorContext, RuntimeInitialContext } from '@lobechat/types';
+import type { RuntimeInitialContext } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
@@ -43,6 +43,7 @@ import { projectMessages } from './historyMessages';
 import { fileUrls, flattenHistory, readHistoryRows } from './historyRows';
 import { interventionFor } from './intervention';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
+import { shareVisitorContext } from './shareTools';
 import { bindAnchor, historicalAnchors } from './toolAnchors';
 import { toolVariables } from './toolVariables';
 
@@ -86,22 +87,6 @@ function operationToolSet({ tools, eligible = tools, discovery }: PromptInput): 
     result.sourceMap[identifier] = discovery.toolSourceMap[identifier];
   }
   return result;
-}
-
-export function visitor({
-  shareGate,
-}: InternalExecAgentParams): AgentShareVisitorContext | undefined {
-  if (!shareGate) return;
-  return {
-    agentId: shareGate.agentId,
-    allowReadMemory: shareGate.shareConfig.allowReadMemory,
-    canUseDevice: false,
-    knowledgeBaseIds: [],
-    shareId: shareGate.shareId,
-    skillGrants: shareGate.shareConfig.skillGrants,
-    toolGrants: shareGate.shareConfig.toolGrants,
-    visitorUserId: shareGate.visitorUserId,
-  };
 }
 
 async function pageContext(
@@ -211,7 +196,7 @@ export async function buildPrompt(input: PromptInput) {
   const restricted = !!params.exclusivePluginIds;
   const operationId = turn.assistantMessageId;
   const toolSet = operationToolSet(input);
-  const agentShareVisitor = visitor(params);
+  const agentShareVisitor = params.shareGate && shareVisitorContext(params.shareGate);
   const [rows, initialContext, persona, expertise] = await Promise.all([
     readPromptHistory(input),
     pageContext(input, toolSet.enabledToolIds),

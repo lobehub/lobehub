@@ -61,6 +61,7 @@ export async function bindDeviceDirectory(
   materials: Material[],
   local: boolean,
   directories: ReadonlySet<string>,
+  visitorUserId?: string,
 ): Promise<DeviceDirectory | undefined> {
   const fileTools = tools.filter((t) => grantableDeviceTool(t) || deviceSkill(t));
   if (!fileTools.length) return;
@@ -96,7 +97,7 @@ export async function bindDeviceDirectory(
       and(
         eq(topics.id, turn.topicId),
         notTrashed(topics.isDeleted),
-        isNull(topics.senderId),
+        visitorUserId ? eq(topics.senderId, visitorUserId) : isNull(topics.senderId),
         workspaceId
           ? eq(topics.workspaceId, workspaceId)
           : and(eq(topics.userId, userId), isNull(topics.workspaceId)),

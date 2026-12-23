@@ -59,6 +59,21 @@ function cardLink(action: StoredAction) {
   };
 }
 
+/** The page of a share visitor answers calls the way it does for the previous
+ * engine: it names the calls of one answer as a batch. The creator's page reads
+ * its requests from this engine and needs no batch. */
+export const reviewBatch = (turn: LockedTurn, action: Pick<StoredAction, 'proposal'>) =>
+  turn.state.agentShare
+    ? `${turn.row.id}:${decode(ProposalSchema, action.proposal).iterationNo}`
+    : undefined;
+
+/** What a decision writes on its card besides the state of the call. */
+type CardDecision = {
+  answer?: { content: string; skipped?: boolean; state?: Record<string, unknown> };
+  arguments?: string;
+  text?: string;
+};
+
 function cardWhere(
   turn: LockedTurn,
   action: Pick<StoredAction, 'id' | 'originTurn' | 'dispatchId'>,
@@ -101,6 +116,7 @@ export async function openToolCard(turn: LockedTurn, action: StoredAction, tool?
   const intervention: ToolIntervention | undefined =
     (pending || denied) && !action.blockedError
       ? {
+          batchId: reviewBatch(turn, action),
           engine: 'go-v1',
           operationId: row.id,
           runtimeType: 'server',
@@ -153,7 +169,7 @@ export async function openToolCard(turn: LockedTurn, action: StoredAction, tool?
 export async function closeToolCard(
   turn: LockedTurn,
   action: StoredAction,
-  decision?: Record<string, unknown>,
+  decision?: CardDecision,
 ) {
   if (!turn.row.topicId || turn.state.accessRevoked) return;
   const { db } = turn;
@@ -186,8 +202,9 @@ export async function closeToolCard(
   // started keeps its approval.
   const waiting = sql`${messagePlugins.intervention}->>'status'='pending'`;
   const unanswered = !['approved', 'rejected', 'cancelled'].includes(action.status);
+  const answer = decision?.answer;
   const status =
-    action.status === 'approved'
+    action.status === 'approved' || (answer && !answer.skipped)
       ? 'approved'
       : action.status === 'rejected'
         ? 'rejected'
@@ -196,16 +213,16 @@ export async function closeToolCard(
   await db
     .update(messagePlugins)
     .set({
+      ...(answer?.state && { state: answer.state }),
+      ...(decision?.arguments && { arguments: decision.arguments }),
       intervention: {
+        batchId: reviewBatch(turn, action),
         engine: 'go-v1',
         operationId: action.originTurn,
         status,
         runtimeType: 'server',
-        rejectedReason: ended
-          ? 'session_ended'
-          : typeof decision?.text === 'string'
-            ? decision.text
-            : undefined,
+        skipped: answer?.skipped,
+        rejectedReason: ended ? 'session_ended' : decision?.text,
       },
     })
     .where(and(eq(messagePlugins.id, card.id), unanswered ? waiting : undefined));

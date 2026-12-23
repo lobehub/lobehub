@@ -22,7 +22,9 @@ type Poll = Extract<ExternalInput, { mode: 'steer' | 'returnSteer' | 'steerContr
 /** The device host has already checked this dispatch, producer, session,
  * actor, and operation. Never accept a queue scope from the subprocess. */
 export async function pollSteering({ db, row, state }: LockedTurn, body: Poll) {
-  if (state.agentShare || state.child || !row.topicId) fenced();
+  if (state.child || !row.topicId) fenced();
+  // A visitor's follow-ups wait in their own browser, never in this queue.
+  if (state.agentShare) return body.mode === 'steer' ? { message: null } : undefined;
   const operationId = row.id;
   if (body.mode === 'returnSteer') {
     await returnHeteroSteer(operationId, body.messageId);

@@ -6,6 +6,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { link } from '@/database/models/agentTurn/messageLinks';
 import { files, messages, messagesFiles } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
+import type { Proposal } from '@/server/modules/AgentLoop/proto/action_pb';
 import {
   ModelMessageSchema,
   type ModelResult,
@@ -39,6 +40,27 @@ const answerWhere = (turn: LockedTurn, id: string) =>
     sql`${messages.threadId} IS NOT DISTINCT FROM ${turn.row.threadId}`,
     notTrashed(messages.isDeleted),
   );
+
+/** The previous engine writes corrected arguments into the call itself. The
+ * card and every later request then show what was executed. */
+export async function correctCall(turn: LockedTurn, { call, iterationNo }: Proposal) {
+  const where = answerWhere(turn, answerId(turn, iterationNo));
+  const [answer] = await turn.db
+    .select({ tools: messages.tools })
+    .from(messages)
+    .where(where)
+    .for('update');
+  const tools = answer?.tools as ChatToolPayload[] | null | undefined;
+  if (!call || !tools?.some((tool) => tool.id === call.id)) fenced();
+  await turn.db
+    .update(messages)
+    .set({
+      tools: tools.map((tool) =>
+        tool.id === call.id ? { ...tool, arguments: call.argumentsJson } : tool,
+      ),
+    })
+    .where(where);
+}
 
 /** `known` tells that the caller already holds the row of this answer. */
 export async function ensureAssistant(turn: LockedTurn, n: number, known = false) {

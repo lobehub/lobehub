@@ -374,6 +374,7 @@ export class HeteroToolBridge {
         {
           ...ctx,
           isShareVisitor: !!this.options.agentShareVisitor,
+          shareVisitorCanUseDevice: this.options.agentShareVisitor?.canUseDevice,
           ...(input.dispatch && { dispatch: input.dispatch }),
         },
       )) as { content?: unknown; error?: { message?: string; type?: string }; success?: boolean };

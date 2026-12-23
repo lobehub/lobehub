@@ -1,5 +1,10 @@
 import { create } from '@bufbuild/protobuf';
-import type { LoopActionDecision, LoopCommandResult } from '@lobechat/types';
+import type {
+  AgentInterventionFormAnswers,
+  AgentInterventionResolutionAction,
+  LoopActionDecision,
+  LoopCommandResult,
+} from '@lobechat/types';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { resolveReview } from '@/database/models/agentTurn/approvals';
@@ -31,12 +36,15 @@ import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { startTurn } from './delivery';
 import { bindEpoch, bindRuntime, records, transact } from './execution';
 import { changeTool, copyTransferredTool } from './execution/toolRequests';
+import { FileVersionBatch } from './fileVersion';
 import { operationModelConfig } from './frozenContext';
+import { correctCall } from './history';
 import { appendCommand, scheduleCommand } from './inbox';
 import { setSignalCapture, storePlan } from './plan';
 import { refreshedPlan } from './sourceRefresh';
 import {
   decode,
+  encode,
   fenced,
   type LockedTurn,
   type LoopState,
@@ -56,6 +64,14 @@ type Reservation = {
   turnId: string;
   slotMode: 'exempt' | 'counted';
 };
+/** What a share visitor can add to a decision, as in the previous engine. The
+ * creator's API takes neither. */
+export type VisitorDecision = LoopActionDecision & {
+  /** The result itself, for a call that asks the person something. */
+  answer?: { content: string; skipped?: boolean; state?: Record<string, unknown> };
+  /** Arguments corrected before the approval. */
+  argumentsJson?: string;
+};
 type Decision = {
   actionId: string;
   actorId: string;
@@ -65,6 +81,9 @@ type Decision = {
   owner: string;
   origin: string;
   approved: boolean;
+  answer?: VisitorDecision['answer'];
+  arguments?: string;
+  resourceVersion?: string;
   text?: string;
   resolutionId: string;
   seq: number;
@@ -72,13 +91,48 @@ type Decision = {
 };
 type Accepted = { eventId?: string; result: LoopCommandResult };
 class ReserveSuccessor extends Error {}
+class ReadFileVersions extends Error {}
+const withArguments = (wire: string, argumentsJson: string) => {
+  const proposal = decode(ProposalSchema, wire);
+  if (!proposal.call) fenced();
+  proposal.call.argumentsJson = argumentsJson;
+  proposal.argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
+  return proposal;
+};
 /** The previous engine's wording. The reason alone would read as a tool result. */
-const decisionContent = (approved: boolean, reason?: string) => {
+const decisionContent = ({
+  answer,
+  approved,
+  text: reason,
+}: Pick<Decision, 'answer' | 'approved' | 'text'>) => {
   if (approved) return;
+  if (answer) return answer.content;
   const text = reason?.trim();
   return text
     ? `User reject this tool calling with reason: ${text}`
     : 'User reject this tool calling without reason';
+};
+
+/** The entry that the review ledger keeps for this decision. */
+const reviewAction = ({
+  answer,
+  argumentsJson,
+  decision,
+  text,
+}: VisitorDecision): AgentInterventionResolutionAction => {
+  if (answer)
+    return answer.skipped
+      ? { type: 'skip_interaction' }
+      : {
+          type: 'submit_answers',
+          answers: answer.state?.askUserAnswers as AgentInterventionFormAnswers,
+        };
+  return decision === 'approve'
+    ? {
+        type: 'approve',
+        ...(argumentsJson !== undefined && { editedArguments: JSON.parse(argumentsJson) }),
+      }
+    : { type: 'reject_continue', reason: text };
 };
 
 async function createSuccessor(
@@ -355,12 +409,13 @@ async function obsolete(
 export async function decide(
   turn: LockedTurn,
   actionId: string,
-  input: LoopActionDecision,
+  input: VisitorDecision,
   actorId: string,
   target: LockedTurn | undefined = turn.state.phase === 'committed' ? undefined : turn,
-  free?: { branch: BranchHead; reservation?: Reservation },
+  free?: { branch: BranchHead; files?: FileVersionBatch; reservation?: Reservation },
 ): Promise<Accepted> {
   const { db, row, state } = turn;
+  if ((input.answer || input.argumentsJson !== undefined) && !state.agentShare) revoked();
   const digest = sha256(JSON.stringify([actionId, input, actorId]));
   const prior = await priorDecision(db, row.id, actionId, digest);
   if (prior) return prior;
@@ -368,7 +423,7 @@ export async function decide(
   await assertStillAuthorized(turn);
   // The receiver's owner is charged for the call and answers for it.
   if (target && target.row.userId !== row.userId) throw new ConversationBusy();
-  const action = await lockAction(turn, actionId);
+  let action = await lockAction(turn, actionId);
   assertPending(action, input);
   const approved = input.decision === 'approve';
   if (approved) {
@@ -386,7 +441,19 @@ export async function decide(
     // The refusal concerns a replaced answer. Only its card needs it.
     target = undefined;
   }
-  await validateDecision(turn, action, input);
+  const corrected =
+    approved && input.argumentsJson !== undefined
+      ? withArguments(action.proposal, input.argumentsJson)
+      : undefined;
+  if (corrected) action = { ...action, proposal: encode(ProposalSchema, corrected) };
+  const resourceVersion = await validateDecision(
+    turn,
+    action,
+    input,
+    corrected ? free?.files : undefined,
+  );
+  if (corrected && free?.files?.needed) throw new ReadFileVersions();
+  if (corrected) await correctCall(turn, corrected);
   let owner = target?.row.id;
   const successor = !owner && approved;
   if (successor) {
@@ -413,7 +480,7 @@ export async function decide(
       revoked();
     if (target !== turn) await assertStillAuthorized(target);
   }
-  const resolutionId = await resolveReview(db, row, actorId, action, input);
+  const resolutionId = await resolveReview(db, row, actorId, action, input, reviewAction(input));
   if (!resolutionId) fenced();
   const seq = successor ? 1 : (target?.state.acceptedSeq ?? state.acceptedSeq) + 1;
   const decision: Decision = {
@@ -423,6 +490,9 @@ export async function decide(
     commandId: input.commandId,
     digest,
     approved,
+    answer: input.answer,
+    arguments: corrected && input.argumentsJson,
+    resourceVersion,
     text: input.text,
     version: input.version + 1,
     owner: owner ?? row.id,
@@ -434,7 +504,7 @@ export async function decide(
     turn,
     {
       ...action,
-      blockedContent: decisionContent(approved, input.text),
+      blockedContent: decisionContent(decision),
       status: approved ? 'approved' : 'rejected',
       version: decision.version,
       ownerTurn: decision.owner,
@@ -460,7 +530,7 @@ export async function decideForOwner(
   deployment: LoopDeployment,
   origin: string,
   actionId: string,
-  input: LoopActionDecision,
+  input: VisitorDecision,
   actorId: string,
   authorize: (turn: LockedTurn) => Promise<void>,
 ) {
@@ -470,7 +540,8 @@ export async function decideForOwner(
   const { row } = snapshot;
   if (!row.topicId) revoked();
   const topicId = row.topicId;
-  const enter = (reservation?: Reservation) =>
+  let files = new FileVersionBatch();
+  const attempt = (reservation?: Reservation) =>
     transact(db, async (inner) => {
       bindRuntime(inner, deployment);
       const [topic] = await inner
@@ -497,8 +568,18 @@ export async function decideForOwner(
             ? await readTurn(inner, deployment, branch.activeTurnId, true)
             : undefined;
       if (!active && !row.threadId && topic.metadata?.runningOperation) fenced();
-      return decide(turn, actionId, input, actorId, active, { branch, reservation });
+      return decide(turn, actionId, input, actorId, active, { branch, files, reservation });
     });
+  // A device round trip never happens while the turn is locked.
+  const enter = async (reservation?: Reservation) => {
+    try {
+      return await attempt(reservation);
+    } catch (error) {
+      if (!(error instanceof ReadFileVersions)) throw error;
+      files = await files.read(deployment);
+      return attempt(reservation);
+    }
+  };
   let accepted: Accepted;
   try {
     accepted = await enter();
@@ -626,7 +707,11 @@ export async function deliverDecision(
           status,
           version: d.version,
           ownerTurn: d.owner,
-          blockedContent: decisionContent(d.approved, d.text),
+          blockedContent: decisionContent(d),
+          ...(d.arguments !== undefined && {
+            proposal: encode(ProposalSchema, withArguments(old.proposal, d.arguments)),
+            resourceVersion: d.resourceVersion ?? old.resourceVersion,
+          }),
         },
         d.origin,
       );

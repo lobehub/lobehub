@@ -117,7 +117,8 @@ export interface ConnectorExecContext extends ConnectorToolSyncContext {
   dispatch?: McpDispatch;
   /**
    * A visitor of a shared agent caused the call, which runs with the creator's
-   * identity. It never reaches a server on the creator's machine or network.
+   * identity. It reaches a server on the creator's machine or network only with
+   * `shareVisitorCanUseDevice`.
    */
   isShareVisitor?: boolean;
   /**
@@ -148,6 +149,8 @@ export interface ConnectorExecContext extends ConnectorToolSyncContext {
    * connector's call fails instead of reaching the device.
    */
   serverDB?: LobeChatDatabase;
+  /** The share grants this visitor the creator's device (`shareConfig.deviceAccess`). */
+  shareVisitorCanUseDevice?: boolean;
   /** `userId` decides the caller's `mcp_apps` flag. */
   userId?: string | null;
 }
@@ -476,7 +479,11 @@ export const callConnectorToolById = async (
   if (!connector.isEnabled) {
     throw new ConnectorToolCallError('FORBIDDEN', 'Connector is disabled');
   }
-  if (ctx.isShareVisitor && isDeviceOnlyMcpEndpoint(connectorMcpEndpoint(connector)))
+  if (
+    ctx.isShareVisitor &&
+    !ctx.shareVisitorCanUseDevice &&
+    isDeviceOnlyMcpEndpoint(connectorMcpEndpoint(connector))
+  )
     throw new ConnectorToolCallError(
       'FORBIDDEN',
       `Connector '${connector.name}' runs on the agent owner's own machine and is not available in shared conversations.`,

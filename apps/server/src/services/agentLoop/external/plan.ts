@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
+import { shareVisitorContextPrompt } from '@lobechat/heterogeneous-agents';
 import {
   getWorkingDirSessionPath,
   isManagedCloudDevice,
@@ -65,7 +66,6 @@ export async function prepareExternal(
     !turn.userMessageId ||
     !config.LOOP_DEVICE_GATEWAY_URL ||
     !config.LOOP_DEVICE_RECEIPT_TOKEN ||
-    params.shareGate ||
     params.files?.length ||
     params.resume ||
     params.appContext?.threadId ||
@@ -87,8 +87,16 @@ export async function prepareExternal(
     ? await devices.findWorkspaceDeviceById(deviceId)
     : await devices.findPersonalByDeviceId(deviceId);
   if (!device || device.userId !== userId || isManagedCloudDevice(device)) unavailable();
-  const topic = await new TopicModel(db, userId, workspaceId).findById(turn.topicId);
-  if (!topic || topic.agentId !== resolvedAgentId || topic.senderId) revoked();
+  const visitorUserId = params.shareGate?.visitorUserId;
+  const topic = await new TopicModel(db, userId, workspaceId, undefined, {
+    includeShareVisitor: !!visitorUserId,
+  }).findById(turn.topicId);
+  if (
+    !topic ||
+    topic.agentId !== resolvedAgentId ||
+    (topic.senderId ?? undefined) !== visitorUserId
+  )
+    revoked();
   const dir = resolveDeviceWorkingDirectoryConfig({
     deviceDefaultCwd: device.defaultCwd,
     deviceId,
@@ -146,7 +154,9 @@ export async function prepareExternal(
     typeof native === 'string' && /^[\w.-]{1,128}$/.test(native) ? native : undefined;
   const sessionId = randomUUID();
   const systemPrompt =
-    [agentConfig.systemRole, provider?.systemContext].filter(Boolean).join('\n\n') || undefined;
+    [agentConfig.systemRole, params.shareGate && shareVisitorContextPrompt, provider?.systemContext]
+      .filter(Boolean)
+      .join('\n\n') || undefined;
   const args = {
     sessionId,
     agentType: agentType.data,

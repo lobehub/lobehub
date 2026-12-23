@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import type { LoopActionDecision } from '@lobechat/types';
+import type { AgentInterventionResolutionAction, LoopActionDecision } from '@lobechat/types';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 
 import {
@@ -100,6 +100,9 @@ export async function resolveReview(
   actorId: string,
   action: { id: string; registrationDigest: string },
   input: LoopActionDecision,
+  resolution: AgentInterventionResolutionAction = input.decision === 'approve'
+    ? { type: 'approve' }
+    : { type: 'reject_continue', reason: input.text },
 ) {
   const now = new Date();
   const id = key(owner.id, action.id);
@@ -121,10 +124,7 @@ export async function resolveReview(
     status: 'published',
     publishedAt: now,
     producerAckAt: null,
-    action:
-      input.decision === 'approve'
-        ? { type: 'approve' }
-        : { type: 'reject_continue', reason: input.text },
+    action: resolution,
   });
   const [row] = await db
     .update(items)

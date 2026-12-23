@@ -15,6 +15,7 @@ export { negotiate } from './capabilities';
 export { registeredPresence } from './deviceDiscovery';
 export { currentGoSnapshot, currentGoSnapshots } from './traceArchive/authority';
 export { issueVisitorTicket } from './visitor';
+export { decideForVisitor } from './visitorDecision';
 export { workspaceDeviceFeature, workspaceDeviceGrant } from './workspaceDevice';
 export { reviewsPending } from '@/database/models/agentTurn/approvals';
 export {

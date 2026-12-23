@@ -170,7 +170,7 @@ export async function builtinContext(
   todoCallStreak?: number | null,
 ) {
   const { row, state } = turn;
-  const executionPlan = state.agentShare ? undefined : sources?.executionPlan;
+  const executionPlan = sources?.executionPlan;
   const directory = sources?.deviceDirectory;
   const device =
     executionPlan?.kind === 'device' || executionPlan?.kind === 'device-wakeable'

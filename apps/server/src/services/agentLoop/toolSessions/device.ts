@@ -9,9 +9,11 @@ import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 
 import { grantFor } from '../actions';
 import { lockAction } from '../actionState';
+import { sameScope } from '../childPolicy';
 import { putInteraction } from '../execution/interactions';
+import { visitorAccess } from '../shareTools';
 import { decode, fenced, reused, revoked, type Scope, sha256 } from '../state';
-import { readCurrentPlan, withLockedTurn } from '../transaction';
+import { assertStillAuthorized, readCurrentPlanBundle, withLockedTurn } from '../transaction';
 import { authorizeProjection } from '../views';
 import { executeConnector, scopedRun } from './connector';
 import { active } from './state';
@@ -43,8 +45,12 @@ export async function redeemDeviceMcp(
   const { actionId, deviceId, dispatchId, proof, toolCallId, turnId } = request;
   const verify = async (consume: boolean) =>
     withLockedTurn(db, config, turnId, async (turn) => {
-      if ((await authorizeProjection(turn, actor, true)) !== 'owner' || turn.state.agentShare)
-        revoked();
+      // The device belongs to the creator, who may not control a visitor's run
+      // but still executes the calls that the share allows.
+      if (turn.state.agentShare) {
+        if (!sameScope(turn.row, actor)) revoked();
+        await assertStillAuthorized(turn);
+      } else if ((await authorizeProjection(turn, actor, true)) !== 'owner') revoked();
       const action = await lockAction(turn, actionId);
       active(turn, action);
       if (
@@ -57,7 +63,7 @@ export async function redeemDeviceMcp(
       const expected = Buffer.from(deviceMcpProof(grantFor(config, action)), 'hex');
       const supplied = Buffer.from(proof, 'hex');
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) revoked();
-      const plan = await readCurrentPlan(turn);
+      const { plan, sources } = await readCurrentPlanBundle(turn);
       const proposal = decode(ProposalSchema, action.proposal);
       const tool = plan.tools.find((t) => t.name === proposal.call?.name);
       if (
@@ -73,6 +79,8 @@ export async function redeemDeviceMcp(
         proposal.target !== deviceId
       )
         revoked();
+      const visitor = await visitorAccess(turn, tool, sources);
+      if (!visitor.allowed) revoked();
       if (consume) {
         const grant = await putInteraction(
           turn.db,
@@ -93,7 +101,7 @@ export async function redeemDeviceMcp(
       }
       return {
         tool,
-        run: scopedRun(turn),
+        run: { ...scopedRun(turn), agentShareVisitor: visitor.context },
         args: proposal.call.argumentsJson,
         deadline: action.expiresAt.getTime(),
       };

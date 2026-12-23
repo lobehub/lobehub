@@ -28,7 +28,7 @@ import { type BuiltinEvidence } from './execution/toolRequests';
 import { changeTool } from './execution/toolRequests';
 import { appendCommand } from './inbox';
 import { startChildSoon } from './promptDelivery';
-import { visitorContext } from './shareTools';
+import { visitorAccess } from './shareTools';
 import { refreshedPlan, refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
@@ -87,23 +87,23 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       await stageAdapterReceipt(turn, { ...stored, dispatchedAt }, receipt);
       return receipt;
     };
+    // The tool changed after the claim. Without an answer the call would stay
+    // claimed until its timeout, with nothing for the model to act on.
+    const changed = () =>
+      settle('failed', {
+        content: notices.changed,
+        error: { code: 'TOOL_CHANGED', message: notices.changed },
+        success: false,
+      });
     if (
       !tool ||
       tool.executor !== stored.executor ||
       tool.version !== proposal.definitionVersion ||
       tool.target !== proposal.target
     )
-      // The tool changed after the claim. Without an answer the call would stay
-      // claimed until its timeout, with nothing for the model to act on.
-      return {
-        ready: false as const,
-        receipt: await settle('failed', {
-          content: notices.changed,
-          error: { code: 'TOOL_CHANGED', message: notices.changed },
-          success: false,
-        }),
-      };
-    const agentShareVisitor = await visitorContext(turn, plan, tool);
+      return { ready: false as const, receipt: await changed() };
+    const visitor = await visitorAccess(turn, tool, bundle.sources);
+    if (!visitor.allowed) return { ready: false as const, receipt: await changed() };
     const context =
       tool.executor === 'adapter' && !isCatalogTool(tool)
         ? await builtinContext(turn, plan, tool, bundle.sources, stored.todoCallStreak)
@@ -153,7 +153,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       tool,
       run: {
         agentId: row.agentId,
-        agentShareVisitor,
+        agentShareVisitor: visitor.context,
         billingAgentId: state.billingAgentId ?? row.agentId,
         groupId: row.chatGroupId ?? undefined,
         messageId: state.assistantMessageId,

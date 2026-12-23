@@ -53,12 +53,12 @@ import { dropHistory, type HistorySnapshot, writeHistory } from './historySnapsh
 import { interventionFor } from './intervention';
 import { defaultMaxRuns, defaultTimeLimitMs } from './launchSource';
 import { buildMaterials, scopedDocuments, selectedContext } from './materials';
-import { buildPrompt, visitor } from './modelContext';
+import { buildPrompt } from './modelContext';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature } from './modelToolChanges';
 import { type Launch, readLaunch } from './planProjection';
 import { baseFeatures, compactionFeature } from './protocol';
-import { visitorMayUse } from './shareTools';
+import { shareVisitorContext } from './shareTools';
 import {
   bindToolGrants,
   canonical,
@@ -313,6 +313,7 @@ async function prepareProjection(
     | 'canUseDeviceMcp'
     | 'canUseDeviceSkill'
     | 'delegation'
+    | 'shareGrants'
   > = {},
   activation?: Activation,
   previous?: Plan,
@@ -359,8 +360,8 @@ async function prepareProjection(
     };
   }
   const policy = {
-    canUseDevice: turn.canUseDevice && !params.shareGate,
-    canUseSharedDevice: canUseSharedDevice && !params.shareGate,
+    canUseDevice: turn.canUseDevice,
+    canUseSharedDevice,
     requestedId:
       turn.effectiveRequestedDeviceId ??
       turn.topicBoundDeviceId ??
@@ -422,8 +423,10 @@ async function prepareProjection(
       topicBoundDeviceId: turn.topicBoundDeviceId,
     },
   );
-  grants.executionPlan = params.shareGate ? undefined : result.executionPlan;
+  grants.executionPlan = result.executionPlan;
   if (params.shareGate) {
+    const { skillGrants, toolGrants } = params.shareGate.shareConfig;
+    grants.shareGrants = { skillGrants, toolGrants };
     applyShareGateToToolSet(
       {
         activatableToolIds: [],
@@ -480,14 +483,14 @@ async function prepareProjection(
     return true;
   });
   // The share gate above kept only what the creator granted.
-  const eligible = params.shareGate
-    ? projected.filter((tool) => visitorMayUse(tool, intervention))
-    : projected.filter(
-        (tool) =>
-          (tool.executor !== 'child' || grants.canUseChildren) &&
-          (tool.scopes[2] !== 'mcp.device.v1' || grants.canUseDeviceMcp) &&
-          (!isDeviceFileWrite(tool) || deviceDiscovery.fileVersions.has(tool.target)),
-      );
+  const eligible = projected.filter(
+    (tool) =>
+      (tool.executor !== 'child' || (grants.canUseChildren && !params.shareGate)) &&
+      (tool.scopes[2] !== 'mcp.device.v1' || grants.canUseDeviceMcp) &&
+      (!isDeviceFileWrite(tool) || deviceDiscovery.fileVersions.has(tool.target)),
+  );
+  // A visitor answers while the turn runs. No later turn could take the answer.
+  if (params.shareGate) for (const tool of eligible) tool.waitInTurn = true;
   const selectedContent = selectedContext(params, skills, result, eligible);
   const selected = await selectActivatedTools(eligible, pool, grants, workspace, activation);
   const tools = includeCodeMode(
@@ -507,6 +510,7 @@ async function prepareProjection(
       workspace,
       result.executionPlan?.target === 'local',
       deviceDiscovery.directories,
+      params.shareGate?.visitorUserId,
     );
     for (const tool of tools) {
       if (
@@ -541,7 +545,7 @@ async function prepareProjection(
               device,
               discovery: pool.discovery,
               input,
-              agentShareVisitor: visitor(params),
+              agentShareVisitor: params.shareGate && shareVisitorContext(params.shareGate),
               // Activation is off for an explicit tool list.
               restricted: false,
               settings,

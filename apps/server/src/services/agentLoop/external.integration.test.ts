@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
+import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
+import { shareVisitorContextPrompt } from '@lobechat/heterogeneous-agents';
+import { ChatErrorType, RequestTrigger } from '@lobechat/types';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +16,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentOperations,
   agents,
+  agentShares,
   devices,
   files,
   messagePlugins,
@@ -27,6 +31,7 @@ import {
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { deviceGateway } from '@/server/services/deviceGateway';
 import { FileService } from '@/server/services/file';
 import { redisService } from '@/server/services/redis';
 
@@ -39,6 +44,7 @@ import { readTool } from './execution/toolRequests';
 import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
 import { inspectTurn } from './public';
+import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { withLockedTurn } from './transaction';
 import {
@@ -72,6 +78,7 @@ vi.mock('./capabilities', async (importOriginal) => ({
       'tools.v1',
       'device.v1',
       'hetero.v1',
+      'visitor.v1',
     ]),
   ),
 }));
@@ -272,6 +279,105 @@ describe('device-owned external sampling', () => {
       );
     },
   );
+
+  describe('started by a share visitor', () => {
+    const visitorUserId = 'loop-external-visitor';
+    beforeEach(async () => {
+      await db.insert(users).values({ id: visitorUserId });
+      vi.spyOn(deviceGateway, 'queryDeviceList').mockResolvedValue([
+        { deviceId, hostname: 'creator-mac', online: true, platform: 'linux' } as DeviceAttachment,
+      ]);
+    });
+    afterEach(async () => {
+      vi.mocked(deviceGateway.queryDeviceList).mockRestore();
+      await db.delete(users).where(eq(users.id, visitorUserId));
+    });
+    const start = async (deviceAccess: 'everyone' | 'none') => {
+      const shareConfig = { deviceAccess, toolGrants: [] };
+      const [share] = await db
+        .insert(agentShares)
+        .values({ agentId, shareConfig, visibility: 'link' })
+        .returning({ shareId: agentShares.id });
+      const canUseDevice = deviceAccess === 'everyone';
+      const { operationId: turnId } = await send({
+        deviceId,
+        disableTools: false,
+        interactiveStart: false,
+        shareGate: { ...share, agentId, canUseDevice, shareConfig, visitorUserId },
+        trigger: RequestTrigger.AgentShare,
+      });
+      const request = acquireRequest(turnId);
+      request.capabilities.push('hetero.v1', 'device.v1');
+      const { plan } = await store.acquire(request);
+      return { plan: plan!, shareId: share.shareId, turnId };
+    };
+
+    it.each([true, false])(
+      'runs on the device while the creator allows it (still allowed=%s)',
+      async (kept) => {
+        const { plan, shareId, turnId } = await start('everyone');
+        const call = plan.delegatedCall!;
+        expect(JSON.parse(call.argumentsJson).systemPrompt).toContain(shareVisitorContextPrompt);
+        const argsDigest = Buffer.from(sha256(call.argumentsJson), 'hex');
+        await withLockedTurn(db, deployment, turnId, (turn) =>
+          register(
+            turn,
+            create(RegisterRequestSchema, {
+              epoch: 1n,
+              proposals: [
+                {
+                  actionId,
+                  argsDigest,
+                  attemptId: call.id,
+                  call,
+                  deadlineMs: plan.budget!.deadlineMs,
+                  definitionVersion: plan.tools[0].version,
+                  dispatchId,
+                  iterationNo: 1,
+                  originTurn: turnId,
+                  ownerTurn: turnId,
+                  target: deviceId,
+                },
+              ],
+              registrationId: 'visitor-delegate',
+              turnId,
+              versions: plan.versions,
+            }),
+          ),
+        );
+        if (!kept)
+          await db
+            .update(agentShares)
+            .set({ shareConfig: { deviceAccess: 'none', toolGrants: [] } })
+            .where(eq(agentShares.id, shareId));
+        const claimed = withLockedTurn(db, deployment, turnId, (turn) =>
+          claim(
+            turn,
+            deployment,
+            create(ClaimRequestSchema, {
+              actionId,
+              argsDigest,
+              claimId: 'visitor-claim',
+              epoch: 1n,
+              executor: 'device',
+              target: deviceId,
+              turnId,
+              version: 1n,
+            }),
+          ),
+        );
+        if (kept) expect((await claimed).grant).toBeTruthy();
+        else await expect(claimed).rejects.toBeInstanceOf(PlanChanged);
+      },
+    );
+
+    it('does not start without the permission', async () => {
+      await expect(start('none')).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: ChatErrorType.ShareHeterogeneousAgentUnsupported,
+      });
+    });
+  });
 
   it('keeps a Channel delegate with no receipt or tool card unconfirmed after retirement', async () => {
     const { turnId, commit } = await begin();

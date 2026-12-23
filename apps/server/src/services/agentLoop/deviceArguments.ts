@@ -97,7 +97,6 @@ export function deviceArguments(
     (!skill && !grantableDeviceTool(tool)) ||
     !plan.features.includes(directoryFeature) ||
     !directory ||
-    turn.state.agentShare ||
     turn.state.external ||
     (tool.deviceOwnerId || turn.row.userId) !== directory.ownerId ||
     proposal.deviceOwnerId !== tool.deviceOwnerId ||

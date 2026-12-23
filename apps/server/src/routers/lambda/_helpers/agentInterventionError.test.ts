@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
@@ -30,6 +31,25 @@ describe('mapAgentInterventionTRPCError', () => {
     expect(
       mapAgentInterventionTRPCError(new Error('AGENT_INTERVENTION_REVIEW_UNAVAILABLE')),
     ).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it.each([
+    [Code.PermissionDenied, 'FORBIDDEN'],
+    [Code.NotFound, 'NOT_FOUND'],
+    [Code.InvalidArgument, 'BAD_REQUEST'],
+    [Code.FailedPrecondition, 'CONFLICT'],
+    [Code.Aborted, 'CONFLICT'],
+  ])('maps a refusal of the go-v1 engine to a client error (%s)', (code, expected) => {
+    const mapped = mapAgentInterventionTRPCError(new ConnectError('PRIVATE_REASON', code));
+
+    expect(mapped).toMatchObject({ code: expected });
+    expect((mapped as TRPCError).message).not.toContain('PRIVATE_REASON');
+  });
+
+  it('keeps an unavailable engine a fault', () => {
+    const error = new ConnectError('worker', Code.Unavailable);
+
+    expect(mapAgentInterventionTRPCError(error)).toBe(error);
   });
 
   it('keeps an existing tRPC error untouched', () => {

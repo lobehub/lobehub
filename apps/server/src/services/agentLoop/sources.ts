@@ -79,6 +79,15 @@ export const hostSources = z.object({
     .optional(),
   canUseSharedDevice: z.boolean().optional(),
   canUseDevice: z.boolean(),
+  // The grants of a share, with those that follow the tools of its Agent.
+  shareGrants: z
+    .object({
+      skillGrants: ids,
+      toolGrants: z
+        .array(z.object({ apis: z.array(z.string()).optional(), identifier: z.string() }))
+        .optional(),
+    })
+    .optional(),
   deviceAccessReason: z.enum([
     'first-party',
     'bot-owner',
