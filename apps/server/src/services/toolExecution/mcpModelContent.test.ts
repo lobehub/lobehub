@@ -198,32 +198,6 @@ describe('toMcpModelContent of a Python MCP server', () => {
     expect(await read([block], structured)).toBe(expected);
   });
 
-  it('reads an image resource stored as an image once', async () => {
-    const resource = { blob: base64, mimeType: 'image/png', uri: 'file:///a.png' };
-    const result = await MCPService.processToolCallResult(
-      {
-        content: [{ resource, type: 'resource' }],
-        structuredContent: copyOf({ resource: { ...resource, _meta: null }, type: 'resource' }),
-      } as never,
-      async () => [{ ...image, data: 'https://files.example.com/image' }],
-    );
-
-    expect(toMcpModelContent(result)).toBe('![](https://files.example.com/image)');
-  });
-
-  it('reads once what a device says of an image it could not upload', () => {
-    const note =
-      '[The MCP tool returned an image (image/png) that this device could not upload, so it is not shown.]';
-    const content = [text('caption'), text(note)];
-
-    expect(
-      toMcpModelContent({
-        content: `caption\n\n${note}`,
-        state: { content, structuredContent: { result: [text('caption'), image].map(copyOf) } },
-      }),
-    ).toBe(`caption\n\n${note}`);
-  });
-
   it.each([
     ['another value', [text('Sunny')], { result: 'Rainy' }],
     ['a value the text only mentions', [text('It is 20 degrees')], { result: 20 }],
@@ -234,10 +208,70 @@ describe('toMcpModelContent of a Python MCP server', () => {
     ['a null item, which the SDK drops', [text('a')], { result: ['a', null] }],
     ['another field next to result', [text('Sunny')], { result: 'Sunny', temperature: 20 }],
     ['a value under another name', [text('20')], { temperature: 20 }],
+    ['an empty field the text leaves out', [text('{"a":1}')], { a: 1, b: null }],
+    ['an empty item, which has no text', [text('ok'), text('err')], { result: ['ok', '', 'err'] }],
+    [
+      'annotations the block does not have',
+      [text('a')],
+      { ...text('a'), annotations: { priority: 1 } },
+    ],
   ])('still adds %s', async (_, content, structured) => {
     expect(await read(content, structured)).toBe(
       `${content.map((block) => block.text).join('\n\n')}\n\n${JSON.stringify(structured)}`,
     );
+  });
+
+  it('still adds an item whose block is not part of the text', async () => {
+    const structured = { result: ['ok', '', { type: 'chart', value: 1 }] };
+    const content = [text('ok'), text(''), { type: 'chart', value: 1 }];
+
+    expect(await read(content as never, structured)).toBe(`ok\n\n${JSON.stringify(structured)}`);
+  });
+
+  it('still adds media the block does not stand for', async () => {
+    const link = '![](https://files.example.com/image)';
+    const original = { ...image, data: 'https://example.com/original.png' };
+    expect(await read([image], original)).toBe(`${link}\n\n${JSON.stringify(original)}`);
+
+    // Stored as an image block, which has no place for the resource's URI
+    const resource = { blob: base64, mimeType: 'image/png', uri: 'file:///a.png' };
+    expect(await read([image], { resource, type: 'resource' })).toBe(
+      `${link}\n\n${JSON.stringify({ resource: { ...resource, blob: '[base64 omitted]' }, type: 'resource' })}`,
+    );
+  });
+
+  it.each([
+    [{ blob: '3b18e512dba79e4c8300dd08aeb37f8e728b8dad', mimeType: 'image/png', path: 'logo.png' }],
+    [{ data: 'img_01HXYZ', type: 'image' }],
+    [{ data: 'Sales chart 2025', type: 'image' }],
+    [{ data: 'Sales by region and month '.repeat(20), type: 'image' }],
+  ])('keeps short IDs and plain text in a media field: %o', async (structured) => {
+    expect(await read([text('Done')], structured)).toBe(`Done\n\n${JSON.stringify(structured)}`);
+  });
+
+  // An MCP server chooses these; the limit only tells linear from quadratic, which took 10s or more
+  it.each([
+    ['a repeated data URL prefix', [text('Done')], { result: 'data:image/'.repeat(100_000) }],
+    [
+      'many blocks and many fields',
+      Array.from({ length: 5000 }, () => text('{"a":1}')),
+      Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`key${i}`, i])),
+    ],
+    [
+      'many blocks and many items',
+      Array.from({ length: 5000 }, (_, i) => text(`{"a":${i}}`)),
+      { result: Array.from({ length: 5000 }, (_, i) => ({ a: i + 1 })) },
+    ],
+  ])('reads %s without blocking the process', async (_, content, structured) => {
+    const result = await MCPService.processToolCallResult({
+      content,
+      structuredContent: structured,
+    } as never);
+    const start = performance.now();
+    const read = toMcpModelContent(result);
+
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(read.endsWith(JSON.stringify(structured))).toBe(true);
   });
 
   it('gives a result that has no text its structure', async () => {

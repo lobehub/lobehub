@@ -1,67 +1,83 @@
-import { isEqual, isPlainObject, omitBy } from 'es-toolkit';
+import { isPlainObject } from 'es-toolkit';
 
-/** What a device puts in place of media it could not upload (`device-mcp` `content.ts`). */
-const MEDIA_UNAVAILABLE = /^\[The MCP tool returned (an image|audio) \(/;
-const MEDIA_MIME = /^(image|audio)\//i;
-const MEDIA_DATA_URL = /(data:(?:image|audio)\/[^,\s"]*;base64,)[\w+/=-]+/gi;
-const BASE64 = /^[\w+/=\s-]+$/;
 const BASE64_OMITTED = '[base64 omitted]';
+/** Media bytes in a data URL. The prefix is bounded, or a repeated one takes quadratic time. */
+const MEDIA_DATA_URL = /(data:(?:image|audio)\/[^,\s"]{0,200};base64,)[\w+/=-]+/gi;
 
-const mediaTypeOf = (mimeType: unknown) =>
-  typeof mimeType === 'string' ? MEDIA_MIME.exec(mimeType)?.[1].toLowerCase() : undefined;
+/** Long enough not to be an ID, a hash or a word, which the model can use. */
+const isBase64 = (value: unknown) =>
+  typeof value === 'string' && value.length >= 256 && /^[\w+/=\r\n-]+$/.test(value);
+const isMediaBlock = (value: any) => value?.type === 'image' || value?.type === 'audio';
 
-const serializes = (text: unknown, value: unknown) => {
-  if (typeof text !== 'string') return false;
-  if (text === value) return true;
+/** JSON with sorted keys, to compare values as strings. */
+const canonical = (value: unknown, keepEmptyFields = true) =>
+  JSON.stringify(value, (_, field) =>
+    isPlainObject(field)
+      ? Object.fromEntries(
+          Object.entries(field)
+            .filter(([, item]) => keepEmptyFields || (item !== null && item !== undefined))
+            .sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : field,
+  );
+
+/** A content block, whose structured copy spells out its empty fields and still has its bytes. */
+const canonicalBlock = (block: any) =>
+  `block:${canonical(isMediaBlock(block) ? { ...block, data: BASE64_OMITTED } : block, false)}`;
+
+/** Every value a text gives the model: itself, and what it is the JSON of. */
+const valuesOfText = (text: string) => {
+  const values = [canonical(text)];
   try {
-    return isEqual(JSON.parse(text), value);
+    values.push(canonical(JSON.parse(text)));
   } catch {
-    return false;
+    // Not JSON
   }
+  return values;
 };
 
-/**
- * A content block by what it tells the model: without protocol metadata and the
- * empty fields its structured copy spells out. Media keeps only its type, since
- * the stored block holds a link in place of the bytes the copy still has, and a
- * media `resource` is stored as an `image` or `audio` block.
- */
-const essence = (block: any): unknown => {
-  if (!isPlainObject(block)) return block;
+/** The structured values that each block written to the text already gives the model. */
+const valuesOfBlocks = (blocks: any[]) =>
+  blocks.flatMap((block) => {
+    switch (block?.type) {
+      case 'text': {
+        // An empty text is left out of the content
+        return block.text ? [new Set([...valuesOfText(block.text), canonicalBlock(block)])] : [];
+      }
+      case 'audio':
+      case 'image':
+      case 'resource':
+      case 'resource_link': {
+        return [new Set([canonicalBlock(block)])];
+      }
+      default: {
+        return [];
+      }
+    }
+  });
 
-  const { _meta, annotations: _annotations, icons: _icons, ...rest } = block as Record<string, any>;
-  const fields = omitBy(rest, (value) => value === null || value === undefined);
-  if (isPlainObject(fields.resource)) fields.resource = essence(fields.resource);
-
-  const { data, mimeType: _mimeType, resource, ...media } = fields;
-  if ((fields.type === 'image' || fields.type === 'audio') && typeof data === 'string')
-    return media;
-  const storedAs = fields.type === 'resource' && resource?.blob && mediaTypeOf(resource.mimeType);
-
-  return storedAs ? { type: storedAs } : fields;
-};
-
-/** Whether a content block already gives the model this structured value. */
-const expresses = (block: any, value: unknown) => {
-  if (block?.type === 'text' && serializes(block.text, value)) return true;
-  if (!isPlainObject(value)) return false;
-
-  const wanted = essence(value) as Record<string, unknown>;
-  if (isEqual(essence(block), wanted)) return true;
-
-  const unavailable = block?.type === 'text' && MEDIA_UNAVAILABLE.exec(block.text)?.[1];
-  return !!unavailable && isEqual(wanted, { type: unavailable === 'audio' ? 'audio' : 'image' });
+/** The ways a block can give this value. A media copy counts only if it has bytes to compare. */
+const formsOf = (value: any) => {
+  const forms = [canonical(value)];
+  if (isPlainObject(value) && (!isMediaBlock(value) || isBase64(value.data)))
+    forms.push(canonicalBlock(value));
+  return forms;
 };
 
 /** Whether the text of a result already tells the model all of a structured value. */
-const carries = (content: string, blocks: any[], value: unknown) => {
-  if (serializes(content, value) || blocks.some((block) => expresses(block, value))) return true;
+const carries = (content: string, blocks: Set<string>[], value: unknown) => {
+  const forms = formsOf(value);
+  const isGivenBy = (values: Set<string>, wanted: string[]) =>
+    wanted.some((form) => values.has(form));
+  if ([new Set(valuesOfText(content)), ...blocks].some((values) => isGivenBy(values, forms)))
+    return true;
   if (!Array.isArray(value) || value.length === 0) return false;
 
   // One block per item, in order: a list may repeat an item
   let next = 0;
   return value.every((item) => {
-    while (next < blocks.length) if (expresses(blocks[next++], item)) return true;
+    const wanted = formsOf(item);
+    while (next < blocks.length) if (isGivenBy(blocks[next++], wanted)) return true;
     return false;
   });
 };
@@ -73,10 +89,9 @@ const stringifyWithoutMediaBytes = (value: unknown) =>
 
     const isMediaField =
       (key === 'data' || key === 'blob' || key === 'base64') &&
-      (this.type === 'image' ||
-        this.type === 'audio' ||
-        !!mediaTypeOf(this.mimeType ?? this.mime_type ?? this.media_type));
-    if (isMediaField && BASE64.test(field)) return BASE64_OMITTED;
+      (isMediaBlock(this) ||
+        /^(?:image|audio)\//i.test(this.mimeType ?? this.mime_type ?? this.media_type));
+    if (isMediaField && isBase64(field)) return BASE64_OMITTED;
 
     return field.replaceAll(MEDIA_DATA_URL, `$1${BASE64_OMITTED}`);
   });
@@ -88,12 +103,13 @@ const stringifyWithoutMediaBytes = (value: unknown) =>
  * serializing it here sent every text block to the model twice, and its `_meta`
  * too.
  *
- * A result without an MCP App view adds its `structuredContent` when the blocks
- * do not already express it. The MCP spec asks tools to return it as text too,
- * and the Python SDKs do so in their own way: a return value that is not an
- * object is wrapped as `{ result }`, a list gets one block per item, and a
- * returned content block is repeated with its base64. A view's result gives its
- * text only: MCP Apps keeps structured output for the view.
+ * A result without an MCP App view adds its `structuredContent` unless the
+ * blocks clearly express it already: repeating some of it is better than hiding
+ * some. The MCP spec asks tools to return it as text too, and the Python SDKs do
+ * so in their own way: a return value that is not an object is wrapped as
+ * `{ result }`, a list gets one block per item, and a returned content block is
+ * repeated with its base64. A view's result gives its text only: MCP Apps keeps
+ * structured output for the view.
  */
 export const toMcpModelContent = (result: any): string => {
   const state = result?.state;
@@ -105,9 +121,9 @@ export const toMcpModelContent = (result: any): string => {
     return result.content;
   if (!result.content) return stringifyWithoutMediaBytes(structuredContent);
 
-  const blocks = Array.isArray(state.content) ? state.content : [];
+  const blocks = valuesOfBlocks(Array.isArray(state.content) ? state.content : []);
   const isWrapped =
-    isPlainObject(structuredContent) && isEqual(Object.keys(structuredContent), ['result']);
+    Object.keys(structuredContent).length === 1 && structuredContent.result !== undefined;
   if (
     carries(result.content, blocks, structuredContent) ||
     (isWrapped && carries(result.content, blocks, structuredContent.result))
