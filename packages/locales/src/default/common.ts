@@ -467,6 +467,7 @@ export default {
   'navPanel.moveDown': 'Move down',
   'navPanel.moveToMore': 'Move to More',
   'navPanel.pinned': 'Pinned',
+  'navPanel.pinnedTooltip': 'Pinned',
   'navPanel.privateAgents': 'Private',
   'navPanel.publicAgents': 'Workspace',
   'navPanel.moveUp': 'Move up',
