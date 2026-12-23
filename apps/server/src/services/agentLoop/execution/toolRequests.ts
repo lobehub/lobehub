@@ -1,5 +1,10 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { LoopActionStatus, StepActivatedSkill, WorkRegistrationIntent } from '@lobechat/types';
+import type {
+  LoopActionStatus,
+  StepActivatedSkill,
+  UserInterventionConfig,
+  WorkRegistrationIntent,
+} from '@lobechat/types';
 
 import { closeReviews } from '@/database/models/agentTurn/approvals';
 import { taskId, type TaskOwner, taskScope } from '@/database/models/agentTurn/tasks';
@@ -7,11 +12,14 @@ import type { LobeChatDatabase } from '@/database/type';
 
 import { records, type RecordValue } from '../execution';
 import { fenced } from '../state';
+import { notices } from '../toolNotices';
 
 export type Job = {
-  approvalMode?: string;
+  approvalMode?: UserInterventionConfig['approvalMode'];
   approvalRequired?: boolean;
   blockedContent?: string;
+  /** The model produced a call that cannot run. Nobody declined it. */
+  blockedError?: { code: string; message: string };
   blockedReason?: string;
   claimDigest?: string | null;
   claimedEpoch?: number | null;
@@ -55,6 +63,10 @@ type Completion = BuiltinEvidence & {
   receipt: string;
   acceptedSeq: number;
 };
+
+/** Still waiting for a decision, a dispatch or a result. */
+export const unresolved = (tool: Pick<Job, 'status'>) =>
+  ['pending', 'approved', 'claimed'].includes(tool.status);
 
 export const actionKey = (id: string) => taskId('tool', id);
 export const dispatchKey = (id: string) => taskId('dispatch-tool', id);
@@ -206,44 +218,63 @@ export async function copyTransferredTool(
   ]);
 }
 
+/**
+ * - `due`: past the current deadline, for a decision or for the result.
+ * - `wait`: the turn stopped waiting. A request that can still be answered stays.
+ * - `all`: no longer executable, whatever its deadline.
+ */
+export type ExpiryMode = 'all' | 'due' | 'wait';
+
+/** Returns the tools closed now, and those an earlier attempt closed without
+ * a result. Without ids, the whole turn has ended. */
 export async function expireTools(
   db: LobeChatDatabase,
   turnId: string,
   ids?: string[],
-  force = false,
+  { mode = 'due', notice }: { mode?: ExpiryMode; notice?: string } = {},
 ) {
   const store = records(db, turnId);
   const now = new Date();
-  const closed = (await store.list<StoredTool>('tool', ids))
+  const owned = (await store.list<StoredTool>('tool', ids)).filter(
+    ({ data }) => data.ownerTurn === turnId,
+  );
+  const closed = owned
     .filter(
       ({ data: r }) =>
-        r.ownerTurn === turnId &&
-        ['pending', 'approved', 'claimed'].includes(r.status) &&
-        (!ids || force || new Date(r.deadline) <= now),
+        unresolved(r) &&
+        (!ids ||
+          mode === 'all' ||
+          (mode === 'wait' && r.status !== 'pending') ||
+          new Date(r.deadline) <= now),
     )
-    .map((r) => ({
-      ...r,
-      data: {
-        ...r.data,
-        updatedAt: now,
-        version: r.data.version + 1,
-        status: (r.data.status === 'claimed'
-          ? 'unknown'
-          : ids
-            ? 'expired'
-            : 'cancelled') as LoopActionStatus,
-      },
-    }));
+    .map((r) => {
+      const status: LoopActionStatus =
+        r.data.status === 'claimed' ? 'unknown' : ids ? 'expired' : 'cancelled';
+      return {
+        ...r,
+        data: {
+          ...r.data,
+          blockedContent: status === 'unknown' ? notices.unknown : (notice ?? notices[status]),
+          status,
+          updatedAt: now,
+          version: r.data.version + 1,
+        },
+      };
+    });
   await store.mutate(
     closed.map(({ id, version, data }) => ({ collection: 'tool', id, version, data })),
   );
+  const repeated = owned.filter(
+    ({ data }) => ['cancelled', 'expired', 'unknown'].includes(data.status) && !data.receipt,
+  );
+  const all = [...closed, ...repeated];
   await closeReviews(
     db,
     turnId,
-    closed.map((r) => r.id),
+    all.map((r) => r.id),
     !!ids,
   );
-  return closed.map(hydrate);
+  return all.map(hydrate);
 }
 
 function owned(owner: TaskOwner, job: TaskOwner) {

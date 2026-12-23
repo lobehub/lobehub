@@ -280,24 +280,30 @@ describe('grant revision', () => {
         register(turn, registration),
       );
       expect(old.actions[0].status).toBe('expired');
-      await expect(
-        withLockedTurn(db, deployment, turnId, (turn) =>
-          claim(
-            turn,
-            deployment,
-            create(ClaimRequestSchema, {
-              turnId,
-              epoch: acquired.epoch,
-              actionId,
-              claimId: 'claim',
-              argsDigest,
-              version: 2n,
-              executor: tool.executor,
-              target: tool.target,
-            }),
-          ),
+      const claimed = withLockedTurn(db, deployment, turnId, (turn) =>
+        claim(
+          turn,
+          deployment,
+          create(ClaimRequestSchema, {
+            turnId,
+            epoch: acquired.epoch,
+            actionId,
+            claimId: 'claim',
+            argsDigest,
+            version: 2n,
+            executor: tool.executor,
+            target: tool.target,
+          }),
         ),
-      ).rejects.toThrow();
+      );
+      // An approved call that was closed since is reported, not dispatched.
+      if (status === 'approved')
+        await expect(claimed).resolves.toMatchObject({
+          action: { status: 'expired', version: 3n },
+          alreadyDispatched: true,
+          grant: '',
+        });
+      else await expect(claimed).rejects.toThrow();
       expect((await read()).dispatchedAt).toBeNull();
       const changes = (
         await records(db, turnId).list<Parameters<typeof confirmGrants>[2]>('grant')

@@ -1,4 +1,5 @@
 import { clone } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
@@ -12,15 +13,16 @@ import { listTurnTools } from './execution/toolRequests';
 import { instructionVersion } from './frozenContext';
 import { storePlan, switchRoute, unappliedSwitch } from './plan';
 import { reproject } from './rebuild';
-import { bindToolGrants, recordPlanChange, version } from './sources';
+import { bindToolGrants, PlanChanged, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
 import type { Activation } from './toolActivation';
+import { notices } from './toolNotices';
 import { readPlanBundle } from './transaction';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
 async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
   const pending = (await listTurnTools(turn.db, turn.row.id)).filter(
-    (row) => row.status === 'pending' || row.status === 'approved',
+    (row) => ['approved', 'expired', 'pending'].includes(row.status) && !row.dispatchedAt,
   );
   const stale = pending.flatMap((row) => {
     const proposal = decode(ProposalSchema, row.proposal);
@@ -33,7 +35,7 @@ async function expireChangedGrants(turn: LockedTurn, plan: Plan) {
       ? []
       : [row.id];
   });
-  if (stale.length) await expireAction(turn, stale, true);
+  if (stale.length) await expireAction(turn, stale, { mode: 'all', notice: notices.changed });
 }
 
 export async function refreshPlan(
@@ -105,8 +107,26 @@ export async function refreshPlan(
   };
   sources.projectedModel = [previous.route.provider, previous.route.model];
   sources.snapshot = snapshot;
+  // Close the affected calls first. If this attempt is interrupted, the plan is
+  // still outdated and the next refresh finishes closing them.
+  await expireChangedGrants(turn, plan);
   await recordPlanChange(db, row.id, plan, sources, state.acceptedSeq, previous);
   await storePlan(db, row.id, state.branchId, plan, undefined, sources);
-  if (plan.versions.tools !== previous.versions.tools) await expireChangedGrants(turn, plan);
   return plan;
+}
+
+/** The plan a tool call is checked against. A setting can change while the
+ * model is answering. That must not end the turn, so apply the change here. The
+ * worker learns the new versions with its next request. */
+export async function refreshedPlan(turn: LockedTurn) {
+  const bundle = await readPlanBundle(turn);
+  if (!bundle.changed) return { ...bundle, previous: undefined };
+  // A delegate owns the inputs it was started with.
+  if (turn.state.external || bundle.plan.delegatedCall || !turn.deployment) throw new PlanChanged();
+  const previous = bundle.plan;
+  await refreshPlan(turn, turn.deployment, undefined, bundle);
+  const current = await readPlanBundle(turn);
+  // Another change arrived meanwhile. The caller can repeat the request.
+  if (current.changed) throw new ConnectError('PLAN_CHANGED', Code.Aborted);
+  return { ...current, previous };
 }

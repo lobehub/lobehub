@@ -156,6 +156,89 @@ describe('business history after execution records expire', () => {
       'steer',
     ]);
   });
+  describe('an outcome that arrived after its turn had ended', () => {
+    const at = (seconds: number) => new Date(1_700_000_000_000 + seconds * 1000);
+    const update = 'Tool update for inspect (spine-call): declined';
+    type Row = Partial<typeof messages.$inferInsert> & { role: string; id: string };
+    /** Turn 1 leaves the call pending. Turns 2 and 3 follow in the same topic. */
+    async function conversation(closedAt: number | undefined, extra: Row[] = []) {
+      await complete('declined', true);
+      const loopAction = {
+        actionId,
+        toolName: call.name,
+        ownerTurn: turnId,
+        version: closedAt ? 2 : 1,
+        status: closedAt ? 'rejected' : 'pending',
+        ...(closedAt && { closedAtMs: at(closedAt).getTime() }),
+      };
+      await db
+        .update(messages)
+        .set({ metadata: { loopAction, loopAck: ack, operationId: turnId } })
+        .where(eq(messages.id, id));
+      for (const key of [assistantMessageId, 'msg_spine_done'])
+        await db
+          .update(messages)
+          .set({ metadata: { operationId: turnId } })
+          .where(eq(messages.id, key));
+      const rows: Row[] = [
+        { id: 'user-2', role: 'user', createdAt: at(20) },
+        ...extra,
+        {
+          id: 'reply-2',
+          role: 'assistant',
+          createdAt: at(21),
+          metadata: { operationId: 'turn-2' },
+        },
+        { id: 'user-3', role: 'user', createdAt: at(40) },
+      ];
+      let parentId = 'msg_spine_done';
+      for (const row of rows) {
+        await db.insert(messages).values({ ...scope, content: row.id, parentId, ...row });
+        parentId = row.id;
+      }
+    }
+    const input = async (head: string, turn = {}) =>
+      (await loadSpine({ db, row: { ...scope, ...turn }, state: {} }, plan, head)).map(
+        (message) => message.content,
+      );
+    const before = ['inspect', '', ack, 'answer'];
+
+    it('is reported once, at the first turn that started afterwards', async () => {
+      await conversation(10);
+      const second = await input('user-2');
+      expect(second).toEqual([...before, update, 'user-2']);
+      const third = await input('user-3');
+      expect(third).toEqual([...second, 'reply-2', 'user-3']);
+    });
+
+    it('does not change the input of a turn that had already started', async () => {
+      const steer = { id: 'steer', role: 'user', createdAt: at(35), metadata: { steer: true } };
+      await conversation(30, [steer]);
+      expect(await input('user-2')).toEqual([...before, 'user-2']);
+      expect(await input('user-3')).toEqual([
+        ...before,
+        'user-2',
+        'steer',
+        'reply-2',
+        update,
+        'user-3',
+      ]);
+    });
+
+    it('stays pending until there is an outcome', async () => {
+      await conversation(undefined);
+      expect(await input('user-3')).toEqual([...before, 'user-2', 'reply-2', 'user-3']);
+    });
+
+    it('reaches an approved continuation unless its own worker delivers it', async () => {
+      await conversation(10);
+      const continuation = { startedAt: at(15) };
+      const tail = 'msg_spine_done';
+      expect(await input(tail, { id: 'turn-x', ...continuation })).toEqual([...before, update]);
+      expect(await input(tail, { id: turnId, ...continuation })).toEqual(before);
+      expect(await input(tail, { id: 'turn-x', startedAt: at(5) })).toEqual(before);
+    });
+  });
   it('uses the failure body and keeps structured error details private', async () => {
     await complete('read failed', false, false);
     expect((await read())[2].content).toBe('read failed');

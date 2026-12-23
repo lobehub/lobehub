@@ -1,5 +1,6 @@
+import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
 import type { ChatToolPayload, ToolIntervention } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { link, toolCardId } from '@/database/models/agentTurn/messageLinks';
 import { agentOperations, messagePlugins, messages } from '@/database/schemas';
@@ -76,11 +77,18 @@ function cardWhere(
   );
 }
 
-export async function openToolCard(turn: LockedTurn, action: StoredAction, tool: ToolDefinition) {
+/** A call can name a tool that was never offered or is no longer available. */
+function toolIdentity(name: string, tool?: ToolDefinition) {
+  if (tool) return { identifier: tool.namespace, apiName: tool.apiName };
+  const [identifier, apiName] = name.split(PLUGIN_SCHEMA_SEPARATOR);
+  return { identifier, apiName: apiName || name };
+}
+
+export async function openToolCard(turn: LockedTurn, action: StoredAction, tool?: ToolDefinition) {
   const { row, state, db } = turn;
   if (!row.topicId || state.external || state.accessRevoked) return;
   const p = decode(ProposalSchema, action.proposal);
-  if (!p.call || p.call.name !== tool.name || row.id !== action.ownerTurn) fenced();
+  if (!p.call || (tool && p.call.name !== tool.name) || row.id !== action.ownerTurn) fenced();
   const id = toolCardId(action.id);
   const [prior] = await db
     .select({ id: messages.id })
@@ -91,7 +99,7 @@ export async function openToolCard(turn: LockedTurn, action: StoredAction, tool:
   const pending = action.status === 'pending';
   const denied = action.status === 'limited' || action.status === 'rejected';
   const intervention: ToolIntervention | undefined =
-    pending || denied
+    (pending || denied) && !action.blockedError
       ? {
           operationId: row.id,
           runtimeType: 'server',
@@ -130,9 +138,9 @@ export async function openToolCard(turn: LockedTurn, action: StoredAction, tool:
   await db.insert(messagePlugins).values({
     id,
     toolCallId: p.call.id,
-    identifier: tool.namespace,
-    apiName: tool.apiName,
+    ...toolIdentity(p.call.name, tool),
     arguments: p.call.argumentsJson,
+    error: action.blockedError,
     type: toolType(tool),
     userId: row.userId,
     workspaceId: row.workspaceId,
@@ -158,11 +166,20 @@ export async function closeToolCard(
       content: action.blockedContent,
       updatedAt: new Date(),
       metadata: sql`coalesce(${messages.metadata},'{}'::jsonb)||${JSON.stringify({
-        loopAction: cardLink(action),
+        // An approval continues. Every other decision or expiry is final.
+        loopAction: {
+          ...cardLink(action),
+          ...(action.status !== 'approved' && { closedAtMs: Date.now() }),
+        },
         loopDecision: decision,
       })}::jsonb`,
     })
-    .where(cardWhere(turn, action))
+    .where(
+      and(
+        cardWhere(turn, action),
+        sql`coalesce((${messages.metadata}#>>'{loopAction,version}')::int,0)<${action.version}`,
+      ),
+    )
     .returning({ id: messages.id });
   if (!card) {
     if (decision) fenced();
@@ -204,7 +221,7 @@ export async function finishToolCard(
   const elapsed = Number(receipt.finishedAtMs - receipt.startedAtMs);
   const duration = typeof raw?.executionTime === 'number' ? raw.executionTime : elapsed;
   const fields = {
-    loopAction: cardLink(action),
+    loopAction: { ...cardLink(action), closedAtMs: Date.now() },
     toolExecutionTimeMs: Math.max(0, duration),
     toolResultSuccess: receipt.status === 'completed' && raw?.success !== false,
     toolResultStop: raw?.stop === true,
@@ -258,6 +275,29 @@ export async function finishToolCard(
       .where(eq(agentOperations.id, row.id));
     await writeState(turn, { ...turn.state, lastHeartbeatMs: now.getTime() });
   }
+}
+
+/** The card starts with the acknowledgement for a pending call. A turn that
+ * waited, or a decision that came quickly, gave the model the result instead.
+ * Later turns must repeat what this model actually received. */
+export async function settleAcknowledgements(turn: LockedTurn, inputs: ModelMessage[]) {
+  const direct = inputs.flatMap((message) => {
+    const [id, version, extra] = message.id.split('/');
+    // Only the first version of a call is ever pending.
+    return message.role === 'tool' && !extra && Number(version) > 1 ? [toolCardId(id)] : [];
+  });
+  if (!direct.length || !turn.row.topicId) return;
+  await turn.db
+    .update(messages)
+    .set({ metadata: sql`${messages.metadata}-'loopAck'` })
+    .where(
+      and(
+        inArray(messages.id, direct),
+        eq(messages.topicId, turn.row.topicId),
+        eq(messages.role, 'tool'),
+        sql`${messages.metadata} ? 'loopAck'`,
+      ),
+    );
 }
 
 // The original card was updated when the receipt was accepted. This read

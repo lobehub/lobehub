@@ -229,10 +229,17 @@ describe('tool receipts across ownership changes', () => {
     ).toHaveLength(1);
     await changeTool(db, 'approve', { status: 'claimed' }, turnId);
     expect(await expireTools(db, turnId, ['sibling'])).toEqual([]);
-    expect(await expireTools(db, turnId, ['sibling'], true)).toMatchObject([
+    expect(await expireTools(db, turnId, ['sibling'], { mode: 'all' })).toMatchObject([
       { id: 'sibling', status: 'expired' },
     ]);
-    expect(await expireTools(db, turnId)).toMatchObject([{ id: 'approve', status: 'unknown' }]);
+    // The closed sibling has no result, so a retry can finish its card.
+    const rest = await expireTools(db, turnId);
+    expect(new Map(rest.map(({ id, status }) => [id, status]))).toEqual(
+      new Map([
+        ['approve', 'unknown'],
+        ['sibling', 'expired'],
+      ]),
+    );
     const reviews = await db
       .select()
       .from(agentInterventions)

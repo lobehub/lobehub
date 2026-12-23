@@ -100,5 +100,6 @@ export async function loadPromptHistory(
       if (timestamp) message.parts.push(timestamp);
     }
   }
-  return { rows, history: extended ? replayToolEvents(rows, history) : history };
+  const receiver = row.id ? { id: row.id, startedAt: row.startedAt } : undefined;
+  return { rows, history: extended ? replayToolEvents(rows, history, receiver) : history };
 }

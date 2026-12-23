@@ -1,13 +1,16 @@
+import { create } from '@bufbuild/protobuf';
 import type { LoopHandoff } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
 import { expireAction } from './actions';
-import { readTool } from './execution/toolRequests';
+import { readTool, type StoredTool, unresolved } from './execution/toolRequests';
 import { readWait } from './execution/waits';
+import { appendCommand } from './inbox';
 import { change } from './mutation';
-import { type LockedTurn } from './state';
+import { type LockedTurn, sha256 } from './state';
 import { controlledTurn } from './transaction';
 import { acknowledge, alarmId, schedule } from './work';
 
@@ -34,11 +37,10 @@ export function scheduleWait(turn: LockedTurn, parkId: string, deadline: Date) {
 }
 export async function scheduleDeadlines(
   turn: LockedTurn,
-  jobs: { id: string; status: string; deadline: Date }[],
+  jobs: Pick<StoredTool, 'deadline' | 'id' | 'status'>[],
 ) {
   for (const job of jobs)
-    if (['pending', 'approved', 'claimed'].includes(job.status))
-      await alarm(turn, job.deadline, { kind: 'action', actionId: job.id });
+    if (unresolved(job)) await alarm(turn, job.deadline, { kind: 'action', actionId: job.id });
 }
 
 // The due index is only a candidate list. After a transfer the current owner
@@ -64,12 +66,28 @@ export async function deliverDeadline(
           return;
         const wait = await readWait(turn.db, turnId);
         if (!wait?.active || wait.parkId !== alarm.parkId) throw new Error('Missing wait receipt');
-        await expireAction(turn, wait.waitFor, true);
+        const closed = await expireAction(turn, wait.waitFor, { mode: 'wait' });
+        // The turn ran out of time while a request can still be answered.
+        // Keep the request and let the worker finish the turn.
+        if (!closed.length) {
+          const commandId = 'wake:' + alarm.parkId;
+          await appendCommand(
+            turn,
+            create(CommandSchema, { commandId, kind: 'invalidate' }),
+            sha256(commandId),
+          );
+        }
       },
     );
   } else if (alarm?.kind === 'action') {
     const stored = await readTool(db, turnId, alarm.actionId);
-    if (!stored || !['pending', 'approved', 'claimed'].includes(stored.status)) return;
+    // An earlier attempt can have closed the call without finishing its card.
+    if (
+      !stored ||
+      stored.receipt ||
+      ['completed', 'failed', 'limited', 'rejected'].includes(stored.status)
+    )
+      return;
     const id = stored.ownerTurn;
     await controlledTurn(
       db,

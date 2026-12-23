@@ -28,6 +28,7 @@ import { deviceProcedure } from '@/server/routers/lambda/device/procedures';
 
 import { claim, makeReceipt, receiptChange, record, verifyGrant } from './actions';
 import { actionOwner, decisionOwner, lockAction } from './actionState';
+import { ConversationBusy } from './admissionError';
 import { recordBrowserTiming } from './browserTiming';
 import { decideProxy, proxyOwner } from './code/ledger';
 import { contextSummary } from './contextSummary';
@@ -52,6 +53,8 @@ const read = aiAgentBaseProcedure.use(async ({ next }) => {
   const result = await next();
   if (result.ok || !(result.error.cause instanceof ConnectError)) return result;
   const { code } = result.error.cause;
+  if (result.error.cause instanceof ConversationBusy)
+    throw new TRPCError({ code: 'CONFLICT', message: result.error.cause.rawMessage });
   if ([Code.AlreadyExists, Code.FailedPrecondition, Code.Aborted].includes(code))
     throw new TRPCError({ code: 'CONFLICT' });
   if (code === Code.PermissionDenied) throw new TRPCError({ code: 'FORBIDDEN' });
