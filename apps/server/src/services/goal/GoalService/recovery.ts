@@ -139,7 +139,16 @@ export const recoverAbandonedTask = async (
     return true;
   });
   if (!reclaimed) return undefined;
-  await endRunMeter({ lost: true, operationId, reason: 'abandoned', userId: ctx.userId });
+  // In a Workspace the run can belong to another member than the goal's owner.
+  const operation = await new AgentOperationModel(ctx.db, ctx.userId, ctx.workspaceId).findById(
+    operationId,
+  );
+  await endRunMeter({
+    lost: true,
+    operationId,
+    reason: 'abandoned',
+    userId: operation?.userId ?? ctx.userId,
+  });
 
   return ctx.recoverLostRun(graph, nodeId, task, effects);
 };

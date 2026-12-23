@@ -7,8 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeHeterogeneousAgent } from '../transports/hetero/heterogeneousAgentExecutor';
 import {
   claimLocalRunFee,
-  LOCAL_RUN_FEE_HOLD_TIMEOUT_MS,
-  LOCAL_RUN_MEASURE_TIMEOUT_MS,
   type LocalRunFeeClaim,
   settleLocalRunFee,
 } from '../transports/hetero/localRunFee';
@@ -356,21 +354,24 @@ describe('heterogeneousAgentExecutor run fee', () => {
     logged.mockRestore();
   });
 
-  it('gives a continuation less time to be measured than a fee to be held', async () => {
-    const timeout = vi.spyOn(AbortSignal, 'timeout');
+  it('starts a continuation without waiting for its measurement, and ends it when the answer is late', async () => {
+    let answer!: (value: { feeId: string }) => void;
+    mockMeasure.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const context = { agentId: 'agent-1', scope: 'main', topicId: 'topic-1' } as const;
+    const claim: LocalRunFeeClaim = {};
 
-    for (const continuesRun of [true, false]) {
-      const claim: LocalRunFeeClaim = {};
-      await claimLocalRunFee(claim, { context, continuesRun });
-      clearInterval(claim.heartbeat);
-    }
+    await expect(claimLocalRunFee(claim, { context, continuesRun: true })).resolves.toBeUndefined();
+    await settleLocalRunFee(claim, { aborted: false, failed: false });
+    expect(mockFinishFee).not.toHaveBeenCalled();
 
-    expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([
-      LOCAL_RUN_MEASURE_TIMEOUT_MS,
-      LOCAL_RUN_FEE_HOLD_TIMEOUT_MS,
-    ]);
-    timeout.mockRestore();
+    answer({ feeId: 'local_hetero_2_late' });
+    await vi.waitFor(() =>
+      expect(mockFinishFee).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ feeId: 'local_hetero_2_late', reason: 'done' }),
+        expect.anything(),
+      ),
+    );
+    expect(claim.heartbeat).toBeUndefined();
   });
 });
 
@@ -389,6 +390,23 @@ describe('local run heartbeat', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('reports a question asked before the run had its id', async () => {
+    let answer!: (value: { feeId: string }) => void;
+    mockMeasure.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const claim: LocalRunFeeClaim = {};
+    await claimLocalRunFee(claim, { context, continuesRun: true });
+    trackLocalRunWaiting(claim, event('agent_intervention_request'));
+    expect(mockHeartbeat).not.toHaveBeenCalled();
+
+    answer({ feeId: 'local_hetero_2_time' });
+    await claim.measuring;
+    expect(mockHeartbeat).toHaveBeenCalledExactlyOnceWith(
+      { feeId: 'local_hetero_2_time', waiting: true },
+      expect.anything(),
+    );
+    clearInterval(claim.heartbeat);
   });
 
   it('beats once a minute until the run settles, even when the server refuses it', async () => {

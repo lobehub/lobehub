@@ -1,9 +1,10 @@
 // @vitest-environment node
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agents } from '@lobechat/database/schemas';
+import { agents, topics, workspaceMembers, workspaces } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { ChatErrorType } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aiAgentRouter } from '../aiAgent';
@@ -125,6 +126,22 @@ describe('local heterogeneous run fee', () => {
       expect(meter.startAgentRunMeter).not.toHaveBeenCalled();
     },
   );
+
+  it('measures nothing for a Workspace topic when the request names no Workspace', async () => {
+    const [workspace] = await testDB
+      .insert(workspaces)
+      .values({ name: 'Meter', primaryOwnerId: userId, slug: `meter-${userId.slice(-8)}` } as any)
+      .returning({ id: workspaces.id });
+    await testDB
+      .insert(workspaceMembers)
+      .values({ role: 'viewer', userId, workspaceId: workspace.id });
+    await testDB.update(topics).set({ workspaceId: workspace.id }).where(eq(topics.id, topicId));
+
+    await caller().beginLocalHeteroRunFee({ topicId });
+
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+    expect(meter.startAgentRunMeter).not.toHaveBeenCalled();
+  });
 
   it('records the agent of a personal run only when it is the caller’s own', async () => {
     const otherUserId = await createTestUser(testDB);

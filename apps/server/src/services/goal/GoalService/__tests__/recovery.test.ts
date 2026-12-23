@@ -302,6 +302,10 @@ describe('GoalService', () => {
     await taskModel.updateStatus(created.taskId!, 'running');
 
     const endSpy = vi.spyOn(runMeterReport, 'endRunMeter').mockResolvedValue(undefined);
+    // The run of another member of the goal's Workspace.
+    vi.spyOn(AgentOperationModel.prototype, 'findById').mockResolvedValue({
+      userId: 'member-who-ran-it',
+    } as never);
 
     const recovered = await service.tick(graph.goal.id);
 
@@ -310,7 +314,7 @@ describe('GoalService', () => {
       lost: true,
       operationId: 'op-stale',
       reason: 'abandoned',
-      userId,
+      userId: 'member-who-ran-it',
     });
     expect(timeoutSpy).toHaveBeenCalledWith(created.taskId, 'topic-stale', 'timeout');
     expect(runSpy).toHaveBeenCalledWith({

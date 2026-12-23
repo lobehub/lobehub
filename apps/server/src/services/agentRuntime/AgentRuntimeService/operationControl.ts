@@ -155,7 +155,12 @@ export async function interruptOperation(
         new Date(Date.now() - DEAD_OPERATION_LEASE_MS),
       );
       if (retired)
-        await endRunMeter({ lost: true, operationId, reason: 'abandoned', userId: deps.userId });
+        await endRunMeter({
+          lost: true,
+          operationId,
+          reason: 'abandoned',
+          userId: operation.userId,
+        });
       return retired;
     }
     return false;

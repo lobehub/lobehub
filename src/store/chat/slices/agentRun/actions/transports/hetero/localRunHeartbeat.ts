@@ -45,6 +45,11 @@ export const trackLocalRunWaiting = (claim: LocalRunFeeClaim, event: AgentStream
   if (waitingFor.size > 0 !== wasWaiting) void sendHeartbeat(claim);
 };
 
-/** Repeats the run's sign of life; the caller clears the timer once the run settles. */
-export const startLocalRunHeartbeat = (claim: LocalRunFeeClaim) =>
-  setInterval(() => void sendHeartbeat(claim), LOCAL_RUN_HEARTBEAT_MS);
+/**
+ * Repeats the run's sign of life; the caller clears the timer once the run
+ * settles. A question asked before the run had its id is reported right away.
+ */
+export const startLocalRunHeartbeat = (claim: LocalRunFeeClaim) => {
+  if (claim.waitingFor?.size) void sendHeartbeat(claim);
+  return setInterval(() => void sendHeartbeat(claim), LOCAL_RUN_HEARTBEAT_MS);
+};

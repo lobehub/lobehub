@@ -281,6 +281,7 @@ describe('AgentRuntimeService', () => {
           id: 'op-dead',
           status: 'running',
           updatedAt,
+          userId: 'member-who-ran-it',
         } as Awaited<ReturnType<AgentOperationModel['findById']>>);
         settleStale.mockResolvedValue(true);
 
@@ -290,7 +291,11 @@ describe('AgentRuntimeService', () => {
         expect(staleBefore.getTime()).toBeGreaterThan(updatedAt.getTime());
         expect(staleBefore.getTime()).toBeLessThan(Date.now() - 5 * 60 * 1000);
         expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
-          expect.objectContaining({ lost: true, operationId: 'op-dead' }),
+          expect.objectContaining({
+            lost: true,
+            operationId: 'op-dead',
+            userId: 'member-who-ran-it',
+          }),
         );
       });
 

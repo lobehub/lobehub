@@ -50,7 +50,8 @@ interface StoppedState {
  * What an operation parked on deferred tools does meanwhile. It delegates to a
  * sub-agent or a background tool, whose time is the run's work. A tool the API
  * caller runs is not: the caller may answer in a second or in an hour. A batch
- * that has both waits too, and its sub-agents still count for themselves.
+ * that has both waits until the caller has answered (`resumeParkedClientTools`
+ * then reports the rest as delegated), and its sub-agents count for themselves.
  */
 const parkedOnTools = (state: StoppedState | undefined) =>
   state?.pendingToolsCalling?.some((tool) => tool.identifier === CALLER_TOOL_IDENTIFIER)

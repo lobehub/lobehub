@@ -21,10 +21,13 @@ const db = vi.hoisted(() => ({
   updateToolMessage: vi.fn(),
 }));
 
-const { finishAgentRunMeter } = vi.hoisted(() => ({ finishAgentRunMeter: vi.fn() }));
+const { finishAgentRunMeter, signalAgentRunMeter } = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(),
+  signalAgentRunMeter: vi.fn(),
+}));
 vi.mock('@/business/server/agent-run/runMeter', () => ({
   finishAgentRunMeter,
-  signalAgentRunMeter: vi.fn(),
+  signalAgentRunMeter,
 }));
 vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
   assertCanUseWorkspaceAgent: assertAgentUseMock,
@@ -111,6 +114,7 @@ describe('resumeParkedClientTools', () => {
       agentId: 'agt_1',
       interruption: { reason: 'client_tool_execution' },
       status: 'waiting_for_async_tool',
+      userId: 'user_1',
     });
     db.findToolMessageId.mockResolvedValue(null);
     db.tryResume.mockResolvedValue(true);
@@ -320,6 +324,12 @@ describe('resumeParkedClientTools', () => {
         callIds: ['call_1'],
         held: true,
         operationId: 'op_parked',
+      });
+      // The caller answered, so what is left is the run's own work.
+      expect(signalAgentRunMeter).toHaveBeenCalledWith({
+        operationId: 'op_parked',
+        state: 'delegating',
+        userId: 'user_1',
       });
     });
 

@@ -316,12 +316,12 @@ export class InterventionController {
       // racing terminal callback cannot settle the fee twice.
       if (settled) {
         await this.settleInterruptedRunFee(resolvedOperationId);
+        const row = await readOperationRow();
         await endRunMeter({
           operationId: resolvedOperationId,
           reason: 'interrupted',
-          userId: this.deps.userId,
+          userId: row?.userId ?? this.deps.userId,
         });
-        const row = await readOperationRow();
         await settleHeteroTrace({
           db: this.deps.db,
           keepSources: true,
@@ -533,7 +533,7 @@ export class InterventionController {
         status: 'interrupted',
       });
     }
-    await endRunMeter({ operationId, reason: 'interrupted', userId: this.deps.userId });
+    await endRunMeter({ operationId, reason: 'interrupted', userId: operation.userId });
 
     // A group member stopped on its approval never reaches its own completion,
     // so its bridge never fires and the supervisor stays parked on the member
