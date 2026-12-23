@@ -7,6 +7,8 @@ import { Code } from '@connectrpc/connect';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveDeviceAgentRunAccountDefault } from '@/business/server/deviceAgentRunAccount';
+import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agentOperations,
@@ -72,6 +74,12 @@ vi.mock('./capabilities', async (importOriginal) => ({
       'hetero.v1',
     ]),
   ),
+}));
+vi.mock('@/business/server/deviceAgentRunAccount', () => ({
+  resolveDeviceAgentRunAccountDefault: vi.fn(),
+}));
+vi.mock('@/business/server/deviceAgentRunCredential', () => ({
+  resolveDeviceAgentRunCredential: vi.fn(),
 }));
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
@@ -351,6 +359,74 @@ describe('device-owned external sampling', () => {
     } finally {
       signer.mockRestore();
     }
+  });
+  describe('with a coding plan the user picked', () => {
+    const credential = {
+      provider: 'codex' as const,
+      secret: {
+        baseUrl: 'https://relay.invalid/v1',
+        expiresAt: '2999-01-01T00:00:00.000Z',
+        token: 'plan-run-token',
+        type: 'openai-relay' as const,
+      },
+    };
+    beforeEach(() => {
+      vi.mocked(resolveDeviceAgentRunAccountDefault).mockResolvedValue(null);
+      vi.mocked(resolveDeviceAgentRunCredential).mockReset().mockResolvedValue(credential);
+    });
+    afterEach(() => {
+      vi.mocked(resolveDeviceAgentRunAccountDefault).mockReset();
+      vi.mocked(resolveDeviceAgentRunCredential).mockReset();
+    });
+
+    it('hands its credential to the claiming device and stores it nowhere', async () => {
+      const { submit, turnId, event } = await begin();
+      await db
+        .update(topics)
+        .set({
+          metadata: sql`${topics.metadata} || ${JSON.stringify({ heteroRunAccount: { accountId: 'plan-1', deviceId } })}::jsonb`,
+        })
+        .where(eq(topics.id, topicId));
+      expect(await submit({ acceptsLogin: true, mode: 'claim' })).toMatchObject({
+        login: { runCredential: credential },
+      });
+      expect(resolveDeviceAgentRunCredential).toHaveBeenCalledExactlyOnceWith({
+        accountId: 'plan-1',
+        agentId,
+        agentType: 'codex',
+        deviceId,
+        operationId: turnId,
+        userId,
+      });
+      expect(await submit({ mode: 'probe' })).not.toHaveProperty('login');
+      const [op] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+      expect(op.metadata).toMatchObject({ runAccount: { purchaseId: 'plan-1', source: 'plan' } });
+      const stored = [...runtimeFixture.values.get(turnId)!.values()].map((item) =>
+        Buffer.from(item.data).toString(),
+      );
+      const rows = await db.select().from(topics).where(eq(topics.id, topicId));
+      expect(JSON.stringify([op, rows, stored])).not.toContain('plan-run-token');
+      await submit({ events: [event(1, 'stream_start', { newStep: false })], mode: 'batch' });
+      expect(await submit({ acceptsLogin: true, mode: 'claim' })).not.toHaveProperty('login');
+    });
+
+    it.each([
+      ['the device would run on another login instead', {}, undefined],
+      ['its credential cannot be issued', { acceptsLogin: true }, new Error('plan-run-token')],
+    ])('ends the run before it starts when %s', async (_name, input, failure) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { submit, commit, turnId } = await begin();
+      if (failure) vi.mocked(resolveDeviceAgentRunCredential).mockRejectedValue(failure);
+      const reply = await submit({ ...input, mode: 'claim' });
+      expect(reply).toMatchObject({ finishReason: 'error', sourceSeq: 0 });
+      expect(JSON.stringify([reply, warn.mock.calls])).not.toContain('plan-run-token');
+      expect(await submit({ ...input, mode: 'claim' })).not.toHaveProperty('login');
+      expect((await readTool(db, turnId, actionId))!.receipt).toBeTruthy();
+      await commit('error');
+      const [op] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+      expect(op.status).toBe('error');
+      warn.mockRestore();
+    });
   });
   it('rechecks attachment membership before issuing fresh URLs on a claim retry', async () => {
     const signer = vi

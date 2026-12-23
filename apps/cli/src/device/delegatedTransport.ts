@@ -6,10 +6,12 @@ import {
   normalizeDeviceGatewayUrl,
 } from '@lobechat/device-gateway-client';
 import { getEventScope } from '@lobechat/heterogeneous-agents';
+import type { ClaudeCodeAccountRouting } from '@lobechat/heterogeneous-agents/quota';
 import {
   applyTextSnapshot,
   isSequencedSnapshot,
 } from '@lobechat/heterogeneous-agents/textSnapshot';
+import type { AgentRunCredential } from '@lobechat/types';
 import { z } from 'zod';
 
 import { type SteeringRequest, steeringResult } from './delegatedSteering';
@@ -17,7 +19,13 @@ import { type SteeringRequest, steeringResult } from './delegatedSteering';
 const finish = z.enum(['stop', 'error', 'interrupted']);
 export type Finish = z.infer<typeof finish>;
 const imageRef = z.object({ id: z.string().min(1), url: z.url({ protocol: /^https?$/ }) });
+// The device control package validates what is inside before anything runs.
+const login = z.object({
+  claudeAccountRouting: z.custom<ClaudeCodeAccountRouting>().optional(),
+  runCredential: z.custom<AgentRunCredential>().optional(),
+});
 const ack = z.object({
+  login: login.optional(),
   attachments: z
     .object({
       images: z.array(imageRef),
@@ -123,10 +131,10 @@ export class DelegatedTransport {
     this.closed = true;
   }
   async claim() {
-    const result = await this.post({ mode: 'claim' });
+    const result = await this.post({ acceptsLogin: true, mode: 'claim' });
     if (result.stopRequested || result.sourceSeq || result.finishReason || !result.topicId)
       throw new Error('External run is closed');
-    return { attachments: result.attachments, topicId: result.topicId };
+    return { attachments: result.attachments, login: result.login, topicId: result.topicId };
   }
   async steering(body: SteeringRequest) {
     const ack = await this.post(body);
