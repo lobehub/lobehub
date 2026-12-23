@@ -2,7 +2,6 @@ import { AccordionRoot } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 
 import { ChannelSection } from '@/business/client/channel/ChannelList';
-import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import { type TopicListScopeAgent } from '@/features/AgentSidebar/Topic/TopicListScope';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -23,17 +22,15 @@ interface SidebarSectionsProps {
   coordinatorAgent?: TopicListScopeAgent;
   coordinatorAgentId: string;
   projectId: string;
+  /** Off for a project that talks in its default channel: it starts no topics. */
+  showTopics: boolean;
 }
 
-/**
- * The project's Channels, collapsible and remembered per project. A project that talks in its
- * default channel starts no topics, so its topic list is left out; without one they show below.
- */
+/** The project's Channels above its topics, each collapsible and remembered per project. */
 const SidebarSections = memo<SidebarSectionsProps>(
-  ({ coordinatorAgent, coordinatorAgentId, projectId }) => {
+  ({ coordinatorAgent, coordinatorAgentId, projectId, showTopics }) => {
     const sections = useGlobalStore(systemStatusSelectors.projectSidebarSections(projectId));
     const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
-    const defaultChannel = useProjectDefaultChannel(projectId, coordinatorAgentId);
 
     const expandedKeys = useMemo(() => {
       const resolved = { ...DEFAULT_EXPANDED, ...sections };
@@ -57,7 +54,7 @@ const SidebarSections = memo<SidebarSectionsProps>(
         }}
       >
         <ChannelSection itemKey={ProjectSidebarKey.Channels} projectId={projectId} />
-        {!defaultChannel.loading && !defaultChannel.channelId && (
+        {showTopics && (
           <ProjectDirectoryTopics
             coordinatorAgent={coordinatorAgent}
             coordinatorAgentId={coordinatorAgentId}

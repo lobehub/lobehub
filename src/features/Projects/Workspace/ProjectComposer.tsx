@@ -5,7 +5,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useSize } from 'ahooks';
 import { PlusIcon } from 'lucide-react';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -106,8 +106,14 @@ const styles = stylex.create({
 
 const actionBarStyle = { paddingBlockEnd: ACTION_BAR_INSET, paddingInline: ACTION_BAR_INSET };
 
+/** Someone asked for the composer (the onboarding card's first chat): bring it into view. */
+export interface ProjectComposerRequest {
+  at: number;
+}
+
 interface ProjectComposerProps {
   detail: ProjectDetail;
+  request?: ProjectComposerRequest;
 }
 
 /**
@@ -116,13 +122,20 @@ interface ProjectComposerProps {
  * project agent (the main agent unless another is picked). Tasks are created
  * on the project's task page, so the composer only starts conversations.
  */
-const ProjectComposer = memo<ProjectComposerProps>(({ detail }) => {
+const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
   const { project } = detail;
+  const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('project');
   const { t: tHome } = useTranslation('home');
   const trayRef = useRef<HTMLDivElement>(null);
   const traySize = useSize(trayRef);
   const compact = !!traySize && traySize.width < COMPACT_TRAY_WIDTH;
+  useEffect(() => {
+    if (!request) return;
+    const container = containerRef.current;
+    container?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    container?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+  }, [request]);
   const agents = useMemo(() => projectComposerAgents(detail), [detail]);
   const [pickedAgentId, setPickedAgentId] = useState<string>();
   // A pick that left the project (disabled or removed) falls back to the main agent.
@@ -203,7 +216,7 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail }) => {
   );
 
   return (
-    <div>
+    <div ref={containerRef}>
       <div ref={trayRef} {...stylex.props(styles.trayFrame)}>
         <Flexbox
           horizontal
