@@ -58,14 +58,16 @@ function extractProviderErrorMessage(err: unknown): string | undefined {
 export interface LobeCloudflareParams {
   apiKey?: string;
   baseURLOrAccountID?: string;
+  fetch?: typeof fetch;
 }
 
 export class LobeCloudflareAI implements LobeRuntimeAI {
   baseURL: string;
   accountID: string;
   apiKey?: string;
+  private requestFetch: LobeCloudflareParams['fetch'];
 
-  constructor({ apiKey, baseURLOrAccountID }: LobeCloudflareParams = {}) {
+  constructor({ apiKey, baseURLOrAccountID, fetch }: LobeCloudflareParams = {}) {
     if (!baseURLOrAccountID) {
       throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
     }
@@ -83,6 +85,7 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
       this.baseURL = fillUrl(baseURLOrAccountID);
     }
     this.apiKey = apiKey;
+    this.requestFetch = fetch;
   }
 
   async chat(payload: ChatStreamPayload, options?: ChatMethodOptions): Promise<Response> {
@@ -106,7 +109,8 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      const send = this.requestFetch ?? fetch;
+      response = await send(url, {
         body: JSON.stringify(requestPayload),
         headers: { 'Content-Type': 'application/json', ...headers },
         method: 'POST',

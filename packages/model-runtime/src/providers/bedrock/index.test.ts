@@ -59,6 +59,17 @@ describe('LobeBedrockAI', () => {
       expect(instance.region).toBe('us-west-2');
     });
 
+    it.each([
+      { accessKeyId: 'test-access-key-id', accessKeySecret: 'test-access-key-secret' },
+      { apiKey: 'test-api-key' },
+    ])('should hand its client to configureClient', (credentials) => {
+      const configureClient = vi.fn();
+
+      const instance = new LobeBedrockAI({ ...credentials, configureClient });
+
+      expect(configureClient).toHaveBeenCalledExactlyOnceWith(instance['client']);
+    });
+
     it('should use default region if not provided', () => {
       const instance = new LobeBedrockAI({
         accessKeyId: 'test-access-key-id',

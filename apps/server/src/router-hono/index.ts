@@ -7,7 +7,7 @@ import { honoExtensions } from '@/server/router-hono/extensions';
 import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
-import { agentLoop } from './agentLoop';
+import { agentLoop, loopModelGateway } from './agentLoop';
 import agentLoopApi from './agentLoopApi';
 import composio from './composio';
 import device from './device';
@@ -47,6 +47,7 @@ export const routeTemplates = [
   '/lobehub.loop.v1.TraceService/[...route]',
   '/lobehub.loop.v1.LeaseService/[...route]',
   '/lobehub.loop.v1.AdapterService/[...route]',
+  '/internal/llm/[protocol]',
   '/api/loop/v1/[...route]',
   '/api/agent/[[...route]]',
   '/api/acceptance-review/[...route]',
@@ -78,6 +79,7 @@ app.post('/lobehub.loop.v1.ActionService/*', agentLoop);
 app.post('/lobehub.loop.v1.TraceService/*', agentLoop);
 app.post('/lobehub.loop.v1.LeaseService/*', agentLoop);
 app.post('/lobehub.loop.v1.AdapterService/*', agentLoop);
+app.post('/internal/llm/:protocol', loopModelGateway);
 
 // File routes come before the mounted apps so the hosted build can claim paths under them.
 app.use('/oidc/*', oidcSignInGate());

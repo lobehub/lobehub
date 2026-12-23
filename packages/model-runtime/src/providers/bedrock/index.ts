@@ -96,6 +96,11 @@ export interface LobeBedrockAIParams {
   accessKeyId?: string;
   accessKeySecret?: string;
   apiKey?: string;
+  /**
+   * Add middleware to the AWS client. The SDK signs the request it serialized itself, so a caller
+   * that has to send other bytes must replace them before signing, which a `fetch` cannot do.
+   */
+  configureClient?: (client: BedrockRuntimeClient) => void;
   id?: string;
   maxRetries?: number;
   modelIdMapping?: Record<string, string>;
@@ -132,6 +137,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
         region: this.region,
         token: { token: apiKey },
       });
+      options.configureClient?.(this.client);
       return;
     }
 
@@ -147,6 +153,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       },
       region: this.region,
     });
+    options.configureClient?.(this.client);
   }
 
   async chat(payload: ChatStreamPayload, options?: ChatMethodOptions) {
