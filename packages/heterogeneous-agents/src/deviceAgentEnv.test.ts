@@ -47,6 +47,16 @@ describe('deviceAgentEnv', () => {
     ).toBeUndefined();
   });
 
+  it('drops the excluded keys, even when written with surrounding spaces', () => {
+    const env = { ' ANTHROPIC_API_KEY ': 'sk-agent', 'DISABLE_TELEMETRY': '1' };
+
+    expect(sanitizeDeviceAgentEnv(env, ['ANTHROPIC_API_KEY'])).toEqual({ DISABLE_TELEMETRY: '1' });
+    expect(sanitizeDeviceAgentEnv(env)).toEqual({
+      ANTHROPIC_API_KEY: 'sk-agent',
+      DISABLE_TELEMETRY: '1',
+    });
+  });
+
   it('detects secret-like keys accurately', () => {
     expect(isSecretEnvKey('DESIGN_CLI_TOKEN')).toBe(true);
     expect(isSecretEnvKey('ANTHROPIC_AUTH_TOKEN')).toBe(true);

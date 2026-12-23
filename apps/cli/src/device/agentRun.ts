@@ -188,7 +188,7 @@ function startHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   accountEnv: Record<string, string>,
   logger?: SpawnHeteroAgentRunLogger,
-  /** Inherited env keys that would outrank `accountEnv`'s credential. */
+  /** Inherited or agent-configured env keys that would outrank `accountEnv`'s credential. */
   unsetEnv: readonly string[] = [],
 ): Promise<AgentRunAckResult> {
   const {
@@ -277,7 +277,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
-        ...sanitizeDeviceAgentEnv(params.agentEnv),
+        ...sanitizeDeviceAgentEnv(params.agentEnv, unsetEnv),
         ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),

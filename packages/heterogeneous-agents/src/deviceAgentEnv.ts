@@ -42,16 +42,20 @@ export const isBlockedDeviceAgentEnvKey = (key: string): boolean =>
  * Filter `heterogeneousProvider.env` down to safe, non-empty agent-configured env vars
  * (such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and user-defined variables) suitable for
  * forwarding to a device run. Returns `undefined` when nothing remains.
+ *
+ * `excludeKeys` drops the keys that would outrank the credential selected for the run, so
+ * an API key in the agent's env cannot authenticate (and bill) in its place.
  */
 export const sanitizeDeviceAgentEnv = (
   env?: Record<string, string | undefined>,
+  excludeKeys: readonly string[] = [],
 ): Record<string, string> | undefined => {
   if (!env) return undefined;
 
   const result: Record<string, string> = {};
   for (const [rawKey, rawValue] of Object.entries(env)) {
     const key = rawKey.trim();
-    if (!key || isBlockedDeviceAgentEnvKey(key)) continue;
+    if (!key || isBlockedDeviceAgentEnvKey(key) || excludeKeys.includes(key)) continue;
     if (typeof rawValue !== 'string') continue;
     const value = rawValue.trim();
     if (!value) continue;
