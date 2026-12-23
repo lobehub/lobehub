@@ -74,6 +74,8 @@ export interface GroupedTopic {
 
 export interface TopicUserMemoryExtractRunState {
   error?: string;
+  /** Automatic extraction attempts in a row that failed since the last success. */
+  failedAttempts?: number;
   lastMessageAt?: string;
   lastRunAt?: string;
   messageCount?: number;
