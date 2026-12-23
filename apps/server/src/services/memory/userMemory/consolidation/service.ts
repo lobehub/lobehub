@@ -30,6 +30,7 @@ import {
   resolveRuntimeAgentConfig,
 } from '@/server/services/memory/userMemory/extract';
 
+import { getAutoMemoryRuntime } from '../auto/runtime';
 import {
   type ClassifiedItem,
   CLASSIFY_SCHEMA,
@@ -60,6 +61,8 @@ const ROUTE_TOP_CONTEXTS = 30;
 const ROUTE_RECENT_CONTEXTS = 10;
 
 export interface ConsolidationModelOverride {
+  /** The user did not ask for this run: it uses the deployment's own model and budget. */
+  automatic?: boolean;
   model?: string;
   provider?: string;
 }
@@ -102,7 +105,8 @@ export class MemoryConsolidationService {
   private readonly agentConfig: MemoryAgentConfig;
   private readonly runId: string;
   readonly model: UserMemoryConsolidationModel;
-  private runtime?: { model: string; runtime: ModelRuntime };
+  private readonly automatic: boolean;
+  private runtime?: { billing?: Record<string, unknown>; model: string; runtime: ModelRuntime };
   private embeddingRuntime?: { model: string; runtime: UserMemoryEmbeddingRuntime };
 
   constructor(
@@ -115,6 +119,7 @@ export class MemoryConsolidationService {
     this.db = db;
     this.userId = userId;
     this.runId = runId;
+    this.automatic = override?.automatic ?? false;
     this.agentConfig = {
       ...agentConsolidation,
       model: override?.model || agentConsolidation.model,
@@ -125,6 +130,10 @@ export class MemoryConsolidationService {
 
   private async getRuntime() {
     if (this.runtime) return this.runtime;
+    if (this.automatic) {
+      this.runtime = await getAutoMemoryRuntime(this.db, this.userId);
+      return this.runtime;
+    }
     // workspace-audit: intentionally personal-scoped. Memory belongs to the user, so provider
     // access resolves against the user's personal scope, as the persona writer does.
     const aiInfraRepos = new AiInfraRepos(this.db, this.userId, {});
@@ -165,7 +174,7 @@ export class MemoryConsolidationService {
     prompt: string,
     stage: string,
   ): Promise<T> {
-    const { model, runtime } = await this.getRuntime();
+    const { billing, model, runtime } = await this.getRuntime();
     const started = Date.now();
     const result = await runtime.generateObject(
       {
@@ -178,6 +187,7 @@ export class MemoryConsolidationService {
       },
       {
         metadata: {
+          ...billing,
           consolidationRunId: this.runId,
           consolidationStage: stage,
           trigger: RequestTrigger.Memory,
