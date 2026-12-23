@@ -5,16 +5,7 @@ import {
   usePptxCommands,
   usePptxCommandState,
 } from '@betteroffice/pptx-react';
-import {
-  ActionIcon,
-  type ActionIconProps,
-  ColorPicker,
-  Divider,
-  type DropdownItem,
-  DropdownMenu,
-  Flexbox,
-  Select,
-} from '@lobehub/ui';
+import { ActionIcon, ColorPicker, Divider, Flexbox, Select } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -25,21 +16,30 @@ import {
   ArrowRightIcon,
   BaselineIcon,
   BoldIcon,
+  CaseSensitiveIcon,
   CircleIcon,
   CopyIcon,
+  CornerDownRightIcon,
   DiamondIcon,
   FilePlus2Icon,
   ImageIcon,
   ItalicIcon,
+  LayoutDashboardIcon,
   LayoutTemplateIcon,
   type LucideIcon,
+  MinusIcon,
+  MoveRightIcon,
   PaintBucketIcon,
   RectangleHorizontalIcon,
   RedoIcon,
   ShapesIcon,
+  SplineIcon,
   SquareIcon,
   SquareRoundCornerIcon,
   StarIcon,
+  StrikethroughIcon,
+  SubscriptIcon,
+  SuperscriptIcon,
   Trash2Icon,
   TriangleIcon,
   TypeIcon,
@@ -48,6 +48,11 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import MenuButton from './MenuButton';
+import PageBackground from './PageBackground';
+import { ShapeStyleTools, TableMenu } from './ShapeTools';
+import type { DeckActions } from './useDeckActions';
 
 const styles = stylex.create({
   bar: {
@@ -123,16 +128,20 @@ const CommandButton = <K extends PptxCommandId>({
   );
 };
 
-const MenuButton = ({
-  items,
-  ...props
-}: Pick<ActionIconProps, 'active' | 'disabled' | 'icon' | 'title'> & { items: DropdownItem[] }) => (
-  <DropdownMenu items={items}>
-    <ActionIcon size={'small'} {...props} />
-  </DropdownMenu>
-);
+const LINES = [
+  { arrow: false, geometry: 'straightConnector1', icon: MinusIcon, key: 'line' },
+  { arrow: true, geometry: 'straightConnector1', icon: MoveRightIcon, key: 'arrow' },
+  { arrow: true, geometry: 'bentConnector3', icon: CornerDownRightIcon, key: 'elbow' },
+  { arrow: true, geometry: 'curvedConnector3', icon: SplineIcon, key: 'curve' },
+] as const;
 
-const SlideMenu = () => {
+const SPACINGS = [
+  { key: 'normal', value: 0 },
+  { key: 'wide', value: 1 },
+  { key: 'wider', value: 3 },
+] as const;
+
+const SlideMenu = ({ actions }: { actions: DeckActions }) => {
   const { t } = useTranslation('slides');
   const commands = usePptxCommands();
   const insert = usePptxCommandState('insertSlide');
@@ -165,6 +174,18 @@ const SlideMenu = () => {
                 label: t('toolbar.slide.withLayout'),
                 type: 'submenu' as const,
               },
+              {
+                children: layouts.map(({ args, label }, index) => ({
+                  key: `change-${args.layoutPartPath}`,
+                  label: label || t('toolbar.slide.layout', { number: index + 1 }),
+                  onClick: () => actions.setLayout(args.layoutPartPath!),
+                })),
+                disabled: !actions.enabled,
+                icon: LayoutDashboardIcon,
+                key: 'changeLayout',
+                label: t('toolbar.slide.changeLayout'),
+                type: 'submenu' as const,
+              },
             ]
           : []),
         { type: 'divider' },
@@ -188,7 +209,7 @@ const SlideMenu = () => {
   );
 };
 
-const ShapeMenu = () => {
+const ShapeMenu = ({ actions }: { actions: DeckActions }) => {
   const { t } = useTranslation('slides');
   const commands = usePptxCommands();
   const tool = usePptxCommandState('tool');
@@ -199,12 +220,21 @@ const ShapeMenu = () => {
       disabled={!tool.enabled}
       icon={ShapesIcon}
       title={t('toolbar.shape')}
-      items={SHAPES.map(({ geometry, icon }) => ({
-        icon,
-        key: geometry,
-        label: t(`toolbar.shapes.${geometry}`),
-        onClick: () => void commands.execute('tool', { value: `shape:${geometry}` }),
-      }))}
+      items={[
+        ...SHAPES.map(({ geometry, icon }) => ({
+          icon,
+          key: geometry,
+          label: t(`toolbar.shapes.${geometry}`),
+          onClick: () => void commands.execute('tool', { value: `shape:${geometry}` }),
+        })),
+        { type: 'divider' },
+        ...LINES.map(({ arrow, geometry, icon, key }) => ({
+          icon,
+          key,
+          label: t(`toolbar.lines.${key}`),
+          onClick: () => actions.addLine(geometry, arrow),
+        })),
+      ]}
     />
   );
 };
@@ -226,6 +256,44 @@ const AlignMenu = () => {
         label: t(`toolbar.align.${item.key}`),
         onClick: () => void commands.execute('alignment', { value: item.value }),
       }))}
+    />
+  );
+};
+
+const TextStyleMenu = ({ actions }: { actions: DeckActions }) => {
+  const { t } = useTranslation('slides');
+  const { enabled } = usePptxCommandState('bold');
+
+  return (
+    <MenuButton
+      disabled={!enabled}
+      icon={CaseSensitiveIcon}
+      title={t('toolbar.textStyle.title')}
+      items={[
+        {
+          icon: SuperscriptIcon,
+          key: 'super',
+          label: t('toolbar.textStyle.super'),
+          onClick: () => actions.formatText({ baselinePct: 30 }),
+        },
+        {
+          icon: SubscriptIcon,
+          key: 'sub',
+          label: t('toolbar.textStyle.sub'),
+          onClick: () => actions.formatText({ baselinePct: -25 }),
+        },
+        {
+          key: 'baseline',
+          label: t('toolbar.textStyle.baseline'),
+          onClick: () => actions.formatText({ baselinePct: 0 }),
+        },
+        { type: 'divider' },
+        ...SPACINGS.map(({ key, value }) => ({
+          key,
+          label: t(`toolbar.textStyle.spacing.${key}`),
+          onClick: () => actions.formatText({ spacingPt: value }),
+        })),
+      ]}
     />
   );
 };
@@ -311,7 +379,7 @@ const ColorButton = ({
   );
 };
 
-const InsertTools = () => {
+const InsertTools = ({ actions }: { actions: DeckActions }) => {
   const { t } = useTranslation('slides');
 
   return (
@@ -319,14 +387,15 @@ const InsertTools = () => {
       <CommandButton args={null} command={'undo'} icon={UndoIcon} title={t('toolbar.undo')} />
       <CommandButton args={null} command={'redo'} icon={RedoIcon} title={t('toolbar.redo')} />
       <ToolDivider />
-      <SlideMenu />
+      <SlideMenu actions={actions} />
+      <PageBackground actions={actions} />
       <CommandButton
         args={{ value: 'textBox' }}
         command={'tool'}
         icon={TypeIcon}
         title={t('toolbar.textBox')}
       />
-      <ShapeMenu />
+      <ShapeMenu actions={actions} />
       <CommandButton
         args={null}
         command={'insertImage'}
@@ -337,7 +406,7 @@ const InsertTools = () => {
   );
 };
 
-const FormatTools = () => {
+const FormatTools = ({ actions }: { actions: DeckActions }) => {
   const { t } = useTranslation('slides');
   // Shape tools appear with a shape: a row of disabled buttons says nothing.
   const canStyleShape = usePptxCommandState('shapeFill').enabled;
@@ -353,8 +422,16 @@ const FormatTools = () => {
         icon={UnderlineIcon}
         title={t('toolbar.underline')}
       />
+      <CommandButton
+        args={null}
+        command={'strikethrough'}
+        icon={StrikethroughIcon}
+        title={t('toolbar.strikethrough')}
+      />
       <ColorButton command={'textColor'} icon={BaselineIcon} title={t('toolbar.textColor')} />
+      <TextStyleMenu actions={actions} />
       <AlignMenu />
+      <TableMenu />
       {canStyleShape && (
         <>
           <ToolDivider />
@@ -364,6 +441,7 @@ const FormatTools = () => {
             icon={RectangleHorizontalIcon}
             title={t('toolbar.stroke')}
           />
+          <ShapeStyleTools actions={actions} />
         </>
       )}
     </>
@@ -375,10 +453,11 @@ interface ToolbarProps {
   actions: ReactNode;
   /** A narrow panel: text tools move to a second row instead of being cut off. */
   compact: boolean;
+  deck: DeckActions;
   readOnly: boolean;
 }
 
-const Toolbar = ({ actions, compact, readOnly }: ToolbarProps) => {
+const Toolbar = ({ actions, compact, deck, readOnly }: ToolbarProps) => {
   const { t } = useTranslation('slides');
 
   return (
@@ -394,11 +473,11 @@ const Toolbar = ({ actions, compact, readOnly }: ToolbarProps) => {
           className={stylex.props(styles.tools).className}
           gap={2}
         >
-          {!readOnly && <InsertTools />}
+          {!readOnly && <InsertTools actions={deck} />}
           {!readOnly && !compact && (
             <>
               <ToolDivider />
-              <FormatTools />
+              <FormatTools actions={deck} />
             </>
           )}
         </Flexbox>
@@ -413,7 +492,7 @@ const Toolbar = ({ actions, compact, readOnly }: ToolbarProps) => {
           className={stylex.props(styles.secondRow, styles.tools).className}
           gap={2}
         >
-          <FormatTools />
+          <FormatTools actions={deck} />
         </Flexbox>
       )}
     </Flexbox>

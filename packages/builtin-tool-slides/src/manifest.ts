@@ -24,22 +24,52 @@ const points = (description: string) => ({
 
 const text = (description: string) => ({ description, type: 'string' });
 
+const STYLE_FIELDS =
+  'bold?, italic?, underline?, strike?, fontSize?, fontFamily?, color?, letterSpacing?, script?';
+
+const styleProperties = {
+  bold: { type: 'boolean' },
+  color: text('Text color as #rrggbb.'),
+  fontFamily: text('Font of the text, e.g. "Inter". Leave out to keep the font of the deck.'),
+  fontSize: { description: 'Points.', type: 'number' },
+  italic: { type: 'boolean' },
+  letterSpacing: { description: 'Extra space between characters, in points.', type: 'number' },
+  script: { enum: ['normal', 'sub', 'super'], type: 'string' },
+  strike: { type: 'boolean' },
+  underline: { type: 'boolean' },
+};
+
+const arrow = (description: string) => ({
+  description,
+  enum: ['none', 'triangle', 'arrow', 'stealth', 'diamond', 'oval'],
+  type: 'string',
+});
+
 const editSchema = {
   additionalProperties: false,
   properties: {
+    ...styleProperties,
+    adjust: {
+      additionalProperties: { type: 'number' },
+      description:
+        'adjustShape, addShape: settings of a preset shape by name, each a fraction from 0 to 1, e.g. {"adj": 0.3}. For rounded corners use cornerRadius.',
+      type: 'object',
+    },
     after: text(
       'addSlide, duplicateSlide, moveSlide: ref of the slide to go behind, or "start". addSlide defaults to the end.',
     ),
     align: { enum: ['left', 'center', 'right', 'justify'], type: 'string' },
-    bold: { type: 'boolean' },
+    arrowSize: { enum: ['small', 'medium', 'large'], type: 'string' },
     bullets: { description: 'addTextBox: one bullet per line.', type: 'boolean' },
     cells: {
       description: 'insertRow, insertColumn: text of the new cells.',
       items: { type: 'string' },
       type: 'array',
     },
-    color: text('formatText, addTextBox: text color as #rrggbb.'),
     column: { description: 'Table column, counted from 1.', type: 'integer' },
+    cornerRadius: points('adjustShape, addShape: corner radius of a roundRect'),
+    dash: { enum: ['solid', 'dash', 'dot', 'dashDot', 'longDash'], type: 'string' },
+    endArrow: arrow('addLine, strokeShape: head at the end of a line.'),
     fileId: text('addImage: file id of the picture.'),
     fill: {
       description:
@@ -49,52 +79,96 @@ const editSchema = {
     find: text(
       'replaceText (required), formatText: exact text inside one paragraph; must appear once in the element.',
     ),
-    fontSize: { description: 'Points.', type: 'number' },
     geometry: text(
       'addShape: preset shape, e.g. rect, roundRect, ellipse, triangle, rightArrow, chevron. Defaults to rect.',
     ),
+    gradient: {
+      additionalProperties: false,
+      description:
+        'setBackground: linear gradient instead of fill. angle 0 runs left to right, 90 top to bottom.',
+      properties: {
+        angle: { type: 'number' },
+        colors: { items: { type: 'string' }, maxItems: 8, minItems: 2, type: 'array' },
+      },
+      required: ['colors'],
+      type: 'object',
+    },
     height: points('Height'),
-    italic: { type: 'boolean' },
+    layout: text('setLayout, addSlide: path of a layout, as readSlides lists it.'),
+    line: {
+      description:
+        'addLine: straight (default), elbow (two bends), corner (one bend), curve (S-shaped), arc (quarter of an ellipse).',
+      enum: ['straight', 'elbow', 'corner', 'curve', 'arc'],
+      type: 'string',
+    },
     op: {
       description: [
         'replaceText {shape, find, replace}',
-        'setText {shape, text} replaces all text of an element; \\n starts a paragraph',
-        'formatText {shape, find?, bold?, italic?, underline?, fontSize?, color?, align?}',
+        'setText {shape, text or runs} replaces all text of an element; \\n starts a paragraph',
+        `formatText {shape, find?, align?, ${STYLE_FIELDS}}`,
         'moveShape {shape, x?, y?, width?, height?} moves or resizes',
         'fillShape {shape, fill}',
+        'strokeShape {shape, stroke?, strokeWidth?, dash?, startArrow?, endArrow?, arrowSize?} outlines a shape or restyles a line; stroke null removes it',
+        'adjustShape {shape, cornerRadius or adjust}',
+        'orderShape {shape, order} changes what covers what',
         'deleteShape {shape}',
-        'addTextBox {slide, text, x, y, width, height, fontSize?, bold?, color?, align?, bullets?, fill?}',
-        'addShape {slide, x, y, width, height, geometry?, fill?}',
-        'addImage {slide, fileId, x, y, width, height}',
-        'addSlide {after?, ref?} adds an empty slide',
+        `addTextBox {slide, text or runs, x, y, width, height, align?, bullets?, fill?, stroke?, ref?, ${STYLE_FIELDS}}`,
+        'addShape {slide, x, y, width, height, geometry?, fill?, stroke?, strokeWidth?, dash?, cornerRadius?, adjust?, ref?}',
+        'addLine {slide, x, y, x2, y2, line?, stroke?, strokeWidth?, dash?, startArrow?, endArrow?, arrowSize?, ref?}',
+        'addImage {slide, fileId, x, y, width, height, ref?}',
+        'addSlide {after?, layout?, ref?} adds an empty slide',
         'duplicateSlide {slide, after?, ref?}',
         'deleteSlide {slide}',
         'moveSlide {slide, after}',
         'setNotes {slide, text}',
-        'setBackground {slide, fill}',
+        'setBackground {slide, fill or gradient}',
+        'setLayout {slide, layout}',
         'insertRow / insertColumn {shape, row or column, position?, cells?}, deleteRow / deleteColumn {shape, row or column}',
         'In a table, pass row and column to replaceText, setText and formatText.',
       ].join('; '),
       enum: [...SLIDE_EDIT_OPS],
       type: 'string',
     },
+    order: { enum: ['front', 'back', 'forward', 'backward'], type: 'string' },
     position: {
       description: 'insertRow, insertColumn: side of `row` / `column`. Defaults to after.',
       enum: ['before', 'after'],
       type: 'string',
     },
-    ref: text('addSlide, duplicateSlide: a name later edits in this call use as `slide`.'),
+    ref: text(
+      'addSlide, duplicateSlide and every other add: a name later edits in this call use as `slide` or `shape`.',
+    ),
     replace: text('replaceText: the new text.'),
     row: { description: 'Table row, counted from 1.', type: 'integer' },
-    shape: text('Element ref from readSlides, e.g. "s256/3".'),
+    runs: {
+      description:
+        'addTextBox, setText: text whose parts look different, in order. Each part may set its own style; \\n starts a paragraph.',
+      items: {
+        additionalProperties: false,
+        properties: { ...styleProperties, text: { type: 'string' } },
+        required: ['text'],
+        type: 'object',
+      },
+      type: 'array',
+    },
+    shape: text(
+      'Element ref from readSlides, e.g. "s256/3", or the ref of an element added in this call.',
+    ),
     slide: text(
       'Slide ref from readSlides, e.g. "s256", or the ref of a slide added in this call.',
     ),
+    startArrow: arrow('addLine, strokeShape: head at the start of a line.'),
+    stroke: {
+      description: 'addShape, addTextBox, addLine, strokeShape: outline color as #rrggbb.',
+      type: ['string', 'null'],
+    },
+    strokeWidth: points('Outline width'),
     text: text('setText, addTextBox, setNotes: the new text.'),
-    underline: { type: 'boolean' },
     width: points('Width'),
-    x: points('Left edge'),
-    y: points('Top edge'),
+    x: points('Left edge; start of a line'),
+    x2: points('addLine: end of the line'),
+    y: points('Top edge; start of a line'),
+    y2: points('addLine: end of the line'),
   },
   required: ['op'],
   type: 'object',

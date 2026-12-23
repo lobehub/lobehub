@@ -327,3 +327,173 @@ describe('compileSlideEdits', () => {
     ).toBe('invalid');
   });
 });
+
+describe('drawing edits', () => {
+  /** Apply, save, reopen: what the file keeps, not what the session holds. */
+  const saved = (edits: SlideEdit[]) => {
+    const handle = deck();
+    apply(handle, edits);
+    const slide = openPresentation(handle.save()).snapshot().slides.at(-1)!;
+    return { shapes: listShapes(slide).map(({ shape }) => shape), slide };
+  };
+
+  it('outlines, rounds and connects shapes', () => {
+    const { shapes } = saved([
+      { op: 'addSlide', ref: 'p' },
+      {
+        cornerRadius: 12,
+        dash: 'dash',
+        fill: '#101010',
+        height: 60,
+        op: 'addShape',
+        slide: 'p',
+        stroke: '#ff8800',
+        strokeWidth: 2,
+        width: 200,
+        x: 50,
+        y: 150,
+      },
+      {
+        arrowSize: 'large',
+        endArrow: 'triangle',
+        line: 'elbow',
+        op: 'addLine',
+        slide: 'p',
+        stroke: '#00aa55',
+        x: 250,
+        x2: 400,
+        y: 180,
+        y2: 260,
+      },
+    ]);
+    const box = shapes.find((shape) => shape.geometry === 'roundRect')!;
+    expect(box.adjustValues.adj).toBeCloseTo(0.2);
+    expect(box.outline).toMatchObject({ style: 'dash', width: toEmu(2) });
+    expect(box.resolvedOutlineColor?.toLowerCase()).toContain('ff8800');
+    const line = shapes.find((shape) => shape.geometry === 'bentConnector3')!;
+    expect(shapeRect(line)).toEqual({
+      height: toEmu(80),
+      width: toEmu(150),
+      x: toEmu(250),
+      y: toEmu(180),
+    });
+    expect(line.outline?.tailEnd).toMatchObject({ length: 'lg', type: 'triangle', width: 'lg' });
+  });
+
+  it('changes elements the same batch added', () => {
+    const at = { height: 40, width: 200, x: 50 };
+    const { shapes } = saved([
+      { op: 'addSlide', ref: 'p' },
+      { ...at, fontSize: 20, op: 'addTextBox', ref: 'title', slide: 'p', text: '旧标题', y: 150 },
+      {
+        ...at,
+        fill: '#222222',
+        geometry: 'roundRect',
+        op: 'addShape',
+        ref: 'card',
+        slide: 'p',
+        y: 150,
+      },
+      { op: 'replaceText', find: '旧', replace: '新', shape: 'title' },
+      { bold: true, find: '标题', op: 'formatText', shape: 'title' },
+      { op: 'moveShape', shape: 'title', y: 300 },
+      { op: 'fillShape', fill: '#333333', shape: 'card' },
+      { cornerRadius: 20, op: 'adjustShape', shape: 'card' },
+      { op: 'strokeShape', shape: 'card', stroke: '#ffffff' },
+      { op: 'orderShape', order: 'back', shape: 'card' },
+    ]);
+    const title = shapes.find((shape) => shapeText(shape) === '新标题')!;
+    expect(shapeRect(title).y).toBe(toEmu(300));
+    expect(title.textStories[0].paragraphs[0].runs.at(-1)?.style.bold).toBe(true);
+    const card = shapes.find((shape) => shape.geometry === 'roundRect')!;
+    expect(card.adjustValues.adj).toBeCloseTo(0.5);
+    expect(card.fill?.color?.rgb).toContain('333333');
+    expect(shapes.indexOf(card)).toBeLessThan(shapes.indexOf(title));
+  });
+
+  it('writes text whose parts look different', () => {
+    const { shapes } = saved([
+      { op: 'addSlide', ref: 'p' },
+      {
+        color: '#ffffff',
+        fontSize: 24,
+        height: 90,
+        op: 'addTextBox',
+        runs: [
+          { text: '从' },
+          { bold: true, color: '#ff8800', letterSpacing: 2, text: '人找事' },
+          { text: '\n到' },
+          { script: 'super', strike: true, text: '事找人' },
+        ],
+        slide: 'p',
+        width: 400,
+        x: 50,
+        y: 150,
+      },
+    ]);
+    const { paragraphs } = shapes.find((shape) => shapeText(shape).includes('人找事'))!
+      .textStories[0];
+    expect(paragraphs.map(({ runs }) => runs.map((run) => run.text))).toEqual([
+      ['从', '人找事'],
+      ['到', '事找人'],
+    ]);
+    expect(paragraphs[0].runs[1].style).toMatchObject({
+      bold: true,
+      color: '#FF8800',
+      fontSizePt: 24,
+      spacingPt: 2,
+    });
+    expect(paragraphs[1].runs[1].style).toMatchObject({ baselinePct: 30, strike: 'sngStrike' });
+  });
+
+  it('sets a gradient background and another layout, and prints both', () => {
+    const handle = deck();
+    apply(handle, [
+      { op: 'addSlide', ref: 'p' },
+      { gradient: { angle: 90, colors: ['#000000', '#113322'] }, op: 'setBackground', slide: 'p' },
+      { layout: LAYOUT_PATHS.titleOnly, op: 'setLayout', slide: 'p' },
+    ]);
+    const next = openPresentation(handle.save());
+    const text = describeDeck(next.snapshot(), { layouts: next.layouts(), slides: [4] });
+    expect(text).toContain('Background: gradient #000000 → #113322');
+    expect(text).toContain(`Layout: ${LAYOUT_PATHS.titleOnly}`);
+  });
+
+  it('refuses what the shape or the value cannot carry', () => {
+    const at = { height: 40, slide: 'p', width: 200, x: 50, y: 150 };
+    const refused = (edit: SlideEdit) =>
+      failure(() =>
+        compileSlideEdits(deck().snapshot(), [
+          { op: 'addSlide', ref: 'p' },
+          { ...at, op: 'addShape', ref: 'box' },
+          edit,
+        ]),
+      );
+    const expected = { code: 'invalid', index: 2 };
+    expect(refused({ cornerRadius: 8, op: 'adjustShape', shape: 'box' })).toEqual(expected);
+    expect(refused({ op: 'strokeShape', shape: 'box' })).toEqual(expected);
+    expect(refused({ op: 'setText', shape: 'box', text: 'x' })).toEqual(expected);
+    expect(refused({ ...at, op: 'addShape', ref: 'box' })).toEqual(expected);
+    expect(refused({ op: 'addLine', slide: 'p', x: 1, x2: 1, y: 1, y2: 1 })).toEqual(expected);
+    expect(refused({ op: 'setBackground', slide: 'p' })).toEqual(expected);
+  });
+
+  it('refuses an outline the user changed after the edit was written', () => {
+    const handle = deck();
+    apply(handle, [
+      { op: 'addSlide', ref: 'p' },
+      { height: 40, op: 'addShape', slide: 'p', stroke: '#ff0000', width: 200, x: 50, y: 150 },
+    ]);
+    const next = openPresentation(handle.save());
+    const shape = listShapes(next.snapshot().slides[3]).at(-1)!.ref;
+    const edits = withExpectations(next.snapshot(), [
+      { op: 'strokeShape', shape, stroke: '#00ff00' },
+    ]);
+    expect(failure(() => compileSlideEdits(next.snapshot(), edits))).toBeUndefined();
+    apply(next, [{ op: 'strokeShape', shape, stroke: '#0000ff' }]);
+    expect(failure(() => compileSlideEdits(next.snapshot(), edits))).toEqual({
+      code: 'stale',
+      index: 0,
+    });
+  });
+});

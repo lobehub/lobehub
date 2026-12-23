@@ -67,6 +67,18 @@ export const readExpectation = (deck: DeckSnapshot, edit: SlideEdit): string | u
       const target = edit.shape && findShape(deck, edit.shape);
       return target ? JSON.stringify(target.shape.fill ?? null) : undefined;
     }
+    case 'strokeShape': {
+      const target = edit.shape && findShape(deck, edit.shape);
+      return target ? JSON.stringify(target.shape.outline ?? null) : undefined;
+    }
+    case 'adjustShape': {
+      const target = edit.shape && findShape(deck, edit.shape);
+      return target ? JSON.stringify(target.shape.adjustValues) : undefined;
+    }
+    case 'setLayout': {
+      const target = edit.slide && findSlide(deck, edit.slide);
+      return target ? (target.slide.layoutPartPath ?? '') : undefined;
+    }
     case 'deleteSlide': {
       const target = edit.slide && findSlide(deck, edit.slide);
       return target ? digest(slideText(target.slide)) : undefined;

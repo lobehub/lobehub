@@ -283,7 +283,7 @@ export class SlidesService implements SlidesToolService {
   read: SlidesToolService['read'] = async ({ fileId, slides }): Promise<SlidesDeckReading> => {
     const { deck, file } = await this.resolve(fileId);
     const outline = await withDeck(await this.files.read(file), (handle) =>
-      describeDeck(handle.snapshot(), { slides }),
+      describeDeck(handle.snapshot(), { layouts: handle.layouts(), slides }),
     );
     return {
       fileId: deck?.originFileId ?? file.id,

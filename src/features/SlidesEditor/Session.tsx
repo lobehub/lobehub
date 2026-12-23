@@ -38,6 +38,7 @@ import { editorSkin } from './editorSkin';
 import ReviewPanel from './ReviewPanel';
 import SaveStatus from './SaveStatus';
 import Toolbar from './Toolbar';
+import { useDeckActions } from './useDeckActions';
 import { useDeckReview } from './useDeckReview';
 import VersionHistory from './VersionHistory';
 
@@ -112,6 +113,7 @@ const SlidesSession = ({
   const status = useSyncExternalStore(saver.subscribe, saver.getStatus);
   const readOnly = !deck.canEdit || status === 'conflict';
 
+  const { actions: deckActions, plugins } = useDeckActions(api);
   const review = useDeckReview({
     api,
     onDeckChange,
@@ -239,7 +241,7 @@ const SlidesSession = ({
   return (
     <PptxCommandProvider commands={api?.commands ?? null}>
       <Flexbox {...sx(styles.root, editorSkin.root)} ref={rootRef} onClickCapture={trackSlide}>
-        <Toolbar actions={actions} compact={!side} readOnly={readOnly} />
+        <Toolbar actions={actions} compact={!side} deck={deckActions} readOnly={readOnly} />
         {status === 'conflict' && (
           <Alert
             description={t('conflict.desc')}
@@ -271,6 +273,7 @@ const SlidesSession = ({
               fileName={deck.name}
               i18n={locale}
               initialSlide={initialSlide}
+              plugins={plugins}
               readOnly={readOnly}
               saver={saver}
               showToolbar={false}

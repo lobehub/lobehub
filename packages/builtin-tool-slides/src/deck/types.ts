@@ -1,9 +1,13 @@
 export type {
+  SlideArrow,
   SlideChange,
   SlideChangeKind,
   SlideEdit,
   SlideEditOp,
+  SlideLineDash,
+  SlideLineShape,
   SlideTextAlign,
+  SlideTextRun,
 } from '@lobechat/types';
 export { SLIDE_EDIT_OPS } from '@lobechat/types';
 

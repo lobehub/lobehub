@@ -51,11 +51,11 @@ export const findShape = (deck: DeckSnapshot, ref: string) => {
 export const storyText = (story: StorySnapshot): string =>
   story.paragraphs.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join('\n');
 
-export const isTable = (shape: ShapeSnapshot): boolean =>
+export const isTable = (shape: Pick<ShapeSnapshot, 'graphic'>): boolean =>
   (shape.graphic as { type?: string } | null)?.type === 'table';
 
 /** Table cell stories end in `:table:<row>:<column>`. */
-export const tableCells = (shape: ShapeSnapshot): string[][] => {
+export const tableCells = (shape: Pick<ShapeSnapshot, 'textStories'>): string[][] => {
   const rows: string[][] = [];
   for (const story of shape.textStories) {
     const cell = /:table:(\d+):(\d+)$/.exec(story.id);
@@ -65,7 +65,7 @@ export const tableCells = (shape: ShapeSnapshot): string[][] => {
   return rows;
 };
 
-export const shapeText = (shape: ShapeSnapshot): string =>
+export const shapeText = (shape: Pick<ShapeSnapshot, 'graphic' | 'textStories'>): string =>
   isTable(shape)
     ? tableCells(shape)
         .map((row) => row.join(' | '))
@@ -79,7 +79,9 @@ export const slideText = (slide: SlideSnapshot): string =>
     .join('\n');
 
 /** A placeholder without its own position draws where its layout puts it. */
-export const shapeRect = (shape: ShapeSnapshot) => {
+export const shapeRect = (
+  shape: Pick<ShapeSnapshot, 'height' | 'inherited' | 'width' | 'x' | 'y'>,
+) => {
   const { height, width, x, y } = shape.inherited ?? shape;
   return { height, width, x, y };
 };
