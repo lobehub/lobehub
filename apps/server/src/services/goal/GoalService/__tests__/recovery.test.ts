@@ -12,6 +12,7 @@ import { agentOperations, goalNodes, tasks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 
+import * as runMeterReport from '../../../agentRuntime/runMeterReport';
 import { TaskRunnerService } from '../../../taskRunner';
 import { registerGoalServiceTestCleanup } from '../../testUtils';
 import type { GoalTickObservation } from '../../traceObservation';
@@ -300,9 +301,17 @@ describe('GoalService', () => {
     await taskModel.update(created.taskId!, { totalTopics: 1 });
     await taskModel.updateStatus(created.taskId!, 'running');
 
+    const endSpy = vi.spyOn(runMeterReport, 'endRunMeter').mockResolvedValue(undefined);
+
     const recovered = await service.tick(graph.goal.id);
 
     expect(settleSpy).toHaveBeenCalledWith('op-stale', expect.any(Date), undefined);
+    expect(endSpy).toHaveBeenCalledWith({
+      lost: true,
+      operationId: 'op-stale',
+      reason: 'abandoned',
+      userId,
+    });
     expect(timeoutSpy).toHaveBeenCalledWith(created.taskId, 'topic-stale', 'timeout');
     expect(runSpy).toHaveBeenCalledWith({
       maxSteps: undefined,

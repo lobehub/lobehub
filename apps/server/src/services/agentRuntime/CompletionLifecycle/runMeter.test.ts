@@ -74,6 +74,18 @@ describe('reportRunMeterEnd', () => {
     expect(meter.finishAgentRunMeter).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['only the tools of the API caller', ['lobe-client-fn'], 'waiting'],
+    ['a sub-agent and a tool of the API caller', ['lobe-agent', 'lobe-client-fn'], 'waiting'],
+    ['a sub-agent', ['lobe-agent'], 'delegating'],
+  ])('reports a run parked on %s', async (_, identifiers, state) => {
+    await report('waiting_for_async_tool', {
+      pendingToolsCalling: identifiers.map((identifier) => ({ identifier })),
+    });
+
+    expect(meter.signalAgentRunMeter).toHaveBeenCalledWith(expect.objectContaining({ state }));
+  });
+
   it.each(['done', 'error', 'interrupted', 'max_steps'])('finishes on %s', async (reason) => {
     await report(reason);
 

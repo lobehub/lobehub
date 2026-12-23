@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeHeterogeneousAgent } from '../transports/hetero/heterogeneousAgentExecutor';
 import {
   claimLocalRunFee,
+  LOCAL_RUN_FEE_HOLD_TIMEOUT_MS,
+  LOCAL_RUN_MEASURE_TIMEOUT_MS,
   type LocalRunFeeClaim,
   settleLocalRunFee,
 } from '../transports/hetero/localRunFee';
@@ -335,6 +337,7 @@ describe('heterogeneousAgentExecutor run fee', () => {
   });
 
   it('runs a continuation unmeasured, and never charges it, on a server without the endpoint', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockMeasure.mockRejectedValue(new Error('No such procedure'));
 
     await executeHeterogeneousAgent(() => createMockStore(), {
@@ -345,6 +348,29 @@ describe('heterogeneousAgentExecutor run fee', () => {
     expect(mockSendPrompt).toHaveBeenCalled();
     expect(mockBeginFee).not.toHaveBeenCalled();
     expect(mockFinishFee).not.toHaveBeenCalled();
+    // No fee was due, so the log must not send anyone looking for one.
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('run time will not be measured'),
+      expect.any(Error),
+    );
+    logged.mockRestore();
+  });
+
+  it('gives a continuation less time to be measured than a fee to be held', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const context = { agentId: 'agent-1', scope: 'main', topicId: 'topic-1' } as const;
+
+    for (const continuesRun of [true, false]) {
+      const claim: LocalRunFeeClaim = {};
+      await claimLocalRunFee(claim, { context, continuesRun });
+      clearInterval(claim.heartbeat);
+    }
+
+    expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([
+      LOCAL_RUN_MEASURE_TIMEOUT_MS,
+      LOCAL_RUN_FEE_HOLD_TIMEOUT_MS,
+    ]);
+    timeout.mockRestore();
   });
 });
 
@@ -382,10 +408,10 @@ describe('local run heartbeat', () => {
     const claim: LocalRunFeeClaim = {};
     await claimLocalRunFee(claim, { context });
 
-    expect(trackLocalRunWaiting(claim, event('tool_start'))).toBe(false);
-    expect(trackLocalRunWaiting(claim, event('agent_intervention_request'))).toBe(true);
-    expect(trackLocalRunWaiting(claim, event('agent_intervention_request'))).toBe(true);
-    expect(trackLocalRunWaiting(claim, event('agent_intervention_response'))).toBe(true);
+    trackLocalRunWaiting(claim, event('tool_start'));
+    trackLocalRunWaiting(claim, event('agent_intervention_request'));
+    trackLocalRunWaiting(claim, event('agent_intervention_request'));
+    trackLocalRunWaiting(claim, event('agent_intervention_response'));
 
     expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true, false]);
     await settleLocalRunFee(claim, { aborted: false, failed: false });
@@ -401,8 +427,7 @@ describe('local run heartbeat', () => {
     trackLocalRunWaiting(claim, event('agent_intervention_response', 'question-1'));
     expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true]);
 
-    // The executor still has to handle the result itself.
-    expect(trackLocalRunWaiting(claim, event('tool_result', 'question-2'))).toBe(false);
+    trackLocalRunWaiting(claim, event('tool_result', 'question-2'));
     expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true, false]);
     await settleLocalRunFee(claim, { aborted: false, failed: false });
   });

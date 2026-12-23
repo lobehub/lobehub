@@ -7,10 +7,11 @@ import { aiAgentService } from '@/services/aiAgent';
 import { startLocalRunHeartbeat } from './localRunHeartbeat';
 
 /**
- * The run fee of an external agent this desktop spawns itself. Such a run
- * never passes through the server's `execAgent`, so the executor reports it:
- * {@link claimLocalRunFee} before spawning the CLI, {@link settleLocalRunFee}
- * once it ends.
+ * The run fee and run time of an external agent this desktop spawns itself.
+ * Such a run never passes through the server's `execAgent`, so the executor
+ * reports it: {@link claimLocalRunFee} before spawning the CLI,
+ * {@link settleLocalRunFee} once it ends. A continuation and a Workspace run
+ * are reported for their time only and hold no fee.
  */
 export interface LocalRunFeeClaim {
   /** Id the server follows the run under; cleared once the run is settled. */
@@ -31,6 +32,12 @@ export type LocalRunEndReason = 'done' | 'error' | 'interrupted';
 
 /** A hold slower than this lets the run start without a fee rather than stall the CLI. */
 export const LOCAL_RUN_FEE_HOLD_TIMEOUT_MS = 5000;
+
+/**
+ * A continuation holds no fee, so nothing but its measuring depends on the
+ * call: it waits less, and goes unmeasured when the server is slow.
+ */
+export const LOCAL_RUN_MEASURE_TIMEOUT_MS = 1000;
 
 /** A settle slower than this is dropped so the run can finish; the hold then expires by itself. */
 export const LOCAL_RUN_FEE_SETTLE_TIMEOUT_MS = 10_000;
@@ -63,7 +70,7 @@ const unfundedRunFeeError = (): ChatMessageError => ({
 });
 
 /**
- * Holds the fee, or returns the error to show when the server refuses it
+ * Reports the run before it starts. Holds the fee, or returns the error to show when the server refuses it
  * because the balance cannot cover it; the CLI must not start then.
  *
  * Any other failure (a server without this endpoint, a network blip, a hold
@@ -92,7 +99,9 @@ export const claimLocalRunFee = async (
   claim.startedAt = Date.now();
   claim.workspaceId = run.workspaceId ?? null;
   abortSignal?.addEventListener('abort', () => (claim.stoppedAt ??= Date.now()), { once: true });
-  const timeout = AbortSignal.timeout(LOCAL_RUN_FEE_HOLD_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(
+    run.continuesRun ? LOCAL_RUN_MEASURE_TIMEOUT_MS : LOCAL_RUN_FEE_HOLD_TIMEOUT_MS,
+  );
   try {
     const params = {
       agentId: run.context.agentId || undefined,
@@ -112,7 +121,12 @@ export const claimLocalRunFee = async (
     if ((error as Error)?.message === ChatErrorType.InsufficientBudgetForAgentRunFee)
       return unfundedRunFeeError();
     if (!abortSignal?.aborted)
-      console.error('[HeterogeneousAgent] run fee hold failed; running without it:', error);
+      console.error(
+        run.continuesRun
+          ? '[HeterogeneousAgent] run time will not be measured:'
+          : '[HeterogeneousAgent] run fee hold failed; running without it:',
+        error,
+      );
   }
   if (!abortSignal?.aborted) return;
   await settleLocalRunFee(claim, { aborted: true, failed: false });

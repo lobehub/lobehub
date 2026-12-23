@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type { LobeChatDatabase } from '@lobechat/database';
+import { agents } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { ChatErrorType } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
@@ -10,7 +11,8 @@ import { cleanupTestUser, createTestTopic, createTestUser } from './integration/
 
 let testDB: LobeChatDatabase;
 
-const { holdAgentRunFee, meter, settleAgentRunFee } = vi.hoisted(() => ({
+const { access, holdAgentRunFee, meter, settleAgentRunFee } = vi.hoisted(() => ({
+  access: { permission: vi.fn(), useAgent: vi.fn() },
   holdAgentRunFee: vi.fn(),
   meter: {
     finishAgentRunMeter: vi.fn(),
@@ -28,6 +30,21 @@ vi.mock('@/database/core/db-adaptor', () => ({
 
 vi.mock('@/business/server/agent-run/runFee', () => ({ holdAgentRunFee, settleAgentRunFee }));
 vi.mock('@/business/server/agent-run/runMeter', () => meter);
+vi.mock('@/business/server/trpc-middlewares/rbacPermission', async (importOriginal) => {
+  const { trpc } = await import('@/libs/trpc/lambda/init');
+  return {
+    ...(await importOriginal<object>()),
+    withScopedPermission: (action: string) =>
+      trpc.middleware(({ next }) => {
+        access.permission(action);
+        return next();
+      }),
+  };
+});
+vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  assertCanUseWorkspaceAgent: access.useAgent,
+}));
 
 describe('local heterogeneous run fee', () => {
   let topicId: string;
@@ -85,6 +102,47 @@ describe('local heterogeneous run fee', () => {
         workspaceId: 'ws_1',
       }),
     );
+  });
+
+  it.each(['beginLocalHeteroRunFee', 'measureLocalHeteroRun'] as const)(
+    '%s measures nothing for a member who may not run the agent there',
+    async (procedure) => {
+      const forbidden = new TRPCError({ code: 'FORBIDDEN' });
+
+      access.permission.mockImplementationOnce(() => {
+        throw forbidden;
+      });
+      await expect(caller('ws_1')[procedure]({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(access.permission).toHaveBeenCalledWith('message:create');
+
+      access.useAgent.mockRejectedValueOnce(forbidden);
+      await expect(caller('ws_1')[procedure]({ agentId: 'agt_1' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      expect(access.useAgent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ agentId: 'agt_1', userId, workspaceId: 'ws_1' }),
+      );
+      expect(meter.startAgentRunMeter).not.toHaveBeenCalled();
+    },
+  );
+
+  it('records the agent of a personal run only when it is the caller’s own', async () => {
+    const otherUserId = await createTestUser(testDB);
+    const [own, foreign] = await testDB
+      .insert(agents)
+      .values([{ userId }, { userId: otherUserId }])
+      .returning({ id: agents.id });
+
+    try {
+      await caller().beginLocalHeteroRunFee({ agentId: own.id });
+      await caller().beginLocalHeteroRunFee({ agentId: foreign.id });
+
+      await vi.waitFor(() => expect(meter.startAgentRunMeter).toHaveBeenCalledTimes(2));
+      const recorded = meter.startAgentRunMeter.mock.calls.map(([params]) => params.agentId);
+      expect(recorded).toEqual(expect.arrayContaining([own.id, undefined]));
+    } finally {
+      await cleanupTestUser(testDB, otherUserId);
+    }
   });
 
   it('reports the run as working or waiting on each heartbeat', async () => {

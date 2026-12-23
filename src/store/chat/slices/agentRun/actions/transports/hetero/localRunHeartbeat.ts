@@ -31,13 +31,11 @@ const sendHeartbeat = async (claim: LocalRunFeeClaim) => {
  *
  * A question is over once it is answered, or once its tool returns: a CLI can
  * give one up without a response.
- *
- * @returns whether the event is a question to the user or its answer
  */
-export const trackLocalRunWaiting = (claim: LocalRunFeeClaim, event: AgentStreamEvent): boolean => {
+export const trackLocalRunWaiting = (claim: LocalRunFeeClaim, event: AgentStreamEvent): void => {
   const asks = event.type === 'agent_intervention_request';
   const answers = event.type === 'agent_intervention_response';
-  if (!asks && !answers && event.type !== 'tool_result') return false;
+  if (!asks && !answers && event.type !== 'tool_result') return;
 
   const { toolCallId } = event.data as { toolCallId: string };
   const waitingFor = (claim.waitingFor ??= new Set());
@@ -45,7 +43,6 @@ export const trackLocalRunWaiting = (claim: LocalRunFeeClaim, event: AgentStream
   if (asks) waitingFor.add(toolCallId);
   else waitingFor.delete(toolCallId);
   if (waitingFor.size > 0 !== wasWaiting) void sendHeartbeat(claim);
-  return asks || answers;
 };
 
 /** Repeats the run's sign of life; the caller clears the timer once the run settles. */

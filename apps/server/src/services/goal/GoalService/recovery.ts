@@ -13,6 +13,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { readDeviceDispatchRoute } from '../../aiAgent/helpers/heteroErrors';
 import { deviceGateway } from '../../deviceGateway';
 import { isOrphanedRun, readRunTopicMetadata, stopStaleRun } from '../abandonedRun';
@@ -138,6 +139,7 @@ export const recoverAbandonedTask = async (
     return true;
   });
   if (!reclaimed) return undefined;
+  await endRunMeter({ lost: true, operationId, reason: 'abandoned', userId: ctx.userId });
 
   return ctx.recoverLostRun(graph, nodeId, task, effects);
 };

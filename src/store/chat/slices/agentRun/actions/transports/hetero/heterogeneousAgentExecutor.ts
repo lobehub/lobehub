@@ -1897,9 +1897,14 @@ export const executeHeterogeneousAgent = async (
         get().updateOperationMetadata?.(operationId, { streamRetry: undefined });
       }
 
+      trackLocalRunWaiting(runFee, event);
+
       // Requests, ACKs and tool/runtime completion share one state machine so a missing
       // bridge response cannot leave a completed question pending. A settled one frees steers.
-      if (trackLocalRunWaiting(runFee, event)) {
+      if (
+        event.type === 'agent_intervention_request' ||
+        event.type === 'agent_intervention_response'
+      ) {
         persistQueue = persistQueue.then(() => reduceAndApplyMain(event)).then(localSteer?.pump);
         return;
       }

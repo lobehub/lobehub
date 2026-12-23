@@ -4,8 +4,11 @@ import { z } from 'zod';
 
 import { holdAgentRunFee, settleAgentRunFee } from '@/business/server/agent-run/runFee';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
+import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import { AgentModel } from '@/database/models/agent';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { endRunMeter, signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
 
@@ -35,16 +38,42 @@ interface LocalRunContext {
   workspaceId?: string | null;
 }
 
-/** The Workspace the run belongs to, taken from its topic rather than from the client. */
-const resolveLocalRunWorkspace = (ctx: LocalRunContext, topicId?: string) =>
-  topicId
-    ? resolveHeteroTopicWorkspace({
+/**
+ * A measured run adds hours to its Workspace, so reporting its start takes what
+ * starting a run there takes. The later reports only reach a run the caller
+ * started.
+ */
+const localRunStartProcedure = aiAgentBaseProcedure.use(withScopedPermission('message:create'));
+
+/**
+ * The Workspace the run belongs to, taken from its topic rather than from the
+ * client, once the caller may use the agent there.
+ */
+const resolveLocalRunWorkspace = async (
+  ctx: LocalRunContext,
+  { agentId, topicId }: z.infer<typeof localRunInput>,
+) => {
+  const workspaceId = topicId
+    ? await resolveHeteroTopicWorkspace({
         db: ctx.serverDB,
         requestedWorkspaceId: ctx.workspaceId,
         topicId,
         userId: ctx.userId,
       })
     : ctx.workspaceId;
+  await assertCanUseWorkspaceAgent({ agentId, db: ctx.serverDB, userId: ctx.userId, workspaceId });
+  return workspaceId;
+};
+
+/** The agent to record: `use` vouches for a Workspace one, ownership for a personal one. */
+const resolveMeteredAgent = async (
+  ctx: LocalRunContext,
+  agentId: string | undefined,
+  workspaceId: string | null | undefined,
+) => {
+  if (!agentId || workspaceId) return agentId;
+  return (await new AgentModel(ctx.serverDB, ctx.userId).existsById(agentId)) ? agentId : undefined;
+};
 
 /**
  * Starts measuring a run that is about to spawn its CLI, so it works from here
@@ -54,10 +83,13 @@ const startLocalRunMeter = (
   ctx: LocalRunContext,
   input: z.infer<typeof localRunInput>,
   run: { operationId: string; workspaceId?: string | null },
-) =>
-  holdUntilSettled(
+) => {
+  // Without the Workspace in the request its permission was not checked.
+  if (run.workspaceId && !ctx.workspaceId) return;
+
+  const start = async () =>
     startAgentRunMeter({
-      agentId: input.agentId,
+      agentId: await resolveMeteredAgent(ctx, input.agentId, run.workspaceId),
       operationId: run.operationId,
       provider: input.agentType,
       runtime: 'local',
@@ -66,10 +98,13 @@ const startLocalRunMeter = (
       trigger: RequestTrigger.Chat,
       userId: ctx.userId,
       workspaceId: run.workspaceId,
-    }).catch((error) => {
+    });
+  holdUntilSettled(
+    start().catch((error) => {
       console.error('[localHeteroRun] startAgentRunMeter failed', { error, ...run });
     }),
   );
+};
 
 /**
  * Run fee and run time of an external agent (Claude Code, Codex, …) Desktop
@@ -90,10 +125,10 @@ export const localHeteroRunFeeRouter = router({
    * too: settling an id that holds nothing is a no-op, and the id is what its
    * time is measured under.
    */
-  beginLocalHeteroRunFee: aiAgentBaseProcedure
+  beginLocalHeteroRunFee: localRunStartProcedure
     .input(localRunInput)
     .mutation(async ({ input, ctx }) => {
-      const workspaceId = await resolveLocalRunWorkspace(ctx, input.topicId);
+      const workspaceId = await resolveLocalRunWorkspace(ctx, input);
       const feeId = mintLocalHeteroRunFeeId();
       if (!workspaceId) await holdAgentRunFee({ holderId: feeId, userId: ctx.userId });
       startLocalRunMeter(ctx, input, { operationId: feeId, workspaceId });
@@ -105,10 +140,10 @@ export const localHeteroRunFeeRouter = router({
    * holds none. Its own endpoint, so a server that predates it refuses the call
    * instead of charging the continuation.
    */
-  measureLocalHeteroRun: aiAgentBaseProcedure
+  measureLocalHeteroRun: localRunStartProcedure
     .input(localRunInput)
     .mutation(async ({ input, ctx }) => {
-      const workspaceId = await resolveLocalRunWorkspace(ctx, input.topicId);
+      const workspaceId = await resolveLocalRunWorkspace(ctx, input);
       const feeId = mintLocalHeteroRunFeeId();
       startLocalRunMeter(ctx, input, { operationId: feeId, workspaceId });
       return { feeId };
