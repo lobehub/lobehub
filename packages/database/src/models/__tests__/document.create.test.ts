@@ -35,4 +35,43 @@ describe('DocumentModel.create', () => {
 
     expect(result).toEqual(await documentModel.findById(result.id));
   });
+
+  it('stores an S3-backed body as key and size with no inline editor data', async () => {
+    const result = await documentModel.create({
+      bodyBytes: 600 * 1024,
+      bodyKey: 'documents/docs_large/abc123.json',
+      content: '# Large page',
+      editorData: null,
+      fileType: 'custom/document',
+      source: 'page',
+      sourceType: 'api',
+      totalCharCount: 12,
+      totalLineCount: 1,
+    });
+
+    const stored = await documentModel.findById(result.id);
+    expect(stored).toMatchObject({
+      bodyBytes: 600 * 1024,
+      bodyKey: 'documents/docs_large/abc123.json',
+      content: '# Large page',
+      editorData: null,
+    });
+  });
+
+  it('leaves the body key and size empty for inline bodies', async () => {
+    const result = await documentModel.create({
+      content: 'small',
+      editorData: { root: { children: [] } },
+      fileType: 'custom/document',
+      source: 'page',
+      sourceType: 'api',
+      totalCharCount: 5,
+      totalLineCount: 1,
+    });
+
+    expect(await documentModel.findById(result.id)).toMatchObject({
+      bodyBytes: null,
+      bodyKey: null,
+    });
+  });
 });

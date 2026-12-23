@@ -94,6 +94,46 @@ describe('DocumentHistoryModel', () => {
       });
     });
 
+    it('round-trips an S3-backed version with no inline editor data', async () => {
+      const documentId = await createTestDocument(documentModel, fileModel, 'Large content');
+
+      const created = await historyModel.create({
+        bodyBytes: 700 * 1024,
+        bodyKey: `documents/${documentId}/sha256.json`,
+        documentId,
+        editorData: null,
+        saveSource: 'manual',
+        savedAt: new Date('2026-04-11T00:00:00.000Z'),
+      });
+
+      expect(await historyModel.findById(created.id)).toMatchObject({
+        bodyBytes: 700 * 1024,
+        bodyKey: `documents/${documentId}/sha256.json`,
+        documentId,
+        editorData: null,
+      });
+      expect((await historyModel.list({ documentId }))[0]).toMatchObject({
+        bodyKey: `documents/${documentId}/sha256.json`,
+        editorData: null,
+      });
+    });
+
+    it('leaves the body key and size empty for inline versions', async () => {
+      const documentId = await createTestDocument(documentModel, fileModel, 'Initial content');
+
+      const created = await historyModel.create({
+        documentId,
+        editorData: { blocks: [] },
+        saveSource: 'autosave',
+        savedAt: new Date('2026-04-11T00:00:00.000Z'),
+      });
+
+      expect(await historyModel.findById(created.id)).toMatchObject({
+        bodyBytes: null,
+        bodyKey: null,
+      });
+    });
+
     it('should reject history rows for documents owned by another user', async () => {
       const otherDocumentId = await createTestDocument(documentModel2, fileModel2, 'Other content');
 
