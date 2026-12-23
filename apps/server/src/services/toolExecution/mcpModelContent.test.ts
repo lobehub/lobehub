@@ -282,7 +282,12 @@ describe('toMcpModelContent of a Python MCP server', () => {
 
     expect(await read([text('Done')], JSON.parse(nested))).toBe(`Done\n\n${nested}`);
     expect(await read([], JSON.parse(nested))).toBe(nested);
-    const link = { _meta: JSON.parse(nested), name: 'a', type: 'resource_link', uri: 'file:///a' };
+    const link = {
+      _meta: JSON.parse(nested),
+      name: 'a',
+      type: 'resource_link' as const,
+      uri: 'file:///a',
+    };
     expect(await read([text('Done'), link], { ok: true })).toMatch(/^Done\n\n[^]*\{"ok":true\}$/);
   });
 
