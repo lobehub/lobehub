@@ -34,13 +34,23 @@ import {
   TimerOffIcon,
   XIcon,
 } from 'lucide-react';
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type MutableRefObject,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext } from 'react-router';
 
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { MANAGED_DEVICE_USAGE_PATH } from '@/features/ChatInput/ControlBar/showManagedDeviceWakeError';
 import type { ExplorerTreeNode } from '@/features/ExplorerTree';
 import { ExplorerTree, getExplorerTreeStyleVars } from '@/features/ExplorerTree';
 import type { ExplorerTreeHandle } from '@/features/ExplorerTree/types';
@@ -297,10 +307,25 @@ const SandboxExpiredCloudAction = () => {
   );
 };
 
+const FilesRouterNavigateSync = memo<{
+  onNavigateRef: MutableRefObject<(path: string) => void>;
+}>(({ onNavigateRef }) => {
+  const navigate = useWorkspaceAwareNavigate();
+  useEffect(() => {
+    onNavigateRef.current = (path: string) => navigate(path);
+  }, [navigate, onNavigateRef]);
+  return null;
+});
+
+FilesRouterNavigateSync.displayName = 'FilesRouterNavigateSync';
+
 const Files = memo<FilesProps>(
   ({ deviceId, sandboxEphemeral, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
     const { t } = useTranslation('chat');
     const inRouter = useInRouterContext();
+    const navigateRef = useRef<(path: string) => void>((path) => {
+      window.location.assign(path);
+    });
     // Nothing here runs on this machine's filesystem: a remote device and the
     // sandbox both answer over the network, and neither can be handed to Electron
     // to reveal in a file manager.
@@ -585,25 +610,37 @@ const Files = memo<FilesProps>(
             ]
           : []),
         // Refreshing a sleeping machine's tree means waking it, which costs device
-        // time: the item says so instead of waking behind a "Refresh" label.
-        ...(deviceSleeping || wakeStatus === 'failed' || wakeStatus === 'starting'
+        // time: the item says so instead of waking behind a "Refresh" label. When
+        // a wake was refused for quota or funds, offer the same upgrade route as
+        // the empty state and footer bar instead of re-sending a doomed wake RPC.
+        ...(wakeStatus === 'failed' && wake.refusal
           ? [
               {
-                icon: <CloudIcon size="1em" />,
+                disabled: !inRouter,
+                icon: <CloudOffIcon size="1em" />,
                 key: 'refresh',
-                label: t('workingPanel.files.cloudSleeping.wakeAction'),
-                onClick: () => wakeDevice(),
+                label: t('heteroAgent.executionTarget.wakeUpgradeAction'),
+                onClick: () => navigateRef.current(MANAGED_DEVICE_USAGE_PATH),
               },
             ]
-          : [
-              {
-                disabled: actions.refreshing || wakeStatus === 'waking',
-                icon: <RotateCwIcon size="1em" />,
-                key: 'refresh',
-                label: t('workingPanel.files.actions.refresh'),
-                onClick: () => void actions.refresh(),
-              },
-            ]),
+          : deviceSleeping || wakeStatus === 'failed' || wakeStatus === 'starting'
+            ? [
+                {
+                  icon: <CloudIcon size="1em" />,
+                  key: 'refresh',
+                  label: t('workingPanel.files.cloudSleeping.wakeAction'),
+                  onClick: () => wakeDevice(),
+                },
+              ]
+            : [
+                {
+                  disabled: actions.refreshing || wakeStatus === 'waking',
+                  icon: <RotateCwIcon size="1em" />,
+                  key: 'refresh',
+                  label: t('workingPanel.files.actions.refresh'),
+                  onClick: () => void actions.refresh(),
+                },
+              ]),
         { key: 'divider-filters', type: 'divider' as const },
         {
           checked: hideIgnored,
@@ -613,7 +650,7 @@ const Files = memo<FilesProps>(
           type: 'checkbox' as const,
         },
       ],
-      [actions, deviceSleeping, hideIgnored, t, wakeDevice, wakeStatus],
+      [actions, deviceSleeping, hideIgnored, inRouter, t, wake.refusal, wakeDevice, wakeStatus],
     );
 
     const isEmpty = displayEntries.length === 0;
@@ -687,6 +724,7 @@ const Files = memo<FilesProps>(
         onKeyDownCapture={reportActivity}
         onPointerDownCapture={reportActivity}
       >
+        {inRouter && <FilesRouterNavigateSync onNavigateRef={navigateRef} />}
         <div {...stylex.props(styles.subheader)}>
           {searchExpanded ? (
             <div {...stylex.props(styles.search)}>

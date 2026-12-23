@@ -49,9 +49,9 @@ export interface ComposerIntentSnapshot {
   hasAttachments: boolean;
   initialDraft: string;
   /**
-   * Counts fresh typing / attachment gestures across every conversation this
-   * composer has shown. Each step is one request to pre-warm; nothing is latched,
-   * so a machine that falls asleep again is only woken by the next gesture.
+   * Counts fresh typing / attachment gestures within `contextKey`. Scoped per
+   * conversation so unserved typing in an unbound or still-loading conversation
+   * never leaks into the next conversation the user opens.
    */
   intent: number;
   lastText: string;
@@ -71,7 +71,7 @@ export const nextComposerWakeIntent = (
       contextKey: current.contextKey,
       hasAttachments: current.hasAttachments,
       initialDraft: trimmed,
-      intent: (prev?.intent ?? 0) + (current.hasAttachments ? 1 : 0),
+      intent: current.hasAttachments ? 1 : 0,
       lastText: trimmed,
     };
   }
@@ -154,7 +154,10 @@ export const useWakeManagedDeviceOnTyping = ({
   const { analytics } = useAnalytics();
 
   const snapshotRef = useRef<ComposerIntentSnapshot | undefined>(undefined);
-  const [intent, setIntent] = useState(0);
+  const [gesture, setGesture] = useState<{ contextKey: string; intent: number }>({
+    contextKey,
+    intent: 0,
+  });
 
   useEffect(() => {
     const next = nextComposerWakeIntent(snapshotRef.current, {
@@ -163,28 +166,56 @@ export const useWakeManagedDeviceOnTyping = ({
       inputMessage,
     });
     snapshotRef.current = next;
-    setIntent(next.intent);
+    setGesture((prev) =>
+      prev.contextKey === next.contextKey && prev.intent === next.intent
+        ? prev
+        : { contextKey: next.contextKey, intent: next.intent },
+    );
   }, [contextKey, hasAttachments, inputMessage]);
 
   const wake = useManagedDeviceWake(deviceId ?? '', { autoWake: false });
   const { retry: wakeDevice, sleeping: deviceSleeping, status: wakeStatus } = wake;
-  const servedIntentRef = useRef(0);
+  const servedGestureRef = useRef<{ contextKey: string; intent: number }>({
+    contextKey,
+    intent: 0,
+  });
 
   useEffect(() => {
-    if (intent === 0 || intent === servedIntentRef.current) return;
-    // Waking has a cost: wait until the member's device preference and the
-    // server's view of the machine are both known before deciding.
-    if (isPreferenceLoading || !deviceId || wakeStatus === 'checking') return;
+    if (servedGestureRef.current.contextKey !== contextKey) {
+      servedGestureRef.current = { contextKey, intent: 0 };
+    }
+    if (gesture.contextKey !== contextKey) return;
+    if (gesture.intent === 0 || gesture.intent === servedGestureRef.current.intent) return;
+    // Waking has a cost: wait until the member's device preference settles.
+    if (isPreferenceLoading) return;
+    if (!deviceId) {
+      servedGestureRef.current = gesture;
+      return;
+    }
+    if (wakeStatus === 'checking') return;
 
-    servedIntentRef.current = intent;
+    servedGestureRef.current = gesture;
     if (!deviceSleeping) return;
 
     wakeDevice();
-    analytics?.track({
-      name: 'managed_device_prewarm_on_typing',
-      properties: { deviceId, spm: 'chat.composer.prewarm' },
-    });
-  }, [analytics, deviceId, deviceSleeping, intent, isPreferenceLoading, wakeDevice, wakeStatus]);
+    try {
+      analytics?.track({
+        name: 'managed_device_prewarm_on_typing',
+        properties: { spm: 'chat.composer.prewarm' },
+      });
+    } catch {
+      // Analytics failure must never interrupt pre-warm.
+    }
+  }, [
+    analytics,
+    contextKey,
+    deviceId,
+    deviceSleeping,
+    gesture,
+    isPreferenceLoading,
+    wakeDevice,
+    wakeStatus,
+  ]);
 
   return wake;
 };

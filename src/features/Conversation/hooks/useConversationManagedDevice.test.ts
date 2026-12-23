@@ -34,9 +34,15 @@ vi.mock('@/services/device', () => ({
   deviceService: { touchDeviceActivity: vi.fn(), wakeManagedDevice: vi.fn() },
 }));
 
+let currentAgencyConfig: { boundDeviceId?: string; executionTarget?: string } = {
+  boundDeviceId: 'cloud-1',
+  executionTarget: 'device',
+};
+const mockTrack = vi.fn();
+
 vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
   useEffectiveAgencyConfig: () => ({
-    agencyConfig: { boundDeviceId: 'cloud-1', executionTarget: 'device' },
+    agencyConfig: currentAgencyConfig,
     isPreferenceLoading: false,
     workspaceScoped: false,
   }),
@@ -56,7 +62,9 @@ vi.mock('@/store/file', () => ({
 }));
 vi.mock('@/store/chat', () => ({ useChatStore: () => false }));
 vi.mock('@/store/chat/selectors', () => ({ chatPortalSelectors: {} }));
-vi.mock('@/libs/analytics/client', () => ({ useAnalytics: () => ({ analytics: undefined }) }));
+vi.mock('@/libs/analytics/client', () => ({
+  useAnalytics: () => ({ analytics: { track: mockTrack } }),
+}));
 
 describe('resolveConversationTargetDeviceId', () => {
   it('resolves pinned device or local targets and ignores chat mode, sandbox, none, and auto', () => {
@@ -152,14 +160,14 @@ describe('nextComposerWakeIntent', () => {
       hasAttachments: false,
       inputMessage: '',
     });
-    expect(topicB.intent).toBe(triggeredA.intent);
+    expect(topicB.intent).toBe(0);
 
     const withAttachment = nextComposerWakeIntent(topicB, {
       contextKey: 'agt_1_tpc_b',
       hasAttachments: true,
       inputMessage: '',
     });
-    expect(withAttachment.intent).toBe(topicB.intent + 1);
+    expect(withAttachment.intent).toBe(1);
 
     // Attachments that stay attached are one gesture, not one per render.
     const stillAttached = nextComposerWakeIntent(withAttachment, {
@@ -175,6 +183,7 @@ describe('useWakeManagedDeviceOnTyping', () => {
   const props = { agentId: 'agt_1', contextKey: 'agt_1_tpc_1', topicId: 'tpc_1' };
 
   beforeEach(() => {
+    currentAgencyConfig = { boundDeviceId: 'cloud-1', executionTarget: 'device' };
     deviceOnline = false;
     resetInflightWakes();
     vi.clearAllMocks();
@@ -211,5 +220,33 @@ describe('useWakeManagedDeviceOnTyping', () => {
     // The next keystroke is a fresh gesture and wakes it again.
     rerender('hi');
     await waitFor(() => expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(2));
+    expect(mockTrack).toHaveBeenLastCalledWith({
+      name: 'managed_device_prewarm_on_typing',
+      properties: { spm: 'chat.composer.prewarm' },
+    });
+  });
+
+  it('does not leak typing intent from an unbound conversation when switching into a sleeping cloud-device conversation', async () => {
+    currentAgencyConfig = { executionTarget: 'sandbox' };
+    const { rerender } = renderHook(
+      ({ contextKey, inputMessage }: { contextKey: string; inputMessage: string }) =>
+        useWakeManagedDeviceOnTyping({ agentId: 'agt_1', contextKey, inputMessage }),
+      { initialProps: { contextKey: 'agt_1_tpc_sandbox', inputMessage: '' } },
+    );
+
+    // Type in the sandbox conversation (no target device).
+    rerender({ contextKey: 'agt_1_tpc_sandbox', inputMessage: 'draft in sandbox' });
+    expect(deviceService.wakeManagedDevice).not.toHaveBeenCalled();
+
+    // Switch to a topic bound to a sleeping cloud machine (with an existing draft or empty input).
+    currentAgencyConfig = { boundDeviceId: 'cloud-1', executionTarget: 'device' };
+    rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: 'hydrated old draft' });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(deviceService.wakeManagedDevice).not.toHaveBeenCalled();
+
+    // Typing fresh text in the cloud-bound topic now triggers pre-warm.
+    rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: 'hydrated old draft!' });
+    await waitFor(() => expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1));
   });
 });

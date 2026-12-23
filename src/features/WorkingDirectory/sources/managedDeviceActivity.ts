@@ -2,6 +2,8 @@ import type { DeviceScope } from '@lobechat/types';
 import { isManagedCloudDevice } from '@lobechat/types';
 import debug from 'debug';
 
+import { isPageVisible } from '@/utils/client/pageVisibility';
+
 const log = debug('lobe-client:managed-device-activity');
 
 /**
@@ -46,9 +48,6 @@ let lastHumanInteractionAt = 0;
 const deviceKey = (device: Pick<ManagedDeviceActivityCandidate, 'deviceId' | 'scope'>) =>
   `${device.scope ?? 'default'}:${device.deviceId}`;
 
-const defaultIsDocumentVisible = () =>
-  typeof document === 'undefined' || document.visibilityState === 'visible';
-
 /** A tRPC error whose code says this session may never touch the device (or the server predates the RPC). */
 const isPermanentPermissionError = (error: unknown): boolean => {
   const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
@@ -87,7 +86,7 @@ export const touchManagedDeviceActivity = (
 ): boolean => {
   if (!device || !device.online || !isManagedCloudDevice(device)) return false;
 
-  const isVisible = deps.isDocumentVisible ?? defaultIsDocumentVisible;
+  const isVisible = deps.isDocumentVisible ?? isPageVisible;
   if (!isVisible()) return false;
 
   const now = (deps.now ?? Date.now)();

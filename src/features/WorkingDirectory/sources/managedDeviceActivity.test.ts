@@ -1,6 +1,8 @@
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setDesktopWindowHidden } from '@/utils/client/pageVisibility';
+
 import {
   DIRTY_BUFFER_ACTIVITY_GRACE_MS,
   hasRecentHumanInteraction,
@@ -19,6 +21,7 @@ const onlineCloudDevice = {
 describe('managedDeviceActivity', () => {
   beforeEach(() => {
     resetManagedDeviceActivityState();
+    setDesktopWindowHidden(false);
   });
 
   it('throttles human interaction touches to once per interval for the same cloud machine', () => {
@@ -69,6 +72,10 @@ describe('managedDeviceActivity', () => {
         touchDeviceActivity,
       }),
     ).toBe(false);
+
+    setDesktopWindowHidden(true);
+    expect(touchManagedDeviceActivity(onlineCloudDevice, { touchDeviceActivity })).toBe(false);
+    setDesktopWindowHidden(false);
 
     expect(touchDeviceActivity).not.toHaveBeenCalled();
   });

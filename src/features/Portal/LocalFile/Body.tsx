@@ -461,7 +461,9 @@ TextPreviewPane.displayName = 'TextPreviewPane';
 const RouterNavigateSync = memo<{ onNavigateRef: MutableRefObject<(path: string) => void> }>(
   ({ onNavigateRef }) => {
     const navigate = useWorkspaceAwareNavigate();
-    onNavigateRef.current = (path: string) => navigate(path);
+    useEffect(() => {
+      onNavigateRef.current = (path: string) => navigate(path);
+    }, [navigate, onNavigateRef]);
     return null;
   },
 );
@@ -880,6 +882,11 @@ const Body = memo(() => {
               }
             } catch (error) {
               console.error('[LocalFile] Failed to save queued file after device wake:', error);
+              toast.error(
+                error instanceof Error && error.message
+                  ? error.message
+                  : t('workingPanel.localFile.error'),
+              );
             } finally {
               if (entry.reload) {
                 void refreshPreview(entry.target);
@@ -891,7 +898,7 @@ const Body = memo(() => {
         }
       }
     },
-    [beginSave, claimQueuedDeviceEntries, refreshPreview, saveLocalFile, setLocalFileBuffer],
+    [beginSave, claimQueuedDeviceEntries, refreshPreview, saveLocalFile, setLocalFileBuffer, t],
   );
 
   const handleQueuedDeviceWakeFailed = useCallback(
