@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyLoopApprovals } from '@/business/server/agent-run/notifyLoopApprovals';
 import { getTestDB } from '@/database/core/getTestDB';
+import { closeTurnReviews, reviewsPending } from '@/database/models/agentTurn/approvals';
 import { toolCardId } from '@/database/models/agentTurn/messageLinks';
-import { agentInterventions, agentOperations, agents, users } from '@/database/schemas';
+import { agentOperations, agents, users } from '@/database/schemas';
 
 import { announceApprovals } from './approvalNotice';
 import { transact } from './execution';
@@ -82,25 +83,23 @@ afterEach(async () => {
 
 describe('approval notifications', () => {
   it('calls the owner back once, when the card can already be answered', async () => {
-    const committed: unknown[] = [];
-    vi.mocked(notifyLoopApprovals).mockImplementation(async ({ operationId }) => {
-      committed.push(
-        await db
-          .select({ batchId: agentInterventions.batchId, status: agentInterventions.status })
-          .from(agentInterventions)
-          .where(eq(agentInterventions.operationId, operationId)),
-      );
+    const waiting: boolean[] = [];
+    vi.mocked(notifyLoopApprovals).mockImplementation(async ({ approvals, operationId }) => {
+      const batches = approvals.map((approval) => approval.batchId);
+      waiting.push(await reviewsPending(db, operationId, batches));
     });
     // The fixture registers the same call twice, as a worker does on a retry.
     const { actionId, turnId } = await registerBrowserFixture(db, deployment, fixture);
     const batchId = toolCardId(actionId);
-    await vi.waitFor(() => expect(committed).toEqual([[{ batchId, status: 'pending' }]]));
+    await vi.waitFor(() => expect(waiting).toEqual([true]));
     expect(notifyLoopApprovals).toHaveBeenCalledExactlyOnceWith({
       approvals: [{ apiName: 'read', batchId, identifier: expect.any(String) }],
       operationId: turnId,
       userId,
       workspaceId: undefined,
     });
+    await closeTurnReviews(db, turnId);
+    expect(await reviewsPending(db, turnId, [batchId])).toBe(false);
   });
 
   it.each([

@@ -69,6 +69,29 @@ export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending
   return created.map(({ batchId }) => batchId);
 }
 
+/** Whether any of these cards still waits. `AgentInterventionModel` cannot tell:
+ * it only reads the sources that its Review page can answer. */
+export async function reviewsPending(
+  db: LobeChatDatabase,
+  operationId: string,
+  batchIds: string[],
+) {
+  const [row] = await db
+    .select({ id: items.id })
+    .from(items)
+    .where(
+      and(
+        eq(items.operationId, operationId),
+        eq(items.source, 'go-v1'),
+        eq(items.status, 'pending'),
+        inArray(items.batchId, batchIds),
+        gt(items.deadline, new Date()),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
 // The operation and action locks are held by the caller. The decision,
 // dispatch authorization and wake command commit in the same transaction.
 export async function resolveReview(
