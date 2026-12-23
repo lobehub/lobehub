@@ -310,4 +310,13 @@ describe('what a failed request leaves behind', () => {
     const { operation } = await finish(turn, frames);
     expect(operation.error).toMatchObject({ type: 'ModelEmptyCompletion' });
   });
+
+  it('names a refusal without an answer the way the previous engine does', async () => {
+    const turn = await fixture();
+    const frames = await stream(turn.request, async (callback) => {
+      await callback.onCompletion?.({ finishReason: 'content_filter', text: '' });
+    });
+    const { operation } = await finish(turn, frames);
+    expect(operation.error).toMatchObject({ type: 'ModelRefusal' });
+  });
 });

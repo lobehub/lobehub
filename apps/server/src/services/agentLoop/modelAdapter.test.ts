@@ -209,9 +209,10 @@ describe('provider stream bridge', () => {
       errorClass: 'empty',
     },
     {
-      completion: { finishReason: 'network_error', reasoning: { content: 'thought' } },
+      completion: { finishReason: 'refusal', reasoning: { content: 'thought' } },
       errorClass: 'empty',
     },
+    { completion: { finishReason: 'stop', text: ' \n' }, errorClass: 'empty' },
   ])('names an empty reply $completion as $errorClass', async ({ completion, errorClass }) => {
     chat.mockImplementation(async (_request, { callback }) => {
       await callback?.onCompletion?.({ text: '', ...completion });
@@ -220,6 +221,32 @@ describe('provider stream bridge', () => {
       streamModel(db, store, input, new AbortController().signal),
     );
     expect(frames.at(-1)?.evidence).toMatchObject({ disposition: 'unknown', errorClass });
+  });
+
+  it.each([
+    {
+      name: 'only thinking',
+      completion: { finishReason: 'length', reasoning: { content: 'thought' } },
+    },
+    {
+      name: 'only search results',
+      completion: { finishReason: 'stop', usage: { totalOutputTokens: 12 } },
+      grounding: { citations: [{ title: 'Result', url: 'https://example.com' }] },
+    },
+  ])('accepts an answer with $name', async ({ completion, grounding }) => {
+    chat.mockImplementation(async (_request, { callback }) => {
+      if (grounding) await callback?.onGrounding?.(grounding);
+      await callback?.onCompletion?.({ text: '', ...completion });
+    });
+    const frames = await Array.fromAsync(
+      streamModel(db, store, input, new AbortController().signal),
+    );
+    expect(frames.at(-1)).toMatchObject({
+      complete: true,
+      errorMessage: '',
+      finishReason: completion.finishReason,
+      evidence: { disposition: 'sent', errorClass: '' },
+    });
   });
 
   it('aborts the scoped provider when a consumer disconnects', async () => {

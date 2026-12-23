@@ -1,5 +1,11 @@
 import { create } from '@bufbuild/protobuf';
-import { ModelEmptyError, type OnFinishData } from '@lobechat/model-runtime';
+import {
+  isEmptyModelCompletion,
+  isModelRefusalFinishReason,
+  ModelEmptyError,
+  ModelRefusalError,
+  type OnFinishData,
+} from '@lobechat/model-runtime';
 import {
   type LoopAttemptTiming,
   type ModelUsage,
@@ -119,6 +125,7 @@ async function callModel(
   let failed = false;
   let failure: unknown;
   let streamedText = false;
+  let visibleText = false;
   let streamedReasoning = false;
   let thinking = '';
   const answerParts = new OutputParts();
@@ -132,7 +139,10 @@ async function callModel(
   };
   const textDelta = async (text: string) => {
     if (!text) return;
-    if (text.trim()) noteOutput(timing, 'text');
+    if (text.trim()) {
+      noteOutput(timing, 'text');
+      visibleText = true;
+    }
     streamedText = true;
     boundary.output = true;
     answerParts.text(text);
@@ -271,12 +281,19 @@ async function callModel(
     completion = { ...completion, text: answer, reasoning: undefined };
   }
   native.observe(boundary.diagnostics, calls, provisional);
-  if (
-    native.failure ||
-    failed ||
-    !completion ||
-    (!streamedText && !completion.text && !calls?.length && !boundary.fileIds?.length)
-  ) {
+  const refused = isModelRefusalFinishReason(completion?.finishReason);
+  // Thinking alone does not turn a blank refusal into an answer.
+  const empty =
+    !visibleText &&
+    isEmptyModelCompletion({
+      content: completion?.text ?? '',
+      hasGrounding: !!boundary.grounding,
+      imageCount: boundary.fileIds?.length ?? 0,
+      outputTokens: boundary.usage?.totalOutputTokens,
+      reasoning: refused ? '' : answer,
+      toolCallCount: calls?.length ?? 0,
+    });
+  if (native.failure || failed || !completion || empty) {
     const evidence = evidenceFor(
       boundary,
       native.failure ??
@@ -293,7 +310,7 @@ async function callModel(
       error: formatErrorForState(
         failed
           ? failure
-          : new ModelEmptyError(undefined, {
+          : new (refused ? ModelRefusalError : ModelEmptyError)(undefined, {
               finishReason: completion?.finishReason,
               model: input.model,
               provider,
