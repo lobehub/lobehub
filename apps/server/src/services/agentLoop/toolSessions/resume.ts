@@ -15,7 +15,7 @@ import {
 } from '../execution/interactions';
 import { scheduleCommand } from '../inbox';
 import { decode, type LockedTurn, revoked } from '../state';
-import { canReadArchive, limitResult } from '../toolResult';
+import { canReadArchive, limitFinished } from '../toolResult';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from '../transaction';
 import { acknowledge, retry } from '../work';
 import { executeConnector, scopedRun } from './connector';
@@ -203,7 +203,7 @@ export async function resumeSession(
     });
     if (!input.resume.cancel && (!stopped?.aborted || result.success))
       await finishSession(db, config, expected, {
-        ...(await limitResult(db, input.run, input, result)),
+        ...(await limitFinished(db, input.run, input, result)),
         app,
       });
   } catch (error) {

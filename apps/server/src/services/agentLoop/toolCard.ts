@@ -182,12 +182,17 @@ export async function closeToolCard(
     if (decision) fenced();
     return;
   }
+  // A call that nobody has to answer has no request to close, and one that
+  // started keeps its approval.
+  const waiting = sql`${messagePlugins.intervention}->>'status'='pending'`;
+  const unanswered = !['approved', 'rejected', 'cancelled'].includes(action.status);
   const status =
     action.status === 'approved'
       ? 'approved'
       : action.status === 'rejected'
         ? 'rejected'
         : 'aborted';
+  const ended = status === 'aborted' && (unanswered || !turn.state.stopRequested);
   await db
     .update(messagePlugins)
     .set({
@@ -196,10 +201,14 @@ export async function closeToolCard(
         operationId: action.originTurn,
         status,
         runtimeType: 'server',
-        rejectedReason: typeof decision?.text === 'string' ? decision.text : undefined,
+        rejectedReason: ended
+          ? 'session_ended'
+          : typeof decision?.text === 'string'
+            ? decision.text
+            : undefined,
       },
     })
-    .where(eq(messagePlugins.id, card.id));
+    .where(and(eq(messagePlugins.id, card.id), unanswered ? waiting : undefined));
 }
 
 export async function finishToolCard(

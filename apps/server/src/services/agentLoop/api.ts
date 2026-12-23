@@ -195,6 +195,8 @@ export const loopApi = router({
             }),
             true,
           );
+          // The call was closed meanwhile. Its card already shows the reason.
+          if (accepted.alreadyDispatched) return accepted;
           const definition = (await readPlan(turn)).tools.find(
             (t) => t.name === accepted.action?.proposal?.call?.name,
           );
@@ -202,17 +204,15 @@ export const loopApi = router({
           if (!call || !definition) revoked();
           return {
             ...accepted,
-            browserTool: accepted.alreadyDispatched
-              ? undefined
-              : {
-                  apiName: definition.apiName,
-                  identifier: definition.namespace,
-                  arguments: call.argumentsJson,
-                  callId: call.id,
-                  agentId: turn.row.agentId,
-                  topicId: turn.row.topicId,
-                  assistantMessageId: turn.state.assistantMessageId,
-                },
+            browserTool: {
+              apiName: definition.apiName,
+              identifier: definition.namespace,
+              arguments: call.argumentsJson,
+              callId: call.id,
+              agentId: turn.row.agentId,
+              topicId: turn.row.topicId,
+              assistantMessageId: turn.state.assistantMessageId,
+            },
           };
         },
         async (snapshot) => {

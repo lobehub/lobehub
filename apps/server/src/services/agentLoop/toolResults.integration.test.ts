@@ -24,7 +24,9 @@ import {
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
+import type * as ArchiveToolResult from '../toolExecution/archiveToolResult';
 import { claim, register } from './actions';
+import { readTool } from './execution/toolRequests';
 import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { sha256 } from './state';
@@ -34,7 +36,11 @@ import { withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
-const setup = vi.hoisted(() => ({ documents: true }));
+const setup = vi.hoisted(() => ({
+  archiveFailures: 0,
+  documents: true,
+  defaultTimeoutMs: undefined as number | undefined,
+}));
 vi.mock('./capabilities', async (original) => ({
   ...(await original<object>()),
   negotiate: vi.fn(async () =>
@@ -51,6 +57,16 @@ vi.mock('./capabilities', async (original) => ({
     ]),
   ),
 }));
+vi.mock('../toolExecution/archiveToolResult', async (original) => {
+  const actual = await original<typeof ArchiveToolResult>();
+  return {
+    ...actual,
+    archiveToolResultIfNeeded: (params: Parameters<typeof actual.archiveToolResultIfNeeded>[0]) => {
+      if (setup.archiveFailures && setup.archiveFailures--) throw new Error('connection lost');
+      return actual.archiveToolResultIfNeeded(params);
+    },
+  };
+});
 vi.mock('@/server/modules/S3', () => ({
   FileS3: class {},
   S3: class {},
@@ -61,7 +77,9 @@ vi.mock('../aiAgent/pipeline/toolDiscovery', () => ({
     const manifests = [
       {
         ...LobeAgentManifest,
-        api: LobeAgentManifest.api.filter((api) => api.name === 'createTodos'),
+        api: LobeAgentManifest.api
+          .filter((api) => api.name === 'createTodos')
+          .map((api) => ({ ...api, defaultTimeoutMs: setup.defaultTimeoutMs })),
       },
       ...(setup.documents ? [AgentDocumentsManifest] : []),
     ];
@@ -112,6 +130,7 @@ const execute = vi.spyOn(BuiltinToolsExecutor.prototype, 'execute');
 
 beforeEach(async () => {
   setup.documents = true;
+  setup.defaultTimeoutMs = undefined;
   execute.mockReset();
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({
@@ -130,12 +149,12 @@ const actionId = 'act-result';
 const dispatchId = 'dispatch-result';
 
 /** Register and claim one call. The result is produced by the mocked runtime. */
-async function start() {
+async function start(args: object = {}) {
   const { turnId, acquired, dispatch, commit } = await fixture(false, { disableTools: false });
   await dispatch();
   const plan = acquired.plan!;
   const tool = plan.tools.find((item) => item.apiName === 'createTodos')!;
-  const argumentsJson = JSON.stringify({ adds: ['one'] });
+  const argumentsJson = JSON.stringify({ adds: ['one'], ...args });
   const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
   const call = { id: 'call-result', name: tool.name, argumentsJson };
   await withLockedTurn(db, deployment, turnId, (turn) =>
@@ -246,6 +265,42 @@ describe('long tool results', () => {
     expect(result.content).not.toContain('archived');
     expect(await archives()).toHaveLength(0);
   });
+});
+
+describe('time allowed for a tool', () => {
+  it.each([
+    { name: 'the common default', expected: 120_000 },
+    { name: 'the default of the tool', defaultTimeoutMs: 600_000, expected: 600_000 },
+    {
+      name: 'the value in the call',
+      args: { timeout: 300_000 },
+      defaultTimeoutMs: 600_000,
+      expected: 300_000,
+    },
+    { name: 'the upper limit', args: { timeout: 7_200_000 }, expected: 800_000 },
+    { name: 'a short value in the call', args: { timeout: 5000 }, expected: 5000 },
+  ])('uses $name', async ({ args, defaultTimeoutMs, expected }) => {
+    setup.defaultTimeoutMs = defaultTimeoutMs;
+    execute.mockResolvedValue({ content: 'done', success: true });
+    const { invoke, turnId } = await start(args);
+    const left = (await readTool(db, turnId, actionId))!.expiresAt!.getTime() - Date.now();
+    // The tool reports its own timeout before the call is closed.
+    expect(left).toBeGreaterThan(expected);
+    expect(left).toBeLessThan(Math.max(60_000, expected) + 10_000);
+    await invoke();
+    expect(execute.mock.calls[0][1]).toMatchObject({ executionTimeoutMs: expected });
+  });
+});
+
+it('keeps the result of a finished tool if its archive cannot be prepared', async () => {
+  execute.mockResolvedValue({ content: 'x'.repeat(100_000), success: true });
+  const { invoke } = await start();
+  setup.archiveFailures = 1;
+  const { result, status } = await invoke();
+  expect(setup.archiveFailures).toBe(0);
+  expect(status).toBe('completed');
+  expect(result.content.startsWith('xxx')).toBe(true);
+  expect(result.content.length).toBeLessThan(100_000);
 });
 
 describe('stored fields of a tool result', () => {

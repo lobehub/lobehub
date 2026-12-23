@@ -446,6 +446,21 @@ describe('child operation admission and delivery', () => {
     expect(await reported(turnId)).toContain('stopped at its step limit (1 steps) before');
   });
 
+  it.each([0, -1])('counts the timeout %i as omitted', async (timeout) => {
+    const { turnId, admit } = await dispatchChild(false, undefined, timeout);
+    const { params } = await admit();
+    expect(params!.timeLimitMs).toBeGreaterThan(29 * 60_000);
+    expect((await readTool(db, turnId, actionId))?.status).toBe('claimed');
+  });
+
+  it('tells the model which timeout a child accepts', async () => {
+    const { turnId } = await dispatchChild(false, undefined, 5000);
+    const exec = vi.fn();
+    await launchChild(db, deployment, turnId, childStartPrefix + actionId, exec);
+    expect(exec).not.toHaveBeenCalled();
+    expect(await reported(turnId)).toContain('must be at least 60000 (1 minute)');
+  });
+
   it('reports the last words of a child that had to be stopped', async () => {
     const { turnId, run } = await dispatchChild();
     const child = await run();

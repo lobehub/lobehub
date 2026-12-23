@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import { MIN_SUB_AGENT_TIMEOUT_MS } from '@lobechat/builtin-tool-lobe-agent';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -22,6 +23,9 @@ import { version } from './sources';
 import { fenced, revoked, type Scope, sha256 } from './state';
 import { assertStillAuthorized, lockBranch, readCurrentPlan, readTurn } from './transaction';
 
+/** The model can correct these arguments, so it receives the message. */
+export class InvalidChildArguments extends Error {}
+
 const invocation = z.object({
   agentId: z.string().min(1).optional(),
   description: z.string().max(2048).optional(),
@@ -30,7 +34,7 @@ const invocation = z.object({
   runInBackground: z.boolean().optional(),
   runInClient: z.literal(false).optional(),
   subAgentId: z.string().optional(),
-  timeout: z.number().int().min(60_000).optional(),
+  timeout: z.number().nullish(),
 });
 
 export function sameScope(left: Scope, right: Scope) {
@@ -83,6 +87,11 @@ export async function childInvocation(
   )
     revoked();
   const args = invocation.parse(JSON.parse(proposal.call.argumentsJson));
+  // A model that fills every field sends 0 for the default.
+  if (args.timeout && args.timeout > 0 && args.timeout < MIN_SUB_AGENT_TIMEOUT_MS)
+    throw new InvalidChildArguments(
+      `timeout is in milliseconds and must be at least ${MIN_SUB_AGENT_TIMEOUT_MS} (1 minute); omit it for the 30-minute default.`,
+    );
   const target =
     tool.namespace === 'lobe-agent-management' && tool.apiName === 'callAgent'
       ? args.agentId

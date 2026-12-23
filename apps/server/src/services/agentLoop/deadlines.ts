@@ -80,6 +80,11 @@ export async function deliverDeadline(
       },
     );
   } else if (alarm?.kind === 'action') {
+    // An accepted decision comes first. An expired call cannot move to the turn
+    // that the decision continues in, and that turn would wait for it forever.
+    const { deliverDecision, undeliveredDecision } = await import('./successor');
+    const decision = await undeliveredDecision(db, alarm.actionId);
+    if (decision) await deliverDecision(db, config, decision);
     const stored = await readTool(db, turnId, alarm.actionId);
     // An earlier attempt can have closed the call without finishing its card.
     if (

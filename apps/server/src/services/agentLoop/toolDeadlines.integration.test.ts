@@ -23,7 +23,8 @@ import { deliverDeadline } from './deadlines';
 import { changeTool, readTool } from './execution/toolRequests';
 import { loadSpine } from './loadSpine';
 import { saveProgress } from './progress';
-import { decideForOwner } from './successor';
+import { decide as acceptDecision, decideForOwner, pendingDecisions } from './successor';
+import { closeToolCard } from './toolCard';
 import { withLockedTurn } from './transaction';
 import {
   acquireRequest,
@@ -249,7 +250,11 @@ describe('tool deadlines', () => {
     expect(shown.content).toBe(
       'The request was not answered in time and has expired. The tool was not executed.',
     );
-    expect(shown.intervention).toMatchObject({ status: 'aborted' });
+    // Nobody cancelled it, so the card only says that the call has ended.
+    expect(shown.intervention).toMatchObject({
+      rejectedReason: 'session_ended',
+      status: 'aborted',
+    });
     expect(commands(turnId)).toMatchObject([
       { kind: 'expire', action: { status: 'expired', decisionContent: shown.content } },
     ]);
@@ -290,6 +295,48 @@ describe('tool deadlines', () => {
     },
   );
 
+  it.each([true, false])(
+    'says who ended the call when a turn ends (stopped: %s)',
+    async (stopped) => {
+      const { turnId, actionId } = await registerBrowserFixture(db, deployment, fixture);
+      await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const stored = await lockAction(turn, actionId);
+        await closeToolCard(
+          { ...turn, state: { ...turn.state, stopRequested: stopped } },
+          { ...stored, status: 'cancelled', version: 2 },
+        );
+      });
+      const { intervention } = await card();
+      expect(intervention?.status).toBe('aborted');
+      expect(intervention?.rejectedReason).toBe(stopped ? undefined : 'session_ended');
+    },
+  );
+
+  it('applies an accepted decision before a deadline that passed meanwhile', async () => {
+    const { turnId, actionId } = await registerBrowserFixture(db, deployment, fixture);
+    const { resolutionId } = await withLockedTurn(db, deployment, turnId, async (turn) => {
+      const { eventId } = await acceptDecision(
+        turn,
+        actionId,
+        {
+          version: 1,
+          decision: 'reject',
+          commandId: 'reject',
+          text: 'no',
+        },
+        userId,
+        turn,
+      );
+      return { resolutionId: eventId };
+    });
+    expect(resolutionId).toBeDefined();
+    await setDeadline(turnId, actionId, 0);
+    await due(turnId, actionId);
+    expect(await readTool(db, turnId, actionId)).toMatchObject({ status: 'rejected', version: 2 });
+    expect(await pendingDecisions(db, turnId)).toEqual([]);
+    expect(commands(turnId).map((command) => command.kind)).toEqual(['decision']);
+  });
+
   it('measures the execution time from the claim, not from the proposal', async () => {
     const { turnId, actionId, argsDigest } = await registerBrowserFixture(db, deployment, fixture);
     await setDeadline(turnId, actionId, Date.now() + 5000);
@@ -322,7 +369,10 @@ describe('tool deadlines', () => {
     await setDeadline(turnId, actionId, 0);
     await due(turnId, actionId);
     expect((await readTool(db, turnId, actionId))?.status).toBe('unknown');
-    expect((await card()).content).toContain('may still have taken effect');
+    expect(await card()).toMatchObject({
+      content: expect.stringContaining('may still have taken effect'),
+      intervention: { status: 'approved' },
+    });
   });
 
   it('does not wait for a day until a client runs an approved call', async () => {

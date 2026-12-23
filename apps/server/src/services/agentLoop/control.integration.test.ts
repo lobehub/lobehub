@@ -10,13 +10,14 @@ import {
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
-import { claim, makeReceipt, receive } from './actions';
+import { claim, expireAction, makeReceipt, receive } from './actions';
 import { actionOwner } from './actionState';
 import { loopApi } from './api';
 import { connection, records } from './execution';
 import { notifyFollowUp } from './inbox';
+import { storePlan } from './plan';
 import { db, deployment, fixture, operation, send, store, userId } from './recovery.testHelper';
-import { withLockedTurn } from './transaction';
+import { readPlan, withLockedTurn } from './transaction';
 import { acquireRequest, registerBrowserFixture, runtimeFixture } from './turnFixture';
 
 vi.mock('@/server/routers/lambda/aiAgent/procedures', async () => ({
@@ -73,6 +74,30 @@ describe('Go execution control', () => {
     expect(await decide()).toMatchObject({ turnId: next, acceptedSeq: 1, duplicate: true });
     await expect(decide('changed')).rejects.toThrow();
     expect(runtimeFixture.starts.get(next)).toHaveLength(1);
+  });
+  it('tells a client that the call it wants to run has been closed', async () => {
+    const { turnId, actionId, argsDigest } = await registerBrowserFixture(db, deployment, fixture);
+    const caller = loopApi.createCaller({ userId, serverDB: db } as Parameters<
+      typeof loopApi.createCaller
+    >[0]);
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      await expireAction(turn, [actionId], { mode: 'all' });
+      // The tool was removed from the turn, which is why the call was closed.
+      const plan = await readPlan(turn);
+      plan.tools = plan.tools.filter((tool) => tool.executor !== 'browser');
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan);
+    });
+    const claimed = await caller.claim({
+      actionId,
+      body: {
+        argsDigest: argsDigest.toString('hex'),
+        claimId: 'late',
+        target: 'reader',
+        version: 1,
+      },
+    });
+    expect(claimed).toMatchObject({ alreadyDispatched: true, grant: '' });
+    expect(claimed.browserTool).toBeUndefined();
   });
   it('shortens a long client result before the worker reads it', async () => {
     const { turnId, actionId, argsDigest } = await registerBrowserFixture(db, deployment, fixture);

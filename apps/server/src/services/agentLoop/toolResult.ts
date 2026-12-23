@@ -52,6 +52,23 @@ export async function limitResult<T extends { content?: string }>(
   return content === result.content ? result : { ...result, content };
 }
 
+/** The tool has already run, and running it again could repeat its effects. If
+ * the setting or the archive cannot be reached, only shorten the text. */
+export async function limitFinished<T extends { content?: string }>(
+  ...[db, run, source, result]: Parameters<typeof limitResult<T>>
+): Promise<T> {
+  try {
+    return await limitResult(db, run, source, result);
+  } catch (error) {
+    console.error('[AgentLoop] Cannot archive a tool result', error);
+    const { content } = await archiveToolResultIfNeeded({
+      canReadArchive: false,
+      content: result.content!,
+    });
+    return { ...result, content };
+  }
+}
+
 const resultContent = (receipt: Receipt): string | undefined => {
   try {
     const content = JSON.parse(receipt.resultJson)?.content;

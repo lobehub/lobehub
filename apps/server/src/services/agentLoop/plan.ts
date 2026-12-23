@@ -27,6 +27,7 @@ import {
   RouteSchema,
   ToolDefinitionSchema,
 } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { resolveToolTimeoutMs } from '@/server/modules/AgentRuntime/resolveToolTimeout';
 import { resolveServerModel } from '@/server/modules/ModelRuntime';
 
 import { shouldUseAgentS3Tracing } from '../agentRuntime/snapshotStore';
@@ -270,7 +271,10 @@ export function projectTools(
         ...(onDevice ? ['mcp.device.v1'] : skill ? [skillDeviceFeature] : []),
       ],
       target,
-      timeoutMs: child || executor === 'mcp' || executor === 'plugin' ? 1_800_000n : 120000n,
+      timeoutMs:
+        child || executor === 'mcp' || executor === 'plugin'
+          ? 1_800_000n
+          : BigInt(resolveToolTimeoutMs({ apiName, manifest })),
       // Pending MCP approvals are non-blocking on both transports. Once
       // claimed, the worker still waits for a real receipt or durable park.
       waitInTurn: child || (device && !onDevice) || executor === 'browser',

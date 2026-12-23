@@ -542,6 +542,17 @@ export async function pendingDecisions(db: LobeChatDatabase, turnId: string) {
     .limit(32);
 }
 
+/** The decision that a person already made on this call, if it still has to
+ * reach the call. */
+export async function undeliveredDecision(db: LobeChatDatabase, actionId: string) {
+  const [decision] = await db
+    .select({ id: resolutions.id })
+    .from(resolutions)
+    .innerJoin(messages, resolutionCard)
+    .where(and(pending, eq(resolutions.batchId, toolCardId(actionId))));
+  return decision?.id;
+}
+
 // Keyset paging keeps a failing notification from blocking later decisions.
 // Keep the PostgreSQL timestamp intact, including sub-millisecond precision.
 export async function decisionPage(

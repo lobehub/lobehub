@@ -12,7 +12,7 @@ import type { InternalExecAgentParams } from '../aiAgent/types';
 import { makeReceipt, record } from './actions';
 import { decisionOwner, lockAction } from './actionState';
 import { limitNote } from './childLimits';
-import { childInvocation, sameScope } from './childPolicy';
+import { childInvocation, InvalidChildArguments, sameScope } from './childPolicy';
 import type { ChildSource } from './childTypes';
 import { isTransientDatabaseError } from './databaseError';
 import { childCancelPrefix, childStartPrefix } from './delivery';
@@ -175,7 +175,9 @@ export async function launchChild(
         turn,
         source,
         'failed',
-        'The child could not be admitted with the current permissions, depth, or budget.',
+        error instanceof InvalidChildArguments
+          ? error.message
+          : 'The child could not be admitted with the current permissions, depth, or budget.',
       ),
     );
   }

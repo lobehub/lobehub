@@ -24,11 +24,7 @@ import {
   RegisterResponseSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import {
-  type Plan,
-  type ToolDefinition,
-  VersionsSchema,
-} from '@/server/modules/AgentLoop/proto/plan_pb';
+import { type Plan, VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
@@ -74,6 +70,7 @@ import { closeToolCard, finishToolCard, openToolCard } from './toolCard';
 import { notices } from './toolNotices';
 import { keptContent, shortenReceipt, withContent } from './toolResult';
 import { retainApp } from './toolSessions/app';
+import { executionTime } from './toolTime';
 import {
   assertStillAuthorized,
   controlledTurn,
@@ -421,8 +418,6 @@ export async function claimForWorker(
   return skill.attach(result);
 }
 
-const executionTime = (tool?: ToolDefinition) => Math.max(60_000, Number(tool?.timeoutMs ?? 0));
-
 async function deviceAllowed(
   { db, row, state }: LockedTurn,
   config: LoopDeployment,
@@ -559,7 +554,7 @@ export async function claim(
     Date.now() +
     (stored.executor === 'child'
       ? childTime(proposal.call!.argumentsJson)
-      : executionTime(definition));
+      : executionTime(definition, proposal.call?.argumentsJson));
   const expiresAt = new Date(
     state.external && plan.budget ? Math.min(limit, Number(plan.budget.deadlineMs)) : limit,
   );
@@ -972,7 +967,7 @@ export async function limitClientCalls(turn: LockedTurn, waiting: StoredAction[]
     // It can still have to wait for another call of its group.
     if (follows && waiting.some((t) => t.status !== 'approved' || t.executor !== 'browser'))
       continue;
-    const deadline = new Date(Date.now() + executionTime(tool));
+    const deadline = new Date(Date.now() + executionTime(tool, call?.argumentsJson));
     if (stored.deadline <= deadline) continue;
     const updated = await changeTool(turn.db, stored.id, { deadline }, turn.row.id);
     await cancelDeadline(turn, { kind: 'action', actionId: stored.id });

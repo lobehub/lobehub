@@ -33,9 +33,10 @@ import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './
 import { type Activation, isCatalogTool } from './toolActivation';
 import { notices } from './toolNotices';
 import { ToolProgress } from './toolProgress';
-import { canReadArchive, limitResult } from './toolResult';
+import { canReadArchive, limitFinished } from './toolResult';
 import { executeConnector } from './toolSessions/connector';
 import { interactionFor } from './toolSessions/interaction';
+import { toolTimeout } from './toolTime';
 import { assertStillAuthorized, readTurn, withLockedTurn } from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
@@ -215,6 +216,10 @@ async function execute(
       abortSignal: signal,
       agentVisibility: await model.getAgentVisibility(run.agentId),
       assistantMessageId: run.messageId,
+      executionTimeoutMs: Math.max(
+        1,
+        Math.min(toolTimeout(tool, call.argumentsJson), input.deadline - Date.now()),
+      ),
       memoryToolPermission: policy?.chatConfig?.memory?.toolPermission,
       serverDB: db,
       skipResultTruncation: true,
@@ -290,7 +295,7 @@ export async function* invokeTool(
         dispatchId,
         'tool:' + dispatchId,
         result.success ? 'completed' : 'failed',
-        JSON.stringify(await limitResult(db, input.run, input, result)),
+        JSON.stringify(await limitFinished(db, input.run, input, result)),
         started,
         finishedAt,
       );
