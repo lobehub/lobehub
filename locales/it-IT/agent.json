@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Il tuo modello attuale utilizza un altro provider. Scegli un modello fornito da LobeHub, quindi attiva la condivisione.",
   "share.settings.link.modelDisabledTitle": "Cambia provider del modello per abilitare la condivisione",
   "share.settings.link.offHint": "La condivisione è disattivata. Attivala per ottenere un link da distribuire — disattivandola di nuovo si mette solo in pausa, e lo stesso link riprende ogni volta che la riattivi.",
-  "share.settings.link.publishDisabled": "La condivisione non è ancora disponibile sul tuo account. Puoi comunque disattivare una condivisione già pubblicata.",
   "share.settings.link.slugError.invalid": "Usa solo lettere minuscole, numeri e trattini, e non iniziare o terminare con un trattino.",
   "share.settings.link.slugError.reserved": "Questa parola è riservata. Scegline un'altra.",
   "share.settings.link.slugError.taken": "Questo link personalizzato è già stato preso.",

@@ -65,6 +65,30 @@ export const isOwnFileProxyUrl = (url: URL): boolean => {
   );
 };
 
+/** Width of the resized copy a file host may serve for `/f/:id?w=`. */
+const THUMBNAIL_WIDTH = 720;
+
+/** Formats a file host resizes. The others may be animated or already scale. */
+const THUMBNAIL_TYPES = new Set(['image/heic', 'image/jpeg', 'image/png', 'image/webp']);
+
+/** Smaller images are listed as they are: a resized copy would save little. */
+const THUMBNAIL_MIN_BYTES = 200_000;
+
+/**
+ * The image URL to show in a list. A file host that resizes images answers `w` with a
+ * smaller copy; any other host ignores it and serves the original.
+ */
+export const getFileThumbnailUrl = (url: string, size: number, fileType?: string): string => {
+  if (size < THUMBNAIL_MIN_BYTES || !fileType || !THUMBNAIL_TYPES.has(fileType)) return url;
+  if (!URL.canParse(url)) return url;
+
+  const parsed = new URL(url);
+  if (!isOwnFileProxyUrl(parsed)) return url;
+
+  parsed.searchParams.set('w', String(THUMBNAIL_WIDTH));
+  return parsed.href;
+};
+
 /** The public `/f/:id` link for a file the client knows only by id. */
 export const buildFileProxyUrl = (fileId: string, appOrigin: string): string =>
   `${getConfiguredOrigin() ?? appOrigin}/f/${encodeURIComponent(fileId)}`;

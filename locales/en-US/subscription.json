@@ -215,6 +215,7 @@
   "credits.budgetPage.allocate.title": "Shared allowances",
   "credits.budgetPage.limit.desc": "Cap what each member and externally shared agents can use.",
   "credits.budgetPage.limit.title": "Spending limits",
+  "credits.budgetPage.locked.hint": "Available on Pro and above. Upgrade to set this up.",
   "credits.budgetPage.models.desc": "Set the highest model tier members can use. Models are tiered by price, and new models join their tier automatically.",
   "credits.budgetPage.models.title": "Model access",
   "credits.budgetPage.tabs.agent": "Agent budgets",

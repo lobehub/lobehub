@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { prepareWorkDeletion } from '@/business/server/workFiles';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { AgentWorkError, WorkModel } from '@/database/models/work';
@@ -438,7 +439,12 @@ export const workRouter = router({
           artboardWork,
         );
 
+      const cleanUp = await prepareWorkDeletion(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.id,
+      );
       await ctx.workModel.deleteWork(input);
+      await cleanUp?.();
     }),
 
   registerTask: taskWorkProcedureWrite

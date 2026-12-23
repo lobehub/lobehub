@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "您當前的模型使用了其他提供商。選擇由 LobeHub 提供的模型，然後開啟共享。",
   "share.settings.link.modelDisabledTitle": "切換模型提供商以啟用共享",
   "share.settings.link.offHint": "共享已關閉。開啟共享以獲取可以分發的連結——再次關閉共享只會暫停它，重新開啟時相同的連結將恢復使用。",
-  "share.settings.link.publishDisabled": "您的帳戶尚未啟用共享功能。您仍然可以關閉已發布的共享。",
   "share.settings.link.slugError.invalid": "僅能使用小寫字母、數字和連字號，且不能以連字號開頭或結尾。",
   "share.settings.link.slugError.reserved": "此詞已被保留。請選擇其他名稱。",
   "share.settings.link.slugError.taken": "此自訂連結已被使用。",

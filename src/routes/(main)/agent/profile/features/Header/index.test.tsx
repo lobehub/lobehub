@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => ({
    * What the Agent Share business slot reports. The rules behind it live with
    * the deployment that offers sharing; this file only renders the outcome.
    */
-  shareSupport: { publishable: false, supported: false, visible: false as boolean | undefined },
+  shareSupport: { supported: false, visible: false as boolean | undefined },
   serverConfigState: {
     featureFlags: { enableAgentShare: undefined as boolean | undefined },
     // Business features on by default in these tests — the Cloud-only
@@ -302,7 +302,7 @@ describe('Agent profile Header', () => {
     mocks.resourceAccess.canEditResource = true;
     mocks.resourceAccess.canManageResource = true;
     mocks.hasActiveWorkspace = true;
-    mocks.shareSupport = { publishable: false, supported: false, visible: false };
+    mocks.shareSupport = { supported: false, visible: false };
     mocks.serverConfigState.featureFlags.enableAgentShare = undefined;
     mocks.serverConfigState.serverConfig.enableBusinessFeatures = true;
     vi.stubGlobal('__MOBILE__', false);
@@ -395,7 +395,7 @@ describe('Agent profile Header', () => {
     });
 
     it('hides the share entry while the capability is still unresolved', () => {
-      mocks.shareSupport = { publishable: false, supported: true, visible: undefined };
+      mocks.shareSupport = { supported: true, visible: undefined };
 
       render(<Header />);
 
@@ -403,7 +403,7 @@ describe('Agent profile Header', () => {
     });
 
     it('offers the share entry when the deployment reports it visible', () => {
-      mocks.shareSupport = { publishable: true, supported: true, visible: true };
+      mocks.shareSupport = { supported: true, visible: true };
 
       render(<Header />);
 
@@ -413,7 +413,7 @@ describe('Agent profile Header', () => {
     // Share settings are a sibling tab of the profile group, so the entry
     // navigates instead of opening a modal.
     it('navigates to the share tab', () => {
-      mocks.shareSupport = { publishable: true, supported: true, visible: true };
+      mocks.shareSupport = { supported: true, visible: true };
 
       render(<Header />);
 

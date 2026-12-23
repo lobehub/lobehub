@@ -215,6 +215,7 @@
   "credits.budgetPage.allocate.title": "共享额度",
   "credits.budgetPage.limit.desc": "限制每位成员和对外分享的智能体可使用的额度。",
   "credits.budgetPage.limit.title": "消费上限",
+  "credits.budgetPage.locked.hint": "Pro 及以上套餐可用，升级后即可设置。",
   "credits.budgetPage.models.desc": "设置成员最高能用哪一档模型。模型按单价分档，新模型上线后会自动归入对应档位。",
   "credits.budgetPage.models.title": "模型使用",
   "credits.budgetPage.tabs.agent": "Agent 额度",

@@ -45,6 +45,8 @@ export enum FileSource {
    */
   ToolResult = 'tool-result',
   VideoGeneration = 'video_generation',
+  /** A version of a Work saved from an editor; owned by the Work, not by the library. */
+  WorkVersion = 'work-version',
 }
 
 /**
@@ -68,6 +70,7 @@ export const LIBRARY_HIDDEN_FILE_SOURCES: FileSource[] = [
   FileSource.ToolResult,
   FileSource.ChatAttachment,
   FileSource.Skill,
+  FileSource.WorkVersion,
 ];
 
 /** Sources a generation model wrote, as opposed to anything a human put there. */

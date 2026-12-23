@@ -14,7 +14,7 @@ describe('describeRegistrationFailure', () => {
     expect(isOwnDeviceLimitError(limitError)).toBe(true);
     expect(describeRegistrationFailure(limitError, 'https://app.example.com/')).toBe(
       'Device registration failed: You already have 1 of the 1 devices your plan allows.\n' +
-        'Manage your devices or upgrade your plan at https://app.example.com/settings/devices.',
+        'Manage your devices or upgrade your plan at https://app.example.com/settings/devices?connect=1.',
     );
   });
 

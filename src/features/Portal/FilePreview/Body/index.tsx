@@ -33,7 +33,7 @@ const FilePreview = () => {
   const topicKey = activeTopicId ?? NO_TOPIC_KEY;
   const [tabByTopic, setTabByTopic] = useState<Record<string, FilePreviewTab>>({});
   const tab = tabByTopic[topicKey] ?? getDefaultTab(chunkText);
-  const { data, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const { data, Editor, error, fromSource, isLoading, mutate } = usePreviewFileItem();
 
   useEffect(() => {
     setTabByTopic((prev) => ({ ...prev, [topicKey]: getDefaultTab(chunkText) }));
@@ -49,6 +49,17 @@ const FilePreview = () => {
   if (error || !data) return <FileNotFound />;
 
   const showChunk = tab === FilePreviewTab.Chunk && !!chunkText;
+  const viewer = (
+    // Image editing and chunk highlights act on the viewer's own library file.
+    <FileViewer
+      {...data}
+      imageTools={fromSource ? undefined : <ImageEditTools />}
+      showChunkHighlights={!fromSource}
+    />
+  );
+  // An editor has its own toolbar and scrolling, so it takes the whole panel.
+  if (Editor && !chunkText) return <Editor fallback={viewer} />;
+
   return (
     <Flexbox
       height={'100%'}
@@ -85,12 +96,7 @@ const FilePreview = () => {
         <Markdown style={{ overflow: 'scroll', paddingInline: 8 }}>{chunkText}</Markdown>
       ) : (
         <Flexbox flex={1} paddingBlock={8} style={{ overflow: 'scroll' }}>
-          {/* Image editing and chunk highlights act on the viewer's own library file. */}
-          <FileViewer
-            {...data}
-            imageTools={fromSource ? undefined : <ImageEditTools />}
-            showChunkHighlights={!fromSource}
-          />
+          {viewer}
         </Flexbox>
       )}
     </Flexbox>

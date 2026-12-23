@@ -112,30 +112,6 @@ describe('FeatureFlagsSchema', () => {
     });
   });
 
-  it('should keep the workspace-scoped business rollout of a published snapshot', () => {
-    for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
-      const result = FeatureFlagsSchema.safeParse({
-        webhook: true,
-        workspace_unified_plans: value,
-      });
-
-      expect(result.success).toBe(true);
-      expect(result.data).toMatchObject({ webhook: true, workspace_unified_plans: value });
-    }
-  });
-
-  it('should keep the user-scoped side of the workspace business rollout', () => {
-    for (const value of [true, false, ['user-123', 'rollout:10']]) {
-      const result = FeatureFlagsSchema.safeParse({
-        webhook: true,
-        workspace_unified_plans_users: value,
-      });
-
-      expect(result.success).toBe(true);
-      expect(result.data).toMatchObject({ webhook: true, workspace_unified_plans_users: value });
-    }
-  });
-
   it('should reject a boolean business tab workspace scope', () => {
     // Like dev_dock_workspaces: the whole snapshot is refused, so publishers must write a list.
     expect(FeatureFlagsSchema.safeParse({ cloud_device_bundle_workspaces: true }).success).toBe(
@@ -363,28 +339,22 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config).enableDevDock).toBe(false);
   });
 
-  it('should keep agent share publishing off by default and enable it for listed creators', () => {
-    expect(DEFAULT_FEATURE_FLAGS.agent_share).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAgentShare).toBe(false);
+  it.each([true, false])(
+    'should report retired rollouts by deployment (%s) for released clients that still read them',
+    (enabled) => {
+      businessConst.enabled = enabled;
+      const state = mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1');
 
-    const config = { agent_share: ['creator-123'] };
+      expect(state.enableAgentShare).toBe(enabled);
+      expect(state.enableManagedCloudDevice).toBe(enabled);
+    },
+  );
 
-    expect(mapFeatureFlagsEnvToState(config, 'creator-123').enableAgentShare).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableAgentShare).toBe(false);
-    expect(mapFeatureFlagsEnvToState(config).enableAgentShare).toBe(false);
-  });
+  it('should drop a retired flag a published snapshot still holds', () => {
+    const result = FeatureFlagsSchema.safeParse({ agent_share: true, webhook: true });
 
-  it('should keep mobile new-tier sales off by default and enable them for listed users', () => {
-    expect(DEFAULT_FEATURE_FLAGS.mobile_new_tier_sales).toBe(false);
-    expect(
-      mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableMobileNewTierSales,
-    ).toBe(false);
-
-    const config = { mobile_new_tier_sales: ['tester-123'] };
-
-    expect(mapFeatureFlagsEnvToState(config, 'tester-123').enableMobileNewTierSales).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableMobileNewTierSales).toBe(false);
-    expect(mapFeatureFlagsEnvToState(config).enableMobileNewTierSales).toBe(false);
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({ webhook: true });
   });
 
   it('should always report the new tiers as on for released clients that still read the flag', () => {
@@ -482,35 +452,6 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config, 'user-123').enableChannels).toBe(true);
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableChannels).toBe(false);
     expect(mapFeatureFlagsEnvToState(config).enableChannels).toBe(false);
-  });
-
-  it('should keep managed cloud device creation off by default and enable it per user or globally', () => {
-    expect(DEFAULT_FEATURE_FLAGS.managed_cloud_device).toBe(false);
-    expect(
-      mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableManagedCloudDevice,
-    ).toBe(false);
-
-    expect(mapFeatureFlagsEnvToState({ managed_cloud_device: true }).enableManagedCloudDevice).toBe(
-      true,
-    );
-
-    const config = { managed_cloud_device: ['user-123'] };
-    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableManagedCloudDevice).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableManagedCloudDevice).toBe(false);
-    expect(mapFeatureFlagsEnvToState(config).enableManagedCloudDevice).toBe(false);
-  });
-
-  it('should keep allowlisted users on while managed cloud device creation rolls out', () => {
-    const allowlistOnly = { managed_cloud_device: ['rollout:0', 'user-123'] };
-    expect(mapFeatureFlagsEnvToState(allowlistOnly, 'user-123').enableManagedCloudDevice).toBe(
-      true,
-    );
-    expect(mapFeatureFlagsEnvToState(allowlistOnly, 'user-456').enableManagedCloudDevice).toBe(
-      false,
-    );
-
-    const everyone = { managed_cloud_device: ['rollout:100', 'user-123'] };
-    expect(mapFeatureFlagsEnvToState(everyone, 'user-456').enableManagedCloudDevice).toBe(true);
   });
 
   it('should correctly map boolean feature flags to state', () => {
@@ -641,25 +582,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       const config = FeatureFlagsSchema.parse({ agent_runtime_slim_state: ['user-1'] });
       expect(mapFeatureFlagsEnvToState(config, 'user-1').enableSlimAgentState).toBe(true);
       expect(mapFeatureFlagsEnvToState(config, 'user-2').enableSlimAgentState).toBe(false);
-    });
-  });
-
-  describe('agent_runtime_state_parts', () => {
-    it('is off by default', () => {
-      expect(DEFAULT_FEATURE_FLAGS.agent_runtime_state_parts).toBe(false);
-      expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAgentStateParts).toBe(
-        false,
-      );
-    });
-
-    it('maps true and a user allowlist', () => {
-      expect(
-        mapFeatureFlagsEnvToState({ agent_runtime_state_parts: true }).enableAgentStateParts,
-      ).toBe(true);
-
-      const config = FeatureFlagsSchema.parse({ agent_runtime_state_parts: ['user-1'] });
-      expect(mapFeatureFlagsEnvToState(config, 'user-1').enableAgentStateParts).toBe(true);
-      expect(mapFeatureFlagsEnvToState(config, 'user-2').enableAgentStateParts).toBe(false);
     });
   });
 });

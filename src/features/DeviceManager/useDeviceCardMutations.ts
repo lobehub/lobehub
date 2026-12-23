@@ -3,7 +3,7 @@ import { toast } from '@lobehub/ui';
 
 import { lambdaQuery } from '@/libs/trpc/client';
 
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { getDeviceActionErrorMessage } from './deviceActionError';
 
 /**
@@ -16,14 +16,21 @@ import { getDeviceActionErrorMessage } from './deviceActionError';
 export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   const onError = (error: unknown) => toast.error(getDeviceActionErrorMessage(error));
   const onSuccess = () => refreshDeviceList();
+  const onRemoveSuccess = () => {
+    void refreshDeviceList();
+    void refreshOwnDeviceQuota();
+  };
 
   // Workspace devices are self-or-owner-gated + workspace-scoped on the
   // server; personal devices stay userId-scoped. Route by the device's own
   // scope.
-  const removePersonal = lambdaQuery.device.removeDevice.useMutation({ onError, onSuccess });
+  const removePersonal = lambdaQuery.device.removeDevice.useMutation({
+    onError,
+    onSuccess: onRemoveSuccess,
+  });
   const removeWorkspace = lambdaQuery.device.removeWorkspaceDevice.useMutation({
     onError,
-    onSuccess,
+    onSuccess: onRemoveSuccess,
   });
   // Success feedback is the row itself moving to the other tab after the list
   // refresh.
