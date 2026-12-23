@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { messages, topics, users } from '../../../schemas';
@@ -31,7 +32,7 @@ export const describeFtsSearchAutomatedPromptBehavior = ({
         { id: 'auto-pg-verify', title: 'Zephyr verify topic', trigger: 'verify', userId },
         {
           id: 'auto-pg-verify-legacy',
-          metadata: { taskId: 'task_pg_legacy' },
+          metadata: sql`jsonb_build_object('taskId', 'task_pg_legacy')`,
           title: 'Zephyr legacy verify topic',
           userId,
         },

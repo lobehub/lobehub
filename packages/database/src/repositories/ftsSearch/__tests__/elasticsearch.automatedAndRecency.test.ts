@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
@@ -39,6 +40,8 @@ const createClient = (
 ): ElasticsearchFtsSearchClient => ({
   search: vi.fn().mockResolvedValue({ hits: { hits } }),
 });
+
+const itemIds = (items: Array<{ id?: string }>) => items.map(({ id }) => id);
 
 beforeEach(async () => {
   await db.delete(users);
@@ -116,7 +119,7 @@ describe('ElasticsearchFtsSearchBackend recency sorting and automated prompt fil
       },
       {
         id: 'auto-verify-legacy',
-        metadata: { taskId: 'task_legacy' },
+        metadata: sql`jsonb_build_object('taskId', 'task_legacy')`,
         title: 'Legacy verify topic',
         userId,
         workspaceId,
@@ -164,7 +167,10 @@ describe('ElasticsearchFtsSearchBackend recency sorting and automated prompt fil
       indexNamespace,
     });
     const topicRes = await topicBackend.search(request('topics', { limit: 5 }));
-    expect(topicRes.items.map(({ id }) => id).sort()).toEqual(['auto-chat', 'auto-task']);
+    expect(itemIds(topicRes.items as Array<{ id?: string }>).sort()).toEqual([
+      'auto-chat',
+      'auto-task',
+    ]);
 
     await db.insert(messages).values([
       {
@@ -327,7 +333,7 @@ describe('ElasticsearchFtsSearchBackend recency sorting and automated prompt fil
     });
     const msgRes = await msgBackend.search(request('messages', { limit: 3 }));
 
-    expect(msgRes.items.map(({ id }) => id)).toEqual([
+    expect(itemIds(msgRes.items as Array<{ id?: string }>)).toEqual([
       'm-topicless-user',
       'm-doc-user',
       'm-chat-user',
@@ -364,7 +370,7 @@ describe('ElasticsearchFtsSearchBackend recency sorting and automated prompt fil
       indexNamespace,
     });
     const widerRes = await widerBackend.search(request('messages', { limit: 10 }));
-    expect(widerRes.items.map(({ id }) => id)).toEqual([
+    expect(itemIds(widerRes.items as Array<{ id?: string }>)).toEqual([
       'm-topicless-user',
       'm-doc-user',
       'm-chat-user',
