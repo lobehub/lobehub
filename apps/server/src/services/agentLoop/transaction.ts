@@ -21,6 +21,7 @@ import { directoryChanged } from './agentDirectory';
 import { senderScope } from './channelBinding';
 import { childThreadScope } from './childThread';
 import { directoryStamp } from './deviceDirectory';
+import { documentReadStamp } from './documentReads';
 import { bindEpoch, bindRuntime, connection, readHead, records, transact } from './execution';
 import { readLaunch } from './planProjection';
 import { hostSources, PlanChanged, sourceClock } from './sources';
@@ -296,9 +297,11 @@ export async function readPlanBundle(turn: LockedTurn) {
         sql`${directory.deviceId}::text`,
       )
     : sql`null`;
+  const reads = sources?.documentReads;
   const [stored] = await db
     .select({
       directoryRevision: sql<string | null>`${stamp}`,
+      ...(reads && { documentReads: documentReadStamp(reads.ids) }),
       clock: sourceClock(
         row.userId,
         row.agentId,
@@ -315,6 +318,7 @@ export async function readPlanBundle(turn: LockedTurn) {
   const stale =
     !!sources &&
     (sources.snapshot !== snapshot ||
+      (!!reads && sha256(stored.documentReads ?? '') !== reads.revision) ||
       (!!sources.delegation?.directory &&
         (await directoryChanged(
           { db, userId: row.userId, workspaceId: row.workspaceId },

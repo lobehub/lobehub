@@ -37,6 +37,7 @@ import { buildViewedGoalOverview } from '../aiAgent/pipeline/viewedGoalContext';
 import { buildViewedTaskContextPrompt } from '../aiAgent/pipeline/viewedTaskContext';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { previewedFiles } from './compactionPolicy';
+import { bindDocumentReads } from './documentReads';
 import type { FrozenContext } from './frozenContext';
 import { projectMessages } from './historyMessages';
 import { fileUrls, flattenHistory, readHistoryRows } from './historyRows';
@@ -212,6 +213,8 @@ export async function buildPrompt(input: PromptInput) {
       : undefined,
   ]);
   const messages = flattenHistory(rows);
+  // Before anything decides what may be read, so a later change is noticed.
+  const documentReads = await bindDocumentReads(db, messages);
   const anchors = discovery
     ? await historicalAnchors(rows, tools, discovery, turn, (text) =>
         toolVariables({ ...input, agentShareVisitor, discovery, restricted }, text),
@@ -377,6 +380,7 @@ export async function buildPrompt(input: PromptInput) {
     },
   };
   return {
+    documentReads,
     contextJson: JSON.stringify(context),
     history: {
       messages: history,

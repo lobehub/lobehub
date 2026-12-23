@@ -63,6 +63,7 @@ import {
   canonical,
   type HostSources,
   hostSources,
+  policyVersion,
   recordPlanChange,
   sourceClock,
   version,
@@ -544,6 +545,7 @@ async function prepareProjection(
         ),
         history: undefined,
         deviceDirectory,
+        documentReads: undefined,
       };
     }
     const directory = await agentDirectory(
@@ -803,11 +805,12 @@ export async function buildPlan(
       message: 'Plan inputs changed during admission. Retry the command.',
     });
   const sources = prepared?.sources ?? checked.sources;
-  const { tools, materials, deviceDirectory, contextJson, history } = external
+  const { tools, materials, deviceDirectory, documentReads, contextJson, history } = external
     ? {
         tools: [external.tool],
         materials: [],
         deviceDirectory: undefined,
+        documentReads: undefined,
         contextJson: undefined,
         history: undefined,
       }
@@ -825,6 +828,7 @@ export async function buildPlan(
           sources,
         );
   sources.deviceDirectory = deviceDirectory;
+  sources.documentReads = documentReads;
   if (!external) bindToolGrants(tools, checked.clock);
   const route = prepared?.route ?? external?.route ?? (await planRoute(deps, params, turn));
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
@@ -869,7 +873,7 @@ export async function buildPlan(
     tools,
     tracePolicy,
     versions: {
-      policy: version(sources.snapshot),
+      policy: policyVersion(sources.snapshot, sources.documentReads),
       tools: version(tools),
       instructions: instructionVersion(materials, contextJson),
       capabilities: version([features, route.capabilities]),

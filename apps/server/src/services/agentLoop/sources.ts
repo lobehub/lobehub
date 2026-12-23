@@ -74,6 +74,9 @@ export const hostSources = z.object({
       sandboxNetwork: z.boolean(),
     })
     .optional(),
+  documentReads: z
+    .object({ ids: z.array(z.string().min(1)), revision: z.string().length(64) })
+    .optional(),
   canUseSharedDevice: z.boolean().optional(),
   canUseDevice: z.boolean(),
   deviceAccessReason: z.enum([
@@ -195,6 +198,10 @@ export function canonical(value: unknown): string {
 
 export const version = (value: unknown) =>
   BigInt('0x' + sha256(canonical(value)).slice(0, 12)) || 1n;
+
+/** Any change that recompiles a plan has to show in its versions. */
+export const policyVersion = (snapshot: string, reads: HostSources['documentReads']) =>
+  version(reads ? [snapshot, reads.revision] : snapshot);
 
 type Change = {
   source: 'tool' | 'material';

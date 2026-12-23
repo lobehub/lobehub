@@ -6,10 +6,19 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  files,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
-import { readLaunch } from './planProjection';
+import { readLaunch, readTurnHistory } from './planProjection';
+import { PlanChanged } from './sources';
 import { withLockedTurn } from './transaction';
 import {
   acquireRequest,
@@ -60,6 +69,8 @@ const send = createAdmissionFixture(
   'msg_loop_once_reply',
 );
 const fixture = createTurnFixture({ db, deployment, send, store, userId });
+const stringify = (_key: string, value: unknown) =>
+  typeof value === 'bigint' ? String(value) : value;
 const options = { appContext: { topicId }, parentMessageId: 'msg_old_answer' };
 
 type Query = (statement: string, ...rest: unknown[]) => unknown;
@@ -162,6 +173,64 @@ it('stops once the message it answers is deleted', async () => {
   await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, userMessageId));
   await expect(store.dispatch(request)).rejects.toMatchObject({ code: Code.PermissionDenied });
   expect((await sync(turnId, acquired)).revoked).toBe(true);
+});
+
+it('withholds what an earlier turn read once its document is gone', async () => {
+  const base = { agentId, topicId, userId };
+  const fileId = 'file_loop_once';
+  const call = {
+    apiName: 'readKnowledge',
+    arguments: JSON.stringify({ fileIds: [fileId] }),
+    id: 'call_read',
+    identifier: 'lobe-knowledge-base',
+    type: 'builtin',
+  };
+  await db
+    .insert(files)
+    .values({ fileType: 'text/plain', id: fileId, name: 'a.txt', size: 1, url: 'a.txt', userId });
+  await db.insert(messages).values([
+    {
+      ...base,
+      content: '',
+      createdAt: new Date(3),
+      id: 'msg_old_call',
+      parentId: 'msg_old_answer',
+      role: 'assistant',
+      tools: [call],
+    },
+    {
+      ...base,
+      content: 'body of the file',
+      createdAt: new Date(4),
+      id: 'msg_old_result',
+      parentId: 'msg_old_call',
+      role: 'tool',
+    },
+  ]);
+  await db.insert(messagePlugins).values({
+    apiName: call.apiName,
+    arguments: call.arguments,
+    id: 'msg_old_result',
+    identifier: call.identifier,
+    state: { files: [{ fileId }] },
+    toolCallId: call.id,
+    userId,
+  });
+  const { turnId, acquired, request } = await fixture(false, {
+    ...options,
+    parentMessageId: 'msg_old_result',
+  });
+  expect(JSON.stringify(acquired.messages, stringify)).toContain('body of the file');
+  await db.delete(files).where(eq(files.id, fileId));
+  await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
+  const next = await sync(turnId, acquired);
+  expect(next.revoked).toBe(false);
+  expect(next.plan?.versions?.policy).not.toBe(acquired.plan?.versions?.policy);
+  const history = await readTurnHistory(db, turnId);
+  const texts = JSON.stringify(history?.messages, stringify);
+  expect(texts).toContain('old question');
+  expect(texts).not.toContain('body of the file');
+  await store.dispatch({ ...request, plan: next.plan });
 });
 
 it('reads the history of a turn without one at its first claim, and only then', async () => {

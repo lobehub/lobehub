@@ -14,7 +14,7 @@ import { instructionVersion } from './frozenContext';
 import type { HistorySnapshot } from './historySnapshot';
 import { storePlan, switchRoute, unappliedSwitch } from './plan';
 import { reproject } from './rebuild';
-import { bindToolGrants, PlanChanged, recordPlanChange, version } from './sources';
+import { bindToolGrants, PlanChanged, policyVersion, recordPlanChange, version } from './sources';
 import { decode, type LockedTurn, revoked } from './state';
 import type { Activation } from './toolActivation';
 import { notices } from './toolNotices';
@@ -60,18 +60,12 @@ export async function refreshPlan(
   if (previous.delegatedCall) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
-  const { deviceDirectory, contextJson, history, materials, ...projected } = await reproject(
-    turn,
-    deployment,
-    previous,
-    sources,
-    activation,
-    !changed,
-    compacted,
-  );
+  const { deviceDirectory, documentReads, contextJson, history, materials, ...projected } =
+    await reproject(turn, deployment, previous, sources, activation, !changed, compacted);
   if (activation && !activation.changed) return previous;
   const tools = unread ? previous.tools : projected.tools;
   sources.deviceDirectory = deviceDirectory;
+  if (history) sources.documentReads = documentReads;
   if (!unread) bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = previous.materials.find((item) => item.id === 'parent-context');
@@ -107,7 +101,7 @@ export async function refreshPlan(
     ...previous.versions,
     tools: version(tools),
     instructions: instructionVersion(materials, contextJson),
-    policy: version(snapshot),
+    policy: policyVersion(snapshot, sources.documentReads),
     capabilities: version([features, previous.route.capabilities]),
   };
   sources.projectedModel = [previous.route.provider, previous.route.model];
