@@ -267,6 +267,37 @@ describe('ToolExecutionService — what the model reads of a tunneled call', () 
     expect((await run(connectorManifest)).content).toBe('shown\n\n{"temperature":20}');
   });
 
+  // Recorded from the Python MCP SDK 1.30.0; the device stored the image under a key
+  const base64 = Buffer.alloc(30_720, 7).toString('base64');
+  const caption = { text: 'caption', type: 'text' };
+  const png = { data: 'mcp/images/a.png', mimeType: 'image/png', type: 'image' };
+  const link = '![](https://files.example.com/a.png)';
+  const copyOf = (block: object) => ({ ...block, _meta: null, annotations: null });
+  const pngCopy = copyOf({ ...png, data: base64 });
+  const long = 'line of text\n'.repeat(1400);
+  it.each([
+    ['str', long, [{ text: long, type: 'text' }], { result: long }],
+    [
+      'list[str]',
+      'a\n\nb',
+      [
+        { text: 'a', type: 'text' },
+        { text: 'b', type: 'text' },
+      ],
+      { result: ['a', 'b'] },
+    ],
+    [
+      'list[TextContent | ImageContent]',
+      `caption\n\n${link}`,
+      [caption, png],
+      { result: [copyOf(caption), pngCopy] },
+    ],
+    ['ImageContent', link, [png], pngCopy],
+  ])('reads what a Python tool returns as %s once', async (_, text, content, structured) => {
+    answer(text, { content, structuredContent: structured });
+    expect((await run(connectorManifest)).content).toBe(text);
+  });
+
   it('keeps the plain text of a client that sends no state', async () => {
     vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({ content: 'ok', success: true });
     expect((await run(connectorManifest)).content).toBe('ok');
