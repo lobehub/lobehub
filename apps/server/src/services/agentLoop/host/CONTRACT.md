@@ -208,11 +208,12 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 | `parked`             | The operation has the status in the event                                                                         | `waiting_for_human`: signals, `onComplete` hooks, task board, fee, run slot. `waiting_for_async_tool`: signals. All: run meter                            |
 | `resumed`            | The operation is `running` again                                                                                  | Takes the run slot without a limit, run meter                                                                                                             |
 | `tool_cancelled`     | The stop was decided                                                                                              | Cancels the calls on the replica that runs them, also calls that arrive later                                                                             |
+| `step_completed`     | Any step, only when `StartRequest.step_events` was set                                                            | Progress of a sub-agent on the channel of its parent, then the `afterStep` hooks. Failures are only logged. Nothing happens once `finished` was handled   |
 | `finished`           | The end is committed: operation, messages, topic, thread, usage                                                   | Result for the parent, signals, verify plan, hooks, run slot, fee, open reviews, steers back into the queue, next message, `AttachTrace` with the signals |
 
 - `parked`, `resumed` and `finished` of one turn come in order, each after the
-  previous one was confirmed. `approval_requested` and `tool_cancelled` must not
-  hold the others back.
+  previous one was confirmed. `approval_requested`, `tool_cancelled` and
+  `step_completed` must not hold the others back.
 - `Unavailable`, `DeadlineExceeded`, `Unknown` and `Internal`: send again.
   `NotFound`, `PermissionDenied` and `InvalidArgument` will not change.
 - Give a call at least 60 seconds. It goes on here when Go stops waiting, and
@@ -225,19 +226,25 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 - `ApprovalRequested.unknown_api`: one of the calls names an API no definition
   of the turn has.
 
+### Who asks for step events
+
+`wantsStepEvents(hooks, lineage)` of `steps.ts` gives `StartRequest.step_events`.
+Whoever starts the turn also registers its hooks in `hookDispatcher` under the
+turn ID, and stores those with a webhook in `metadata._hooks`.
+
 ### What the events read
 
 The turn ID starts with `op_go_`. These have to be stored by the first commit or
 kept up to date by Go:
 
-| Place                          | Key                                                                                                                                                                                |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent_operations`             | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger` |
-| `agent_operations.metadata`    | `_hooks`, `agentSignal`, `lineage`, `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge`    |
-| `agent_operations.app_context` | `sourceMessageId`, `scope`, `groupId`                                                                                                                                              |
-| Assistant rows                 | `metadata.operationId`                                                                                                                                                             |
-| Tool rows                      | `metadata.loopAction.dispatchId`                                                                                                                                                   |
-| `scope` of a child             | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                             |
+| Place                          | Key                                                                                                                                                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_operations`             | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger`                                      |
+| `agent_operations.metadata`    | `_hooks`, `agentSignal`, `lineage` (with `progressAnchor` for a sub-agent), `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge` |
+| `agent_operations.app_context` | `sourceMessageId`, `scope`, `groupId`                                                                                                                                                                                   |
+| Assistant rows                 | `metadata.operationId`                                                                                                                                                                                                  |
+| Tool rows                      | `metadata.loopAction.dispatchId`                                                                                                                                                                                        |
+| `scope` of a child             | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                                                                  |
 
 `groupMemberBridge`: `{anchorMessageId, expectedMembers, groupToolMessageId,
 mode, onComplete, parentOperationId, threadId}`. `anchorMessageId` is
