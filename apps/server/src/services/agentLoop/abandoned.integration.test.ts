@@ -103,7 +103,8 @@ describe('turns the worker can no longer commit', () => {
       await drain();
       expect(deliveries(turnId).map((item) => item.kind)).toContain('hook');
       await drain();
-      expect(callback).toHaveBeenLastCalledWith(
+      expect(callback).toHaveBeenNthCalledWith(
+        2,
         turnId,
         'onComplete',
         expect.objectContaining({ status: 'error', reason: 'error' }),

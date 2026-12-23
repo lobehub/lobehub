@@ -1,12 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { RequestTrigger, serializedAgentHookSchema } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { reportLoopWebhookToChannel } from '@/business/server/agent-run/loopDelivery';
-import { agentOperations, messages } from '@/database/schemas';
+import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import {
@@ -18,6 +17,9 @@ import {
 import { getServerHooks } from '@/server/services/agentRuntime/hooks/serverHooks';
 import { isQueueAgentRuntimeEnabled } from '@/server/services/queue/impls';
 
+import { buildLifecycleEvent } from '../agentRuntime/CompletionLifecycle/lifecycleEvent';
+import { extractTextFromMessage } from '../agentRuntime/CompletionLifecycle/messageContent';
+import { readAnswer, runCompletionEffects, step } from './completionEffects';
 import { readLaunch } from './planProjection';
 import { revoked } from './state';
 import { readTurn } from './transaction';
@@ -80,7 +82,8 @@ export async function deliverCompletion(
   deployment: LoopDeployment,
   turnId: string,
 ) {
-  const { state, row } = await readTurn(db, deployment, turnId);
+  const turn = await readTurn(db, deployment, turnId);
+  const { state, row } = turn;
   if (state.phase !== 'committed') revoked();
   // The conversation was deleted together with whatever waited for it.
   if (!row.agentId || !row.topicId) return;
@@ -120,7 +123,11 @@ export async function deliverCompletion(
     : undefined;
   const [final] = await db
     .select({
-      content: messages.content,
+      completionReason: agentOperations.completionReason,
+      cost: agentOperations.cost,
+      error: agentOperations.error,
+      parentOperationId: agentOperations.parentOperationId,
+      usage: agentOperations.usage,
       llmCalls: agentOperations.llmCalls,
       toolCalls: agentOperations.toolCalls,
       totalCost: agentOperations.totalCost,
@@ -128,45 +135,44 @@ export async function deliverCompletion(
       steps: agentOperations.stepCount,
     })
     .from(agentOperations)
-    .leftJoin(
-      messages,
-      and(
-        eq(messages.id, state.tailMessageId ?? state.assistantMessageId),
-        eq(messages.topicId, row.topicId),
-        eq(messages.role, 'assistant'),
-        notTrashed(messages.isDeleted),
-      ),
-    )
     .where(eq(agentOperations.id, turnId));
   if (!final) revoked();
-  await hookDispatcher.dispatch(
+  const answer = await readAnswer(turn);
+  const reason = final.completionReason ?? row.status;
+  const { event } = buildLifecycleEvent(
+    row.userId,
     turnId,
-    'onComplete',
     {
-      agentId: row.agentId,
-      operationId: row.id,
-      userId: row.userId,
-      topicId: row.topicId,
+      cost: final.cost,
+      error: final.error,
+      messages: [
+        {
+          content: extractTextFromMessage(answer),
+          id: answer?.id,
+          role: 'assistant' as const,
+        },
+      ],
+      origin: { agentId: row.agentId, topicId: row.topicId, userId: row.userId },
       status: row.status,
-      reason:
-        row.status === 'done' &&
-        state.finishReason &&
-        ['max_steps', 'cost_limit'].includes(state.finishReason)
-          ? state.finishReason
-          : row.status,
-      errorMessage: row.status === 'error' ? 'Agent execution failed' : undefined,
-      lastAssistantContent: final.content ?? undefined,
-      llmCalls: final.llmCalls ?? undefined,
-      duration: row.processingTimeMs ?? undefined,
-      elapsedMs: row.processingTimeMs ?? undefined,
-      totalTokens: final.totalTokens ?? undefined,
-      cost: final.totalCost ?? undefined,
-      totalCost: final.totalCost ?? undefined,
-      toolCalls: final.toolCalls ?? undefined,
-      steps: final.steps ?? undefined,
-      totalSteps: final.steps ?? undefined,
     },
-    hooks,
+    reason,
   );
+  Object.assign(event, {
+    cost: final.totalCost ?? undefined,
+    duration: row.processingTimeMs ?? undefined,
+    elapsedMs: row.processingTimeMs ?? undefined,
+    errorMessage: row.status === 'error' ? event.errorMessage : undefined,
+    finalState: undefined,
+    llmCalls: final.llmCalls ?? undefined,
+    steps: final.steps ?? undefined,
+    toolCalls: final.toolCalls ?? undefined,
+    totalCost: final.totalCost ?? undefined,
+    totalSteps: final.steps ?? undefined,
+    totalTokens: final.totalTokens ?? undefined,
+  });
+  await hookDispatcher.dispatch(turnId, 'onComplete', event, hooks);
+  await runCompletionEffects(turn, { ...final, answerId: answer?.id }, reason, event);
+  if (reason === 'error')
+    await step(turnId, 'onError', () => hookDispatcher.dispatch(turnId, 'onError', event, hooks));
   hookDispatcher.unregister(turnId);
 }

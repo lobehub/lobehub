@@ -20,7 +20,6 @@ import { expireTools, listTurnTools } from './execution/toolRequests';
 import { releaseWait } from './execution/waits';
 import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
-import { hasServerHook } from './hostHooks';
 import { ownUsage, rollup } from './operationUsage';
 import { closedByHost, conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
 import { policyNotice } from './terminalHistory';
@@ -308,8 +307,9 @@ export async function writeOutcome(
     await enqueue(db, row.id, finished, 'signal');
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');
   if (state.branchId && (failed || stopped)) await enqueue(db, row.id, finished, 'cancel-children');
-  if (state.hasHooks || state.webhookWake?.channel || hasServerHook('onComplete'))
-    await enqueue(db, row.id, finished, 'hook');
+  // Callbacks are only one of its consumers: verification, recall, analysis and
+  // file Works all start from the same event.
+  if (row.topicId) await enqueue(db, row.id, finished, 'hook');
   await writeState(turn, finished);
   return finished;
 }

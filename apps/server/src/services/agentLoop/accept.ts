@@ -34,6 +34,7 @@ import { negotiate, requireFeatures } from './capabilities';
 import { channelBinding, senderScope } from './channelBinding';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
+import { planVerification } from './completionEffects';
 import { deliver } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
 import { bindEpoch, bindRuntime, records } from './execution';
@@ -267,7 +268,7 @@ export async function acceptLoopTurn(
       ...(params.historyRev === undefined ? [] : [params.historyRev]),
     ]),
   );
-  const afterCommit: (() => void)[] = [];
+  const afterCommit: (() => unknown)[] = [];
   const slotMode = resolveRunSlotPolicy(
     { ...params, parentMessageId: undefined, resume: false },
     { agentConfig, workspaceId },
@@ -839,6 +840,14 @@ export async function acceptLoopTurn(
             agentId: resolvedAgentId,
             topicId: turn.topicId,
           });
+        if (input.operationTaskId)
+          afterCommit.push(() =>
+            planVerification(deps.db, {
+              ...values,
+              workspaceId: workspaceId ?? null,
+              parentOperationId: values.parentOperationId ?? null,
+            }),
+          );
         const eventId = state.startPending ? undefined : operationId;
         await grant.bind(
           db,

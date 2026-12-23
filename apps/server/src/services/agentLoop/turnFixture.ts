@@ -117,6 +117,7 @@ export function createAdmissionFixture(
         },
         assistantAgentId: agentId,
         conversationAgentId: agentId,
+        operationTaskId: override.taskId ?? undefined,
         deployment,
         resolvedAgentId: agentId,
         runFacts: getRunFacts?.() ?? {

@@ -1,4 +1,3 @@
-import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
@@ -8,10 +7,8 @@ import {
   type RecordOperationStartParams,
 } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
-import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
-import { recordShareRunResult } from '@/server/services/aiAgent/shareGate/runMetrics';
 import {
   instantiateVerifyPlanOnStart,
   releaseUndeliveredRound,
@@ -34,8 +31,10 @@ import {
 import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
 import { scheduleOperationClassification } from './operationAnalysis';
-import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
+import { persistCompletion, settleRunThread } from './persistence';
+import { isSuccessLikeCompletionReason, isTopicRunSettledReason } from './reasons';
 import { recallUserOnCompletion } from './recall';
+import { recordShareRunCompletion } from './shareRun';
 import { emitSignalEvents, isAgentShareRun } from './signals';
 import type {
   CompleteOperationOptions,
@@ -44,6 +43,7 @@ import type {
   SignalEvent,
   TopicRunSettledHandler,
 } from './types';
+import { createVerifyMessage } from './verifyCard';
 
 export { CriticalAgentInterventionPersistenceError } from './intervention';
 export {
@@ -52,6 +52,7 @@ export {
   findLastAssistantMessage,
   normalizeCompletionMessages,
 } from './messageContent';
+export { isSuccessLikeCompletionReason } from './reasons';
 export { isAgentShareRun } from './signals';
 export type {
   CompleteOperationOptions,
@@ -60,78 +61,6 @@ export type {
 } from './types';
 
 const log = debug('lobe-server:completion-lifecycle');
-
-/**
- * Terminal reasons this lifecycle treats as a successful completion: the run
- * produced a deliverable, even when it was stopped by a step/cost cap rather
- * than finishing naturally. `persistCompletion` stores all three with
- * status='done', and success-side effects (assistant-content recovery,
- * file-Work registration) must cover the capped reasons too — gating them on
- * `reason === 'done'` alone silently drops capped runs' artifacts.
- */
-/** Terminal reasons after which the topic's agent may be woken again. */
-const isTopicRunSettledReason = (reason: string) =>
-  reason !== 'interrupted' && reason !== 'waiting_for_human' && reason !== 'waiting_for_async_tool';
-
-export const isSuccessLikeCompletionReason = (reason: string): boolean =>
-  reason === 'done' ||
-  reason === 'max_steps' ||
-  reason === 'cost_limit' ||
-  reason === 'tool_call_repeat_limit';
-
-/**
- * Count a shared Agent run's terminal result, once: only the write that moved the row out of an
- * in-flight status counts, so a replayed completion (a retried hook delivery, a repeated device
- * finish) does not count the run again. The row's `trigger` identifies a share run on synthetic
- * terminals (a device dispatch failure, an abandonment) whose state carries no share visitor.
- *
- * Only the visitor's own top-level run counts: a sub-agent or group member it spawns is part of
- * that run, and counting it too would inflate both the total and the failure rate. A capped run
- * (`max_steps` and the like) that stopped without a reply is a failure the visitor saw, typed
- * by its cap.
- */
-const recordShareRunCompletion = (
-  state: any,
-  reason: string,
-  event: {
-    attachments?: unknown[];
-    errorAttribution?: string;
-    errorType?: string;
-    lastAssistantContent?: string;
-  },
-  runOrigin: ReturnType<typeof buildLifecycleEvent>['origin'],
-  transition: CompletionTransition | undefined,
-) => {
-  if (!transition) return;
-  if (!isAgentShareRun(state) && transition.trigger !== RequestTrigger.AgentShare) return;
-  if (
-    transition.parentOperationId ||
-    runOrigin.lineage?.parentOperationId ||
-    runOrigin.lineage?.isSubAgent === true ||
-    runOrigin.lineage?.orchestrationRole === 'member'
-  )
-    return;
-  if (reason === 'done' || reason === 'interrupted') {
-    recordShareRunResult({ outcome: reason === 'done' ? 'success' : 'interrupted', stage: 'run' });
-    return;
-  }
-  if (isSuccessLikeCompletionReason(reason)) {
-    const replied = !!event.lastAssistantContent?.trim() || !!event.attachments?.length;
-    recordShareRunResult(
-      replied
-        ? { outcome: 'success', stage: 'run' }
-        : { errorType: reason, outcome: 'error', stage: 'run' },
-    );
-    return;
-  }
-  if (reason === 'error')
-    recordShareRunResult({
-      attribution: event.errorAttribution,
-      errorType: event.errorType,
-      outcome: 'error',
-      stage: 'run',
-    });
-};
 
 /**
  * Owns everything that happens once an operation reaches a terminal state:
@@ -324,51 +253,6 @@ export class CompletionLifecycle {
       reason,
       hasLoadedSignal ? { agentSignal: loadedAgentSignal } : undefined,
     );
-  }
-
-  /**
-   * Insert a `role='verify'` message that renders the Agent Run delivery-checker
-   * card (plan + results, read off `metadata.verifyOperationId`). Only created
-   * when the run actually has a verify plan. Self-guarded — failures never affect
-   * the run; the card is purely additive UI.
-   */
-  private async createVerifyMessage(
-    operationId: string,
-    assistantMessageId: string | undefined,
-    userId: string,
-  ): Promise<Awaited<ReturnType<VerifyRunModel['findByOperation']>> | null | undefined> {
-    try {
-      const run = await new VerifyRunModel(this.serverDB, userId, this.workspaceId).findByOperation(
-        operationId,
-      );
-      if (!run?.plan?.length) return null;
-
-      const op = await new AgentOperationModel(this.serverDB, userId).findById(operationId);
-      if (!op?.topicId) return run;
-
-      const messageModel = new MessageModel(this.serverDB, userId, undefined, undefined, {
-        includeShareVisitor: this.includeShareVisitor,
-      });
-      // One card per run. A producer that retries its terminal call (a
-      // heterogeneous `heteroFinish` the edge timed out) re-enters here for
-      // the same operation, and each pass used to stack another card.
-      if (await messageModel.findVerifyMessageByOperationId(operationId, op.topicId)) return run;
-
-      await messageModel.create({
-        agentId: op.agentId ?? undefined,
-        content: '',
-        groupId: op.chatGroupId ?? undefined,
-        metadata: { verifyOperationId: operationId },
-        parentId: assistantMessageId,
-        role: 'verify',
-        threadId: op.threadId ?? undefined,
-        topicId: op.topicId,
-      });
-      return run;
-    } catch (error) {
-      log('createVerifyMessage failed for op %s (non-fatal): %O', operationId, error);
-      return undefined;
-    }
   }
 
   /**
@@ -771,6 +655,14 @@ export class CompletionLifecycle {
     runOrigin: { trigger?: unknown; userId?: string } | undefined,
   ): Promise<void> {
     return recallUserOnCompletion(this.deps(), operationId, event, runOrigin);
+  }
+
+  private async createVerifyMessage(
+    operationId: string,
+    assistantMessageId: string | undefined,
+    userId: string,
+  ) {
+    return createVerifyMessage(this.deps(), operationId, assistantMessageId, userId);
   }
 
   private async recoverLastAssistantContent(

@@ -23,7 +23,10 @@ vi.mock('./capabilities', async (original) => ({
   negotiate: async () => workerProfile(acquireRequest('probe').capabilities),
 }));
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
-vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({
+  after: vi.fn(),
+  afterUnscoped: vi.fn(),
+}));
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   requireLoopDeployment: () => deployment,
