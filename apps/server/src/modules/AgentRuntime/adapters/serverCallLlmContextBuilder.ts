@@ -69,7 +69,7 @@ interface BuildServerCallLlmContextInput {
   tooling: ServerCallLlmTooling;
 }
 
-const TODO_REMINDER_INTERVAL = 10;
+export const TODO_REMINDER_INTERVAL = 10;
 const TODO_MUTATION_APIS = new Set(['clearTodos', 'createTodos', 'updateTodos']);
 
 const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {

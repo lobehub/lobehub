@@ -130,7 +130,7 @@ async function currentProject({ db, row }: LockedTurn, sources: HostSources) {
 
 // The document is a best-effort mirror. In particular, [] must override
 // a stale Plan, while undefined leaves legacy document fallback intact.
-async function currentTodos(turn: LockedTurn) {
+export async function currentTodos(turn: LockedTurn) {
   const { db, row } = turn;
   if (turn.state.todoReceiptKey) {
     const last = await readTodoReceipt(db, row, row.id, turn.state.todoReceiptKey);

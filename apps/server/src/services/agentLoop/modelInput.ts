@@ -8,6 +8,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { ProjectionCursor } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { isClosing } from './attempts';
 import { frozenContext } from './frozenContext';
 import { carriedFields, carriesMedia } from './historyMessages';
 import { deploymentOptions } from './modelDeployment';
@@ -225,7 +226,7 @@ function visiblePart(
 }
 
 export async function payloadFor(
-  owner: Pick<Owner, 'modelDeployment' | 'plan'>,
+  owner: Pick<Owner, 'modelDeployment' | 'plan'> & { reminder?: string },
   input: StreamModelRequest,
 ): Promise<ChatStreamPayload> {
   const { plan } = owner;
@@ -326,6 +327,12 @@ export async function payloadFor(
     }
     payload.messages.push(message);
   }
+  // Only the request to conclude comes after it.
+  if (owner.reminder)
+    payload.messages.splice(payload.messages.length - Number(isClosing(input)), 0, {
+      content: owner.reminder,
+      role: 'user',
+    });
   if (selected.length)
     payload.tools = selected.map((tool) => ({
       type: 'function',

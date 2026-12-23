@@ -235,17 +235,34 @@ describe('read-only context preview', () => {
     },
   );
   it('projects the runtime threshold separately from the safety margin and budget', () => {
-    const route = create(RouteSchema, { safetyMargin: 5n, compressionThreshold: 25n });
-    expect(publicEstimate(estimate, route)).toMatchObject({
+    const route = create(RouteSchema, { safetyMargin: 5n });
+    expect(publicEstimate(estimate, route, 25)).toMatchObject({
       budget: 30,
+      compression: 'may_compress',
       compressionThreshold: 25,
       safetyMargin: 5,
     });
-    expect(
-      publicEstimate(estimate, { ...route, compressionThreshold: 80n }).compressionThreshold,
-    ).toBe(30);
-    expect(publicEstimate(estimate, plan.route).compressionThreshold).toBe(30);
-    expect(publicEstimate(estimate).compressionThreshold).toBeUndefined();
+    expect(publicEstimate(estimate, route, 80)).toMatchObject({
+      compression: 'none',
+      compressionThreshold: 80,
+    });
+    expect(publicEstimate(estimate, route).compressionThreshold).toBeUndefined();
+  });
+  it('shows the size at which the conversation is really compacted', async () => {
+    const compact = (compression: object) => ({
+      ...plan,
+      contextJson: JSON.stringify({ compression, modelParameters: {} }),
+    });
+    const threshold = async (compression: object) => {
+      deps.readPlan.mockResolvedValue(compact(compression));
+      return (await contextSummary(fixture(), deployment, caller)).preview.compressionThreshold;
+    };
+    const window = { enabled: true, maxWindowToken: 200_000 };
+    // Half of the window, minus the margin for what the estimate misses.
+    expect(await threshold(window)).toBe(80_000);
+    expect(await threshold({ ...window, enabled: false })).toBeUndefined();
+    deps.loadSpine.mockResolvedValue([{ content: '<compressed_history_summary>\nearlier' }]);
+    expect(await threshold(window)).toBe(104_000);
   });
 
   it('rejects stale routes and cannot round an unsafe counter', async () => {

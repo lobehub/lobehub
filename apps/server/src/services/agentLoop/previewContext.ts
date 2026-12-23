@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { LoopCompactionInput, LoopCompactionResult } from '@lobechat/types';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -15,6 +16,7 @@ import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/wor
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 
 import { createUserTurnAnchor } from '../aiAgent/pipeline/resolveUserMessageParentId';
+import { compactionPoint } from './compactionPolicy';
 import { publicEstimate } from './contextEstimate';
 import { contextService } from './delivery';
 import { loadSpine } from './loadSpine';
@@ -228,7 +230,15 @@ export async function previewContext(
     current.agent.updatedAt.getTime() !== agent.updatedAt.getTime()
   )
     staleSelection();
-  return publicEstimate(estimate, route);
+  const compression = {
+    enabled: agent.config?.enableContextCompression ?? true,
+    maxWindowToken: await getModelPropertyWithFallback<number | undefined>(
+      route.model,
+      'contextWindowTokens',
+      route.provider,
+    ),
+  };
+  return publicEstimate(estimate, route, compactionPoint(compression, messages));
 }
 
 /** Whether another turn or branch switch replaced the selected history. */

@@ -241,7 +241,9 @@ export async function buildPrompt(input: PromptInput) {
     operationId,
     serverDB: db,
     messageModel: deps.messageModel,
-    stepIndex: 0,
+    // The list of todos comes and goes with each request, so it stays out of
+    // the part that every request of this turn repeats (see `todoReminder`).
+    stepIndex: 1,
     topicId,
     userId: restricted ? undefined : userId,
     workspaceId,

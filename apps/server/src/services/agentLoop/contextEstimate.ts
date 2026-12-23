@@ -9,7 +9,8 @@ function count(value: bigint) {
   return Number(value);
 }
 
-export function publicEstimate(estimate: ContextEstimate, route?: Route) {
+/** `compactsAt` is the size at which this conversation is summarized. */
+export function publicEstimate(estimate: ContextEstimate, route?: Route, compactsAt?: number) {
   const input = count(estimate.input),
     budget = count(estimate.budget);
   return loopContextSchema.parse({
@@ -27,12 +28,9 @@ export function publicEstimate(estimate: ContextEstimate, route?: Route) {
     unknown: estimate.unknown,
     media: count(estimate.media),
     pendingActions: estimate.pendingActions,
-    compression: estimate.compression,
-    // The worker compares the effective budget with the configured threshold.
-    // Keep the independent input limit and output reservation out of this difference.
-    compressionThreshold: route
-      ? Math.min(budget, count(route.compressionThreshold ?? estimate.budget))
-      : undefined,
+    // The host decides this, so the worker's own estimate of it does not count.
+    compression: compactsAt !== undefined && input > compactsAt ? 'may_compress' : 'none',
+    compressionThreshold: compactsAt,
     safetyMargin: route ? count(route.safetyMargin) : undefined,
     sections: estimate.sections.map(({ id, label, estimated, tokens }) => ({
       id,

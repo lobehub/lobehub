@@ -71,6 +71,19 @@ function formatTodos(todos: TodoList): string | null {
   return lines.join('\n');
 }
 
+/** The whole reminder, or null for an empty list. */
+export function renderTodoContext(todos: TodoList): string | null {
+  const formattedContent = formatTodos(todos);
+  if (!formattedContent) return null;
+
+  return `${SYSTEM_CONTEXT_START}
+${CONTEXT_INSTRUCTION}
+<todo_context>
+${formattedContent}
+</todo_context>
+${SYSTEM_CONTEXT_END}`;
+}
+
 /**
  * Todo Injector
  * Responsible for injecting the current todo list as a standalone virtual tail message
@@ -107,21 +120,9 @@ export class TodoInjector extends BaseVirtualLastUserContentProvider {
   }
 
   protected buildContent(_context: PipelineContext): string | null {
-    const formattedContent = formatTodos(this.config.todos!);
-
-    if (!formattedContent) {
-      log('No todos to inject (empty list)');
-      return null;
-    }
-
-    log('Formatted content length:', formattedContent.length);
-
-    return `${SYSTEM_CONTEXT_START}
-${CONTEXT_INSTRUCTION}
-<todo_context>
-${formattedContent}
-</todo_context>
-${SYSTEM_CONTEXT_END}`;
+    const content = renderTodoContext(this.config.todos!);
+    if (!content) log('No todos to inject (empty list)');
+    return content;
   }
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {

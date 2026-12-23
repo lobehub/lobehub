@@ -20,15 +20,21 @@ import {
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { AdoptFollowUpsRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
+import {
+  ModelMessageSchema,
+  StreamModelRequestSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import * as steer from '../aiAgent/steerQueue';
 import { redisService } from '../redis';
 import { claim, decide, register } from './actions';
 import { adoptFollowUps } from './followUps';
+import { payloadFor } from './modelInput';
 import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
 import { sha256 } from './state';
 import { deliverDecision } from './successor';
+import { todoReminder } from './todoReminder';
 import { invokeTool } from './toolAdapter';
 import { withLockedTurn } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
@@ -240,6 +246,46 @@ describe('ordered todo tools without a plan document', () => {
     const [cleared, fresh] = await batch(clear, add('third'));
     expect(cleared.state.todos.items).toEqual([]);
     expect(fresh.state.todos.items).toEqual([{ text: 'third', status: 'todo' }]);
+  });
+
+  it('repeats the list after a change and at every tenth step', async () => {
+    const { acquired, batch, request, turnId } = await start();
+    const plan = acquired.plan!;
+    const name = plan.tools.find((tool) => tool.apiName === 'createTodos')!.name;
+    const at = (iterationNo: number, tool = 'read') =>
+      withLockedTurn(db, deployment, turnId, (turn) =>
+        todoReminder(
+          turn,
+          create(StreamModelRequestSchema, {
+            ...request,
+            iterationNo,
+            messages: [
+              create(ModelMessageSchema, { role: 'user', content: 'go' }),
+              create(ModelMessageSchema, { role: 'tool', toolCallId: 'a', name: tool }),
+            ],
+          }),
+          plan,
+        ),
+      );
+    expect(await at(1)).toBeUndefined();
+    await batch(add('first'), begin);
+    expect(await at(2)).toBeUndefined();
+    const reminder = await at(2, name);
+    expect(reminder).toContain('<todo index="0" status="processing">first</todo>');
+    // Nine more requests and the one finished group of calls.
+    expect(await at(10)).toBe(reminder);
+    expect(await at(11)).toBeUndefined();
+    const { messages: sent } = await payloadFor(
+      { plan, reminder },
+      {
+        ...request,
+        plan: undefined,
+        messages: [create(ModelMessageSchema, { role: 'user', content: 'go' })],
+      },
+    );
+    expect(sent.at(-1)).toEqual({ content: reminder, role: 'user' });
+    await batch(clear);
+    expect(await at(3, name)).toBeUndefined();
   });
 
   it('uses selected legacy history, ignoring a sibling, invalid or failed states and unrelated tools', async () => {

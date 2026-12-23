@@ -66,6 +66,7 @@ import {
   revoked,
   sha256,
 } from './state';
+import { todoReminder } from './todoReminder';
 import {
   assertStillAuthorized,
   controlledTurn,
@@ -525,7 +526,8 @@ export class TurnStore {
       const n = input.iterationNo;
       if (attempt?.plan && n > 1 && n === (turn.state.completedIteration ?? 0) + 1)
         await ensureAssistant(turn, n);
-      return attempt;
+      if (!attempt?.plan || input.purpose) return attempt;
+      return { ...attempt, reminder: await todoReminder(turn, input, attempt.plan) };
     });
     if (!reserved) throw new PlanChanged();
     return reserved;

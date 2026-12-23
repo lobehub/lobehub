@@ -4,9 +4,11 @@ import { loopContextSchema, loopContextSummarySchema } from '@lobechat/types';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
 import { loadActions } from './actionState';
+import { compactionPoint } from './compactionPolicy';
 import { parkedContext, recentAttempts } from './contextAttempts';
 import { publicEstimate } from './contextEstimate';
 import { contextService, viewService } from './delivery';
+import { frozenContext } from './frozenContext';
 import { loadSpine, turnHistory } from './loadSpine';
 import { previewContext } from './previewContext';
 import { type LockedTurn, revoked, type Scope } from './state';
@@ -130,6 +132,7 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
   )
     throw new ConnectError('Mismatched context projection', Code.FailedPrecondition);
   await checkCurrent(turn, deployment, caller);
+  const compression = frozenContext(plan)?.compression;
   const liveLast =
     live &&
     !live.invalidated &&
@@ -148,7 +151,11 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     turnId: operationId,
     generation: state.generation,
     historyRev: state.historyRev,
-    preview: publicEstimate(estimate, plan.route),
+    preview: publicEstimate(
+      estimate,
+      plan.route,
+      compression && compactionPoint(compression, messages),
+    ),
     last: liveLast ?? parkedLast ?? lastAttempt(state.contextJson),
   });
 }

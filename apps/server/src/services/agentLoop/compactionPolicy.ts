@@ -13,6 +13,8 @@ import {
 import { DEFAULT_DRIFT_MULTIPLIER, planAttachmentPreviews } from '@lobechat/context-engine';
 import type { MessageContextAccounting, UIChatMessage } from '@lobechat/types';
 
+import type { ModelMessage } from '@/server/modules/AgentLoop/proto/loop_pb';
+
 import type { FrozenContext } from './frozenContext';
 
 type Config = NonNullable<FrozenContext['compression']>;
@@ -43,6 +45,17 @@ export function fitsWithoutReading(config: Config, tokens: number) {
     tokens * DEFAULT_DRIFT_MULTIPLIER <=
     Math.min(getCompressionThresholdFor(config, []), COLD_CACHE_MIN_COMPRESSIBLE_TOKENS)
   );
+}
+
+/** The estimated size at which the next request starts to compact, or nothing
+ * when the agent turned that off. */
+export function compactionPoint(config: Config, history: Pick<ModelMessage, 'content'>[]) {
+  if (!config.enabled) return;
+  // A summarized conversation may grow further before it is summarized again.
+  const summaries = history
+    .filter(({ content }) => content.includes('<compressed_history_summary>'))
+    .map(({ content }) => ({ content, role: 'compressedGroup' }));
+  return Math.floor(getCompressionThresholdFor(config, summaries) / DEFAULT_DRIFT_MULTIPLIER);
 }
 
 export type Compaction =

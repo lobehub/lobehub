@@ -76,7 +76,7 @@ export {
 export { SourceDeviceInjector } from './SourceDeviceInjector';
 export { SystemRoleInjector } from './SystemRoleInjector';
 export { TaskManagerContextInjector } from './TaskManagerContextInjector';
-export { TodoInjector } from './TodoInjector';
+export { renderTodoContext, TodoInjector } from './TodoInjector';
 export { ToolDiscoveryProvider } from './ToolDiscoveryProvider';
 export {
   renderToolInstructions,
