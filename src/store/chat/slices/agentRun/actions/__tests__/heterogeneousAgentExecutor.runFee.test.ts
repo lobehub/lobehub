@@ -350,7 +350,8 @@ describe('heterogeneousAgentExecutor run fee', () => {
 
 describe('local run heartbeat', () => {
   const context = { agentId: 'agent-1', scope: 'main', topicId: 'topic-1' } as const;
-  const event = (type: string) => ({ data: {}, stepIndex: 0, timestamp: 0, type }) as any;
+  const event = (type: string, toolCallId = 'question-1') =>
+    ({ data: { toolCallId }, stepIndex: 0, timestamp: 0, type }) as any;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -386,6 +387,22 @@ describe('local run heartbeat', () => {
     expect(trackLocalRunWaiting(claim, event('agent_intervention_request'))).toBe(true);
     expect(trackLocalRunWaiting(claim, event('agent_intervention_response'))).toBe(true);
 
+    expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true, false]);
+    await settleLocalRunFee(claim, { aborted: false, failed: false });
+  });
+
+  it('works again once every question is over, answered or returned without an answer', async () => {
+    const claim: LocalRunFeeClaim = {};
+    await claimLocalRunFee(claim, { context });
+
+    trackLocalRunWaiting(claim, event('agent_intervention_request', 'question-1'));
+    trackLocalRunWaiting(claim, event('agent_intervention_request', 'question-2'));
+    trackLocalRunWaiting(claim, event('tool_result', 'another-tool'));
+    trackLocalRunWaiting(claim, event('agent_intervention_response', 'question-1'));
+    expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true]);
+
+    // The executor still has to handle the result itself.
+    expect(trackLocalRunWaiting(claim, event('tool_result', 'question-2'))).toBe(false);
     expect(mockHeartbeat.mock.calls.map(([params]) => params.waiting)).toEqual([true, false]);
     await settleLocalRunFee(claim, { aborted: false, failed: false });
   });

@@ -21,8 +21,8 @@ export interface LocalRunFeeClaim {
   startedAt?: number;
   /** When the user stopped the run; cleanup after it does not count toward its duration. */
   stoppedAt?: number;
-  /** The CLI asked the user something and has no answer yet. */
-  waiting?: boolean;
+  /** Tool calls of the questions the CLI asked the user and still waits on. */
+  waitingFor?: Set<string>;
   /** Scope the run started in; the fee is held and settled there, whatever the UI switches to. */
   workspaceId?: string | null;
 }
