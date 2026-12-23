@@ -94,5 +94,10 @@ export const isCountedAuthoredDocument = (doc: {
     (AUTHORED_DOCUMENT_SOURCE_TYPES as readonly string[]).includes(doc.sourceType),
   ) && isCountedAuthoredDocumentFileType(doc.fileType ?? CUSTOM_DOCUMENT_FILE_TYPE);
 
+/**
+ * Whether a name ends in a file extension (`config.json`). Document names are often
+ * titles, so the part after the last dot must look like one: a version number
+ * (`Release 0.7.1`) or the rest of a sentence is not an extension.
+ */
 export const hasFilenameExtension = (filename: string): boolean =>
-  /(?:^|[^.])\.[^.]+$/.test(filename);
+  /(?:^|[^.])\.[a-z][\w+-]*$/i.test(filename);
