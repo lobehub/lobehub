@@ -252,8 +252,9 @@ export async function readHead<T>(
     const [state, journal] = ids.map((id) => items.find((item) => item.id === id));
     return { journal, state };
   };
-  let { journal, state } = await load();
-  await bound;
+  // Together: when the worker dies both fail, and an error nobody waits for yet
+  // ends the whole process.
+  let [{ journal, state }] = await Promise.all([load(), bound]);
   if (journal) {
     const stored = decode<StoredJournal>(journal);
     const status = await outcome(db, turnId, stored.data.xid);
