@@ -15,6 +15,7 @@ import {
 } from '../execution/interactions';
 import { scheduleCommand } from '../inbox';
 import { decode, type LockedTurn, revoked } from '../state';
+import { canReadArchive, limitResult } from '../toolResult';
 import { assertStillAuthorized, readCurrentPlan, withLockedTurn } from '../transaction';
 import { acknowledge, retry } from '../work';
 import { executeConnector, scopedRun } from './connector';
@@ -23,7 +24,13 @@ import { open, seal } from './privateState';
 import { lockSession } from './state';
 
 type Due = { actionId: string; owner: string; version: number };
-type Outcome = { success: boolean; content: string; unknown?: boolean; app?: McpAppResult };
+type Outcome = {
+  success: boolean;
+  content: string;
+  error?: unknown;
+  unknown?: boolean;
+  app?: McpAppResult;
+};
 const unavailable = { success: false, unknown: true, content: 'Tool continuation unavailable.' };
 const expiredTask = {
   ...unavailable,
@@ -54,7 +61,11 @@ export async function closeSession(turn: LockedTurn, action: StoredAction, respo
       action.dispatchId,
       'tool:' + action.dispatchId,
       status,
-      JSON.stringify({ success: response.success, content: response.content }),
+      JSON.stringify({
+        success: response.success,
+        content: response.content,
+        error: response.error,
+      }),
       action.dispatchedAt.getTime(),
       Date.now(),
     );
@@ -130,6 +141,8 @@ async function claim(turn: LockedTurn, due: Due) {
     resume,
     tool,
     args: proposal.call.argumentsJson,
+    call: proposal.call,
+    readable: canReadArchive(plan),
     run: scopedRun(turn),
     deadline: session.deadline,
   };
@@ -189,7 +202,10 @@ export async function resumeSession(
       interaction,
     });
     if (!input.resume.cancel && (!stopped?.aborted || result.success))
-      await finishSession(db, config, expected, { ...result, app });
+      await finishSession(db, config, expected, {
+        ...(await limitResult(db, input.run, input, result)),
+        app,
+      });
   } catch (error) {
     // Stop made the checkpoint due. Leave it to the authorized cancel claim,
     // including when the transport failed concurrently with the local abort.

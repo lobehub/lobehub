@@ -408,6 +408,34 @@ describe('Durable private MCP continuation', () => {
     expect(server.requests.filter((r) => r.method === 'tools/call')).toHaveLength(2);
     expect((await submit()).duplicate).toBe(true);
   });
+  it.each([false, true])(
+    'shortens a long result to the length set on the agent (after an answer: %s)',
+    async (answered) => {
+      const text = Array.from({ length: 300 }, (_, i) => 'line ' + i + ' of the page').join('\n');
+      await db
+        .update(agents)
+        .set({ chatConfig: { newTopicHarness: 'go-v1', toolResultMaxLength: 1000 } })
+        .where(eq(agents.id, agentId));
+      server = await startDurableServer(({ params }) =>
+        !answered || params.inputResponses
+          ? { content: [{ type: 'text', text }] }
+          : {
+              resultType: 'input_required',
+              inputRequests: { prompt: challenge() },
+              requestState: 'private-request',
+            },
+      );
+      const { turnId } = await start(undefined, !answered);
+      if (answered) {
+        await answerInput(db, deployment, { userId }, actionId, response);
+        await due(turnId);
+      }
+      const { content } = JSON.parse((await receipt())!.value.resultJson);
+      expect(content).toContain('line 0 of the page');
+      expect(content).not.toContain('line 60 ');
+      expect(content).toContain('of 300 lines');
+    },
+  );
   it('queues a reply immediately across hosts with opposite clock skew', async () => {
     server = await startDurableServer(({ params }) =>
       params.inputResponses

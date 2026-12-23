@@ -45,10 +45,10 @@ import { storePlan } from './plan';
 import { saveProgress } from './progress';
 import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
-import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { decide, deliverDecision } from './successor';
 import { invokeTool } from './toolAdapter';
+import { notices } from './toolNotices';
 import { readCurrentPlanBundle, readPlanBundle, withLockedTurn } from './transaction';
 import {
   createAdmissionFixture,
@@ -486,7 +486,12 @@ describe('scoped activation', () => {
       expect(offered).not.toContain('library-hidden');
       if (mode === 'revoked') {
         await db.update(agentSkills).set({ isDeleted: true }).where(eq(agentSkills.id, id));
-        await expect(invoke()).rejects.toBeInstanceOf(PlanChanged);
+        // The model learns that the call did not run and can continue.
+        expect(await invoke()).toMatchObject({
+          success: false,
+          content: notices.changed,
+          error: { code: 'TOOL_CHANGED' },
+        });
         expect(readFile).not.toHaveBeenCalled();
         return;
       }
@@ -635,7 +640,6 @@ describe('scoped activation', () => {
       const row = history.find((message) => message.role === 'tool');
       expect(row?.plugin).toMatchObject({ identifier: 'lobe-activator', apiName: 'activateTools' });
       expect(row?.pluginState).toMatchObject({
-        status: 'completed',
         activatedTools: [{ identifier: 'catalog' }],
       });
       expect(JSON.stringify(row?.pluginState)).not.toContain('private tool schema');

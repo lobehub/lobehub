@@ -84,7 +84,8 @@ function columns({ actor, omissions, versions, projection }: Options) {
         AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
         AND ${messagePlugins.identifier}='lobe-agent'
         AND ${messagePlugins.error} IS NULL
-        AND coalesce(${messagePlugins.state}->>'status','completed') IN ('completed','success')
+        AND coalesce(${messages.metadata}->'loopAction'->>'status',${messagePlugins.state}->>'status','completed')
+          IN ('completed','success')
         THEN ${messagePlugins.state}->'todos' END`,
     }),
     content: todos ? sql<null>`null::text` : messages.content,

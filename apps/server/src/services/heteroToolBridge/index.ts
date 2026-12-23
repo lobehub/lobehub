@@ -435,7 +435,8 @@ export class HeteroToolBridge {
         type: 'builtin',
       } as any,
       {
-        ...(dispatch && { abortSignal: dispatch.signal }),
+        // A dispatching run applies its agent's own limit and archives the rest.
+        ...(dispatch && { abortSignal: dispatch.signal, skipResultTruncation: true }),
         agentId: this.run.agentId,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,

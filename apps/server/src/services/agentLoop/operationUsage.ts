@@ -1,7 +1,6 @@
 import { type Cost, type Usage, UsageCounter } from '@lobechat/agent-runtime';
 import type { ModelUsage } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
-import { z } from 'zod';
 
 import { agentOperations as operations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -11,6 +10,7 @@ import type { ModelResult } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { summarizeAttempts } from './attempts';
 import type { listTurnTools } from './execution/toolRequests';
 import { decode, invalid, type LockedTurn } from './state';
+import { toolIdentity } from './toolCard';
 
 type Evidence = Awaited<ReturnType<typeof summarizeAttempts>>;
 type Tools = Awaited<ReturnType<typeof listTurnTools>>;
@@ -23,16 +23,8 @@ type Scalar = {
   totalOutputTokens: number;
   totalTokens: number;
 };
-const counter = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const toolsSchema = z.object({
-  byTool: z.array(
-    z.object({ calls: counter, errors: counter, name: z.string().min(1), totalTimeMs: counter }),
-  ),
-  totalCalls: counter,
-  totalTimeMs: counter,
-});
 
-function toolUsage(records: Tools, result: ModelResult) {
+function toolUsage(records: Tools) {
   const counts = new Map<string, Usage['tools']['byTool'][number]>();
   const batches = new Set<string>();
   let totalCalls = 0,
@@ -40,8 +32,11 @@ function toolUsage(records: Tools, result: ModelResult) {
   for (const action of records) {
     if (!action.receipt) continue;
     const r = decode(ReceiptSchema, action.receipt);
-    const name = decode(ProposalSchema, action.proposal).call?.name;
-    if (!name || ['expired', 'rejected'].includes(r.status)) continue;
+    const call = decode(ProposalSchema, action.proposal).call;
+    if (!call || ['expired', 'rejected'].includes(r.status)) continue;
+    // Not the name the model sees, which can be shortened and differs per run.
+    const { identifier, apiName } = toolIdentity(call.name, action.tool);
+    const name = `${identifier}/${apiName}`;
     const value = counts.get(name) ?? { name, calls: 0, errors: 0, totalTimeMs: 0 };
     const elapsed = Math.max(0, Number(r.finishedAtMs - r.startedAtMs));
     if (!Number.isSafeInteger(elapsed)) invalid();
@@ -54,23 +49,6 @@ function toolUsage(records: Tools, result: ModelResult) {
     batches.add(action.registrationId);
   }
   const tools = { byTool: [...counts.values()], totalCalls, totalTimeMs };
-  if (result.toolUsageJson) {
-    const fromWorker = toolsSchema.parse(JSON.parse(result.toolUsageJson));
-    // A cancellation may have left a durable receipt unconsumed. A late
-    // delivery cannot replace or double-count a previously accepted result.
-    if (
-      fromWorker.totalCalls === totalCalls &&
-      fromWorker.byTool.length === counts.size &&
-      fromWorker.byTool.every(
-        (v) =>
-          v.calls === counts.get(v.name)?.calls &&
-          v.errors === counts.get(v.name)?.errors &&
-          v.totalTimeMs === counts.get(v.name)?.totalTimeMs,
-      ) &&
-      fromWorker.totalTimeMs === totalTimeMs
-    )
-      return { tools: fromWorker, batches: batches.size };
-  }
   return { tools, batches: batches.size };
 }
 
@@ -105,7 +83,7 @@ export function ownUsage(
   external?: { llmCalls: number; toolCalls: number; stepCount: number },
 ) {
   const { row, state } = turn;
-  const { tools, batches } = toolUsage(records, result);
+  const { tools, batches } = toolUsage(records);
   const attempts = [...(evidence?.attempts.values() ?? [])];
   const llmCalls =
     external?.llmCalls ??

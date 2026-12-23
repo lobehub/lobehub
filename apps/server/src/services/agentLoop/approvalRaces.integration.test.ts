@@ -477,10 +477,10 @@ describe('durable approval ordering', () => {
       await commit(1n, 1n, { actionId: B, callId: 'call-' + B });
       const card = async () =>
         db
-          .select({ state: messagePlugins.state })
+          .select({ intervention: messagePlugins.intervention })
           .from(messagePlugins)
           .where(eq(messagePlugins.toolCallId, 'call-' + B));
-      expect(await card()).toMatchObject([{ state: { status: 'pending_approval' } }]);
+      expect(await card()).toMatchObject([{ intervention: { status: 'pending' } }]);
       const reject = (text = 'declined') =>
         decideForOwner(
           db,
@@ -503,7 +503,7 @@ describe('durable approval ordering', () => {
       }
       expect(await successors(turnId)).toEqual([]);
       expect(await card()).toMatchObject([
-        { state: { status: decision === 'reject' ? 'rejected' : 'expired' } },
+        { intervention: { status: decision === 'reject' ? 'rejected' : 'aborted' } },
       ]);
       await withLockedTurn(db, deployment, turnId, async (turn) =>
         expect(turn.state.pendingCount).toBe(0),
@@ -576,7 +576,7 @@ describe('durable approval ordering', () => {
     const card = async () =>
       (
         await db
-          .select({ content: messages.content, state: messagePlugins.state })
+          .select({ content: messages.content, intervention: messagePlugins.intervention })
           .from(messagePlugins)
           .innerJoin(messages, eq(messages.id, messagePlugins.id))
           .where(eq(messagePlugins.toolCallId, 'call-' + B))
@@ -679,7 +679,7 @@ describe('durable approval ordering', () => {
             message: expect.stringContaining('Another member is running this conversation'),
           });
           expect((await readTool(db, turnId, B))?.status).toBe('pending');
-          expect((await card()).state).toMatchObject({ status: 'pending_approval' });
+          expect((await card()).intervention).toMatchObject({ status: 'pending' });
         } finally {
           await db.delete(agentOperations).where(eq(agentOperations.id, next));
           await db.delete(users).where(eq(users.id, 'loop-approval-colleague'));

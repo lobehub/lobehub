@@ -240,6 +240,7 @@ export async function prepareRegistration(
         registrationDigest: digest,
         registrationId,
         resourceVersion: null as null | string,
+        tool: tool && { apiName: tool.apiName, namespace: tool.namespace },
         version: 1,
       };
       // Answer an unusable call instead of failing the group. Other calls

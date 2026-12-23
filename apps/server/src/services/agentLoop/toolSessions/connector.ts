@@ -71,6 +71,6 @@ export async function executeConnector(
         : dispatch,
     identifier: tool.namespace,
     api: tool.apiName,
-    arguments: JSON.parse(args),
+    arguments: JSON.parse(args.trim() || '{}'),
   });
 }

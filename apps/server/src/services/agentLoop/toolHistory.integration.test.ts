@@ -297,15 +297,12 @@ describe('business history after execution records expire', () => {
     expect(toolDisplay(ack)).toMatchObject({
       ack,
       content: '',
-      state: { status: 'pending_approval' },
     });
     expect(
-      toolDisplay(
-        JSON.stringify({ content: 'failure', success: false, state: { summary: extra } }),
-      ),
+      toolDisplay(JSON.stringify({ content: 'failure', success: false, state: { status: extra } })),
     ).toMatchObject({
       content: 'failure',
-      state: { status: 'failed', summary: extra },
+      state: { status: extra },
     });
   });
 });

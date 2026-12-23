@@ -78,7 +78,7 @@ function cardWhere(
 }
 
 /** A call can name a tool that was never offered or is no longer available. */
-function toolIdentity(name: string, tool?: ToolDefinition) {
+export function toolIdentity(name: string, tool?: Pick<ToolDefinition, 'apiName' | 'namespace'>) {
   if (tool) return { identifier: tool.namespace, apiName: tool.apiName };
   const [identifier, apiName] = name.split(PLUGIN_SCHEMA_SEPARATOR);
   return { identifier, apiName: apiName || name };
@@ -145,10 +145,6 @@ export async function openToolCard(turn: LockedTurn, action: StoredAction, tool?
     userId: row.userId,
     workspaceId: row.workspaceId,
     intervention,
-    state: {
-      status: pending ? 'pending_approval' : denied ? 'rejected' : 'running',
-      deadline: Number(p.deadlineMs),
-    },
   });
   await writeState(turn, { ...turn.state, tailMessageId: id });
 }
@@ -200,7 +196,6 @@ export async function closeToolCard(
         runtimeType: 'server',
         rejectedReason: typeof decision?.text === 'string' ? decision.text : undefined,
       },
-      state: sql`coalesce(${messagePlugins.state},'{}'::jsonb)||jsonb_build_object('status',${action.status}::text,'ownerTurn',${action.ownerTurn}::text,'resolutionId',${decision?.resolutionId ?? null}::text)`,
     })
     .where(eq(messagePlugins.id, card.id));
 }
@@ -216,7 +211,7 @@ export async function finishToolCard(
   const p = decode(ProposalSchema, action.proposal);
   if (!p.call || receipt.actionId !== action.id || receipt.dispatchId !== action.dispatchId)
     fenced();
-  const display = toolDisplay(receipt.resultJson, receipt.status);
+  const display = toolDisplay(receipt.resultJson);
   const raw = JSON.parse(receipt.resultJson);
   const elapsed = Number(receipt.finishedAtMs - receipt.startedAtMs);
   const duration = typeof raw?.executionTime === 'number' ? raw.executionTime : elapsed;

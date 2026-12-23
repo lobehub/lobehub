@@ -20,6 +20,8 @@ export type Job = {
   blockedContent?: string;
   /** The model produced a call that cannot run. Nobody declined it. */
   blockedError?: { code: string; message: string };
+  /** The definition may be gone from the plan when usage is counted. */
+  tool?: { apiName: string; namespace: string };
   blockedReason?: string;
   claimDigest?: string | null;
   claimedEpoch?: number | null;

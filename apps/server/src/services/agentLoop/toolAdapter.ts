@@ -29,18 +29,15 @@ import { isSkillScript } from './deviceSkill';
 import { type BuiltinEvidence } from './execution/toolRequests';
 import { changeTool } from './execution/toolRequests';
 import { appendCommand } from './inbox';
-import { refreshPlan } from './sourceRefresh';
+import { refreshedPlan, refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
+import { notices } from './toolNotices';
 import { ToolProgress } from './toolProgress';
+import { canReadArchive, limitResult } from './toolResult';
 import { executeConnector } from './toolSessions/connector';
 import { interactionFor } from './toolSessions/interaction';
-import {
-  assertStillAuthorized,
-  readCurrentPlanBundle,
-  readTurn,
-  withLockedTurn,
-} from './transaction';
+import { assertStillAuthorized, readTurn, withLockedTurn } from './transaction';
 
 async function begin(db: LobeChatDatabase, config: LoopDeployment, request: InvokeToolRequest) {
   return withLockedTurn(db, config, request.turnId, async (turn) => {
@@ -60,24 +57,51 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       !row.topicId
     )
       fenced();
-    const bundle = await readCurrentPlanBundle(turn);
-    const { plan } = bundle;
-    const tool = plan.tools.find((item) => item.name === proposal.call?.name);
     if (
-      !tool ||
-      tool.executor === 'device' ||
-      tool.executor === 'browser' ||
-      tool.executor !== stored.executor ||
-      tool.version !== request.definitionVersion ||
-      tool.version !== proposal.definitionVersion ||
-      request.target !== tool.target ||
+      ['device', 'browser'].includes(stored.executor) ||
+      request.definitionVersion !== proposal.definitionVersion ||
+      request.target !== proposal.target ||
       stored.dispatchId !== request.dispatchId ||
       !request.call ||
       !proposal.call ||
       encode(ToolCallSchema, request.call) !== encode(ToolCallSchema, proposal.call)
     )
       revoked();
+    const bundle = await refreshedPlan(turn);
+    const { plan } = bundle;
+    const tool = plan.tools.find((item) => item.name === proposal.call?.name);
     await assertStillAuthorized(turn);
+    const settle = async (status: 'completed' | 'failed', result: object) => {
+      const dispatchedAt = new Date();
+      await changeTool(tx, stored.id, { dispatchedAt }, turn.row.id);
+      const receipt = makeReceipt(
+        stored.id,
+        stored.dispatchId,
+        'tool:' + stored.dispatchId,
+        status,
+        JSON.stringify(result),
+        dispatchedAt.getTime(),
+        Date.now(),
+      );
+      await stageAdapterReceipt(turn, { ...stored, dispatchedAt }, receipt);
+      return receipt;
+    };
+    if (
+      !tool ||
+      tool.executor !== stored.executor ||
+      tool.version !== proposal.definitionVersion ||
+      tool.target !== proposal.target
+    )
+      // The tool changed after the claim. Without an answer the call would stay
+      // claimed until its timeout, with nothing for the model to act on.
+      return {
+        ready: false as const,
+        receipt: await settle('failed', {
+          content: notices.changed,
+          error: { code: 'TOOL_CHANGED', message: notices.changed },
+          success: false,
+        }),
+      };
     let agentShareVisitor;
     if (state.agentShare) {
       const { shareId, visitorUserId } = state.agentShare;
@@ -113,12 +137,9 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
     // A stored adapter from a pre-capability plan must never call the old
     // gateway or silently run a device command in a cloud sandbox.
     if (context?.activeDeviceId && isSkillScript(tool.namespace, tool.apiName)) revoked();
-    const dispatchedAt = new Date();
-    await changeTool(tx, stored.id, { dispatchedAt }, turn.row.id);
     // Activating changes the same durable Plan the next Sync reads.
     // Commit the revision and receipt together so a lost response cannot
     // apply it twice or leave an activation without an audit trail.
-    let activationReceipt;
     if (isCatalogTool(tool)) {
       const activation: Activation = {
         callId: proposal.call.id,
@@ -128,16 +149,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
       await refreshPlan(turn, config, activation, bundle);
       if (!activation.result) revoked();
       const result = activation.result;
-      activationReceipt = makeReceipt(
-        stored.id,
-        stored.dispatchId,
-        'tool:' + stored.dispatchId,
-        result.success ? 'completed' : 'failed',
-        JSON.stringify(result),
-        dispatchedAt.getTime(),
-        Date.now(),
-      );
-      await stageAdapterReceipt(turn, { ...stored, dispatchedAt }, activationReceipt);
+      const receipt = await settle(result.success ? 'completed' : 'failed', result);
       // The worker does not poll the host at ordinary tool boundaries. Publish
       // the new plan before the receipt can authorize the next model request.
       if (activation.changed) {
@@ -148,13 +160,16 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
           sha256(commandId),
         );
       }
+      return { ready: false as const, receipt };
     }
+    await changeTool(tx, stored.id, { dispatchedAt: new Date() }, turn.row.id);
     const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
     if (startChild) await enqueueChild(turn, stored.id);
+    if (startChild) return { ready: false as const, receipt: undefined };
     return {
-      startChild,
+      ready: true as const,
       context,
-      activationReceipt,
+      readable: canReadArchive(plan),
       actionId: stored.id,
       iterationNo: proposal.iterationNo,
       call: proposal.call,
@@ -179,7 +194,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
 async function execute(
   db: LobeChatDatabase,
   config: LoopDeployment,
-  input: Awaited<ReturnType<typeof begin>>,
+  input: Extract<Awaited<ReturnType<typeof begin>>, { ready: true }>,
   signal: AbortSignal,
   progress: ToolProgress,
   onAppResult: McpDispatch['onAppResult'],
@@ -225,6 +240,8 @@ async function execute(
       assistantMessageId: run.messageId,
       memoryToolPermission: policy?.chatConfig?.memory?.toolPermission,
       serverDB: db,
+      skipResultTruncation: true,
+      toolResultMaxLength: policy?.chatConfig?.toolResultMaxLength,
       toolCallId: call.id,
       ...input.context,
     },
@@ -233,6 +250,8 @@ async function execute(
   return {
     success: result.success,
     content: result.content,
+    error: result.error,
+    executionTime: result.executionTime,
     state: result.state,
     stop: result.stop,
   };
@@ -247,14 +266,15 @@ export async function* invokeTool(
   signal.throwIfAborted();
   const input = await begin(db, config, request);
   const { actionId, dispatchId } = request;
-  if (input.startChild || input.activationReceipt) {
+  // Nothing is left to run here: a child was started, or the call is answered.
+  if (!input.ready) {
     yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
     yield create(InvokeToolResponseSchema, {
       accepted: true,
       complete: true,
       dispatchId,
       seq: 2n,
-      receipt: input.activationReceipt,
+      receipt: input.receipt,
     });
     return;
   }
@@ -286,14 +306,15 @@ export async function* invokeTool(
           evidence = value;
         },
       );
+      const finishedAt = Date.now();
       receipt = makeReceipt(
         actionId,
         dispatchId,
         'tool:' + dispatchId,
         result.success ? 'completed' : 'failed',
-        JSON.stringify(result),
+        JSON.stringify(await limitResult(db, input.run, input, result)),
         started,
-        Date.now(),
+        finishedAt,
       );
     } catch (error) {
       if (error instanceof McpSuspended) return;
