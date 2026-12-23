@@ -6,6 +6,7 @@ import {
   resolveChatImageResolutions,
   resolveReasoningEffortSettings,
 } from 'model-bank/aiModel';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
 import { ModelSearchImplement } from '@/types/search';
@@ -51,7 +52,9 @@ const isEmptyAiProviderModelList = (s: AIProviderStoreState) => totalAiProviderM
 
 const getModelCard = (model: string, provider: string) => (s: AIProviderStoreState) =>
   s.enabledAiModels?.find(
-    (item) => item.id === model && (provider ? item.providerId === provider : true),
+    (item) =>
+      item.id === model &&
+      (provider ? item.providerId === provider : canUseModelCardFrom(provider, item.providerId)),
   ) || s.builtinAiModelList.find((item) => item.id === model && item.providerId === provider);
 
 const hasRemoteModels = (s: AIProviderStoreState) =>
@@ -67,7 +70,11 @@ const getAiModelById = (id: string) => (s: AIProviderStoreState) =>
   activeProviderModelList(s).find((i) => i.id === id);
 
 const getEnabledModelById = (id: string, provider: string) => (s: AIProviderStoreState) =>
-  s.enabledAiModels?.find((i) => i.id === id && (provider ? provider === i.providerId : true));
+  s.enabledAiModels?.find(
+    (i) =>
+      i.id === id &&
+      (provider ? provider === i.providerId : canUseModelCardFrom(provider, i.providerId)),
+  );
 
 const isModelSupportToolUse = (id: string, provider: string) => (s: AIProviderStoreState) => {
   const model = getEnabledModelById(id, provider)(s);
@@ -158,7 +165,10 @@ const modelReasoningEffortSettings =
     // Only bundled cards: the server resolves from them and the current provider's row alone, so
     // another provider's user-edited default would show a level the server never sends.
     const sameModel = s.builtinAiModelList.filter(
-      (item) => item.id === id && item.providerId !== provider,
+      (item) =>
+        item.id === id &&
+        item.providerId !== provider &&
+        canUseModelCardFrom(provider, item.providerId),
     );
 
     return resolveReasoningEffortSettings(

@@ -72,7 +72,7 @@ const DIRECT_AUDIO_RUNTIMES = new Set<string>([
   ModelProvider.VertexAI,
 ]);
 
-const CURATED_AUDIO_ROUTERS = new Set<string>([ModelProvider.AiHubMix]);
+const CURATED_AUDIO_ROUTERS = new Set<string>([ModelProvider.AiHubMix, ModelProvider.Modellix]);
 
 interface MultimodalUnderstandingConfig {
   enabled: boolean;

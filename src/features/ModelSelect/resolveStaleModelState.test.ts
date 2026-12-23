@@ -28,6 +28,18 @@ const builtinAiModelList = [
 const context = { builtinAiModelList, enabledList, modelType: 'chat' as const };
 
 describe('resolveStaleModelState', () => {
+  it('does not offer to enable Modellix for a removed model from a different provider', () => {
+    const model = 'moonshot/kimi-k3.1-pro';
+    const catalog = {
+      ...context,
+      builtinAiModelList: [{ ...builtinAiModelList[0], id: model, providerId: 'modellix' }],
+    };
+    expect(resolveStaleModelState({ model, provider: 'vllm' }, catalog)?.status).toBe('removed');
+    expect(resolveStaleModelState({ model, provider: 'modellix' }, catalog)?.status).toBe(
+      'notEnabled',
+    );
+  });
+
   it('returns undefined for a value present in the enabled list', () => {
     expect(
       resolveStaleModelState({ model: 'claude-opus-4-6', provider: 'lobehub' }, context),

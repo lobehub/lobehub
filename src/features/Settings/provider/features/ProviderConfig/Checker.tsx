@@ -7,6 +7,7 @@ import { Alert, Button, Flexbox, Highlighter, Select, Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleCheckIcon } from 'lucide-react';
+import { ModelProvider } from 'model-bank/modelProvider';
 import { type ReactNode } from 'react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -87,7 +88,7 @@ interface ConnectionCheckerProps {
    * serve no chat models. Defaults to a chat round-trip with `model`.
    */
   checkMode?: 'chat' | 'credentials';
-  model: string;
+  model?: string;
   onAfterCheck: () => Promise<void>;
   onBeforeCheck: () => Promise<boolean>;
   provider: string;
@@ -140,6 +141,8 @@ const Checker = memo<ConnectionCheckerProps>(
     const [loading, setLoading] = useState(false);
     const [pass, setPass] = useState(false);
     const [checkModel, setCheckModel] = useState(model);
+    const needsModelSelection =
+      provider === ModelProvider.Modellix && checkMode === 'chat' && !checkModel;
 
     // Sync checkModel state when model prop changes
     useEffect(() => {
@@ -267,7 +270,7 @@ const Checker = memo<ConnectionCheckerProps>(
           />
         )}
         <Button
-          disabled={!canManageProvider || isProviderConfigUpdating}
+          disabled={!canManageProvider || isProviderConfigUpdating || needsModelSelection}
           icon={pass ? CircleCheckIcon : undefined}
           loading={loading}
           style={
@@ -279,7 +282,7 @@ const Checker = memo<ConnectionCheckerProps>(
               : undefined
           }
           onClick={async () => {
-            if (!canManageProvider) return;
+            if (!canManageProvider || needsModelSelection) return;
 
             try {
               const shouldCheck = await onBeforeCheck();

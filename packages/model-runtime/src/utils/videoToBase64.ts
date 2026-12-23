@@ -9,6 +9,7 @@ import { ssrfFetch } from './ssrfFetch';
  */
 export const videoUrlToBase64 = async (
   videoUrl: string,
+  protectUrl = false,
 ): Promise<{ base64: string; mimeType: string }> => {
   try {
     const isServer = typeof window === 'undefined';
@@ -47,7 +48,7 @@ export const videoUrlToBase64 = async (
       mimeType: contentType,
     };
   } catch (error) {
-    console.error('Error converting video to base64:', error);
+    if (!protectUrl) console.error('Error converting video to base64:', error);
     throw error;
   }
 };

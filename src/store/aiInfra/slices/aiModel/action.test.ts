@@ -10,7 +10,9 @@ import { createElement } from 'react';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as activeWorkspace from '@/business/client/hooks/useActiveWorkspaceId';
 import { cacheScope } from '@/libs/replica';
+import { broadcastCacheScope } from '@/libs/replica/cacheScopeEvents';
 import type * as SwrModule from '@/libs/swr';
 import { mutate } from '@/libs/swr';
 import { aiModelService } from '@/services/aiModel';
@@ -255,6 +257,111 @@ describe('AiModelAction', () => {
   });
 
   describe('fetchRemoteModelList', () => {
+    it('saves Modellix audio and files under the requested provider after switching pages', async () => {
+      vi.spyOn(activeWorkspace, 'getActiveWorkspaceId').mockReturnValueOnce('team-a');
+      const batchUpdate = vi
+        .spyOn(aiModelService, 'batchUpdateAiModels')
+        .mockResolvedValue(undefined as any);
+      vi.spyOn(useStore.getState(), 'refreshAiModelList').mockResolvedValue(undefined);
+      useStore.setState({ activeAiProvider: 'modellix' });
+      vi.resetModules();
+      vi.doMock('@/services/models', () => ({
+        modelsService: {
+          getModels: vi.fn().mockImplementation(async () => {
+            useStore.setState({ activeAiProvider: 'openrouter' });
+            return [
+              {
+                audio: true,
+                files: true,
+                id: '~google/gemini-pro-latest',
+                video: true,
+                vision: true,
+              },
+            ];
+          }),
+        },
+      }));
+      await useStore.getState().fetchRemoteModelList('modellix');
+      expect(batchUpdate).toHaveBeenCalledWith(
+        'modellix',
+        [
+          expect.objectContaining({
+            abilities: expect.objectContaining({
+              audio: true,
+              files: true,
+              video: true,
+              vision: true,
+            }),
+          }),
+        ],
+        expect.objectContaining({ workspaceId: 'team-a', signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    it.each(['user-a:team-b', 'user-b:team-a'])(
+      'drops a fetch after switching identity or workspace to %s',
+      async (nextScope) => {
+        useScope('user-a:team-a');
+        const batchUpdate = vi
+          .spyOn(aiModelService, 'batchUpdateAiModels')
+          .mockResolvedValue(undefined as any);
+        const refresh = vi
+          .spyOn(useStore.getState(), 'refreshAiModelList')
+          .mockResolvedValue(undefined);
+        vi.resetModules();
+        vi.doMock('@/services/models', () => ({
+          modelsService: {
+            getModels: async () => {
+              useScope(nextScope);
+              return [{ id: 'account-a-private-model' }];
+            },
+          },
+        }));
+        await useStore.getState().fetchRemoteModelList('modellix');
+        expect(batchUpdate).not.toHaveBeenCalled();
+        expect(refresh).not.toHaveBeenCalled();
+      },
+    );
+
+    it('cancels a queued catalog write if its account changes before dispatch', async () => {
+      useScope('user-a:team-a');
+      const batchUpdate = vi
+        .spyOn(aiModelService, 'batchUpdateAiModels')
+        .mockImplementation(async (_provider, _models, options) => {
+          expect(options?.signal?.aborted).toBe(false);
+          useScope('user-b:team-a');
+          broadcastCacheScope('user-b:team-a');
+          expect(options?.signal?.aborted).toBe(true);
+          throw new Error('aborted');
+        });
+      const refresh = vi
+        .spyOn(useStore.getState(), 'refreshAiModelList')
+        .mockResolvedValue(undefined);
+      vi.resetModules();
+      vi.doMock('@/services/models', () => ({
+        modelsService: { getModels: async () => [{ id: 'account-a-private-model' }] },
+      }));
+      await useStore.getState().fetchRemoteModelList('modellix');
+      expect(batchUpdate).toHaveBeenCalledTimes(1);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('does not write a different provider’s pending result into Modellix', async () => {
+      const batchUpdate = vi.spyOn(aiModelService, 'batchUpdateAiModels');
+      useStore.setState({ activeAiProvider: 'openrouter' });
+      vi.resetModules();
+      vi.doMock('@/services/models', () => ({
+        modelsService: {
+          getModels: async () => {
+            useStore.setState({ activeAiProvider: 'modellix' });
+            return [{ id: 'remote-model' }];
+          },
+        },
+      }));
+      await useStore.getState().fetchRemoteModelList('openrouter');
+      expect(batchUpdate).not.toHaveBeenCalled();
+    });
+
     it('should fetch remote models and batch update', async () => {
       const mockRemoteModels = [
         {

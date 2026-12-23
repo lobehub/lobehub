@@ -7,6 +7,11 @@ describe('providerCardDeclaresEffort', () => {
     expect(providerCardDeclaresEffort('google', 'gemini-3.1-pro-preview')).toBe(true);
   });
 
+  it('reads Modellix effort controls from its provider-qualified card', () => {
+    expect(providerCardDeclaresEffort('modellix', '~moonshot/kimi-latest')).toBe(true);
+    expect(providerCardDeclaresEffort('modellix', 'moonshot/kimi-k2.7')).toBe(false);
+  });
+
   it('is false for a bundled card without an effort spec', () => {
     expect(providerCardDeclaresEffort('openrouter', 'openai/o3-mini')).toBe(false);
   });

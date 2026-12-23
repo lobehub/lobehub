@@ -228,6 +228,32 @@ describe('useVoiceMessageCapability', () => {
     ).toBe(true);
   });
 
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    'checks Modellix catalog membership (%s) and audio support (%s)',
+    (builtin, audio, allowed) => {
+      const model = {
+        ...audioModel('~google/gemini-flash-latest', ModelProvider.Modellix),
+        abilities: { audio },
+      };
+      useAiInfraStore.setState({
+        builtinAiModelList: builtin ? [model] : [],
+        enabledAiModels: [model],
+      });
+
+      expect(
+        getVoiceMessageCapability({
+          enableAgentMode: false,
+          model: model.id,
+          provider: model.providerId,
+        }),
+      ).toBe(allowed);
+    },
+  );
+
   it('keeps native audio enabled while the member mode preference is loading', () => {
     const model = audioModel('native-audio-loading', ModelProvider.Google);
     useAiInfraStore.setState({ enabledAiModels: [model] });

@@ -1,4 +1,5 @@
 import { type LobeDefaultAiModelListItem } from 'model-bank';
+import { canUseModelCardFrom } from 'model-bank/utils';
 
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
 
@@ -101,7 +102,9 @@ export const resolveStaleModelState = (
     builtinAiModelList.find(
       (m) =>
         m.id === id &&
-        (providerId === undefined || m.providerId === providerId) &&
+        (providerId === undefined
+          ? canUseModelCardFrom(value.provider, m.providerId)
+          : m.providerId === providerId) &&
         m.type === modelType,
     );
 

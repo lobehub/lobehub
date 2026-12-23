@@ -1,0 +1,23 @@
+---
+title: 在 LobeHub 中使用 Modellix
+description: 用 Modellix API 密钥连接 LobeHub，并选择模型开始对话。
+tags:
+  - Modellix
+  - 供应商配置
+---
+
+# 在 LobeHub 中使用 Modellix
+
+Modellix 提供统一的语言模型 API，按 token 用量计费。模型可用范围和最新费率请见 [Modellix 模型与价格](https://www.modellix.ai/llm)。
+
+1. 在 [Modellix 控制台](https://www.modellix.ai/console/api-key) 创建 API 密钥。
+2. 在 LobeHub 打开 **设置 → AI 供应商 → Modellix**，启用供应商并填入密钥。默认的 OpenAI 兼容接口基础地址为 `https://llm.modellix.ai/v1`。
+3. 内置目录提供 47 个固定模型 ID 和 15 个 Latest 别名。**获取模型列表**使用已配置的密钥读取 Modellix 网关发布的目录。要确认密钥能否调用某个模型，请在供应商设置中选择该模型进行连接检查，然后在对话中选用已启用的模型。
+
+手动添加时，请填写完整的模型 ID，例如，`moonshot/kimi-k3.1-pro` 选用固定模型，`~moonshot/kimi-latest` 跟随 Modellix 当前指定的目标。使用别名时需保留开头的 `~`。如果连接检查返回 401，请在 Modellix 控制台检查密钥。其他接口错误可查询 [Modellix API 指南](https://docs.modellix.ai/llm/api/api)。
+
+推理控件和可用附件类型取决于所选模型。Qwen 关闭推理时不会发送预算。开启推理后，填写的 token 预算优先于档位，清空预算即可使用所选档位。采用长上下文分档计价的模型按整次请求的输入量选档，其中包括缓存读写。
+
+Claude 需要显式标记要缓存的内容，LobeHub 通过 Modellix 发起的普通对话会省略这些标记。
+
+自托管部署可设置 `MODELLIX_API_KEY`，重启 LobeHub 后默认启用该供应商。

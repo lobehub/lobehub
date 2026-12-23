@@ -996,6 +996,24 @@ NewAPI is a multi-provider model aggregation service that supports automatic mod
 - Default: `-`
 - Example: `-all,+claude-opus-4-1-20250805,+claude-opus-4-20250514=claude-opus-4`
 
+## Modellix
+
+### `MODELLIX_API_KEY`
+
+- Required when supplying a server-side key. Optional when users enter their own key in the provider settings.
+- Get the key from the [Modellix console](https://www.modellix.ai/console/api-key). Setting this variable enables Modellix by default.
+- Example value is `your_modellix_api_key`.
+
+### `MODELLIX_PROXY_URL`
+
+- Optional. Overrides the OpenAI-compatible base URL for self-hosted deployments.
+- Defaults to `https://llm.modellix.ai/v1`.
+
+### `MODELLIX_MODEL_LIST`
+
+- Optional. Changes the default models using the shared model-list syntax.
+- For example, `-all,+moonshot/kimi-k3.1-pro` selects Kimi K3.1 Pro.
+
 ## Straico
 
 ### `STRAICO_API_KEY`

@@ -2,7 +2,7 @@ import { DEFAULT_REMOTE_BINARY_MAX_BYTES } from '@lobechat/const/largeAllocation
 import { Buffer } from 'buffer.js';
 
 import { resolveMimeTypeFromBytes } from './imageMimeType';
-import { readBlobWithLimit } from './readBlobWithLimit';
+import { readBlobWithLimit, RemoteBinaryTooLargeError } from './readBlobWithLimit';
 import { ssrfFetch } from './ssrfFetch';
 
 export { readBlobWithLimit } from './readBlobWithLimit';
@@ -52,6 +52,7 @@ export interface ImageUrlToBase64Options {
    * base64 string 4/3 its size are all held in memory at once.
    */
   maxBytes?: number;
+  protectUrl?: boolean;
   /** Cancels the download, e.g. `AbortSignal.timeout(...)`. */
   signal?: AbortSignal;
 }
@@ -86,7 +87,12 @@ export const imageUrlToBase64 = async (
 
     return { base64, mimeType };
   } catch (error) {
-    console.error('Error converting image to base64:', error);
-    throw error;
+    if (!options.protectUrl) {
+      console.error('Error converting image to base64:', error);
+      throw error;
+    }
+    if (error instanceof RemoteBinaryTooLargeError) throw error;
   }
+  // The original error and its cause may contain the signed URL.
+  throw new Error('Media input could not be inlined.');
 };

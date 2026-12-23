@@ -139,6 +139,16 @@ describe('resolveModelParams', () => {
       expect(facts.modelReasoningEffort?.levels).toEqual(['low', 'medium', 'high']);
     });
 
+    it('uses only Modellix controls and media capabilities for a same-name model', async () => {
+      const facts = await resolveModelParams(
+        request({ model: 'gpt-4', provider: 'modellix' }),
+        providers(),
+      );
+      expect(facts.modelReasoningEffort).toBeUndefined();
+      expect(facts.modelExtendParams ?? []).toEqual([]);
+      expect(facts.capabilities.isCanUseVision('gpt-4', 'modellix')).toBe(false);
+    });
+
     it('applies the effective config to the payload params', async () => {
       const facts = await resolveModelParams(
         request(),
@@ -452,6 +462,38 @@ describe('resolveModelParams', () => {
         const frozen = await resolveModelParams(request(), createFrozenModelParamsProviders(facts));
         expect(frozen.shouldReplayAssistantReasoning).toBe(true);
       });
+    });
+
+    it('forces replay for Modellix Kimi IDs with the moonshot/ prefix, even when the user opts out', async () => {
+      for (const model of [
+        'moonshot/kimi-k3',
+        'moonshot/kimi-k3.1-pro',
+        'moonshot/kimi-k2.7',
+        '~moonshot/kimi-latest',
+        '~deepseek/deepseek-flash-latest',
+      ] as const) {
+        const forced = await resolveModelParams(
+          request({
+            agent: { chatConfig: { preserveThinking: false } },
+            model,
+            provider: 'modellix',
+          }),
+          providers(),
+        );
+        expect(forced.shouldReplayAssistantReasoning).toBe(true);
+        expect(forced.preserveThinkingForPayload).toBe(true);
+      }
+
+      const unrelated = await resolveModelParams(
+        request({
+          agent: { chatConfig: { preserveThinking: false } },
+          model: 'openai/gpt-5.6-sol',
+          provider: 'modellix',
+        }),
+        providers(),
+      );
+      expect(unrelated.shouldReplayAssistantReasoning).toBe(false);
+      expect(unrelated.preserveThinkingForPayload).toBeUndefined();
     });
 
     it('forces replay for DeepSeek thinking models unless V4 thinking is disabled', async () => {

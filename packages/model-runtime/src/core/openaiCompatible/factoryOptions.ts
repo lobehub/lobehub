@@ -73,6 +73,8 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /** Do not expose signed media URLs in conversion errors, logs or fallback requests. */
+    protectMediaUrls?: boolean;
     /**
      * When set, the factory runs a pre-flight token estimate against the
      * provided model list before dispatching to upstream. If the estimated
@@ -130,6 +132,11 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
     noUserId?: boolean;
     /** Convert internal audio_url parts to OpenAI input_audio (WAV/MP3 only). */
     supportsAudioInput?: boolean;
+    /** Format the provider's wire messages after media inlining and tool-result attachment handling. */
+    transformMessages?: (
+      messages: OpenAI.ChatCompletionMessageParam[],
+      model: string,
+    ) => OpenAI.ChatCompletionMessageParam[];
     /**
      * If true, route chat requests to Responses API path directly
      */
@@ -160,6 +167,8 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
     invalidAPIKey: ILobeAgentRuntimeErrorType;
   };
   generateObject?: {
+    /** Accept WAV/MP3 audio parts in structured Chat Completions requests. */
+    supportsAudioInput?: boolean;
     /**
      * Transform schema before sending to the provider (e.g., filter unsupported properties)
      */

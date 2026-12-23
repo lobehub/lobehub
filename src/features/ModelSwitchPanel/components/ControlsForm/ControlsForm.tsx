@@ -1,7 +1,9 @@
 import type { LobeAgentChatConfig } from '@lobechat/types';
-import { Flexbox, Switch } from '@lobehub/ui';
+import { Flexbox, InputNumber, Switch } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm, useWatch } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
+import { getModellixModelTarget, getModellixThinkingBudgetRange } from 'model-bank/modellix';
+import { ModelProvider } from 'model-bank/modelProvider';
 import type { ReactNode } from 'react';
 import { memo, useEffect, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -92,6 +94,10 @@ const ControlsForm = memo<ControlsFormProps>(
     ]);
     const model = modelProp ?? agentModel;
     const provider = providerProp ?? agentProvider;
+    const thinkingBudgetRange =
+      provider === ModelProvider.Modellix && model
+        ? getModellixThinkingBudgetRange(model)
+        : undefined;
     const storeConfig = useAgentStore(
       (s) => chatConfigByIdSelectors.getChatConfigById(agentId)(s),
       isEqual,
@@ -111,7 +117,7 @@ const ControlsForm = memo<ControlsFormProps>(
       const enableReasoningInitialValue = resolveEnableReasoningInitialValue(config);
       const enableAdaptiveThinkingInitialValue = resolveEnableAdaptiveThinkingInitialValue(
         config,
-        model,
+        provider === ModelProvider.Modellix && model ? getModellixModelTarget(model) : model,
       );
 
       return {
@@ -119,7 +125,7 @@ const ControlsForm = memo<ControlsFormProps>(
         enableAdaptiveThinking: enableAdaptiveThinkingInitialValue,
         enableReasoning: enableReasoningInitialValue,
       };
-    }, [config, model]);
+    }, [config, model, provider]);
 
     const form = useForm<LobeAgentChatConfig>({
       initialValues,
@@ -248,7 +254,11 @@ const ControlsForm = memo<ControlsFormProps>(
         },
       },
       {
-        children: <ThinkingBudgetSlider />,
+        children: thinkingBudgetRange ? (
+          <InputNumber {...thinkingBudgetRange} precision={0} step={1} />
+        ) : (
+          <ThinkingBudgetSlider />
+        ),
         label: t('extendParams.thinkingBudget.title'),
         layout: 'vertical',
         minWidth: undefined,
