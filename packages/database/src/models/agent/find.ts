@@ -337,6 +337,7 @@ export const getAgentToolPolicy = async (ctx: AgentModelContext, id: string) => 
       plugins: agents.plugins,
       chatConfig: agents.chatConfig,
       agencyConfig: agents.agencyConfig,
+      model: agents.model,
       createdAt: agents.createdAt,
       slug: agents.slug,
       userId: agents.userId,

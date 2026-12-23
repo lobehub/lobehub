@@ -2,7 +2,8 @@ import type { ChatTopicMetadata, ConversationMode } from '@lobechat/types';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
-import { messages, type TopicItem, topics } from '../../schemas';
+import { agents, messages, type TopicItem, topics } from '../../schemas';
+import { runsExternally } from '../../utils/agentEngine';
 import { type BranchHead, withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
@@ -164,15 +165,17 @@ export const update = async (
         // A late renderer (including clients without runOperationId) cannot
         // bring a sealed Go conversation back to running. A new admission
         // writes the live pointer and status atomically via updateMetadata.
+        // An external agent runs on the previous engine, and on a desktop
+        // without a pointer at all.
         data.status === 'running'
           ? sql`(coalesce(${topics.metadata}->>'harness', '') <> 'go-v1'
-              or (${topics.metadata}->'runningOperation'->>'engine' = 'go-v1'
-                and coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') <> ''
+              or (coalesce(${topics.metadata}->'runningOperation'->>'operationId', '') <> ''
                 and ${
                   options.runOperationId
                     ? sql`${topics.metadata}->'runningOperation'->>'operationId' = ${options.runOperationId}`
                     : sql`true`
-                }))`
+                })
+              or exists (select 1 from ${agents} where ${agents.id} = ${topics.agentId} and ${runsExternally}))`
           : undefined,
         options.runOperationId
           ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`

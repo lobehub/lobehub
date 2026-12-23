@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { agents, messageGroups, messagePlugins, messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { bindsToGo } from '../../utils/agentEngine';
 import { selectInlineToolResults } from '../../utils/inlineToolResults';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { messageOwnership, topicOwnership, type TopicRepositoryScope } from './scope';
@@ -35,20 +36,20 @@ export async function readCopySource(
   const [row] = await tx
     .select({
       topic: topics,
-      defaultHarness: sql<string | null>`${agents.chatConfig}->>'newTopicHarness'`,
+      bindsToGo,
     })
     .from(topics)
     .leftJoin(agents, and(eq(topics.agentId, agents.id), buildWorkspaceWhere(scope, agents)))
     .where(and(eq(topics.id, topicId), topicOwnership(scope)));
   if (!row) return;
-  const { topic, defaultHarness } = row;
+  const { topic } = row;
   const metadata = Object.fromEntries(
     BRANCH_TOPIC_METADATA_KEYS.filter((key) => topic.metadata?.[key] !== undefined).map((key) => [
       key,
       topic.metadata?.[key],
     ]),
   ) as ChatTopicMetadata;
-  if (topic.metadata?.harness === 'go-v1' || defaultHarness === 'go-v1') metadata.harness = 'go-v1';
+  if (topic.metadata?.harness === 'go-v1' || row.bindsToGo) metadata.harness = 'go-v1';
   return { metadata, topic };
 }
 

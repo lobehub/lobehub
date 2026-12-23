@@ -42,7 +42,11 @@ import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
-import { assertLegacyNewTopic, assertLegacyTopic } from './_helpers/legacyTurnGuard';
+import {
+  assertLegacyNewTopic,
+  assertLegacyTopic,
+  legacyRunsAgent,
+} from './_helpers/legacyTurnGuard';
 
 const log = debug('lobe-lambda-router:ai-chat');
 
@@ -333,26 +337,35 @@ export const aiChatRouter = router({
         }
       }
 
-      const conversationMode = await new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(
-        topicId,
-        await agentDefaultConversationMode(
-          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-          input.agentId,
-        ),
-        // A just-created topic is already a write, so it cannot be retried.
-        input.newTopic
-          ? assertLegacyTopic
-          : (metadata) =>
-              assertLegacyTopic(metadata, {
-                agentId: input.agentId,
-                topicId: input.topicId,
-                userMessageId: input.newUserMessage.id,
-              }),
+      const topicModel = new TopicModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+      const defaultMode = await agentDefaultConversationMode(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.agentId,
       );
+      const conversationMode = await topicModel
+        .resolveConversationMode(
+          topicId,
+          defaultMode,
+          // A just-created topic is already a write, so it cannot be retried.
+          input.newTopic
+            ? assertLegacyTopic
+            : (metadata) =>
+                assertLegacyTopic(metadata, {
+                  agentId: input.agentId,
+                  topicId: input.topicId,
+                  userMessageId: input.newUserMessage.id,
+                }),
+        )
+        .catch(async (error) => {
+          // Only a topic bound to Go pays for this read.
+          if (
+            error instanceof TRPCError &&
+            error.code === 'PRECONDITION_FAILED' &&
+            (await legacyRunsAgent(ctx.agentModel, input.agentId))
+          )
+            return topicModel.resolveConversationMode(topicId, defaultMode);
+          throw error;
+        });
 
       // create thread if there should be a new thread
       if (input.newThread) {

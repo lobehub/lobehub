@@ -102,4 +102,26 @@ describe('local execution conversation mode contract', () => {
     expect(result.conversationMode).toBe('agent');
     expect(savePair.mock.calls[0][0].userMessage.metadata.conversationMode).toBe('agent');
   });
+
+  it('stores a desktop CLI turn in a topic bound to Go, and refuses any other agent', async () => {
+    resolveMode.mockImplementation(
+      async (_id: string, _mode: string, validate?: (metadata: object) => void) => {
+        validate?.({ harness: 'go-v1' });
+        return 'agent';
+      },
+    );
+    const chatConfig = { newTopicHarness: 'go-v1' };
+    agentPolicy.mockResolvedValue({ chatConfig, model: 'gpt-4o' });
+    await expect(
+      caller().sendMessageInServer({ ...input(), agentId: 'agent-1' }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(savePair).not.toHaveBeenCalled();
+
+    agentPolicy.mockResolvedValue({
+      agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+      chatConfig,
+    });
+    await caller().sendMessageInServer({ ...input(), agentId: 'agent-1' });
+    expect(savePair).toHaveBeenCalledTimes(1);
+  });
 });

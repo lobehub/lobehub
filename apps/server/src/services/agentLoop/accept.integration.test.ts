@@ -255,7 +255,7 @@ describe('admission through the original turn setup', () => {
     await expect(
       topicModel.resolveConversationMode(topicId, 'agent', assertLegacyTopic),
     ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    await expect(assertLegacyMessageTargets({ db, userId }, [topicId])).rejects.toMatchObject({
+    await expect(assertLegacyMessageTargets({ db, userId }, [{ topicId }])).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
     });
   });
