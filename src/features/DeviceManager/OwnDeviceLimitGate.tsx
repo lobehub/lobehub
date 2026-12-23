@@ -330,7 +330,7 @@ const OwnDeviceLimitGate = memo<OwnDeviceLimitGateProps>(
           </Text>
 
           <div {...stylex.props(styles.upgradeRow)}>
-            <OwnDeviceLimitUpgrade scope={scope} size={'middle'} />
+            <OwnDeviceLimitUpgrade scope={scope} />
           </div>
 
           <div {...stylex.props(styles.footnote)}>
