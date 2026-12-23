@@ -142,6 +142,8 @@ export type LockedTurn = {
   row: AgentTurnHead;
   state: LoopState;
 };
+export const neverStarted = ({ runtime, state }: LockedTurn) =>
+  !runtime?.found && !state.epoch && state.phase === 'queued';
 export type Scope = { userId: string; workspaceId?: string | null };
 // The operation survives the execution namespace. It never owns the
 // command stream, mutable lease, pending work, plan or tool receipts.

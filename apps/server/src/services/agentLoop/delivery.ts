@@ -7,7 +7,14 @@ import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import { connection } from './execution';
 import { findLaunch, UnrecoverableLaunchError } from './planProjection';
-import { finalEventId, type LockedTurn, type LoopState, scopeKey, sha256 } from './state';
+import {
+  finalEventId,
+  type LockedTurn,
+  type LoopState,
+  queueTimeoutMs,
+  scopeKey,
+  sha256,
+} from './state';
 import { schedule, type WorkKind } from './work';
 
 export { contextService, viewService } from './runtimeClient';
@@ -66,7 +73,15 @@ export async function startTurn(db: LobeChatDatabase, deployment: LoopDeployment
   const { readTurn, assertStillAuthorized } = await import('./transaction');
   const turn = await readTurn(db, deployment, turnId);
   const { state, runtime } = turn;
-  if (state.phase === 'committed' || state.startPending || runtime?.found) return;
+  if (state.phase === 'committed' || runtime?.found) return;
+  if (state.startPending) {
+    // The callback lives only in the process that admitted the turn. Once that
+    // process had ample time to run it, nothing can link or start this turn.
+    if (Date.now() - turn.row.createdAt.getTime() < queueTimeoutMs) return;
+    const { failHostStart } = await import('./unstarted');
+    await failHostStart(db, deployment, turnId);
+    return;
+  }
   if (state.epoch) throw new Error('Cannot restart an acquired operation');
   const launch = turn.headVersion ? await findLaunch(db, turnId) : undefined;
   if (!launch) {

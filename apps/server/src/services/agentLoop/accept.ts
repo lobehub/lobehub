@@ -1,4 +1,3 @@
-import { create } from '@bufbuild/protobuf';
 import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -13,7 +12,6 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { isSelfLearningEnabledInPreference } from '@/server/services/agentSignal/featureGate';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
@@ -44,7 +42,6 @@ import { operationModelConfig } from './frozenContext';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
 import { launchSourceDigest } from './launchSource';
-import { writeOutcome } from './outcome';
 import { buildPlan, prepareSelection, reserveBranch, setSignalCapture, storePlan } from './plan';
 import { planServices } from './planServices';
 import { resolveRelay } from './sender';
@@ -52,6 +49,7 @@ import { type LoopState, loopState, operationLink, sha256 } from './state';
 import { allowedParent, createTurnThread, readThread } from './threadScope';
 import { setTraceDestination } from './traceDestination';
 import { assertStillAuthorized, readTurn, withLockedTurn, writeState } from './transaction';
+import { failHostStart } from './unstarted';
 import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
@@ -443,6 +441,7 @@ export async function acceptLoopTurn(
           );
           return {
             createdThreadId: newThread ? (existing.threadId ?? undefined) : undefined,
+            hasHooks: false,
             startPending: false,
             assistantMessageId: state.assistantMessageId,
             createdAt: existing.createdAt,
@@ -727,7 +726,7 @@ export async function acceptLoopTurn(
           agentShare,
           hasHooks: hostContext ? true : undefined,
           webhookWake: webhook?.grant,
-          startPending: params.onOperationCreated || hostContext ? true : undefined,
+          startPending: params.onOperationCreated ? true : undefined,
           trigger: turn.requestTriggerMetadata.trigger,
           billingAgentId: child?.billingAgentId ?? resolvedAgentId,
           branchId: branch.id,
@@ -851,6 +850,7 @@ export async function acceptLoopTurn(
         );
         return {
           createdThreadId,
+          hasHooks: state.hasHooks,
           startPending: state.startPending,
           assistantMessageId: turn.assistantMessageId,
           createdAt: operation.createdAt,
@@ -867,9 +867,11 @@ export async function acceptLoopTurn(
   );
   runSlot.handedOff = true;
   runFee.handedOff = true;
+  // The sealed copy is already stored, so reconciliation can start this turn
+  // without its admitting process. Only a callback has to finish here first.
+  if (accepted.hasHooks) registerLocalHooks(operationId, params.hooks);
   if (accepted.startPending) {
     try {
-      registerLocalHooks(operationId, params.hooks);
       await params.onOperationCreated?.(operationId);
       accepted.eventId = await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
         if (!turn.state.startPending || turn.state.phase !== 'queued') conflict();
@@ -877,17 +879,7 @@ export async function acceptLoopTurn(
         return operationId;
       });
     } catch (error) {
-      await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
-        if (!turn.state.startPending || turn.state.phase !== 'queued') return;
-        await writeOutcome(
-          turn,
-          create(ModelResultSchema, {
-            errorMessage: 'Host callback failed',
-            finishReason: 'error',
-          }),
-          { commitDigest: sha256(operationId), commitId: 'host-start-failed' },
-        );
-      });
+      await failHostStart(deps.db, deployment, operationId);
       throw error;
     }
   }

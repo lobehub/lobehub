@@ -9,7 +9,9 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
 
+import { hookDispatcher } from '../agentRuntime/hooks';
 import { startTurn } from './delivery';
+import { deliveries } from './delivery.testHelper';
 import { connection, records } from './execution';
 import { reconcileStarts } from './outboxClaims';
 import * as plans from './plan';
@@ -90,6 +92,75 @@ async function loseAdmission(params: Parameters<typeof send>[0] = {}) {
   runtimeFixture.values.delete(operationId);
   return { id: operationId, original };
 }
+
+describe('host exit between admission and the first launch', () => {
+  const hooks = [
+    {
+      type: 'onComplete' as const,
+      id: 'task',
+      webhook: { url: '/api/workflows/task/on-topic-complete', body: {} },
+    },
+  ];
+  const operation = async () =>
+    (await db.select().from(agentOperations).where(eq(agentOperations.userId, userId)))[0];
+  const age = (ms: number) =>
+    db
+      .update(agentOperations)
+      .set({ createdAt: new Date(Date.now() - ms) })
+      .where(eq(agentOperations.userId, userId));
+  beforeEach(() => {
+    vi.stubEnv('KEY_VAULTS_SECRET', Buffer.alloc(32, 42).toString('base64'));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  it('closes a turn whose linking callback was lost and still notifies its owner', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The process that owned this callback never comes back.
+    const linked = new Promise<void>((resolve) => {
+      void send({
+        hooks,
+        onOperationCreated: () => {
+          resolve();
+          return new Promise(() => {});
+        },
+      }).catch(() => {});
+    });
+    await linked;
+    const { id } = await operation();
+    // A slow callback keeps its turn.
+    await age(60_000);
+    await reconcileStarts(db, deployment);
+    expect(await operation()).toMatchObject({ status: 'running' });
+    await age(300_000);
+    await reconcileStarts(db, deployment);
+    expect(await operation()).toMatchObject({
+      status: 'error',
+      metadata: { loop: { commitId: 'host-start-failed' } },
+    });
+    expect((await branchHead(db, { userId }, topicId))?.activeTurnId).toBeNull();
+    const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
+    expect(topic.metadata?.runningOperation).toBeNull();
+    expect(deliveries(id).map((item) => item.kind)).toEqual(
+      expect.arrayContaining(['hook', 'settle']),
+    );
+    expect(runtimeFixture.starts.has(id)).toBe(false);
+  });
+  it('starts a turn that only has durable hooks from its stored plan', async () => {
+    let atRisk: string | undefined;
+    vi.spyOn(hookDispatcher, 'hasHooks').mockReturnValue(false);
+    vi.spyOn(hookDispatcher, 'register').mockImplementation((id) => {
+      // Exactly the state a process exit would leave behind.
+      const head = runtimeFixture.values.get(id)?.get('head:state');
+      if (head) atRisk = Buffer.from(head.data).toString();
+    });
+    const { operationId: id } = await send({ hooks });
+    expect(JSON.parse(atRisk!)).not.toHaveProperty('startPending');
+    await age(60_000);
+    await reconcileStarts(db, deployment);
+    expect(runtimeFixture.starts.get(id)).toEqual([7n]);
+  });
+});
 
 describe('committed operation awaiting first launch', () => {
   it('recompiles from PostgreSQL once across scans without reserving, billing or writing business records again', async () => {

@@ -1,4 +1,4 @@
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import type { AgentSenderMetadata, LoopCommandInput, LoopCommandResult } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
@@ -9,24 +9,15 @@ import {
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
 import { type Command, CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { enqueue } from './delivery';
 import { bindRuntime, connection, records } from './execution';
 import { readWait, releaseWait } from './execution/waits';
 import { change } from './mutation';
-import { writeOutcome } from './outcome';
 import { prepareSwitch } from './plan';
-import { fenced, type LockedTurn, reused, sha256 } from './state';
-import {
-  assertStillAuthorized,
-  controlledTurn,
-  lockBranch,
-  readPlan,
-  readTurn,
-  writeState,
-} from './transaction';
+import { fenced, type LockedTurn, neverStarted, reused, sha256 } from './state';
+import { assertStillAuthorized, controlledTurn, readPlan, writeState } from './transaction';
 
 export async function replay(
   turn: LockedTurn,
@@ -182,26 +173,6 @@ export function scheduleCommand(
   });
 }
 
-const neverStarted = ({ runtime, state }: LockedTurn) =>
-  !runtime?.found && !state.epoch && state.phase === 'queued';
-
-// The worker cannot queue a command for a turn it has not received. Finish it
-// here instead. A Start still in flight finds the committed row at Acquire.
-async function closeUnstarted(db: LobeChatDatabase, deployment: LoopDeployment, turnId: string) {
-  return db.transaction(async (tx) => {
-    const inner = tx as unknown as LobeChatDatabase;
-    await lockBranch(inner, turnId);
-    const turn = await readTurn(inner, deployment, turnId, true);
-    if (!neverStarted(turn)) return false;
-    const result = create(ModelResultSchema, { finishReason: 'stopped' });
-    await writeOutcome(turn, result, {
-      commitDigest: sha256(toBinary(ModelResultSchema, result)),
-      commitId: 'stop-before-start',
-    });
-    return true;
-  });
-}
-
 /** Stop one turn whatever its phase. `authorize` runs under the turn lock. */
 export async function stopTurn(
   db: LobeChatDatabase,
@@ -229,7 +200,8 @@ export async function stopTurn(
     );
   let accepted = await submit();
   if (accepted === 'unstarted') {
-    if (await closeUnstarted(db, deployment, turnId)) return;
+    const { stopUnstarted } = await import('./unstarted');
+    if (await stopUnstarted(db, deployment, turnId)) return;
     accepted = await submit();
   }
   if (accepted === 'unstarted') fenced();
