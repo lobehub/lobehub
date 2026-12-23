@@ -17,12 +17,14 @@ import { type BranchHead, branchHead, writeBranch } from '@/database/utils/loopB
 import { sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
 
-import { validateDecision } from './actions';
+import { assertPending, expireAction, validateDecision } from './actions';
 import { asAction, lockAction, type StoredAction } from './actionState';
 import { type Grant, withAdmission } from './admission';
+import { ConversationBusy } from './admissionError';
 import { inheritApprovalPreference } from './approvalPreference';
 import { negotiate, requireFeatures } from './capabilities';
 import { cancelDeadline, scheduleDeadlines } from './deadlines';
@@ -31,7 +33,9 @@ import { bindEpoch, bindRuntime, records } from './execution';
 import { changeTool, copyTransferredTool } from './execution/toolRequests';
 import { appendCommand, scheduleCommand } from './inbox';
 import { setSignalCapture, storePlan } from './plan';
+import { refreshedPlan } from './sourceRefresh';
 import {
+  decode,
   fenced,
   type LockedTurn,
   type LoopState,
@@ -41,6 +45,7 @@ import {
   sha256,
 } from './state';
 import { closeToolCard } from './toolCard';
+import { notices } from './toolNotices';
 import { setTraceDestination } from './traceDestination';
 import { assertStillAuthorized, readPlanBundle, readTurn, writeState } from './transaction';
 
@@ -283,6 +288,59 @@ async function priorDecision(
   };
 }
 
+/** Whether the answer that made this call is on the path ending at `head`. A
+ * regenerated answer shares its topic, thread and branch, but not this path. */
+async function inConversation(db: LobeChatDatabase, head: string, actionId: string) {
+  const [found] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.id, head),
+        sql`exists (with recursive proposer(id,parent_id,role) as (
+            select m.id,m.parent_id,m.role from messages m where m.id=${toolCardId(actionId)}
+            union select m.id,m.parent_id,m.role from messages m
+              join proposer on m.id=proposer.parent_id where proposer.role='tool'
+          ), path(id,parent_id) as (
+            select m.id,m.parent_id from messages m where m.id=${head}
+            union select m.id,m.parent_id from messages m join path on m.id=path.parent_id
+          ) select 1 from path join proposer on path.id=proposer.id where proposer.role<>'tool')`,
+      ),
+    );
+  return !!found;
+}
+
+/** Check that an approved call can still run where it is about to run. If it
+ * cannot, close this call with the reason and leave the receiver alone. */
+async function obsolete(
+  turn: LockedTurn,
+  action: StoredAction,
+  receiver?: LockedTurn,
+  head?: string | null,
+) {
+  const close = async (notice: string) => {
+    await expireAction(turn, [action.id], { mode: 'all', notice });
+    return true;
+  };
+  if (head && !(await inConversation(turn.db, head, action.id))) return close(notices.replaced);
+  if (turn.state.external) return false;
+  // Applying a changed permission closes the calls it affects.
+  await refreshedPlan(turn);
+  if ((await lockAction(turn, action.id)).status !== 'pending') return true;
+  if (!receiver || receiver === turn) return false;
+  const { plan } = await refreshedPlan(receiver);
+  const proposal = decode(ProposalSchema, action.proposal);
+  const available = plan.tools.some(
+    (tool) =>
+      tool.name === proposal.call?.name &&
+      tool.target === proposal.target &&
+      tool.executor === action.executor &&
+      tool.version === proposal.definitionVersion &&
+      tool.deviceOwnerId === proposal.deviceOwnerId,
+  );
+  return available ? false : close(notices.changed);
+}
+
 // Lock order for every branch transition is topic, thread, sorted operations,
 // then cards. The decision and its receiving operation commit together.
 // No Redis command can grant execution before that transaction is visible.
@@ -300,9 +358,27 @@ export async function decide(
   if (prior) return prior;
   if (state.stopRequested || state.accessRevoked || target?.state.stopRequested) fenced();
   await assertStillAuthorized(turn);
+  // The receiver's owner is charged for the call and answers for it.
+  if (target && target.row.userId !== row.userId) throw new ConversationBusy();
   const action = await lockAction(turn, actionId);
-  await validateDecision(turn, action, input);
+  assertPending(action, input);
   const approved = input.decision === 'approve';
+  if (approved) {
+    const head = target ? target.state.assistantMessageId : free?.branch.tailMessageId;
+    if (await obsolete(turn, action, target, target === turn ? undefined : head))
+      // Nothing was approved. The card already shows why.
+      return {
+        result: { turnId: row.id, acceptedSeq: turn.state.acceptedSeq, duplicate: false },
+      };
+  } else if (
+    target &&
+    target !== turn &&
+    !(await inConversation(db, target.state.assistantMessageId, actionId))
+  ) {
+    // The refusal concerns a replaced answer. Only its card needs it.
+    target = undefined;
+  }
+  await validateDecision(turn, action, input);
   let owner = target?.row.id;
   const successor = !owner && approved;
   if (successor) {
@@ -319,7 +395,6 @@ export async function decide(
   if (target) {
     const other = target.row;
     if (
-      other.userId !== row.userId ||
       other.agentId !== row.agentId ||
       other.topicId !== row.topicId ||
       other.workspaceId !== row.workspaceId ||

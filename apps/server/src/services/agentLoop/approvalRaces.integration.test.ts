@@ -7,7 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, messagePlugins, users } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
@@ -470,10 +477,10 @@ describe('durable approval ordering', () => {
       await commit(1n, 1n, { actionId: B, callId: 'call-' + B });
       const card = async () =>
         db
-          .select({ state: messagePlugins.state })
+          .select({ intervention: messagePlugins.intervention })
           .from(messagePlugins)
           .where(eq(messagePlugins.toolCallId, 'call-' + B));
-      expect(await card()).toMatchObject([{ state: { status: 'pending_approval' } }]);
+      expect(await card()).toMatchObject([{ intervention: { status: 'pending' } }]);
       const reject = (text = 'declined') =>
         decideForOwner(
           db,
@@ -489,12 +496,14 @@ describe('durable approval ordering', () => {
         expect(await reject()).toMatchObject({ acceptedSeq: 2, duplicate: true });
         await expect(reject('other')).rejects.toMatchObject({ code: Code.AlreadyExists });
       } else {
-        await withLockedTurn(db, deployment, turnId, (turn) => expireAction(turn, [B], true));
+        await withLockedTurn(db, deployment, turnId, (turn) =>
+          expireAction(turn, [B], { mode: 'all' }),
+        );
         await expect(reject()).rejects.toMatchObject({ code: Code.FailedPrecondition });
       }
       expect(await successors(turnId)).toEqual([]);
       expect(await card()).toMatchObject([
-        { state: { status: decision === 'reject' ? 'rejected' : 'expired' } },
+        { intervention: { status: decision === 'reject' ? 'rejected' : 'aborted' } },
       ]);
       await withLockedTurn(db, deployment, turnId, async (turn) =>
         expect(turn.state.pendingCount).toBe(0),
@@ -563,6 +572,121 @@ describe('durable approval ordering', () => {
       }
     },
   );
+  describe('a late decision that cannot be handed over', () => {
+    const card = async () =>
+      (
+        await db
+          .select({ content: messages.content, intervention: messagePlugins.intervention })
+          .from(messagePlugins)
+          .innerJoin(messages, eq(messages.id, messagePlugins.id))
+          .where(eq(messagePlugins.toolCallId, 'call-' + B))
+      )[0];
+    const follow = async (parent?: string) => {
+      const topicId = 'tpc_loop_approval';
+      const assistantMessageId = 'msg_race_second_asst';
+      const next = await send({
+        appContext: { topicId },
+        commandId: 'message-2',
+        clientIds: { topicId, userMessageId: 'msg_race_second_user', assistantMessageId },
+      });
+      // A regenerated answer hangs off the original question, beside the old one.
+      if (parent)
+        await db
+          .update(messages)
+          .set({ parentId: parent })
+          .where(eq(messages.id, assistantMessageId));
+      await store.acquire(acquireRequest(next.operationId, BigInt(next.generation!)));
+      return next.operationId;
+    };
+    const kinds = (turnId: string) =>
+      [...(runtimeFixture.commands.get(turnId)?.values() ?? [])].map((x) => x.command.kind);
+
+    it.each(['missing', 'changed'])(
+      'ends only that call when the tool is %s in the active turn',
+      async (kind) => {
+        const { turnId, approve, commit } = await propose();
+        await commit(1n);
+        const next = await follow();
+        if (kind === 'changed') {
+          await installBrowserTool(db, deployment, next, true, false);
+          await withLockedTurn(db, deployment, next, async (turn) => {
+            const plan = await readPlan(turn);
+            plan.tools.find((t) => t.name === 'read')!.version = 2n;
+            await storePlan(turn.db, next, turn.state.branchId!, plan);
+          });
+        }
+        expect(await approve(B)).toMatchObject({ turnId, duplicate: false });
+        expect((await readTool(db, turnId, B))?.status).toBe('expired');
+        expect((await card()).content).toContain('definition, target or permission changed');
+        expect(kinds(next)).toEqual([]);
+        expect(await successors(turnId)).toEqual([{ id: next }]);
+        await expect(approve(B, 'again')).rejects.toMatchObject({ code: Code.FailedPrecondition });
+      },
+    );
+
+    it.each(['running', 'finished'])(
+      'does not run a call from a replaced answer (new answer is %s)',
+      async (phase) => {
+        const { turnId, approve, commit } = await propose();
+        await commit(1n);
+        const next = await follow('msg_race_user');
+        await installBrowserTool(db, deployment, next, true, false);
+        if (phase === 'finished') {
+          const [topic] = await db
+            .select({ metadata: topics.metadata })
+            .from(topics)
+            .where(eq(topics.id, 'tpc_loop_approval'));
+          const { runningOperation: _, ...metadata } = topic.metadata as Record<string, any>;
+          Object.assign(metadata.loopBranch, {
+            activeTurnId: null,
+            tailMessageId: 'msg_race_second_asst',
+          });
+          await db.update(topics).set({ metadata }).where(eq(topics.id, 'tpc_loop_approval'));
+        }
+        await approve(B);
+        expect((await readTool(db, turnId, B))?.status).toBe('expired');
+        expect((await card()).content).toContain('has since been replaced');
+        expect(kinds(next)).toEqual([]);
+        expect(await successors(turnId)).toEqual([{ id: next }]);
+      },
+    );
+
+    it.each(['approve', 'reject'] as const)(
+      'keeps the card while another member is running the conversation (%s)',
+      async (decision) => {
+        const { turnId, commit } = await propose();
+        await commit(1n);
+        const next = await follow();
+        await installBrowserTool(db, deployment, next, true, false);
+        await db.insert(users).values({ id: 'loop-approval-colleague' });
+        await db
+          .update(agentOperations)
+          .set({ userId: 'loop-approval-colleague' })
+          .where(eq(agentOperations.id, next));
+        try {
+          await expect(
+            decideForOwner(
+              db,
+              deployment,
+              turnId,
+              B,
+              { version: 1, commandId: 'late', decision },
+              userId,
+              async () => {},
+            ),
+          ).rejects.toMatchObject({
+            code: Code.FailedPrecondition,
+            message: expect.stringContaining('Another member is running this conversation'),
+          });
+          expect((await readTool(db, turnId, B))?.status).toBe('pending');
+          expect((await card()).intervention).toMatchObject({ status: 'pending' });
+        } finally {
+          await db.delete(agentOperations).where(eq(agentOperations.id, next));
+          await db.delete(users).where(eq(users.id, 'loop-approval-colleague'));
+        }
+      },
+    );
+  });
   it('starts one successor after a late approval and a lost scheduler lease', async () => {
     const { turnId, approve, commit } = await propose();
     await commit(1n);

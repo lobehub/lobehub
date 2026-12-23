@@ -31,9 +31,9 @@ import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { changeTool, readTool } from './execution/toolRequests';
 import { storePlan } from './plan';
 import { inspectTurn } from './public';
-import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { deliverDecision } from './successor';
+import { notices } from './toolNotices';
 import { readPlanBundle, withLockedTurn } from './transaction';
 import {
   createAdmissionFixture,
@@ -235,7 +235,7 @@ async function setup(
         userId,
       ),
     );
-    await deliverDecision(db, deployment, decision.eventId!);
+    if (decision.eventId) await deliverDecision(db, deployment, decision.eventId);
     return decision;
   };
   const claimOnce = () =>
@@ -301,6 +301,24 @@ describe('authorized directory and approval', () => {
       );
     },
   );
+
+  it.each([true, false])('closes a call when its device is gone (directory=%s)', async (bound) => {
+    const { turnId, decideOnce, claimOnce } = await setup();
+    await decideOnce();
+    // Without a directory nothing in the plan reports the removal.
+    if (!bound)
+      await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const { plan, sources } = await readPlanBundle(turn);
+        plan.tools[0].scopes.push('mcp.device.v1');
+        delete sources!.deviceDirectory;
+        await storePlan(turn.db, turnId, turn.state.branchId!, plan, undefined, sources);
+      });
+    await db.delete(devices).where(eq(devices.deviceId, deviceId));
+    const closed = await claimOnce();
+    expect(closed).toMatchObject({ alreadyDispatched: true, grant: '' });
+    expect(closed.action).toMatchObject({ status: 'expired', decisionContent: notices.changed });
+    expect((await readTool(db, turnId, actionId))?.status).toBe('expired');
+  });
 
   it.each([true, false])(
     'checks a failed Channel writer after retirement (late receipt=%s)',
@@ -388,7 +406,13 @@ describe('authorized directory and approval', () => {
           .where(eq(agentSkills.id, reference.id));
       expect(sign).not.toHaveBeenCalled();
       if (revoke) {
-        await expect(claimOnce()).rejects.toBeInstanceOf(PlanChanged);
+        const closed = await claimOnce();
+        expect(closed).toMatchObject({
+          action: { status: 'expired' },
+          alreadyDispatched: true,
+          grant: '',
+        });
+        expect(closed.deviceArgumentsJson).toBeUndefined();
         expect(sign).not.toHaveBeenCalled();
         return;
       }
@@ -476,8 +500,19 @@ describe('authorized directory and approval', () => {
       if (approved) await decideOnce();
       await db.update(devices).set({ defaultCwd: '/next' }).where(eq(devices.deviceId, deviceId));
       expect((await current()).pendingActions[0].workingDirectory).toBeUndefined();
-      await expect(approved ? claimOnce() : decideOnce()).rejects.toBeInstanceOf(PlanChanged);
-      expect((await readTool(db, turnId, actionId))!.dispatchedAt ?? null).toBeNull();
+      if (approved) {
+        const closed = await claimOnce();
+        expect(closed).toMatchObject({
+          action: { status: 'expired' },
+          alreadyDispatched: true,
+          grant: '',
+        });
+        expect(closed.deviceArgumentsJson).toBeUndefined();
+      } else await decideOnce();
+      expect(await readTool(db, turnId, actionId)).toMatchObject({
+        status: 'expired',
+        dispatchedAt: null,
+      });
     },
   );
   it.each(['runCommand', 'execScript'])(
@@ -640,12 +675,12 @@ describe('immutable device file versions', () => {
       await db.update(devices).set({ defaultCwd: '/next' }).where(eq(devices.deviceId, deviceId));
       return body();
     });
-    await expect(setup('writeFile', { path: 'note.txt', content: 'new' })).rejects.toBeInstanceOf(
-      PlanChanged,
-    );
-    expect([...runtimeFixture.values.values()].some((rows) => rows.has('tool:' + actionId))).toBe(
-      false,
-    );
+    const { turnId, current } = await setup('writeFile', { path: 'note.txt', content: 'new' });
+    // The model learns that its tool changed. Nobody is asked to approve it.
+    const refused = (await readTool(db, turnId, actionId))!;
+    expect(refused).toMatchObject({ status: 'rejected', blockedError: { code: 'TOOL_CHANGED' } });
+    expect(refused.resourceVersion ?? null).toBeNull();
+    expect((await current()).pendingActions).toEqual([]);
   });
   it.each([200, 403])(
     'fails closed before registration if version proof is invalid (%s)',

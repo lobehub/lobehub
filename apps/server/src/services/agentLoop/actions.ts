@@ -3,7 +3,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { create, toBinary } from '@bufbuild/protobuf';
 import { isTodoMutationCall, TOOL_CALL_BURST_LIMIT } from '@lobechat/agent-runtime';
 import type { LoopActionDecision } from '@lobechat/types';
-import Ajv from 'ajv';
 
 import { requestReviews } from '@/database/models/agentTurn/approvals';
 import { DeviceModel } from '@/database/models/device';
@@ -14,6 +13,7 @@ import {
   type ClaimRequest,
   ClaimRequestSchema,
   ClaimResponseSchema,
+  type Proposal,
   ProposalSchema,
   type Receipt,
   ReceiptSchema,
@@ -24,7 +24,11 @@ import {
   RegisterResponseSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
-import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import {
+  type Plan,
+  type ToolDefinition,
+  VersionsSchema,
+} from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
@@ -34,13 +38,16 @@ import { deviceArguments, deviceSearchDenial } from './deviceArguments';
 import { deviceSkill } from './deviceSkill';
 import { DeviceSkillGrant } from './deviceSkillArchives';
 import { connection, records } from './execution';
-import { type BuiltinEvidence } from './execution/toolRequests';
 import {
+  type BuiltinEvidence,
   changeTool,
   completeTool,
   expireTools,
+  type ExpiryMode,
+  listTurnTools,
   registeredTools,
   registerTools,
+  unresolved,
 } from './execution/toolRequests';
 import { verifyDelegation } from './external/plan';
 import { validateExternalReceipt } from './external/terminal';
@@ -48,6 +55,7 @@ import { FileVersionBatch, requireResourceVersion } from './fileVersion';
 import { appendCommand } from './inbox';
 import { evaluateIntervention } from './intervention';
 import { change } from './mutation';
+import { refreshedPlan } from './sourceRefresh';
 import {
   assertEpoch,
   decode,
@@ -59,12 +67,15 @@ import {
   revoked,
   sha256,
 } from './state';
+import { type CallError, checkArguments } from './toolArguments';
 import { closeToolCard, finishToolCard, openToolCard } from './toolCard';
+import { notices } from './toolNotices';
 import { retainApp } from './toolSessions/app';
 import {
   assertStillAuthorized,
   controlledTurn,
   readCurrentPlanBundle,
+  readPlanBundle,
   withLockedTurn,
   writeState,
 } from './transaction';
@@ -72,27 +83,12 @@ import { acknowledge, claim as claimWork, retry, schedule } from './work';
 import {
   assertWorkspaceDeviceGrant,
   grantableDeviceTool,
+  holdsWorkspaceDeviceGrant,
   isDeviceFileWrite,
   workspaceDeviceFeature,
 } from './workspaceDevice';
 
 export { decide } from './successor';
-
-export function parseArgs(value: string, schema: string) {
-  try {
-    const args = JSON.parse(value);
-    if (
-      !args ||
-      typeof args !== 'object' ||
-      Array.isArray(args) ||
-      !new Ajv({ strict: false, validateFormats: false }).validate(JSON.parse(schema), args)
-    )
-      invalid();
-    return args as Record<string, unknown>;
-  } catch {
-    invalid();
-  }
-}
 
 export function grantFor(config: LoopDeployment, action: StoredAction) {
   return createHmac('sha256', config.LOOP_SERVICE_TOKEN)
@@ -195,7 +191,7 @@ export async function prepareRegistration(
   }
   if (state.stopRequested) fenced();
   await assertStillAuthorized(turn);
-  const { plan, sources } = await readCurrentPlanBundle(turn);
+  const { plan, sources, previous } = await refreshedPlan(turn);
   if (proposals.length > TOOL_CALL_BURST_LIMIT) invalid();
   if (state.external) {
     if (
@@ -209,11 +205,11 @@ export async function prepareRegistration(
     verifyDelegation(plan, row.id, proposals[0].call);
     if ((await registeredTools(db, row.id)).length) reused();
   } else if (plan.delegatedCall) revoked();
-  if (
-    !versions ||
-    !plan.versions ||
-    encode(VersionsSchema, versions) !== encode(VersionsSchema, plan.versions)
-  )
+  if (!versions || !plan.versions) invalid();
+  // The worker can hold an older plan than this one. Each call names the exact
+  // definition the model saw, so only calls to a replaced tool are affected.
+  // A delegate keeps the plan it was started with.
+  if (state.external && encode(VersionsSchema, versions) !== encode(VersionsSchema, plan.versions))
     fenced();
   const writes: Array<{
     index: number;
@@ -240,13 +236,49 @@ export async function prepareRegistration(
       )
         invalid();
       const tool = plan.tools.find((item) => item.name === call.name);
+      const job = {
+        deadline: new Date(Number(deadlineMs)),
+        dispatchId,
+        id: actionId,
+        originTurn: row.id,
+        ownerTurn: row.id,
+        proposal: encode(ProposalSchema, proposal),
+        registrationDigest: digest,
+        registrationId,
+        resourceVersion: null as null | string,
+        tool: tool && { apiName: tool.apiName, namespace: tool.namespace },
+        version: 1,
+      };
+      // Answer an unusable call instead of failing the group. Other calls
+      // continue and the model can correct this one in its next request.
+      const refuse = (error: CallError) => {
+        if (state.external) revoked();
+        todoCallStreak = 0;
+        return {
+          ...job,
+          blockedContent: error.content,
+          blockedError: { code: error.code, message: error.message },
+          executor:
+            (tool ?? previous?.tools.find((item) => item.name === call.name))?.executor ?? '',
+          status: 'rejected' as const,
+          waitInTurn: false,
+        };
+      };
+      if (!tool && !definitionVersion && !proposal.target) {
+        const message = `The tool "${call.name}" does not exist in this conversation, so nothing was executed. Call one of the available tools instead.`;
+        return refuse({ code: 'TOOL_NOT_FOUND', content: message, message });
+      }
       if (
         !tool ||
         tool.target !== proposal.target ||
         tool.version !== definitionVersion ||
         proposal.deviceOwnerId !== tool.deviceOwnerId
       )
-        revoked();
+        return refuse({
+          code: 'TOOL_CHANGED',
+          content: notices.changed,
+          message: notices.changed,
+        });
       if (
         proposal.deviceOwnerId &&
         (!row.workspaceId ||
@@ -258,7 +290,8 @@ export async function prepareRegistration(
           !grantableDeviceTool(tool))
       )
         revoked();
-      const args = parseArgs(call.argumentsJson, tool.schemaJson);
+      const { args, error } = checkArguments(call.argumentsJson, tool.schemaJson);
+      if (error) return refuse(error);
       // This is a reservation under the same lock as the whole group. No
       // count is changed on a duplicate, validation failure or metadata probe.
       let limited = false;
@@ -289,17 +322,9 @@ export async function prepareRegistration(
         }
       }
       return {
+        ...job,
         todoCallStreak: precedingTodos,
-        deadline: new Date(Number(deadlineMs)),
-        dispatchId,
         executor: tool.executor,
-        id: actionId,
-        originTurn: row.id,
-        ownerTurn: row.id,
-        proposal: encode(ProposalSchema, proposal),
-        registrationDigest: digest,
-        registrationId,
-        resourceVersion: null as null | string,
         ...(limited
           ? {
               status: 'limited' as const,
@@ -307,7 +332,6 @@ export async function prepareRegistration(
                 'This tool reached its call limit. Use existing results or choose a different tool.',
             }
           : (denial ?? (await evaluateIntervention(plan, tool, call, turn)))),
-        version: 1,
         waitInTurn: tool.waitInTurn,
       };
     }),
@@ -367,12 +391,10 @@ async function ensureReviews(turn: LockedTurn, values: StoredAction[], request: 
   );
   const cards = values.filter((v) => ['pending', 'limited', 'rejected'].includes(v.status));
   if (!cards.length) return;
-  const { plan } = await readCurrentPlanBundle(turn);
+  const { plan } = await readPlanBundle(turn);
   for (const value of cards) {
-    const tool = plan.tools.find(
-      (t) => t.name === decode(ProposalSchema, value.proposal).call?.name,
-    );
-    if (!tool) revoked();
+    const { call, definitionVersion } = decode(ProposalSchema, value.proposal);
+    const tool = plan.tools.find((t) => t.name === call?.name && t.version === definitionVersion);
     await openToolCard(turn, value, tool);
   }
   await requestReviews(db, row, pending);
@@ -394,6 +416,38 @@ export async function claimForWorker(
   return skill.attach(result);
 }
 
+const executionTime = (tool?: ToolDefinition) => Math.max(60_000, Number(tool?.timeoutMs ?? 0));
+
+async function deviceAllowed(
+  { db, row, state }: LockedTurn,
+  config: LoopDeployment,
+  plan: Plan,
+  proposal: Proposal,
+) {
+  const device = new DeviceModel(db, row.userId, row.workspaceId ?? undefined);
+  const visible = row.workspaceId
+    ? await device.findWorkspaceDeviceById(proposal.target)
+    : await device.findPersonalByDeviceId(proposal.target);
+  const definition = plan.tools.find((item) => item.name === proposal.call?.name);
+  if (
+    !visible ||
+    !definition ||
+    !config.LOOP_DEVICE_RECEIPT_TOKEN ||
+    !config.LOOP_DEVICE_GATEWAY_URL
+  )
+    return false;
+  if (!proposal.deviceOwnerId)
+    return visible.userId === row.userId && !definition.deviceGrantRevision;
+  return (
+    plan.features.includes(workspaceDeviceFeature) &&
+    !state.external &&
+    !state.agentShare &&
+    visible.userId === proposal.deviceOwnerId &&
+    visible.visibility === 'public' &&
+    (await holdsWorkspaceDeviceGrant(db, row, definition, proposal))
+  );
+}
+
 export async function claim(
   turn: LockedTurn,
   config: LoopDeployment,
@@ -411,9 +465,25 @@ export async function claim(
   }
   if (state.stopRequested) fenced();
   if (!request.claimId || request.claimId.length > 512) invalid();
+  // A changed permission closes the calls it affects before any is claimed.
+  const { plan, sources } = await refreshedPlan(turn);
   const stored = await lockAction(turn, request.actionId);
   const proposal = decode(ProposalSchema, stored.proposal);
-  const { plan, sources } = await readCurrentPlanBundle(turn);
+  // Report the closed call. The caller has nothing to dispatch, and an error
+  // here would end a turn which can continue without this result.
+  const refused = (action: StoredAction) =>
+    create(ClaimResponseSchema, {
+      action: asAction(action),
+      alreadyDispatched: true,
+      dispatchId: stored.dispatchId,
+      expiresAtMs: BigInt(action.deadline.getTime()),
+    });
+  if (
+    !stored.dispatchedAt &&
+    ['cancelled', 'expired', 'rejected'].includes(stored.status) &&
+    BigInt(stored.version) > request.version
+  )
+    return refused(stored);
   const definition = plan.tools.find((item) => item.name === proposal.call?.name);
   if (state.external) verifyDelegation(plan, row.id, proposal.call);
   if (
@@ -427,23 +497,14 @@ export async function claim(
   )
     revoked();
   await assertStillAuthorized(turn);
-  if (stored.executor === 'device') {
-    const device = new DeviceModel(db, row.userId, row.workspaceId ?? undefined);
-    const visible = row.workspaceId
-      ? await device.findWorkspaceDeviceById(proposal.target)
-      : await device.findPersonalByDeviceId(proposal.target);
-    if (!visible || !config.LOOP_DEVICE_RECEIPT_TOKEN || !config.LOOP_DEVICE_GATEWAY_URL) revoked();
-    if (proposal.deviceOwnerId) {
-      if (
-        !plan.features.includes(workspaceDeviceFeature) ||
-        state.external ||
-        state.agentShare ||
-        visible.userId !== proposal.deviceOwnerId ||
-        visible.visibility !== 'public'
-      )
-        revoked();
-      await assertWorkspaceDeviceGrant(db, row, definition, proposal);
-    } else if (visible.userId !== row.userId || definition.deviceGrantRevision) revoked();
+  if (stored.executor === 'device' && !(await deviceAllowed(turn, config, plan, proposal))) {
+    if (state.external || stored.status !== 'approved') revoked();
+    // Only this call lost its device. Close it, or it would stay open for a day.
+    const [closed] = await expireAction(turn, [stored.id], {
+      mode: 'all',
+      notice: notices.changed,
+    });
+    return refused(closed);
   }
   const claimDigest = sha256(toBinary(ClaimRequestSchema, request));
   const response = (action: StoredAction, duplicate: boolean, deviceArgumentsJson?: string) =>
@@ -487,28 +548,41 @@ export async function claim(
             : undefined,
         )
       : undefined;
+  // The proposal's deadline limits the wait for a decision. The time to run
+  // starts now, and nothing after this point uses the earlier limit.
+  const limit = Date.now() + executionTime(definition);
+  const expiresAt = new Date(
+    state.external && plan.budget ? Math.min(limit, Number(plan.budget.deadlineMs)) : limit,
+  );
   const updated = await changeTool(
     db,
     stored.id,
     {
+      deadline: expiresAt,
       claimedEpoch: state.epoch,
       claimId: request.claimId,
       claimDigest,
       status: 'claimed',
       updatedAt: now,
       dispatchedAt: ['device', 'browser'].includes(stored.executor) ? now : null,
-      expiresAt: new Date(
-        Math.min(
-          stored.deadline.getTime(),
-          Date.now() + Math.max(60_000, Number(definition.timeoutMs)),
-        ),
-      ),
+      expiresAt,
       version: stored.version + 1,
     },
     row.id,
   );
+  await cancelDeadline(turn, { kind: 'action', actionId: stored.id });
+  await scheduleDeadlines(turn, [updated]);
   await openToolCard(turn, updated, definition);
   return response(updated, false, deviceArgumentsJson);
+}
+
+export function assertPending(action: StoredAction, input: LoopActionDecision) {
+  if (
+    action.status !== 'pending' ||
+    action.version !== input.version ||
+    action.deadline <= new Date()
+  )
+    fenced();
 }
 
 export async function validateDecision(
@@ -532,12 +606,6 @@ export async function validateDecision(
       await assertWorkspaceDeviceGrant(db, turn.row, definition, proposal);
     }
   }
-  if (
-    action.status !== 'pending' ||
-    action.version !== input.version ||
-    action.deadline <= new Date()
-  )
-    fenced();
 }
 
 export function makeReceipt(
@@ -877,23 +945,50 @@ export async function receive(
   return result.response;
 }
 
-export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline = false) {
+/** A call that a client has to run is dispatched when the turn only waits for
+ * it. Its time starts then. Waiting again does not extend it. */
+export async function limitClientCalls(turn: LockedTurn, waiting: StoredAction[]) {
+  const calls = waiting.filter((t) => t.executor === 'browser' && t.status === 'approved');
+  if (!calls.length || turn.state.external) return;
+  const { plan } = await readPlanBundle(turn);
+  for (const stored of calls) {
+    const { call } = decode(ProposalSchema, stored.proposal);
+    const tool = plan.tools.find((item) => item.name === call?.name);
+    const follows = !!call?.dependsOn.length || tool?.ordered || tool?.serializeBy;
+    // It can still have to wait for another call of its group.
+    if (follows && waiting.some((t) => t.status !== 'approved' || t.executor !== 'browser'))
+      continue;
+    const deadline = new Date(Date.now() + executionTime(tool));
+    if (stored.deadline <= deadline) continue;
+    const updated = await changeTool(turn.db, stored.id, { deadline }, turn.row.id);
+    await cancelDeadline(turn, { kind: 'action', actionId: stored.id });
+    await scheduleDeadlines(turn, [updated]);
+  }
+}
+
+/** End calls that can no longer produce a result. Redis changes before the
+ * database, so a retry closes the cards and reviews that an interrupted
+ * attempt left open. Every step here can be repeated. */
+export async function expireAction(
+  turn: LockedTurn,
+  ids: string[],
+  options: { mode?: ExpiryMode; notice?: string } = {},
+) {
   const { db, row, state } = turn;
-  const expired = await expireTools(db, row.id, ids, parkDeadline);
-  for (const action of expired)
+  const closed = await expireTools(db, row.id, ids, options);
+  for (const action of closed) {
     if (action.executor === 'child' && action.dispatchedAt)
       await enqueueChild(turn, action.id, true);
-  if (state.phase === 'committed') {
-    if (expired.length) {
-      for (const action of expired) await closeToolCard(turn, action);
-      await writeState(turn, {
-        ...state,
-        pendingCount: Math.max(0, state.pendingCount - expired.length),
-      });
-    }
-    return;
+    await closeToolCard(turn, action);
+    await cancelDeadline(turn, { kind: 'action', actionId: action.id });
   }
-  for (const action of expired) {
+  if (state.phase === 'committed') {
+    if (!closed.length) return closed;
+    const pendingCount = (await listTurnTools(db, row.id)).filter(unresolved).length;
+    if (pendingCount !== state.pendingCount) await writeState(turn, { ...state, pendingCount });
+    return closed;
+  }
+  for (const action of closed) {
     const command = create(CommandSchema, {
       action: asAction(action),
       commandId: 'expire:' + action.id,
@@ -901,4 +996,5 @@ export async function expireAction(turn: LockedTurn, ids: string[], parkDeadline
     });
     await appendCommand(turn, command, sha256(command.commandId));
   }
+  return closed;
 }

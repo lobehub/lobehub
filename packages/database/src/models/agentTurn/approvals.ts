@@ -16,7 +16,7 @@ type Owner = TaskOwner & { id: string };
 type Approval = {
   actionId: string;
   apiName: string;
-  approvalMode?: string;
+  approvalMode?: NewAgentIntervention['approvalMode'];
   callId: string;
   deadline: Date;
   registrationDigest: string;
@@ -51,7 +51,7 @@ export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending
       interactionKind: 'tool_approval',
       surface: 'binary',
       systemActionEligibility: 'review_only',
-      approvalMode: 'manual',
+      approvalMode: p.approvalMode ?? 'manual',
       allowedActions: ['approve', 'reject_continue'],
       deadline: p.deadline,
       requestRevisionHash: revision(p.actionId, p.registrationDigest),

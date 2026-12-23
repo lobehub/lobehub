@@ -128,7 +128,7 @@ export function bindWorkspaceDevice(
   return true;
 }
 
-export async function assertWorkspaceDeviceGrant(
+export async function holdsWorkspaceDeviceGrant(
   db: LobeChatDatabase,
   actor: Actor,
   definition: ToolDefinition,
@@ -140,14 +140,18 @@ export async function assertWorkspaceDeviceGrant(
     proposal.deviceOwnerId !== definition.deviceOwnerId ||
     proposal.target !== definition.target
   )
-    revoked();
+    return false;
   const current = await workspaceDeviceGrant(db, actor, proposal.target);
-  if (
-    !current ||
-    current.deviceOwnerId !== proposal.deviceOwnerId ||
-    current.deviceGrantRevision !== definition.deviceGrantRevision
-  )
-    revoked();
+  return (
+    current?.deviceOwnerId === proposal.deviceOwnerId &&
+    current.deviceGrantRevision === definition.deviceGrantRevision
+  );
+}
+
+export async function assertWorkspaceDeviceGrant(
+  ...args: Parameters<typeof holdsWorkspaceDeviceGrant>
+) {
+  if (!(await holdsWorkspaceDeviceGrant(...args))) revoked();
 }
 
 /** Async completion is delivered by the original machine principal. A

@@ -16,6 +16,16 @@ export class ClientRelayUnavailable extends LoopHostError {
   }
 }
 
+/** Another member's run owns the conversation. Its message is safe to show. */
+export class ConversationBusy extends LoopHostError {
+  constructor() {
+    super(
+      'Another member is running this conversation; wait until their turn finishes.',
+      Code.FailedPrecondition,
+    );
+  }
+}
+
 /** The same admission path serves an RPC worker and user-facing tRPC.
  * Keep internal RPC details, file IDs and provider messages on the server. */
 export function rethrowLoopAdmissionError(error: unknown): never {

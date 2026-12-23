@@ -10,6 +10,12 @@ export interface UserToolConfig {
    * falls back to the server default order.
    */
   crawlerImpls?: string[];
+  /**
+   * Written by the server whenever the user withdraws or restores access to
+   * tools, so a permission that was restored is not mistaken for one that never
+   * changed. A value sent by a client is ignored.
+   */
+  grantRevision?: number;
   humanIntervention?: UserInterventionConfig;
   /**
    * Ordered search provider ids, e.g. ['searxng', 'exa']: index 0 is tried first.

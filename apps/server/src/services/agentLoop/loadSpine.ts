@@ -44,7 +44,8 @@ async function renderHistory(
     model: route?.model ?? '',
     provider: route?.provider ?? '',
   });
-  return { ...projectMessages(messages, metadata.sourceMessageIds, rows), rows };
+  const receiver = row.id ? { id: row.id, startedAt: row.startedAt } : undefined;
+  return { ...projectMessages(messages, metadata.sourceMessageIds, rows, receiver), rows };
 }
 
 export async function loadSpine(turn: SpineSource, plan?: Plan, selectedHead?: string) {

@@ -35,6 +35,7 @@ describe.each(['anthropic', 'openai', 'chat'])('native %s action boundary', (pro
       ? ['function', 'eof', 'usageOnly', 'combined', 'length']
       : ['function', 'untraced', 'hosted', 'mixed', 'eof', 'partialHosted'];
   if (protocol === 'anthropic') cases.push('usageOnly');
+  if (protocol !== 'chat') cases.push('search', 'searchFunction');
   it.each(cases)('handles %s exactly once', async (scenario) => {
     const requests: Record<string, unknown>[] = [];
     const server = createServer(async (req, res) => {
@@ -68,6 +69,13 @@ describe.each(['anthropic', 'openai', 'chat'])('native %s action boundary', (pro
             schemaJson: '{"type":"object","properties":{"n":{"type":"number"}}}',
           },
         ],
+        // The host decided on the provider's search when it built the plan.
+        ...(scenario.startsWith('search') && {
+          contextJson: JSON.stringify({
+            modelParameters: { enabledSearch: true },
+            sources: [],
+          }),
+        }),
         tracePolicy: scenario === 'mixed' || scenario === 'untraced' ? 'off' : 'full',
       },
     });
@@ -103,7 +111,14 @@ describe.each(['anthropic', 'openai', 'chat'])('native %s action boundary', (pro
       expect(final.complete).toBe(true);
       expect(final.responseId).toBe('');
       expect(final.evidence?.mappingJson).not.toContain('private_response_handle');
-      if (scenario === 'function' || scenario === 'untraced' || scenario === 'combined') {
+      if (scenario === 'search') {
+        expect(JSON.stringify(requests[0].tools)).toContain('web_search');
+        expect(final.evidence).toMatchObject({ disposition: 'sent', errorClass: '' });
+        expect(final.finishReason).toBe('stop');
+        // The provider already ran its search. It is not a call for this host.
+        expect(final.toolCalls).toEqual([]);
+        expect(frames.map((frame) => frame.textDelta).join('')).toBe('done');
+      } else if (['function', 'untraced', 'combined', 'searchFunction'].includes(scenario)) {
         expect(final.evidence).toMatchObject({
           digest: input.planDigest,
           disposition: 'sent',

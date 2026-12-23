@@ -11,13 +11,12 @@ function object(content: string) {
 
 /** Called only at receipt ingestion. Model input is already plain text, and
  * must never pass through this function again even when it looks like JSON. */
-export function toolDisplay(content: string, status?: string) {
+export function toolDisplay(content: string) {
   const value = object(content);
   const acknowledgement =
     value?.executed === false &&
     typeof value.actionId === 'string' &&
     (value.state === 'pending_approval' || value.status === 'pending_approval');
-  const state = isRecord(value?.state) ? value.state : {};
   const body =
     value && 'content' in value
       ? value.content
@@ -29,12 +28,9 @@ export function toolDisplay(content: string, status?: string) {
     content:
       acknowledgement || body == null ? '' : typeof body === 'string' ? body : JSON.stringify(body),
     error: value?.error ?? null,
-    state: {
-      ...state,
-      status:
-        status ??
-        (acknowledgement ? 'pending_approval' : value?.success === false ? 'failed' : 'completed'),
-    },
+    // A tool can have its own `status` here. The state of the call itself is in
+    // the message metadata.
+    state: isRecord(value?.state) ? value.state : undefined,
   };
 }
 

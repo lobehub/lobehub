@@ -18,7 +18,7 @@ import { parseUsage, type summarizeAttempts } from './attempts';
 import { messageScope } from './spineRows';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
 import { policyNotice } from './terminalHistory';
-import { projectNotification, toolSource, toolType } from './toolCard';
+import { projectNotification, settleAcknowledgements, toolSource, toolType } from './toolCard';
 import { writeState } from './transaction';
 
 type Evidence = Awaited<ReturnType<typeof summarizeAttempts>>;
@@ -187,6 +187,7 @@ export async function saveAssistant(
   });
   const events = run.inputs.filter((m) => m.role === 'user' && m.name);
   for (const event of events) await projectNotification(turn, event);
+  await settleAcknowledgements(turn, run.inputs);
   // Cancellation can close the stream before its final metadata arrives.
   const stopped =
     run.finishReason === 'abort' ||

@@ -65,6 +65,25 @@ describe('native request policy', () => {
     expect(JSON.stringify(gate.report)).not.toContain('private_');
   });
 
+  it.each([
+    ['messages', { tools: [{ name: 'web_search', type: 'web_search_20250305' }] }],
+    ['responses', { tools: [{ type: 'web_search' }, { type: 'x_search' }] }],
+    ['chat_completions', { tools: [{ type: 'web_search', web_search: { enable: true } }] }],
+    [
+      'chat_completions',
+      { tools: [{ type: 'builtin_function', function: { name: '$web_search' } }] },
+    ],
+    ['chat_completions', { web_search_options: {} }],
+  ] as const)('allows only the search of the provider if the run uses it (%s)', (mode, body) => {
+    const gate = new NativePolicy({ ...payload, enabledSearch: true });
+    gate.validate(mode, { store: false, ...body });
+    expect(gate.failure).toBeUndefined();
+    const other = new NativePolicy({ ...payload, enabledSearch: true });
+    expect(() =>
+      other.validate(mode, { store: false, tools: [{ name: 'run', type: 'code_execution' }] }),
+    ).toThrow('Unnegotiated');
+  });
+
   it('keeps stateless function definitions and rejects another dispatch for the same attempt', () => {
     const gate = new NativePolicy(payload);
     const body = {

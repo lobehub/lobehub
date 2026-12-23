@@ -235,7 +235,8 @@ async function callModel(
   signal.throwIfAborted();
   // A syntactically valid tool fragment is still provisional. Only the
   // completion can authorize the assembled parameters for this attempt.
-  const calls = completion?.toolsCalling;
+  const calls = native.localCalls(completion?.toolsCalling);
+  provisional = native.localCalls(provisional);
   if (imageUploads.length) boundary.fileIds = [...new Set(await Promise.all(imageUploads))];
   // Match the server runtime's terminal answer-in-thinking recovery. Never
   // promote a partial stream, a tool call, or a failed completion.

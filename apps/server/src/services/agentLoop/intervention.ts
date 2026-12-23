@@ -18,6 +18,7 @@ import { mergeContinuationUserInterventionConfig } from '@/server/routers/lambda
 import { serverInterventionAudits } from '../agentRuntime/AgentRuntimeService/serverInterventionAudits';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import type { LockedTurn } from './state';
+import { isCatalogTool } from './toolActivation';
 
 /** Visitor consent belongs to the visitor. A missing visitor preference cannot
  * grant the creator's tools the headless default used by unattended jobs. */
@@ -96,7 +97,12 @@ export async function evaluateIntervention(
   });
 
   if (!required) return { approvalMode, status: 'approved' as const };
-  if (approvalMode === 'headless' || userConfig.unattended) {
+  const visitor = !!turn?.state.agentShare;
+  // Activation loads definitions that the creator granted. It has no other
+  // effect, and each call of the activated tool keeps its own rule.
+  if (visitor && isCatalogTool(tool)) return { approvalMode, status: 'approved' as const };
+  // The visitor of a share has no card to answer.
+  if (approvalMode === 'headless' || userConfig.unattended || visitor) {
     return { approvalMode, status: 'rejected' as const, ...unavailableIntervention };
   }
   return { approvalMode, status: 'pending' as const };

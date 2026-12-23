@@ -1,3 +1,5 @@
+import { isRecord } from '@lobechat/utils/object';
+
 import type { LobeChatDatabase } from '@/database/type';
 import {
   type Proposal,
@@ -9,6 +11,7 @@ import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 import type { StoredAction } from './actionState';
 import { registeredTools } from './execution/toolRequests';
 import { decode, fenced, invalid } from './state';
+import { readArgs } from './toolArguments';
 
 /** Dependency names are local to one model response. A provider can reuse a
  * call ID in a later response. It cannot refer to itself or another branch. */
@@ -66,8 +69,9 @@ export function requireReceipts(
 // Ordering is different from a success dependency. A declined predecessor
 // releases its place. An outstanding or indeterminate write must not be passed.
 function resource(tool: ToolDefinition, proposal: Proposal) {
-  const args = JSON.parse(proposal.call!.argumentsJson);
-  const value = Object.hasOwn(args, tool.serializeBy) ? args[tool.serializeBy] : undefined;
+  const args = readArgs(proposal.call!.argumentsJson);
+  const value =
+    isRecord(args) && Object.hasOwn(args, tool.serializeBy) ? args[tool.serializeBy] : undefined;
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 

@@ -5,7 +5,6 @@ import type { LobeChatDatabase } from '@/database/type';
 import { ProposalSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import type { ToolDefinition } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { parseArgs } from '../actions';
 import { lockAction, type StoredAction } from '../actionState';
 import { changeInteraction } from '../execution/interactions';
 import {
@@ -16,6 +15,7 @@ import {
   startProxy,
 } from '../execution/proxyRequests';
 import { decode, fenced, invalid, type LockedTurn, reused, revoked, sha256 } from '../state';
+import { parseArgs } from '../toolArguments';
 import { open, seal } from '../toolSessions/privateState';
 import { active, lockSession } from '../toolSessions/state';
 import { assertStillAuthorized, readCurrentPlan } from '../transaction';

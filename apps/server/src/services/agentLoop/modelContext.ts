@@ -43,6 +43,7 @@ import { fileUrls, flattenHistory, readHistoryRows } from './historyRows';
 import { interventionFor } from './intervention';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
 import { bindAnchor, historicalAnchors } from './toolAnchors';
+import { toolVariables } from './toolVariables';
 
 interface PromptInput {
   deps: PlanDeps;
@@ -85,7 +86,9 @@ function operationToolSet({ tools, eligible = tools, discovery }: PromptInput): 
   return result;
 }
 
-function visitor({ shareGate }: InternalExecAgentParams): AgentShareVisitorContext | undefined {
+export function visitor({
+  shareGate,
+}: InternalExecAgentParams): AgentShareVisitorContext | undefined {
   if (!shareGate) return;
   return {
     agentId: shareGate.agentId,
@@ -209,7 +212,11 @@ export async function buildPrompt(input: PromptInput) {
       : undefined,
   ]);
   const messages = flattenHistory(rows);
-  const anchors = discovery ? historicalAnchors(rows, tools, discovery, model, provider) : [];
+  const anchors = discovery
+    ? await historicalAnchors(rows, tools, discovery, turn, (text) =>
+        toolVariables({ ...input, agentShareVisitor, discovery, restricted }, text),
+      )
+    : [];
   if (anchors.length) {
     const anchored = new Set(anchors.flatMap((anchor) => anchor.names));
     const initial = new Set(tools.filter((t) => !anchored.has(t.name)).map((t) => t.namespace));
@@ -349,6 +356,7 @@ export async function buildPrompt(input: PromptInput) {
     result.processedMessages,
     result.sourceMessageIds,
     rows,
+    turn.receiver,
   );
   const context: FrozenContext = {
     anchors: anchors.map((anchor) => bindAnchor(anchor, history)),

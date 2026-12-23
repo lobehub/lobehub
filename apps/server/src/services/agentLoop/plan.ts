@@ -42,15 +42,17 @@ import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
 import { records } from './execution';
 import type { prepareExternal } from './external/plan';
 import { instructionVersion } from './frozenContext';
+import type { Receiver } from './historyMessages';
 import { dropHistory, type HistorySnapshot, writeHistory } from './historySnapshot';
 import { interventionFor } from './intervention';
 import { defaultMaxRuns, defaultTimeLimitMs } from './launchSource';
 import { buildMaterials, scopedDocuments, selectedContext } from './materials';
-import { buildPrompt } from './modelContext';
+import { buildPrompt, visitor } from './modelContext';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature } from './modelToolChanges';
 import { type Launch, readLaunch } from './planProjection';
 import { baseFeatures, compactionFeature } from './protocol';
+import { visitorMayUse } from './shareTools';
 import {
   bindToolGrants,
   canonical,
@@ -70,6 +72,7 @@ import {
   withDiscoverableTools,
 } from './toolActivation';
 import { activatedContext } from './toolAnchors';
+import { toolVariables } from './toolVariables';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
@@ -110,6 +113,8 @@ export type PlanTurn = Pick<
   history?: Omit<HistorySnapshot, 'messages'>;
   /** Keep the context the turn already injected: only its tools are new. */
   keepContext?: boolean;
+  /** The turn that is being projected again. A new one has no records yet. */
+  receiver?: Receiver;
   requestTriggerMetadata: Pick<TurnSetupResult['requestTriggerMetadata'], 'trigger'>;
 };
 export type PlanInput = Pick<
@@ -426,11 +431,7 @@ async function prepareProjection(
   const { skills } = await buildMaterials(deps, params, input, turn, result);
   const runSkillIds = skills?.skills.map((skill) => skill.identifier);
   const workspace: Material[] = [];
-  const pool = withDiscoverableTools(
-    result,
-    turn,
-    !!params.shareGate || !!params.exclusivePluginIds,
-  );
+  const pool = withDiscoverableTools(result, turn, !!params.exclusivePluginIds);
   const projected = projectTools(
     pool.discovery,
     deployment,
@@ -468,16 +469,9 @@ async function prepareProjection(
     if (grant) tool.version = version([tool.version, grant]);
     return true;
   });
-  // A visitor cannot exercise a creator's browser, credentials or private
-  // execution environment. Only granted, automatic, read-only builtins run.
+  // The share gate above kept only what the creator granted.
   const eligible = params.shareGate
-    ? projected.filter(
-        (tool) =>
-          tool.executor === 'adapter' &&
-          tool.readOnly &&
-          !tool.approvalRequired &&
-          tool.scopes[1] === 'builtin',
-      )
+    ? projected.filter((tool) => visitorMayUse(tool, intervention))
     : projected.filter(
         (tool) =>
           (tool.executor !== 'child' || grants.canUseChildren) &&
@@ -526,7 +520,23 @@ async function prepareProjection(
       return {
         tools: enabled,
         materials: previous.materials,
-        contextJson: activatedContext(previous, enabled, pool.discovery, activation),
+        contextJson: await activatedContext(previous, enabled, pool.discovery, activation, (text) =>
+          toolVariables(
+            {
+              deps: committing,
+              discovery: pool.discovery,
+              input,
+              agentShareVisitor: visitor(params),
+              // Activation is off for an explicit tool list.
+              restricted: false,
+              settings,
+              tools: enabled,
+              turn,
+              workingDirectory: deviceDirectory?.path,
+            },
+            text,
+          ),
+        ),
         history: undefined,
         deviceDirectory,
       };
@@ -612,7 +622,6 @@ async function readPlanInputs(
   const sources = hostSources.parse({
     activatedToolIds:
       external ||
-      params.shareGate ||
       params.exclusivePluginIds ||
       params.disableTools ||
       input.agentConfig.chatConfig?.toolMode === 'chat'

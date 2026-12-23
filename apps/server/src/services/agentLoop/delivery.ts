@@ -50,12 +50,17 @@ export async function enqueue(
   seq = state.acceptedSeq,
 ) {
   const event = pendingEvent(turnId, state, kind, seq);
+  const sealed = state.phase === 'committed' && state.epoch > 0;
+  // A stop cancels children at once. The commit cancels again, to catch a child
+  // that started in between. The sequence can be the same for both, and the
+  // execution store refuses one id with two different commit gates.
+  if (sealed && kind === 'cancel-children') event.eventId += ':sealed';
   await schedule(
     db,
     kind === 'signal' ? 'signal' : kind === 'settle' ? 'settlement' : 'delivery',
     event,
     0,
-    state.phase === 'committed' && state.epoch > 0,
+    sealed,
   );
   return event.eventId;
 }

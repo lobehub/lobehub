@@ -116,6 +116,11 @@ export interface ConnectorExecContext extends ConnectorToolSyncContext {
   /** Set by the authenticated execution host, never by connector arguments. */
   dispatch?: McpDispatch;
   /**
+   * A visitor of a shared agent caused the call, which runs with the creator's
+   * identity. It never reaches a server on the creator's machine or network.
+   */
+  isShareVisitor?: boolean;
+  /**
    * The caller's legacy plugin rows, which stand in for an unmarked marketplace
    * install made before installs used connectors. None: no such row counts.
    */
@@ -471,6 +476,11 @@ export const callConnectorToolById = async (
   if (!connector.isEnabled) {
     throw new ConnectorToolCallError('FORBIDDEN', 'Connector is disabled');
   }
+  if (ctx.isShareVisitor && isDeviceOnlyMcpEndpoint(connectorMcpEndpoint(connector)))
+    throw new ConnectorToolCallError(
+      'FORBIDDEN',
+      `Connector '${connector.name}' runs on the agent owner's own machine and is not available in shared conversations.`,
+    );
   await assertInstallFinished(connector, ctx);
   // A view open since the connector was pointed elsewhere must not drive the new server
   if (params.fromApp && !(await reachesServer(connector, params.server))) {
@@ -726,6 +736,7 @@ const resolveCallAccount = async (
       {
         connector,
         argsStr: params.args,
+        isShareVisitor: ctx.isShareVisitor,
         linkId: params.linkId,
         fromApp: params.fromApp,
         schemas: params.schemas,
@@ -739,7 +750,7 @@ const resolveCallAccount = async (
       return {
         failure: failedToolResult(
           buildMcpAuthorizationErrorContent(connector.identifier, {
-            isShareVisitor: false,
+            isShareVisitor: !!ctx.isShareVisitor,
             linkName: resolved.linkName,
           }),
           'AUTHORIZATION_ERROR',
@@ -819,7 +830,7 @@ const runConnectorTool = async (
     if (isMcpAuthorizationError(error))
       return failedToolResult(
         buildMcpAuthorizationErrorContent(connector.identifier, {
-          isShareVisitor: false,
+          isShareVisitor: !!ctx.isShareVisitor,
           linkName: account.linkName,
         }),
         'AUTHORIZATION_ERROR',

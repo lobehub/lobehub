@@ -140,7 +140,7 @@ export type SpineSource = {
   /** An empty thread may inherit its selected source, never the source's later children. */
   inheritedBoundary?: boolean;
   row: Pick<LockedTurn['row'], 'topicId' | 'userId' | 'workspaceId'> &
-    Partial<Pick<LockedTurn['row'], 'appContext' | 'threadId'>>;
+    Partial<Pick<LockedTurn['row'], 'appContext' | 'id' | 'startedAt' | 'threadId'>>;
   state: Pick<LockedTurn['state'], 'agentShare' | 'branchId' | 'historyCount' | 'child'>;
 };
 

@@ -14,11 +14,14 @@ import {
   agentSkills,
   documents,
   environments,
+  files,
   messagePlugins,
   messages,
+  messagesFiles,
   projectEnvironments,
   projects,
   users,
+  userSettings,
   works,
   workVersions,
 } from '@/database/schemas';
@@ -46,10 +49,10 @@ import { readTurnHistory } from './planProjection';
 import { saveProgress } from './progress';
 import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
-import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { decide, deliverDecision } from './successor';
 import { invokeTool } from './toolAdapter';
+import { notices } from './toolNotices';
 import { readCurrentPlanBundle, readPlanBundle, withLockedTurn } from './transaction';
 import {
   createAdmissionFixture,
@@ -64,6 +67,7 @@ import { TurnStore } from './turnStore';
 const readFile = vi.hoisted(() => vi.fn<(hash: string) => Promise<string>>());
 vi.mock('@/server/services/file', () => ({
   FileService: class {
+    getFileAccessUrl = async ({ id }: { id: string }) => 'https://files.test/' + id;
     getFileContentByHash = readFile;
   },
 }));
@@ -91,7 +95,9 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() 
 // ToolsEngine, SQL transactions, grant checks, approval and turn sync.
 let available: string[] = [];
 const docTool = 'lobe-agent-documents';
-let activeBuiltin: 'lobe-activator' | typeof docTool | typeof SkillsIdentifier = 'lobe-activator';
+const sandbox = 'lobe-cloud-sandbox';
+let activeBuiltin: 'lobe-activator' | typeof docTool | typeof sandbox | typeof SkillsIdentifier =
+  'lobe-activator';
 function discover() {
   const schemas: LobeToolManifest[] = [
     LobeActivatorManifest,
@@ -124,7 +130,10 @@ function discover() {
       type: 'mcp' as const,
       identifier,
       meta: { title: identifier },
-      systemRole: 'reference for ' + identifier,
+      systemRole:
+        identifier === sandbox
+          ? 'zone={{timezone}} topic={{topic_id}} files={{sandbox_uploaded_files}} work={{sandbox_workspace}} user={{username}}.'
+          : 'reference for ' + identifier,
     })),
   ];
   const toolsEngine = new ToolsEngine({
@@ -307,8 +316,9 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
     );
   const bundle = () =>
     withLockedTurn(db, deployment, turnId, (turn) => readCurrentPlanBundle(turn));
-  const finish = async () => {
+  const finish = async (activated?: () => Promise<void>) => {
     const receipt = await invoke();
+    await activated?.();
     const step = await sync();
     const second = create(StreamModelRequestSchema, {
       turnId,
@@ -488,7 +498,12 @@ describe('scoped activation', () => {
       expect(offered).not.toContain('library-hidden');
       if (mode === 'revoked') {
         await db.update(agentSkills).set({ isDeleted: true }).where(eq(agentSkills.id, id));
-        await expect(invoke()).rejects.toBeInstanceOf(PlanChanged);
+        // The model learns that the call did not run and can continue.
+        expect(await invoke()).toMatchObject({
+          success: false,
+          content: notices.changed,
+          error: { code: 'TOOL_CHANGED' },
+        });
         expect(readFile).not.toHaveBeenCalled();
         return;
       }
@@ -638,7 +653,6 @@ describe('scoped activation', () => {
       const row = history.find((message) => message.role === 'tool');
       expect(row?.plugin).toMatchObject({ identifier: 'lobe-activator', apiName: 'activateTools' });
       expect(row?.pluginState).toMatchObject({
-        status: 'completed',
         activatedTools: [{ identifier: 'catalog' }],
       });
       expect(JSON.stringify(row?.pluginState)).not.toContain('private tool schema');
@@ -679,6 +693,88 @@ describe('scoped activation', () => {
       ).toBe(same);
     },
   );
+  describe('sandbox instructions', () => {
+    const topicId = 'tpc_loop_activate';
+    const attach = async () => {
+      await db.insert(files).values({
+        id: 'file_loop_sandbox',
+        userId,
+        name: 'report.csv',
+        fileType: 'text/csv',
+        size: 12,
+        url: 'files/report.csv',
+      });
+      await db
+        .insert(messagesFiles)
+        .values({ fileId: 'file_loop_sandbox', messageId: 'msg_loop_active_a', userId });
+    };
+    // The admission fixture does not read the user settings.
+    const rendered = (text?: string, zone = 'UTC') => {
+      expect(text).toContain('zone=' + zone + ' topic=' + topicId);
+      expect(text).toContain('report.csv');
+      expect(text).toContain('user=Reader.');
+      expect(text).not.toContain('{{');
+    };
+    beforeEach(async () => {
+      available = [sandbox];
+      await db.update(users).set({ fullName: 'Reader' }).where(eq(users.id, userId));
+      await db.insert(userSettings).values({ id: userId, general: { timezone: 'Asia/Tokyo' } });
+      await db.update(agents).set({ plugins: available }).where(eq(agents.id, agentId));
+    });
+
+    it('fills in the variables when the model activates the tool and on later turns', async () => {
+      const { finish, plan, sync } = await start('activateTools', {
+        identifiers: [sandbox],
+        reason: 'run code',
+      });
+      await attach();
+      await finish(async () => {
+        const active = (await sync(plan.versions)).plan;
+        rendered(frozenContext(active)?.anchors?.[0].instructions, 'Asia/Tokyo');
+      });
+      const history = await new MessageModel(db, userId).query({ topicId });
+      const next = await fixture(false, {
+        commandId: 'follow-sandbox',
+        prompt: 'continue',
+        disableTools: false,
+        userInterventionConfig: { approvalMode: 'headless' },
+        appContext: { topicId },
+        clientIds: {
+          assistantMessageId: 'msg_loop_continue_a',
+          userMessageId: 'msg_loop_continue_u',
+          userMessageParentId: history.find((message) => message.content === 'enabled')!.id,
+        },
+      });
+      const { anchors } = frozenContext(next.acquired.plan)!;
+      expect(anchors).toHaveLength(1);
+      rendered(anchors![0].instructions);
+    });
+    it('fills in the variables of a tool that is active from the start', async () => {
+      activeBuiltin = sandbox;
+      const first = await fixture(false, { disableTools: false });
+      await attach();
+      await first.dispatch();
+      await first.commit(1n);
+      const history = await new MessageModel(db, userId).query({ topicId });
+      const next = await fixture(false, {
+        commandId: 'follow-sandbox',
+        prompt: 'continue',
+        disableTools: false,
+        appContext: { topicId },
+        clientIds: {
+          assistantMessageId: 'msg_loop_continue_a',
+          userMessageId: 'msg_loop_continue_u',
+          userMessageParentId: history.find((message) => message.content === 'answer')!.id,
+        },
+      });
+      const { messages: carried, plan } = next.acquired;
+      rendered(
+        [...plan!.materials.map((item) => item.text), ...carried.map((item) => item.content)].join(
+          '\n',
+        ),
+      );
+    });
+  });
   it('does not activate a hidden or unsupported tool and skips empty revisions', async () => {
     const { invoke, sync, bundle } = await start('activateTools', {
       identifiers: ['denied'],

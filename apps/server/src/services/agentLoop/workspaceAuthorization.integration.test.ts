@@ -20,8 +20,8 @@ import { ClaimRequestSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 
 import { claim, decide } from './actions';
 import * as materials from './materials';
-import { PlanChanged } from './sources';
 import { deliverDecision } from './successor';
+import { notices } from './toolNotices';
 import { readCurrentPlan, withLockedTurn } from './transaction';
 import {
   acquireRequest,
@@ -188,7 +188,13 @@ describe('workspace grant revisions', () => {
         ),
       );
       if (kind === 'unrelated') await expect(result).resolves.toBeDefined();
-      else await expect(result).rejects.toBeInstanceOf(PlanChanged);
+      // The turn continues. This call is closed and was never dispatched.
+      else
+        await expect(result).resolves.toMatchObject({
+          action: { status: 'expired', decisionContent: notices.changed },
+          alreadyDispatched: true,
+          grant: '',
+        });
     },
   );
 });

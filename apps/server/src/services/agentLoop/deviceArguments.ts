@@ -18,6 +18,7 @@ import { type DeviceDirectory, directoryFeature } from './deviceDirectory';
 import { withinDirectory } from './devicePaths';
 import { deviceSkill, skillDeviceFeature } from './deviceSkill';
 import { invalid, type LockedTurn, revoked } from './state';
+import { readArgs } from './toolArguments';
 import { grantableDeviceTool } from './workspaceDevice';
 
 const fileOps: Partial<Record<string, string>> = {
@@ -107,7 +108,7 @@ export function deviceArguments(
     revoked();
   const api = skill ? LocalSystemApiName.runCommand : tool.apiName;
   const schema = LocalSystemManifest.api.find((item) => item.name === api)?.parameters;
-  const input: unknown = JSON.parse(call.argumentsJson);
+  const input = readArgs(call.argumentsJson);
   if (!schema?.properties || !isRecord(input)) invalid();
   // No host field, hidden scan request, credential, sandbox switch or cwd
   // may enter the wire from the model's extensible JSON object.

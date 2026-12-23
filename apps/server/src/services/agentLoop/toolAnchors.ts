@@ -4,7 +4,6 @@ import {
   renderPlaceholderTemplate,
   renderToolInstructions,
 } from '@lobechat/context-engine';
-import { createVariableGenerators } from '@lobechat/mecha';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
@@ -18,6 +17,7 @@ import { frozenContext } from './frozenContext';
 import { canonical } from './sources';
 import { sha256 } from './state';
 import type { Activation } from './toolActivation';
+import type { ToolVariables } from './toolVariables';
 
 export type ToolAnchor = {
   callId: string;
@@ -34,11 +34,10 @@ const stamp = z.object({
 const declarations = (tools: ToolDefinition[]) =>
   sha256(canonical(tools.map(({ version: _grant, ...tool }) => tool)));
 
-function describe(
+async function describe(
   discovery: ToolDiscoveryResult,
   tools: ToolDefinition[],
-  model: string,
-  provider: string,
+  variables: ToolVariables,
 ) {
   const manifests: LobeToolManifest[] = [];
   for (const id of new Set(tools.map((t) => t.namespace))) {
@@ -50,22 +49,20 @@ function describe(
       continue;
     manifests.push(manifest);
   }
-  return manifests.length
-    ? renderPlaceholderTemplate(
-        renderToolInstructions(manifests),
-        createVariableGenerators({ model, provider }),
-      )
-    : '';
+  if (!manifests.length) return '';
+  const text = renderToolInstructions(manifests);
+  return text.includes('{{') ? renderPlaceholderTemplate(text, await variables(text)) : text;
 }
 
 /** Record only a hash next to the activator's public status. The original
  * result body stays ordinary tool output. A replay always re-authorizes and
  * re-renders the definitions from the current installation. */
-export function activatedContext(
+export async function activatedContext(
   plan: Plan,
   tools: ToolDefinition[],
   discovery: ToolDiscoveryResult,
   activation: Activation,
+  variables: ToolVariables,
 ) {
   const context = frozenContext(plan);
   const { result, callId } = activation;
@@ -79,7 +76,7 @@ export function activatedContext(
     !plan.route
   )
     return plan.contextJson;
-  const { model, provider, routeRef } = plan.route;
+  const { routeRef } = plan.route;
   const existing = new Set(plan.tools.map((tool) => tool.name));
   const added = tools.filter((tool) => !existing.has(tool.name));
   if (!added.length) return plan.contextJson;
@@ -93,19 +90,19 @@ export function activatedContext(
     routeRef,
     contentHash: sha256(result.content ?? ''),
     names: added.map((tool) => tool.name),
-    instructions: describe(discovery, added, model, provider),
+    instructions: await describe(discovery, added, variables),
   };
   return JSON.stringify({ ...context, anchors: [...(context.anchors ?? []), anchor] });
 }
 
 /** The definitions an earlier turn activated, at the result that did so.
  * Rows that no longer match the current installation are left to the plan. */
-export function historicalAnchors(
+export async function historicalAnchors(
   rows: UIChatMessage[],
   tools: ToolDefinition[],
   discovery: ToolDiscoveryResult,
-  model: string,
-  provider: string,
+  { model, provider }: { model: string; provider: string },
+  variables: ToolVariables,
 ) {
   const anchors: Omit<ToolAnchor, 'contentHash'>[] = [];
   const seen = new Set<string>();
@@ -146,7 +143,7 @@ export function historicalAnchors(
         callId: row.tool_call_id,
         routeRef,
         names: selected.map((t) => t.name),
-        instructions: describe(discovery, selected, model, provider),
+        instructions: await describe(discovery, selected, variables),
       });
   }
   return anchors;

@@ -163,6 +163,7 @@ export async function reproject(
     {
       history,
       keepContext,
+      receiver: { id: row.id, startedAt: row.startedAt },
       topicId,
       projectId: sources.projectId,
       userMessageId,

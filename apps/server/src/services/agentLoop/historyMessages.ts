@@ -92,20 +92,74 @@ function withPrefix(prefix: string, content: ProviderMessage['content']) {
     : [{ text: prefix, type: 'text' as const }, ...content];
 }
 
-type Update = { at: string; message: ProviderMessage; id: string };
+type Update = { at?: string; message: ProviderMessage; id: string };
+type LateUpdate = Update & { closedAtMs: number; ownerTurn: string };
+
+/** The turn a history is built for. */
+export type Receiver = { id: string; startedAt?: Date | null };
+
+const settled = new Set(['cancelled', 'completed', 'expired', 'failed', 'rejected', 'unknown']);
+
+/** The late updates which a reply took in, as `turn/event:action/version`. */
+function consumedUpdates({ metadata, role }: UIChatMessage) {
+  const fields = metadata as unknown;
+  if (role !== 'assistant' || !isRecord(fields) || !fields.loopNotifications) return [];
+  const link = fields.loopLink;
+  if (!isRecord(link) || typeof link.turnId !== 'string' || !Array.isArray(link.ids)) return [];
+  return link.ids.map((id) => `${link.turnId}/${id}`);
+}
+
+/** The first message of each turn. A message injected into a running turn and
+ * a tool result do not start one. An approval continues without a message of
+ * its own, so its first answer is the start. */
+function turnStarts(rows: UIChatMessage[]) {
+  const starts = new Set<string>();
+  let operation: unknown;
+  let open = false;
+  for (const { id, metadata, role } of rows) {
+    const fields = (metadata ?? {}) as Record<string, unknown>;
+    if (role === 'user') {
+      if (open || fields.steer === true) continue;
+      starts.add(id);
+      open = true;
+    } else if (role === 'assistant') {
+      const next = fields.operationId;
+      if (!open && operation && next && next !== operation) starts.add(id);
+      operation = next ?? operation;
+      open = false;
+    }
+  }
+  return starts;
+}
 
 /**
  * A tool that outlived its step was answered twice: an acknowledgement where
  * the call was made, then its result where a later step consumed it. Both stay
  * where the model first saw them, or the provider's cached prefix is lost.
  *
+ * An outcome which arrived after its turn had ended was not consumed by any
+ * request. It is reported at the start of the first turn that began afterwards,
+ * so every later request repeats it in the same place. The receiver of a
+ * decision gets that outcome from its worker and not from here.
+ *
  * The bodies come from the finished history, after access checks and trimming.
  */
-function toolUpdates(rows: UIChatMessage[], projected: Projected[]) {
+function toolUpdates(rows: UIChatMessage[], projected: Projected[], receiver?: Receiver) {
   const waiting = new Map<string, Update>();
+  const unread = new Map<string, LateUpdate>();
   const updates: Update[] = [];
   const bodies = new Map(projected.map((item) => [item.source, item.message]));
+  const consumed = new Set(rows.flatMap(consumedUpdates));
+  const starts = turnStarts(rows);
+  const report = (before: number, at?: string) => {
+    for (const [key, { closedAtMs, ownerTurn, ...update }] of unread) {
+      if (closedAtMs > before || ownerTurn === receiver?.id) continue;
+      updates.push({ ...update, at });
+      unread.delete(key);
+    }
+  };
   for (const row of rows) {
+    if (starts.has(row.id)) report(new Date(row.createdAt).getTime(), row.id);
     const metadata = row.metadata as unknown;
     if (!isRecord(metadata)) continue;
     const action = metadata.loopAction;
@@ -120,35 +174,34 @@ function toolUpdates(rows: UIChatMessage[], projected: Projected[]) {
       typeof action.ownerTurn === 'string' &&
       typeof action.toolName === 'string'
     ) {
+      const { ownerTurn, status } = action;
       const id = action.actionId + '/' + action.version;
+      const key = ownerTurn + '/event:' + id;
       const prefix = `Tool update for ${action.toolName} (${body.tool_call_id}): `;
-      waiting.set(action.ownerTurn + '/event:' + id, {
-        at: '',
+      const update: Update = {
         id,
         message: {
           content: withPrefix(prefix, body.content),
           name: action.toolName,
           role: 'user',
         },
-      });
+      };
+      const closedAtMs = typeof action.closedAtMs === 'number' ? action.closedAtMs : 0;
+      if (consumed.has(key)) waiting.set(key, update);
+      else if (typeof status === 'string' && settled.has(status))
+        unread.set(key, { ...update, closedAtMs, ownerTurn });
     }
-    const link = metadata.loopLink;
-    if (
-      row.role !== 'assistant' ||
-      !metadata.loopNotifications ||
-      !isRecord(link) ||
-      typeof link.turnId !== 'string' ||
-      !Array.isArray(link.ids)
-    )
-      continue;
-    for (const id of link.ids) {
-      const key = link.turnId + '/' + id;
+    for (const key of consumedUpdates(row)) {
       const update = waiting.get(key);
       if (!update) continue;
       updates.push({ ...update, at: row.id });
       waiting.delete(key);
     }
   }
+  // A continuation starts after the last message, without one of its own. A
+  // turn that is only being admitted starts now.
+  if (rows.at(-1)?.role !== 'user')
+    report(receiver ? (receiver.startedAt?.getTime() ?? 0) : Number.POSITIVE_INFINITY);
   return updates;
 }
 
@@ -164,6 +217,7 @@ export function projectMessages(
   processed: ProviderMessage[],
   sourceIds: (string | undefined)[] = [],
   rows: UIChatMessage[] = [],
+  receiver?: Receiver,
 ) {
   const materials: Material[] = [];
   const projected: Projected[] = [];
@@ -187,10 +241,10 @@ export function projectMessages(
 
   const order = new Map(rows.map((row, index) => [row.id, index]));
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const updates = toolUpdates(rows, projected);
+  const updates = toolUpdates(rows, projected, receiver);
   const messages: ModelMessage[] = [];
   const place = (limit: number) => {
-    while (updates.length && (order.get(updates[0].at) ?? 0) <= limit) {
+    while (updates.length && (order.get(updates[0].at ?? '') ?? rows.length) <= limit) {
       const { message, id } = updates.shift()!;
       messages.push(carryMessage(message, id));
     }

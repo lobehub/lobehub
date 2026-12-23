@@ -230,7 +230,7 @@ describe('durable tool inputs', () => {
         .select()
         .from(messagePlugins)
         .where(eq(messagePlugins.id, history[2].id));
-      expect(card.state).toMatchObject({ status: 'completed', summary: 'structured detail' });
+      expect(card.state).toEqual({ summary: 'structured detail' });
     },
   );
 

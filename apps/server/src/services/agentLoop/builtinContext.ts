@@ -6,6 +6,7 @@ import {
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { isDeviceCapablePlan, type StepActivatedSkill } from '@lobechat/types';
+import { isRecord } from '@lobechat/utils/object';
 import { eq } from 'drizzle-orm';
 
 import { ProjectModel } from '@/database/models/project';
@@ -150,9 +151,12 @@ async function currentTodos(turn: LockedTurn) {
   // A summarized stretch keeps the state of its todo results.
   const { rows } = await turnHistory(turn);
   const results = rows.flatMap((row) => [...(row.compressedMessages ?? []), row]);
-  for (const { error, plugin, pluginError, pluginState } of results.reverse()) {
+  for (const { error, metadata, plugin, pluginError, pluginState } of results.reverse()) {
     if (error || pluginError || !isTodoMutationCall(plugin?.identifier, plugin?.apiName)) continue;
-    if (!['completed', 'success', undefined].includes(pluginState?.status)) continue;
+    const action = (metadata as Record<string, unknown> | null | undefined)?.loopAction;
+    // Older rows keep the outcome of the call in the state of the tool.
+    const status = isRecord(action) ? action.status : pluginState?.status;
+    if (!['completed', 'success', undefined].includes(status as string | undefined)) continue;
     const todos = normalizeTodosState(pluginState?.todos, '');
     if (todos) return todos.items;
   }

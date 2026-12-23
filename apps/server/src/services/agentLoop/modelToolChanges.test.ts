@@ -351,7 +351,6 @@ it.each([
     if (reason === 'no activation')
       f.plan.contextJson = JSON.stringify({
         sources: [],
-        insertions: [],
         anchors: [],
         modelParameters: {},
       });
@@ -388,7 +387,6 @@ it.each([
       const instructions = 'Use read with a single record ID.';
       f.plan.contextJson = JSON.stringify({
         sources: [],
-        insertions: [],
         modelParameters: {},
         anchors: [
           {
