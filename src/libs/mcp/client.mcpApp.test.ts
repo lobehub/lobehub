@@ -243,7 +243,10 @@ describe('catalog revisions', () => {
     listTools
       .mockResolvedValueOnce({ tools: [{ name: 'one' }], nextCursor: 'after' })
       .mockResolvedValueOnce({ tools: [{ name: 'two' }] });
-    expect((await client.listTools()).map((item) => item.name)).toEqual(['one', 'two']);
+    expect((await client.listTools({ pinned: true })).map((item) => item.name)).toEqual([
+      'one',
+      'two',
+    ]);
     expect(listTools).toHaveBeenLastCalledWith({ cursor: 'after' });
     let complete!: (response: unknown) => void;
     listTools.mockImplementationOnce(
@@ -252,12 +255,33 @@ describe('catalog revisions', () => {
           complete = resolve;
         }),
     );
-    const stale = client.listTools();
+    const stale = client.listTools({ pinned: true });
     notificationHandlers.get('notifications/tools/list_changed')!();
     complete({ tools: [{ name: 'removed' }] });
     await expect(stale).rejects.toThrow('catalog changed');
     listTools.mockResolvedValueOnce({ tools: [{ name: 'new' }] });
     expect(await client.isToolCallableByApp('removed')).toBe(false);
     expect(await client.isToolCallableByApp('new')).toBe(true);
+  });
+
+  // Connector sync and manifest reads feed the tools a run sends. A server that
+  // announces its tools while they are being listed must not empty that list.
+  it('keeps the listing a change notification interrupts for callers that pin no revision', async () => {
+    const client = new MCPClient(params);
+    listTools.mockImplementationOnce(async () => {
+      notificationHandlers.get('notifications/tools/list_changed')!();
+      return { tools: [{ name: 'one' }] };
+    });
+    expect((await client.listTools()).map((item) => item.name)).toEqual(['one']);
+  });
+
+  it.each([false, true])('lists twice at once on one session (pinned: %s)', async (pinned) => {
+    const client = new MCPClient(params);
+    listTools.mockResolvedValue({ tools: [{ name: 'one' }] });
+    const listings = await Promise.all([
+      client.listTools({ pinned }),
+      client.listTools({ pinned }),
+    ]);
+    expect(listings.map((tools) => tools.map((item) => item.name))).toEqual([['one'], ['one']]);
   });
 });

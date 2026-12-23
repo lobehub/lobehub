@@ -502,7 +502,7 @@ export class MCPService {
 
       if (options.dispatch) {
         options.dispatch.signal.throwIfAborted();
-        const catalog = await client.listTools({ refreshCatalog: true });
+        const catalog = await client.listTools({ pinned: true, refreshCatalog: true });
         const call = await prepareModelCall(
           catalog,
           toolName,

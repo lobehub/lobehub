@@ -849,7 +849,7 @@ export class MCPClient {
     const { tools } = this.singleDispatch
       ? await this.mcp.listTools(undefined, { signal: this.singleDispatch.signal })
       : await this.mcp.listTools();
-    if (Buffer.byteLength(JSON.stringify(tools)) > 4 * 1024 * 1024)
+    if (this.singleDispatch && Buffer.byteLength(JSON.stringify(tools)) > 4 * 1024 * 1024)
       throw new Error('Device MCP catalog exceeds the byte limit');
     this.toolUiMeta = this.mcpApps
       ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))

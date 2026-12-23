@@ -433,19 +433,28 @@ export class MCPClient {
     );
   }
 
-  async listTools({ refreshCatalog = false } = {}) {
+  /**
+   * `pinned` serves a caller that validates a call against this exact listing:
+   * it is bounded and refused when the server changes its tools meanwhile.
+   * Syncs and manifest reads keep whatever the server answered.
+   */
+  async listTools({ pinned = false, refreshCatalog = false } = {}) {
     try {
       log('Listing tools...');
-      const generation = ++this.catalogGeneration;
-      const tools = await collectCatalog(async (cursor) => {
-        const page = cursor
-          ? await this.mcp.listTools({ cursor })
+      const listPage = (cursor?: string) =>
+        cursor
+          ? this.mcp.listTools({ cursor })
           : refreshCatalog
-            ? await this.mcp.listTools(undefined, { cacheMode: 'refresh' })
-            : await this.mcp.listTools();
-        return { items: page.tools, nextCursor: page.nextCursor };
-      });
-      if (this.catalogGeneration !== generation)
+            ? this.mcp.listTools(undefined, { cacheMode: 'refresh' })
+            : this.mcp.listTools();
+      const generation = this.catalogGeneration;
+      const tools = pinned
+        ? await collectCatalog(async (cursor) => {
+            const page = await listPage(cursor);
+            return { items: page.tools, nextCursor: page.nextCursor };
+          })
+        : (await listPage()).tools;
+      if (pinned && this.catalogGeneration !== generation)
         throw new Error('MCP catalog changed during discovery');
       this.toolUiMeta = this.mcpApps
         ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))
