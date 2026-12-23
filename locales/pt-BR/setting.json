@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "A redução de assentos entra em vigor no próximo ciclo de cobrança. O ciclo atual não é reembolsado.",
   "workspace.billingPage.billing.change.title": "Ajustar plano",
   "workspace.billingPage.billing.changeFailed": "Falha ao atualizar a assinatura.",
-  "workspace.billingPage.billing.changeFailedRetry": "Não foi possível atualizar a assinatura. Verifique sua conexão e tente novamente.",
   "workspace.billingPage.billing.changeSuccess": "Atualização da assinatura salva.",
   "workspace.billingPage.billing.charges.monthly": "Cobranças mensais",
   "workspace.billingPage.billing.charges.yearly": "Cobranças anuais",

@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "تخفيض المقاعد يتم تطبيقه في دورة الفوترة التالية. الدورة الحالية غير مستردة.",
   "workspace.billingPage.billing.change.title": "تعديل الخطة",
   "workspace.billingPage.billing.changeFailed": "فشل في تحديث الاشتراك.",
-  "workspace.billingPage.billing.changeFailedRetry": "تعذّر تحديث الاشتراك. تحقق من اتصالك وحاول مرة أخرى.",
   "workspace.billingPage.billing.changeSuccess": "تم حفظ تحديث الاشتراك.",
   "workspace.billingPage.billing.charges.monthly": "الرسوم الشهرية",
   "workspace.billingPage.billing.charges.yearly": "الرسوم السنوية",

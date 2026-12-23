@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "Việc giảm số lượng chỗ ngồi sẽ có hiệu lực trong chu kỳ thanh toán tiếp theo. Chu kỳ hiện tại sẽ không được hoàn tiền.",
   "workspace.billingPage.billing.change.title": "Điều chỉnh gói",
   "workspace.billingPage.billing.changeFailed": "Cập nhật đăng ký thất bại.",
-  "workspace.billingPage.billing.changeFailedRetry": "Không thể cập nhật đăng ký. Hãy kiểm tra kết nối và thử lại.",
   "workspace.billingPage.billing.changeSuccess": "Cập nhật đăng ký đã được lưu.",
   "workspace.billingPage.billing.charges.monthly": "Phí hàng tháng",
   "workspace.billingPage.billing.charges.yearly": "Phí hàng năm",

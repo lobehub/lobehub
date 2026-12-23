@@ -6062,8 +6062,12 @@ When I am ___, I need ___
   'taskLabels.form.saveFailedRetry': "Couldn't save the label. Check your network and try again.",
   'workspace.billing.paymentMethods.portalFailedRetry':
     "Couldn't open the billing portal. Check your network and try again.",
+  'workspace.billingPage.billing.changeAuthenticationRequired':
+    "Your bank needs to verify this payment, which can't be done here, so this change wasn't applied. Update your payment method and try again.",
   'workspace.billingPage.billing.changeFailedRetry':
-    "Couldn't update the subscription. Check your connection and try again.",
+    "Couldn't update the subscription. Try again later.",
+  'workspace.billingPage.billing.changePaymentDeclined':
+    "Payment failed, so this change wasn't applied. Check your balance or update your payment method, then try again.",
   'workspace.billingPage.billing.keepPlanSuccess':
     'Plan cancellation undone. Your plan will renew normally.',
   'workspace.billingPage.billing.manage.cancelPlanItem': 'Cancel plan',
