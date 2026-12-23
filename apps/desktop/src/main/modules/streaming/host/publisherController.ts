@@ -50,7 +50,7 @@ import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
 import { type AndroidInput, openAndroidStream } from '../sources/android/androidStream';
 import { ensureScrcpyServer } from '../sources/android/scrcpyServer';
 import { readDeviceBody } from '../sources/deviceBody';
-import { fitDisplaySize, openPrivacySettings } from '../sources/display';
+import { captureViewport, fitDisplaySize, openPrivacySettings } from '../sources/display';
 import {
   bootSimulator,
   findSimulatorRootPid,
@@ -677,7 +677,12 @@ export class PublisherController {
         codec,
         frameRate: 60,
         windowId,
-        ...fitWindowSize(frame, display, this.hello?.viewport, this.quality.maxShortSide),
+        ...fitWindowSize(
+          frame,
+          display,
+          captureViewport(this.link, this.hello?.viewport),
+          this.quality.maxShortSide,
+        ),
       },
       {
         ...handlers,
@@ -724,7 +729,11 @@ export class PublisherController {
         bitrate: this.aimd.current,
         codec,
         frameRate: 60,
-        ...fitDisplaySize(display, this.hello?.viewport, this.quality.maxShortSide),
+        ...fitDisplaySize(
+          display,
+          captureViewport(this.link, this.hello?.viewport),
+          this.quality.maxShortSide,
+        ),
       },
       {
         ...handlers,
