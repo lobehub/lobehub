@@ -28,6 +28,7 @@ class FakeChunk {
 
 describe('ViewerClient keyframe recovery', () => {
   let host: MessagePort;
+  let viewer: MessagePort;
   let sent: Array<{ type: string }>;
   let now: number;
 
@@ -49,7 +50,9 @@ describe('ViewerClient keyframe recovery', () => {
   const open = async () => {
     const channel = new MessageChannel();
     host = channel.port1;
-    host.onmessage = ({ data }) => sent.push(data);
+    viewer = channel.port2;
+    // Recorded as they are sent: the trip to the host's end takes as long as the event loop is busy.
+    vi.spyOn(viewer, 'postMessage').mockImplementation((message) => sent.push(message));
     const client = new ViewerClient({
       onClipboardNotice: () => {},
       probe: false,
@@ -57,13 +60,17 @@ describe('ViewerClient keyframe recovery', () => {
     });
     client.connect();
     window.dispatchEvent(
-      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [channel.port2] }),
+      new MessageEvent('message', { data: STREAM_VIEWER_PORT_CHANNEL, ports: [viewer] }),
     );
     await vi.waitFor(() => expect(sent.some(({ type }) => type === 'hello')).toBe(true));
     return client;
   };
 
+  /** Resolves once the client has handled the unit: its own listener was added first. */
   const unit = async (key: boolean) => {
+    const handled = new Promise((resolve) =>
+      viewer.addEventListener('message', resolve, { once: true }),
+    );
     host.postMessage({
       codec: 'h265',
       codecString: key ? HEVC : undefined,
@@ -73,7 +80,7 @@ describe('ViewerClient keyframe recovery', () => {
       receivedWallMs: Date.now(),
       type: 'access-unit',
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await handled;
   };
   const keyframeRequests = () => sent.filter(({ type }) => type === 'keyframe').length;
 
