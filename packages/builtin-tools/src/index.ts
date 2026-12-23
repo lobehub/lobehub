@@ -628,15 +628,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     type: 'builtin',
   },
   {
+    // Superseded by the artboard: offered only while the artboard flag is off
+    // (see `SUPERSEDED_TOOLS`). Stays registered so existing canvases keep rendering.
     identifier: CanvasManifest.identifier,
     manifest: CanvasManifest,
     type: 'builtin',
   },
   {
-    // Server tool discovery adds it to project conversations only; it has no
-    // client executor, so it must never be pinned or discovered.
-    discoverable: false,
-    hidden: true,
+    // Server tool discovery loads it up front in project conversations; anywhere
+    // else the activator enables it. It runs on the server only (`serverOnlyToolIds`).
     identifier: ArtboardManifest.identifier,
     manifest: ArtboardManifest,
     type: 'builtin',
