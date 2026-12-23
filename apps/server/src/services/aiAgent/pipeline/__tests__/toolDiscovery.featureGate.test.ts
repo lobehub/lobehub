@@ -174,6 +174,11 @@ vi.mock('@/server/featureFlags', async () => {
   };
 });
 
+const deploymentGate = vi.hoisted(() => ({ get: vi.fn(async (): Promise<string[]> => []) }));
+vi.mock('@/business/server/deploymentToolGate', () => ({
+  getDeploymentDisabledToolIds: deploymentGate.get,
+}));
+
 vi.mock('@/server/modules/Mecha', () => ({
   createServerAgentToolsEngine: mockCreateServerAgentToolsEngine,
   serverMessagesEngine: vi.fn().mockResolvedValue([{ content: 'test', role: 'user' }]),
@@ -254,6 +259,15 @@ describe('discoverTools - feature-flagged builtin tools', () => {
   it('keeps builtin-dashboard available for a user the flag enables', async () => {
     dashboardFlag.value = ['user-1'];
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
+    expect(disabledIds()).not.toContain(DashboardIdentifier);
+  });
+
+  it('drops the tools the deployment withholds from this user', async () => {
+    dashboardFlag.value = true;
+    deploymentGate.get.mockResolvedValueOnce(['deployment-tool']);
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
+    expect(deploymentGate.get).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+    expect(disabledIds()).toContain('deployment-tool');
     expect(disabledIds()).not.toContain(DashboardIdentifier);
   });
 
