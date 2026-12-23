@@ -6,6 +6,7 @@ import isEqual from 'fast-deep-equal';
 import type { NewAgentSkill } from '../schemas';
 import { agentSkills, agentSkillVersions } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
@@ -53,6 +54,11 @@ const skillListColumns = {
 
 /** What a library write records on the version it publishes. */
 export interface LibraryVersionMeta {
+  /**
+   * Collects the package hashes of the versions this write drops, for the
+   * caller to release once it has committed (see `pruneSkillVersions`).
+   */
+  droppedZips?: string[];
   note?: string;
   origin?: SkillVersionOrigin;
 }
@@ -126,11 +132,14 @@ export class AgentSkillModel {
       return result;
     });
 
-  /** Snapshots `row` (already at its new `latestVersion`) as that version. */
+  /**
+   * Snapshots `row` (already at its new `latestVersion`) as that version, and
+   * drops the versions past the retention limit.
+   */
   private insertVersion = async (
     tx: Transaction,
     row: SkillItem,
-    { note, origin }: LibraryVersionMeta,
+    { droppedZips, note, origin }: LibraryVersionMeta,
   ) => {
     await tx.insert(agentSkillVersions).values(
       buildWorkspacePayload(
@@ -147,6 +156,8 @@ export class AgentSkillModel {
         },
       ),
     );
+    const dropped = await pruneSkillVersions(tx, row.id, row.latestVersion!);
+    droppedZips?.push(...dropped);
   };
 
   /** The next version number, read from the row in the statement that writes it. */
