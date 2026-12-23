@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDocumentStore } from '@/store/document';
 import { useUserStore } from '@/store/user';
 
+import { markRoomUnreadable, resetRoomFallbacks } from './roomFallback';
 import { usePageCollabEligible } from './usePageCollab';
 
 const serverConfig = vi.hoisted(() => ({
@@ -34,6 +35,14 @@ describe('usePageCollabEligible', () => {
     };
     useDocumentStore.setState({ documentDetailMap: {}, documents: {} });
     setPageCollabLab(true);
+    resetRoomFallbacks();
+  });
+
+  it('keeps a page whose room this client cannot read on its stored body', () => {
+    loadDocument('ws_1');
+    markRoomUnreadable('doc_1');
+
+    expect(renderHook(() => usePageCollabEligible('doc_1')).result.current).toBe(false);
   });
 
   it('keeps a workspace page out of rooms until the user turns on the lab', () => {

@@ -180,7 +180,7 @@ describe('PageCollabProvider on a Loro room', () => {
 
     const updates = sent.filter((m) => m.type === 'doc_update');
     expect(updates).toHaveLength(2);
-    const room = new LoroDoc();
+    const room = LoroDoc.fromSnapshot(ROOM);
     room.import(fromB64(updates[1].update));
     expect(room.getText('t').toString()).toContain('offline ');
   });
@@ -236,15 +236,93 @@ describe('PageCollabProvider on a Loro room', () => {
     expect(onReset).toHaveBeenCalledWith('epoch');
   });
 
-  it('starts over when the room sends a state it cannot take', () => {
+  it('fails as unreadable, instead of starting over, when a fresh doc cannot take the room state', () => {
+    // Starting over would hand the same bytes to another fresh doc, forever.
+    const onFailure = vi.fn();
     const onReset = vi.fn();
-    const { deliver, provider, ready } = open({ onReset });
+    const { deliver, provider, ready } = open({ onFailure, onReset });
 
     provider.connect();
     ready();
     deliver(synced({ update: b64(new Uint8Array([1, 2, 3, 4])) }));
 
+    expect(onReset).not.toHaveBeenCalled();
+    expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ code: 'room_unreadable' }));
+  });
+
+  it('starts over when a doc that holds the room cannot take a later state', () => {
+    const onReset = vi.fn();
+    const { deliver, provider, ready } = open({ onReset });
+
+    provider.connect();
+    ready();
+    deliver(synced());
+    ready();
+    deliver(synced({ update: b64(new Uint8Array([1, 2, 3, 4])) }));
+
     expect(onReset).toHaveBeenCalledWith('epoch');
+  });
+
+  it('keeps an update the room refused for a missing dependency and sends it again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deliver, doc, provider, ready, sent } = open();
+      provider.connect();
+      ready();
+      deliver(synced());
+      edit(doc, 'first ', provider);
+      edit(doc, 'second ', provider);
+      const firstTwo = sent.filter((m) => m.type === 'doc_update');
+
+      // The room lacks what the second depends on: no ack, an `invalid` refusal.
+      deliver({ documentId: 'doc_1', seq: 1, type: 'doc_ack' });
+      deliver({ code: 'invalid', documentId: 'doc_1', message: '', type: 'doc_error' });
+      expect(provider.pendingCount).toBe(1);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      const resent = sent.filter((m) => m.type === 'doc_update').slice(firstTwo.length);
+      expect(resent).toHaveLength(1);
+      expect(resent[0].update).toBe(firstTwo[1].update);
+      expect(provider.pendingCount).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resends only the unacked updates after rejoining, not the whole history', () => {
+    const { deliver, doc, provider, ready, sent } = open();
+    provider.connect();
+    ready();
+    deliver(synced());
+    edit(doc, 'acked ', provider);
+    deliver({ documentId: 'doc_1', seq: 1, type: 'doc_ack' });
+    edit(doc, 'unacked ', provider);
+    const before = sent.filter((m) => m.type === 'doc_update');
+
+    ready();
+    deliver(synced({ update: b64(new Uint8Array()) }));
+
+    const after = sent.filter((m) => m.type === 'doc_update').slice(before.length);
+    expect(after.map((m) => m.update)).toEqual([before[1].update]);
+  });
+
+  it('starts over when the room keeps refusing what it holds back', async () => {
+    vi.useFakeTimers();
+    try {
+      const onReset = vi.fn();
+      const { deliver, doc, provider, ready } = open({ onReset });
+      provider.connect();
+      ready();
+      deliver(synced());
+      edit(doc, 'x', provider);
+      for (let round = 0; round < 5; round++) {
+        deliver({ code: 'invalid', documentId: 'doc_1', message: '', type: 'doc_error' });
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      expect(onReset).toHaveBeenCalledWith('epoch');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('replays sync to a listener that subscribes after the room answered', async () => {

@@ -15,15 +15,15 @@ import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors
 import { usePageEditorStore, useStoreApi } from '../store';
 import { getLoroCollab } from './loroCollab';
 import { loroServiceOf } from './loroService';
+import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offlineEdits';
 import { getPresenceColor, type PresenceAwarenessData } from './presence';
-import { PageCollabProvider } from './provider';
+import { PAGE_ROOM_UNREADABLE_CODE, PageCollabProvider } from './provider';
+import { markRoomUnreadable, noteRoomReset, useRoomUnreadable } from './roomFallback';
 import { usePresenceColor } from './usePresenceColor';
 import { useTabAway } from './useTabAway';
 import { whenBodyFilled } from './whenBodyFilled';
 
 const PAGE_META_KEY = 'meta';
-
-const offlineSnapshots = new Map<string, unknown>();
 
 // The page list reads the DB row, which the room projects ~2s after a change.
 // ponytail: fixed delay, push the projected title over resource events if it lags.
@@ -64,7 +64,10 @@ export const usePageCollabEligible = (documentId: string | undefined) => {
     const document = documentId ? s.documentDetailMap[documentId]?.document : undefined;
     return !!document && !document.workspaceId;
   });
-  return usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage;
+  const unreadable = useRoomUnreadable(documentId);
+  return (
+    usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage && !unreadable
+  );
 };
 
 export const usePageCollab = (documentId: string | undefined, onReset?: () => void) => {
@@ -114,17 +117,17 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         },
         onPendingChange: (pending) => setCollab({ pending }),
         onReset: () => {
-          const editor = storeApi.getState().editor;
-          if (provider.pendingCount > 0 && editor) {
-            offlineSnapshots.set(documentId!, editor.getDocument('json'));
-          }
-          onReset?.();
+          keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount);
+          // A room that keeps sending the page back to the start would remount it forever.
+          if (noteRoomReset(documentId!)) onReset?.();
         },
         onFailure: ({ code, elapsedMs }) => {
           void analyticsClient.track({
             name: 'page_collab_sync_failed',
             properties: { code, elapsed_ms: elapsedMs },
           });
+          // Rejoining cannot help: the page reopens on its stored body.
+          if (code === PAGE_ROOM_UNREADABLE_CODE) markRoomUnreadable(documentId!);
         },
         // Until the first sync the page reads "connecting"; a drop only shows
         // once the page was live, while a failure always does.
@@ -216,18 +219,15 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
 
   useEffect(() => {
     if (!session || !documentId || collabStatus !== 'synced') return;
-    const snapshot = offlineSnapshots.get(documentId);
+    const snapshot = takeOfflineEdits(documentId);
     if (!snapshot) return;
 
-    offlineSnapshots.delete(documentId);
     confirmModal({
       cancelText: t('pageEditor.collab.offlineRestore.discard'),
       content: t('pageEditor.collab.offlineRestore.content'),
       okText: t('pageEditor.collab.offlineRestore.restore'),
       onOk: () => {
-        loroServiceOf(storeApi.getState().editor)?.applyExternalEditorData(
-          snapshot as Record<string, unknown>,
-        );
+        restoreOfflineEdits(storeApi.getState().editor, snapshot);
       },
       title: t('pageEditor.collab.offlineRestore.title'),
     });

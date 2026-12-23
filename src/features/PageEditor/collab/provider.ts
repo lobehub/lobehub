@@ -34,6 +34,14 @@ export interface PageCollabCharLimitRefusal {
   plan?: string;
 }
 
+/** This client cannot read the room's state (another CRDT, version, or a corrupt room). */
+export const PAGE_ROOM_UNREADABLE_CODE = 'room_unreadable';
+
+// The room refuses an update whose dependencies it lacks (`invalid`, no ack); the
+// client keeps it and sends what is unacked again, in order, a little later.
+const INVALID_RESEND_DELAY_MS = 500;
+const MAX_INVALID_RESENDS = 3;
+
 /** `doc_error` code the room sends when the server refuses its page for its length. */
 export const PAGE_ROOM_CHAR_LIMIT_CODE = 'char_limit_exceeded';
 
@@ -107,7 +115,10 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
   private channel: DocumentChannel | null = null;
   private epoch: string | undefined;
   private seq = 0;
-  private readonly pending = new Set<number>();
+  // Unacked updates by seq, kept until the room acks them.
+  private readonly pending = new Map<number, Uint8Array>();
+  private invalidResends = 0;
+  private resendTimer: ReturnType<typeof setTimeout> | undefined;
   private waitingForSeed = false;
   private synced = false;
   private acceptsEdits = false;
@@ -165,6 +176,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
 
   destroy() {
     clearTimeout(this.syncTimer);
+    clearTimeout(this.resendTimer);
     this.disconnect();
   }
 
@@ -180,7 +192,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
   sendUpdate(update: Uint8Array) {
     if (this.acceptsEdits) this.events.onLocalEdit?.();
     const seq = ++this.seq;
-    this.pending.add(seq);
+    this.pending.set(seq, update);
     this.events.onPendingChange?.(this.pending.size);
     this.channel?.send({
       documentId: this.documentId,
@@ -260,12 +272,31 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
     this.events.onStatus?.('synced');
   }
 
-  // The room may lack whatever was unacked when the connection dropped; Loro
-  // imports what it already has as a no-op.
+  // The room may lack whatever was unacked when the connection dropped, or refused
+  // an update whose dependency had not arrived. Each goes again, in order, under a
+  // new seq; Loro imports what it already has as a no-op.
   private resendPending() {
     if (this.pending.size === 0) return;
+    const updates = [...this.pending.entries()].sort(([a], [b]) => a - b).map(([, u]) => u);
     this.pending.clear();
-    this.sendUpdate(this.doc.export({ mode: 'update' }));
+    const editing = this.acceptsEdits;
+    this.acceptsEdits = false;
+    for (const update of updates) this.sendUpdate(update);
+    this.acceptsEdits = editing;
+  }
+
+  private scheduleResend() {
+    if (this.resendTimer || this.pending.size === 0) return;
+    this.resendTimer = setTimeout(() => {
+      this.resendTimer = undefined;
+      if (++this.invalidResends > MAX_INVALID_RESENDS) {
+        // The room will not take what this doc holds: start over from the room; the
+        // page offers the unacked edits again once it is back.
+        this.reset();
+        return;
+      }
+      this.resendPending();
+    }, INVALID_RESEND_DELAY_MS);
   }
 
   private reportCapacity(capacity: MuxDocCapacity) {
@@ -283,13 +314,16 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
         this.subscribed = true;
         this.epoch = message.epoch;
         this.events.onAccess?.(message.access);
+        const fresh = this.doc.oplogVersion().length() === 0;
         try {
           this.importRemote(fromBase64(message.update));
         } catch (error) {
-          // A snapshot this doc cannot take (a history trimmed past this doc's own):
-          // start over from the room with a fresh doc.
           console.warn('[PageCollabProvider] room state could not be imported', error);
-          this.reset();
+          // A fresh doc that cannot take the room's state never will: starting over
+          // would hand the same bytes to another fresh doc. Otherwise this doc's own
+          // history may be what conflicts (a trim past it): start over from the room.
+          if (fresh) this.fail(PAGE_ROOM_UNREADABLE_CODE, (error as Error)?.message);
+          else this.reset();
           return;
         }
         // Peers see this member at once instead of at its next renewal.
@@ -308,6 +342,7 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
       }
 
       case 'doc_ack': {
+        this.invalidResends = 0;
         if (this.pending.delete(message.seq)) this.events.onPendingChange?.(this.pending.size);
         return;
       }
@@ -350,6 +385,10 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
         // A view-only member is still in the room; only their writes are refused.
         if (message.code === 'read_only' || message.code === 'forbidden') {
           this.events.onAccess?.('view');
+          return;
+        }
+        if (message.code === 'invalid' && this.synced) {
+          this.scheduleResend();
           return;
         }
         console.warn('[PageCollabProvider]', message.code, message.message);
