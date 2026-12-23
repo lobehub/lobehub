@@ -694,7 +694,7 @@ export class ConversationControlActionImpl {
       topicId: this.#get().activeTopicId,
       threadId: this.#get().activeThreadId,
     };
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
     const { operationId } = startOperation({
       type: 'approveToolCalling',
       // Keep the full context so Stop and input loading find the same group or page.
@@ -758,6 +758,7 @@ export class ConversationControlActionImpl {
         return;
     }
 
+    await saveStagedEdits().catch(failApproval);
     // Stop can still undo the projection here. Once the write starts, finish the approved tool.
     if (this.#wasInterimOpStopped(operationId)) return rollbackLocalDecision();
     const current = getTool(this.#get())?.pluginIntervention;
@@ -771,7 +772,6 @@ export class ConversationControlActionImpl {
       parentMessageId: toolMessageId,
       runtimeType: 'client',
     });
-    await saveStagedEdits().catch(failApproval);
     await this.#get()
       .optimisticUpdateMessagePlugin(
         toolMessageId,
@@ -781,8 +781,7 @@ export class ConversationControlActionImpl {
       .catch(failApproval);
     this.#interventions.settle([toolMessageId]);
 
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     const currentRequestMetadata = this.#getRequestMetadataFromMessageChain(
       toolMessageId,
       runInputs.messages,
@@ -995,7 +994,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
 
     const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
     if (!toolMessage) return;
@@ -1126,11 +1125,9 @@ export class ConversationControlActionImpl {
       );
     }
 
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-
     // A completed interaction result resumes without a synthetic user message or tool re-execution.
     if (!shouldCreateUserMessage) {
-      const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+      const runInputs = await readClientRunInputs(this.#get, effectiveContext);
       const requestMetadata = this.#getRequestMetadataFromMessageChain(
         toolMessageId,
         runInputs.messages,
@@ -1207,7 +1204,7 @@ export class ConversationControlActionImpl {
     // optimisticCreateMessage above is another await round-trip after the earlier
     // guard, and executeClientAgent would otherwise start a fresh child run that
     // wasn't present when the cancellation propagated.
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 3. Resume agent from user message (not tool re-execution)
@@ -1255,7 +1252,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
 
     const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
     if (!toolMessage) return;
@@ -1381,7 +1378,6 @@ export class ConversationControlActionImpl {
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 2. Create a user message indicating the skip
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
     const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
     const userMessageContent = reason
       ? t('tool.intervention.skipMessageWithReason', { ns: 'chat', reason })
@@ -1413,7 +1409,7 @@ export class ConversationControlActionImpl {
     // optimisticCreateMessage above is another await round-trip after the guard
     // before it, and executeClientAgent would otherwise start a fresh child run
     // that wasn't present when the cancellation propagated.
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 3. Resume agent from user message
@@ -1460,8 +1456,6 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
-
     const toolMessage = dbMessageSelectors.getDbMessageById(toolMessageId)(this.#get());
     if (!toolMessage) return;
     const shouldUseGatewayStop = await resolveGatewayResume(
@@ -1472,13 +1466,7 @@ export class ConversationControlActionImpl {
 
     const { operationId } = startOperation({
       type: 'cancelToolInteraction',
-      context: {
-        agentId,
-        topicId: topicId ?? undefined,
-        threadId: threadId ?? undefined,
-        scope,
-        messageId: toolMessageId,
-      },
+      context: { ...effectiveContext, messageId: toolMessageId },
     });
 
     const optimisticContext = { operationId };
@@ -1845,21 +1833,13 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
-
     const toolMessage = dbMessageSelectors.getDbMessageById(messageId)(this.#get());
     if (!toolMessage) return;
 
     // Create an operation to carry the context for optimistic updates
     const { operationId } = startOperation({
       type: 'rejectToolCalling',
-      context: {
-        agentId,
-        topicId: topicId ?? undefined,
-        threadId: threadId ?? undefined,
-        scope,
-        messageId,
-      },
+      context: { ...effectiveContext, messageId },
     });
 
     const optimisticContext = { operationId };
@@ -1984,7 +1964,7 @@ export class ConversationControlActionImpl {
       threadId: this.#get().activeThreadId,
     };
 
-    const { agentId, topicId, threadId, scope } = effectiveContext;
+    const { agentId, topicId, threadId } = effectiveContext;
 
     // Server-mode: start a **new** Gateway op with `decision='rejected_continue'`.
     // Server persists the rejection on the target tool message and resumes
@@ -2010,13 +1990,7 @@ export class ConversationControlActionImpl {
       const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
       const { operationId } = startOperation({
         type: 'rejectToolCalling',
-        context: {
-          agentId,
-          topicId: topicId ?? undefined,
-          threadId: threadId ?? undefined,
-          scope,
-          messageId,
-        },
+        context: { ...effectiveContext, messageId },
       });
 
       try {
@@ -2086,13 +2060,7 @@ export class ConversationControlActionImpl {
     // Create an operation to manage the continue execution
     const { operationId } = startOperation({
       type: 'rejectToolCalling',
-      context: {
-        agentId,
-        topicId: topicId ?? undefined,
-        threadId: threadId ?? undefined,
-        scope,
-        messageId,
-      },
+      context: { ...effectiveContext, messageId },
     });
 
     // Park → resume: this local op continues the run paused on the rejected tool.
@@ -2102,9 +2070,7 @@ export class ConversationControlActionImpl {
       runtimeType: 'client',
     });
 
-    // Get current messages for state construction using context
-    const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext);
     const requestMetadata = this.#getRequestMetadataFromMessageChain(messageId, runInputs.messages);
 
     // Create agent state and context to continue from rejected tool message

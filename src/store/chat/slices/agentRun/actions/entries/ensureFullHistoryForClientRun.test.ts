@@ -39,11 +39,7 @@ describe('readClientRunInputs', () => {
     vi.mocked(isPartialHeadWindow).mockReturnValue(true);
     const { get, store } = setup();
 
-    const { messages, uninstalledBuiltinTools } = await readClientRunInputs(
-      get,
-      context,
-      'main_agt_1_tpc_1',
-    );
+    const { messages, uninstalledBuiltinTools } = await readClientRunInputs(get, context);
 
     expect(uninstalledBuiltinTools).toEqual(['lobe-calculator']);
     expect(store.refreshMessages).toHaveBeenCalledWith(context);
@@ -57,11 +53,7 @@ describe('readClientRunInputs', () => {
     vi.mocked(isPartialHeadWindow).mockReturnValue(false);
     const { get, store } = setup();
 
-    const { messages, uninstalledBuiltinTools } = await readClientRunInputs(
-      get,
-      context,
-      'main_agt_1_tpc_1',
-    );
+    const { messages, uninstalledBuiltinTools } = await readClientRunInputs(get, context);
 
     expect(uninstalledBuiltinTools).toEqual(['lobe-calculator']);
     expect(store.refreshMessages).not.toHaveBeenCalled();

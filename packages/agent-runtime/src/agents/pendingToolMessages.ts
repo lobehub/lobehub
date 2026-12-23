@@ -89,7 +89,9 @@ export const findCurrentTurnPendingToolMessages = (stateMessages: unknown[] | un
     // Shape 2 — parsed `assistantGroup`. Read the folded tool entries; their
     // `result_msg_id` is the tool message id the approval flow addresses.
     if (isFoldedAssistantGroup(m)) {
-      return pendingToolMessagesFromGroup(m);
+      // One group folds every step of the run; only its last tool-calling step is current.
+      const current = m.children.findLast((child: any) => child.tools?.length > 0);
+      return pendingToolMessagesFromGroup({ ...m, children: [current] });
     }
 
     // Shape 1 — raw assistant + sibling tool rows.

@@ -598,29 +598,31 @@ export const messageCRUDSlice: StateCreator<
 
     const nextArgumentsStr = JSON.stringify(nextValue);
 
-    // Optimistic update - update tool message plugin (if it exists)
-    if (toolMessageId) {
-      internal_dispatchMessage({
-        id: toolMessageId,
-        type: 'updateMessagePlugin',
-        value: { arguments: nextArgumentsStr },
-      });
-    }
-
-    // Update parent assistant message tools
-    if (parentMessageId) {
-      internal_dispatchMessage({
-        id: parentMessageId,
-        tool_call_id: toolCallId,
-        type: 'updateMessageTools',
-        value: { arguments: nextArgumentsStr },
-      });
-    }
+    const writeLocalArguments = (value: string) => {
+      // The tool message, if it exists, and the call its parent assistant lists.
+      if (toolMessageId) {
+        internal_dispatchMessage({
+          id: toolMessageId,
+          type: 'updateMessagePlugin',
+          value: { arguments: value },
+        });
+      }
+      if (parentMessageId) {
+        internal_dispatchMessage({
+          id: parentMessageId,
+          tool_call_id: toolCallId,
+          type: 'updateMessageTools',
+          value: { arguments: value },
+        });
+      }
+    };
+    writeLocalArguments(nextArgumentsStr);
 
     // Create the update promise - backend handles all cases using toolCallId
     const updatePromise = (async () => {
       const result = await messageService.updateToolArguments(toolCallId, nextValue, context);
-      if (options?.refresh !== false && result?.success && result.messages) {
+      if (!result?.success) throw new Error('Failed to save the tool arguments');
+      if (options?.refresh !== false && result.messages) {
         replaceMessages(result.messages, { expectedContext: context });
       }
     })();
@@ -636,6 +638,15 @@ export const messageCRUDSlice: StateCreator<
 
     try {
       await updatePromise;
+    } catch (error) {
+      // Left in place, the unsaved arguments would look saved: a retry would skip
+      // the write as unchanged. A newer edit may already have replaced them.
+      if (
+        get().pendingArgsUpdates.get(toolCallId) === updatePromise &&
+        isSameConversationContext(context, get().context)
+      )
+        writeLocalArguments(prevArguments ?? '');
+      throw error;
     } finally {
       if (isSameConversationContext(context, get().context)) {
         // Remove the completed promise

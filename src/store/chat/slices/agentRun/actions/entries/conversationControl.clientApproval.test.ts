@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messageService } from '@/services/message';
 import type * as ClientExecutors from '@/store/chat/agents/transports/createClientRuntimeExecutors';
 import { useChatStore } from '@/store/chat/store';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import { createMockMessage } from '../__tests__/fixtures';
 import { resetTestEnvironment, setupMockSelectors } from '../__tests__/helpers';
@@ -42,11 +43,16 @@ vi.mock('@/utils/localStorage', () => ({
   },
 }));
 
-const context: ConversationContext = { agentId: 'agent', topicId: 'topic' };
+const mainContext: ConversationContext = { agentId: 'agent', topicId: 'topic' };
+let context = mainContext;
 
 /** The rows as the message query returns them: `plugin` never carries the call id. */
 let database: UIChatMessage[];
 let executed: ChatToolPayload[];
+
+/** What the message query returns: group rows only answer to their own group. */
+const query = (ctx?: { groupId?: string | null }) =>
+  structuredClone((ctx?.groupId ?? null) === (context.groupId ?? null) ? database : []);
 
 const rowOf = (id: string) => database.find((row) => row.id === id)!;
 
@@ -98,6 +104,7 @@ const seed = (names: string[]) => {
 };
 
 beforeEach(() => {
+  context = mainContext;
   resetTestEnvironment();
   setupMockSelectors();
   executed = [];
@@ -107,9 +114,9 @@ beforeEach(() => {
   vi.spyOn(store, 'isGatewayModeEnabled').mockReturnValue(false);
   vi.spyOn(store, 'updateTopicStatus').mockResolvedValue(undefined as never);
   vi.spyOn(store, 'refreshMessages').mockImplementation(async () => {
-    useChatStore.getState().replaceMessages(structuredClone(database), { context });
+    useChatStore.getState().replaceMessages(query(context), { context });
   });
-  vi.spyOn(messageService, 'updateMessagePlugin').mockImplementation(async (id, value) => {
+  vi.spyOn(messageService, 'updateMessagePlugin').mockImplementation(async (id, value, ctx) => {
     const row = rowOf(id);
     const { intervention, ...plugin } = value;
     row.plugin = { ...row.plugin!, ...(plugin as object) };
@@ -118,11 +125,11 @@ beforeEach(() => {
       const call = rowOf(row.parentId!).tools!.find((tool) => tool.id === row.tool_call_id)!;
       call.intervention = intervention;
     }
-    return { messages: structuredClone(database), success: true } as never;
+    return { messages: query(ctx), success: true } as never;
   });
-  vi.spyOn(messageService, 'updateMessage').mockImplementation(async (id, value) => {
+  vi.spyOn(messageService, 'updateMessage').mockImplementation(async (id, value, ctx) => {
     Object.assign(rowOf(id), value);
-    return { messages: structuredClone(database), success: true } as never;
+    return { messages: query(ctx), success: true } as never;
   });
   vi.spyOn(messageService, 'batchMutateOrThrow').mockImplementation((async (
     operations: { id: string; value: object }[],
@@ -218,6 +225,57 @@ describe('approving a tool of a browser-run conversation', () => {
     expect(failedOperations()).toEqual([]);
     expect(executed.map(({ id }) => id)).toEqual(['call-b']);
     expect(llm.call).toHaveBeenCalledOnce();
+  });
+
+  it.each<ConversationContext>([
+    { ...mainContext, documentId: 'document', scope: 'page' },
+    { ...mainContext, groupId: 'group', scope: 'group' },
+  ])('decides each call on its own in a $scope conversation', async (scoped) => {
+    context = scoped;
+    seed(['a', 'b']);
+    const store = useChatStore.getState();
+
+    await store.rejectAndContinueToolCalling('tool-a', 'not this one', context);
+    expect(llm.call).not.toHaveBeenCalled();
+
+    await store.approveToolCalling('tool-b', '', context);
+    expect(failedOperations()).toEqual([]);
+    expect(executed.map(({ id }) => id)).toEqual(['call-b']);
+    expect(llm.call).toHaveBeenCalledOnce();
+    expect(Object.keys(useChatStore.getState().dbMessagesMap)).toEqual([messageMapKey(context)]);
+  });
+
+  it('runs nothing and keeps the topic waiting when the edited arguments cannot be saved', async () => {
+    seed(['a']);
+    const store = useChatStore.getState();
+
+    await expect(
+      store.approveToolCalling('tool-a', '', context, {
+        editedArguments: { path: 'edited' },
+        onLegacyEditFallback: () => Promise.reject(new Error('offline')),
+      }),
+    ).rejects.toThrow('offline');
+
+    expect(executed).toEqual([]);
+    expect(rowOf('tool-a').pluginIntervention?.status).toBe('pending');
+    expect(store.updateTopicStatus).not.toHaveBeenCalled();
+  });
+
+  it('honours a Stop pressed while the edited arguments are being saved', async () => {
+    seed(['a']);
+    const store = useChatStore.getState();
+
+    await store.approveToolCalling('tool-a', '', context, {
+      editedArguments: { path: 'edited' },
+      onLegacyEditFallback: async () => {
+        const [approval] = Object.values(useChatStore.getState().operations);
+        store.cancelOperation(approval.id, 'user stopped');
+      },
+    });
+
+    expect(executed).toEqual([]);
+    expect(llm.call).not.toHaveBeenCalled();
+    expect(rowOf('tool-a').pluginIntervention?.status).toBe('pending');
   });
 
   it('continues the model after the only pending call is rejected', async () => {
