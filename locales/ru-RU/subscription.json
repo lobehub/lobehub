@@ -298,7 +298,6 @@
   "credits.memberBudget.unlimited": "Без ограничений",
   "credits.memberBudget.unlimitedMemberHint": "Сначала установите правило для всех участников, прежде чем добавлять исключение без ограничений для одного участника.",
   "credits.memberBudget.upgradeCta": "Просмотреть планы",
-  "credits.memberBudget.upgradeHint": "Подпишитесь на платный план, чтобы установить лимиты расходов для каждого участника и предотвратить неожиданные перерасходы.",
   "credits.memberBudget.userPanel.exhaustedDesc": "Свяжитесь с администратором рабочего пространства, чтобы изменить квоту.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "Перейдите в настройки бюджета, чтобы изменить бюджеты участников.",
   "credits.memberBudget.userPanel.label": "Мой бюджет",

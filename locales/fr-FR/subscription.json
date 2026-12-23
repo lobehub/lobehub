@@ -298,7 +298,6 @@
   "credits.memberBudget.unlimited": "Illimité",
   "credits.memberBudget.unlimitedMemberHint": "Définissez d'abord une règle pour tous les membres avant d'ajouter une exception illimitée pour un membre spécifique.",
   "credits.memberBudget.upgradeCta": "Voir les plans",
-  "credits.memberBudget.upgradeHint": "Abonnez-vous à un plan payant pour définir des limites de dépenses par membre et éviter les dépassements inattendus.",
   "credits.memberBudget.userPanel.exhaustedDesc": "Contactez l'administrateur de votre espace de travail pour ajuster le quota.",
   "credits.memberBudget.userPanel.exhaustedOwnerDesc": "Accédez aux paramètres de budget pour ajuster les budgets des membres.",
   "credits.memberBudget.userPanel.label": "Mon budget",
