@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-import { params as anthropic } from '../../../providers/anthropic';
+import { LobeAnthropicAI, params as anthropic } from '../../../providers/anthropic';
 import { params as kimiCodingPlan } from '../../../providers/kimiCodingPlan';
 import { anthropicParams as moonshot } from '../../../providers/moonshot';
 import type { ChatStreamPayload, GenerateObjectPayload, OpenAIChatMessage } from '../../../types';
@@ -120,6 +120,10 @@ describe('tool call IDs of another provider', () => {
   it.each([
     ['kimi-latest', 'claude-sonnet-5-5', 'functions_x2e_search_x3a_0'],
     ['my-model', 'kimi-k2.6', 'functions.search:0'],
+    // An endpoint ID names no model, so the name it was mapped from decides
+    ['kimi-k2.6', 'ep-20261224-abc', 'functions.search:0'],
+    ['kimi-k2.5', 'k3', 'functions.search:0'],
+    ['my-model', 'ep-20261224-abc', 'functions_x2e_search_x3a_0'],
   ])('follows the model a channel maps %s to', async (model, mapped, id) => {
     const request = await send(payload(step('functions.search:0'), model), {
       modelIdMapping: { [model]: mapped },
@@ -128,6 +132,24 @@ describe('tool call IDs of another provider', () => {
     expect(request.model).toBe(mapped);
     expect(callIds(request)).toEqual([id]);
     expect(answers(request)).toEqual({ [id]: 'result of functions.search:0' });
+  });
+
+  it.each([
+    ['kimi-latest', 'claude-sonnet-5-5', 'functions_x2e_search_x3a_0'],
+    ['kimi-k2.6', 'ep-20261224-abc', 'functions.search:0'],
+  ])('follows the model a channel maps %s to for structured output', async (model, mapped, id) => {
+    const runtime = new LobeAnthropicAI({ apiKey: 'test', modelIdMapping: { [model]: mapped } });
+    const create = vi
+      .spyOn(runtime.client.messages, 'create')
+      .mockResolvedValue({ content: [] } as never);
+    await runtime.generateObject({
+      messages: step('functions.search:0'),
+      model,
+      schema: { name: 'answer', schema: { properties: {}, type: 'object' } },
+    } as unknown as GenerateObjectPayload);
+
+    expect(create.mock.calls[0][0].model).toBe(mapped);
+    expect(callIds(create.mock.calls[0][0])).toEqual([id]);
   });
 
   it('follows the model that structured output is requested from', async () => {

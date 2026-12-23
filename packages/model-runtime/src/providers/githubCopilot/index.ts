@@ -232,7 +232,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           ...(rest as ChatStreamPayload),
           // The Messages API reads only `effort`; map the unified `reasoning_effort` like the Anthropic adapter.
           effort: resolveAnthropicEffort(model, rest.effort, rest.reasoning_effort),
-          messages: withAcceptedToolUseIds((rest as ChatStreamPayload).messages, model),
+          messages: withAcceptedToolUseIds((rest as ChatStreamPayload).messages, model, model),
           model,
         });
 

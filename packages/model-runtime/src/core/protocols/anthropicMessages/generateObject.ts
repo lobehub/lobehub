@@ -60,7 +60,7 @@ export const buildAnthropicGenerateObjectRequest = async (
   const anthropicMessages = stripUnsupportedClaudeAssistantPrefill(
     config?.requestModel ?? model,
     await buildAnthropicMessages(
-      withAcceptedToolUseIds(user_messages, config?.requestModel ?? model),
+      withAcceptedToolUseIds(user_messages, model, config?.requestModel ?? model),
     ),
   );
 

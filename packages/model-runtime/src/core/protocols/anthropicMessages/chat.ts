@@ -61,7 +61,10 @@ export const chatViaMessages = async (
   );
   const { body: postPayload, headers } = await prepareAnthropicToolChanges(
     runtime,
-    { ...anchored, messages: withAcceptedToolUseIds(anchored.messages, requestModel) },
+    {
+      ...anchored,
+      messages: withAcceptedToolUseIds(anchored.messages, payload.model, requestModel),
+    },
     options,
     build,
   );

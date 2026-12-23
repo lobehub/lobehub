@@ -18,17 +18,19 @@ export const toAnthropicToolUseId = (id: string) =>
  * endpoint it gets its IDs back unchanged. `k2p5` is Kimi Coding Plan's alias.
  */
 const isKimiModel = (model: string) => /kimi|moonshot|^k\d+p\d+$/i.test(model);
+const isClaudeModel = (model: string) => /claude/i.test(model);
 
 /**
  * The messages with tool call IDs the model accepts, on the calls and on the
- * results that answer them. `requestModel` is the model the endpoint is asked
- * for, after a channel's model mapping.
+ * results that answer them. A channel can map `model` to another `requestModel`,
+ * which decides unless it names neither family, as an endpoint ID (`ep-…`) does.
  */
 export const withAcceptedToolUseIds = (
   messages: OpenAIChatMessage[],
+  model: string,
   requestModel: string,
 ): OpenAIChatMessage[] =>
-  isKimiModel(requestModel)
+  isKimiModel(requestModel) || (isKimiModel(model) && !isClaudeModel(requestModel))
     ? messages
     : messages.map((message) => ({
         ...message,

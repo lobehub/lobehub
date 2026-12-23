@@ -329,7 +329,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     const postMessages = stripUnsupportedClaudeAssistantPrefill(
       this.resolveModelId(model),
       await buildAnthropicMessages(
-        withAcceptedToolUseIds(user_messages, this.resolveModelId(model)),
+        withAcceptedToolUseIds(user_messages, model, this.resolveModelId(model)),
         { enabledContextCaching, imageBudget: BEDROCK_INLINE_IMAGE_BUDGET },
       ),
     );
