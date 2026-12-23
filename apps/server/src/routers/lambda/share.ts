@@ -10,7 +10,7 @@ import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { buildSharedAgentData } from '@/server/services/agentShare/sharedAgentData';
 
-import { assertAgentShareEnabled } from './_helpers/agentShareFeatureGate';
+import { assertAgentShareVisitorEnabled } from './_helpers/agentShareFeatureGate';
 import { sharedTopicText } from './_helpers/sharedTopicText';
 
 const log = debug('lobe-server:router:share');
@@ -78,7 +78,7 @@ export const shareRouter = router({
     .use(serverDatabase)
     .input(z.object({ slugOrId: z.string().trim().min(1) }))
     .query(async ({ input, ctx }): Promise<SharedAgentData> => {
-      assertAgentShareEnabled();
+      assertAgentShareVisitorEnabled();
 
       const share = await AgentShareModel.findBySlugOrId(ctx.serverDB, input.slugOrId);
 

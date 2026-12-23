@@ -7,9 +7,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@lobechat/business-const', () => mocks.businessConst);
 
-const { assertAgentShareEnabled } = await import('../agentShareFeatureGate');
+const { assertAgentShareVisitorEnabled } = await import('../agentShareFeatureGate');
 
-describe('assertAgentShareEnabled', () => {
+describe('assertAgentShareVisitorEnabled', () => {
   beforeEach(() => {
     mocks.businessConst.ENABLE_BUSINESS_FEATURES = true;
   });
@@ -17,10 +17,12 @@ describe('assertAgentShareEnabled', () => {
   it('rejects on deployments without business features', () => {
     mocks.businessConst.ENABLE_BUSINESS_FEATURES = false;
 
-    expect(() => assertAgentShareEnabled()).toThrow(expect.objectContaining({ code: 'FORBIDDEN' }));
+    expect(() => assertAgentShareVisitorEnabled()).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN' }),
+    );
   });
 
   it('admits every user of a deployment with business features', () => {
-    expect(() => assertAgentShareEnabled()).not.toThrow();
+    expect(() => assertAgentShareVisitorEnabled()).not.toThrow();
   });
 });
