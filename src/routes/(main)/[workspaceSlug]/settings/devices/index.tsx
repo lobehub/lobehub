@@ -1,7 +1,7 @@
 'use client';
 
-import { memo, useState } from 'react';
-import { useParams } from 'react-router';
+import { memo, useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 
 import { DeviceConnectModal, DeviceDetailPage, DeviceManager } from '@/features/DeviceManager';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -16,7 +16,19 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 const WorkspaceDevicesSetting = memo(() => {
   const [open, setOpen] = useState(false);
   const { sub: deviceId } = useParams<{ sub?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useWorkspaceAwareNavigate();
+
+  // Deep link from desktop auto-enroll limit notices: open the workspace
+  // connect modal directly into its full-quota upgrade/manage gate.
+  useEffect(() => {
+    if (!searchParams.get('connect') || deviceId) return;
+
+    setOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('connect');
+    setSearchParams(next, { replace: true });
+  }, [deviceId, searchParams, setSearchParams]);
 
   if (deviceId)
     return (

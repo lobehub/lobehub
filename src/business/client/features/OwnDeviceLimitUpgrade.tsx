@@ -1,6 +1,8 @@
 interface OwnDeviceLimitUpgradeProps {
   /** Which pool is full: the user's own devices, or the active workspace's. */
   scope: 'personal' | 'workspace';
+  /** Button size when the upgrade action is rendered as a button (default `'small'`). */
+  size?: 'large' | 'middle' | 'small';
 }
 
 /**

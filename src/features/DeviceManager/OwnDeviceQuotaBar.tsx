@@ -8,10 +8,10 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import OwnDeviceLimitUpgrade from '@/business/client/features/OwnDeviceLimitUpgrade';
-import { useClientDataSWR } from '@/libs/swr';
-import { deviceService } from '@/services/device';
 
-export const OWN_DEVICE_QUOTA_KEY = 'device/ownDeviceQuota';
+import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
+
+export { OWN_DEVICE_QUOTA_KEY } from './useOwnDeviceQuota';
 
 const styles = stylex.create({
   bar: {
@@ -37,11 +37,9 @@ interface OwnDeviceQuotaBarProps {
  */
 const OwnDeviceQuotaBar = memo<OwnDeviceQuotaBarProps>(({ scope }) => {
   const { t } = useTranslation('setting');
-  const { data } = useClientDataSWR([OWN_DEVICE_QUOTA_KEY, scope], () =>
-    deviceService.getOwnDeviceQuota(scope),
-  );
+  const { data } = useOwnDeviceQuota(scope);
 
-  if (!data || data.limit === null || data.count < data.limit) return null;
+  if (!isOwnDeviceQuotaFull(data)) return null;
 
   const usageKey =
     scope === 'workspace' ? 'devices.ownQuota.workspaceUsage' : 'devices.ownQuota.usage';

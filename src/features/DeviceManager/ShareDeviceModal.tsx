@@ -28,7 +28,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
 import { densityVars } from '@/styles/densityVars';
 
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { type DeviceShareErrorView, getDeviceShareErrorView } from './deviceActionError';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -200,6 +200,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       }
 
       refreshDeviceList();
+      void refreshOwnDeviceQuota();
       setCompletion({ name: target.name, slug: target.slug });
       setStep('done');
     } catch (error) {
