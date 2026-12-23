@@ -22,9 +22,11 @@ const LockStatusBanner = memo(() => {
   const { t } = useTranslation('file');
   const lockHealth = usePageEditorStore((s) => s.lockHealth);
   const isWorkspacePage = usePageEditorStore((s) => s.isWorkspacePage);
+  // A room page's connectivity is the room's (EditingIndicator); its lease is not the user's concern.
+  const inRoom = usePageEditorStore((s) => !!s.collab);
   const isLockedByOther = usePageLockedByOther();
 
-  if (!isWorkspacePage) return null;
+  if (!isWorkspacePage || inRoom) return null;
   if (!lockHealth || lockHealth === 'healthy') return null;
   // Yield to LockedAlert when another member also has the lock — that surface
   // already explains the situation; double-banners are visual noise.
