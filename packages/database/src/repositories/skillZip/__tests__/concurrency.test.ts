@@ -12,11 +12,13 @@ const repository = new SkillZipRepository(serverDB);
 
 const userId = 'skill-zip-concurrency-user';
 const skillId = 'skill-zip-concurrency-skill';
-const key = 'skills/zip/shared.zip';
+// Specific to this file: other suites leave `global_files` rows in the shared database.
+const hash = 'skill-zip-concurrency-package';
+const key = `skills/zip/${hash}.zip`;
 const zip = {
   creator: userId,
   fileType: 'application/zip',
-  hashId: 'shared',
+  hashId: hash,
   size: 1,
   url: key,
 };
