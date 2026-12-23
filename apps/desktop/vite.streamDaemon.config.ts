@@ -47,7 +47,12 @@ export default defineConfig(async ({ mode }) => {
     define: { ...processEnvDefine },
     plugins: [viteOsPlatformResolve()],
     publicDir: false,
-    resolve: { alias: mainProcessAlias },
+    // Node builds, as for the main process: ws's browser entry only throws.
+    resolve: {
+      alias: mainProcessAlias,
+      conditions: ['node'],
+      mainFields: ['module', 'jsnext:main', 'jsnext'],
+    },
     root: __dirname,
   } satisfies UserConfig;
 });
