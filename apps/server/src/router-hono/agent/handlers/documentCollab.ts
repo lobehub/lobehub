@@ -8,7 +8,10 @@ import { FileS3, FileTooLargeError } from '@/server/modules/S3';
 import { getDocumentCharLimitErrorData } from '@/server/services/document/writeLimit';
 import { persistPageState, resolveRoomAccess } from '@/server/services/pageCollab';
 import type { PageCollabCrdt } from '@/server/services/pageCollab/crdt';
-import { PageProjectionRejectedError } from '@/server/services/pageCollab/persist';
+import {
+  PageProjectionRejectedError,
+  PageRoomNotAllowedError,
+} from '@/server/services/pageCollab/persist';
 import { fromBase64 } from '@/server/services/pageCollab/roomClient';
 import { buildPageSeed, getPageRoomStatus } from '@/server/services/pageCollab/seed';
 
@@ -19,7 +22,12 @@ export async function documentAccess(c: Context): Promise<Response> {
   const userId = c.req.query('userId');
   if (!documentId || !userId) return c.json({ error: 'documentId and userId are required' }, 400);
 
-  const access = await resolveRoomAccess(await getServerDB(), userId, documentId);
+  const access = await resolveRoomAccess(
+    await getServerDB(),
+    userId,
+    documentId,
+    roomCrdtOfRequest(c),
+  );
   return c.json({ access });
 }
 
@@ -249,6 +257,9 @@ export async function documentProjection(c: Context): Promise<Response> {
     return c.json({ ok: true });
   } catch (error) {
     log('projection failed for %s (epoch %s): %O', documentId, epoch, error);
+    if (error instanceof PageRoomNotAllowedError) {
+      return c.json({ code: 'ROOM_NOT_ALLOWED', error: error.message }, 403);
+    }
     if (error instanceof PageProjectionRejectedError) {
       return c.json({ code: 'PROJECTION_REJECTED', error: error.message }, 409);
     }

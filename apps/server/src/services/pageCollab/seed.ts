@@ -82,7 +82,7 @@ export const buildPageSeed = async (
     );
     try {
       if (stored.title) seed.setTitle(stored.title);
-      return { status: 'ok', update: seed.encodeState(), workspaceId };
+      return { status: 'ok', update: seed.encodeSeed(), workspaceId };
     } finally {
       seed.destroy();
     }

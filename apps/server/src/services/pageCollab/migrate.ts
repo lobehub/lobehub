@@ -31,7 +31,7 @@ export const movePageToLoro = async (db: LobeChatDatabase, documentId: string) =
 
   const room = createPageRoomClient();
   if (room) {
-    const { pending } = await room.dropRoom(documentId, 'yjs');
+    const { pending } = await room.dropRoom(documentId, 'yjs', { reason: 'moved' });
     if (pending) throw new PageMoveBusyError(documentId);
   }
   await model.setCollabCrdt(documentId, 'loro');

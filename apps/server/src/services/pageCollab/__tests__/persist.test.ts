@@ -5,7 +5,7 @@ import * as Y from 'yjs';
 
 import { openPageFork, PAGE_META_KEY } from '../fork';
 import { openLoroPageFork } from '../loroFork';
-import { PageProjectionRejectedError, persistPageState } from '../persist';
+import { PageProjectionRejectedError, PageRoomNotAllowedError, persistPageState } from '../persist';
 import { emptyEditorData } from '../seed';
 
 const { redisStore, roomStates, store } = vi.hoisted(() => ({
@@ -262,8 +262,31 @@ describe('persistPageState across rooms', () => {
 
     await expect(
       persistPageState({} as any, 'doc_1', await roomOf('stale yjs\n'), { saveSource: 'autosave' }),
-    ).rejects.toBeInstanceOf(PageProjectionRejectedError);
+    ).rejects.toBeInstanceOf(PageRoomNotAllowedError);
     expect(store.calls).toEqual([]);
+  });
+
+  // Rolled back and forward again: the Loro room still holds the page from before the
+  // rollback, and the row took edits meanwhile. The room's next projection keeps the
+  // row's body as its own version, so those edits stay in the history.
+  it('keeps a body written while the page was away from its Loro room as its own version', async () => {
+    store.row = {
+      content: 'old\n',
+      editorData: null,
+      metadata: { collabCrdt: 'loro' },
+      title: 'Page',
+    };
+    const stale = await loroRoomOf('before the rollback\n');
+    await persistPageState({} as any, 'doc_1', stale, { crdt: 'loro', saveSource: 'autosave' });
+    store.row = {
+      ...store.row,
+      content: 'written during the rollback\n',
+      editorData: { root: { children: [], type: 'root' } },
+    };
+
+    await persistPageState({} as any, 'doc_1', stale, { crdt: 'loro', saveSource: 'autosave' });
+
+    expect(store.updates[1]).toMatchObject({ breakAutosaveWindow: true, saveSource: 'system' });
   });
 
   it('refuses a Loro room for a page that has not moved to Loro', async () => {

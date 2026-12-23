@@ -79,6 +79,20 @@ describe('documentAccess', () => {
     expect(resolveRoomAccess).not.toHaveBeenCalled();
   });
 
+  it('asks for the access of the Loro room when the room says it is one', async () => {
+    resolveRoomAccess.mockResolvedValue('edit');
+
+    await documentAccess(
+      buildContext({
+        headers: { 'X-Room-Crdt': 'loro' },
+        query: { documentId: 'doc_1', userId: 'u1' },
+      }),
+    );
+    await documentAccess(buildContext({ query: { documentId: 'doc_1', userId: 'u1' } }));
+
+    expect(resolveRoomAccess.mock.calls.map((call) => call[3])).toEqual(['loro', 'yjs']);
+  });
+
   it('returns the user access to the page', async () => {
     resolveRoomAccess.mockResolvedValue('view');
 
@@ -87,7 +101,7 @@ describe('documentAccess', () => {
     );
 
     expect(await res.json()).toEqual({ access: 'view' });
-    expect(resolveRoomAccess).toHaveBeenCalledWith({}, 'u1', 'doc_1');
+    expect(resolveRoomAccess).toHaveBeenCalledWith({}, 'u1', 'doc_1', 'yjs');
   });
 });
 
@@ -151,6 +165,16 @@ describe('documentProjection', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
+  });
+
+  it('answers 403 ROOM_NOT_ALLOWED to a Yjs room of a page that moved to Loro', async () => {
+    const { PageRoomNotAllowedError } = await import('@/server/services/pageCollab/persist');
+    persistPageState.mockRejectedValue(new PageRoomNotAllowedError('doc_1'));
+
+    const res = await project({ documentId: 'doc_1', update: '' });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ROOM_NOT_ALLOWED' });
   });
 
   it('answers 409 PROJECTION_REJECTED when the projection would erase blocks the room holds', async () => {

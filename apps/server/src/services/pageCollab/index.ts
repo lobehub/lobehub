@@ -1,11 +1,13 @@
 import { HTML_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 
+import { DocumentModel } from '@/database/models/document';
 import type { LobeChatDatabase } from '@/database/type';
 import { DocumentService } from '@/server/services/document';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 import { isSkillMarkdownDocument } from '@/utils/skillMarkdown';
 
 import { isLegacyPageCollabEnabled, isPageCollabEnabled } from './config';
+import { type PageCollabCrdt, pageCrdtOf } from './crdt';
 import { DbPageSessions } from './dbSession';
 import { RoomPageSessions } from './roomSession';
 import { type PageSessions, PageUnsupportedError, type PageWriter } from './session';
@@ -72,17 +74,38 @@ export const resolvePageAccess = async (
   return (await can('view')) ? 'view' : 'none';
 };
 
-// The gateway asks this before letting someone into a page's room.
+/**
+ * The gateway asks this before letting someone into a page's room, and again after
+ * its cache expires. `crdt` is the room asking: a Loro room tags its calls; a Yjs
+ * room sends nothing.
+ *
+ * A page that moved to Loro is stored only from its Loro room. A Yjs room an older
+ * client opens on it (a temporary one bootstraps from that client's editor, with no
+ * seed to refuse) may show the page but not take edits: nothing typed there would
+ * ever be stored.
+ */
 export const resolveRoomAccess = async (
   db: LobeChatDatabase,
   userId: string,
   documentId: string,
+  crdt: PageCollabCrdt = 'yjs',
 ): Promise<PageAccess> => {
   if (!isLegacyPageCollabEnabled()) {
     const meta = await getResourceMeta(db, 'document', documentId);
     if (!meta?.workspaceId) return 'none';
   }
-  return resolvePageAccess(db, userId, documentId);
+  const access = await resolvePageAccess(db, userId, documentId);
+  if (access !== 'edit' || crdt === 'loro') return access;
+  return (await isPageOnLoro(db, documentId)) ? 'view' : access;
+};
+
+const isPageOnLoro = async (db: LobeChatDatabase, documentId: string) => {
+  const meta = await getResourceMeta(db, 'document', documentId);
+  if (!meta) return false;
+  const row = await new DocumentModel(db, meta.userId, meta.workspaceId ?? undefined).findById(
+    documentId,
+  );
+  return pageCrdtOf(row) === 'loro';
 };
 
 export { isPageCollabEnabled } from './config';

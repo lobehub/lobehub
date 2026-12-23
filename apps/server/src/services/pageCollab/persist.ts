@@ -42,6 +42,18 @@ export class PageProjectionRejectedError extends Error {
 }
 
 /**
+ * A Yjs room on a page that moved to Loro. Answered as the gateway's
+ * `ROOM_NOT_ALLOWED`: the room is soft-deleted and its people told, instead of
+ * retrying a projection that can never be stored.
+ */
+export class PageRoomNotAllowedError extends Error {
+  constructor(documentId: string) {
+    super(`Page ${documentId} collaborates in its Loro room; this Yjs room is not stored`);
+    this.name = 'PageRoomNotAllowedError';
+  }
+}
+
+/**
  * Writes a room state to the stored page, the one place a collaborative page's
  * body reaches the `documents` row. The saved version is recorded under
  * `saveSource`, attributed to `history`.
@@ -74,6 +86,7 @@ export const persistPageState = async (
   // moved to Loro holds a stale copy; storing it would overwrite the Loro room's.
   const crdt = options.crdt ?? 'yjs';
   const pageCrdt = pageCrdtOf(row);
+  if (pageCrdt === 'loro' && crdt === 'yjs') throw new PageRoomNotAllowedError(documentId);
   if (pageCrdt !== crdt) {
     throw new PageProjectionRejectedError(
       documentId,

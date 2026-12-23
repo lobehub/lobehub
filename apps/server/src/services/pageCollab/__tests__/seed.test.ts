@@ -111,7 +111,10 @@ describe('buildPageSeed for a Loro room', () => {
     expect(seed.status).toBe('ok');
     if (seed.status !== 'ok') return;
     expect(rows.get('doc_1').metadata).toEqual({ collabCrdt: 'loro' });
-    expect(LoroDoc.fromSnapshot(seed.update).getTree('lexical').roots()).toHaveLength(1);
+    const room = LoroDoc.fromSnapshot(seed.update);
+    expect(room.getTree('lexical').roots()).toHaveLength(1);
+    // A full snapshot stores the text twice (state and history); the room's cap counts bytes.
+    expect(room.isShallow()).toBe(true);
     const projected = await projectLoroPageState(seed.update);
     expect(projected.markdown).toBe('# Plan\n\nfirst paragraph\n');
     expect(projected.title).toBe('Plan');

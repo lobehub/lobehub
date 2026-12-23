@@ -22,6 +22,8 @@ export interface RoomFork extends PageDraft {
   /** This fork's own edits, as one update for the room. */
   diff: () => Uint8Array;
   editor: HeadlessEditor;
+  /** The first state of a room: what a seed hands it. */
+  encodeSeed: () => Uint8Array;
   /** The whole room as this fork holds it. */
   encodeState: () => Uint8Array;
   hasChanges: () => boolean;
@@ -72,6 +74,7 @@ const yjsRoomCrdt: PageRoomCrdt = {
       destroy: fork.destroy,
       diff: fork.diff,
       editor: fork.editor,
+      encodeSeed: () => Y.encodeStateAsUpdate(fork.doc),
       encodeState: () => Y.encodeStateAsUpdate(fork.doc),
       hasChanges: fork.hasChanges,
       readTitle: () => readPageTitle(fork.doc),

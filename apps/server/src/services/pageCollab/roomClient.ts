@@ -105,9 +105,16 @@ export class PageRoomClient {
    * when the room still has edits its projection has not stored: the room stays
    * and its patrol drops it after the projection lands.
    */
-  async dropRoom(documentId: string, crdt: PageCollabCrdt = 'yjs'): Promise<{ pending: boolean }> {
+  async dropRoom(
+    documentId: string,
+    crdt: PageCollabCrdt = 'yjs',
+    { reason }: { reason?: 'moved' } = {},
+  ): Promise<{ pending: boolean }> {
     const url = new URL('/api/documents/room', this.baseUrl);
     url.searchParams.set('documentId', documentId);
+    // `moved`: the page lives on elsewhere, so the room tells its people the page is
+    // read-only here rather than deleted. A gateway that predates it reads a plain drop.
+    if (reason) url.searchParams.set('reason', reason);
     if (crdt === 'loro') url.searchParams.set('crdt', 'loro');
     const res = await fetch(url, { headers: this.headers(crdt), method: 'DELETE' });
     if (!res.ok) throw new Error(`Page room drop failed: ${res.status}`);

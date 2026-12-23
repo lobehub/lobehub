@@ -45,7 +45,10 @@ describe('movePageToLoro', () => {
   it('drops the Yjs room, which stores what it holds first, then marks the page', async () => {
     await movePageToLoro({} as any, 'doc_1');
 
-    expect(drops).toEqual(['DELETE https://gateway.test/api/documents/room?documentId=doc_1']);
+    // `moved`: the room tells the people still in it the page is read-only, not deleted.
+    expect(drops).toEqual([
+      'DELETE https://gateway.test/api/documents/room?documentId=doc_1&reason=moved',
+    ]);
     expect(page.metadata).toEqual({ collabCrdt: 'loro', emoji: '📄' });
   });
 

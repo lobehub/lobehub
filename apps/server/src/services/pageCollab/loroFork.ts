@@ -21,6 +21,11 @@ export interface LoroPageFork extends PageDraft {
   diff: () => Uint8Array;
   doc: LoroDoc;
   editor: HeadlessEditor;
+  /**
+   * The first state of a room: a shallow snapshot. A full snapshot of a fresh doc
+   * stores every text twice (state and history), and the room's cap counts bytes.
+   */
+  encodeSeed: () => Uint8Array;
   /** The whole room as this fork holds it, as a Loro snapshot. */
   encodeState: () => Uint8Array;
   hasChanges: () => boolean;
@@ -77,6 +82,10 @@ export const openLoroPageFork = async (
     },
     doc,
     editor,
+    encodeSeed: () => {
+      commit();
+      return doc.export({ frontiers: doc.oplogFrontiers(), mode: 'shallow-snapshot' });
+    },
     encodeState: () => {
       commit();
       return doc.export({ mode: 'snapshot' });
@@ -124,13 +133,14 @@ const countRoomBlocks = (doc: LoroDoc) =>
     .reduce((total, root) => total + (root.children()?.length ?? 0), 0);
 
 // A body someone emptied leaves deletions outside the meta map; a room whose
-// body never arrived has none. A room trimmed to a shallow snapshot no longer
-// holds its history, so whatever it holds now is taken as what people left.
+// body never arrived has none. A shallow room (its seed, or a trim) keeps only the
+// history after its shallow root; a trim only runs on a projected room, so the
+// stored page already shows what was deleted before it.
 const hasErasedBody = (state: Uint8Array) => {
   const doc = LoroDoc.fromSnapshot(state);
   try {
-    if (doc.isShallow()) return true;
-    const { changes } = doc.exportJsonUpdates();
+    const from = doc.isShallow() ? doc.shallowSinceVV() : new VersionVector(null);
+    const { changes } = doc.exportJsonUpdates(from, doc.oplogVersion());
     return changes.some((change) =>
       change.ops.some((op) => op.container !== META_CONTAINER && op.content.type === 'delete'),
     );
