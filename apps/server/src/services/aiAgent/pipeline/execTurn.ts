@@ -1,19 +1,8 @@
 import type { SandboxStorageClaim } from '@lobechat/builtin-tool-cloud-sandbox';
-import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
-import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import { buildSentAt } from '@lobechat/prompts';
-import type {
-  AgentSenderMetadata,
-  ExecAgentResult,
-  UIChatMessage,
-  UserInterventionConfig,
-} from '@lobechat/types';
-import {
-  agentShareFileAccessScope,
-  ordinaryFileAccessScope,
-  RequestTrigger,
-} from '@lobechat/types';
+import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
+import { RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -40,7 +29,6 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
 import type { ComposioService } from '@/server/services/composio';
-import { DocumentService } from '@/server/services/document';
 import {
   WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
   webhookRouteGrantKey,
@@ -50,24 +38,16 @@ import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
 import { resolveSentAt } from '../sentAt';
-import { applyShareGateToAgentConfig } from '../shareGate';
-import { resolveShareAutoAgentGrants } from '../shareGate/autoGrants';
 import { assertAgentRelayHop } from '../sourceAttribution';
-import type { ExecRunContext, InternalExecAgentParams } from '../types';
+import type { InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
 import { claimApprovalResume, tryReuseInterventionContinuation } from './approvalResume';
 import { shouldDeferOperationInit } from './deferInitGate';
 import { dispatchHeteroAgent } from './heteroDispatch';
-import {
-  buildOperationInitRequest,
-  runOperationInit,
-  toPersistedInitRequest,
-} from './operationInit';
-import { createHistoryMessagesLoader } from './operationPrep';
-import { resolveRunAgentConfig } from './resolveRunAgentConfig';
+import { toPersistedInitRequest } from './operationInit';
 import { loadResumeParentMessage } from './resumeParent';
 import { bindRunFee, claimRunFee, type RunFeeClaim, shouldHoldRunFee } from './runFee';
-import { resolveRunSettings } from './runSettings';
+import { buildRunContext, prepareRunInit, resolveRunAgent } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
@@ -130,8 +110,6 @@ export const execAgentTurn = async (
 ): Promise<ExecAgentResult> => {
   const {
     [webhookRouteGrantKey]: webhookRouteGrant,
-    additionalPluginIds,
-    exclusivePluginIds,
     agentId,
     slug,
     prompt,
@@ -151,16 +129,11 @@ export const execAgentTurn = async (
     sourceDeviceId,
     botPlatformContext,
     discordContext,
-    existingMessageIds = [],
     fileIds: attachedFileIds,
     files,
     functionTools,
     builtinTools,
     hooks,
-    instructions,
-    chatConfigOverride,
-    preserveThinkingOverride,
-    toolModeOverride,
     model: modelOverride,
     provider: providerOverride,
     stream,
@@ -179,7 +152,6 @@ export const execAgentTurn = async (
     toolChoice,
     maxSteps,
     timeLimitMs,
-    disableLocalSystem,
     initialLlmCalls,
     initialStepCount,
     signal,
@@ -200,7 +172,6 @@ export const execAgentTurn = async (
     shareGate: requestedShareGate,
     mentionedAgents,
     suppressUserMessage,
-    ephemeralUserMessage,
   } = params;
   // The moment this turn was sent, stamped on its user message as `sentAt`.
   const sentAtClock = params.sentAt ?? new Date();
@@ -307,56 +278,22 @@ export const execAgentTurn = async (
     createRunFacts({ db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId });
 
   // Stages 1–2.5 — resolve the effective agent config for this run
-  // (see `pipeline/resolveRunAgentConfig`).
+  // (see `pipeline/runInit`).
+  const agent = await resolveRunAgent(deps, params, { runFacts, throwIfExecutionAborted });
   const {
     agentConfig,
     agentSlug,
     assistantAgentId,
     autoSkillIds,
-    builtinOverrides,
     canManageAgent,
     conversationAgentId,
     disabledPluginIds,
     isPublicWorkspaceAgent,
     memberDeviceOverride,
-    persistAgentId,
     resolvedAgentId,
+    shareGate,
     shareGrantChatConfig,
-  } = await traceSendStage('agent_config', () =>
-    resolveRunAgentConfig(
-      {
-        db: deps.db,
-        includeShareVisitor: !!deps.topicModel.includesShareVisitors,
-        resolveAgentConfigOrThrow: (identifier) =>
-          deps.resolveAgentConfigOrThrow(identifier, runFacts),
-        runFacts,
-        userId: deps.userId,
-        workspaceId: deps.workspaceId,
-      },
-      {
-        appContext,
-        chatConfigOverride,
-        preserveThinkingOverride,
-        agentConfigSnapshot: params.agentConfigSnapshot,
-        snapshotFollowsCallerDevice: params.snapshotFollowsCallerDevice,
-        identifier,
-        instructions,
-        modelOverride,
-        providerOverride,
-        shareVisitorUserId: requestedShareGate?.visitorUserId,
-        throwIfExecutionAborted,
-        toolModeOverride,
-      },
-    ),
-  );
-
-  // Routed webhook delivery requires tool execution; fail fast if tools are disabled.
-  if (webhookRouteGrant && params.disableTools) throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
-
-  // Share-visitor runs must never see the creator's files/knowledge bases.
-  // Applied to the resolved config before anything downstream (knowledge
-  // flags, tools engine, context snapshot) reads it.
-  if (requestedShareGate) applyShareGateToAgentConfig(agentConfig);
+  } = agent;
 
   // Each run brings part of the agent's documents into its dedicated space, in
   // the background (see `services/agentSpace`). A share visitor runs someone
@@ -369,26 +306,6 @@ export const execAgentTurn = async (
       workspaceId: deps.workspaceId,
     });
   }
-
-  // Resolve `autoGrantAgentTools` against this run's Agent config before any
-  // stage reads the share's grants. Use `shareGrantChatConfig` so the forced
-  // Agent-mode execution upgrade does not silently widen legacy Chat shares.
-  const shareGate = requestedShareGate
-    ? await resolveShareAutoAgentGrants(requestedShareGate, {
-        agent: {
-          autoSkillIds,
-          chatConfig: shareGrantChatConfig ?? agentConfig.chatConfig,
-          createdAt: agentConfig.createdAt,
-          disabledPluginIds,
-          plugins: agentConfig.plugins,
-        },
-        db: deps.db,
-        listLobehubSkillProviderIds: async () =>
-          (await deps.getMarketService()).listLobehubSkillProviderIds(),
-        userId: deps.userId,
-        workspaceId: deps.workspaceId,
-      })
-    : undefined;
 
   // Read an existing topic from the same user-scoped facts as its model pin.
   // A bound topic stays bound even if its deployment goes offline.
@@ -733,64 +650,14 @@ export const execAgentTurn = async (
     ),
   );
   assistantMessageRef.current = turn.assistantMessageId;
-  const {
-    canUseDevice,
-    deviceAccessReason,
-    isHeteroAgent,
-    model,
-    provider,
-    requestTriggerMetadata,
-    runAttachments,
-    priorMessages,
-    selfMessageIds,
-    topicId,
-  } = turn;
+  const { isHeteroAgent, requestTriggerMetadata, runAttachments, selfMessageIds, topicId } = turn;
 
   // Shared context for the extracted execAgent pipeline stages
   // (`pipeline/*`). Built after the turn rows exist so every stage sees the
   // persisted anchors; `agentConfig` stays the same mutable object so stage
   // systemRole appends remain visible to `createOperation` below.
 
-  const runContext: ExecRunContext = {
-    agentConfig,
-    // Facts the turn resolved (builder target, project) ride on the context so
-    // every later stage — and the frozen operation origin — reads one value.
-    appContext:
-      (turn.editingAgentId && turn.editingAgentId !== appContext?.editingAgentId) ||
-      turn.projectId !== appContext?.projectId
-        ? {
-            ...appContext,
-            editingAgentId: turn.editingAgentId ?? appContext?.editingAgentId,
-            projectId: turn.projectId,
-          }
-        : appContext,
-    assistantMessageId: turn.assistantMessageId,
-    autoSkillIds,
-    botContext,
-    botPlatformContext,
-    canUseDevice,
-    deviceAccessReason,
-    disabledPluginIds,
-    discordContext,
-    model,
-    parentMessageId,
-    persistAgentId,
-    prompt,
-    provider,
-    resolvedAgentId,
-    runFacts,
-    shareGate,
-    topicEditingGroupId: turn.topicEditingGroupId,
-    topicId,
-    trigger,
-    userMessageId: turn.userMessageId,
-    // Exactly what the user row was persisted with, so every stage reads the
-    // message the way a later turn reads it back from history.
-    userMessageMetadata:
-      turn.userMessageId || params.reservedAssistantMessageId
-        ? turn.requestTriggerMetadata
-        : undefined,
-  };
+  const runContext = buildRunContext(params, agent, turn, runFacts);
 
   // Every caller that is not the plain composer (bots, group members,
   // sub-agents, evals, share visitors, …): only a plain send may answer before
@@ -883,50 +750,23 @@ export const execAgentTurn = async (
     return heteroResult;
   }
 
-  // 4. Fetch user settings (memory config + timezone)
-  const { enableExpertise, globalMemoryEnabled, uninstalledBuiltinIds, userTimezone } =
-    await traceSendStage('run_settings', () =>
-      resolveRunSettings({ agentConfig, runFacts, shareGate, workspaceId: deps.workspaceId }),
-    );
-  if (!shareGate && !exclusivePluginIds) {
-    disabledPluginIds.push(
-      ...getLegacyDisabledBuiltinSkillIds(uninstalledBuiltinIds, builtinOverrides),
-    );
-    disabledPluginIds.push(
-      ...getLegacyDisabledBuiltinToolIds(uninstalledBuiltinIds, builtinOverrides),
-    );
-  }
-  log(
-    'execAgent: globalMemoryEnabled=%s, timezone=%s',
-    globalMemoryEnabled,
-    userTimezone ?? 'default',
-  );
-
-  // History loader shared by tool discovery (media-availability probe) and
-  // the operation-prep message assembly (see `pipeline/operationPrep`).
-  const loadHistoryMessages = createHistoryMessagesLoader(
-    {
-      db: deps.db,
-      // Loads a visitor topic's history for a share run, and for a server entry
-      // point whose models were opted in to visitor topics.
-      isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,
-      messageModel: deps.messageModel,
-      userId: deps.userId,
-      workspaceId: deps.workspaceId,
-    },
-    {
-      appContext,
-      effectiveResume,
-      existingMessageIds,
-      parentMessageId,
-      // A run this start stopped may have saved more text since the turn was anchored.
-      priorMessages: params.followsStoppedRun
-        ? undefined
-        : (priorMessages as UIChatMessage[] | undefined),
+  // 4. User settings and everything the init needs (see `pipeline/runInit`).
+  const prepared = await prepareRunInit(deps, {
+    agent,
+    approval: {
+      approvalOwnerAssistantId,
+      approvedToolEntries,
+      resolvedToolResult,
+      resumeApprovalPlugin,
       resumeParentMessage,
-      selfMessageIds,
     },
-  );
+    operationTaskId,
+    params,
+    runContext,
+    runFacts,
+    throwIfExecutionAborted,
+    turn,
+  });
 
   // 15. Generate operation ID: op_{timestamp}_{agentId}_{topicId}_{random}
   const operationId =
@@ -936,94 +776,17 @@ export const execAgentTurn = async (
   await bindRunSlot(runSlot, deps.userId, operationId);
   await bindRunFee(runFee, deps.userId, operationId);
 
-  // Stages 5–18 — the run's init: the tool surface, the message/context
-  // assembly, and the human decision a resumed approval turns into the first
-  // context. One call so the same work can later run in the step-0 worker
-  // instead of on the send path.
-  const initRequest = buildOperationInitRequest({
-    additionalPluginIds,
-    taskId: operationTaskId,
-    agentSlug,
-    approvalOwnerAssistantId,
-    approvedToolEntries,
-    attachedFileIds,
-    disableLocalSystem,
-    disableSelfFeedbackIntentTool: params.disableSelfFeedbackIntentTool,
-    disableTools: params.disableTools,
-    ephemeralUserMessage,
-    evalAllowedTools: evalRuntime?.allowedTools,
-    evalConnectorSnapshots: evalRuntime?.connectorSnapshots,
-    evalMemory: evalRuntime?.memory,
-    exclusivePluginIds,
-    existingMessageIds,
-    files,
-    functionTools,
-    globalMemoryEnabled,
-    hasMentionedAgents,
-    isFixedDeviceTarget: turn.isFixedDeviceTarget,
-    localDeviceId,
-    requireDevice,
-    mentionedAgents,
-    parentMessageId,
-    prompt,
-    requestedTopicId: appContext?.topicId ?? undefined,
-    requestTrigger: requestTriggerMetadata.trigger,
-    requestedDeviceId: turn.requestedDeviceId,
-    resumeApproval,
-    resumeApprovalPlugin,
-    resumeApprovals,
-    resume,
-    resumeFromHistory: runFromHistory,
-    resumeToolResult: resolvedToolResult,
-    runAttachments,
-    selectedSkillIds,
-    selectedToolIds,
-    topicBoundDeviceId: turn.topicBoundDeviceId,
-    viewedGoal: appContext?.viewedGoal,
-  });
-
   // A plain chat send returns here and leaves the init to the step-0 worker.
   const deferInit = shouldDeferOperationInit({
     autoStart,
     hasOrchestration,
     queueRuntimeEnabled: appEnv.enableQueueAgentRuntime === true,
-    request: initRequest,
+    request: prepared.request,
     trigger,
   });
   const init: StartOperationInit = deferInit
-    ? { pendingRequest: toPersistedInitRequest(initRequest) }
-    : await traceSendStage('operation_init', () =>
-        runOperationInit(
-          {
-            agentDocumentsService: deps.agentDocumentsService,
-            agentModel: deps.agentModel,
-            bindTopicWorkingDirectory: (p) =>
-              bindTopicWorkingDirectory({ topicModel: deps.topicModel }, p),
-            composioService: deps.composioService,
-            connectorModel: deps.connectorModel,
-            connectorToolModel: deps.connectorToolModel,
-            db: deps.db,
-            getMarketService: () => deps.getMarketService(runFacts),
-            loadHistoryMessages,
-            messageModel: deps.messageModel,
-            pluginModel: deps.pluginModel,
-            readFileContent: async (fileId) =>
-              (
-                await new DocumentService(deps.db, deps.userId, deps.workspaceId).parseFile(
-                  fileId,
-                  shareGate ? agentShareFileAccessScope(shareGate) : ordinaryFileAccessScope,
-                )
-              ).content ?? undefined,
-            throwIfExecutionAborted,
-            topicModel: deps.topicModel,
-            userId: deps.userId,
-            workspaceId: deps.workspaceId,
-          },
-          runContext,
-          initRequest,
-          operationId,
-        ),
-      );
+    ? { pendingRequest: toPersistedInitRequest(prepared.request) }
+    : await prepared.run(operationId);
 
   // Claim the child slot on the supervisor's runningOperation marker LAST,
   // immediately before startup. The marker vanishes when the supervisor is
@@ -1104,7 +867,7 @@ export const execAgentTurn = async (
         clientIp,
         disabledPluginIds,
         discordContext,
-        enableExpertise,
+        enableExpertise: prepared.enableExpertise,
         additionalContexts,
         evalContext,
         evalRuntime,
@@ -1133,7 +896,7 @@ export const execAgentTurn = async (
         updateAbortedAssistantMessage,
         userAgent,
         userInterventionConfig,
-        userTimezone,
+        userTimezone: prepared.userTimezone,
         webhookRouteGrant,
       },
     ),
