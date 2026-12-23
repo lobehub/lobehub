@@ -1,0 +1,362 @@
+{
+  "expected": {
+    "codemirror/dom": 0,
+    "codemirror/headless": 0,
+    "codeblock/dom": 0,
+    "codeblock/headless": 0
+  },
+  "id": "shape-tablecell-inline-children",
+  "input": {
+    "root": {
+      "direction": null,
+      "format": "",
+      "indent": 0,
+      "version": 1,
+      "children": [
+        {
+          "direction": null,
+          "format": "",
+          "indent": 0,
+          "version": 1,
+          "children": [
+            {
+              "direction": null,
+              "format": "",
+              "indent": 0,
+              "version": 1,
+              "children": [
+                {
+                  "direction": null,
+                  "format": "",
+                  "indent": 0,
+                  "version": 1,
+                  "backgroundColor": null,
+                  "children": [
+                    {
+                      "detail": 0,
+                      "format": 0,
+                      "mode": "normal",
+                      "style": "",
+                      "text": "r0c0",
+                      "type": "text",
+                      "version": 1
+                    }
+                  ],
+                  "colSpan": 1,
+                  "headerState": 1,
+                  "rowSpan": 1,
+                  "type": "tablecell"
+                },
+                {
+                  "direction": null,
+                  "format": "",
+                  "indent": 0,
+                  "version": 1,
+                  "backgroundColor": null,
+                  "children": [
+                    {
+                      "detail": 0,
+                      "format": 0,
+                      "mode": "normal",
+                      "style": "",
+                      "text": "r0c1",
+                      "type": "text",
+                      "version": 1
+                    }
+                  ],
+                  "colSpan": 1,
+                  "headerState": 1,
+                  "rowSpan": 1,
+                  "type": "tablecell"
+                },
+                {
+                  "direction": null,
+                  "format": "",
+                  "indent": 0,
+                  "version": 1,
+                  "backgroundColor": null,
+                  "children": [
+                    {
+                      "detail": 0,
+                      "format": 0,
+                      "mode": "normal",
+                      "style": "",
+                      "text": "r0c2",
+                      "type": "text",
+                      "version": 1
+                    }
+                  ],
+                  "colSpan": 1,
+                  "headerState": 1,
+                  "rowSpan": 1,
+                  "type": "tablecell"
+                }
+              ],
+              "type": "tablerow"
+            },
+            {
+              "direction": null,
+              "format": "",
+              "indent": 0,
+              "version": 1,
+              "children": [
+                {
+                  "direction": null,
+                  "format": "",
+                  "indent": 0,
+                  "version": 1,
+                  "backgroundColor": null,
+                  "children": [
+                    {
+                      "detail": 0,
+                      "format": 0,
+                      "mode": "normal",
+                      "style": "",
+                      "text": "r1c0",
+                      "type": "text",
+                      "version": 1
+                    }
+                  ],
+                  "colSpan": 1,
+                  "headerState": 0,
+                  "rowSpan": 1,
+                  "type": "tablecell"
+                },
+                {
+                  "direction": null,
+                  "format": "",
+                  "indent": 0,
+                  "version": 1,
+                  "backgroundColor": null,
+                  "children": [
+                    {
+                      "detail": 0,
+                      "format": 0,
+                      "mode": "normal",
+                      "style": "",
+                      "text": "r1c1",
+                      "type": "text",
+                      "version": 1
+                    }
+                  ],
+                  "colSpan": 1,
+                  "headerState": 0,
+                  "rowSpan": 1,
+                  "type": "tablecell"
+                },
+                {
+                  "direction": null,
+                  "format": "",
+                  "indent": 0,
+                  "version": 1,
+                  "backgroundColor": null,
+                  "children": [
+                    {
+                      "detail": 0,
+                      "format": 0,
+                      "mode": "normal",
+                      "style": "",
+                      "text": "r1c2",
+                      "type": "text",
+                      "version": 1
+                    }
+                  ],
+                  "colSpan": 1,
+                  "headerState": 0,
+                  "rowSpan": 1,
+                  "type": "tablecell"
+                }
+              ],
+              "type": "tablerow"
+            }
+          ],
+          "colWidths": [120, 120, 120],
+          "type": "table"
+        }
+      ],
+      "type": "root"
+    }
+  },
+  "normalisations": ["trailing-paragraph"],
+  "patches": [
+    [
+      {
+        "path": ["root", "children"],
+        "set": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "detail": 0,
+                        "format": 0,
+                        "mode": "normal",
+                        "style": "",
+                        "text": "r0c0",
+                        "type": "text",
+                        "version": 1
+                      }
+                    ],
+                    "direction": null,
+                    "format": "",
+                    "indent": 0,
+                    "type": "tablecell",
+                    "version": 1,
+                    "backgroundColor": null,
+                    "colSpan": 1,
+                    "headerState": 1,
+                    "rowSpan": 1
+                  },
+                  {
+                    "children": [
+                      {
+                        "detail": 0,
+                        "format": 0,
+                        "mode": "normal",
+                        "style": "",
+                        "text": "r0c1",
+                        "type": "text",
+                        "version": 1
+                      }
+                    ],
+                    "direction": null,
+                    "format": "",
+                    "indent": 0,
+                    "type": "tablecell",
+                    "version": 1,
+                    "backgroundColor": null,
+                    "colSpan": 1,
+                    "headerState": 1,
+                    "rowSpan": 1
+                  },
+                  {
+                    "children": [
+                      {
+                        "detail": 0,
+                        "format": 0,
+                        "mode": "normal",
+                        "style": "",
+                        "text": "r0c2",
+                        "type": "text",
+                        "version": 1
+                      }
+                    ],
+                    "direction": null,
+                    "format": "",
+                    "indent": 0,
+                    "type": "tablecell",
+                    "version": 1,
+                    "backgroundColor": null,
+                    "colSpan": 1,
+                    "headerState": 1,
+                    "rowSpan": 1
+                  }
+                ],
+                "direction": null,
+                "format": "",
+                "indent": 0,
+                "type": "tablerow",
+                "version": 1
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "detail": 0,
+                        "format": 0,
+                        "mode": "normal",
+                        "style": "",
+                        "text": "r1c0",
+                        "type": "text",
+                        "version": 1
+                      }
+                    ],
+                    "direction": null,
+                    "format": "",
+                    "indent": 0,
+                    "type": "tablecell",
+                    "version": 1,
+                    "backgroundColor": null,
+                    "colSpan": 1,
+                    "headerState": 0,
+                    "rowSpan": 1
+                  },
+                  {
+                    "children": [
+                      {
+                        "detail": 0,
+                        "format": 0,
+                        "mode": "normal",
+                        "style": "",
+                        "text": "r1c1",
+                        "type": "text",
+                        "version": 1
+                      }
+                    ],
+                    "direction": null,
+                    "format": "",
+                    "indent": 0,
+                    "type": "tablecell",
+                    "version": 1,
+                    "backgroundColor": null,
+                    "colSpan": 1,
+                    "headerState": 0,
+                    "rowSpan": 1
+                  },
+                  {
+                    "children": [
+                      {
+                        "detail": 0,
+                        "format": 0,
+                        "mode": "normal",
+                        "style": "",
+                        "text": "r1c2",
+                        "type": "text",
+                        "version": 1
+                      }
+                    ],
+                    "direction": null,
+                    "format": "",
+                    "indent": 0,
+                    "type": "tablecell",
+                    "version": 1,
+                    "backgroundColor": null,
+                    "colSpan": 1,
+                    "headerState": 0,
+                    "rowSpan": 1
+                  }
+                ],
+                "direction": null,
+                "format": "",
+                "indent": 0,
+                "type": "tablerow",
+                "version": 1
+              }
+            ],
+            "direction": null,
+            "format": "",
+            "indent": 0,
+            "type": "table",
+            "version": 1,
+            "colWidths": [120, 120, 120]
+          },
+          {
+            "children": [],
+            "direction": null,
+            "format": "",
+            "indent": 0,
+            "type": "paragraph",
+            "version": 1,
+            "textFormat": 0,
+            "textStyle": ""
+          }
+        ]
+      }
+    ]
+  ],
+  "profiles": ["codemirror", "codeblock"],
+  "source": "synthetic:table cells holding text directly (pre-0.46 markdown import)"
+}
