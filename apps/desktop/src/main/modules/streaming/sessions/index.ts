@@ -1,6 +1,4 @@
-import { existsSync } from 'node:fs';
-
-import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import type { GatewayClient } from '@lobechat/device-gateway-client';
 import {
   app,
   BrowserWindow,
@@ -27,6 +25,7 @@ import { type PresenceTray, PublishingPresence } from '../consent/publishingPres
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { streamingCapabilities } from './capabilities';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
@@ -37,20 +36,6 @@ import { openViewerWindow } from './viewerWindow';
 const logger = createLogger('streaming:sessions');
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
-
-/**
- * What this machine can publish. Every Desktop can view; publishing needs macOS, and Simulators
- * need CoreSimulator (installed with Xcode).
- */
-export const streamingCapabilities = (): DeviceCapabilities => {
-  const mac = process.platform === 'darwin';
-  return {
-    streaming: {
-      desktop: mac,
-      simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
-    },
-  };
-};
 
 /**
  * The consent dialog, as a sheet on a small always-on-top window of its own so it shows over
