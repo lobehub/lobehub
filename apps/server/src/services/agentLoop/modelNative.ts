@@ -19,12 +19,23 @@ type Issue =
   | 'native_tools_disabled'
   | 'provider_retry_blocked';
 
-function localTools(mode: Mode, tools: unknown, allowed: Set<string>) {
+const searchName = /^\$?(?:web|x)_search(?:_\w+)?$/;
+
+/** The provider runs its own search inside one request. The host turns it on
+ * with `enabledSearch`, and the provider adapter then declares it. */
+function searchTool(tool: Record<string, unknown>) {
+  if (tool.type === 'builtin_function')
+    return isRecord(tool.function) && searchName.test(String(tool.function.name));
+  return typeof tool.type === 'string' && searchName.test(tool.type);
+}
+
+function localTools(mode: Mode, tools: unknown, allowed: Set<string>, search = false) {
   if (tools === undefined || tools === null) return true;
   return (
     Array.isArray(tools) &&
     tools.every((tool) => {
       if (!isRecord(tool)) return false;
+      if (search && searchTool(tool)) return true;
       if (mode === 'messages') {
         return (
           (tool.type === undefined || tool.type === 'custom') &&
@@ -52,7 +63,12 @@ export class NativePolicy {
   #allowed: Set<string>;
   #changes?: ToolChanges;
   #actual?: AnchorMode;
+  #search: boolean;
+  #searchModel: boolean;
   constructor(payload: ChatStreamPayload, changes?: ToolChanges) {
+    this.#search = payload.enabledSearch === true;
+    // These models always search. Their adapter sends the options every time.
+    this.#searchModel = !!payload.model?.includes('-search-');
     this.#allowed = new Set(payload.tools?.map(({ function: fn }) => fn.name));
     this.#changes = changes;
   }
@@ -71,9 +87,9 @@ export class NativePolicy {
     const remaining = new Set(this.#allowed);
     if (
       body.mcp_servers != null ||
-      body.web_search_options != null ||
+      (body.web_search_options != null && !this.#search && !this.#searchModel) ||
       body.container != null ||
-      !localTools(mode, body.tools, remaining)
+      !localTools(mode, body.tools, remaining, this.#search)
     )
       this.#reject('native_tools_disabled');
     if (mode === 'responses' && Array.isArray(body.input)) {
@@ -176,7 +192,18 @@ export class NativePolicy {
     throw new Error('Unnegotiated provider operation');
   }
 
+  /** A stream can report the provider's own search as a tool call. It already
+   * ran there, so it is neither a proposal nor evidence of an open call. */
+  localCalls(calls: OnFinishData['toolsCalling']) {
+    if (!this.#search) return calls;
+    return calls?.filter(
+      ({ function: { name } }) => this.#allowed.has(name) || !searchName.test(name),
+    );
+  }
+
   providerAction = () => {
+    // `validate` admits no other provider operation than the search.
+    if (this.#search) return;
     this.#issue = 'provider_action_unverified';
   };
 

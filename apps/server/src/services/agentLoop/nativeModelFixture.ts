@@ -10,7 +10,9 @@ export type Scenario =
   | 'partialHosted'
   | 'usageOnly'
   | 'length'
-  | 'combined';
+  | 'combined'
+  | 'search'
+  | 'searchFunction';
 export function reply(
   res: ServerResponse,
   provider: string,
@@ -22,8 +24,18 @@ export function reply(
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const frame = (type: string, data: object) =>
     res.write('event: ' + type + '\ndata: ' + JSON.stringify({ ...data, type }) + '\n\n');
-  const local = ['function', 'untraced', 'mixed', 'eof', 'usageOnly', 'length'].includes(scenario);
-  const remote = ['hosted', 'mixed', 'partialHosted'].includes(scenario);
+  const search = ['search', 'searchFunction'].includes(scenario);
+  const text = ['text', 'search'].includes(scenario);
+  const local = [
+    'function',
+    'untraced',
+    'mixed',
+    'eof',
+    'usageOnly',
+    'length',
+    'searchFunction',
+  ].includes(scenario);
+  const remote = search || ['hosted', 'mixed', 'partialHosted'].includes(scenario);
   const eof = ['eof', 'partialHosted'].includes(scenario);
   if (provider === 'chat') {
     const send = (payload: object) =>
@@ -62,9 +74,10 @@ export function reply(
       },
     });
     const block = (index: number, type: string) => {
+      const id = 'use_' + (call?.ordinal ?? index);
       frame('content_block_start', {
         index,
-        content_block: { id: 'use_' + (call?.ordinal ?? index), name, type, input: {} },
+        content_block: { id, name: search && !index ? 'web_search' : name, type, input: {} },
       });
       frame('content_block_delta', {
         index,
@@ -72,16 +85,17 @@ export function reply(
       });
       frame('content_block_stop', { index });
     };
-    if (scenario === 'text') {
-      frame('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-      frame('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'done' } });
-      frame('content_block_stop', { index: 0 });
-    }
     if (remote) block(0, 'server_tool_use');
+    if (text) {
+      const index = remote ? 1 : 0;
+      frame('content_block_start', { index, content_block: { type: 'text', text: '' } });
+      frame('content_block_delta', { index, delta: { type: 'text_delta', text: 'done' } });
+      frame('content_block_stop', { index });
+    }
     if (local) block(remote ? 1 : 0, 'tool_use');
     if (!eof) {
       frame('message_delta', {
-        delta: { stop_reason: scenario === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null },
+        delta: { stop_reason: text ? 'end_turn' : 'tool_use', stop_sequence: null },
         usage: { output_tokens: 3 },
       });
       if (scenario !== 'usageOnly') frame('message_stop', {});
@@ -95,7 +109,8 @@ export function reply(
       frame('response.output_item.done', { output_index: output.length, item: data });
       output.push(data);
     };
-    if (scenario === 'text') {
+    if (remote) item({ id: 'web_tool', type: 'web_search_call', status: 'completed' });
+    if (text) {
       const start = {
         id: 'msg_test',
         type: 'message',
@@ -103,9 +118,10 @@ export function reply(
         status: 'in_progress',
         content: [],
       };
-      frame('response.output_item.added', { output_index: 0, item: start });
+      const output_index = output.length;
+      frame('response.output_item.added', { output_index, item: start });
       frame('response.output_text.delta', {
-        output_index: 0,
+        output_index,
         content_index: 0,
         item_id: start.id,
         delta: 'done',
@@ -115,10 +131,9 @@ export function reply(
         status: 'completed',
         content: [{ type: 'output_text', text: 'done', annotations: [] }],
       };
-      frame('response.output_item.done', { output_index: 0, item: end });
+      frame('response.output_item.done', { output_index, item: end });
       output.push(end);
     }
-    if (remote) item({ id: 'web_tool', type: 'web_search_call', status: 'completed' });
     if (local)
       item({
         id: 'fc_' + (call?.ordinal ?? 'lookup'),
