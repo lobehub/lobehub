@@ -52,7 +52,9 @@ function failure(error: unknown, c: Context) {
               ? 400
               : error.code === 'CONFLICT' || error.code === 'PRECONDITION_FAILED'
                 ? 409
-                : 503;
+                : error.code === 'PAYLOAD_TOO_LARGE'
+                  ? 413
+                  : 503;
     if (status !== 503) return c.json({ error: error.code }, status);
     error = error.cause;
   }

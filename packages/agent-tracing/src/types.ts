@@ -22,8 +22,19 @@ export interface ExecutionSnapshot {
     | 'waiting_for_human';
   error?: { type: string; message: string };
   externalRetryCount?: number;
-  /** Immutable coverage of a segmented recording. Only final exports may be cached. */
-  loop?: { covered: number; engine: 'go-v1'; state: string; version: number };
+  /** What the Go engine recorded. Step ranges are inclusive and count from 0. */
+  loop?: {
+    covered: number;
+    engine: 'go-v1';
+    missingReason?: string;
+    /** Steps that are not part of this file. */
+    missingSteps?: [first: number, last: number][];
+    received?: number;
+    state: string;
+    /** Steps that refer to messages or parameters this file does not have. */
+    unresolvedSteps?: [first: number, last: number][];
+    version: number;
+  };
   model?: string;
   operationId: string;
   provider?: string;

@@ -43,7 +43,7 @@ describe('browser timing annotations', () => {
     expect(await recordBrowserTiming(db, 'dev', owner, id, timing)).toBe(false);
     const [stored] = await db.select().from(agentOperations).where(eq(agentOperations.id, id));
     expect(stored.updatedAt).toEqual(op.updatedAt);
-    const result = await operationTiming(db, stored, { limit: 5, offset: 0 });
+    const result = await operationTiming(stored, { limit: 5, offset: 0 });
     expect(result.browser).toEqual(observed);
     expect(result.browser).not.toHaveProperty('appliedMs');
   });

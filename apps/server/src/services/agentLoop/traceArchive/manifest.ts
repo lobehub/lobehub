@@ -1,20 +1,16 @@
-import { promisify } from 'node:util';
-import { zstdDecompress } from 'node:zlib';
-
-import type { AgentTraceArchive, AgentTraceSegmentEntry } from '@lobechat/types';
 import pMap from 'p-map';
 
 import type { AgentSignalTraceEvent } from '@/server/services/agentSignal/observability/traceEvents';
 
-import { digest, type Step, type TraceObjects } from './codec';
-import { PoolIntegrityError, type PoolLink } from './pool';
+import { readVerified, type Step } from './codec';
+import { PoolIntegrityError, type PoolLink, type SegmentSlice } from './pool';
+import type { TraceObjects } from './storage';
 
-type StepEntry = AgentTraceSegmentEntry & {
-  actionId: string | null;
-  attemptId: string | null;
+type StepEntry = SegmentSlice & {
   completedAt: string;
   epoch: number;
   iterationNo: number;
+  llmCallId: string | null;
   objectKey: string;
   operationId: string;
   poolIndex?: unknown;
@@ -32,17 +28,29 @@ export type TerminalSignalEvent =
       timestamp: number;
       data: Record<string, never>;
     };
+/** Where one revision of a recording stands. */
+export interface TraceArchive {
+  cause: string | null;
+  coveredSeq: number;
+  deploymentId: string;
+  epoch: number;
+  expectedSeq: number | null;
+  missingReason: string | null;
+  operationId: string;
+  receivedSeq: number;
+  revision: number;
+  state: string;
+}
 type Document = {
   format: 2;
-  attemptCount?: number;
-  attemptPages?: Hashes;
-  archive: AgentTraceArchive;
+  archive: TraceArchive;
+  llmCallCount?: number;
+  llmCallPages?: Hashes;
   pages: Hashes;
   links: Hashes;
   versions: Hashes;
   completion?: { seq: number; events: TerminalSignalEvent[] };
 };
-const decompress = promisify(zstdDecompress);
 const pageSize = 32;
 const versionSize = 128;
 const maxBytes = 32 * 1024 * 1024;
@@ -54,14 +62,15 @@ const keyFor = (prefix: string, ref: string) => {
   return prefix + 'directory-' + ref + '.json.zst';
 };
 async function fetchObject<T>(objects: TraceObjects, root: string, ref: string): Promise<T> {
-  const bytes = await objects.getFileByteArray(keyFor(root, ref), { maxBytes: maxBytes + 65536 });
-  const body = await decompress(bytes, { maxOutputLength: maxBytes });
-  if (digest(body) !== ref) throw new PoolIntegrityError();
+  const body = await readVerified(objects, keyFor(root, ref), ref, {
+    compressed: maxBytes + 65_536,
+    raw: maxBytes,
+  });
   return JSON.parse(body.toString('utf8'));
 }
 
-/** A Go publication fixes the immutable root. Cache only the leaf pages
- * needed by the current read and verify every fetched digest. */
+/** One immutable revision of a recording. Keeps only the pages that the current
+ * read needs. Every object is checked against the digest it is named after. */
 export class TraceManifest {
   private leaves = new Map<number, Promise<Leaf>>();
   private selectedLeaves = new Set<number>();
@@ -69,7 +78,6 @@ export class TraceManifest {
     readonly objects: TraceObjects,
     readonly root: string,
     private body: Document,
-    readonly previous?: string,
   ) {}
 
   get archive() {
@@ -92,9 +100,7 @@ export class TraceManifest {
     const body = await fetchObject<Document>(objects, root, ref);
     if (body.format !== 2 || body.archive.operationId !== id || body.archive.revision !== revision)
       throw new PoolIntegrityError();
-    body.archive.expiresAt = new Date(body.archive.expiresAt);
-    if (body.archive.retryAt) body.archive.retryAt = new Date(body.archive.retryAt);
-    return new TraceManifest(objects, root, body, ref);
+    return new TraceManifest(objects, root, body);
   }
   async at(revision: number) {
     const { archive, versions } = this.body;
@@ -175,16 +181,16 @@ export class TraceManifest {
     if (end - start > 511) throw new PoolIntegrityError();
     return this.entries(Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i));
   }
-  // Attempts have an independent one-based cursor. A failed retry counts,
-  // a tool call does not. Missing observations leave holes in this cursor.
-  async attemptPage(offset: number, limit: number) {
-    const { attemptCount: count, attemptPages: pages } = this.body;
+  // Model calls have a one-based cursor of their own. There can be more of them
+  // than steps: retries and summaries count, and so do calls of a worker that
+  // died. Missing observations leave holes.
+  async llmCallPage(offset: number, limit: number) {
+    const { llmCallCount: count, llmCallPages: pages } = this.body;
     const rows: unknown[] = [];
     if (count === undefined || !pages) return { rows };
     if (
       !Number.isSafeInteger(count) ||
       count < 0 ||
-      count > this.archive.coveredSeq ||
       !Number.isSafeInteger(offset) ||
       offset < 0 ||
       !Number.isSafeInteger(limit) ||
