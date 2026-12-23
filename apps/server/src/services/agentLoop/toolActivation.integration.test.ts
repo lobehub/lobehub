@@ -826,6 +826,17 @@ describe('scoped activation', () => {
     expect(await prompt(plan)).toContain('changed');
     expect(await prompt(plan)).toContain(described);
   });
+  it('routes a linked skill to the Skill Store the model can turn on', async () => {
+    available = ['lobe-skill-store'];
+    const { turnId } = await fixture(false, {
+      disableTools: false,
+      prompt: 'install https://github.com/acme/skills/tree/main/report',
+    });
+    const { messages: history } = (await readTurnHistory(db, turnId))!;
+    expect(history.map((item) => item.content).join('\n')).toContain(
+      '<skill url="https://github.com/acme/skills/tree/main/report" install="importSkill"',
+    );
+  });
   it('does not activate a hidden or unsupported tool and skips empty revisions', async () => {
     const { invoke, sync, bundle } = await start('activateTools', {
       identifiers: ['denied'],
