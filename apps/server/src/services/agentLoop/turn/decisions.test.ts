@@ -21,7 +21,12 @@ import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, parse, scope, seed } from '../host/host.testHelper';
 import { loadOperation } from '../host/operation';
-import { carryOutResolution, type DecisionRequest, sendDecisions } from './decisions';
+import {
+  carryOutResolution,
+  type DecidedAction,
+  type DecisionRequest,
+  sendDecisions,
+} from './decisions';
 import type { SignalInit } from './services';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
@@ -165,7 +170,18 @@ describe('sendDecisions', () => {
       await expect(decide(action as never, answered(status))).rejects.toBeInstanceOf(
         HumanApprovalAlreadyResolvedError,
       );
-    const stop = { terminalStatus: 'stopped', type: 'stop' } as never;
+    const card = { batchId: 'batch', operationId: ids.turn, status: 'pending' };
+    await db
+      .update(messagePlugins)
+      .set({ intervention: card as never })
+      .where(eq(messagePlugins.id, ids.tool));
+    const stop: DecidedAction = {
+      batchId: 'batch',
+      terminalStatus: 'stopped',
+      toolMessageIds: [ids.tool],
+      topicId: ids.topic,
+      type: 'stop',
+    };
     const [value] = sent(await decide(stop, answered(SignalStatus.TURN_ENDED)));
     expect(value).toMatchObject({ reason: 'user_stopped', signalId: 'decision:resolution:stop' });
     await expect(decide(stop, answered(SignalStatus.UNSPECIFIED))).rejects.toThrow('did not take');

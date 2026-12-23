@@ -25,13 +25,13 @@ import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
 
 import { endRunMeter } from '../../agentRuntime/runMeterReport';
-import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
 import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
 import { releaseHeteroSteers } from '../steerQueue/hetero';
 import {
   InterventionContinuationTopicConflictError,
   StopPendingApprovalRejectedError,
 } from './errors';
+import { settleStoppedBatch } from './stoppedBatch';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -432,119 +432,28 @@ export class InterventionController {
     const { approvalResolutionRequestId, batchId, operationId, toolMessageIds, topicId } = params;
 
     const operation = await this.deps.agentOperationModel.findById(operationId);
-    if (
-      !operation ||
-      (!isTurn(operationId) && !!operation.metadata?.loop) ||
-      operation.topicId !== topicId ||
-      (operation.status !== 'waiting_for_human' && operation.status !== 'interrupted')
-    ) {
+    if (!operation || (!isTurn(operationId) && !!operation.metadata?.loop))
       throw new StopPendingApprovalRejectedError(
         'not_parked_owner',
         'stopPendingApproval: operation is not the parked owner of this topic',
       );
-    }
-
-    // Validate identity and complete sealed-batch membership before the atomic
-    // claim. The caller cannot stop a hand-picked subset or a stale batch from
-    // another parked operation.
-    const targets: { alreadyClaimed: boolean; id: string }[] = [];
-    for (const toolMessageId of toolMessageIds) {
-      const message = await this.deps.messageModel.findById(toolMessageId);
-      if (!message) {
-        throw new StopPendingApprovalRejectedError(
-          'tool_message_not_found',
-          `stopPendingApproval: tool message not found: ${toolMessageId}`,
-        );
-      }
-      if (message.role !== 'tool') {
-        throw new StopPendingApprovalRejectedError(
-          'not_tool_message',
-          `stopPendingApproval.toolMessageIds must point at role='tool' messages, got role='${message.role}'`,
-        );
-      }
-      if (message.topicId !== topicId) {
-        throw new StopPendingApprovalRejectedError(
-          'topic_mismatch',
-          'stopPendingApproval: topicId does not match the target tool message',
-        );
-      }
-      const plugin = await this.deps.messageModel.findMessagePlugin(toolMessageId);
-      const intervention = plugin?.intervention;
-      if (
-        !intervention ||
-        intervention.operationId !== operationId ||
-        intervention.batchId !== batchId
-      ) {
-        throw new StopPendingApprovalRejectedError(
-          'not_in_batch',
-          'stopPendingApproval: target is not in the requested batch',
-        );
-      }
-      const alreadyClaimed =
-        intervention.status === 'aborted' &&
-        Boolean(approvalResolutionRequestId) &&
-        intervention.resolutionRequestId === approvalResolutionRequestId;
-      if (intervention.status !== 'pending' && !alreadyClaimed) {
-        throw new HumanApprovalAlreadyResolvedError(toolMessageId);
-      }
-      targets.push({ alreadyClaimed, id: toolMessageId });
-    }
-
-    const fullBatchIds = (await this.deps.messageModel.listMessagePluginsByTopic(topicId))
-      .filter(
-        (plugin) =>
-          plugin.intervention?.operationId === operationId &&
-          plugin.intervention?.batchId === batchId,
-      )
-      .map(({ id }) => id)
-      .sort();
-    const requestedIds = targets.map(({ id }) => id).sort();
-    if (
-      fullBatchIds.length !== requestedIds.length ||
-      fullBatchIds.some((id, index) => id !== requestedIds[index])
-    ) {
-      throw new StopPendingApprovalRejectedError(
-        'incomplete_batch',
-        'stopPendingApproval: targets must cover the complete sealed batch',
-      );
-    }
-
-    const alreadyClaimedCount = targets.filter(({ alreadyClaimed }) => alreadyClaimed).length;
-    // The batch is claimed in one transaction, so a partial claim is corrupted
-    // state rather than a race the caller lost: it stays a server fault.
-    if (alreadyClaimedCount !== 0 && alreadyClaimedCount !== targets.length) {
-      throw new Error('stopPendingApproval: batch has a partial resolution claim');
-    }
-    if (operation.status === 'interrupted' && alreadyClaimedCount !== targets.length) {
-      throw new StopPendingApprovalRejectedError(
-        'unsettled_batch_members',
-        'stopPendingApproval: interrupted operation has unsettled batch members',
-      );
-    }
 
     if (isTurn(operationId)) {
       await sendDecisions(turnServices(this.deps.db), {
-        action: { terminalStatus: 'stopped', type: 'stop' },
+        action: { batchId, terminalStatus: 'stopped', toolMessageIds, topicId, type: 'stop' },
         actorId: this.deps.userId,
         operation,
-        resolutionId: approvalResolutionRequestId ?? operationId,
+        resolutionId: approvalResolutionRequestId,
       });
       return { operationId, settledToolMessageIds: toolMessageIds, success: true };
     }
 
-    await this.deps.messageModel.resolveHumanApproval(
-      targets.map((target) => ({
-        content: STOPPED_TOOL_CONTENT,
-        id: target.id,
-        intervention: {
-          ...(approvalResolutionRequestId && {
-            resolutionRequestId: approvalResolutionRequestId,
-          }),
-          status: 'aborted',
-        },
-      })),
-      { publishResult: true },
-    );
+    await settleStoppedBatch(this.deps.messageModel, operation, {
+      approvalResolutionRequestId,
+      batchId,
+      toolMessageIds,
+      topicId,
+    });
 
     // Read before the interrupt retires the runtime snapshot.
     const groupMember = await this.deps.agentRuntimeService.loadGroupMemberBridge(operationId);
@@ -573,13 +482,13 @@ export class InterventionController {
 
     log(
       'stopPendingApproval: settled %d tool message(s), retired operation %s',
-      targets.length,
+      toolMessageIds.length,
       operationId,
     );
 
     return {
       operationId,
-      settledToolMessageIds: targets.map((t) => t.id),
+      settledToolMessageIds: toolMessageIds,
       success: true,
     };
   }

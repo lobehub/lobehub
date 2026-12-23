@@ -13,6 +13,8 @@ import { agentOperations } from '@/database/schemas';
 import type { Approval } from '@/server/modules/AgentLoop/proto/input_pb';
 import { type DecisionSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
+import { StopPendingApprovalRejectedError } from '../../aiAgent/intervention/errors';
+import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';
 import { closeReviews } from '../host/approvals';
 import { type HostOperation, isEnded } from '../host/operation';
 import { controlResult } from '../host/resultControl';
@@ -44,7 +46,13 @@ export type DecidedAction =
       rejectionReason?: string;
       type: 'resume_tool_result';
     }
-  | { terminalStatus: 'cancelled' | 'stopped'; type: 'stop' };
+  | {
+      batchId: string;
+      terminalStatus: 'cancelled' | 'stopped';
+      toolMessageIds: string[];
+      topicId: string;
+      type: 'stop';
+    };
 
 export interface DecisionRequest {
   action: DecidedAction;
@@ -52,8 +60,8 @@ export interface DecisionRequest {
   /** Settings for the later calls of the turn, as the previous continuation got them. */
   approval?: Approval;
   operation: HostOperation;
-  /** The same ID always decides the same way. A repeated request changes nothing. */
-  resolutionId: string;
+  /** The same ID always decides the same way. A repeated request changes nothing. Only a stop may lack one. */
+  resolutionId?: string;
 }
 
 const statusOf = (action: DecidedAction): SettledStatus => {
@@ -125,7 +133,8 @@ async function decisionsOf(
  * decision came first or the turn has ended.
  */
 export async function sendDecisions({ db, signal }: DecisionServices, request: DecisionRequest) {
-  const { action, actorId, approval, operation, resolutionId } = request;
+  const { action, actorId, approval, operation } = request;
+  const resolutionId = request.resolutionId ?? operation.id;
   const workspaceId = operation.workspaceId ?? undefined;
   const model = new MessageModel(db, operation.userId, workspaceId, undefined, {
     includeShareVisitor: true,
@@ -146,8 +155,14 @@ export async function sendDecisions({ db, signal }: DecisionServices, request: D
     throw new Error(`The turn did not take the decision: ${status}`);
   };
 
-  if (action.type === 'stop')
+  if (action.type === 'stop') {
+    // Go keeps what is on a closed card, and closes the ones left open itself.
+    await settleStoppedBatch(model, operation, {
+      ...action,
+      approvalResolutionRequestId: request.resolutionId,
+    });
     return send('stop', { case: 'stop', value: { reason: 'user_stopped' } });
+  }
   const decisions = await decisionsOf(model, request);
   for (const decision of decisions)
     await send(decision.toolMessageId!, {
@@ -182,7 +197,10 @@ export async function carryOutResolution(
       resolutionId: resolutionRequestId,
     });
   } catch (error) {
-    if (error instanceof HumanApprovalAlreadyResolvedError) {
+    if (
+      error instanceof HumanApprovalAlreadyResolvedError ||
+      error instanceof StopPendingApprovalRejectedError
+    ) {
       await rollbackAgentInterventionResolution(claim);
       // Too late for the `finished` event to close what is open again now.
       const [row] = await services.db
