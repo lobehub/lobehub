@@ -89,6 +89,8 @@ const hasTrailingTodoMutation = (messages: UIChatMessage[]) => {
 };
 
 export interface ServerCallLlmContextBuildResult {
+  /** What the message pipeline ran on. The Go engine runs it again on the same input. */
+  contextEngineInput?: Parameters<typeof serverMessagesEngine>[0];
   contextReplaySnapshot?: ContextReplaySnapshot;
   executionModel?: string;
   getToolActivationContext?: ResolveToolActivationContext;
@@ -534,6 +536,7 @@ export const buildServerCallLlmContext = async ({
   );
 
   return {
+    contextEngineInput,
     contextReplaySnapshot: ceMetadata.contextReplaySnapshot,
     sourceMessageIds: ceMetadata.sourceMessageIds,
     ...(executionModel && { executionModel }),
