@@ -2,7 +2,8 @@
 
 import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
 import type { LoopAction } from '@lobechat/types';
-import { Button, Flexbox, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Input, Text, toast } from '@lobehub/ui';
+import dayjs from 'dayjs';
 import { nanoid } from 'nanoid';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -83,6 +84,7 @@ const LoopApproval = (props: Props) => {
 const DecisionCard = ({ action, client, onSettled }: Props) => {
   const { t } = useTranslation(['chat', 'common']);
   const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState('');
   const [attempts] = useState(() => new Map<string, string>());
   const locked = useRef(false);
   const showDirectory = isLocalDeviceAction(action);
@@ -94,7 +96,14 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
     if (locked.current || Date.now() >= action.deadlineMs) return;
     if (decision === 'approve' && !canApprove) return;
     const resourceVersion = bindFile && decision === 'approve' ? action.resourceVersion : undefined;
-    const attempt = JSON.stringify([action.actionId, action.version, decision, resourceVersion]);
+    const text = decision === 'reject' ? reason.trim() : '';
+    const attempt = JSON.stringify([
+      action.actionId,
+      action.version,
+      decision,
+      resourceVersion,
+      text,
+    ]);
     const commandId = attempts.get(attempt) ?? nanoid();
     attempts.set(attempt, commandId);
     locked.current = true;
@@ -104,6 +113,7 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
         commandId,
         decision,
         ...(resourceVersion && { resourceVersion }),
+        ...(text && { text }),
         version: action.version,
       });
       announceDecision();
@@ -163,6 +173,14 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
       >
         {action.arguments}
       </pre>
+      <Input
+        aria-label={t('tool.intervention.rejectReasonPlaceholder')}
+        disabled={busy}
+        placeholder={t('tool.intervention.rejectReasonPlaceholder')}
+        size={'small'}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+      />
       <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
         <Button
           disabled={busy || !canApprove}
@@ -176,7 +194,7 @@ const DecisionCard = ({ action, client, onSettled }: Props) => {
           {t('loop.action.reject')}
         </Button>
         <Text type={'secondary'}>
-          {t('loop.action.until', { time: new Date(action.deadlineMs).toLocaleTimeString() })}
+          {t('loop.action.until', { time: dayjs(action.deadlineMs).format('MM-DD HH:mm') })}
         </Text>
       </Flexbox>
     </Flexbox>

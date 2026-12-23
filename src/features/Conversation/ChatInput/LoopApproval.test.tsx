@@ -238,6 +238,31 @@ describe('device approval', () => {
     },
   );
 
+  it('sends the typed reason with a refusal and never with an approval', async () => {
+    const decide = vi.fn();
+    render(card({ ...fixture, workingDirectory: '/projects' }, decide));
+    const reason = screen.getByRole('textbox', {
+      name: 'tool.intervention.rejectReasonPlaceholder',
+    });
+    fireEvent.change(reason, { target: { value: '  use the staging file  ' } });
+    fireEvent.click(button());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(decide.mock.calls[0][1]).not.toHaveProperty('text');
+    const reject = screen.getByRole('button', { name: 'loop.action.reject' });
+    fireEvent.click(reject);
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(decide.mock.calls[1][1]).toMatchObject({
+      decision: 'reject',
+      text: 'use the staging file',
+    });
+    // A changed reason is another command. A blank one is left out.
+    fireEvent.change(reason, { target: { value: ' ' } });
+    fireEvent.click(reject);
+    await waitFor(() => expect(decide).toHaveBeenCalledTimes(3));
+    expect(decide.mock.calls[2][1]).not.toHaveProperty('text');
+    expect(decide.mock.calls[2][1].commandId).not.toBe(decide.mock.calls[1][1].commandId);
+  });
+
   it('distinguishes an unbound directory and leaves unrelated tools alone', () => {
     const { rerender } = render(card({ ...fixture, workingDirectory: null }));
     expect(screen.getByRole('status').textContent).toBe('loop.action.directoryDefault');
