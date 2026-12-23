@@ -79,7 +79,6 @@ async function record(
     ...(workload === 'plain' ? {} : actions),
     admit: empty(),
     progress: empty(),
-    placeholder: empty(),
     start: empty(),
     acquire: empty(),
     dispatch: empty(),
@@ -142,19 +141,6 @@ async function record(
         planDigest: 'digest-' + iterationNo,
         requestKey: 'key-' + iterationNo,
       });
-      if (iterationNo > 1)
-        await measure(phases.placeholder, () =>
-          saveProgress(
-            db,
-            deployment,
-            create(SaveProgressRequestSchema, {
-              turnId,
-              epoch,
-              historyRev,
-              placeholderIteration: iterationNo,
-            }),
-          ),
-        );
       await measure(phases.dispatch, () => store.dispatch(input));
       await measure(phases.finalize, () => finalizeAttempt(db, input, 'completed', usage));
       result.attemptId = attemptId;
@@ -252,7 +238,9 @@ async function record(
       toolCalls: tool ? steps - 1 : 0,
     });
     expect(phases.admit.writesByTable).toEqual({ topics: 1, messages: 2, agent_operations: 1 });
-    expect(phases.dispatch.writes + phases.finalize.writes).toBe(0);
+    // Reserving a later request also inserts the empty answer it will fill.
+    expect(phases.dispatch.writes).toBe(steps - 1);
+    expect(phases.finalize.writes).toBe(0);
     const writes = Object.values(phases).reduce((n, phase) => n + phase.writes, 0);
     const cost = { plain: 4, tool: 9, approval: 16 }[workload];
     expect(writes).toBe(8 + cost * (steps - 1));
@@ -260,6 +248,21 @@ async function record(
     expect(phases.acquire.spine).toBe(1);
     expect(phases.dispatch.spine + phases.finalize.spine + phases.commit.spine).toBe(0);
     expect(phases.dispatch.received).toBeGreaterThan(0);
+    // A follow-up in the same topic costs no more than the send that opened it.
+    const next = empty();
+    await measure(next, () =>
+      send({
+        appContext: { topicId: 'tpc_profile' },
+        clientIds: {
+          assistantMessageId: 'msg_profile_assistant_2',
+          topicId: 'tpc_profile',
+          userMessageId: 'msg_profile_user_2',
+        },
+        commandId: 'command-2',
+        prompt: 'more',
+      }),
+    );
+    expect(next.writesByTable).toEqual(phases.admit.writesByTable);
     console.info(
       plans ? 'INSTRUMENTED_TURN' : 'TURN_PROFILE',
       JSON.stringify({

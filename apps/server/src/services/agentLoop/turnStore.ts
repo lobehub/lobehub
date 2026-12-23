@@ -39,7 +39,7 @@ import { scheduleWait } from './deadlines';
 import { connection, records } from './execution';
 import { readTool } from './execution/toolRequests';
 import { releaseWait, waitDigest } from './execution/waits';
-import { loadSpine } from './history';
+import { ensureAssistant, loadSpine } from './history';
 import type { HistoryOmissions } from './historyOmissions';
 import { releasePrefix } from './modelInput';
 import { closeIfRevoked, writeOutcome } from './outcome';
@@ -497,7 +497,14 @@ export class TurnStore {
   }
 
   async dispatch(input: StreamModelRequest) {
-    const reserved = await this.locked(input.turnId, (turn) => reserveAttempt(turn, input));
+    const reserved = await this.locked(input.turnId, async (turn) => {
+      const attempt = await reserveAttempt(turn, input);
+      // Let a page opened during this request find the answer it will fill.
+      const n = input.iterationNo;
+      if (attempt?.plan && n > 1 && n === (turn.state.completedIteration ?? 0) + 1)
+        await ensureAssistant(turn, n);
+      return attempt;
+    });
     if (!reserved) throw new PlanChanged();
     return reserved;
   }
