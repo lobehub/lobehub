@@ -1,7 +1,8 @@
 'use client';
 
 import type { ArtboardBoardView, WorkSummaryItem } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import { Surface } from '@lobehub/ui/dashboard';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode } from 'react';
@@ -21,31 +22,13 @@ const NARROW = '@container (max-width: 400px)';
 
 const styles = stylex.create({
   // The card is as wide as its thumbnails need, so one screen is not blown up to the full column.
-  card: {
-    backgroundColor: cssVar.colorBgElevated,
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    containerType: 'inline-size',
-    overflow: 'hidden',
-    padding: 8,
-    width: '100%',
-  },
+  card: { containerType: 'inline-size', width: '100%' },
   cardOne: { maxWidth: 320 },
   cardTwo: { maxWidth: 480 },
   cardThree: { maxWidth: 640 },
   clickable: {
-    backgroundColor: {
-      ':hover': cssVar.colorFillQuaternary,
-      'default': cssVar.colorBgElevated,
-    },
+    borderColor: { 'default': null, ':hover': 'var(--lobe-fill-border-strong)' },
     cursor: 'pointer',
-  },
-  info: {
-    paddingBlockEnd: 4,
-    paddingBlockStart: 12,
-    paddingInline: 4,
   },
   pending: { color: cssVar.colorText },
   ratio: (aspectRatio: number) => ({ aspectRatio }),
@@ -63,18 +46,19 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
     borderRadius: 4,
   },
+  // A bare button: the heading's own type and ellipsis come from Surface.
   title: {
     backgroundColor: 'transparent',
     borderRadius: 4,
     borderWidth: 0,
-    color: cssVar.colorText,
+    color: 'inherit',
     cursor: 'inherit',
-    flex: '1',
-    fontFamily: 'inherit',
-    fontSize: 14,
-    fontWeight: 500,
-    lineHeight: '22px',
-    minWidth: 0,
+    display: 'block',
+    font: 'inherit',
+    // Fills Surface's 32px title row without its focus ring reaching the description.
+    lineHeight: '20px',
+    marginBlock: 6,
+    maxWidth: '100%',
     overflow: 'hidden',
     padding: 0,
     textAlign: 'start',
@@ -129,7 +113,7 @@ const ArtboardWorkCard = memo<ArtboardWorkCardProps>(
     if (summary && summary.shown.length === 0) return fallback;
 
     return (
-      <div
+      <Surface
         {...sx(
           styles.card,
           WIDTHS[(summary?.shown.length ?? WIDTHS.length) - 1],
@@ -139,6 +123,35 @@ const ArtboardWorkCard = memo<ArtboardWorkCardProps>(
         aria-busy={!summary}
         aria-label={title}
         role={'group'}
+        description={
+          <>
+            {summary
+              ? t('artboard.card.boards', { count: summary.boardCount })
+              : t('artboard.title')}
+            {summary && summary.pendingCount > 0 && (
+              <>
+                {' · '}
+                <span {...stylex.props(styles.pending)}>
+                  {t('artboard.card.pending', { count: summary.pendingCount })}
+                </span>
+              </>
+            )}
+          </>
+        }
+        extra={
+          (usage || actions) && (
+            <Flexbox horizontal align={'center'} gap={8}>
+              {usage}
+              {actions}
+            </Flexbox>
+          )
+        }
+        title={
+          // Its click bubbles to the card, which gives the card a keyboard way in.
+          <button disabled={!onOpen} title={title} type={'button'} {...stylex.props(styles.title)}>
+            {data?.artboard.title || title}
+          </button>
+        }
         onClick={onOpen}
       >
         {/* The frames are pictures here: neither Tab nor a screen reader should enter them. */}
@@ -165,35 +178,7 @@ const ArtboardWorkCard = memo<ArtboardWorkCardProps>(
             ))
           )}
         </div>
-        <Flexbox gap={4} {...stylex.props(styles.info)}>
-          <Flexbox horizontal align={'center'} gap={8}>
-            {/* Its click bubbles to the card, which gives the card a keyboard way in. */}
-            <button
-              disabled={!onOpen}
-              title={title}
-              type={'button'}
-              {...stylex.props(styles.title)}
-            >
-              {data?.artboard.title || title}
-            </button>
-            {usage}
-            {actions}
-          </Flexbox>
-          <Text ellipsis fontSize={12} type={'secondary'}>
-            {summary
-              ? t('artboard.card.boards', { count: summary.boardCount })
-              : t('artboard.title')}
-            {summary && summary.pendingCount > 0 && (
-              <>
-                {' · '}
-                <span {...stylex.props(styles.pending)}>
-                  {t('artboard.card.pending', { count: summary.pendingCount })}
-                </span>
-              </>
-            )}
-          </Text>
-        </Flexbox>
-      </div>
+      </Surface>
     );
   },
 );
