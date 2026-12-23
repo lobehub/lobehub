@@ -614,6 +614,8 @@ export class KnowledgeRepo {
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
           ? this.notInKnowledgeBases(excludeKnowledgeBaseIds)
           : undefined,
+        // A page created in the library keeps its file row while it is in the agent's trash.
+        knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
       ],
       knowledgeBaseId,
       sourceFilter,

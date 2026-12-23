@@ -31,7 +31,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { documentService } from '@/services/document';
 import { fileService } from '@/services/file';
 import { useFileStore } from '@/store/file';
-import { useKnowledgeBaseStore } from '@/store/library';
+import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useTreeStore } from '@/store/tree';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -135,6 +135,7 @@ export const useFileItemDropdown = ({
     s.removeFilesFromKnowledgeBase,
     s.addFilesToKnowledgeBase,
   ]);
+  const isAgentLibrary = useKnowledgeBaseStore(knowledgeBaseSelectors.isAgentLibrary(libraryId));
   const libraries = useKnowledgeBaseListContext();
 
   const isInLibrary = !!libraryId;
@@ -247,7 +248,7 @@ export const useFileItemDropdown = ({
     }));
 
     const libraryRelatedActions = (
-      !canEditResources
+      !canEditResources || isAgentLibrary
         ? []
         : isInLibrary
           ? [
@@ -524,6 +525,7 @@ export const useFileItemDropdown = ({
       ] as FileMenuItem[]
     ).filter(Boolean);
   }, [
+    isAgentLibrary,
     addFilesToKnowledgeBase,
     appOrigin,
     activeWorkspaceId,

@@ -25,6 +25,8 @@ import { MAX_FILE_PARSE_SIZE } from '@/const/file';
 import { DocumentModel, type QueryDocumentParams } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
+import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
+import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { normalizeEditorDataDiffNodes } from '@/libs/editor/normalizeDiffNodes';
@@ -97,6 +99,7 @@ export class DocumentService {
   userId: string;
   private fileModel: FileModel;
   private documentModel: DocumentModel;
+  private agentSpaceRepositoryInstance?: AgentSpaceRepository;
   private documentHistoryServiceInstance?: DocumentHistoryService;
   private fileServiceInstance?: FileService;
   private knowledgeBaseModel: KnowledgeBaseModel;
@@ -129,6 +132,16 @@ export class DocumentService {
       documentAccessScope,
     );
     this.editLockService = new EditLockService(userId);
+  }
+
+  private get agentSpaceRepository() {
+    this.agentSpaceRepositoryInstance ??= new AgentSpaceRepository(
+      this.db,
+      this.userId,
+      this.workspaceId,
+    );
+
+    return this.agentSpaceRepositoryInstance;
   }
 
   private get fileService() {
@@ -246,6 +259,7 @@ export class DocumentService {
     // column but still checks the library exists, so a wrong id fails as
     // NOT_FOUND instead of a foreign-key violation.
     let resolvedVisibility: 'private' | 'public' | undefined = visibility;
+    let isAgentSpace = false;
     if (knowledgeBaseId) {
       const knowledgeBase = await this.knowledgeBaseModel.findById(
         knowledgeBaseId,
@@ -258,6 +272,7 @@ export class DocumentService {
         });
       }
       if (this.workspaceId) resolvedVisibility = knowledgeBase.visibility;
+      isAgentSpace = knowledgeBase.type === AGENT_SPACE_TYPE;
     }
 
     // Still before any row — including the KB mirror file — is written: a parent
@@ -313,6 +328,9 @@ export class DocumentService {
       totalLineCount,
       ...(resolvedVisibility ? { visibility: resolvedVisibility } : {}),
     });
+    // A page written into an agent's library is meant for that agent to read.
+    if (knowledgeBaseId && isAgentSpace)
+      await this.agentSpaceRepository.adopt(knowledgeBaseId, [document.id]);
 
     return document;
   }
@@ -669,7 +687,10 @@ export class DocumentService {
   }
 
   /**
-   * Delete document (recursively deletes children if it's a folder)
+   * Delete document (recursively deletes children if it's a folder).
+   *
+   * In an agent's library the document goes to that agent's trash instead, like when
+   * the agent removes it itself, so it can be restored.
    */
   async deleteDocument(id: string, options?: { restrictToCreator?: boolean }) {
     const document = await this.documentModel.findById(id);
@@ -678,6 +699,23 @@ export class DocumentService {
     // parentId FK is `set null`, so they get promoted to root instead of being
     // destroyed by a non-owner's folder delete.
     if (options?.restrictToCreator && document.userId !== this.userId) return;
+
+    // A page derived from an uploaded file goes with the file, below.
+    if (document.sourceType !== 'file' && (await this.agentSpaceRepository.trash(document))) {
+      // A trashed parent stays in place, so anything left under it would be unreachable.
+      const nested = await this.db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(
+          and(
+            eq(documents.parentId, id),
+            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+          ),
+        );
+      for (const child of nested) await this.deleteDocument(child.id, options);
+      if (document.workspaceId) dropPageRooms([id]);
+      return;
+    }
 
     // If it's a folder, recursively delete all children first
     if (document.fileType === CUSTOM_FOLDER_FILE_TYPE) {

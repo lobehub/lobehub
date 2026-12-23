@@ -201,7 +201,20 @@ export class KnowledgeBaseSearchService {
         usage: 'knowledge_base',
         workspaceId: this.workspaceId,
       });
-      return ftsSearchRepo.searchKnowledgeBaseDocuments(input.query, knowledgeIds, topK);
+      const hits = await ftsSearchRepo.searchKnowledgeBaseDocuments(
+        input.query,
+        knowledgeIds,
+        topK,
+      );
+      // The index still holds what an agent's library has in its trash.
+      const trashed = new Set(
+        await new AgentDocumentModel(
+          this.serverDB,
+          this.userId,
+          this.workspaceId,
+        ).listRevokedFromAllAgents(hits.map((hit) => hit.documentId)),
+      );
+      return hits.filter((hit) => !trashed.has(hit.documentId));
     };
 
     const [vectorResult, bm25Result] = await Promise.allSettled([vectorPath(), bm25Path()]);

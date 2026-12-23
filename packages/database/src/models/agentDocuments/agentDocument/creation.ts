@@ -11,6 +11,7 @@ import {
 } from '../../../schemas';
 import type { Transaction } from '../../../type';
 import { AGENT_SPACE_TYPE } from '../../../utils/agentSpaceOwnership';
+import { DEFAULT_AGENT_DOCUMENT_BINDING } from '../defaultBinding';
 import { normalizePolicy } from '../policy';
 import {
   AgentAccess,
@@ -68,20 +69,10 @@ export async function associate(
   const [result] = await ctx.db
     .insert(agentDocuments)
     .values({
-      accessPublic: 0,
-      accessSelf:
-        AgentAccess.EXECUTE |
-        AgentAccess.LIST |
-        AgentAccess.READ |
-        AgentAccess.WRITE |
-        AgentAccess.DELETE,
-      accessShared: 0,
+      ...DEFAULT_AGENT_DOCUMENT_BINDING,
       agentId,
       documentId,
-      policyLoad: policyLoad ?? PolicyLoad.PROGRESSIVE,
-      policyLoadFormat: DocumentLoadFormat.RAW,
-      policyLoadPosition: DocumentLoadPosition.BEFORE_FIRST_USER,
-      policyLoadRule: DocumentLoadRule.ALWAYS,
+      ...(policyLoad && { policyLoad }),
       userId: ctx.userId,
       workspaceId: ctx.workspaceId ?? null,
     })
