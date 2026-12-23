@@ -18,12 +18,23 @@ export const toolSlice = (set: Setter, get: () => ConversationStore, _api?: unkn
 
 export class ToolActionImpl {
   readonly #get: () => ConversationStore;
+  readonly #set: Setter;
 
-  constructor(_set: Setter, get: () => ConversationStore, _api?: unknown) {
-    void _set;
+  constructor(set: Setter, get: () => ConversationStore, _api?: unknown) {
     void _api;
+    this.#set = set;
     this.#get = get;
   }
+
+  /** Keep arguments edited on an approval card until its approval sends them. */
+  stageToolArguments = (toolMessageId: string, args: Record<string, unknown> | undefined): void => {
+    const { [toolMessageId]: _previous, ...others } = this.#get().stagedToolArguments;
+    this.#set(
+      { stagedToolArguments: args ? { ...others, [toolMessageId]: args } : others },
+      false,
+      'stageToolArguments',
+    );
+  };
 
   approveToolCall = async (
     toolMessageId: string,
@@ -63,6 +74,7 @@ export class ToolActionImpl {
     } else {
       await chatStore.approveToolCalling(toolMessageId, assistantGroupId, context);
     }
+    if (editedArguments) this.#get().stageToolArguments(toolMessageId, undefined);
 
     // ===== Hook: onToolCallComplete =====
     if (hooks.onToolCallComplete) {

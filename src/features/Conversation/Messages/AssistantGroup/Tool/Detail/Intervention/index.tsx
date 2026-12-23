@@ -2,7 +2,7 @@ import { getBuiltinIntervention } from '@lobechat/builtin-tools/interventions';
 import type { BuiltinRememberApproval } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { Flexbox } from '@lobehub/ui';
-import { memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useSingleton } from '@/hooks/useSingleton';
@@ -24,6 +24,7 @@ import {
 import Fallback from './Fallback';
 import KeyValueEditor from './KeyValueEditor';
 import SecurityBlacklistWarning from './SecurityBlacklistWarning';
+import { useStagedArguments } from './useStagedArguments';
 
 export type { ApprovalMode } from '@/store/user/slices/settings/selectors';
 
@@ -67,10 +68,7 @@ const Intervention = memo<InterventionProps>(
     const usesDurableServerClaim = Boolean(
       message?.pluginIntervention?.operationId && message.pluginIntervention.batchId,
     );
-    const [pendingEditedArguments, setPendingEditedArguments] = useState<
-      Record<string, unknown> | undefined
-    >();
-    const pendingEditedArgumentsRef = useRef<Record<string, unknown> | undefined>(undefined);
+    const { getStagedArguments, stageArguments, stagedArguments } = useStagedArguments(id);
 
     const beforeApproveCallbacks = useSingleton(
       () => new Map<string, () => void | Promise<void>>(),
@@ -89,8 +87,8 @@ const Intervention = memo<InterventionProps>(
     const handleBeforeApprove = useCallback(async () => {
       const callbacks = Array.from(beforeApproveCallbacks.values());
       await Promise.all(callbacks.map((cb) => cb()));
-      return usesDurableServerClaim ? pendingEditedArgumentsRef.current : undefined;
-    }, [beforeApproveCallbacks, usesDurableServerClaim]);
+      return usesDurableServerClaim ? getStagedArguments() : undefined;
+    }, [beforeApproveCallbacks, getStagedArguments, usesDurableServerClaim]);
 
     const handleCancel = useCallback(() => {
       setIsEditing(false);
@@ -103,20 +101,15 @@ const Intervention = memo<InterventionProps>(
         try {
           const newArgsString = JSON.stringify(editedObject, null, 2);
 
-          if (newArgsString !== requestArgs) {
-            if (usesDurableServerClaim) {
-              pendingEditedArgumentsRef.current = editedObject;
-              setPendingEditedArguments(editedObject);
-            } else {
-              await updatePluginArguments(toolCallId, editedObject, true);
-            }
-          }
+          const changed = newArgsString !== requestArgs;
+          if (usesDurableServerClaim) stageArguments(changed ? editedObject : undefined);
+          else if (changed) await updatePluginArguments(toolCallId, editedObject, true);
           setIsEditing(false);
         } catch (error) {
           console.error('Error stringifying arguments:', error);
         }
       },
-      [requestArgs, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [requestArgs, stageArguments, toolCallId, updatePluginArguments, usesDurableServerClaim],
     );
 
     // Callback for builtin intervention components to update arguments
@@ -124,19 +117,17 @@ const Intervention = memo<InterventionProps>(
       async (newArgs: unknown) => {
         if (!toolCallId || !canUseResource) return;
         if (usesDurableServerClaim && newArgs && typeof newArgs === 'object') {
-          const editedArguments = newArgs as Record<string, unknown>;
-          pendingEditedArgumentsRef.current = editedArguments;
-          setPendingEditedArguments(editedArguments);
+          stageArguments(newArgs as Record<string, unknown>);
           return;
         }
         await updatePluginArguments(toolCallId, newArgs, true);
       },
-      [canUseResource, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [canUseResource, stageArguments, toolCallId, updatePluginArguments, usesDurableServerClaim],
     );
 
     const parsedArgs = useMemo(
-      () => pendingEditedArguments ?? safeParseJSON(requestArgs || '') ?? {},
-      [pendingEditedArguments, requestArgs],
+      () => stagedArguments ?? safeParseJSON(requestArgs || '') ?? {},
+      [stagedArguments, requestArgs],
     );
 
     const isCustomInteraction = isCustomInteractionIdentifier(identifier, apiName);

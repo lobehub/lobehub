@@ -93,6 +93,22 @@ describe('Tool Actions', () => {
   });
 
   describe('approveToolCall', () => {
+    it('keeps the edited arguments until an approval has sent them', async () => {
+      const store = createStore({ context: chatContext() });
+      const editedArguments = { path: 'edited' };
+      const approve = () =>
+        store.getState().approveToolCall('tool-msg-1', 'group-1', { editedArguments });
+      store.getState().stageToolArguments('tool-msg-1', editedArguments);
+      store.getState().stageToolArguments('tool-msg-2', { path: 'other' });
+
+      mockApproveToolCalling.mockRejectedValueOnce(new Error('offline'));
+      await expect(approve()).rejects.toThrow('offline');
+      expect(store.getState().stagedToolArguments['tool-msg-1']).toEqual(editedArguments);
+
+      await approve();
+      expect(store.getState().stagedToolArguments).toEqual({ 'tool-msg-2': { path: 'other' } });
+    });
+
     it('should pass entire context object to ChatStore.approveToolCalling', async () => {
       const context: ConversationContext = chatContext();
 

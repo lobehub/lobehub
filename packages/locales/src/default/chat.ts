@@ -4030,6 +4030,7 @@ export default {
   'tool.intervention.skipMessage': "I'll skip this.",
   'tool.intervention.skipMessageWithReason': "I'll skip this. {{reason}}",
   'tool.intervention.submit': 'Submit',
+  'tool.intervention.submitFailed': "That didn't go through. Please try again.",
   'tool.intervention.mode.allowList': 'Allow list',
   'tool.intervention.mode.allowListDesc': 'Only automatically execute approved tools',
   'tool.intervention.mode.autoRun': 'Auto approve',
