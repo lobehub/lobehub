@@ -20,6 +20,7 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
+import { useHeteroAuthRows } from '@/features/HeterogeneousAgent/AuthMode';
 import HeteroDefaultSelection, {
   useHasHeteroDefaultSelection,
 } from '@/features/HeterogeneousAgent/DefaultSelection';
@@ -81,6 +82,7 @@ const EngineEditor = memo(() => {
     </Flexbox>
   );
 
+  const authRows = useHeteroAuthRows(agentId, canEdit);
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   const showLaunchSource = heterogeneousProvider?.type === 'claude-code';
@@ -118,6 +120,7 @@ const EngineEditor = memo(() => {
       items={[
         {
           children: [
+            ...authRows,
             ...(hasHeteroDefaults
               ? [
                   {
@@ -257,7 +260,7 @@ const EngineEditor = memo(() => {
       </Flexbox>
       {driverForm}
       {isHeterogeneous ? (
-        hasHeteroDefaults || showLaunchSource ? (
+        authRows.length > 0 || hasHeteroDefaults || showLaunchSource ? (
           heteroDefaultsForm
         ) : null
       ) : isWorkspaceAgent ? (

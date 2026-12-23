@@ -118,9 +118,9 @@ const styles = stylex.create({
     },
   },
   section: {
-    borderBlockStartColor: cssVar.colorBorderSecondary,
-    borderBlockStartStyle: 'solid',
-    borderBlockStartWidth: 1,
+    borderBlockStartColor: { ':not(:first-child)': cssVar.colorBorderSecondary, 'default': null },
+    borderBlockStartStyle: { ':not(:first-child)': 'solid', 'default': null },
+    borderBlockStartWidth: { ':not(:first-child)': 1, 'default': null },
     display: 'flex',
     flexDirection: {
       '@container (max-width: 560px)': 'column',
@@ -139,20 +139,18 @@ export interface DeviceConfigSectionsProps {
   canEdit: boolean;
   /** Whether the selected device is a Coding Plan managed machine. */
   isCodingPlan: boolean;
-  /** Whether the selected device is sleeping (affects the "takes effect on wake" hint). */
-  isSleeping?: boolean;
   onEnvChange?: (env: Record<string, string>) => Promise<void> | void;
   provider: HeterogeneousProviderConfig;
 }
 
 /**
  * Config directory (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`) and custom environment
- * variable rows rendered inside the unified Current Device card.
+ * variable rows. The config belongs to the agent, not to one machine, so the
+ * rows stay one line each until opened.
  */
 const DeviceConfigSections = ({
   canEdit,
   isCodingPlan,
-  isSleeping,
   onEnvChange,
   provider,
 }: DeviceConfigSectionsProps) => {
@@ -165,6 +163,7 @@ const DeviceConfigSections = ({
   const [dirDraft, setDirDraft] = useState(customConfigDir);
   const [savingDir, setSavingDir] = useState(false);
 
+  const [envExpanded, setEnvExpanded] = useState(false);
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [addingEnv, setAddingEnv] = useState(false);
@@ -207,6 +206,7 @@ const DeviceConfigSections = ({
     setEnvValueDraft('');
     setEnvError(null);
     setAddingEnv(true);
+    setEnvExpanded(true);
   };
 
   const openEditEnv = (key: string, value: string) => {
@@ -428,20 +428,46 @@ const DeviceConfigSections = ({
               {t('settingAgent.envPage.envVars.title')}
             </Text>
           </Flexbox>
-          <Text fontSize={12} type={'secondary'}>
-            {totalEnvCount === 0
-              ? t('settingAgent.envPage.envVars.emptyCount')
-              : managedKeys.length > 0
-                ? t('settingAgent.envPage.envVars.countWithReadonly', {
-                    count: totalEnvCount,
-                    readonlyCount: managedKeys.length,
-                  })
-                : t('settingAgent.envPage.envVars.count', { count: totalEnvCount })}
-          </Text>
         </div>
 
         <Flexbox flex={1} gap={8} style={{ minWidth: 0 }}>
-          {(managedKeys.length > 0 || customEnvEntries.length > 0) && (
+          <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
+            <Text fontSize={13} type={'secondary'}>
+              {totalEnvCount === 0
+                ? t('settingAgent.envPage.envVars.emptyCount')
+                : managedKeys.length > 0
+                  ? t('settingAgent.envPage.envVars.countWithReadonly', {
+                      count: totalEnvCount,
+                      readonlyCount: managedKeys.length,
+                    })
+                  : t('settingAgent.envPage.envVars.count', { count: totalEnvCount })}
+            </Text>
+            <Flexbox horizontal align={'center'} gap={4}>
+              {totalEnvCount > 0 && (
+                <Button
+                  aria-expanded={envExpanded}
+                  size={'small'}
+                  variant={'text'}
+                  onClick={() => {
+                    if (envExpanded) cancelEnvEdit();
+                    setEnvExpanded(!envExpanded);
+                  }}
+                >
+                  {t(
+                    envExpanded
+                      ? 'settingAgent.envPage.envVars.collapse'
+                      : 'settingAgent.envPage.envVars.expand',
+                  )}
+                </Button>
+              )}
+              {editable && !addingEnv && (
+                <Button icon={<Icon icon={PlusIcon} />} size={'small'} onClick={openAddEnv}>
+                  {t('settingAgent.envPage.envVars.add')}
+                </Button>
+              )}
+            </Flexbox>
+          </Flexbox>
+          {envExpanded && (managedKeys.length > 0 || customEnvEntries.length > 0) && (
             <div {...stylex.props(styles.envList)}>
               {managedKeys.map((key) => (
                 <div key={key} {...stylex.props(styles.envRow)}>
@@ -640,26 +666,11 @@ const DeviceConfigSections = ({
             </Flexbox>
           )}
 
-          <Flexbox horizontal align={'center'} gap={12} wrap={'wrap'}>
-            {editable && !addingEnv && (
-              <Button
-                icon={<Icon icon={PlusIcon} />}
-                size={'small'}
-                style={{ paddingInline: 4 }}
-                variant={'text'}
-                onClick={openAddEnv}
-              >
-                {t('settingAgent.envPage.envVars.add')}
-              </Button>
-            )}
+          {envExpanded && editable && (
             <Text fontSize={12} type={'secondary'}>
-              {t(
-                isSleeping
-                  ? 'settingAgent.envPage.envVars.effectOnWake'
-                  : 'settingAgent.envPage.envVars.effectOnNextRun',
-              )}
+              {t('settingAgent.envPage.envVars.effectOnNextRun')}
             </Text>
-          </Flexbox>
+          )}
         </Flexbox>
       </div>
     </>

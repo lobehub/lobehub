@@ -674,7 +674,8 @@ export default {
   // Heterogeneous agent CLI status (shown on agent profile page in integration mode)
   'heterogeneousStatus.account.label': 'Account',
   'heterogeneousStatus.apiMode.configureProvider': 'Go to provider settings',
-  'heterogeneousStatus.apiMode.localOnly': 'Available only for desktop local execution',
+  'heterogeneousStatus.apiMode.localOnly':
+    'API runs only in the desktop app on This computer. Other environments use Subscription.',
   'heterogeneousStatus.apiMode.defaultProvider': 'LobeHub',
   'heterogeneousStatus.apiMode.model': 'Model',
   'heterogeneousStatus.apiMode.modelPlaceholder': 'Select a model',
@@ -703,6 +704,8 @@ export default {
   'heterogeneousStatus.apiMode.serverDefault.unsupported':
     'The deployment provider does not expose a compatible model for this CLI.',
   'heterogeneousStatus.auth.api': 'API',
+  'heterogeneousStatus.auth.desc':
+    'Subscription uses the account signed in where it runs. API uses your provider’s key.',
   'heterogeneousStatus.auth.label': 'Auth method',
   'heterogeneousStatus.auth.subscription': 'Subscription',
   'heterogeneousStatus.command.edit': 'Edit command',
@@ -760,17 +763,9 @@ export default {
   // Heterogeneous agent — execution environment and its bound device
   'heterogeneousStatus.device.afterInstall':
     'After installing, run `{{command}}` on that device once to sign in, then check again.',
-  'heterogeneousStatus.device.detecting': 'Checking {{name}} CLI on {{device}}…',
-  'heterogeneousStatus.device.installDesc':
-    'Run one of these commands in a terminal on {{device}}:',
-  'heterogeneousStatus.device.installTitle': 'Install on {{device}}',
-  'heterogeneousStatus.device.missing':
-    'The bound device is no longer available. Choose another execution environment above.',
-  'heterogeneousStatus.device.offline': '{{device}} is offline. Check again once it reconnects.',
   'heterogeneousStatus.device.openDocs': 'Installation guide',
   'heterogeneousStatus.device.scanFailed':
     'Couldn’t check {{name}} CLI on {{device}}. Update LobeHub on that device and try again.',
-  'heterogeneousStatus.device.scanFailedTag': 'Unknown',
   'heterogeneousStatus.device.showDetails': 'Show details',
   'heterogeneousStatus.device.unavailable': '{{name}} CLI not found on {{device}}',
   'heterogeneousStatus.sandbox.desc':
@@ -1722,11 +1717,7 @@ export default {
   'settingAgent.heteroDefaults.title': 'Default model and reasoning',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
-  'settingAgent.envPage.cliAbnormalTag': 'CLI issue',
-  'settingAgent.envPage.currentDeviceTitle': 'Current device',
-  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
   'settingAgent.envPage.modes.cloud.title': 'Cloud machine',
-  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
   'settingAgent.envPage.modes.cloud.desc':
     'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
   'settingAgent.envPage.modes.sandbox.title': 'Cloud sandbox',
@@ -1736,24 +1727,6 @@ export default {
   'settingAgent.envPage.modes.device.title': 'My devices',
   'settingAgent.envPage.modes.device.desc':
     'Runs on your own computer. Pauses when offline or asleep.',
-  'settingAgent.envPage.cloud.countSummary': 'Cloud machines · {{count}}',
-  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
-  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
-  'settingAgent.envPage.cloud.manageShort': 'Manage',
-  'settingAgent.envPage.cloud.createAction': 'Create cloud machine',
-  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated cloud machine',
-  'settingAgent.envPage.cloud.emptyDesc':
-    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
-  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
-  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
-  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
-  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
-  'settingAgent.envPage.cloud.manageDetail': 'Manage',
-  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
-  'settingAgent.envPage.cloud.sleepingInline':
-    'Zero cost while sleeping, wakes on new messages or automations',
-  'settingAgent.envPage.cloud.sleepingNote':
-    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
   'settingAgent.envPage.configDir.codingPlanHint':
     'Credentials are injected by your Coding Plan; this directory stores sessions and settings.',
   'settingAgent.envPage.configDir.defaultTag': 'Default',
@@ -1762,15 +1735,11 @@ export default {
     "Leave empty or enter {{defaultPath}} to use the device's default profile directory.",
   'settingAgent.envPage.configDir.resetDefault': 'Reset to default',
   'settingAgent.envPage.configDir.title': 'Config directory',
-  'settingAgent.envPage.device.countSummary': 'My devices · {{count}}',
-  'settingAgent.envPage.device.listTitle': 'Select a connected device',
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
-  'settingAgent.envPage.device.offlineGroup': 'Offline ({{count}})',
   'settingAgent.envPage.envVars.add': 'Add variable',
   'settingAgent.envPage.envVars.count': '{{count}} vars',
   'settingAgent.envPage.envVars.countWithReadonly': '{{count}} vars · {{readonlyCount}} read-only',
   'settingAgent.envPage.envVars.effectOnNextRun': 'Takes effect on the next run',
-  'settingAgent.envPage.envVars.effectOnWake': 'Takes effect on next wake',
   'settingAgent.envPage.envVars.emptyCount': 'None',
   'settingAgent.envPage.envVars.errorEmptyKey': 'Variable name is required',
   'settingAgent.envPage.envVars.errorEmptyValue': 'Value is required',
@@ -1790,36 +1759,32 @@ export default {
   'settingAgent.envPage.envVars.showValue': 'Show value',
   'settingAgent.envPage.envVars.title': 'Environment variables',
   'settingAgent.envPage.envVars.valuePlaceholder': 'Value',
+  'settingAgent.envPage.deviceDetail': 'Device details',
+  'settingAgent.envPage.deviceOffline':
+    '{{device}} is offline. New topics can’t run until it reconnects.',
+  'settingAgent.envPage.envVars.collapse': 'Hide',
+  'settingAgent.envPage.envVars.expand': 'View',
+  'settingAgent.envPage.policyAction': 'Permissions',
+  'settingAgent.envPage.policyHint': 'Whether members can change this is set in',
+  'settingAgent.envPage.resetToDefault': 'Use workspace default',
+  'settingAgent.envPage.row.selfDesc': 'Affects only you',
+  'settingAgent.envPage.row.singleTitle': 'Runs on',
+  'settingAgent.envPage.row.workspaceDesc': 'For all members',
+  'settingAgent.envPage.runtime.desc': 'Kept when you switch devices',
+  'settingAgent.envPage.runtime.descShared': 'Shared by all members, kept when you switch devices',
+  'settingAgent.envPage.runtime.title': '{{name}} runtime',
+  'settingAgent.envPage.saved': 'New topics will run on {{name}}',
+  'settingAgent.envPage.savedFollow': 'Now following the workspace default',
+  'settingAgent.envPage.undo': 'Undo',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
   'settingAgent.envPage.workingDirectory.desc':
     'Folder where new conversations start on this device. Each conversation can still switch folders on its own.',
   'settingAgent.envPage.workingDirectory.title': 'Default working directory',
-  'settingAgent.envScope.banner.managerFixed':
-    'Fixed for everyone: members can’t change it, and nobody can pick their own.',
-  'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
-  'settingAgent.envScope.banner.self':
-    'Only your runs change. Everyone else stays on the workspace default ({{name}}).',
-  'settingAgent.envScope.banner.workspace':
-    'You’re editing the workspace default. It applies to every member who hasn’t picked Only me.',
-  'settingAgent.envScope.banner.workspaceOwnPick':
-    'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
-  'settingAgent.envScope.banner.workspaceReadOnly':
-    'Admins set this for everyone. Pick your own under Only me.',
-  'settingAgent.envScope.followDefault.desc':
-    'Now {{name}}. Follows the workspace default when it changes.',
   'settingAgent.envScope.followDefault.title': 'Same as workspace default',
-  'settingAgent.envScope.memberPolicy.off':
-    'Everyone runs on the default and only admins can change it. Only me picks are paused and come back when you turn this on.',
-  'settingAgent.envScope.memberPolicy.on':
-    'Members can change the workspace default, or pick their own under Only me.',
-  'settingAgent.envScope.memberPolicy.title': 'Members can change the environment',
   'settingAgent.envScope.privateOwner':
     'Only you use this agent for now. Once it’s published, this becomes the workspace default. If you picked this computer, it stays your Only me choice.',
-  'settingAgent.envScope.runsOn': 'Your new topics run on',
-  'settingAgent.envScope.source.default': 'Workspace default',
   'settingAgent.envScope.source.fixed': 'Fixed by admins',
-  'settingAgent.envScope.source.self': 'Only me',
   'settingAgent.envScope.tab.self': 'Only me',
   'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
