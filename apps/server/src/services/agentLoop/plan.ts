@@ -46,7 +46,7 @@ import { loopDeviceDiscovery, type projectDeviceLookup } from './deviceDiscovery
 import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
 import { afterCommit, boundEpoch, records } from './execution';
 import type { prepareExternal } from './external/plan';
-import { instructionVersion } from './frozenContext';
+import { frozenContext, instructionVersion } from './frozenContext';
 import type { Receiver } from './historyMessages';
 import { dropHistory, type HistorySnapshot, writeHistory } from './historySnapshot';
 import { interventionFor } from './intervention';
@@ -78,7 +78,7 @@ import {
   withDiscoverableTools,
 } from './toolActivation';
 import { activatedContext } from './toolAnchors';
-import { toolVariables } from './toolVariables';
+import { promptDevice, toolVariables } from './toolVariables';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
@@ -490,6 +490,10 @@ async function prepareProjection(
     selected,
     !params.shareGate && !!grants.canUseCode && agentConfig.chatConfig?.enableCodeMode === true,
   );
+  // Asks the device, so it stays out of the transaction that stores the plan.
+  const device = params.exclusivePluginIds
+    ? undefined
+    : await promptDevice(runFacts, pool.discovery, frozenContext(previous)?.device);
   const finish = async (committing: PlanDeps) => {
     const deviceDirectory = await bindDeviceDirectory(
       committing,
@@ -530,6 +534,7 @@ async function prepareProjection(
           toolVariables(
             {
               deps: committing,
+              device,
               discovery: pool.discovery,
               input,
               agentShareVisitor: visitor(params),
@@ -557,6 +562,7 @@ async function prepareProjection(
     );
     const prompt = await buildPrompt({
       deps: committing,
+      device,
       params,
       input,
       turn,

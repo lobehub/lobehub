@@ -36,7 +36,6 @@ import {
   takeLeadingSteers,
 } from '../aiAgent/steerQueue/entryFollowUpMode';
 import { unwrittenFollowUps } from '../aiAgent/steerQueue/written';
-import { composerContent } from './composerContent';
 import { renderFollowUp } from './environment';
 import { frozenIntervention } from './intervention';
 import { closeIfRevoked } from './outcome';
@@ -276,20 +275,15 @@ export async function adoptFollowUps(
   // committed message is safe even after a lease expired or the epoch changed.
   if (result.confirmed.length)
     await redisService.steerQueue.confirmWritten(result.scope, result.confirmed);
-  const content = composerContent(result.scope.userId);
   const projected = await Promise.all(
-    result.joined.map(async (item) => {
-      return create(ModelMessageSchema, {
-        content: await renderFollowUp(
-          item.id,
-          await content(item.content ?? '', item.metadata),
-          item.metadata,
-        ),
+    result.joined.map(async (item) =>
+      create(ModelMessageSchema, {
+        content: await renderFollowUp(item.id, item.content ?? '', item.metadata),
         id: item.id,
         parentId: item.parentId ?? '',
         role: 'user',
-      });
-    }),
+      }),
+    ),
   );
   return create(AdoptFollowUpsResponseSchema, { interrupt: result.interrupt, messages: projected });
 }

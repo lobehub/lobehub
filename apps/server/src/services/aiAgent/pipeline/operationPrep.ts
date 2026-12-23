@@ -3,7 +3,6 @@ import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
-import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
 import { ChannelIdentifier } from '@lobechat/const';
 import type {
@@ -55,6 +54,7 @@ import type {
 import { isWorkspaceCacheFresh, upsertWorkspaceScan } from '../workspaceInitCache';
 import { buildArtboardCommentsPrompt } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
+import { readDeviceTemplateInfo } from './deviceTemplateInfo';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
 import { persistSelectedContext } from './persistSelectedContext';
 import { buildCoordinatorHandoffContext, buildRunProjectContextPrompt } from './projectContext';
@@ -519,7 +519,6 @@ export const prepareOperation = async (
   } = input;
   const {
     activeDeviceId,
-    activeDeviceScope,
     agentPlugins,
     executionPlan,
     onlineDevices,
@@ -527,64 +526,6 @@ export const prepareOperation = async (
     toolsResult,
     tools,
   } = discovery;
-
-  // 9.4. Fetch device system info for placeholder variable replacement.
-  //
-  // Decoupled from activeDeviceId routing: pulled into a helper
-  // so the device whose info populates the template (`{{hostname}}`,
-  // `{{workingDirectory}}`, etc.) is a separate decision from the device
-  // that tool calls route to. Today they're aligned — but future policy
-  // changes (e.g., showing last-known info for an offline bound device)
-  // belong in this helper, not in the activeDeviceId resolution block.
-  const fetchDeviceSystemInfoForTemplate = async (
-    deviceId: string | undefined,
-  ): Promise<Record<string, string>> => {
-    if (!deviceId) return {};
-    try {
-      // Tool discovery already asked this device for the same answer earlier
-      // in the send window, so the run's fact reader serves it from there
-      // (it also owns the personal / workspace scoping of the lookup).
-      const systemInfo = await ctx.runFacts.deviceSystemInfo(deviceId, activeDeviceScope);
-      if (!systemInfo) return {};
-      const device = onlineDevices.find((d) => d.deviceId === deviceId);
-      log('execAgent: fetched device system info for %s', deviceId);
-      // Devices that don't report defaultShell run an older client whose
-      // runner still hardcodes cmd.exe on Windows — describe that honestly
-      // instead of the new PowerShell default.
-      const defaultShell =
-        systemInfo.defaultShell ?? (device?.platform === 'win32' ? 'cmd.exe' : '/bin/sh');
-      // Optional folders the device could not resolve must stay absent so the
-      // template falls back to '(not reported)' instead of rendering undefined.
-      const reported = {
-        arch: systemInfo.arch,
-        defaultShell,
-        desktopPath: systemInfo.desktopPath,
-        documentsPath: systemInfo.documentsPath,
-        downloadsPath: systemInfo.downloadsPath,
-        homePath: systemInfo.homePath,
-        hostname: device?.hostname ?? 'unknown',
-        musicPath: systemInfo.musicPath,
-        picturesPath: systemInfo.picturesPath,
-        platform: device?.platform ?? 'unknown',
-        // Keep the syntax guidance consistent with the shell named above —
-        // the system role references both placeholders in one sentence.
-        shellSyntaxGuidance: getShellSyntaxGuidance(defaultShell),
-        userDataPath: systemInfo.userDataPath,
-        videosPath: systemInfo.videosPath,
-        // `workingDirectory` is intentionally NOT taken from the live device
-        // query — it only reports the daemon's process.cwd() (= `/` for a
-        // Finder/Dock-launched app). The bound directory is resolved from the
-        // persisted device row in resolveWorkspaceInit and written onto
-        // deviceSystemInfo.workingDirectory at the call site below.
-      };
-      return Object.fromEntries(
-        Object.entries(reported).filter(([, value]) => value !== undefined),
-      ) as Record<string, string>;
-    } catch (error) {
-      log('execAgent: failed to fetch device system info: %O', error);
-      return {};
-    }
-  };
 
   // The independent reads below start together and are awaited where they
   // stood, so the abort checkpoints and any failure surface in the same
@@ -595,7 +536,10 @@ export const prepareOperation = async (
     return task;
   };
 
-  const deviceSystemInfoPromise = started(fetchDeviceSystemInfoForTemplate(activeDeviceId));
+  // Decoupled from activeDeviceId routing: the device whose info populates the
+  // template (`{{hostname}}`, `{{workingDirectory}}`, etc.) is a separate
+  // decision from the device that tool calls route to. Today they're aligned.
+  const deviceSystemInfoPromise = started(readDeviceTemplateInfo(ctx.runFacts, discovery));
 
   // An eval attempt reads its persona from its own Memory entries (the case
   // fixture's), never the caller's. Checking the reference sits outside the

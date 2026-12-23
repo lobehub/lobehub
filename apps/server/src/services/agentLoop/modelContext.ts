@@ -38,7 +38,7 @@ import { buildViewedTaskContextPrompt } from '../aiAgent/pipeline/viewedTaskCont
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { previewedFiles } from './compactionPolicy';
 import { bindDocumentReads } from './documentReads';
-import type { FrozenContext } from './frozenContext';
+import type { FrozenContext, PromptDevice } from './frozenContext';
 import { projectMessages } from './historyMessages';
 import { fileUrls, flattenHistory, readHistoryRows } from './historyRows';
 import { interventionFor } from './intervention';
@@ -48,6 +48,7 @@ import { toolVariables } from './toolVariables';
 
 interface PromptInput {
   deps: PlanDeps;
+  device?: PromptDevice;
   discovery?: ToolDiscoveryResult;
   eligible?: ToolDefinition[];
   input: PlanInput;
@@ -182,6 +183,7 @@ export async function buildPrompt(input: PromptInput) {
   const {
     deps,
     params,
+    device,
     input: run,
     turn,
     settings,
@@ -261,7 +263,15 @@ export async function buildPrompt(input: PromptInput) {
     operationToolSet: toolSet,
     userInterventionConfig: interventionFor(params),
     plan: { skills, execution: discovery?.executionPlan, workingDirectory },
-    binding: workingDirectory ? { device: { systemInfo: { workingDirectory } } } : undefined,
+    binding:
+      device || workingDirectory
+        ? {
+            device: {
+              id: device?.id,
+              systemInfo: { ...device?.systemInfo, ...(workingDirectory && { workingDirectory }) },
+            },
+          }
+        : undefined,
     origin: {
       agentId: restricted ? undefined : run.resolvedAgentId,
       assistantMessageId: turn.assistantMessageId,
@@ -366,6 +376,7 @@ export async function buildPrompt(input: PromptInput) {
   const context: FrozenContext = {
     anchors: anchors.map((anchor) => bindAnchor(anchor, history)),
     compression,
+    device,
     instructions: params.instructions,
     workingDirectory,
     mediaCapabilities: operationMediaCapabilities(modelMediaCapabilities ?? {}),

@@ -10,13 +10,16 @@ import {
   resolveServerConnectorFeatures,
 } from '@/server/modules/Mecha/ContextEngineering/providers';
 
+import { readDeviceTemplateInfo } from '../aiAgent/pipeline/deviceTemplateInfo';
 import type { RunSettings } from '../aiAgent/pipeline/runSettings';
 import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
+import type { PromptDevice } from './frozenContext';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
 
 interface VariablesInput {
   agentShareVisitor?: AgentShareVisitorContext;
   deps: PlanDeps;
+  device?: PromptDevice;
   discovery: ToolDiscoveryResult;
   input: PlanInput;
   /** The run uses an explicit tool list. It sees no data of the user. */
@@ -27,6 +30,19 @@ interface VariablesInput {
   workingDirectory?: string;
 }
 
+/** Ask the device once. A turn keeps the answer, so a device that goes offline
+ * or a refreshed plan does not rewrite the instructions the model already has. */
+export async function promptDevice(
+  runFacts: PlanInput['runFacts'],
+  discovery: ToolDiscoveryResult,
+  known?: PromptDevice,
+): Promise<PromptDevice | undefined> {
+  const id = discovery.activeDeviceId;
+  if (!id) return;
+  if (known?.id === id) return known;
+  return { id, systemInfo: await readDeviceTemplateInfo(runFacts, discovery) };
+}
+
 /** The values for the placeholders in the instructions of an activated tool.
  * They follow the rules of the ordinary prompt, which does not contain these
  * instructions. Read only what the text uses. Credentials come from another
@@ -35,6 +51,7 @@ export async function toolVariables(
   {
     agentShareVisitor,
     deps,
+    device,
     discovery,
     input: run,
     restricted,
@@ -112,6 +129,7 @@ export async function toolVariables(
     provider,
     timezone: settings.userTimezone,
     variables: {
+      ...device?.systemInfo,
       ...(workingDirectory && { workingDirectory }),
       ...variables,
       ...(variables.language && { locale: variables.language }),

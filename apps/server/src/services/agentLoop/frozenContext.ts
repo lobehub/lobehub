@@ -6,10 +6,18 @@ import type { operationMediaCapabilities } from '../aiAgent/pipeline/operationIn
 import { version } from './sources';
 import type { ToolAnchor } from './toolAnchors';
 
+/** The values for the placeholders in the instructions of device tools. */
+export interface PromptDevice {
+  id: string;
+  systemInfo: Record<string, string>;
+}
+
 export type FrozenContext = {
   anchors?: ToolAnchor[];
   /** Whether and at which window the history of this turn is compacted. */
   compression?: { enabled: boolean; maxWindowToken?: number };
+  /** The device this turn runs on, as it described itself at the start. */
+  device?: PromptDevice;
   instructions?: string;
   modelParameters: Partial<ChatStreamPayload>;
   mediaCapabilities?: ReturnType<typeof operationMediaCapabilities>;

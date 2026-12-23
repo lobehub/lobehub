@@ -39,6 +39,7 @@ import {
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 
+import type { RunFacts } from '../aiAgent/runFacts';
 import { claim } from './actions';
 import { renderFollowUp } from './environment';
 import { records } from './execution';
@@ -96,8 +97,12 @@ vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() 
 let available: string[] = [];
 const docTool = 'lobe-agent-documents';
 const sandbox = 'lobe-cloud-sandbox';
-let activeBuiltin: 'lobe-activator' | typeof docTool | typeof sandbox | typeof SkillsIdentifier =
+let activeBuiltin:
+  'catalog' | 'lobe-activator' | typeof docTool | typeof sandbox | typeof SkillsIdentifier =
   'lobe-activator';
+// The device this run is routed to, when there is one.
+let routed: string | undefined;
+const deviceSystemInfo = vi.fn();
 function discover() {
   const schemas: LobeToolManifest[] = [
     LobeActivatorManifest,
@@ -133,7 +138,9 @@ function discover() {
       systemRole:
         identifier === sandbox
           ? 'zone={{timezone}} topic={{topic_id}} files={{sandbox_uploaded_files}} work={{sandbox_workspace}} user={{username}}.'
-          : 'reference for ' + identifier,
+          : routed
+            ? 'home={{homePath}} os={{platform}} host={{hostname}} reach={{creds_sandbox_reachable}}.'
+            : 'reference for ' + identifier,
     })),
   ];
   const toolsEngine = new ToolsEngine({
@@ -149,7 +156,11 @@ function discover() {
     toolIds: [activeBuiltin],
   });
   return {
-    executionPlan: { target: 'sandbox', kind: 'sandbox' },
+    executionPlan: routed
+      ? { target: 'local', kind: 'device', deviceId: routed }
+      : { target: 'sandbox', kind: 'sandbox' },
+    ...(routed && { activeDeviceId: routed, activeDeviceScope: 'personal' }),
+    onlineDevices: routed ? [{ deviceId: routed, hostname: 'studio', platform: 'darwin' }] : [],
     toolsEngine,
     toolsResult,
     tools: toolsResult.tools,
@@ -182,10 +193,21 @@ const send = createAdmissionFixture(
   'tpc_loop_activate',
   'msg_loop_active_a',
   'msg_loop_active_b',
+  {},
+  () =>
+    ({
+      deviceSystemInfo,
+      invalidateTopic: vi.fn(),
+      topic: vi.fn(),
+      userPreference: vi.fn(),
+      userSettings: vi.fn(),
+    }) as unknown as RunFacts,
 );
 const fixture = createTurnFixture({ db, deployment, send, store, userId });
 beforeEach(async () => {
   activeBuiltin = 'lobe-activator';
+  routed = undefined;
+  deviceSystemInfo.mockReset();
   available = ['catalog', 'denied', 'second'];
   await db.insert(users).values({ id: userId });
   await db
@@ -774,6 +796,35 @@ describe('scoped activation', () => {
         ),
       );
     });
+  });
+  it('describes the routed device in the instructions and keeps that description', async () => {
+    activeBuiltin = 'catalog';
+    routed = 'device-home';
+    deviceSystemInfo.mockResolvedValueOnce({ arch: 'arm64', homePath: '/Users/reader' });
+    const { acquired, turnId } = await fixture(false, { disableTools: false });
+    // The stored prompt always belongs to the plan returned last.
+    const prompt = async (plan = acquired.plan!) =>
+      [
+        ...plan.materials.map((item) => item.text),
+        ...(await readTurnHistory(db, turnId))!.messages.map((item) => item.content),
+      ].join('\n');
+    const described = 'home=/Users/reader os=darwin host=studio reach=false.';
+    expect(await prompt()).toContain(described);
+    // The device is gone when a changed setting compiles the plan again.
+    deviceSystemInfo.mockResolvedValue(undefined);
+    await db.update(agents).set({ systemRole: 'changed' }).where(eq(agents.id, agentId));
+    const { plan } = await store.sync(
+      create(SyncRequestSchema, {
+        epoch: acquired.epoch,
+        historyRev: acquired.historyRev,
+        lastApplied: 1n,
+        turnId,
+        versions: acquired.plan!.versions,
+        workerId: 'worker',
+      }),
+    );
+    expect(await prompt(plan)).toContain('changed');
+    expect(await prompt(plan)).toContain(described);
   });
   it('does not activate a hidden or unsupported tool and skips empty revisions', async () => {
     const { invoke, sync, bundle } = await start('activateTools', {
