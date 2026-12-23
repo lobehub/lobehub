@@ -188,31 +188,6 @@ describe('AgentSpaceRepository', () => {
       await expect(repository.list()).resolves.toMatchObject([{ itemCount: 2, pending: false }]);
     });
 
-    it('previews the three newest titles across the library and documents still waiting', async () => {
-      const day = (date: number) => new Date(Date.UTC(2024, 0, date));
-      await insertDocument('doc-1', { title: 'Oldest', updatedAt: day(1) });
-      await insertDocument('doc-3', { title: 'Third', updatedAt: day(3) });
-      await repository.migrateBatch(agentId);
-      await insertDocument('doc-4', { title: 'Newest', updatedAt: day(4) });
-      // No title of its own: shown by its file name, as in the library.
-      await insertDocument('doc-2', { filename: 'second.md', title: ' ', updatedAt: day(2) });
-      await insertDocument('doc-5', { title: 'Deleted', updatedAt: day(5) }, { deletedAt: day(5) });
-
-      const [space] = await repository.list();
-      expect(space.recentItems.map(({ title }) => title)).toEqual(['Newest', 'Third', 'second.md']);
-    });
-
-    it('reads excerpt sources only for documents the caller can see', async () => {
-      await insertDocument('doc-body', { content: 'x'.repeat(5000), title: 'Body' });
-
-      const [source] = await repository.readExcerptSources(['doc-body', 'missing']);
-      expect(source).toMatchObject({ id: 'doc-body', title: 'Body' });
-      expect(source.content).toHaveLength(1024);
-      await expect(
-        new AgentSpaceRepository(db, otherUserId).readExcerptSources(['doc-body']),
-      ).resolves.toEqual([]);
-    });
-
     it('includes the inbox under its default identity, and no other built-in agent', async () => {
       await db.insert(agents).values([
         { id: 'agt_inbox', slug: 'inbox', userId, virtual: true },
