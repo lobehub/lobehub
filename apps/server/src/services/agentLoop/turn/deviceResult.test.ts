@@ -1,0 +1,323 @@
+// @vitest-environment node
+import { ABORTED_TOOL_CONTENT } from '@lobechat/agent-runtime';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MessageModel } from '@/database/models/message';
+import { agentOperations, agents, messagePlugins, messages } from '@/database/schemas';
+import type { ToolResult } from '@/server/modules/AgentLoop/proto/signal_pb';
+import { SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
+import { deviceToolCompletion } from '@/server/router-hono/agent/handlers/deviceToolCompletion';
+import { toolResult } from '@/server/router-hono/agent/handlers/toolResult';
+import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
+
+import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import {
+  completeDeferredShell,
+  type DeferredShellResult,
+} from '../../agentRuntime/AgentRuntimeService/asyncShellResult';
+import { hookDispatcher } from '../../agentRuntime/hooks';
+import { clean, ids, seed, storedByGo, toolRow } from '../host/host.testHelper';
+import { controlResult } from '../host/resultControl';
+import { operationState } from '../host/turnState';
+import { findTurn } from './access';
+import { completeShell, takeResult } from './deviceResult';
+import { answer, fakeTurn, signals, turnId } from './turn.testHelper';
+
+const db = await getTestDB();
+const mocks = vi.hoisted(() => ({ services: undefined as any }));
+vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => db }));
+vi.mock('./services', async (original) => ({
+  ...(await original<object>()),
+  turnServices: () => mocks.services,
+}));
+vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
+
+const shell = {
+  apiName: 'runCommand',
+  arguments: '{"command":"make"}',
+  id: ids.toolCall,
+  identifier: 'lobe-local-system',
+  type: 'builtin' as const,
+};
+const parked = (maxLength?: number) => ({
+  asyncShell: {
+    archive: {
+      agentId: ids.agent,
+      canReadArchive: false,
+      maxLength,
+      topicId: ids.topic,
+    },
+    commandId: 'shell-1',
+    operationId: turnId,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    timeoutMs: 1000,
+  },
+  backgroundTask: { command: 'make', id: 'shell-1', status: 'running' },
+  status: 'pending',
+});
+const done: DeferredShellResult = {
+  content: 'built',
+  executionTimeMs: 5,
+  state: { exitCode: 0, stdout: 'built' },
+  success: true,
+  toolCallId: ids.toolCall,
+};
+const atOnce = { attempts: 0, intervalMs: 0 };
+
+/** A command the turn waits for, as Go stores it. */
+async function park({
+  card = true,
+  maxLength,
+  status = 'waiting_for_async_tool' as const,
+}: {
+  card?: boolean;
+  maxLength?: number;
+  status?: 'interrupted' | 'running' | 'waiting_for_async_tool';
+} = {}) {
+  await seed(db, { operation: { id: turnId, status }, tool: shell });
+  await db
+    .update(messages)
+    .set({ metadata: { loopAction: { dispatchId: 'answer/0' }, operationId: turnId } as never })
+    .where(eq(messages.id, ids.tool));
+  if (card)
+    await db
+      .update(messagePlugins)
+      .set({ state: parked(maxLength) })
+      .where(eq(messagePlugins.id, ids.tool));
+}
+
+/** What the previous engine leaves on the row. */
+async function previously(result: DeferredShellResult) {
+  const model = new MessageModel(db, ids.user);
+  const operation = await findTurn(db, turnId);
+  await completeDeferredShell(
+    {
+      archiveResult: async ({ maxLength, ...input }) =>
+        (
+          await archiveToolResultIfNeeded({
+            ...input,
+            limit: maxLength,
+            serverDB: db,
+            userId: ids.user,
+          })
+        ).content,
+      controlCompletedToolResult: (input) => controlResult(model, operation, input),
+      findParkedToolMessageId: async () => ids.tool,
+      messageModel: model,
+      tryResumeParentFromAsyncTool: async () => true,
+    },
+    { operationId: turnId, result },
+  );
+  const { content, error, state } = await toolRow(db);
+  return { content, error, state: { ...(state as object), finishedAt: expect.any(String) } };
+}
+
+const sent = (fake: ReturnType<typeof fakeTurn>) =>
+  signals(fake)
+    .filter((signal) => signal.case === 'toolResult')
+    .map((signal) => signal as unknown as ToolResult & { signalId: string });
+const setContent = (content: string) =>
+  db.update(messages).set({ content }).where(eq(messages.id, ids.tool));
+
+beforeEach(() => park());
+afterEach(() => {
+  hookDispatcher.unregister(turnId);
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+afterAll(() => clean(db));
+
+describe('a command a device kept running', () => {
+  it.each<[string, DeferredShellResult, number?]>([
+    ['success', done],
+    ['a failure', { ...done, content: '', state: { exitCode: 2 } }],
+    [
+      'an error of the device',
+      { ...done, content: null, error: { message: 'gone', type: 'device_error' }, success: false },
+    ],
+    ['a long output', { ...done, content: 'line\n'.repeat(100) }, 50],
+  ])('ends with the result of the previous engine: %s', async (_name, result, maxLength) => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+    await park({ maxLength });
+    const expected = await previously(result);
+    await park({ maxLength });
+    const fake = fakeTurn(db);
+    expect(await completeShell(fake, turnId, result)).toEqual({ handled: true, resumed: true });
+    const [signal] = sent(fake);
+    expect(signal).toMatchObject({
+      dispatchId: 'answer/0',
+      signalId: 'device_result:answer/0',
+      success: (expected.state as any).status === 'completed',
+    });
+    expect(storedByGo(signal)).toMatchObject(expected);
+    // Go writes the row.
+    expect((await toolRow(db)).content).toBe('');
+  });
+
+  it('withholds a result its hook blocks', async () => {
+    hookDispatcher.register(turnId, [
+      {
+        control: async () => ({ reason: 'secret', status: 'blocked' }),
+        handler: async () => {},
+        id: 'guard',
+        type: 'afterToolCall',
+      } as never,
+    ]);
+    vi.spyOn(hookDispatcher, 'hasAfterToolCallControl').mockReturnValue(true);
+    vi.spyOn(hookDispatcher, 'evaluateAfterToolCall').mockResolvedValue({
+      reason: 'secret',
+      status: 'blocked',
+    } as never);
+    const expected = await previously(done);
+    await park();
+    const fake = fakeTurn(db);
+    await completeShell(fake, turnId, done);
+    const stored = storedByGo(sent(fake)[0]);
+    expect(stored).toMatchObject({ content: expected.content, state: { type: 'blocked' } });
+    expect(sent(fake)[0].success).toBe(false);
+  });
+
+  it('may report before its card is stored', async () => {
+    await park({ card: false, status: 'running' });
+    const fake = fakeTurn(db);
+    const report = () => completeShell(fake, turnId, done, atOnce);
+    expect(await report()).toEqual({ handled: false, reason: 'placeholder_missing' });
+    await db.update(messagePlugins).set({ state: parked() }).where(eq(messagePlugins.id, ids.tool));
+    expect(await report()).toMatchObject({ handled: true });
+
+    // After a while it belongs to something else.
+    await park({ card: false, status: 'running' });
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60_000);
+    expect(await report()).toMatchObject({ reason: 'not_awaiting', wait: 'wait_expired' });
+    await park({ card: false });
+    expect(await report()).toMatchObject({ wait: 'no_step_in_flight' });
+    await park({ card: false, status: 'interrupted' });
+    expect(await report()).toMatchObject({ wait: 'operation_ended' });
+    expect(fake.signal).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts once, however often the device reports', async () => {
+    const fake = fakeTurn(db);
+    fake.signal
+      .mockResolvedValueOnce(answer())
+      .mockResolvedValueOnce(answer(SignalStatus.DUPLICATE))
+      .mockResolvedValueOnce(answer(SignalStatus.CONFLICT));
+    for (let time = 0; time < 3; time++)
+      expect(await completeShell(fake, turnId, done)).toMatchObject({ handled: true });
+    expect(new Set(sent(fake).map(({ signalId }) => signalId)).size).toBe(1);
+  });
+
+  it.each([
+    ['the turn left nothing', '', undefined],
+    ['the user stopped it', ABORTED_TOOL_CONTENT, undefined],
+    ['the engine left a note', 'unknown outcome', 'unknown outcome'],
+  ])('is shown after the turn has ended, when %s', async (_name, content, left) => {
+    await park({ status: 'interrupted' });
+    await setContent(content);
+    const fake = fakeTurn(db);
+    fake.signal.mockResolvedValue(
+      answer(SignalStatus.TURN_ENDED, {
+        currentJson: left ? JSON.stringify({ content: left }) : '',
+      }),
+    );
+    expect(await completeShell(fake, turnId, done)).toMatchObject({ handled: true });
+    expect(await toolRow(db)).toMatchObject({ content: 'built', state: { status: 'completed' } });
+  });
+
+  it('changes no card that has its result', async () => {
+    await park({ status: 'interrupted' });
+    await setContent('timed out');
+    const before = await toolRow(db);
+    const fake = fakeTurn(db);
+    // Its record is gone as well.
+    fake.signal.mockResolvedValue(undefined);
+    expect(await completeShell(fake, turnId, done)).toMatchObject({ handled: true });
+    expect(await toolRow(db)).toEqual(before);
+  });
+
+  it('is sent again when the engine cannot take it', async () => {
+    const fake = fakeTurn(db);
+    fake.signal.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(completeShell(fake, turnId, done)).rejects.toThrow('unavailable');
+    fake.signal.mockResolvedValueOnce(undefined);
+    await expect(completeShell(fake, turnId, done)).rejects.toThrow('cannot take');
+  });
+});
+
+describe('the entry points of the previous gateways', () => {
+  const post = (handler: (c: any) => Promise<Response>, body: object) =>
+    handler({
+      body: (_: null, status: number) => new Response(null, { status }),
+      json: (value: unknown, status = 200) => Response.json(value, { status }),
+      req: { json: async () => body },
+    });
+  const { toolCallId, ...result } = done;
+  const completion = {
+    deviceId: 'laptop',
+    // Gateways name the engine now.
+    engine: 'go-v1',
+    operationId: turnId,
+    result,
+    toolCallId,
+    userId: ids.user,
+  };
+
+  it('pass the end of a command to the engine', async () => {
+    mocks.services = fakeTurn(db);
+    expect((await post(deviceToolCompletion, completion)).status).toBe(200);
+    expect(sent(mocks.services)).toMatchObject([{ content: 'built', dispatchId: 'answer/0' }]);
+  });
+
+  it('refuse the device of somebody else', async () => {
+    mocks.services = fakeTurn(db);
+    const { status } = await post(deviceToolCompletion, { ...completion, userId: 'someone' });
+    expect(status).toBe(403);
+    expect(mocks.services.signal).not.toHaveBeenCalled();
+  });
+
+  it('ask the device to send it again while the engine is away', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.services = fakeTurn(db);
+    mocks.services.signal.mockRejectedValue(new Error('unavailable'));
+    expect((await post(deviceToolCompletion, completion)).status).toBe(500);
+    const { status } = await post(toolResult, { ...done, operationId: turnId });
+    expect(status).toBe(503);
+  });
+
+  it('pass the result of any other call, within the limit of the agent', async () => {
+    await db
+      .update(agents)
+      .set({ chatConfig: { toolResultMaxLength: 50 } as never })
+      .where(eq(agents.id, ids.agent));
+    mocks.services = fakeTurn(db);
+    const body = { ...done, content: 'line\n'.repeat(1000), operationId: turnId };
+    expect((await post(toolResult, body)).status).toBe(204);
+    const [signal] = sent(mocks.services);
+    expect(signal).toMatchObject({ dispatchId: 'answer/0', success: true });
+    expect(signal.content.length).toBeLessThan(1000);
+    expect(JSON.parse(signal.stateJson)).toEqual(done.state);
+
+    expect((await post(toolResult, { ...body, toolCallId: 'other' })).status).toBe(404);
+    expect((await post(toolResult, { ...body, operationId: 'op_go_none' })).status).toBe(404);
+  });
+});
+
+it('asks the hook before any other result is handed over', async () => {
+  vi.spyOn(hookDispatcher, 'hasAfterToolCallControl').mockReturnValue(true);
+  const evaluate = vi
+    .spyOn(hookDispatcher, 'evaluateAfterToolCall')
+    .mockResolvedValue({ reason: 'secret', status: 'blocked' } as never);
+  const fake = fakeTurn(db);
+  expect(await takeResult(fake, turnId, done, 'grant')).toBe(true);
+  expect(evaluate).toHaveBeenCalledTimes(1);
+  expect(sent(fake)[0]).toMatchObject({ grant: 'grant', success: false });
+  expect(sent(fake)[0].content).not.toContain('built');
+});
+
+it('leaves the state of the operation to the engine', async () => {
+  await completeShell(fakeTurn(db), turnId, done);
+  const [row] = await db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+  expect(row.status).toBe('waiting_for_async_tool');
+  expect(operationState(row)).toBeDefined();
+});
