@@ -57,6 +57,17 @@ describe('getPendingInterventions', () => {
     expect(pending.assistantGroupId).toBe('assistant-1');
   });
 
+  it('leaves the requests of the go-v1 engine to its own approval cards', () => {
+    const standalone = toolMessage('msg-1', 'call-1', 'assistant-1');
+    const folded = assistantGroup('assistant-2', ['call-2', 'call-3']);
+    standalone.pluginIntervention!.engine = 'go-v1';
+    folded.children![0].tools![0].intervention!.engine = 'go-v1';
+
+    expect(getPendingInterventions([standalone, folded]).map((item) => item.toolCallId)).toEqual([
+      'call-3',
+    ]);
+  });
+
   it('drops a standalone card whose turn the platform abandoned', () => {
     const abandoned = {
       error: {

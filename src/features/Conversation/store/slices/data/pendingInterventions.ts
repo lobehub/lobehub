@@ -57,6 +57,12 @@ export const isSamePendingInterventionList = (
       item.deadline === b[i].deadline,
   );
 
+/**
+ * Requests this conversation can answer through the message itself. The go-v1
+ * engine keeps its own requests, shown by `LoopPendingApprovals` and
+ * `LoopControls`. Listing them here too would hide the composer those live in
+ * and offer a second set of buttons that the server refuses.
+ */
 export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {
@@ -71,6 +77,7 @@ export const getPendingInterventions = (
     if (
       msg.role === 'tool' &&
       msg.pluginIntervention?.status === 'pending' &&
+      !msg.pluginIntervention.engine &&
       !msg.pluginState?.mcpElicitation &&
       msg.plugin &&
       !msg.id.startsWith('tmp_') &&
@@ -181,6 +188,7 @@ const collectPendingTools = (
   for (const tool of tools) {
     if (
       tool.intervention?.status === 'pending' &&
+      !tool.intervention.engine &&
       !tool.result?.state?.mcpElicitation &&
       tool.result_msg_id &&
       !tool.result_msg_id.startsWith('tmp_') &&

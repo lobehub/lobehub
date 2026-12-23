@@ -101,6 +101,7 @@ export async function openToolCard(turn: LockedTurn, action: StoredAction, tool?
   const intervention: ToolIntervention | undefined =
     (pending || denied) && !action.blockedError
       ? {
+          engine: 'go-v1',
           operationId: row.id,
           runtimeType: 'server',
           status: pending ? 'pending' : 'rejected',
@@ -191,6 +192,7 @@ export async function closeToolCard(
     .update(messagePlugins)
     .set({
       intervention: {
+        engine: 'go-v1',
         operationId: action.originTurn,
         status,
         runtimeType: 'server',
