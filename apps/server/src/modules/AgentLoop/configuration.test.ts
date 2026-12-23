@@ -96,7 +96,7 @@ describe('Go deployment policy', () => {
   it('rejects unauthorized RPC calls before parsing or loading the service', async () => {
     const app = new Hono().post('/*', agentLoop);
     const call = (token: string) =>
-      app.request('/lobehub.loop.v1.TurnService/Acquire', {
+      app.request('/lobehub.loop.v1.LeaseService/Acquire', {
         body: 'intentionally invalid',
         headers: { Authorization: 'Bearer ' + token },
         method: 'POST',

@@ -1,0 +1,50 @@
+name: Loop contract
+
+# The Go engine is generated from these files. This keeps the committed copies
+# in step with their sources; the main test workflow does not cover them.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/loop-contract.yml'
+      - 'apps/server/src/modules/AgentLoop/proto/**'
+      - 'packages/database/src/schemas/**'
+      - 'proto/**'
+      - 'scripts/exportLoopSchema.mts'
+      - 'scripts/generateLoopProtocol.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generated:
+    name: Generated files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Install protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ github.token }}
+          version: '36.x'
+
+      - name: Install deps
+        run: pnpm install
+
+      - name: Regenerate
+        run: |
+          sh scripts/generateLoopProtocol.sh
+          node_modules/.bin/tsx scripts/exportLoopSchema.mts
+
+      - name: Committed copies are current
+        run: |
+          git add --intent-to-add .
+          git diff --exit-code -- proto apps/server/src/modules/AgentLoop/proto

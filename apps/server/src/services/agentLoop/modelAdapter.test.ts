@@ -267,7 +267,7 @@ describe('provider stream bridge', () => {
 describe('binary Connect transport', () => {
   it('uses the generated service path and hides infrastructure errors', async () => {
     const handlers = createLoopHandlers(db, {} as LoopDeployment);
-    const path = '/lobehub.loop.v1.TurnService/Acquire';
+    const path = '/lobehub.loop.v1.LeaseService/Acquire';
     const request = () =>
       new Request('http://localhost' + path, {
         body: Buffer.from(

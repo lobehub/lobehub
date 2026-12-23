@@ -12,7 +12,7 @@ option go_package = "github.com/lobehub/lobehub-go/gen/lobehub/loop/v1;loopv1";
 // Private service traffic only. The caller authenticates the transport; user
 // identity is obtained from the claimed turn, never from the wake-up request.
 service DispatchService {
-  rpc Start(StartRequest) returns (WakeResponse);
+  rpc Start(LaunchRequest) returns (WakeResponse);
   rpc Append(AppendRequest) returns (AppendResponse);
   rpc Inspect(InspectRequest) returns (InspectResponse);
   rpc Schedule(ScheduleRequest) returns (Scheduled);
@@ -21,7 +21,7 @@ service DispatchService {
   rpc Wake(WakeRequest) returns (WakeResponse);
 }
 
-service TurnService {
+service LeaseService {
   rpc Acquire(AcquireRequest) returns (AcquireResponse);
   rpc Sync(SyncRequest) returns (SyncResponse);
   rpc SaveProgress(SaveProgressRequest) returns (SaveProgressResponse);
@@ -30,7 +30,7 @@ service TurnService {
   rpc Commit(CommitRequest) returns (CommitResponse);
 }
 
-message StartRequest {
+message LaunchRequest {
   WakeRequest wake = 1;
   Plan plan = 2;
   string digest = 3;

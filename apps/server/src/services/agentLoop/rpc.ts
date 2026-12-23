@@ -6,7 +6,7 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ActionService } from '@/server/modules/AgentLoop/proto/action_pb';
-import { TurnService } from '@/server/modules/AgentLoop/proto/dispatch_pb';
+import { LeaseService } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import { AdapterService } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { hostPhase, hostStream } from '@/server/utils/loopHostObservation';
 
@@ -43,7 +43,7 @@ export function createLoopHandlers(db: LobeChatDatabase, deployment: LoopDeploym
     claim: (request) => hostPhase('action.claim', () => claimForWorker(db, deployment, request)),
     recordReceipt: (request) => hostPhase('action.receipt', () => receive(db, deployment, request)),
   });
-  router.service(TurnService, {
+  router.service(LeaseService, {
     saveProgress: (request) => saveProgress(db, deployment, request),
     adoptFollowUps: (request) => adoptFollowUps(db, deployment, request),
     sync: (request) => hostPhase('turn.sync', () => store.sync(request)),
