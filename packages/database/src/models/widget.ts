@@ -482,6 +482,18 @@ export class WidgetModel {
     return version;
   }
 
+  /** Those of these versions that belong to a widget this user can read. */
+  async findVersions(versionIds: string[]) {
+    const ids = versionIds.filter((id) => isUuid(id));
+    if (ids.length === 0) return [];
+
+    return this.db
+      .select(getTableColumns(widgetVersions))
+      .from(widgetVersions)
+      .innerJoin(widgets, eq(widgets.id, widgetVersions.widgetId))
+      .where(and(inArray(widgetVersions.id, ids), this.readable()));
+  }
+
   /**
    * Make a version live. The previously published version is archived, the
    * draft pointer is cleared when it is the one being published, and the

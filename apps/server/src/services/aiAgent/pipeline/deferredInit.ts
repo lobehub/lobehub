@@ -1,5 +1,5 @@
 import type { AgentRuntimeContext, AgentState } from '@lobechat/agent-runtime';
-import type { AgentRunInitRequest } from '@lobechat/types';
+import type { AgentRunInitRequest, AgentShareVisitorIds } from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentShareModel } from '@/database/models/agentShare';
@@ -29,11 +29,34 @@ export type DeferredOperationInitDeps = Omit<
 };
 
 /**
- * The share a visitor run was created under, re-read from its live row: the
- * init works under the share's CURRENT grants, never a snapshot of them — the
- * same rule `createShareRunScope` follows for every visitor turn. Fails closed:
- * a share that is gone, no longer admits the visitor or no longer this agent's ends the run.
+ * The share a visitor run was created under, re-read from its live row: whoever
+ * takes the run up again works under the share's CURRENT grants, never a
+ * snapshot of them — the same rule `createShareRunScope` follows for every
+ * visitor turn. Fails closed: a share that is gone, no longer admits the visitor
+ * or no longer this agent's ends the run.
  */
+export const readLiveShareGate = async (
+  { db, userId }: Pick<DeferredOperationInitDeps, 'db' | 'userId'>,
+  { agentId, shareId, visitorUserId }: AgentShareVisitorIds,
+): Promise<AgentShareGate> => {
+  const share = await AgentShareModel.findByShareId(db, shareId);
+  if (
+    !share ||
+    share.agentId !== agentId ||
+    share.ownerId !== userId ||
+    !(await AgentShareModel.admitsVisitor(db, share, visitorUserId))
+  ) {
+    throw new Error(`Share ${shareId} no longer authorizes this run`);
+  }
+  return {
+    agentId: share.agentId,
+    canUseDevice: await resolveShareVisitorDeviceAccess(db, share, visitorUserId),
+    shareConfig: share.shareConfig,
+    shareId: share.shareId,
+    visitorUserId,
+  };
+};
+
 const resolveShareGate = async (
   deps: Pick<DeferredOperationInitDeps, 'db' | 'userId' | 'workspaceId'>,
   shareVisitor: NonNullable<NonNullable<AgentState['principal']>['actor']>['shareVisitor'],
@@ -42,37 +65,14 @@ const resolveShareGate = async (
 ): Promise<AgentShareGate | undefined> => {
   if (!shareVisitor) return undefined;
 
-  const share = await AgentShareModel.findByShareId(deps.db, shareVisitor.shareId);
-  if (
-    !share ||
-    share.agentId !== shareVisitor.agentId ||
-    share.ownerId !== deps.userId ||
-    !(await AgentShareModel.admitsVisitor(deps.db, share, shareVisitor.visitorUserId))
-  ) {
-    throw new Error(`Share ${shareVisitor.shareId} no longer authorizes this run`);
-  }
-
   // Resolved against the operation's own Agent snapshot, as the send path does.
-  return resolveShareAutoAgentGrants(
-    {
-      agentId: share.agentId,
-      canUseDevice: await resolveShareVisitorDeviceAccess(
-        deps.db,
-        share,
-        shareVisitor.visitorUserId,
-      ),
-      shareConfig: share.shareConfig,
-      shareId: share.shareId,
-      visitorUserId: shareVisitor.visitorUserId,
-    },
-    {
-      agent,
-      db: deps.db,
-      listLobehubSkillProviderIds,
-      userId: deps.userId,
-      workspaceId: deps.workspaceId,
-    },
-  );
+  return resolveShareAutoAgentGrants(await readLiveShareGate(deps, shareVisitor), {
+    agent,
+    db: deps.db,
+    listLobehubSkillProviderIds,
+    userId: deps.userId,
+    workspaceId: deps.workspaceId,
+  });
 };
 
 /**

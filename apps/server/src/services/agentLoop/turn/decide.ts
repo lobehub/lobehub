@@ -140,6 +140,8 @@ export async function decideByRun(
   params: ResumeParams,
 ): Promise<ExecAgentResult | undefined> {
   const { resumeApproval, resumeApprovals, resumeToolResult, shareGate } = params;
+  // Any other number of answers is refused by the run.
+  if ([resumeApproval, resumeApprovals, resumeToolResult].filter(Boolean).length !== 1) return;
   const approvalDecisions = resumeApprovals?.length
     ? resumeApprovals
     : resumeApproval

@@ -163,10 +163,10 @@ export function toolRunFacts(state: Partial<AgentState>): ToolRunFacts {
 }
 
 /** The definition Go stores. The connection stays in the sealed part. */
-export const withoutConnection = <T extends { mcpParams?: unknown }>({
-  mcpParams: _connection,
-  ...manifest
-}: T) => manifest;
+export const withoutConnection = <T extends object>(manifest: T): Omit<T, 'mcpParams'> => {
+  const { mcpParams: _connection, ...definition } = manifest as T & { mcpParams?: unknown };
+  return definition;
+};
 
 const context = (deployment: LoopDeployment, turnId: string) => [
   'tool-run',

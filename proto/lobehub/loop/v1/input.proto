@@ -125,6 +125,9 @@ message TurnLimits {
   // Zero means no deadline. Only set when the caller asked for a timeout.
   int64 deadline_ms = 3;
   uint32 result_max_length = 4;
+  // Zero means none. A turn that still runs or waits then is stopped, and its
+  // Finished says "timeout". Set for children only.
+  int64 stop_ms = 5;
 }
 
 message TracePolicy {

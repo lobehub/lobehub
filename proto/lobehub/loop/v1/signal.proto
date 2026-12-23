@@ -23,7 +23,6 @@ message SignalRequest {
     ToolInput tool_input = 12;
     ClaimClientTool claim_client_tool = 13;
     PlanUpdate plan_update = 14;
-    ExternalEvents external_events = 15;
   }
 }
 
@@ -41,10 +40,8 @@ message SignalResponse {
   uint64 accepted_seq = 2;
   // What a conflicting or ended signal found instead.
   string current_json = 3;
-  // Steers an external agent may take in, answering external_events.
-  repeated Steer steers = 4;
   // Grant to execute a claimed client tool.
-  string grant = 5;
+  string grant = 4;
 }
 
 message Stop {
@@ -127,14 +124,6 @@ message PlanUpdate {
   repeated Tool tools = 2;
   repeated string removed_tool_ids = 3;
   Device device = 4;
-}
-
-message ExternalEvents {
-  string session_id = 1;
-  uint64 first_seq = 2;
-  repeated string events_json = 3;
-  // Steers the session has read.
-  repeated string read_steer_ids = 4;
 }
 
 message ToolResult {

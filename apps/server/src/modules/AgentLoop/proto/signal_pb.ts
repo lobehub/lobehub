@@ -14,7 +14,7 @@ import { file_lobehub_loop_v1_input } from './input_pb';
 export const file_lobehub_loop_v1_signal: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Chxsb2JlaHViL2xvb3AvdjEvc2lnbmFsLnByb3RvEg9sb2JlaHViLmxvb3AudjEimwUKDVNpZ25hbFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIRCglzaWduYWxfaWQYAiABKAkSEAoIYWN0b3JfaWQYAyABKAkSEgoKc2VudF9hdF9tcxgEIAEoAxIlCgRzdG9wGAUgASgLMhUubG9iZWh1Yi5sb29wLnYxLlN0b3BIABI0Cgxzd2l0Y2hfbW9kZWwYBiABKAsyHC5sb2JlaHViLmxvb3AudjEuU3dpdGNoTW9kZWxIABInCgVzdGVlchgHIAEoCzIWLmxvYmVodWIubG9vcC52MS5TdGVlckgAEjgKDndpdGhkcmF3X3N0ZWVyGAggASgLMh4ubG9iZWh1Yi5sb29wLnYxLldpdGhkcmF3U3RlZXJIABI0CgxmaW5pc2hfZWFybHkYCSABKAsyHC5sb2JlaHViLmxvb3AudjEuRmluaXNoRWFybHlIABItCghkZWNpc2lvbhgKIAEoCzIZLmxvYmVodWIubG9vcC52MS5EZWNpc2lvbkgAEjIKC3Rvb2xfcmVzdWx0GAsgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xSZXN1bHRIABIwCgp0b29sX2lucHV0GAwgASgLMhoubG9iZWh1Yi5sb29wLnYxLlRvb2xJbnB1dEgAEj0KEWNsYWltX2NsaWVudF90b29sGA0gASgLMiAubG9iZWh1Yi5sb29wLnYxLkNsYWltQ2xpZW50VG9vbEgAEjIKC3BsYW5fdXBkYXRlGA4gASgLMhsubG9iZWh1Yi5sb29wLnYxLlBsYW5VcGRhdGVIABI6Cg9leHRlcm5hbF9ldmVudHMYDyABKAsyHy5sb2JlaHViLmxvb3AudjEuRXh0ZXJuYWxFdmVudHNIAEIGCgRraW5kIqIBCg5TaWduYWxSZXNwb25zZRItCgZzdGF0dXMYASABKA4yHS5sb2JlaHViLmxvb3AudjEuU2lnbmFsU3RhdHVzEhQKDGFjY2VwdGVkX3NlcRgCIAEoBBIUCgxjdXJyZW50X2pzb24YAyABKAkSJgoGc3RlZXJzGAQgAygLMhYubG9iZWh1Yi5sb29wLnYxLlN0ZWVyEg0KBWdyYW50GAUgASgJIhYKBFN0b3ASDgoGcmVhc29uGAEgASgJInEKC1N3aXRjaE1vZGVsEioKBXJvdXRlGAEgASgLMhsubG9iZWh1Yi5sb29wLnYxLk1vZGVsUm91dGUSHAoUbWF0ZXJpYWxzX3BhdGNoX2pzb24YAiABKAkSGAoQZGVmaW5pdGlvbnNfanNvbhgDIAEoCSLVAQoFU3RlZXISCgoCaWQYASABKAkSDAoEdGV4dBgCIAEoCRIRCglzZW5kZXJfaWQYAyABKAkSEgoKc2VudF9hdF9tcxgEIAEoAxIRCgl0aW1lX3pvbmUYBSABKAkSEgoKcmVsYXlfaG9wcxgGIAEoDRIOCgZxdWV1ZWQYByABKA0SFQoNbWV0YWRhdGFfanNvbhgIIAEoCRIQCghmaWxlX2lkcxgJIAMoCRIRCglqb2luX29ubHkYCiABKAgSGAoQZWRpdG9yX2RhdGFfanNvbhgLIAEoCSIbCg1XaXRoZHJhd1N0ZWVyEgoKAmlkGAEgASgJIh8KC0ZpbmlzaEVhcmx5EhAKCGVudHJ5X2lkGAEgASgJIqECCghEZWNpc2lvbhIRCglhY3Rpb25faWQYASABKAkSDAoEa2luZBgCIAEoCRIOCgZyZWFzb24YAyABKAkSGwoOYXJndW1lbnRzX2pzb24YBCABKAlIAIgBARIrCgZhbnN3ZXIYBSABKAsyGy5sb2JlaHViLmxvb3AudjEuVG9vbEFuc3dlchIrCghhcHByb3ZhbBgGIAEoCzIZLmxvYmVodWIubG9vcC52MS5BcHByb3ZhbBIVCg1yZXNvbHV0aW9uX2lkGAcgASgJEhYKDm9yaWdpbl90dXJuX2lkGAggASgJEhcKD3Rvb2xfbWVzc2FnZV9pZBgJIAEoCRISCgpiYXRjaF9zaXplGAogASgNQhEKD19hcmd1bWVudHNfanNvbiJFCgpUb29sQW5zd2VyEg8KB2NvbnRlbnQYASABKAkSEgoKc3RhdGVfanNvbhgCIAEoCRISCgplcnJvcl9qc29uGAMgASgJIjUKCVRvb2xJbnB1dBITCgtkaXNwYXRjaF9pZBgBIAEoCRITCgthbnN3ZXJfanNvbhgCIAEoCSI5Cg9DbGFpbUNsaWVudFRvb2wSEwoLZGlzcGF0Y2hfaWQYASABKAkSEQoJY2xpZW50X2lkGAIgASgJIpMBCgpQbGFuVXBkYXRlEhwKFG1hdGVyaWFsc19wYXRjaF9qc29uGAEgASgJEiQKBXRvb2xzGAIgAygLMhUubG9iZWh1Yi5sb29wLnYxLlRvb2wSGAoQcmVtb3ZlZF90b29sX2lkcxgDIAMoCRInCgZkZXZpY2UYBCABKAsyFy5sb2JlaHViLmxvb3AudjEuRGV2aWNlImQKDkV4dGVybmFsRXZlbnRzEhIKCnNlc3Npb25faWQYASABKAkSEQoJZmlyc3Rfc2VxGAIgASgEEhMKC2V2ZW50c19qc29uGAMgAygJEhYKDnJlYWRfc3RlZXJfaWRzGAQgAygJIuwBCgpUb29sUmVzdWx0EhMKC2Rpc3BhdGNoX2lkGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEgoKc3RhdGVfanNvbhgDIAEoCRISCgplcnJvcl9qc29uGAQgASgJEg8KB3N1Y2Nlc3MYBSABKAgSFQoNc3RhcnRlZF9hdF9tcxgGIAEoAxIWCg5maW5pc2hlZF9hdF9tcxgHIAEoAxIMCgRzdG9wGAggASgIEhwKFG1hdGVyaWFsc19wYXRjaF9qc29uGAkgASgJEhUKDW1ldGFkYXRhX2pzb24YCiABKAkSDQoFZ3JhbnQYCyABKAkquAEKDFNpZ25hbFN0YXR1cxIdChlTSUdOQUxfU1RBVFVTX1VOU1BFQ0lGSUVEEAASGgoWU0lHTkFMX1NUQVRVU19BQ0NFUFRFRBABEhsKF1NJR05BTF9TVEFUVVNfRFVQTElDQVRFEAISGgoWU0lHTkFMX1NUQVRVU19DT05GTElDVBADEhYKElNJR05BTF9TVEFUVVNfRlVMTBAEEhwKGFNJR05BTF9TVEFUVVNfVFVSTl9FTkRFRBAFQjpaOGdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViLWdvL2dlbi9sb2JlaHViL2xvb3AvdjE7bG9vcHYxYgZwcm90bzM',
+    'Chxsb2JlaHViL2xvb3AvdjEvc2lnbmFsLnByb3RvEg9sb2JlaHViLmxvb3AudjEi3wQKDVNpZ25hbFJlcXVlc3QSDwoHdHVybl9pZBgBIAEoCRIRCglzaWduYWxfaWQYAiABKAkSEAoIYWN0b3JfaWQYAyABKAkSEgoKc2VudF9hdF9tcxgEIAEoAxIlCgRzdG9wGAUgASgLMhUubG9iZWh1Yi5sb29wLnYxLlN0b3BIABI0Cgxzd2l0Y2hfbW9kZWwYBiABKAsyHC5sb2JlaHViLmxvb3AudjEuU3dpdGNoTW9kZWxIABInCgVzdGVlchgHIAEoCzIWLmxvYmVodWIubG9vcC52MS5TdGVlckgAEjgKDndpdGhkcmF3X3N0ZWVyGAggASgLMh4ubG9iZWh1Yi5sb29wLnYxLldpdGhkcmF3U3RlZXJIABI0CgxmaW5pc2hfZWFybHkYCSABKAsyHC5sb2JlaHViLmxvb3AudjEuRmluaXNoRWFybHlIABItCghkZWNpc2lvbhgKIAEoCzIZLmxvYmVodWIubG9vcC52MS5EZWNpc2lvbkgAEjIKC3Rvb2xfcmVzdWx0GAsgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xSZXN1bHRIABIwCgp0b29sX2lucHV0GAwgASgLMhoubG9iZWh1Yi5sb29wLnYxLlRvb2xJbnB1dEgAEj0KEWNsYWltX2NsaWVudF90b29sGA0gASgLMiAubG9iZWh1Yi5sb29wLnYxLkNsYWltQ2xpZW50VG9vbEgAEjIKC3BsYW5fdXBkYXRlGA4gASgLMhsubG9iZWh1Yi5sb29wLnYxLlBsYW5VcGRhdGVIAEIGCgRraW5kInoKDlNpZ25hbFJlc3BvbnNlEi0KBnN0YXR1cxgBIAEoDjIdLmxvYmVodWIubG9vcC52MS5TaWduYWxTdGF0dXMSFAoMYWNjZXB0ZWRfc2VxGAIgASgEEhQKDGN1cnJlbnRfanNvbhgDIAEoCRINCgVncmFudBgEIAEoCSIWCgRTdG9wEg4KBnJlYXNvbhgBIAEoCSJxCgtTd2l0Y2hNb2RlbBIqCgVyb3V0ZRgBIAEoCzIbLmxvYmVodWIubG9vcC52MS5Nb2RlbFJvdXRlEhwKFG1hdGVyaWFsc19wYXRjaF9qc29uGAIgASgJEhgKEGRlZmluaXRpb25zX2pzb24YAyABKAki1QEKBVN0ZWVyEgoKAmlkGAEgASgJEgwKBHRleHQYAiABKAkSEQoJc2VuZGVyX2lkGAMgASgJEhIKCnNlbnRfYXRfbXMYBCABKAMSEQoJdGltZV96b25lGAUgASgJEhIKCnJlbGF5X2hvcHMYBiABKA0SDgoGcXVldWVkGAcgASgNEhUKDW1ldGFkYXRhX2pzb24YCCABKAkSEAoIZmlsZV9pZHMYCSADKAkSEQoJam9pbl9vbmx5GAogASgIEhgKEGVkaXRvcl9kYXRhX2pzb24YCyABKAkiGwoNV2l0aGRyYXdTdGVlchIKCgJpZBgBIAEoCSIfCgtGaW5pc2hFYXJseRIQCghlbnRyeV9pZBgBIAEoCSKhAgoIRGVjaXNpb24SEQoJYWN0aW9uX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSDgoGcmVhc29uGAMgASgJEhsKDmFyZ3VtZW50c19qc29uGAQgASgJSACIAQESKwoGYW5zd2VyGAUgASgLMhsubG9iZWh1Yi5sb29wLnYxLlRvb2xBbnN3ZXISKwoIYXBwcm92YWwYBiABKAsyGS5sb2JlaHViLmxvb3AudjEuQXBwcm92YWwSFQoNcmVzb2x1dGlvbl9pZBgHIAEoCRIWCg5vcmlnaW5fdHVybl9pZBgIIAEoCRIXCg90b29sX21lc3NhZ2VfaWQYCSABKAkSEgoKYmF0Y2hfc2l6ZRgKIAEoDUIRCg9fYXJndW1lbnRzX2pzb24iRQoKVG9vbEFuc3dlchIPCgdjb250ZW50GAEgASgJEhIKCnN0YXRlX2pzb24YAiABKAkSEgoKZXJyb3JfanNvbhgDIAEoCSI1CglUb29sSW5wdXQSEwoLZGlzcGF0Y2hfaWQYASABKAkSEwoLYW5zd2VyX2pzb24YAiABKAkiOQoPQ2xhaW1DbGllbnRUb29sEhMKC2Rpc3BhdGNoX2lkGAEgASgJEhEKCWNsaWVudF9pZBgCIAEoCSKTAQoKUGxhblVwZGF0ZRIcChRtYXRlcmlhbHNfcGF0Y2hfanNvbhgBIAEoCRIkCgV0b29scxgCIAMoCzIVLmxvYmVodWIubG9vcC52MS5Ub29sEhgKEHJlbW92ZWRfdG9vbF9pZHMYAyADKAkSJwoGZGV2aWNlGAQgASgLMhcubG9iZWh1Yi5sb29wLnYxLkRldmljZSLsAQoKVG9vbFJlc3VsdBITCgtkaXNwYXRjaF9pZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhIKCnN0YXRlX2pzb24YAyABKAkSEgoKZXJyb3JfanNvbhgEIAEoCRIPCgdzdWNjZXNzGAUgASgIEhUKDXN0YXJ0ZWRfYXRfbXMYBiABKAMSFgoOZmluaXNoZWRfYXRfbXMYByABKAMSDAoEc3RvcBgIIAEoCBIcChRtYXRlcmlhbHNfcGF0Y2hfanNvbhgJIAEoCRIVCg1tZXRhZGF0YV9qc29uGAogASgJEg0KBWdyYW50GAsgASgJKrgBCgxTaWduYWxTdGF0dXMSHQoZU0lHTkFMX1NUQVRVU19VTlNQRUNJRklFRBAAEhoKFlNJR05BTF9TVEFUVVNfQUNDRVBURUQQARIbChdTSUdOQUxfU1RBVFVTX0RVUExJQ0FURRACEhoKFlNJR05BTF9TVEFUVVNfQ09ORkxJQ1QQAxIWChJTSUdOQUxfU1RBVFVTX0ZVTEwQBBIcChhTSUdOQUxfU1RBVFVTX1RVUk5fRU5ERUQQBUI6WjhnaXRodWIuY29tL2xvYmVodWIvbG9iZWh1Yi1nby9nZW4vbG9iZWh1Yi9sb29wL3YxO2xvb3B2MWIGcHJvdG8z',
     [file_lobehub_loop_v1_input],
   );
 
@@ -118,13 +118,6 @@ export type SignalRequest = Message<'lobehub.loop.v1.SignalRequest'> & {
         value: PlanUpdate;
         case: 'planUpdate';
       }
-    | {
-        /**
-         * @generated from field: lobehub.loop.v1.ExternalEvents external_events = 15;
-         */
-        value: ExternalEvents;
-        case: 'externalEvents';
-      }
     | { case: undefined; value?: undefined };
 };
 
@@ -158,16 +151,9 @@ export type SignalResponse = Message<'lobehub.loop.v1.SignalResponse'> & {
   currentJson: string;
 
   /**
-   * Steers an external agent may take in, answering external_events.
-   *
-   * @generated from field: repeated lobehub.loop.v1.Steer steers = 4;
-   */
-  steers: Steer[];
-
-  /**
    * Grant to execute a claimed client tool.
    *
-   * @generated from field: string grant = 5;
+   * @generated from field: string grant = 4;
    */
   grant: string;
 };
@@ -530,41 +516,6 @@ export const PlanUpdateSchema: GenMessage<PlanUpdate> =
   messageDesc(file_lobehub_loop_v1_signal, 11);
 
 /**
- * @generated from message lobehub.loop.v1.ExternalEvents
- */
-export type ExternalEvents = Message<'lobehub.loop.v1.ExternalEvents'> & {
-  /**
-   * @generated from field: string session_id = 1;
-   */
-  sessionId: string;
-
-  /**
-   * @generated from field: uint64 first_seq = 2;
-   */
-  firstSeq: bigint;
-
-  /**
-   * @generated from field: repeated string events_json = 3;
-   */
-  eventsJson: string[];
-
-  /**
-   * Steers the session has read.
-   *
-   * @generated from field: repeated string read_steer_ids = 4;
-   */
-  readSteerIds: string[];
-};
-
-/**
- * Describes the message lobehub.loop.v1.ExternalEvents.
- * Use `create(ExternalEventsSchema)` to create a new message.
- */
-export const ExternalEventsSchema: GenMessage<ExternalEvents> =
-  /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_signal, 12);
-
-/**
  * @generated from message lobehub.loop.v1.ToolResult
  */
 export type ToolResult = Message<'lobehub.loop.v1.ToolResult'> & {
@@ -636,7 +587,7 @@ export type ToolResult = Message<'lobehub.loop.v1.ToolResult'> & {
  */
 export const ToolResultSchema: GenMessage<ToolResult> =
   /*@__PURE__*/
-  messageDesc(file_lobehub_loop_v1_signal, 13);
+  messageDesc(file_lobehub_loop_v1_signal, 12);
 
 /**
  * @generated from enum lobehub.loop.v1.SignalStatus
