@@ -5,17 +5,19 @@ import type { AgentStreamPipelineOptions } from '../../spawn/agentStreamPipeline
 import { AgentStreamPipeline } from '../../spawn/agentStreamPipeline';
 import type { HeterogeneousAgentRuntimeStatus } from '../../spawn/runtimeStatus';
 import type { AcpRpcMessage } from './stdioClient';
-import { AcpRpcResponseError, AcpStdioClient } from './stdioClient';
+import { AcpRpcResponseError, AcpStdioClient, isAcpAuthRequiredError } from './stdioClient';
 
 /**
  * Build the structured `details` payload for a failed ACP session run so
  * downstream retry and error classifiers know which RPC method failed and
- * whether the adapter identified a missing saved resume session.
+ * whether the agent is signed out or the adapter identified a missing saved
+ * resume session.
  */
 export const buildAcpFailureDetails = (
   error: unknown,
   sessionNotFound = false,
-): { kind?: 'resume_thread_not_found'; method: string } | undefined => {
+): { kind?: 'auth_required' | 'resume_thread_not_found'; method: string } | undefined => {
+  if (isAcpAuthRequiredError(error)) return { kind: 'auth_required', method: error.method };
   if (!(error instanceof AcpRpcResponseError)) return;
   return {
     ...(sessionNotFound && { kind: 'resume_thread_not_found' as const }),

@@ -12,16 +12,19 @@ import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { DEDICATED_KNOWLEDGE_BASE_TYPES, DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
+import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import { openAgentSpace } from '@/server/services/agentSpace';
 import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
   getWorkspaceScopedPermissionMatches,
   hasWorkspaceScopedPermission,
 } from '@/server/services/workspacePermission';
-import { type KnowledgeBaseItem } from '@/types/knowledgeBase';
+import { createResourceContentPreview } from '@/server/utils/resourceContentPreview';
+import type { AgentKnowledgeSpaceItem, KnowledgeBaseItem } from '@/types/knowledgeBase';
 import { TransferErrorCode } from '@/types/transferError';
 
 import {
@@ -269,7 +272,20 @@ export const knowledgeBaseRouter = router({
         workspaceId: kb.workspaceId ?? null,
       });
 
-      return kb;
+      const ownerId =
+        kb.type === AGENT_SPACE_TYPE
+          ? (kb.settings as { owner?: { id?: string } } | null)?.owner?.id
+          : undefined;
+      if (!ownerId) return kb;
+
+      const agent = await new AgentSpaceRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).findOwner(ownerId);
+      if (!agent) return kb;
+
+      return { ...kb, agent, description: agent.description, name: agent.title || kb.name };
     }),
 
   getKnowledgeBases: knowledgeBaseProcedure
@@ -419,21 +435,64 @@ export const knowledgeBaseRouter = router({
       return ctx.knowledgeBaseModel.removeFilesFromKnowledgeBase(input.knowledgeBaseId, input.ids);
     }),
 
-  getAgentSpaces: knowledgeBaseProcedure.query(async ({ ctx }) => {
-    const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
-      ctx.userId,
-    );
-    if (!enableAgentKnowledgeSpace) return [];
+  getAgentSpaces: knowledgeBaseProcedure.query(
+    async ({ ctx }): Promise<AgentKnowledgeSpaceItem[]> => {
+      const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
+        ctx.userId,
+      );
+      if (!enableAgentKnowledgeSpace) return [];
 
-    const spaces = await new AgentSpaceRepository(
-      ctx.serverDB,
-      ctx.userId,
-      ctx.workspaceId ?? undefined,
-    ).list();
+      const repository = new AgentSpaceRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      const spaces = await repository.list();
 
-    // Same rule as the library list: a card must open for whoever can see it.
-    return filterRestrictedKnowledgeBases(ctx, spaces);
-  }),
+      // Same rule as the library list: a card must open for whoever can see it.
+      const built = spaces.flatMap(({ id }) => (id ? [{ id }] : []));
+      const browsable = new Set(
+        (await filterRestrictedKnowledgeBases(ctx, built)).map(({ id }) => id),
+      );
+
+      const visible = spaces.filter(({ id }) => !id || browsable.has(id));
+
+      const sources = await repository.readExcerptSources(
+        visible.flatMap(({ recentItems }) => recentItems.slice(0, 1).map(({ id }) => id)),
+      );
+      const excerpts = new Map(
+        sources.map(({ content, fileType, id, title }) => [
+          id,
+          createResourceContentPreview({ content, fileType, title: title ?? '' }),
+        ]),
+      );
+
+      return visible.map((space) => ({
+        ...space,
+        excerpt: excerpts.get(space.recentItems[0]?.id) ?? null,
+      }));
+    },
+  ),
+
+  /** Prepares an agent's library for browsing and returns its id. */
+  openAgentSpace: knowledgeBaseProcedure
+    .input(z.object({ agentId: z.string() }))
+    .mutation(async ({ ctx, input }): Promise<string> => {
+      const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
+        ctx.userId,
+      );
+      const id = enableAgentKnowledgeSpace
+        ? await openAgentSpace({
+            agentId: input.agentId,
+            db: ctx.serverDB,
+            userId: ctx.userId,
+            workspaceId: ctx.workspaceId ?? undefined,
+          })
+        : undefined;
+      if (!id) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+
+      return id;
+    }),
 
   removeKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:delete'))

@@ -1,5 +1,4 @@
 import { builtinTools, getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
-import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import {
   hasCallableMcpEndpoint,
   hasMandatoryApproval,
@@ -25,7 +24,6 @@ import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpDispatch } from '@/libs/mcp/catalog';
-import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
 import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
@@ -39,6 +37,7 @@ import { mcpService } from '@/server/services/mcp';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 import { hasServerRuntime } from '@/server/services/toolExecution/serverRuntimes';
 
 import { scoreTool, tokenizeQuery } from './search';
@@ -478,10 +477,9 @@ export class HeteroToolBridge {
    */
   private async readToolSettings() {
     const { agentId, userId, workspaceId } = this.run;
-    const [policy, featureFlags] = await Promise.all([
+    const [policy, gatedToolIds] = await Promise.all([
       new AgentModel(this.db, userId, workspaceId).getAgentToolPolicy(agentId),
-      // Unreadable flags keep their tools out.
-      getServerFeatureFlagsStateFromRuntimeConfig(userId).catch(() => undefined),
+      listGatedToolIds({ userId, workspaceId }),
     ]);
     const chatConfig = policy?.chatConfig;
     const { globalMemoryEnabled, uninstalledBuiltinIds } = await resolveRunSettings({
@@ -494,7 +492,7 @@ export class HeteroToolBridge {
       agentCreatedAt: policy?.createdAt,
       chatConfig,
       disabledIds: new Set([
-        ...getFeatureDisabledToolIds(featureFlags),
+        ...gatedToolIds,
         ...getUnavailableBuiltinToolIds(optedInIds, chatConfig, uninstalledBuiltinIds, optedInIds),
         ...(globalMemoryEnabled ? [] : ['lobe-user-memory']),
         ...(chatConfig?.searchMode === 'off' ? ['lobe-web-browsing'] : []),

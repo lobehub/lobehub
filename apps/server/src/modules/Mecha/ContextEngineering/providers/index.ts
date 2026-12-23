@@ -53,6 +53,7 @@ import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProvide
 import { MarketService } from '@/server/services/market';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
 import { type AgentDocumentIndexTurn, resolveServerAgentDocumentIndex } from './agentDocumentIndex';
@@ -480,6 +481,8 @@ export const createServerContextFactProviders = ({
         name: a.name,
         title: a.title,
       })),
+
+    listGatedToolIds: () => listGatedToolIds({ userId, workspaceId }),
 
     // The uninstalled list lives on the user's tool settings, one slot per
     // workspace plus the personal one — the same slot the tool store reads.

@@ -724,6 +724,30 @@ describe('FileService', () => {
     });
   });
 
+  describe('isContentStored', () => {
+    const isStored = () => service.isContentStored('hash', 'skills/source_files/');
+
+    it('needs the global file under the prefix and its object in place', async () => {
+      const url = 'skills/source_files/zip/a.md';
+      const getFileMetadata = vi.mocked(service['impl'].getFileMetadata);
+      mockFileModel.checkHash = vi.fn();
+      getFileMetadata.mockResolvedValue({ contentLength: 1, contentType: 'text/markdown' });
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: true, url });
+      await expect(isStored()).resolves.toBe(true);
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: true, url: 'files/a.md' });
+      await expect(isStored()).resolves.toBe(false);
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: false });
+      await expect(isStored()).resolves.toBe(false);
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: true, url });
+      getFileMetadata.mockRejectedValue(new Error('NoSuchKey'));
+      await expect(isStored()).resolves.toBe(false);
+    });
+  });
+
   describe('createGlobalFile', () => {
     beforeEach(() => {
       mockFileModel.checkHash = vi.fn();

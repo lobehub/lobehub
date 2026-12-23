@@ -262,6 +262,15 @@ export class FileService {
     return this.impl.uploadStream(key, chunks, contentType, options);
   }
 
+  /**
+   * Whether this content is already stored under `keyPrefix`: its global file
+   * points there and the object is still in place.
+   */
+  public async isContentStored(fileHash: string, keyPrefix: string): Promise<boolean> {
+    const { isExist, url } = await this.fileModel.checkHash(fileHash);
+    return isExist && !!url?.startsWith(keyPrefix) && (await this.isStoredFileAvailable(url));
+  }
+
   private async isStoredFileAvailable(url: string): Promise<boolean> {
     try {
       await this.getFileMetadata(url);

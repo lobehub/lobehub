@@ -2857,6 +2857,8 @@ export default {
   'taskDetail.topicDrawer.expand': 'Expand conversation panel',
   'taskDetail.topicDrawer.untitled': 'Untitled',
   'taskDetail.topicMenu.copyId': 'Copy topic ID',
+  'taskDetail.topicMenu.copyMenu.operationId': 'Operation ID',
+  'taskDetail.topicMenu.copyMenu.topicId': 'Topic ID',
   'taskDetail.topicMenu.copyOperationId': 'Copy operation ID',
   'taskDetail.topicMenu.delete': 'Delete run',
   'taskDetail.topicMenu.deleteConfirm.content':
@@ -4029,6 +4031,9 @@ export default {
   'taskList.contextMenu.copyIdSuccess': 'ID copied',
   'taskList.contextMenu.copyLink': 'Copy link',
   'taskList.contextMenu.copyLinkSuccess': 'Link copied',
+  'taskList.contextMenu.copyMenu.content': 'Content',
+  'taskList.contextMenu.copyMenu.id': 'ID',
+  'taskList.contextMenu.copyMenu.link': 'Link',
   'taskList.contextMenu.copySuccess': 'Task copied',
   'taskList.contextMenu.copyTitle': 'Copy task',
   'taskList.contextMenu.copyTo': 'Copy to…',
@@ -4851,6 +4856,8 @@ export default {
   'workingPanel.files.openNeedsTopic':
     'Send a message first — this environment’s files open once the conversation has a session.',
   'workingPanel.files.copyAbsolutePath': 'Copy path',
+  'workingPanel.files.copyPathMenu.absolute': 'Absolute path',
+  'workingPanel.files.copyPathMenu.relative': 'Relative path',
   'workingPanel.files.copyRelativePath': 'Copy relative path',
   'workingPanel.files.actions.copy': 'Copy',
   'workingPanel.files.actions.cut': 'Cut',

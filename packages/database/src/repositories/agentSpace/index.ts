@@ -1,18 +1,46 @@
-import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
-import type { AgentKnowledgeSpaceItem } from '@lobechat/types';
-import { and, asc, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
+import {
+  AGENT_ARTIFACT_SOURCE_TYPES,
+  AGENT_DOCUMENT_SOURCE_TYPE,
+  AGENT_TOOL_RESULTS_DIR_NAME,
+} from '@lobechat/const';
+import type { AgentKnowledgeSpaceItem, AgentKnowledgeSpaceOwner } from '@lobechat/types';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  max,
+  ne,
+  not,
+  notExists,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import {
   agentDocuments,
   agents,
   agentsKnowledgeBases,
+  DOCUMENT_FOLDER_TYPE,
   documents,
+  files,
+  knowledgeBaseFiles,
   knowledgeBases,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { isDedicatedToAgentWhere } from '../../utils/agentDocumentsOwnership';
-import { AGENT_SPACE_TYPE } from '../../utils/agentSpaceOwnership';
-import { notTrashed } from '../../utils/softDelete';
+import { AGENT_SPACE_TYPE, notDeletedFromAgentSpace } from '../../utils/agentSpaceOwnership';
+import { notAgentShareDocument } from '../../utils/documentVisibility';
+import { notAgentShareFile } from '../../utils/fileVisibility';
+import {
+  listedAgentWhere,
+  normalizeInboxAgentMeta,
+  resolveAgentLabel,
+} from '../../utils/inboxAgent';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 const DEFAULT_MIGRATION_BATCH_SIZE = 200;
@@ -27,12 +55,53 @@ type Db = LobeChatDatabase | Transaction;
  * scripts, versions) are dedicated to the agent too, but they are its
  * configuration, not its output, and stay out of the space.
  */
-const isOrdinaryDocumentOf = (agentId: string) =>
+const isOrdinaryDocumentOf = (agentId: string | AnyPgColumn) =>
   and(
     eq(documents.sourceType, AGENT_DOCUMENT_SOURCE_TYPE),
     // `starts_with`, not LIKE: agent ids contain `_`, a LIKE wildcard.
-    sql`starts_with(${documents.source}, ${`agent-document://${agentId}/`})`,
+    sql`starts_with(${documents.source}, 'agent-document://' || ${agentId} || '/')`,
   )!;
+
+/** How many items a library's card previews. */
+const RECENT_ITEM_COUNT = 3;
+
+/** Enough source text for a card's two-line excerpt once markup is stripped. */
+const EXCERPT_SOURCE_LENGTH = 1024;
+
+const documentTitle = sql`coalesce(nullif(trim(${documents.title}), ''), ${documents.filename})`;
+
+/** The newest titled items of a group, with their time so several groups can be merged. */
+const recentItems = (id: AnyPgColumn, title: SQL | AnyPgColumn, updatedAt: AnyPgColumn) =>
+  sql<{ at: number; id: string; title: string }[] | null>`to_json((array_agg(
+    json_build_object('id', ${id}, 'title', ${title}, 'at', extract(epoch from ${updatedAt}))
+    ORDER BY ${updatedAt} DESC
+  ) FILTER (WHERE ${title} IS NOT NULL))[1:${sql.raw(String(RECENT_ITEM_COUNT))}])`;
+
+const agentIdentityColumns = {
+  agentId: agents.id,
+  avatar: agents.avatar,
+  backgroundColor: agents.backgroundColor,
+  description: agents.description,
+  name: agents.name,
+  slug: agents.slug,
+  title: agents.title,
+};
+
+const toSpaceOwner = ({
+  agentId,
+  backgroundColor,
+  description,
+  ...agent
+}: Pick<
+  typeof agents.$inferSelect,
+  'avatar' | 'backgroundColor' | 'description' | 'name' | 'slug' | 'title'
+> & { agentId: string }): AgentKnowledgeSpaceOwner => ({
+  agentId,
+  avatar: normalizeInboxAgentMeta(agent).avatar,
+  backgroundColor,
+  description,
+  title: resolveAgentLabel(agent, '') || null,
+});
 
 export interface AgentSpaceMigrationResult {
   /** No dedicated document of this agent is left outside its space. */
@@ -89,37 +158,202 @@ export class AgentSpaceRepository {
   }
 
   /**
-   * Lists the spaces of every agent visible to the caller, most recently edited agent first.
+   * Lists every agent visible to the caller that has a library: one already built, or
+   * documents that will be moved into one when it is opened. Most recently changed first.
+   *
+   * Migration runs per agent as agents are used, so listing built spaces alone would
+   * hide every agent nobody has opened since.
    */
-  async list(): Promise<AgentKnowledgeSpaceItem[]> {
+  async list(): Promise<Omit<AgentKnowledgeSpaceItem, 'excerpt'>[]> {
+    // Distinct: an agent can hold one binding per member for the same document.
+    const liveBindings = this.db
+      .selectDistinct({
+        agentId: agentDocuments.agentId,
+        documentId: agentDocuments.documentId,
+      })
+      .from(agentDocuments)
+      .innerJoin(agents, eq(agents.id, agentDocuments.agentId))
+      .where(and(buildWorkspaceWhere(this.scope(), agents), isNull(agentDocuments.deletedAt)))
+      .as('live_bindings');
+
+    const [listedAgents, filed, uploaded, waiting] = await Promise.all([
+      this.db
+        .select({
+          ...agentIdentityColumns,
+          spaceId: knowledgeBases.id,
+          // A space keeps its own visibility, so listing it needs access to both.
+          spaceVisible: sql<boolean | null>`${buildWorkspaceWhere(this.scope(), knowledgeBases)}`,
+        })
+        .from(agents)
+        .leftJoin(
+          knowledgeBases,
+          and(
+            eq(knowledgeBases.type, AGENT_SPACE_TYPE),
+            sql`${knowledgeBases.settings} -> 'owner' ->> 'id' = ${agents.id}`,
+            inArray(
+              knowledgeBases.id,
+              this.db
+                .select({ id: agentsKnowledgeBases.knowledgeBaseId })
+                .from(agentsKnowledgeBases)
+                .where(eq(agentsKnowledgeBases.agentId, agents.id)),
+            ),
+          ),
+        )
+        .where(and(buildWorkspaceWhere(this.scope(), agents), listedAgentWhere()))
+        .orderBy(desc(agents.updatedAt)),
+      this.db
+        .select({
+          key: knowledgeBases.id,
+          recent: recentItems(documents.id, documentTitle, documents.updatedAt),
+          total: count(),
+          updatedAt: max(documents.updatedAt),
+        })
+        .from(documents)
+        .innerJoin(knowledgeBases, eq(knowledgeBases.id, documents.knowledgeBaseId))
+        .where(
+          and(
+            eq(knowledgeBases.type, AGENT_SPACE_TYPE),
+            buildWorkspaceWhere(this.scope(), knowledgeBases),
+            this.listedDocumentWhere(),
+            // A page backing a file is counted with the file.
+            isNull(documents.fileId),
+            notDeletedFromAgentSpace(this.db, documents),
+          ),
+        )
+        .groupBy(knowledgeBases.id),
+      this.db
+        .select({
+          key: knowledgeBases.id,
+          recent: recentItems(files.id, files.name, files.updatedAt),
+          total: count(),
+          updatedAt: max(files.updatedAt),
+        })
+        .from(knowledgeBaseFiles)
+        .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeBaseFiles.knowledgeBaseId))
+        .innerJoin(files, eq(files.id, knowledgeBaseFiles.fileId))
+        .where(
+          and(
+            eq(knowledgeBases.type, AGENT_SPACE_TYPE),
+            buildWorkspaceWhere(this.scope(), knowledgeBases),
+            buildWorkspaceWhere(this.scope(), files),
+            notAgentShareFile(files.metadata),
+          ),
+        )
+        .groupBy(knowledgeBases.id),
+      this.db
+        .select({
+          key: liveBindings.agentId,
+          recent: recentItems(documents.id, documentTitle, documents.updatedAt),
+          total: count(),
+          updatedAt: max(documents.updatedAt),
+        })
+        .from(liveBindings)
+        .innerJoin(documents, eq(documents.id, liveBindings.documentId))
+        .where(
+          and(
+            isNull(documents.knowledgeBaseId),
+            isOrdinaryDocumentOf(liveBindings.agentId),
+            this.listedDocumentWhere(),
+          ),
+        )
+        .groupBy(liveBindings.agentId),
+    ]);
+
+    const filedBySpace = new Map(filed.map((row) => [row.key, row]));
+    const uploadedBySpace = new Map(uploaded.map((row) => [row.key, row]));
+    const waitingByAgent = new Map(waiting.map((row) => [row.key, row]));
+
+    return listedAgents
+      .filter(
+        ({ agentId, spaceId, spaceVisible }) =>
+          (spaceId && spaceVisible) || (!spaceId && waitingByAgent.has(agentId)),
+      )
+      .map(({ spaceId, spaceVisible: _, ...agent }) => {
+        const pending = waitingByAgent.get(agent.agentId);
+        const parts = [
+          pending,
+          spaceId ? filedBySpace.get(spaceId) : undefined,
+          spaceId ? uploadedBySpace.get(spaceId) : undefined,
+        ].filter((part) => part !== undefined);
+        const changes = parts.flatMap(({ updatedAt }) => (updatedAt ? [updatedAt.getTime()] : []));
+
+        return {
+          ...toSpaceOwner(agent),
+          id: spaceId,
+          itemCount: parts.reduce((sum, { total }) => sum + total, 0),
+          pending: pending !== undefined,
+          recentItems: parts
+            .flatMap(({ recent }) => recent ?? [])
+            .sort((a, b) => b.at - a.at)
+            .slice(0, RECENT_ITEM_COUNT)
+            .map(({ id, title }) => ({ id, title })),
+          updatedAt: changes.length > 0 ? new Date(Math.max(...changes)) : null,
+        };
+      })
+      .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
+  }
+
+  /**
+   * Reads the beginning of documents picked from {@link list}, to build excerpts from.
+   *
+   * Separate from the listing because it touches document bodies: only the one document
+   * a card shows is read, not every document it counts.
+   */
+  async readExcerptSources(documentIds: string[]) {
+    if (documentIds.length === 0) return [];
+
     return this.db
       .select({
-        agentId: agents.id,
-        avatar: agents.avatar,
-        backgroundColor: agents.backgroundColor,
-        description: agents.description,
-        id: knowledgeBases.id,
-        title: agents.title,
+        content: sql<string | null>`left(${documents.content}, ${EXCERPT_SOURCE_LENGTH})`,
+        fileType: documents.fileType,
+        id: documents.id,
+        title: documents.title,
       })
-      .from(agentsKnowledgeBases)
-      .innerJoin(knowledgeBases, eq(knowledgeBases.id, agentsKnowledgeBases.knowledgeBaseId))
-      .innerJoin(agents, eq(agents.id, agentsKnowledgeBases.agentId))
-      .where(
-        and(
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, agents),
-          // A trashed agent's space waits in the bin with it.
-          notTrashed(agents.isDeleted),
-          // A space keeps its own visibility, so listing it needs access to both.
-          buildWorkspaceWhere(
-            { userId: this.userId, workspaceId: this.workspaceId },
-            knowledgeBases,
-          ),
-          eq(knowledgeBases.type, AGENT_SPACE_TYPE),
-          sql`${knowledgeBases.settings} -> 'owner' ->> 'id' = ${agents.id}`,
-        ),
-      )
-      .orderBy(desc(agents.updatedAt));
+      .from(documents)
+      .where(and(inArray(documents.id, documentIds), this.listedDocumentWhere()));
   }
+
+  /**
+   * The identity a space is shown by, read from the agent so a rename or a new avatar
+   * applies at once; the name stored on the space is only its creation-time copy.
+   */
+  async findOwner(agentId: string): Promise<AgentKnowledgeSpaceOwner | undefined> {
+    const [agent] = await this.db
+      .select(agentIdentityColumns)
+      .from(agents)
+      .where(and(eq(agents.id, agentId), buildWorkspaceWhere(this.scope(), agents)))
+      .limit(1);
+
+    return agent && toSpaceOwner(agent);
+  }
+
+  private scope = () => ({ userId: this.userId, workspaceId: this.workspaceId });
+
+  /**
+   * Documents an agent's library counts, matching what `KnowledgeRepo` lists in it:
+   * no folders, no archived tool results, nothing an Agent Share visitor produced.
+   */
+  private listedDocumentWhere = () => {
+    const parent = alias(documents, 'parent_document');
+
+    return and(
+      buildWorkspaceWhere(this.scope(), documents),
+      ne(documents.fileType, DOCUMENT_FOLDER_TYPE),
+      notAgentShareDocument(documents.metadata),
+      notExists(
+        this.db
+          .select({ one: sql`1` })
+          .from(parent)
+          .where(
+            and(
+              eq(parent.id, documents.parentId),
+              eq(parent.filename, AGENT_TOOL_RESULTS_DIR_NAME),
+              inArray(parent.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES]),
+            ),
+          ),
+      ),
+    );
+  };
 
   /**
    * Returns the agent's space, creating it on first use.

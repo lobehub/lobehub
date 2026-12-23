@@ -32,6 +32,9 @@ const CANDIDATE_MULTIPLIER = 4;
 
 const UNBOUNDED_CANDIDATE_PAGE_SIZE = 1000;
 
+/** Default `index.max_result_window`: Elasticsearch rejects a request with a larger `size`. */
+const MAX_CANDIDATE_PAGE_SIZE = 10_000;
+
 /**
  * Elasticsearch expands `multi_match` queries into roughly `fields * analyzed terms` leaf
  * clauses. Its dynamic clause limit never drops below 1024, so 768 leaves headroom for filters.
@@ -360,20 +363,25 @@ export const searchElasticsearchCandidates = async (
           : ELASTICSEARCH_FTS_SEARCH_RESOURCE_QUERY_FIELDS[target.entity]);
   const preparedQuery = prepareMultiMatchQuery(query, fields.length);
   const requestedLimit = request.pagination.limit;
-  const size = requestedLimit
-    ? requestedLimit * CANDIDATE_MULTIPLIER
-    : UNBOUNDED_CANDIDATE_PAGE_SIZE;
+  const poolSize = requestedLimit ? requestedLimit * CANDIDATE_MULTIPLIER : undefined;
   const trackTotalHits = request.mode === 'candidates';
   const seen = new Set<string>();
   const hits: FtsSearchCandidateHit[] = [];
   let exhausted = false;
+  let fetched = 0;
   let nextFtsSearchAfter: unknown[] | undefined;
   let searchAfter = options.searchAfter;
   let shouldContinue = true;
   let total = 0;
 
-  /** Unbounded legacy APIs require exhaustive hydration; search_after avoids the result window. */
+  /**
+   * Unbounded legacy APIs require exhaustive hydration, and a bounded pool can be larger than one
+   * request may return; search_after pages past the result window for both.
+   */
   while (shouldContinue) {
+    const size = poolSize
+      ? Math.min(poolSize - fetched, MAX_CANDIDATE_PAGE_SIZE)
+      : UNBOUNDED_CANDIDATE_PAGE_SIZE;
     const isFirstPage = searchAfter === undefined;
     const response = await client.search({
       body: {
@@ -421,13 +429,14 @@ export const searchElasticsearchCandidates = async (
       hits.push({ id: hit._id, rank: hits.length, score: hit._score });
     }
 
+    fetched += response.hits.hits.length;
     exhausted = response.hits.hits.length < size;
     nextFtsSearchAfter = exhausted ? undefined : response.hits.hits.at(-1)?.sort;
-    if (options.singlePage || requestedLimit || exhausted) {
+    if (options.singlePage || exhausted || (poolSize && fetched >= poolSize)) {
       shouldContinue = false;
     } else {
       if (!nextFtsSearchAfter) {
-        throw new Error('Elasticsearch unbounded candidate search requires hit sort values');
+        throw new Error('Elasticsearch paged candidate search requires hit sort values');
       }
       searchAfter = nextFtsSearchAfter;
     }

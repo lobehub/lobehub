@@ -6,6 +6,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
+import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import AsyncError from '@/components/AsyncError';
 import { useDashboardFeature } from '@/features/Dashboard/hooks/useDashboardFeature';
 import NavItem from '@/features/NavPanel/components/NavItem';
@@ -36,6 +37,12 @@ const ProjectSidebarContent = memo(() => {
   const detailSWR = useProjectStore((s) => s.useFetchProjectDetail)(projectId);
   // The list row is enough for the header and topics; the detail can come later.
   const project = useProjectByRef(projectId);
+  const defaultChannel = useProjectDefaultChannel(
+    project?.id ?? '',
+    project?.coordinatorAgentId ?? '',
+  );
+  // Without a channel to talk in, the project has a home page and a topic list.
+  const startsTopics = !!project && !defaultChannel.loading && !defaultChannel.channelId;
   const { enabled: dashboardEnabled } = useDashboardFeature();
   const projectHomePath = getProjectHomePath(projectId!);
   const projectTasksPath = getProjectTasksPath(projectId!);
@@ -65,12 +72,14 @@ const ProjectSidebarContent = memo(() => {
       header={header}
       body={
         <Flexbox gap={1} paddingInline={4}>
-          <NavItem
-            active={pathname === projectHomePath}
-            icon={HouseIcon}
-            title={t('sections.home')}
-            onClick={() => navigate(projectHomePath)}
-          />
+          {startsTopics && (
+            <NavItem
+              active={pathname === projectHomePath}
+              icon={HouseIcon}
+              title={t('sections.home')}
+              onClick={() => navigate(projectHomePath)}
+            />
+          )}
           {/* Goals and scheduled tasks are tabs of the task page, so one entry covers all three. */}
           <NavItem
             active={pathname === projectTasksPath || pathname === projectGoalsPath}
@@ -96,7 +105,9 @@ const ProjectSidebarContent = memo(() => {
             <SidebarSections
               coordinatorAgent={coordinatorAgent}
               coordinatorAgentId={project.coordinatorAgentId}
+              detail={detail}
               projectId={project.id}
+              showTopics={startsTopics}
             />
           )}
         </Flexbox>
