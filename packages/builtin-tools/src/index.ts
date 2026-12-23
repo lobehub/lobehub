@@ -636,7 +636,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   },
   {
     // Server tool discovery loads it up front in project conversations; anywhere
-    // else the activator enables it. It runs on the server only (`serverOnlyToolIds`).
+    // else the activator enables it.
     identifier: ArtboardManifest.identifier,
     manifest: ArtboardManifest,
     type: 'builtin',

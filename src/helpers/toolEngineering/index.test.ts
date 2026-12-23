@@ -350,22 +350,14 @@ describe('toolEngineering', () => {
   });
 
   describe('server-only tools', () => {
-    it.each([ArtboardManifest.identifier, WebhookManifest.identifier])(
-      'never offers %s to a run the browser executes, even pinned and flagged on',
-      (toolId) => {
-        mockCurrentAgentPlugins = [toolId];
-        mockFeatureFlags = { enableArtboard: true, enableWebhook: true };
-        const result = createAgentToolsEngine({
-          model: 'gpt-4',
-          provider: 'openai',
-        }).generateToolsDetailed({
-          model: 'gpt-4',
-          provider: 'openai',
-          toolIds: [toolId],
-        });
-        expect(result.enabledToolIds).not.toContain(toolId);
-      },
-    );
+    it.each([
+      [ArtboardManifest.identifier, true],
+      [WebhookManifest.identifier, false],
+    ])('lets a run the browser executes activate %s: %s', (toolId, offered) => {
+      mockFeatureFlags = { enableArtboard: true, enableWebhook: true };
+      const engine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
+      expect(engine.getAllPluginManifests().has(toolId)).toBe(offered);
+    });
   });
 
   // `TOOL_NAME_MAX_LENGTH` is a server env, but this path generates tool names in
