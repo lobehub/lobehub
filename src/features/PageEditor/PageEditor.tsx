@@ -6,6 +6,7 @@ import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
+import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
@@ -400,6 +401,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
           </Flexbox>
         ) : (
           <WideScreenContainer
+            minWidth={PAGE_COLUMN_WIDTH}
             wrapperStyle={{ cursor: editable ? 'text' : 'default' }}
             onChange={notifyEditorLayoutChange}
             onClick={handleBlankAreaClick}

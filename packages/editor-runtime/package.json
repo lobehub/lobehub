@@ -15,9 +15,9 @@
     "@lobechat/prompts": "workspace:*"
   },
   "devDependencies": {
-    "@lexical/list": "0.46.0",
-    "@lexical/rich-text": "0.46.0",
-    "lexical": "0.46.0"
+    "@lexical/list": "0.54.0",
+    "@lexical/rich-text": "0.54.0",
+    "lexical": "0.54.0"
   },
   "peerDependencies": {
     "@lexical/list": "*",
