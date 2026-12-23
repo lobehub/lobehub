@@ -26,6 +26,7 @@ const composerSend = onThread({ interactiveStart: true });
 const createDeps = (liveRuns: string[] = []) =>
   ({
     findOwnLiveRuns: vi.fn().mockResolvedValue(liveRuns),
+    topicModel: { findById: vi.fn() },
     userId: 'user-1',
   }) as unknown as TopicStartDeps;
 

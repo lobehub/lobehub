@@ -91,6 +91,24 @@ describe('createGroupAgentTopic', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('creates the group topic of an external agent whatever its default engine is', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'topic-new' });
+    await expect(
+      createGroupAgentTopic(
+        {
+          ...deps(),
+          resolveAgentConfigOrThrow: async () =>
+            Object.assign(agentRow(), {
+              agencyConfig: { heterogeneousProvider: { type: 'codex' } },
+              chatConfig: { newTopicHarness: 'go-v1' },
+            }),
+          topicRepo: { create } as never,
+        },
+        { agentId: 'agent-a', groupId: 'group-1', message: 'test' },
+      ),
+    ).resolves.toBe('topic-new');
+  });
+
   // Re-parenting `topicMessageIds` is a cross-aggregate write: it must go
   // through the repository, since TopicModel.create refuses a messages list.
   it('creates the topic through the repository with the adopted messages', async () => {

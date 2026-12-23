@@ -2,7 +2,6 @@ import type { SandboxStorageClaim } from '@lobechat/builtin-tool-cloud-sandbox';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { buildSentAt } from '@lobechat/prompts';
 import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
-import { RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -22,9 +21,7 @@ import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { acceptLoopTurn } from '@/server/services/agentLoop/accept';
-import { hasPriorAdmission } from '@/server/services/agentLoop/admission';
 import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
-import { directCommandId } from '@/server/services/agentLoop/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
@@ -46,8 +43,9 @@ import { shouldDeferOperationInit } from './deferInitGate';
 import { dispatchHeteroAgent } from './heteroDispatch';
 import { toPersistedInitRequest } from './operationInit';
 import { loadResumeParentMessage } from './resumeParent';
+import { resolveRunEngine, type RunEngine } from './runEngine';
 import { bindRunFee, claimRunFee, type RunFeeClaim, shouldHoldRunFee } from './runFee';
-import { buildRunContext, prepareRunInit, resolveRunAgent } from './runInit';
+import { buildRunContext, prepareRunInit } from './runInit';
 import { bindRunSlot, claimRunSlot, resolveRunSlotPolicy, type RunSlotClaim } from './runSlot';
 import { traceSendStage } from './sendTracing';
 import { startOperation, type StartOperationInit } from './startOperation';
@@ -107,6 +105,7 @@ export const execAgentTurn = async (
   runSlot: RunSlotClaim = {},
   runFee: RunFeeClaim = {},
   sharedRunFacts?: RunFacts,
+  resolvedEngine?: RunEngine,
 ): Promise<ExecAgentResult> => {
   const {
     [webhookRouteGrantKey]: webhookRouteGrant,
@@ -278,8 +277,9 @@ export const execAgentTurn = async (
     createRunFacts({ db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId });
 
   // Stages 1–2.5 — resolve the effective agent config for this run
-  // (see `pipeline/runInit`).
-  const agent = await resolveRunAgent(deps, params, { runFacts, throwIfExecutionAborted });
+  // (see `pipeline/runInit`) and the engine that executes it.
+  const { agent, engine, replayOnly } =
+    resolvedEngine ?? (await resolveRunEngine(deps, params, { runFacts, throwIfExecutionAborted }));
   const {
     agentConfig,
     agentSlug,
@@ -307,48 +307,7 @@ export const execAgentTurn = async (
     });
   }
 
-  // Read an existing topic from the same user-scoped facts as its model pin.
-  // A bound topic stays bound even if its deployment goes offline.
-  const requestedTopicId = appContext?.topicId;
-  const existingTopic = requestedTopicId
-    ? await runFacts.topic(requestedTopicId, () => deps.topicModel.findById(requestedTopicId))
-    : undefined;
-  // The Agent chooses the engine before protocol negotiation. A client
-  // missing Go capabilities (including a non-superseding composer send)
-  // must be refused by admission, never silently sent to the legacy queue.
-  // A child, evaluator or internal supervision run is not a new user chat.
-  const opensConversation =
-    params.interactiveStart !== undefined ||
-    params.batchStart ||
-    !!shareGate ||
-    !!params.loopSource ||
-    (!params.parentOperationId &&
-      !appContext?.isSubAgent &&
-      !evalContext &&
-      !evalRuntime &&
-      (trigger === undefined ||
-        trigger === RequestTrigger.Chat ||
-        trigger === RequestTrigger.Cli ||
-        trigger === RequestTrigger.Api ||
-        trigger === RequestTrigger.Openapi));
-  const selected =
-    !existingTopic && opensConversation && agentConfig.chatConfig?.newTopicHarness === 'go-v1';
-  // A lost reply must not turn the original Go command into a legacy
-  // send. This check also applies without client-provided topic IDs. An
-  // existing topic already names its engine, so it needs no lookup.
-  const retryKey =
-    !existingTopic && !selected && opensConversation
-      ? directCommandId(params, resolvedAgentId, shareGate)
-      : undefined;
-  const replayOnly = retryKey
-    ? await hasPriorAdmission(deps, retryKey, readLoopDeployment()?.LOOP_DEPLOYMENT_ID)
-    : false;
-  if (
-    replayOnly ||
-    params.loopSource?.kind === 'child' ||
-    existingTopic?.metadata?.harness === 'go-v1' ||
-    selected
-  ) {
+  if (engine === 'go-v1') {
     return acceptLoopTurn(
       deps,
       { ...params, shareGate },

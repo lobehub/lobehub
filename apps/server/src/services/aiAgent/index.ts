@@ -41,6 +41,7 @@ import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
+import { branchHead } from '@/database/utils/loopBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -53,6 +54,7 @@ import type {
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
+import { throwIfAborted } from '@/server/services/agentRuntime/abort';
 import {
   completeDeferredShell,
   type CompleteDeferredShellOutcome,
@@ -86,6 +88,7 @@ import {
 } from './pipeline/groupMemberApproval';
 import { resolveNewThread } from './pipeline/newThread';
 import { createGroupAgentTopic, type PrecreatedTopicDeps } from './pipeline/precreatedTopic';
+import { resolveRunEngine, type RunEngine } from './pipeline/runEngine';
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
@@ -95,7 +98,7 @@ import { createRunFacts, type RunFacts } from './runFacts';
 import { resolveAgentSenderFromOperation } from './sourceAttribution';
 import { startQueuedFollowUp } from './steerQueue';
 import { injectQueuedFollowUp } from './steerQueue/inject';
-import { findOwnLiveRuns } from './steerQueue/liveRuns';
+import { findOwnLiveRuns, isRunAlive } from './steerQueue/liveRuns';
 import { queueSubAgentSteer } from './steerQueue/subAgent';
 import type { SubAgentLlmRelayRequest } from './subAgentLlmRelay';
 import { closeSubAgentLlmRelay, openSubAgentLlmRelay } from './subAgentLlmRelay';
@@ -291,6 +294,12 @@ export class AiAgentService {
       findOwnLiveRuns: (scope) =>
         findOwnLiveRuns({ db: this.db, workspaceId: this.workspaceId }, scope),
       interruptTask: (p) => this.interruptTask(p),
+      isRunAlive: (operationId) =>
+        isRunAlive({ db: this.db, workspaceId: this.workspaceId }, this.userId, operationId),
+      readThreadTurn: async ({ threadId, topicId }) => {
+        const owner = { userId: this.userId, workspaceId: this.workspaceId };
+        return (await branchHead(this.db, owner, topicId, threadId))?.activeTurnId ?? undefined;
+      },
       topicModel: this.topicModel,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -599,8 +608,16 @@ export class AiAgentService {
       );
       // Go owns admission, thread creation and interruption. A retry must
       // reach its receipt before any legacy reservation or supersession.
-      if (topic?.metadata?.harness === 'go-v1')
-        return this.execAgentWithApprovalRollback(inputParams, runFacts);
+      if (topic?.metadata?.harness === 'go-v1') {
+        const { signal } = inputParams;
+        const run = await resolveRunEngine(this.execAgentTurnDeps, inputParams, {
+          runFacts,
+          throwIfExecutionAborted: async (stage) =>
+            throwIfAborted(signal, `Agent execution aborted during ${stage}`),
+        });
+        if (run.engine === 'go-v1')
+          return this.execAgentWithApprovalRollback(inputParams, runFacts, run);
+      }
       runFacts.invalidateTopic(requestedTopic);
     }
 
@@ -633,6 +650,7 @@ export class AiAgentService {
   private async execAgentWithApprovalRollback(
     params: InternalExecAgentParams,
     runFacts?: RunFacts,
+    engine?: RunEngine,
   ): Promise<ExecAgentResult> {
     const approvalClaim: ApprovalClaimState = {
       continuationPrepared: false,
@@ -651,6 +669,7 @@ export class AiAgentService {
         runSlot,
         runFee,
         runFacts,
+        engine,
       );
     } finally {
       await releaseUnstartedRunSlot(runSlot, this.userId);

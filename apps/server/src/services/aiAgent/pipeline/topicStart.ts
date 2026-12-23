@@ -28,6 +28,9 @@ import type { InternalExecAgentParams } from '../types';
 
 const log = debug('lobe-server:ai-agent-service');
 
+/** An operation the Go engine executes. */
+const isTurnId = (operationId: string) => operationId.startsWith('op_go_');
+
 export interface TopicStartDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
@@ -37,12 +40,21 @@ export interface TopicStartDeps {
     operationId?: string;
     topicId?: string;
   }) => Promise<{ deviceCancellationConfirmed?: boolean; success: boolean }>;
+  /** Whether an operation still owns its conversation (see `steerQueue/liveRuns`). */
+  isRunAlive: (operationId: string) => Promise<boolean>;
+  /** The Go turn that holds a thread. It never claims the topic marker. */
+  readThreadTurn: (surface: { threadId: string; topicId: string }) => Promise<string | undefined>;
   /** The turn's shared facts, when the caller runs inside one; the topic read joins it. */
   runFacts?: RunFacts;
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
 }
+
+const readTopic = (deps: TopicStartDeps, topicId: string) =>
+  deps.runFacts
+    ? deps.runFacts.topic(topicId, () => deps.topicModel.findById(topicId))
+    : deps.topicModel.findById(topicId);
 
 export interface SupersededOperation {
   holderId: string;
@@ -107,17 +119,20 @@ export const supersedeRunningForegroundOperation = async (
 ): Promise<SupersededOperation | undefined> => {
   // Inside the reservation, so this read is fresh; the turn's later stages
   // reuse it unless an interrupt below rewrites the topic.
-  const topic = deps.runFacts
-    ? await deps.runFacts.topic(topicId, () => deps.topicModel.findById(topicId))
-    : await deps.topicModel.findById(topicId);
+  const topic = await readTopic(deps, topicId);
   const marker = topic?.metadata?.runningOperation;
   const holderId = marker?.operationId;
-  if (!holderId || alreadyHandledOperationIds.includes(holderId)) return;
+  if (!holderId || (alreadyHandledOperationIds.includes(holderId) && !isTurnId(holderId))) return;
 
+  // The Go engine keeps a turn, and its hold on the topic, across every wait.
+  // This path starts another engine's run here, so any live turn refuses it.
+  if (isTurnId(holderId)) {
+    if (await deps.isRunAlive(holderId))
+      throw new ForeignLiveRunError('The topic is already running on its Go worker');
+    return;
+  }
   const holder = await deps.agentOperationModel.findById(holderId);
   if (holder?.status !== 'running') return;
-  if (holderId.startsWith('op_go_') || holder.metadata?.loop)
-    throw new ForeignLiveRunError('The topic is already running on its Go worker');
 
   // A teammate's run the send would retire (or run next to, for a device
   // process) refuses the send. One whose lease froze is dead — often a
@@ -248,6 +263,13 @@ const startOnThread = async (
         );
       }
     }
+    // Threads may hold several runs of the previous engine, but a Go turn owns
+    // its branch: another writer there would break the history it works on.
+    const topic = await readTopic(deps, surface.topicId);
+    const turnId =
+      topic?.metadata?.harness === 'go-v1' ? await deps.readThreadTurn(surface) : undefined;
+    if (turnId && (await deps.isRunAlive(turnId)))
+      throw new ForeignLiveRunError(`Thread ${surface.threadId} is running on its Go worker`);
     return await run(params);
   } finally {
     if (fence === 'held') await redisService.threadStartFence.release(surface.threadId, owner);
@@ -319,13 +341,16 @@ export const runWithTopicStart = async (
     }
     await releaseAgentRunSlot(deps.userId, replacesOperationId);
   }
+  const replacesTurn = !!replacesOperationId && isTurnId(replacesOperationId);
   const reserved = await acquireTopicStartReservation({
     allowSameReservationReentry: !params.approvalResolutionRequestId,
-    replacesOperationId,
+    // A stopped Go turn settles in its own worker and only then frees the
+    // topic, so its replacement waits here instead of taking the marker over.
+    replacesOperationId: replacesTurn ? undefined : replacesOperationId,
     allowRunningOperationId: params.topicStartOwnerOperationId,
     // A thread continuation shares the topic row but never owns/replaces its
     // main runningOperation anchor. It uses only the short initializer fence.
-    ignoreRunningOperation: isInterventionThreadStart || params.interactiveStart,
+    ignoreRunningOperation: isInterventionThreadStart || (params.interactiveStart && !replacesTurn),
     reservationId,
     topicId,
     topicModel: deps.topicModel,
@@ -346,6 +371,7 @@ export const runWithTopicStart = async (
     const result = await run({
       ...params,
       followsStoppedRun: Boolean(superseded || replacesOperationId),
+      topicStartReservationId: reservationId,
     });
     if (superseded) {
       await recordSupersede(deps, topicId, result.operationId, superseded, params);
