@@ -50,7 +50,12 @@ import { adbFor, findAdb, listAndroidDevices } from '../sources/android/adb';
 import { type AndroidInput, openAndroidStream } from '../sources/android/androidStream';
 import { ensureScrcpyServer } from '../sources/android/scrcpyServer';
 import { readDeviceBody } from '../sources/deviceBody';
-import { captureViewport, fitDisplaySize, openPrivacySettings } from '../sources/display';
+import {
+  atDensity,
+  captureViewport,
+  fitDisplaySize,
+  openPrivacySettings,
+} from '../sources/display';
 import {
   bootSimulator,
   findSimulatorRootPid,
@@ -290,9 +295,9 @@ export class PublisherController {
     }
   }
 
-  private setQuality({ maxBitrate, maxShortSide }: StreamQuality) {
+  private setQuality({ maxBitrate, maxShortSide, scale }: StreamQuality) {
     const previous = this.quality;
-    this.quality = { maxBitrate, maxShortSide };
+    this.quality = { maxBitrate, maxShortSide, scale };
     if (!this.current) return;
     const change = qualityChange(this.current.kind, previous, this.quality);
     if (change === 'reopen') {
@@ -679,8 +684,8 @@ export class PublisherController {
         windowId,
         ...fitWindowSize(
           frame,
-          display,
-          captureViewport(this.link, this.hello?.viewport),
+          atDensity(display, this.quality.scale),
+          captureViewport(this.link, this.hello?.viewport, this.quality.scale),
           this.quality.maxShortSide,
         ),
       },
@@ -730,8 +735,8 @@ export class PublisherController {
         codec,
         frameRate: 60,
         ...fitDisplaySize(
-          display,
-          captureViewport(this.link, this.hello?.viewport),
+          atDensity(display, this.quality.scale),
+          captureViewport(this.link, this.hello?.viewport, this.quality.scale),
           this.quality.maxShortSide,
         ),
       },

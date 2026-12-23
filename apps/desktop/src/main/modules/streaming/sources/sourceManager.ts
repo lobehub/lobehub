@@ -106,6 +106,7 @@ export class SourceManager {
     this.deps.sendControl({
       display: this.deps.display(),
       quality: true,
+      scale: true,
       simulators: simulators.list,
       ...('reason' in simulators && { simulatorsUnavailableReason: simulators.reason }),
       ...(android && { android: android.list }),
