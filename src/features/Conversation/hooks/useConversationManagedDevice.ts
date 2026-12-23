@@ -10,6 +10,7 @@ import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
+import { getLocalFileTabId } from '@/store/chat/slices/portal/helpers';
 import { useElectronStore } from '@/store/electron';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 
@@ -206,8 +207,7 @@ export const useConversationManagedDeviceKeepAlive = ({
     return openFiles.some(
       (file) =>
         file.deviceId === deviceId &&
-        file.id &&
-        chatPortalSelectors.localFileBuffer(file.id)(s) !== undefined,
+        chatPortalSelectors.localFileBuffer(getLocalFileTabId(file))(s) !== undefined,
     );
   });
 

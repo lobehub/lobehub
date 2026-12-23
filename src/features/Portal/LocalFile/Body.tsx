@@ -1,6 +1,16 @@
 import { isDesktop } from '@lobechat/const';
 import type { MarkdownProps } from '@lobehub/ui';
-import { Center, Empty, Flexbox, Icon, Image, Markdown, Text, toast, ToggleGroup } from '@lobehub/ui';
+import {
+  Center,
+  Empty,
+  Flexbox,
+  Icon,
+  Image,
+  Markdown,
+  Text,
+  toast,
+  ToggleGroup,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CodeIcon, ExternalLinkIcon, EyeIcon, LoaderCircleIcon, RefreshCwIcon } from 'lucide-react';
@@ -21,6 +31,7 @@ import { useInRouterContext } from 'react-router';
 import CodeEditorPane from '@/components/CodeEditorPane';
 import { applyHtmlPreviewBaseUrl, InlineHtmlPreview, isHtmlFile } from '@/components/HtmlPreview';
 import Loading from '@/components/Loading/CircleLoading';
+import type { ManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/reconnectDevice';
 import { showManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/showManagedDeviceWakeError';
 import {
   PublishHtmlArtifactLiveBar,
@@ -34,9 +45,13 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { localFileService } from '@/services/electron/localFileService';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
-import { createLocalFileTabId } from '@/store/chat/slices/portal/helpers';
+import { createLocalFileTabId, getLocalFileTabId } from '@/store/chat/slices/portal/helpers';
 import { useDeviceList } from '@/store/device/useDeviceList';
-import { useLocalFilePreview, useLocalFilePreviewStore } from '@/store/localFilePreview';
+import {
+  type LocalFilePreviewTarget,
+  useLocalFilePreview,
+  useLocalFilePreviewStore,
+} from '@/store/localFilePreview';
 import { densityTokens } from '@/styles/density.stylex';
 import {
   parseSkillMarkdownFrontmatter,
@@ -171,7 +186,7 @@ interface TextPreviewPaneProps {
   filePath: string;
   onReload?: () => Promise<unknown> | void;
   /** Ensure a sleeping cloud machine is online before saving a cached file. */
-  onRequestDeviceOnline?: (afterOnline: () => Promise<void>) => boolean;
+  onRequestDeviceOnline?: (action: 'reload' | 'save') => boolean;
   /** Called when a save starts; returns the commit for the saved body. */
   onSaveStart?: () => (savedContent: string) => void;
   readOnly?: boolean;
@@ -262,7 +277,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
 
     const handleSave = useCallback(async () => {
       if (readOnly) return;
-      if (onRequestDeviceOnline?.(performSave)) return;
+      if (onRequestDeviceOnline?.('save')) return;
       await performSave();
     }, [onRequestDeviceOnline, performSave, readOnly]);
 
@@ -347,7 +362,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
               paddingBlock={6}
               paddingInline={12}
             >
-              <Icon spin icon={LoaderCircleIcon} size={13} />
+              <Icon spin icon={LoaderCircleIcon} />
               <span>{t('workingPanel.localFile.cloudWaking.savingNotice')}</span>
             </Flexbox>
           )}
@@ -453,12 +468,55 @@ const RouterNavigateSync = memo<{ onNavigateRef: MutableRefObject<(path: string)
 
 RouterNavigateSync.displayName = 'LocalFileRouterNavigateSync';
 
+interface QueuedLocalFileOnlineEntry {
+  deviceId: string;
+  reload?: boolean;
+  save?: boolean;
+  tabId: string;
+  target: LocalFilePreviewTarget;
+}
+
+const QueuedDeviceWakeRunner = memo<{
+  deviceId: string;
+  onOnline: (deviceId: string) => void;
+  onWakeFailed: (
+    deviceId: string,
+    status: 'failed' | 'starting',
+    refusal?: ManagedDeviceWakeRefusal,
+  ) => void;
+}>(({ deviceId, onOnline, onWakeFailed }) => {
+  const { data: devices } = useDeviceList();
+  const device = devices?.find((item) => item.deviceId === deviceId);
+  const wake = useManagedDeviceWake(deviceId, { autoWake: true });
+
+  useEffect(() => {
+    if (!device?.online) return;
+    onOnline(deviceId);
+  }, [device?.online, deviceId, onOnline]);
+
+  useEffect(() => {
+    if (device?.online) return;
+    if (wake.status !== 'failed' && wake.status !== 'starting') return;
+    onWakeFailed(deviceId, wake.status, wake.refusal);
+  }, [device?.online, deviceId, onWakeFailed, wake.refusal, wake.status]);
+
+  return null;
+});
+
+QueuedDeviceWakeRunner.displayName = 'LocalFileQueuedDeviceWakeRunner';
+
 interface ActiveFileViewProps {
   activeTopicId?: string | null;
   allowExternalFilePreview?: boolean;
   deviceId?: string;
   filePath: string;
-  onNavigate: (path: string) => void;
+  hasQueuedAction: boolean;
+  onQueueOnlineAction: (entry: {
+    action: 'reload' | 'save';
+    deviceId: string;
+    tabId: string;
+    target: LocalFilePreviewTarget;
+  }) => void;
   /** Read the file live from the topic's cloud sandbox instead of a filesystem. */
   sandboxTopicId?: string;
   topicId?: string;
@@ -471,7 +529,8 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     allowExternalFilePreview,
     deviceId,
     filePath,
-    onNavigate,
+    hasQueuedAction,
+    onQueueOnlineAction,
     sandboxTopicId,
     topicId,
     workingDirectory,
@@ -506,7 +565,6 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     const { data: devices, isConfirmed: deviceConfirmed } = useDeviceList();
     const device = deviceId ? devices?.find((item) => item.deviceId === deviceId) : undefined;
     const explicitlyOpened = useExplicitLocalFileOpen(tabId);
-    const [actionWakeTabId, setActionWakeTabId] = useState<string>();
     const needsFreshRead = !preview || (Boolean(error) && preview.type !== 'text');
     // The preview observes the machine passively: every wake below is asked for
     // once, by an explicit open or a save/reload, so a tab left open while the
@@ -516,13 +574,7 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     });
     const { retry: wakeDevice, sleeping: deviceSleeping, status: wakeStatus } = wake;
     const openWakeTabIdRef = useRef<string>(undefined);
-    const pendingOnlineActionRef = useRef<'reload' | (() => Promise<void>) | null>(null);
     const wasDeviceOnlineRef = useRef<boolean | undefined>(device?.online);
-
-    useEffect(() => {
-      pendingOnlineActionRef.current = null;
-      setActionWakeTabId(undefined);
-    }, [tabId]);
 
     // Opening a remote file with nothing cached wakes the machine so the file
     // can load; a passively restored tab shows "Wake and open" instead.
@@ -544,57 +596,49 @@ const ActiveFileView = memo<ActiveFileViewProps>(
     ]);
 
     useEffect(() => {
-      if (actionWakeTabId !== tabId) return;
-      if (wakeStatus !== 'failed' && wakeStatus !== 'starting') return;
-
-      pendingOnlineActionRef.current = null;
-      setActionWakeTabId(undefined);
-
-      if (wakeStatus === 'starting') {
-        toast.warning(t('workingPanel.localFile.cloudWakeSlow.title'));
-        return;
-      }
-
-      showManagedDeviceWakeRefusal(wake.refusal, t, onNavigate);
-    }, [actionWakeTabId, onNavigate, t, tabId, wake.refusal, wakeStatus]);
-
-    useEffect(() => {
       const wasOnline = wasDeviceOnlineRef.current;
       wasDeviceOnlineRef.current = device?.online;
-      if (wasOnline === false && device?.online === true) {
-        setActionWakeTabId(undefined);
-        const pending = pendingOnlineActionRef.current;
-        pendingOnlineActionRef.current = null;
-        if (typeof pending === 'function') {
-          void pending();
-        } else if (pending === 'reload' || !preview || error) {
-          void refreshPreview(target);
-        }
+      if (
+        wasOnline === false &&
+        device?.online === true &&
+        !hasQueuedAction &&
+        (!preview || error)
+      ) {
+        void refreshPreview(target);
       }
-    }, [device?.online, error, preview, refreshPreview, target]);
+    }, [device?.online, error, hasQueuedAction, preview, refreshPreview, target]);
 
     const handleSaveStart = useCallback(() => beginSave(target), [beginSave, target]);
 
     const requestDeviceOnline = useCallback(
-      (afterOnline: 'reload' | (() => Promise<void>)): boolean => {
-        if (!deviceId || sandboxTopicId) return false;
+      (action: 'reload' | 'save'): boolean => {
+        if (!deviceId || sandboxTopicId || device?.online) return false;
         if (
           deviceSleeping ||
           wakeStatus === 'waking' ||
           wakeStatus === 'starting' ||
           wakeStatus === 'failed'
         ) {
-          pendingOnlineActionRef.current = afterOnline;
-          setActionWakeTabId(tabId);
+          onQueueOnlineAction({ action, deviceId, tabId, target });
           // While another surface's wake is already in flight this joins it
-          // instead of sending a second request, so the queued save still gets
-          // the saving notice and the failure toast if that wake does not land.
+          // instead of sending a second request, while QueuedDeviceWakeRunner
+          // keeps the queued action alive across file tab switches.
           wakeDevice();
           return true;
         }
         return false;
       },
-      [deviceId, deviceSleeping, sandboxTopicId, tabId, wakeDevice, wakeStatus],
+      [
+        device?.online,
+        deviceId,
+        deviceSleeping,
+        onQueueOnlineAction,
+        sandboxTopicId,
+        tabId,
+        target,
+        wakeDevice,
+        wakeStatus,
+      ],
     );
 
     const handleReload = useCallback(() => {
@@ -712,7 +756,7 @@ const ActiveFileView = memo<ActiveFileViewProps>(
         resourceBaseUrl={preview.resourceBaseUrl}
         sandboxTopicId={sandboxTopicId}
         topicId={topicId}
-        wakingForAction={actionWakeTabId === tabId && wakeStatus === 'waking'}
+        wakingForAction={hasQueuedAction && !device?.online}
         workingDirectory={workingDirectory}
         onReload={handleReload}
         onRequestDeviceOnline={requestDeviceOnline}
@@ -727,15 +771,152 @@ ActiveFileView.displayName = 'ActiveFileView';
 // ============== Body ==============
 
 const Body = memo(() => {
+  const { t } = useTranslation('chat');
   const inRouter = useInRouterContext();
   const navigateRef = useRef<(path: string) => void>((path) => {
     window.location.assign(path);
   });
   const handleNavigate = useCallback((path: string) => navigateRef.current(path), []);
+  const allOpenLocalFiles = useChatStore((s) => s.openLocalFiles);
   const openLocalFiles = useChatStore(chatPortalSelectors.openLocalFiles);
   const activeFile = useChatStore(chatPortalSelectors.currentLocalFile);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
   const clearPortalStack = useChatStore((s) => s.clearPortalStack);
+  const saveLocalFile = useChatStore((s) => s.saveLocalFile);
+  const setLocalFileBuffer = useChatStore((s) => s.setLocalFileBuffer);
+  const [beginSave, refreshPreview] = useLocalFilePreviewStore((s) => [
+    s.beginSave,
+    s.refreshPreview,
+  ]);
+
+  const [queuedActions, setQueuedActions] = useState<Record<string, QueuedLocalFileOnlineEntry>>(
+    {},
+  );
+  const queuedActionsRef = useRef(queuedActions);
+  queuedActionsRef.current = queuedActions;
+
+  useEffect(() => {
+    if (!allOpenLocalFiles) return;
+    const openTabIds = new Set(allOpenLocalFiles.map(getLocalFileTabId));
+    setQueuedActions((prev) => {
+      let changed = false;
+      const next: Record<string, QueuedLocalFileOnlineEntry> = {};
+      for (const [tabId, entry] of Object.entries(prev)) {
+        if (openTabIds.has(tabId)) {
+          next[tabId] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      if (changed) queuedActionsRef.current = next;
+      return changed ? next : prev;
+    });
+  }, [allOpenLocalFiles]);
+
+  const enqueueOnlineAction = useCallback(
+    ({
+      action,
+      deviceId,
+      tabId,
+      target,
+    }: {
+      action: 'reload' | 'save';
+      deviceId: string;
+      tabId: string;
+      target: LocalFilePreviewTarget;
+    }) => {
+      setQueuedActions((prev) => {
+        const existing = prev[tabId];
+        const next = {
+          ...prev,
+          [tabId]: {
+            deviceId,
+            reload: existing?.reload || action === 'reload',
+            save: existing?.save || action === 'save',
+            tabId,
+            target,
+          },
+        };
+        queuedActionsRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
+
+  const claimQueuedDeviceEntries = useCallback((targetDeviceId: string) => {
+    const claimed: QueuedLocalFileOnlineEntry[] = [];
+    const remaining: Record<string, QueuedLocalFileOnlineEntry> = {};
+    for (const [tabId, entry] of Object.entries(queuedActionsRef.current)) {
+      if (entry.deviceId === targetDeviceId) {
+        claimed.push(entry);
+      } else {
+        remaining[tabId] = entry;
+      }
+    }
+    if (claimed.length > 0) {
+      queuedActionsRef.current = remaining;
+      setQueuedActions(remaining);
+    }
+    return claimed;
+  }, []);
+
+  const handleQueuedDeviceOnline = useCallback(
+    (onlineDeviceId: string) => {
+      const claimed = claimQueuedDeviceEntries(onlineDeviceId);
+      for (const entry of claimed) {
+        if (entry.save) {
+          void (async () => {
+            try {
+              const commitSaved = beginSave(entry.target);
+              const saved = await saveLocalFile({
+                deviceId: entry.target.deviceId,
+                filePath: entry.target.filePath,
+                workingDirectory: entry.target.workingDirectory,
+              });
+              if (saved !== undefined) {
+                commitSaved(saved);
+                setLocalFileBuffer(entry.tabId, undefined);
+              }
+            } catch (error) {
+              console.error('[LocalFile] Failed to save queued file after device wake:', error);
+            } finally {
+              if (entry.reload) {
+                void refreshPreview(entry.target);
+              }
+            }
+          })();
+        } else if (entry.reload) {
+          void refreshPreview(entry.target);
+        }
+      }
+    },
+    [beginSave, claimQueuedDeviceEntries, refreshPreview, saveLocalFile, setLocalFileBuffer],
+  );
+
+  const handleQueuedDeviceWakeFailed = useCallback(
+    (failedDeviceId: string, status: 'failed' | 'starting', refusal?: ManagedDeviceWakeRefusal) => {
+      const claimed = claimQueuedDeviceEntries(failedDeviceId);
+      if (claimed.length === 0) return;
+
+      if (status === 'starting') {
+        toast.warning(t('workingPanel.localFile.cloudWakeSlow.title'));
+        return;
+      }
+
+      showManagedDeviceWakeRefusal(refusal, t, handleNavigate);
+    },
+    [claimQueuedDeviceEntries, handleNavigate, t],
+  );
+
+  const queuedDeviceIds = useMemo(
+    () => Array.from(new Set(Object.values(queuedActions).map((item) => item.deviceId))),
+    [queuedActions],
+  );
+  const activeTabId = useMemo(
+    () => (activeFile ? getLocalFileTabId(activeFile) : undefined),
+    [activeFile],
+  );
 
   useEffect(() => {
     if (openLocalFiles.length > 0 && activeFile) return;
@@ -758,15 +939,24 @@ const Body = memo(() => {
       onWheelCapture={reportActivity}
     >
       {inRouter && <RouterNavigateSync onNavigateRef={navigateRef} />}
+      {queuedDeviceIds.map((queuedDeviceId) => (
+        <QueuedDeviceWakeRunner
+          deviceId={queuedDeviceId}
+          key={queuedDeviceId}
+          onOnline={handleQueuedDeviceOnline}
+          onWakeFailed={handleQueuedDeviceWakeFailed}
+        />
+      ))}
       <ActiveFileView
         activeTopicId={activeTopicId}
         allowExternalFilePreview={activeFile.allowExternalFilePreview}
         deviceId={activeFile.deviceId}
         filePath={activeFile.filePath}
+        hasQueuedAction={Boolean(activeTabId && queuedActions[activeTabId])}
         sandboxTopicId={activeFile.sandboxTopicId}
         topicId={activeFile.topicId}
         workingDirectory={activeFile.workingDirectory}
-        onNavigate={handleNavigate}
+        onQueueOnlineAction={enqueueOnlineAction}
       />
     </Flexbox>
   );

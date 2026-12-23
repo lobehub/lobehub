@@ -802,7 +802,7 @@ const Files = memo<FilesProps>(
         {footerNoticeKind === 'cloud-waking' ? (
           <div {...stylex.props(styles.statusBar)}>
             <div {...stylex.props(styles.statusLabel)}>
-              <Icon spin icon={LoaderCircleIcon} size={13} />
+              <Icon spin icon={LoaderCircleIcon} />
               <span {...stylex.props(styles.statusLabelText)}>
                 {t('workingPanel.files.cloudSleeping.wakingNotice')}
               </span>
@@ -812,7 +812,7 @@ const Files = memo<FilesProps>(
           footerNoticeKind === 'cloud-wake-refused-quota' ? (
           <div {...stylex.props(styles.statusBar)}>
             <div {...stylex.props(styles.statusLabel)}>
-              <Icon icon={CloudOffIcon} size={13} />
+              <Icon icon={CloudOffIcon} />
               <span {...stylex.props(styles.statusLabelText)}>
                 {t(
                   footerNoticeKind === 'cloud-wake-refused-funds'
@@ -828,10 +828,7 @@ const Files = memo<FilesProps>(
           footerNoticeKind === 'cloud-wake-failed' ? (
           <div {...stylex.props(styles.statusBar)}>
             <div {...stylex.props(styles.statusLabel)}>
-              <Icon
-                icon={footerNoticeKind === 'cloud-sleeping' ? CloudIcon : CloudOffIcon}
-                size={13}
-              />
+              <Icon icon={footerNoticeKind === 'cloud-sleeping' ? CloudIcon : CloudOffIcon} />
               <span {...stylex.props(styles.statusLabelText)}>
                 {t(
                   footerNoticeKind === 'cloud-sleeping'
@@ -849,7 +846,7 @@ const Files = memo<FilesProps>(
         ) : footerNoticeKind === 'device-offline' ? (
           <div {...stylex.props(styles.statusBar)}>
             <div {...stylex.props(styles.statusLabel)}>
-              <Icon icon={MonitorOffIcon} size={13} />
+              <Icon icon={MonitorOffIcon} />
               <span {...stylex.props(styles.statusLabelText)}>
                 {t('workingPanel.files.deviceOfflineNotice')}
               </span>

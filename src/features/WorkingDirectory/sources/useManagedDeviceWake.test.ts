@@ -91,7 +91,7 @@ describe('useManagedDeviceWake', () => {
     vi.mocked(deviceService.wakeManagedDevice).mockReturnValue(
       new Promise((_, reject) => {
         rejectWake = reject;
-      }),
+      }) as unknown as ReturnType<typeof deviceService.wakeManagedDevice>,
     );
     const active = renderHook(() => useManagedDeviceWake('cloud-1'));
     const passive = renderHook(() => useManagedDeviceWake('cloud-1', { autoWake: false }));

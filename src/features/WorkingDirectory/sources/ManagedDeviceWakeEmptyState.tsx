@@ -1,3 +1,4 @@
+import { ICON_DISPLAY_SIZE } from '@lobechat/const/iconSize';
 import { Button, Empty, Icon } from '@lobehub/ui';
 import {
   CloudIcon,
@@ -76,7 +77,7 @@ export const ManagedDeviceWakeEmptyState = memo<ManagedDeviceWakeEmptyStateProps
         return (
           <Empty
             description={t(copy.wakingDesc)}
-            image={<Icon spin icon={LoaderCircleIcon} size={32} />}
+            image={<Icon spin icon={LoaderCircleIcon} size={ICON_DISPLAY_SIZE.sm} />}
             title={
               deviceName
                 ? t('workingPanel.localFile.cloudWaking.titleNamed', { name: deviceName })
@@ -91,11 +92,7 @@ export const ManagedDeviceWakeEmptyState = memo<ManagedDeviceWakeEmptyStateProps
             description={t(copy.sleepingDesc)}
             icon={CloudIcon}
             action={
-              <Button
-                icon={<Icon icon={CloudIcon} size={14} />}
-                variant={'primary'}
-                onClick={onRetry}
-              >
+              <Button icon={<Icon icon={CloudIcon} />} variant={'primary'} onClick={onRetry}>
                 {t(copy.wakeAction)}
               </Button>
             }
@@ -125,7 +122,7 @@ export const ManagedDeviceWakeEmptyState = memo<ManagedDeviceWakeEmptyStateProps
           <Empty
             icon={CloudOffIcon}
             action={
-              <Button icon={<Icon icon={RefreshCwIcon} size={14} />} onClick={onRetry}>
+              <Button icon={<Icon icon={RefreshCwIcon} />} onClick={onRetry}>
                 {t('workingPanel.localFile.cloudWakeRetry')}
               </Button>
             }

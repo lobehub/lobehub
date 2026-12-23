@@ -216,8 +216,13 @@ describe('TerminalSessionManager', () => {
       vi.advanceTimersByTime(20_000);
       expect(manager.getActiveSessionCount(60_000)).toBe(0);
 
-      // Output or user input brings the session back into the active count.
+      // Output or user input (including raw secret bytes) brings the session back into the active count.
       pty.emitData('build finished\n');
+      expect(manager.getActiveSessionCount(60_000)).toBe(1);
+
+      vi.advanceTimersByTime(65_000);
+      expect(manager.getActiveSessionCount(60_000)).toBe(0);
+      manager.writeBytes(info.id, new Uint8Array([10]));
       expect(manager.getActiveSessionCount(60_000)).toBe(1);
 
       pty.emitExit(0);

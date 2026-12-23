@@ -178,7 +178,7 @@ describe('useWakeManagedDeviceOnTyping', () => {
     deviceOnline = false;
     resetInflightWakes();
     vi.clearAllMocks();
-    vi.mocked(deviceService.wakeManagedDevice).mockResolvedValue(undefined);
+    vi.mocked(deviceService.wakeManagedDevice).mockResolvedValue({ success: true });
   });
 
   it('wakes once per typing gesture and never re-wakes a machine that fell asleep while the tab idled', async () => {
@@ -190,9 +190,10 @@ describe('useWakeManagedDeviceOnTyping', () => {
     expect(deviceService.wakeManagedDevice).not.toHaveBeenCalled();
 
     // The server accepts the wake and the next device-list refresh shows the machine online.
-    vi.mocked(deviceService.wakeManagedDevice).mockImplementation(async () => {
+    vi.mocked(deviceService.wakeManagedDevice).mockImplementation((async () => {
       deviceOnline = true;
-    });
+      return { success: true };
+    }) as unknown as typeof deviceService.wakeManagedDevice);
     rerender('h');
     await waitFor(() => expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1));
 
