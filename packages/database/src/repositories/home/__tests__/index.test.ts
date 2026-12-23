@@ -854,7 +854,7 @@ describe('HomeRepository', () => {
         entity: 'agents',
         filters: { excludeVirtual: true },
         pagination: {},
-        query: { fields: ['title', 'description'], text: 'candidate' },
+        query: { fields: ['name', 'title', 'description'], text: 'candidate' },
       });
     });
   });

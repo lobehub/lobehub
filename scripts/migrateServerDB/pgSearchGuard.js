@@ -58,6 +58,11 @@ const readPgSearchReadiness = async (query) => {
     WHERE access_method.amname = 'bm25'
       AND pg_table_is_visible(index_record.indrelid)
       AND index_record.indisvalid
+      AND (index_relation.relname <> 'agents_bm25_idx' OR EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = index_record.indrelid AND attname = 'name'
+          AND attnum = ANY(index_record.indkey)
+      ))
   `);
   const present = new Set(indexes.rows.map((row) => row.index_name));
 
@@ -89,6 +94,7 @@ Choose one and restart:
 
    psql "$DATABASE_URL" -c 'CREATE EXTENSION IF NOT EXISTS pg_search'
    psql "$DATABASE_URL" -f packages/database/migrations/0093_add_bm25_indexes_with_icu.sql
+   psql "$DATABASE_URL" -f packages/database/migrations/0256_agent_name_bm25.sql
 
 Details: ${DOCS_URL}
 `;

@@ -41,6 +41,7 @@ const seedFixtures = async () => {
       createdAt,
       description: 'Agent description',
       id: 'agent-1',
+      name: 'Agent name',
       slug: 'agent-slug',
       systemRole: 'Agent system role',
       tags: ['coding', 'search'],
@@ -276,6 +277,15 @@ describe('FtsSearchDocumentBuilder', () => {
       expect(first).toEqual([{ entity, id: fixture.id, source: fixture }]);
       expect(second).toEqual(first);
     }
+  });
+
+  it('preserves independent agent names and titles when either is missing', async () => {
+    await db.insert(agents).values({ id: 'agent-3', name: 'Garden Planner', userId });
+
+    await expect(builder.buildByIds('agents', ['agent-2', 'agent-3'])).resolves.toMatchObject([
+      { source: { name: null, title: 'Second agent' } },
+      { source: { name: 'Garden Planner', title: null } },
+    ]);
   });
 
   it('uses a stable ID cursor for deterministic batches', async () => {

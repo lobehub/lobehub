@@ -283,9 +283,10 @@ const DOCUMENT_PAGE_DEFAULT_FIELDS = ['title', 'slug', 'content'];
 
 const CANDIDATE_TARGETS: Record<FtsSearchBackendEntity, CandidateTarget | undefined> = {
   agents: {
-    defaultFields: ['title', 'slug', 'tags', 'description', 'system_role'],
+    defaultFields: ['name', 'title', 'slug', 'tags', 'description', 'system_role'],
     fields: {
       description: [{ column: agents.description, weight: 2 }],
+      name: [{ column: agents.name, weight: 5 }],
       slug: [{ column: agents.slug, weight: 4 }],
       system_role: [{ column: agents.systemRole }],
       tags: [{ column: agents.tags, jsonb: true, weight: 3 }],

@@ -708,21 +708,24 @@ describe('FtsSearchSyncOutboxRepository', { concurrent: false }, () => {
     expect(rows).toEqual([]);
   });
 
-  it('enqueues an update that changes only the projected updated_at field', async () => {
-    await db.insert(agents).values({ id: 'updated-at-agent', title: 'one', userId: USER_ID });
-    await db.delete(ftsSearchSyncOutbox);
+  it.each([{ name: 'Garden Planner' }, { updatedAt: new Date('2026-08-30T00:00:00.000Z') }])(
+    'enqueues a projected agent update %o',
+    async (patch) => {
+      await db.insert(agents).values({ id: 'updated-at-agent', title: 'one', userId: USER_ID });
+      await db.delete(ftsSearchSyncOutbox);
 
-    await db
-      .update(agents)
-      .set({ updatedAt: new Date('2026-08-30T00:00:00.000Z') })
-      .where(eq(agents.id, 'updated-at-agent'));
+      await db.update(agents).set(patch).where(eq(agents.id, 'updated-at-agent'));
 
-    await expect(
-      db
-        .select({ documentId: ftsSearchSyncOutbox.documentId, entity: ftsSearchSyncOutbox.entity })
-        .from(ftsSearchSyncOutbox),
-    ).resolves.toEqual([{ documentId: 'updated-at-agent', entity: 'agents' }]);
-  });
+      await expect(
+        db
+          .select({
+            documentId: ftsSearchSyncOutbox.documentId,
+            entity: ftsSearchSyncOutbox.entity,
+          })
+          .from(ftsSearchSyncOutbox),
+      ).resolves.toEqual([{ documentId: 'updated-at-agent', entity: 'agents' }]);
+    },
+  );
 
   it('skips message timestamp-only and same-value search updates', async () => {
     await repository.installCaptureInfrastructure();
