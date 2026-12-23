@@ -43,16 +43,12 @@ export interface AgentKnowledgeSpaceOwner {
 
 /** An agent's dedicated knowledge base, identified to the user by its agent. */
 export interface AgentKnowledgeSpaceItem extends AgentKnowledgeSpaceOwner {
-  /** Opening text of the newest item; `null` when it has none to show, as an uploaded file. */
-  excerpt: string | null;
   /** The knowledge base id; `null` until the agent's documents are first moved into one. */
   id: string | null;
   /** Documents and files the library shows, those still waiting to be moved in included. */
   itemCount: number;
   /** Some documents are still outside the library, so opening it has to move them in first. */
   pending: boolean;
-  /** The most recently changed items, newest first; a taste of what is inside. */
-  recentItems: { id: string; title: string }[];
   /** Latest change of a listed item; `null` for an empty library. */
   updatedAt: Date | null;
 }
