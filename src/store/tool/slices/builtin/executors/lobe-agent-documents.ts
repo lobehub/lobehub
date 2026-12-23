@@ -1,14 +1,20 @@
 import type { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
 import { buildAgentDocumentUrl } from '@lobechat/builtin-tool-agent-documents';
-import { AgentDocumentsExecutionRuntime } from '@lobechat/builtin-tool-agent-documents/executionRuntime';
-import { AgentDocumentsExecutor } from '@lobechat/builtin-tool-agent-documents/executor';
+import { LibraryExecutor } from '@lobechat/builtin-tool-agent-documents/libraryExecutor';
+import {
+  LIBRARY_RUNTIME_WORDING,
+  LibraryExecutionRuntime,
+} from '@lobechat/builtin-tool-agent-documents/libraryRuntime';
+import { createClientKnowledgeBaseRuntime } from '@lobechat/builtin-tool-knowledge-base/client/executor';
 import { isDesktop } from '@lobechat/const';
 
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { agentDocumentService } from '@/services/agentDocument';
 import { invalidateDocumentMutation } from '@/services/document/invalidation';
+import { ragService } from '@/services/rag';
 import { workService } from '@/services/work';
 import { useAgentStore } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
 import { stashWorkIntent } from '@/utils/clientWorkIntentStash';
@@ -101,7 +107,21 @@ const toListedDocument = (d: {
   updatedAt: d.updatedAt,
 });
 
-const runtime = new AgentDocumentsExecutionRuntime(
+/** The knowledge bases enabled for the open agent, plus its own library. */
+const createKnowledge = () =>
+  createClientKnowledgeBaseRuntime({
+    semanticSearchForChat: (params, signal) => {
+      const state = useAgentStore.getState();
+      const { knowledgeBaseIds } = agentSelectors.currentKnowledgeIds(state);
+      return ragService.semanticSearchForChat(
+        { ...params, agentId: state.activeAgentId, knowledgeIds: knowledgeBaseIds },
+        signal,
+      );
+    },
+    wording: LIBRARY_RUNTIME_WORDING,
+  });
+
+const runtime = new LibraryExecutionRuntime(
   {
     copyDocument: async ({ agentId, id, newTitle, toolContext, trigger }) => {
       const doc = await agentDocumentService.copyDocument({
@@ -293,6 +313,7 @@ const runtime = new AgentDocumentsExecutionRuntime(
         },
       }),
   },
+  createKnowledge,
   {
     getDocumentUrl: ({ agentId, documentId }) => buildDocumentShareUrl(agentId, documentId),
     // Revalidate the documents list after the agent mutates it. `onAfterCall`
@@ -308,4 +329,4 @@ const runtime = new AgentDocumentsExecutionRuntime(
   },
 );
 
-export const agentDocumentsExecutor = new AgentDocumentsExecutor(runtime);
+export const agentDocumentsExecutor = new LibraryExecutor(runtime);

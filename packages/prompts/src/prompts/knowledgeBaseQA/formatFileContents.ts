@@ -27,6 +27,11 @@ export interface FileContent {
   range?: FileContentRange;
 }
 
+export interface PromptFileContentsOptions {
+  /** The call that continues reading a file; defaults to {@link readKnowledgeContinuation}. */
+  continuation?: (fileId: string) => (line: number) => string;
+}
+
 /** The exact readKnowledge call that continues reading `fileId` from a 1-based line. */
 export const readKnowledgeContinuation = (fileId: string) => (line: number) =>
   `call readKnowledge with fileIds=["${fileId}"] and offset=${line}`;
@@ -34,7 +39,10 @@ export const readKnowledgeContinuation = (fileId: string) => (line: number) =>
 /**
  * Formats a single file content with XML tags
  */
-const formatFileContent = (file: FileContent): string => {
+const formatFileContent = (
+  file: FileContent,
+  continuation: (fileId: string) => (line: number) => string,
+): string => {
   const pathAttribute = file.path ? ` path="${escapeXmlAttr(file.path)}"` : '';
 
   if (file.error) {
@@ -42,7 +50,7 @@ const formatFileContent = (file: FileContent): string => {
   }
 
   const options = {
-    continueFrom: readKnowledgeContinuation(file.fileId),
+    continueFrom: continuation(file.fileId),
     originalChars: file.originalChars,
   };
   const rangeAttributes = file.range ? formatTextWindowAttributes(file.range, options) : '';
@@ -57,8 +65,11 @@ ${file.content}${rangeNotice}
 /**
  * Format file contents prompt for AI consumption using XML structure
  */
-export const promptFileContents = (fileContents: FileContent[]): string => {
-  const filesXml = fileContents.map((file) => formatFileContent(file)).join('\n');
+export const promptFileContents = (
+  fileContents: FileContent[],
+  { continuation = readKnowledgeContinuation }: PromptFileContentsOptions = {},
+): string => {
+  const filesXml = fileContents.map((file) => formatFileContent(file, continuation)).join('\n');
 
   return `<knowledge_base_files totalCount="${fileContents.length}">
 <instruction>Use the information from these files to answer the user's question. Always cite the source files.</instruction>

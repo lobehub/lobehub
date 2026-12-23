@@ -134,6 +134,8 @@ interface KnowledgeBaseService {
     offset: number;
     /** Only the direct children of this folder. */
     parentId?: string;
+    /** Only items whose name contains this text. */
+    q?: string;
   }) => Promise<{ hasMore: boolean; items: FileListItemResult[] }>;
   removeFilesFromKnowledgeBase: (knowledgeBaseId: string, ids: string[]) => Promise<any>;
   removeKnowledgeBase: (id: string) => Promise<void>;
@@ -169,6 +171,17 @@ interface FileService {
   }) => Promise<{ hasMore: boolean; items: FileResourceResult[] }>;
 }
 
+/**
+ * The API names results refer the model to. The documents tool offers the same operations under its
+ * own names when it serves every library.
+ */
+export interface KnowledgeBaseRuntimeWording {
+  /** The APIs that list knowledge bases and their items. */
+  browse?: string;
+  /** The API that reads one item, and the argument that names it. */
+  read?: { apiName: string; call: (id: string) => string };
+}
+
 export class KnowledgeBaseExecutionRuntime {
   private documentService?: DocumentService;
   private fileService?: FileService;
@@ -180,6 +193,7 @@ export class KnowledgeBaseExecutionRuntime {
     knowledgeBaseService?: KnowledgeBaseService,
     documentService?: DocumentService,
     fileService?: FileService,
+    private wording: KnowledgeBaseRuntimeWording = {},
   ) {
     this.ragService = ragService;
     this.knowledgeBaseService = knowledgeBaseService;
@@ -244,7 +258,7 @@ export class KnowledgeBaseExecutionRuntime {
         return { content: 'Knowledge base service is not available.', success: false };
       }
 
-      const { id, limit = 50, offset = 0 } = args;
+      const { id, limit = 50, offset = 0, titleContains } = args;
       const cappedLimit = Math.min(limit, 100);
       // Models often fill optional fields with "".
       const parentId = args.parentId?.trim() || undefined;
@@ -273,6 +287,7 @@ export class KnowledgeBaseExecutionRuntime {
         limit: cappedLimit,
         offset,
         ...(parentId && { parentId }),
+        ...(titleContains && { q: titleContains }),
       });
 
       const items: KnowledgeBaseFileInfo[] = result.items.map((item) => ({
@@ -341,7 +356,10 @@ export class KnowledgeBaseExecutionRuntime {
       const { query, topK = 20 } = args;
 
       const noScopeOutput = (): BuiltinServerRuntimeOutput => ({
-        content: promptNoKnowledgeBaseInScope(query),
+        content: promptNoKnowledgeBaseInScope(query, {
+          browse: this.wording.browse,
+          read: this.wording.read?.apiName,
+        }),
         state: {
           chunks: [],
           documents: [],
@@ -387,12 +405,18 @@ export class KnowledgeBaseExecutionRuntime {
         // so they aren't silently dropped — otherwise fall back to the empty
         // template prompt.
         const content = errors
-          ? formatSearchResults(fileResults, query, documents, errors)
+          ? formatSearchResults(fileResults, query, documents, errors, this.wording.read?.apiName)
           : promptNoSearchResults(query);
         return { content, state, success: true };
       }
 
-      const formattedContent = formatSearchResults(fileResults, query, documents, errors);
+      const formattedContent = formatSearchResults(
+        fileResults,
+        query,
+        documents,
+        errors,
+        this.wording.read?.apiName,
+      );
       const state: SearchKnowledgeBaseState = {
         chunks,
         documents,
@@ -432,6 +456,7 @@ export class KnowledgeBaseExecutionRuntime {
         return { file, window: sliceReadWindow(file.content, { limit, offset }) };
       });
 
+      const { read } = this.wording;
       const formattedContent = promptFileContents(
         windows.map(({ file, window }) =>
           window
@@ -451,6 +476,10 @@ export class KnowledgeBaseExecutionRuntime {
                 path: file.path,
               },
         ),
+        read && {
+          continuation: (fileId) => (line) =>
+            `call ${read.apiName} with ${read.call(fileId)} and offset=${line}`,
+        },
       );
 
       const state: ReadKnowledgeState = {

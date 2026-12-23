@@ -1,0 +1,278 @@
+import type {
+  KnowledgeBaseExecutionRuntime,
+  KnowledgeBaseRuntimeWording,
+} from '@lobechat/builtin-tool-knowledge-base/executionRuntime';
+import { formatMoveDocumentsResult } from '@lobechat/prompts';
+import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
+
+import type { LibraryCreateDocumentArgs, LibraryListDocumentsArgs } from '../library/types';
+import type {
+  MoveDocumentResultItem,
+  MoveDocumentsArgs,
+  ReadDocumentArgs,
+  RenameDocumentArgs,
+  ReplaceDocumentContentArgs,
+} from '../types';
+import type {
+  AgentDocumentOperationContext,
+  AgentDocumentsRuntimeOptions,
+  AgentDocumentsRuntimeService,
+  AgentDocumentTargetApi,
+} from './index';
+import { AgentDocumentsExecutionRuntime } from './index';
+
+type KnowledgeRuntime = Pick<
+  KnowledgeBaseExecutionRuntime,
+  | 'addFiles'
+  | 'createDocument'
+  | 'createKnowledgeBase'
+  | 'deleteKnowledgeBase'
+  | 'getFileDetail'
+  | 'listFiles'
+  | 'listKnowledgeBases'
+  | 'readKnowledge'
+  | 'removeFiles'
+  | 'searchKnowledgeBase'
+  | 'updateDocument'
+  | 'viewKnowledgeBase'
+>;
+
+/** Knowledge-base results name the APIs of the merged tool. */
+export const LIBRARY_RUNTIME_WORDING: KnowledgeBaseRuntimeWording = {
+  browse: 'listKnowledgeBases / listDocuments',
+  read: { apiName: 'readDocument', call: (id) => `id="${id}"` },
+};
+
+export interface LibraryRuntimeOptions extends AgentDocumentsRuntimeOptions {
+  /**
+   * Whether a document this agent cannot read as its own may be looked up in the other knowledge
+   * bases. `false` for one that was deleted from the agent or turned off for it, so that the merged
+   * tool cannot read back what was taken away.
+   */
+  isReadableElsewhere?: (params: { agentId: string; id: string }) => Promise<boolean>;
+}
+
+const isDocumentId = (id: string) => id.startsWith('docs_');
+const isFileId = (id: string) => id.startsWith('file_');
+
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+/** Why an API that works on the agent's own library refuses a document of another one. */
+const OWN_LIBRARY_ONLY: Partial<Record<AgentDocumentTargetApi, string>> = {
+  copyDocument: 'Read it with readDocument and save the copy with createDocument.',
+  modifyNodes: 'Read it with readDocument and send the complete text with replaceDocumentContent.',
+  removeDocument:
+    'removeFiles takes it out of its knowledge base; deleting it for good is up to the user.',
+  updateLoadRule: 'Load rules only exist for documents in your own library.',
+};
+
+/**
+ * The documents runtime reaching every library. The agent's own library is tried first and behaves
+ * exactly as before; an ID it does not hold goes to the knowledge-base runtime, which applies the
+ * same access checks as the knowledge-base tool.
+ */
+export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
+  constructor(
+    service: AgentDocumentsRuntimeService,
+    private createKnowledge: () => KnowledgeRuntime,
+    private libraryOptions: LibraryRuntimeOptions = {},
+  ) {
+    super(service, libraryOptions);
+  }
+
+  private knowledgeRuntime?: KnowledgeRuntime;
+
+  /**
+   * Created on first use: it needs file storage, which a deployment may not have, and the agent's
+   * own documents must keep working there.
+   */
+  private get knowledge(): KnowledgeRuntime {
+    return (this.knowledgeRuntime ??= this.createKnowledge());
+  }
+
+  // ---- What the knowledge-base tool did on its own ----
+
+  addFiles: KnowledgeRuntime['addFiles'] = async (args) => this.knowledge.addFiles(args);
+  createKnowledgeBase: KnowledgeRuntime['createKnowledgeBase'] = async (args) =>
+    this.knowledge.createKnowledgeBase(args);
+  deleteKnowledgeBase: KnowledgeRuntime['deleteKnowledgeBase'] = async (args) =>
+    this.knowledge.deleteKnowledgeBase(args);
+  getFileDetail: KnowledgeRuntime['getFileDetail'] = async (args) =>
+    this.knowledge.getFileDetail(args);
+  listFiles: KnowledgeRuntime['listFiles'] = async (args) => this.knowledge.listFiles(args);
+  listKnowledgeBases: KnowledgeRuntime['listKnowledgeBases'] = async () =>
+    this.knowledge.listKnowledgeBases();
+  removeFiles: KnowledgeRuntime['removeFiles'] = async (args) => this.knowledge.removeFiles(args);
+  searchKnowledgeBase: KnowledgeRuntime['searchKnowledgeBase'] = async (args, options) =>
+    this.knowledge.searchKnowledgeBase(args, options);
+
+  // ---- One API for every library ----
+
+  override async listDocuments(
+    { knowledgeBaseId, ...args }: LibraryListDocumentsArgs,
+    context?: AgentDocumentOperationContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const id = text(knowledgeBaseId);
+    if (!id) return super.listDocuments(args, context);
+
+    const result = await this.knowledge.viewKnowledgeBase({
+      id,
+      limit: args.limit,
+      offset: args.offset,
+      titleContains: text(args.titleContains),
+    });
+    if (!result.success) return result;
+
+    const { files = [] } = (result.state ?? {}) as {
+      files?: { fileType: string; id: string; name: string }[];
+    };
+    return {
+      ...result,
+      // The card of listDocuments, with the rows of the knowledge base.
+      state: {
+        documents: files.map(({ id, name }) => ({ filename: name, id, title: name })),
+        knowledgeBaseId: id,
+      },
+    };
+  }
+
+  override async createDocument(
+    { knowledgeBaseId, ...args }: LibraryCreateDocumentArgs,
+    context?: AgentDocumentOperationContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const id = text(knowledgeBaseId);
+    if (!id) return super.createDocument(args, context);
+
+    const result = await this.knowledge.createDocument({
+      content: args.content,
+      knowledgeBaseId: id,
+      parentId: text(args.parentId),
+      title: args.title,
+    });
+    const documentId = (result.state as { id?: string } | undefined)?.id;
+
+    // `agentId` is what registers a document as this agent's output; this one is the library's.
+    return result.success ? { ...result, state: { documentId, knowledgeBaseId: id } } : result;
+  }
+
+  override async moveDocuments(
+    args: MoveDocumentsArgs,
+    context?: AgentDocumentOperationContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const agentId = this.resolveAgentId(context);
+    const parentId = text(args.parentId);
+    if (!agentId || !parentId || !isDocumentId(parentId) || !Array.isArray(args.ids))
+      return super.moveDocuments(args, context);
+    if (await this.service.readDocument({ agentId, id: parentId }))
+      return super.moveDocuments(args, context);
+    if (!(await this.isReadableElsewhere(agentId, parentId)))
+      return super.moveDocuments(args, context);
+
+    const results: MoveDocumentResultItem[] = [];
+    for (const id of new Set(args.ids.filter((id) => text(id)))) {
+      const blocked = this.pageWriteBlocked('moveDocuments', id, context);
+      const result = blocked ?? (await this.knowledge.updateDocument({ documentId: id, parentId }));
+      results.push(
+        result.success
+          ? { documentId: id, id, status: 'moved' }
+          : { error: result.content, id, status: 'failed' },
+      );
+    }
+    const failedCount = results.filter(({ status }) => status === 'failed').length;
+
+    return {
+      content: formatMoveDocumentsResult({ parentId, results }),
+      state: {
+        agentId,
+        failedCount,
+        movedCount: results.length - failedCount,
+        parentId,
+        results,
+      },
+      success: failedCount < results.length,
+    };
+  }
+
+  protected override async documentNotFound(
+    apiName: AgentDocumentTargetApi,
+    args: { id: string },
+    context?: AgentDocumentOperationContext,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const { id } = args;
+    const agentId = this.resolveAgentId(context);
+    const notFound = await super.documentNotFound(apiName, args, context);
+
+    if (apiName === 'readDocument' && isFileId(id)) return this.readElsewhere(args);
+    if (!isDocumentId(id) || !agentId) return notFound;
+    if (!(await this.isReadableElsewhere(agentId, id))) return notFound;
+
+    switch (apiName) {
+      case 'readDocument': {
+        return this.readElsewhere(args);
+      }
+      case 'renameDocument': {
+        const { newTitle } = args as RenameDocumentArgs;
+        return (
+          this.pageWriteBlocked(apiName, id, context) ??
+          this.updateElsewhere(id, { title: newTitle }, { newTitle, renamed: true })
+        );
+      }
+      case 'replaceDocumentContent': {
+        const { content } = args as ReplaceDocumentContentArgs;
+        return (
+          this.pageWriteBlocked(apiName, id, context) ??
+          this.updateElsewhere(id, { content }, { updated: true })
+        );
+      }
+      default: {
+        return {
+          content: `${apiName} works in your own library only, and "${id}" is not in it. ${OWN_LIBRARY_ONLY[apiName]}`,
+          success: false,
+        };
+      }
+    }
+  }
+
+  private isReadableElsewhere(agentId: string, id: string) {
+    return this.libraryOptions.isReadableElsewhere?.({ agentId, id }) ?? Promise.resolve(true);
+  }
+
+  /** The open page is edited through its editor, whichever library it is in. */
+  private pageWriteBlocked(
+    apiName: string,
+    id: string,
+    context?: AgentDocumentOperationContext,
+  ): BuiltinServerRuntimeOutput | undefined {
+    return this.getCurrentDocumentId(context) === id
+      ? this.buildCurrentPageDocumentWriteBlockedResult(apiName)
+      : undefined;
+  }
+
+  private async readElsewhere({ id, limit, offset }: ReadDocumentArgs) {
+    const result = await this.knowledge.readKnowledge({ fileIds: [id], limit, offset });
+    if (!result.success) return result;
+
+    const [file] = ((result.state ?? {}) as { files?: { error?: string; filename: string }[] })
+      .files ?? [undefined];
+    if (!file || file.error)
+      return { content: file?.error ?? `Document not found: ${id}`, success: false };
+
+    return {
+      content: result.content,
+      // `library` tells the revoked-document filter that this read did not go through the agent's
+      // own binding.
+      state: { id, source: 'library', title: file.filename },
+      success: true,
+    };
+  }
+
+  private async updateElsewhere(
+    id: string,
+    change: { content?: string; title?: string },
+    state: Record<string, unknown>,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const result = await this.knowledge.updateDocument({ documentId: id, ...change });
+    return result.success ? { ...result, state: { documentId: id, id, ...state } } : result;
+  }
+}

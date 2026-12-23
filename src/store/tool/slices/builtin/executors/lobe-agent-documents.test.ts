@@ -14,9 +14,14 @@ vi.mock('@/store/document', () => ({
   getDocumentStoreState: getDocumentStoreStateSpy,
 }));
 vi.mock('@/services/agentDocument', () => ({ agentDocumentService: {} }));
+vi.mock('@/services/rag', () => ({ ragService: {} }));
 vi.mock('@/services/work', () => ({ workService: {} }));
 vi.mock('@/store/agent', () => ({
   useAgentStore: { getState: () => ({ activeAgentId: 'agent-1' }) },
+}));
+vi.mock('@/store/agent/selectors', () => ({ agentSelectors: {} }));
+vi.mock('@lobechat/builtin-tool-knowledge-base/client/executor', () => ({
+  createClientKnowledgeBaseRuntime: () => ({}),
 }));
 vi.mock('@/store/electron', () => ({ useElectronStore: { getState: () => ({}) } }));
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({

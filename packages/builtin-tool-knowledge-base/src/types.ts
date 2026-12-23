@@ -113,6 +113,8 @@ export interface ViewKnowledgeBaseArgs {
   offset?: number;
   /** Only the direct children of this folder. Omit to list items at every level. */
   parentId?: string;
+  /** Only items whose name contains this text. Not offered by the knowledge-base tool itself. */
+  titleContains?: string;
 }
 
 export interface KnowledgeBaseFileInfo {
