@@ -56,30 +56,16 @@ const fixture = () => {
 };
 
 describe('frozen provider requests', () => {
-  it('bounds the provider with the host reservation even when the worker requests a larger window', async () => {
+  it('takes the deployment from the stored plan, never from the worker', async () => {
     const { owner, input } = fixture();
-    const route = owner.plan.route!;
-    route.reservedOutput = 1024n;
-    route.optionsJson = JSON.stringify({ temperature: 0.3 });
-    input.plan!.route = create(RouteSchema, { reservedOutput: 64_000n, optionsJson: '{}' });
-    const payload = await payloadFor(owner, input);
-    expect(payload.max_tokens).toBe(1024);
-    expect(payload.temperature).toBeUndefined();
-    // Defaults belong to the resolved model. Do not turn a default into
-    // a user preference that would carry over on a subsequent route switch.
-    expect(JSON.parse(route.optionsJson)).toEqual({ temperature: 0.3 });
-    input.plan!.route.optionsJson = JSON.stringify({ max_tokens: 65_536 });
-    await expect(payloadFor(owner, input)).rejects.toMatchObject({
-      code: Code.InvalidArgument,
+    owner.plan.route!.optionsJson = JSON.stringify({ deploymentName: 'east' });
+    input.plan!.route = create(RouteSchema, {
+      optionsJson: JSON.stringify({ deploymentName: 'other', max_tokens: 65_536 }),
+      reservedOutput: 64_000n,
     });
-  });
-
-  it('preserves explicit smaller limits and older routes without reservations', async () => {
-    const { owner, input } = fixture();
-    expect((await payloadFor(owner, input)).max_tokens).toBeUndefined();
-    owner.plan.route!.reservedOutput = 4096n;
-    owner.plan.route!.optionsJson = JSON.stringify({ max_tokens: 64 });
-    expect((await payloadFor(owner, input)).max_tokens).toBe(64);
+    const payload = await payloadFor(owner, input);
+    expect(payload.deploymentName).toBe('east');
+    expect(payload.max_tokens).toBeUndefined();
   });
 
   it.each(['tool', 'user'])(

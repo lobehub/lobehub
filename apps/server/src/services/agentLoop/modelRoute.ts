@@ -2,13 +2,13 @@ import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { isRecord } from '@lobechat/utils/object';
 import { and, eq, sql } from 'drizzle-orm';
 import { type ModelAbilities, ModelProvider } from 'model-bank';
-import { z } from 'zod';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { aiModels, aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import { resolveStepMaxTokens } from '@/server/modules/AgentRuntime/adapters/stepOutputCap';
 import {
   findEnabledServerChatModel,
   inspectModelChannel,
@@ -21,17 +21,6 @@ import { deploymentAlias, deploymentOptions } from './modelDeployment';
 import type { Scope } from './state';
 
 export type RouteScope = Scope & { shareVisitor?: boolean };
-
-const parameters = z
-  .object({
-    deploymentName: z.string().optional(),
-    frequency_penalty: z.number().finite().min(-2).max(2).nullish(),
-    max_tokens: z.number().int().positive().nullish(),
-    presence_penalty: z.number().finite().min(-2).max(2).nullish(),
-    temperature: z.number().finite().min(0).max(2).nullish(),
-    top_p: z.number().finite().min(0).max(1).nullish(),
-  })
-  .strict();
 
 const limits = (n?: number | null) =>
   n != null && Number.isSafeInteger(n) && n > 0 ? n : undefined;
@@ -157,7 +146,6 @@ export async function routeFacts(
   owner: RouteScope,
   provider: string,
   model: string,
-  optionsJson: string,
 ) {
   const workspace = owner.workspaceId ?? undefined;
   const [channel, server, bank] = await Promise.all([
@@ -183,25 +171,27 @@ export async function routeFacts(
   ).filter((ability) => channel.replay || (ability !== 'signatures' && ability !== 'reasoning'));
   const declaredWindow = limits(row?.contextWindowTokens) ?? limits(card?.contextWindowTokens);
   const window = declaredWindow ?? 32768;
-  const raw = parameters.parse(JSON.parse(optionsJson));
-  // A switch can carry across sampling parameters, never the previous
-  // endpoint. Freeze this route's alias from its own scoped model row.
-  delete raw.deploymentName;
   const alias = deploymentAlias(row?.config) ?? deploymentAlias(card?.config);
-  const cap = Math.min(limits(card?.maxOutput) ?? window - 1, window - 1);
-  const reserved = Math.max(
-    1,
-    Math.min(cap, raw.max_tokens ?? Math.min(4096, Math.floor(window / 2))),
-  );
-  const options = Object.fromEntries(Object.entries(raw).filter(([, value]) => value != null));
-  if (raw.max_tokens) options.max_tokens = reserved;
+  // Set aside what one answer may really take: the limit this request sends, or
+  // else what the model produces by default.
+  const canonical = bank.find((item) => item.id === model && item.maxOutput);
+  const maxOutput = limits(card?.maxOutput) ?? limits(canonical?.maxOutput);
+  const output =
+    resolveStepMaxTokens({
+      cards: [{ id: model, maxOutput, providerId: provider }],
+      model,
+      provider,
+    }) ??
+    maxOutput ??
+    4096;
+  const reserved = Math.max(1, Math.min(output, Math.floor(window / 2)));
   return {
     authorizationRef: channel.binding,
     capabilities,
     windowEstimated: declaredWindow === undefined,
     window,
     reserved,
-    options: JSON.stringify({ ...options, ...deploymentOptions(provider, alias) }),
+    options: JSON.stringify(deploymentOptions(provider, alias)),
     protocol: mode ?? 'model-runtime',
   };
 }

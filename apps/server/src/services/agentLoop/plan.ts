@@ -131,9 +131,8 @@ export async function resolveRoute(
   owner: RouteScope,
   provider: string,
   model: string,
-  optionsJson = '{}',
 ) {
-  const facts = await routeFacts(db, owner, provider, model, optionsJson);
+  const facts = await routeFacts(db, owner, provider, model);
   const routeRef = sha256(JSON.stringify([scopeKey(owner), provider, model, facts]));
   return create(RouteSchema, {
     authorizationRef: facts.authorizationRef,
@@ -678,21 +677,12 @@ async function readPlanInputs(
   return { binding, sources, turn, clock: stored.clock };
 }
 
-async function planRoute(
-  deps: PlanDeps,
-  params: InternalExecAgentParams,
-  input: PlanInput,
-  turn: PlanTurn,
-) {
-  const { agentConfig } = input;
-  const { temperature, top_p, frequency_penalty, presence_penalty, max_tokens } =
-    agentConfig.params ?? {};
+async function planRoute(deps: PlanDeps, params: InternalExecAgentParams, turn: PlanTurn) {
   return resolveRoute(
     deps.db,
     { userId: deps.userId, workspaceId: deps.workspaceId, shareVisitor: !!params.shareGate },
     turn.provider,
     turn.model,
-    JSON.stringify({ temperature, top_p, frequency_penalty, presence_penalty, max_tokens }),
   );
 }
 
@@ -717,7 +707,7 @@ export async function prepareNativePlan(
     sources.canBindDirectory,
     sources,
   );
-  const route = await planRoute(deps, params, input, turn);
+  const route = await planRoute(deps, params, turn);
   return {
     binding,
     finish,
@@ -820,7 +810,7 @@ export async function buildPlan(
         );
   sources.deviceDirectory = deviceDirectory;
   if (!external) bindToolGrants(tools, checked.clock);
-  const route = prepared?.route ?? external?.route ?? (await planRoute(deps, params, input, turn));
+  const route = prepared?.route ?? external?.route ?? (await planRoute(deps, params, turn));
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,
@@ -947,7 +937,6 @@ export async function prepareSwitch(turn: LockedTurn, plan: Plan, model: string,
     { userId: row.userId, workspaceId: row.workspaceId, shareVisitor: !!turn.state.agentShare },
     provider,
     model,
-    plan.route?.optionsJson,
   );
   plan.route = route;
   plan.versions.route = version(route.routeRef);

@@ -36,13 +36,6 @@ export const contextQuery = z
   .strict()
   .refine((q) => !(q.threadId || q.parentMessageId) || !!q.topicId);
 type Query = z.infer<typeof contextQuery>;
-const params = z.object({
-  frequency_penalty: z.number().nullish(),
-  max_tokens: z.number().nullish(),
-  presence_penalty: z.number().nullish(),
-  temperature: z.number().nullish(),
-  top_p: z.number().nullish(),
-});
 
 // The rendered tail can precede a newer sibling, including when a branch
 // switch is still local to this tab. Recheck scope on every read. Callers
@@ -103,7 +96,6 @@ async function source(
     .select({
       config: agents.chatConfig,
       role: agents.systemRole,
-      options: agents.params,
       updatedAt: agents.updatedAt,
     })
     .from(agents)
@@ -171,13 +163,7 @@ async function projectContext(
   const { agent, revision, generation, head, active } = anchor;
   if (manual && active) staleSelection();
   const selectionVersions = manual ? new Map<string, string>() : undefined;
-  const route = await resolveRoute(
-    db,
-    caller,
-    input.provider,
-    input.model,
-    JSON.stringify(params.parse(agent.options ?? {})),
-  );
+  const route = await resolveRoute(db, caller, input.provider, input.model);
   const plan = create(PlanSchema, {
     route,
     generation: BigInt(generation),

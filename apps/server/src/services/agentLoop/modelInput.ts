@@ -13,7 +13,6 @@ import { carriedFields, carriesMedia } from './historyMessages';
 import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { PrefixComparison, type PrefixSample } from './modelPrefix';
-import { selectedOptions } from './modelSampling';
 import type { ToolBaseline } from './modelToolChanges';
 import { invalid, revoked } from './state';
 import { renderToolImages } from './toolMedia';
@@ -239,20 +238,10 @@ export async function payloadFor(
   });
   const supports = (feature: string) => !plan || plan.route?.capabilities.includes(feature);
   if (selected.length && !supports('tools')) throw new UnsupportedFeature();
-  const options = selectedOptions(plan?.route?.optionsJson, input.plan?.route?.optionsJson);
-  // Apply the host's output budget after sampler negotiation, including
-  // on retries. Keep an implicit default out of the options inherited by
-  // switchRoute so the next model can choose its own reservation.
-  const reserved = Number(plan?.route?.reservedOutput ?? 0n);
   const frozen = frozenContext(plan);
-  if (reserved > 0 && (!frozen || typeof options.max_tokens === 'number')) {
-    if (!Number.isSafeInteger(reserved)) invalid();
-    options.max_tokens =
-      typeof options.max_tokens === 'number' ? Math.min(options.max_tokens, reserved) : reserved;
-  }
   const payload: ChatStreamPayload = {
     ...frozen?.modelParameters,
-    ...options,
+    ...JSON.parse(plan?.route?.optionsJson || '{}'),
     ...deploymentOptions(input.provider, owner.modelDeployment),
     messages: [],
     model,

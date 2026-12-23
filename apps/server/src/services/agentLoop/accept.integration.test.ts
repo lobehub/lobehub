@@ -169,21 +169,18 @@ describe('admission through the original turn setup', () => {
       config: { deploymentName: 'east-deployment' },
       userId,
     });
-    const route = await resolveRoute(db, { userId }, 'azure', 'logical', '{"temperature":0}');
+    const route = await resolveRoute(db, { userId }, 'azure', 'logical');
     await db
       .update(aiModels)
       .set({ config: { deploymentName: 'west-deployment' } })
       .where(eq(aiModels.userId, userId));
     expect(route.model).toBe('logical');
-    expect(JSON.parse(route.optionsJson)).toEqual({
-      deploymentName: 'east-deployment',
-      temperature: 0,
-    });
-    const changed = await resolveRoute(db, { userId }, 'azure', 'logical', route.optionsJson);
+    expect(JSON.parse(route.optionsJson)).toEqual({ deploymentName: 'east-deployment' });
+    const changed = await resolveRoute(db, { userId }, 'azure', 'logical');
     expect(changed.routeRef).not.toBe(route.routeRef);
     expect(JSON.parse(changed.optionsJson).deploymentName).toBe('west-deployment');
-    const other = await resolveRoute(db, { userId }, 'openai', 'logical', route.optionsJson);
-    expect(JSON.parse(other.optionsJson)).toEqual({ temperature: 0 });
+    const other = await resolveRoute(db, { userId }, 'openai', 'logical');
+    expect(JSON.parse(other.optionsJson)).toEqual({});
   });
   it('joins a concurrent retry while worker capabilities are being checked', async () => {
     vi.mocked(negotiate).mockImplementationOnce(async () => {
@@ -813,6 +810,38 @@ describe('coordinated multi-iteration turn', () => {
       llmCalls: 2,
       toolCalls: 1,
     });
+  });
+});
+
+describe('model parameters', () => {
+  it.each([
+    { max: 64_000, model: 'claude-opus-5-6', provider: 'anthropic' },
+    { max: undefined, model: 'unlisted', provider: 'openai' },
+  ])('sends what the legacy runtime sends for $model', async ({ max, model, provider }) => {
+    const params = {
+      frequency_penalty: 1,
+      max_tokens: 100,
+      presence_penalty: 1,
+      temperature: 3,
+      top_p: 0.5,
+    };
+    const custom = createAdmissionFixture(
+      db,
+      deployment,
+      userId,
+      agentId,
+      topicId,
+      userMessageId,
+      assistantMessageId,
+      { model, params, provider },
+    );
+    const { request } = await createTurnFixture({ db, deployment, send: custom, store, userId })();
+    const payload = await payloadFor(await store.dispatch(request), request);
+    for (const name of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'])
+      expect(payload).not.toHaveProperty(name);
+    expect(payload.max_tokens).toBe(max);
+    // The budget sets aside what the request may really produce.
+    if (max) expect(request.plan?.route?.reservedOutput).toBe(BigInt(max));
   });
 });
 

@@ -322,7 +322,6 @@ export async function buildPrompt(input: PromptInput) {
     cards: modelFacts?.cards,
     model,
     provider,
-    requested: agent.params?.max_tokens,
   });
   const { materials, messages: history } = projectMessages(
     result.processedMessages,

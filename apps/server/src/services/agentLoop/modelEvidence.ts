@@ -19,7 +19,6 @@ import { hostEncode } from '@/server/utils/loopHostObservation';
 import type { NativePolicy } from './modelNative';
 import { providerOverflow } from './modelOverflow';
 import type { PrefixComparison } from './modelPrefix';
-import { rejectedSampling } from './modelSampling';
 
 export class UnsupportedFeature extends Error {}
 
@@ -126,12 +125,11 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown): Fail
     const nested = isRecord(detail.error) ? detail.error : {};
     const parameter = value.param ?? detail.param ?? nested.param;
     errorClass =
-      rejectedSampling(boundary.payload, parameter, detailText) ??
-      (parameter === 'tools' ||
+      parameter === 'tools' ||
       parameter === 'tool_choice' ||
       /unsupported parameter\s*:\s*['"]?(?:tools|tool_choice)\b/i.test(detailText)
         ? 'unsupported_feature'
-        : 'unsupported_parameter');
+        : 'unsupported_parameter';
   } else if (
     error instanceof UnsupportedFeature ||
     code === 'unsupported_feature' ||
