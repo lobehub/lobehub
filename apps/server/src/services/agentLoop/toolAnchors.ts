@@ -4,7 +4,6 @@ import {
   renderPlaceholderTemplate,
   renderToolInstructions,
 } from '@lobechat/context-engine';
-import { createVariableGenerators } from '@lobechat/mecha';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 import { isRecord } from '@lobechat/utils/object';
 import { z } from 'zod';
@@ -18,6 +17,7 @@ import { canonical } from './sources';
 import type { Row } from './spineRows';
 import { sha256 } from './state';
 import type { Activation } from './toolActivation';
+import type { ToolVariables } from './toolVariables';
 
 export type ToolAnchor = {
   callId: string;
@@ -34,11 +34,10 @@ const stamp = z.object({
 const declarations = (tools: ToolDefinition[]) =>
   sha256(canonical(tools.map(({ version: _grant, ...tool }) => tool)));
 
-function describe(
+async function describe(
   discovery: ToolDiscoveryResult,
   tools: ToolDefinition[],
-  model: string,
-  provider: string,
+  variables: ToolVariables,
 ) {
   const manifests: LobeToolManifest[] = [];
   for (const id of new Set(tools.map((t) => t.namespace))) {
@@ -50,22 +49,20 @@ function describe(
       continue;
     manifests.push(manifest);
   }
-  return manifests.length
-    ? renderPlaceholderTemplate(
-        renderToolInstructions(manifests),
-        createVariableGenerators({ model, provider }),
-      )
-    : '';
+  if (!manifests.length) return '';
+  const text = renderToolInstructions(manifests);
+  return text.includes('{{') ? renderPlaceholderTemplate(text, await variables(text)) : text;
 }
 
 /** Record only a hash next to the activator's public status. The original
  * result body stays ordinary tool output. A replay always re-authorizes and
  * re-renders the definitions from the current installation. */
-export function activatedContext(
+export async function activatedContext(
   plan: Plan,
   tools: ToolDefinition[],
   discovery: ToolDiscoveryResult,
   activation: Activation,
+  variables: ToolVariables,
 ) {
   const context = frozenContext(plan);
   const { result, callId } = activation;
@@ -79,7 +76,7 @@ export function activatedContext(
     !plan.route
   )
     return plan.contextJson;
-  const { model, provider, routeRef } = plan.route;
+  const { routeRef } = plan.route;
   const existing = new Set(plan.tools.map((tool) => tool.name));
   const added = tools.filter((tool) => !existing.has(tool.name));
   if (!added.length) return plan.contextJson;
@@ -93,18 +90,18 @@ export function activatedContext(
     routeRef,
     contentHash: sha256(result.content ?? ''),
     names: added.map((tool) => tool.name),
-    instructions: describe(discovery, added, model, provider),
+    instructions: await describe(discovery, added, variables),
   };
   return JSON.stringify({ ...context, anchors: [...(context.anchors ?? []), anchor] });
 }
 
-export function historicalAnchors(
+export async function historicalAnchors(
   rows: Row[],
   history: ModelMessage[],
   tools: ToolDefinition[],
   discovery: ToolDiscoveryResult,
-  model: string,
-  provider: string,
+  { model, provider }: { model: string; provider: string },
+  variables: ToolVariables,
 ) {
   const anchors: ToolAnchor[] = [];
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -142,7 +139,7 @@ export function historicalAnchors(
         contentHash: sha256(msg.content),
         routeRef: assistant.routeRef,
         names: selected.map((t) => t.name),
-        instructions: describe(discovery, selected, model, provider),
+        instructions: await describe(discovery, selected, variables),
       });
   }
   return anchors;

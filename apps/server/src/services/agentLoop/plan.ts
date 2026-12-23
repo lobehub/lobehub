@@ -69,6 +69,7 @@ import {
   withDiscoverableTools,
 } from './toolActivation';
 import { activatedContext } from './toolAnchors';
+import { toolVariables } from './toolVariables';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
@@ -522,7 +523,22 @@ async function prepareProjection(
       return {
         tools: enabled,
         materials: previous.materials,
-        contextJson: activatedContext(previous, enabled, pool.discovery, activation),
+        contextJson: await activatedContext(previous, enabled, pool.discovery, activation, (text) =>
+          toolVariables(
+            {
+              deps: committing,
+              discovery: pool.discovery,
+              input,
+              // Activation is off for a share visitor and for an explicit list.
+              restricted: false,
+              settings,
+              tools: enabled,
+              turn,
+              workingDirectory: deviceDirectory?.path,
+            },
+            text,
+          ),
+        ),
         deviceDirectory,
       };
     }

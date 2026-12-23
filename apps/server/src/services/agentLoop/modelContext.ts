@@ -44,6 +44,7 @@ import { interventionFor } from './intervention';
 import { loadPromptHistory } from './loadSpine';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
 import { historicalAnchors } from './toolAnchors';
+import { toolVariables } from './toolVariables';
 
 interface PromptInput {
   deps: PlanDeps;
@@ -239,7 +240,9 @@ export async function buildPrompt(input: PromptInput) {
       : undefined,
   ]);
   const anchors = discovery
-    ? historicalAnchors(rows, history, tools, discovery, model, provider)
+    ? await historicalAnchors(rows, history, tools, discovery, turn, (text) =>
+        toolVariables({ ...input, agentShareVisitor, discovery, restricted }, text),
+      )
     : [];
   if (anchors.length) {
     const anchored = new Set(anchors.flatMap((anchor) => anchor.names));
