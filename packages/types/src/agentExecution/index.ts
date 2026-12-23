@@ -103,9 +103,10 @@ export interface AgentSignalOperationMarker {
    * Who started the run. `'user'` marks a run the user asked for explicitly (the
    * conversation's "Save as skill" entry): its completion is projected even when
    * Labs → Self-evolving is off, because the user, not a background policy,
-   * started it. Absent for background self-iteration.
+   * started it. `'nightly-review'` marks a Skill Curator run the nightly review started, gated
+   * by the nightly-review switch instead. Absent for background self-iteration.
    */
-  trigger?: 'user';
+  trigger?: 'nightly-review' | 'user';
   /**
    * Causal message source for the signal. For user-feedback flows this is the
    * user message that triggered the receipt; it is not necessarily the message

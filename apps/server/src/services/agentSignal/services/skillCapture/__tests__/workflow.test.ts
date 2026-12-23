@@ -5,6 +5,8 @@ import {
   findMatchingWorkflows,
   isCapturableWorkflow,
   isWorkflowTool,
+  pickJudgeCandidates,
+  SKILL_CAPTURE_MAX_JUDGED_TOPICS,
   toToolKey,
   workflowSimilarity,
 } from '../workflow';
@@ -26,6 +28,34 @@ describe('skill capture workflow rules', () => {
     expect(isCapturableWorkflow(flow('t1', ['a/x', 'b/y'], 3))).toBe(true);
     expect(isCapturableWorkflow(flow('t1', ['a/x'], 50))).toBe(false);
     expect(isCapturableWorkflow(flow('t1', ['a/x', 'b/y'], 2))).toBe(false);
+  });
+
+  it('accepts a command runner on its own: one tool that carries any number of steps', () => {
+    expect(isCapturableWorkflow(flow('t1', ['builtin-skills/runCommand'], 5))).toBe(true);
+    expect(isCapturableWorkflow(flow('t1', ['builtin-skills/runCommand'], 2))).toBe(false);
+  });
+
+  it('ignores loading and editing skills, which every kind of work starts with', () => {
+    expect(isWorkflowTool('builtin-skills', 'activateSkill')).toBe(false);
+    expect(isWorkflowTool('builtin-skills', 'createSkill')).toBe(false);
+    expect(isWorkflowTool('lobe-activator', 'activateTools')).toBe(false);
+    expect(isWorkflowTool('builtin-skills', 'execScript')).toBe(true);
+  });
+
+  it('asks the judge about any topic sharing a tool, handled ones first, up to the cap', () => {
+    const current = flow('now', ['a/x', 'b/y']);
+    const many = Array.from({ length: 20 }, (_, index) => flow(`t${index}`, ['a/x', 'b/y']));
+    const picked = pickJudgeCandidates(
+      current,
+      [current, flow('none', ['c/z']), ...many, flow('saved', ['a/x', 'c/z', 'd/w'])],
+      new Set(['saved']),
+    );
+
+    expect(picked).toHaveLength(SKILL_CAPTURE_MAX_JUDGED_TOPICS);
+    // A job already saved must be compared, however far down the list it is.
+    expect(picked[0].topicId).toBe('saved');
+    expect(picked.map((item) => item.topicId)).not.toContain('none');
+    expect(picked.map((item) => item.topicId)).not.toContain('now');
   });
 
   it('ignores the background self-iteration tools', () => {

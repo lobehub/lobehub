@@ -48,14 +48,9 @@ describe('deriveSelfReviewSignals', () => {
 
   /**
    * @example
-   * A repeated tool is a reusable workflow in proportion to how many topics repeat it: one
-   * topic stays weak (an idea), two are medium, three or more are strong.
+   * Two unrelated jobs that both read group messages are not one repeated workflow.
    */
-  it.each([
-    [['topic-1'], 'weak'],
-    [['topic-1', 'topic-2'], 'medium'],
-    [['topic-1', 'topic-2', 'topic-3'], 'strong'],
-  ] as const)('grades frequent tool usage in %j as %s', (topicIds, strength) => {
+  it('does not treat one tool used across topics as a repeated workflow', () => {
     expect(
       deriveSelfReviewSignals({
         documentActivity: createEmptyDocumentActivityForTest(),
@@ -63,18 +58,18 @@ describe('deriveSelfReviewSignals', () => {
         receiptActivity: createEmptyReceiptActivityForTest(),
         toolActivity: [
           {
-            apiName: 'createDocument',
+            apiName: 'readMessages',
             failedCount: 0,
-            identifier: 'lobe-agent-documents',
+            identifier: 'lobe-message',
             messageIds: ['msg-1', 'msg-2', 'msg-3'],
             sampleArgs: [],
             sampleErrors: [],
-            topicIds: [...topicIds],
-            totalCount: 3,
+            topicIds: ['topic-1', 'topic-2', 'topic-3'],
+            totalCount: 8,
           },
         ],
       }),
-    ).toContainEqual(expect.objectContaining({ kind: 'frequent_tool_workflow', strength }));
+    ).toEqual([]);
   });
 
   /**
