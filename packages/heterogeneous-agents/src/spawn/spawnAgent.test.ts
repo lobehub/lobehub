@@ -572,7 +572,6 @@ describe('spawnAgent', () => {
     });
     expect(fake.requests.map(({ method }) => method).filter(Boolean)).toEqual([
       'initialize',
-      'authenticate',
       'session/load',
       'session/prompt',
     ]);

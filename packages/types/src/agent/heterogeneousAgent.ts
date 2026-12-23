@@ -219,7 +219,15 @@ export const HETEROGENEOUS_AGENT_CONFIGS = [
     auth: {
       docsUrl: 'https://cursor.com/docs/cli/installation',
       errorMessage: 'Cursor could not authenticate. Run `agent login`, then retry.',
-      patterns: [...COMMON_AUTH_REQUIRED_PATTERNS, 'authentication required', 'not logged in'],
+      patterns: [
+        ...COMMON_AUTH_REQUIRED_PATTERNS,
+        'authentication required',
+        'not logged in',
+        // Cursor ACP reports a sign-in it could not complete as invalid params, not as -32000.
+        'failed to open browser for login',
+        'ACP request failed \\(authenticate\\)',
+        'ACP request timed out: authenticate',
+      ],
       signInCommand: 'agent login',
     },
     defaultCommand: 'agent',
