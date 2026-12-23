@@ -90,6 +90,10 @@ message TurnEventAck {}
 message ApprovalRequested {
   string assistant_message_id = 1;
   repeated string tool_message_ids = 2;
+  // In force when the calls were held.
+  Approval approval = 3;
+  // One of the calls names an API that no definition of the turn has.
+  bool unknown_api = 4;
 }
 
 message Parked {
