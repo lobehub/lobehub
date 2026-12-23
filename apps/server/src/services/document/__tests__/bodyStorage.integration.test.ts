@@ -40,6 +40,13 @@ vi.mock('@/server/modules/S3', () => ({
     }
   },
 }));
+vi.mock('@/envs/file', async (importOriginal) => {
+  const actual = await importOriginal<{ fileEnv: Record<string, unknown> }>();
+  return {
+    ...actual,
+    fileEnv: { ...actual.fileEnv, DOCUMENT_BODY_S3_ENABLED: true },
+  };
+});
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 vi.mock('../../resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
 vi.mock('../../pageCollab/notify', () => ({ dropPageRooms: vi.fn() }));

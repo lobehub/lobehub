@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
 
+import { documentHistories, documents } from '@lobechat/database/schemas';
 import debug from 'debug';
+import { and, eq, inArray } from 'drizzle-orm';
 
+import type { LobeChatDatabase } from '@/database/type';
+import { fileEnv } from '@/envs/file';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { FileS3 } from '@/server/modules/S3';
+
+import type { DatabaseLike } from './types';
 
 const log = debug('lobe-server:document:body-storage');
 
@@ -55,6 +61,10 @@ export const toStoredDocumentBody = async (
 ): Promise<StoredDocumentBody> => {
   const inline = { bodyBytes: null, bodyKey: null, editorData };
   if (editorData === null) return inline;
+
+  // The kill switch: off, every body is written inline as before tiering, so a
+  // server without key reads can be rolled back to. Stored bodies stay readable.
+  if (!fileEnv.DOCUMENT_BODY_S3_ENABLED) return inline;
 
   const json = Buffer.from(JSON.stringify(editorData));
   if (json.byteLength <= DOCUMENT_BODY_INLINE_MAX_BYTES) return inline;
@@ -133,5 +143,67 @@ export const deleteDocumentBodies = async (documentId: string) => {
     }
   } catch (error) {
     console.error('[DocumentBodyStorage] failed to delete bodies of %s:', documentId, error);
+  }
+};
+
+/** The document a body key belongs to, from its `documents/{documentId}/` prefix. */
+const documentIdOfBodyKey = (key: string) => {
+  const [prefix, documentId] = key.split('/');
+  return prefix === 'documents' && documentId ? documentId : undefined;
+};
+
+/**
+ * Deletes the bodies at `keys` that no document or version row references any
+ * more. Call after the write that dropped them commits. A body is only ever
+ * referenced by rows of the document its key names (copies re-store theirs), so
+ * the check reads that document's rows only. Best effort.
+ */
+export const releaseDocumentBodyKeys = async (db: DatabaseLike, keys: string[]) => {
+  const candidates = [...new Set(keys)].filter(Boolean);
+  if (candidates.length === 0) return;
+  const s3 = getBodyS3();
+  if (!s3) return;
+
+  for (const key of candidates) {
+    const documentId = documentIdOfBodyKey(key);
+    if (!documentId) continue;
+    try {
+      const [document] = await db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(and(eq(documents.id, documentId), eq(documents.bodyKey, key)))
+        .limit(1);
+      if (document) continue;
+      const [version] = await db
+        .select({ id: documentHistories.id })
+        .from(documentHistories)
+        .where(
+          and(eq(documentHistories.documentId, documentId), eq(documentHistories.bodyKey, key)),
+        )
+        .limit(1);
+      if (version) continue;
+      await s3.deleteFile(key);
+    } catch (error) {
+      console.error('[DocumentBodyStorage] failed to release body %s:', key, error);
+    }
+  }
+};
+
+/**
+ * Removes the stored bodies of documents a hard delete removed. Registered as the
+ * database package's document body sweeper; documents that still exist (the
+ * delete has not committed, or did not happen) keep their bodies.
+ */
+export const sweepDeletedDocumentBodies = async (db: LobeChatDatabase, documentIds: string[]) => {
+  const ids = [...new Set(documentIds)];
+  if (ids.length === 0) return;
+
+  const alive = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(inArray(documents.id, ids));
+  const aliveIds = new Set(alive.map((row) => row.id));
+  for (const id of ids) {
+    if (!aliveIds.has(id)) await deleteDocumentBodies(id);
   }
 };

@@ -20,6 +20,7 @@ import {
 import {
   deleteBindings,
   deleteUnboundDocuments,
+  type UnboundDocumentsDeletion,
 } from '../../models/agentDocuments/agentDocument/lifecycle';
 import {
   findByFilename,
@@ -45,7 +46,11 @@ import type {
 } from '../../models/agentDocuments/types';
 import { documents } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
-import { copiedDocumentBody, type DocumentBodyCopyOptions } from '../../utils/documentBody';
+import {
+  copiedDocumentBody,
+  type DocumentBodyCopyOptions,
+  releaseDeletedDocumentBodies,
+} from '../../utils/documentBody';
 import { AgentSpaceRepository } from '../agentSpace';
 
 export interface AgentDocumentUpsertParams {
@@ -319,11 +324,21 @@ export class AgentDocumentRepository {
 
     if (!existing) return [];
 
-    return this.ctx.db.transaction(async (trx) => {
+    return this.releasingBodies(async (trx) => {
       await deleteBindings(this.ctx, trx, [documentId]);
 
       return deleteUnboundDocuments(this.ctx, trx, [existing.documentId]);
     });
+  }
+
+  /** Runs a purge, then releases the stored bodies of what it removed once it commits. */
+  private async releasingBodies(
+    purge: (trx: Transaction) => Promise<UnboundDocumentsDeletion | undefined>,
+  ): Promise<string[]> {
+    const deletion = await this.ctx.db.transaction(purge);
+    if (!deletion) return [];
+    await releaseDeletedDocumentBodies(deletion.storedBodyDocumentIds);
+    return deletion.fileIds;
   }
 
   /**
@@ -342,7 +357,7 @@ export class AgentDocumentRepository {
     const agentDocumentIds = subtree.map((item) => item.id);
     const documentIds = subtree.map((item) => item.documentId);
 
-    return this.ctx.db.transaction(async (trx) => {
+    return this.releasingBodies(async (trx) => {
       await deleteBindings(this.ctx, trx, agentDocumentIds);
 
       return deleteUnboundDocuments(this.ctx, trx, documentIds);
@@ -360,9 +375,9 @@ export class AgentDocumentRepository {
   async permanentlyDeleteByAgents(agentIds: string[]): Promise<string[]> {
     if (agentIds.length === 0) return [];
 
-    return this.ctx.db.transaction(async (trx) => {
+    return this.releasingBodies(async (trx) => {
       const bindings = await listBindingsByAgents(this.ctx, trx, agentIds);
-      if (bindings.length === 0) return [];
+      if (bindings.length === 0) return undefined;
 
       await deleteBindings(
         this.ctx,

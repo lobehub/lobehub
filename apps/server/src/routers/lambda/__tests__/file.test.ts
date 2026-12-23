@@ -1647,12 +1647,9 @@ describe('fileRouter', () => {
         targetUserId: 'test-user',
         targetWorkspaceId: null,
       });
-      expect(mockDocumentModelCopyToWorkspace).toHaveBeenCalledWith(
-        'doc-1',
-        null,
-        'test-user',
-        undefined,
-      );
+      const [copyCall] = mockDocumentModelCopyToWorkspace.mock.calls;
+      expect(copyCall?.slice(0, 4)).toEqual(['doc-1', null, 'test-user', undefined]);
+      expect(copyCall?.[4]).toEqual({ copyStoredBody: expect.any(Function) });
       expect(mockFileModelFindById).not.toHaveBeenCalled();
     });
   });

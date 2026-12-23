@@ -45,6 +45,7 @@ import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import {
   deleteDocumentBodies,
+  releaseDocumentBodyKeys,
   resolveOptionalDocumentBody,
   toStoredDocumentBody,
 } from './bodyStorage';
@@ -830,6 +831,8 @@ export class DocumentService {
    */
   async updateDocument(id: string, params: UpdateDocumentParams): Promise<UpdateDocumentResult> {
     let changed = false;
+    // Stored bodies this save stops referencing; released once it commits.
+    const supersededBodyKeys: string[] = [];
     const result = await this.db.transaction(async (tx) => {
       const transactionDb = tx as unknown as LobeChatDatabase;
       const documentModel = new DocumentModel(
@@ -844,6 +847,7 @@ export class DocumentService {
         transactionDb,
         this.userId,
         this.workspaceId,
+        (keys) => supersededBodyKeys.push(...keys),
       );
 
       const currentDocument = await resolveOptionalDocumentBody(await documentModel.findById(id));
@@ -959,6 +963,12 @@ export class DocumentService {
       } else if (isHtmlDocument && currentDocument.editorData != null) {
         Object.assign(updates, await toStoredDocumentBody(id, null));
       }
+      if (
+        'bodyKey' in updates &&
+        currentDocument.bodyKey &&
+        updates.bodyKey !== currentDocument.bodyKey
+      )
+        supersededBodyKeys.push(currentDocument.bodyKey);
 
       if (params.fileType !== undefined) {
         updates.fileType = params.fileType;
@@ -1024,6 +1034,8 @@ export class DocumentService {
         updatedAt,
       };
     });
+
+    await releaseDocumentBodyKeys(this.db, supersededBodyKeys);
 
     // Notify other workspace members that the document changed so their open
     // editor refreshes immediately (best-effort; the heartbeat is the fallback).

@@ -1,3 +1,8 @@
+import type { SQL } from 'drizzle-orm';
+import { and, eq, exists, isNotNull, or } from 'drizzle-orm';
+
+import { documentHistories, documents } from '../schemas';
+import type { LobeChatDatabase, Transaction } from '../type';
 import { idGenerator } from './idGenerator';
 
 /**
@@ -51,3 +56,64 @@ export const inlineDocumentBody = (editorData: Record<string, any> | null) => ({
   bodyKey: null,
   editorData,
 });
+
+/**
+ * Removes the stored bodies of hard-deleted documents. The database package has
+ * no object-storage access, so the server registers one at startup; without it
+ * (scripts, tests) deletes release nothing. The sweeper must check that each
+ * document is really gone before deleting its bodies.
+ */
+export type DocumentBodySweeper = (documentIds: string[]) => Promise<void>;
+
+let documentBodySweeper: DocumentBodySweeper | undefined;
+
+export const registerDocumentBodySweeper = (sweeper: DocumentBodySweeper | undefined) => {
+  documentBodySweeper = sweeper;
+};
+
+/**
+ * Ids of the documents matching `where` whose body, or one of whose versions,
+ * is stored in object storage. Read before a delete whose cascade removes them.
+ */
+export const listStoredBodyDocumentIds = async (
+  runner: LobeChatDatabase | Transaction,
+  where: SQL | undefined,
+): Promise<string[]> => {
+  const rows = await runner
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        where,
+        or(
+          isNotNull(documents.bodyKey),
+          exists(
+            runner
+              .select({ id: documentHistories.id })
+              .from(documentHistories)
+              .where(
+                and(
+                  eq(documentHistories.documentId, documents.id),
+                  isNotNull(documentHistories.bodyKey),
+                ),
+              ),
+          ),
+        ),
+      ),
+    );
+  return rows.map((row) => row.id);
+};
+
+/**
+ * Hands the ids of documents a committed delete removed to the registered
+ * sweeper. Call after the transaction commits; a failure is logged, never thrown,
+ * since the rows are already gone.
+ */
+export const releaseDeletedDocumentBodies = async (documentIds: string[]) => {
+  if (documentIds.length === 0 || !documentBodySweeper) return;
+  try {
+    await documentBodySweeper([...new Set(documentIds)]);
+  } catch (error) {
+    console.error('[DocumentBody] failed to release deleted document bodies:', error);
+  }
+};

@@ -17,6 +17,7 @@ import {
   globalFiles,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { listStoredBodyDocumentIds, releaseDeletedDocumentBodies } from '../../utils/documentBody';
 import { findReferencedFileIds } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
 import { buildEntireWorkspaceWhere, buildWorkspaceWhere } from '../../utils/workspace';
@@ -110,6 +111,16 @@ export class FileDeletionRepository {
 
   private ownership = () => this.scope(files);
 
+  /** A transaction whose deleted mirror documents release their stored bodies once it commits. */
+  private transactionReleasingBodies = async <T>(
+    work: (trx: Transaction, bodyIds: string[]) => Promise<T>,
+  ): Promise<T> => {
+    const bodyIds: string[] = [];
+    const result = await this.db.transaction((trx) => work(trx, bodyIds));
+    await releaseDeletedDocumentBodies(bodyIds);
+    return result;
+  };
+
   /** Delete the caller's library files (agent-share uploads excluded). */
   deleteMany = async (
     ids: string[],
@@ -122,7 +133,7 @@ export class FileDeletionRepository {
   ) => {
     if (ids.length === 0) return [];
 
-    return this.db.transaction(async (trx) => {
+    return this.transactionReleasingBodies(async (trx, bodyIds) => {
       let fileList = await trx
         .select()
         .from(files)
@@ -150,7 +161,7 @@ export class FileDeletionRepository {
         );
       }
 
-      return this.deleteRows(trx, fileList, removeGlobalFile);
+      return this.deleteRows(trx, fileList, removeGlobalFile, bodyIds);
     });
   };
 
@@ -162,7 +173,7 @@ export class FileDeletionRepository {
   deleteAgentShareFilesByAgents = async (agentIds: string[], removeGlobalFile: boolean = true) => {
     if (agentIds.length === 0) return [];
 
-    return this.db.transaction(async (trx) => {
+    return this.transactionReleasingBodies(async (trx, bodyIds) => {
       const fileList = await trx
         .select()
         .from(files)
@@ -179,7 +190,7 @@ export class FileDeletionRepository {
           ),
         );
 
-      const removed = await this.deleteRows(trx, fileList, removeGlobalFile);
+      const removed = await this.deleteRows(trx, fileList, removeGlobalFile, bodyIds);
       // A share upload without a hash owns a key under its share's prefix alone.
       const unhashed = removeGlobalFile ? fileList.filter((file) => !file.fileHash) : [];
       return [...removed, ...unhashed];
@@ -202,7 +213,7 @@ export class FileDeletionRepository {
   deleteUnreferencedToolResultFiles = async (ids: string[], removeGlobalFile: boolean = true) => {
     if (ids.length === 0) return [];
 
-    return this.db.transaction(async (trx) => {
+    return this.transactionReleasingBodies(async (trx, bodyIds) => {
       const fileList = await trx
         .select()
         .from(files)
@@ -215,7 +226,7 @@ export class FileDeletionRepository {
           ),
         );
 
-      return this.deleteRows(trx, fileList, removeGlobalFile);
+      return this.deleteRows(trx, fileList, removeGlobalFile, bodyIds);
     });
   };
 
@@ -243,7 +254,7 @@ export class FileDeletionRepository {
   ): Promise<{ deleted: FileItem[]; released: FileItem[] }> => {
     if (ids.length === 0) return { deleted: [], released: [] };
 
-    return this.db.transaction(async (trx) => {
+    return this.transactionReleasingBodies(async (trx, bodyIds) => {
       let fileList = await trx
         .select()
         .from(files)
@@ -256,7 +267,7 @@ export class FileDeletionRepository {
         fileList = fileList.filter((file) => !kept.has(file.id));
       }
 
-      const released = await this.deleteRows(trx, fileList, removeGlobalFile);
+      const released = await this.deleteRows(trx, fileList, removeGlobalFile, bodyIds);
 
       const unhashed = fileList.filter((file) => !file.fileHash);
       if (!removeGlobalFile || unhashed.length === 0) return { deleted: fileList, released };
@@ -290,6 +301,8 @@ export class FileDeletionRepository {
     trx: Transaction,
     fileList: FileItem[],
     removeGlobalFile: boolean,
+    /** Collects removed mirror documents whose bodies are in object storage. */
+    bodyIds: string[],
   ): Promise<FileItem[]> => {
     if (fileList.length === 0) return [];
 
@@ -300,15 +313,13 @@ export class FileDeletionRepository {
 
     // Mirror documents (sourceType='file') would otherwise linger as orphans
     // with fileId set to null after the file row is removed.
-    await trx
-      .delete(documents)
-      .where(
-        and(
-          inArray(documents.fileId, targetIds),
-          this.scope(documents),
-          eq(documents.sourceType, 'file'),
-        ),
-      );
+    const mirrorDocuments = and(
+      inArray(documents.fileId, targetIds),
+      this.scope(documents),
+      eq(documents.sourceType, 'file'),
+    );
+    bodyIds.push(...(await listStoredBodyDocumentIds(trx, mirrorDocuments)));
+    await trx.delete(documents).where(mirrorDocuments);
 
     const taskIds = fileList
       .flatMap((file) => [file.chunkTaskId, file.embeddingTaskId])
