@@ -7,6 +7,7 @@ import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { getNewAgentPlugins } from '@/database/utils/agentConfig';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
+import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
 import { TrashService } from '@/server/services/trash';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
@@ -120,7 +121,7 @@ export class AgentService extends BaseService {
     this.log('info', 'create agent', { title: request.title });
 
     try {
-      return await this.db.transaction(async (tx) => {
+      const created = await this.db.transaction(async (tx) => {
         // Prepare creation data
         const newAgentData: NewAgent = {
           accessedAt: new Date(),
@@ -151,6 +152,17 @@ export class AgentService extends BaseService {
 
         return projectPublicAgent(createdAgent);
       });
+
+      if (this.userId && request.plugins?.length) {
+        await ensureAgentPluginMarketSkills({
+          db: this.db,
+          plugins: request.plugins,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+
+      return created;
     } catch (error) {
       this.handleServiceError(error, 'create agent');
     }

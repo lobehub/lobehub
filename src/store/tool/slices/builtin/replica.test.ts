@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as workspaceHooks from '@/business/client/hooks/useActiveWorkspaceId';
 import { cacheScope } from '@/libs/replica';
+import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { userService } from '@/services/user';
 
@@ -68,6 +69,7 @@ describe('uninstalled builtin tools replica', () => {
   };
 
   beforeEach(() => {
+    resetCacheScopeBroadcast();
     useScope(`builtin-user-${randomUUID()}:personal`);
     act(() => useToolStore.setState(initialBuiltinToolState));
   });
@@ -372,5 +374,25 @@ describe('uninstalled builtin tools replica', () => {
     });
     // The list survived the revalidation round-trip.
     expect(useToolStore.getState().uninstalledBuiltinTools).toEqual(['a']);
+  });
+
+  it('drops the previous workspace view immediately on a scope switch without a mounted hook', async () => {
+    vi.mocked(userService.getUserState).mockResolvedValue(
+      userState({ uninstalledBuiltinTools: ['lobe-calculator'] }),
+    );
+    await useToolStore.getState().getUninstalledBuiltinToolsForRun();
+    expect(
+      useToolStore.getState().uninstalledBuiltinToolsReplica.entries[UNINSTALLED_BUILTIN_TOOLS_KEY]
+        ?.source,
+    ).toBe('server');
+
+    const switched = `builtin-user-${randomUUID()}:workspace-2`;
+    useScope(switched);
+    act(() => broadcastCacheScope(switched));
+
+    expect(
+      useToolStore.getState().uninstalledBuiltinToolsReplica.entries[UNINSTALLED_BUILTIN_TOOLS_KEY],
+    ).toBeUndefined();
+    expect(useToolStore.getState().uninstalledBuiltinTools).toEqual(defaultUninstalledBuiltinTools);
   });
 });
