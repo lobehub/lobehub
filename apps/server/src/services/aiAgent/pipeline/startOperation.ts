@@ -396,6 +396,7 @@ export const startOperation = async (
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
+      ...(approvalSourceOperationId && { continuesOperationId: approvalSourceOperationId }),
       ...(providedApprovalResolutionRequestId && approvalSourceOperationId
         ? {
             interventionResolution: {

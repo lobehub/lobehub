@@ -16,6 +16,7 @@ import {
   type DeferredToolResultControlInput,
   loadDurableToolResultHooks,
 } from '../hooks/deferredToolResultControl';
+import { endRunMeter } from '../runMeterReport';
 import { steerQueueScopeOf, subAgentSteerQueueScopeOf } from '../steerQueueScope';
 import {
   type AgentStepContinuation,
@@ -149,10 +150,18 @@ export async function interruptOperation(
       operation.updatedAt &&
       new Date(operation.updatedAt).getTime() < Date.now() - DEAD_OPERATION_LEASE_MS
     ) {
-      return deps.agentOperationModel.settleStaleRunning(
+      const retired = await deps.agentOperationModel.settleStaleRunning(
         operationId,
         new Date(Date.now() - DEAD_OPERATION_LEASE_MS),
       );
+      if (retired)
+        await endRunMeter({
+          lost: true,
+          operationId,
+          reason: 'abandoned',
+          userId: operation.userId,
+        });
+      return retired;
     }
     return false;
   }

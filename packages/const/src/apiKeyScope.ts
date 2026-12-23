@@ -686,6 +686,8 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   // a desktop-local external agent run holds and settles a real run fee
   'aiAgent.beginLocalHeteroRunFee': AGENT_RUN_SCOPES,
   'aiAgent.finishLocalHeteroRunFee': AGENT_RUN_SCOPES,
+  'aiAgent.heartbeatLocalHeteroRun': AGENT_RUN_SCOPES,
+  'aiAgent.measureLocalHeteroRun': AGENT_RUN_SCOPES,
   'aiAgent.scheduleAgentRun': AGENT_RUN_SCOPES,
   'aiAgent.startExecution': AGENT_RUN_SCOPES,
   'aiAgent.submitWorktreeTurn': AGENT_RUN_SCOPES,

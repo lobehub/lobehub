@@ -5,10 +5,14 @@ import { AbandonOperationService } from '../AbandonOperationService';
 
 const mocks = vi.hoisted(() => ({
   completeOperation: vi.fn(async () => undefined),
+  finishAgentRunMeter: vi.fn(async () => undefined),
   recordCompletion: vi.fn(async () => undefined),
   settleHeteroTrace: vi.fn(async () => true),
 }));
 
+vi.mock('@/business/server/agent-run/runMeter', () => ({
+  finishAgentRunMeter: mocks.finishAgentRunMeter,
+}));
 vi.mock('@/server/services/heterogeneousAgent/finalizeTrace', () => ({
   settleHeteroTrace: mocks.settleHeteroTrace,
 }));
@@ -100,6 +104,18 @@ describe('AbandonOperationService — device run trace', () => {
         workspaceId: 'ws_x',
       }),
     );
+  });
+
+  it('ends the run time of a run without hooks at its last sign of life', async () => {
+    await abandon(deviceRow({}));
+
+    expect(mocks.completeOperation).not.toHaveBeenCalled();
+    expect(mocks.finishAgentRunMeter).toHaveBeenCalledWith({
+      lost: true,
+      operationId: 'op_x',
+      reason: 'error',
+      userId: 'user_x',
+    });
   });
 
   it('writes the totals after the terminal hooks, whose write would clear them', async () => {
