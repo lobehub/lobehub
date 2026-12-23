@@ -354,10 +354,13 @@ describe('steers', () => {
     const values = services();
     values.followUps.startNext.mockImplementation(async () => void order.push('start'));
     await keepSteer(values.store, {
-      createdAt: 7,
-      id: 's1',
-      request: { prompt: 'kept', selectedSkills: ['x'] },
-      userId: ids.user,
+      entry: {
+        createdAt: 7,
+        id: 's1',
+        request: { prompt: 'kept', selectedSkills: ['x'] },
+        userId: ids.user,
+      },
+      turnId: ids.turn,
     } as never);
     await new TurnEvents(values).handle(
       finished({ steers: [steer('s1'), steer('s2'), steer('s3', { joinOnly: true })] }),
@@ -370,6 +373,7 @@ describe('steers', () => {
     expect(entries).toMatchObject([
       { id: 's1', request: { prompt: 'kept', selectedSkills: ['x'] } },
       { id: 's2', request: { agentId: ids.agent, fileIds: ['file-1'], prompt: 'text s2' } },
+      { id: 's3', joinOnly: true, request: { prompt: 'text s3' } },
     ]);
   });
 

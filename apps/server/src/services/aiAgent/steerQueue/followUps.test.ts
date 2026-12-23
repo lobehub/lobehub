@@ -4,14 +4,12 @@ const mocks = vi.hoisted(() => ({
   append: vi.fn(),
   completedNormally: vi.fn(),
   remove: vi.fn(),
-  notifyFollowUp: vi.fn(),
   cancelHeteroDelivery: vi.fn(),
   entryState: vi.fn(),
   findOwnLiveRuns: vi.fn(),
   isRunAlive: vi.fn(),
 }));
 
-vi.mock('@/server/services/agentLoop/inbox', () => ({ notifyFollowUp: mocks.notifyFollowUp }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: { append: mocks.append, entryState: mocks.entryState, remove: mocks.remove },
@@ -39,55 +37,12 @@ beforeEach(() => {
 });
 
 describe('queueFollowUp behindOperationId', () => {
-  it.each(['steer', 'queue'] as const)(
-    'queues %s behind a Go turn before sending only the notification',
-    async (followUpMode) => {
-      const operationId = 'op_go_' + 'a'.repeat(32);
-      mocks.findOwnLiveRuns.mockResolvedValue([operationId]);
-      mocks.entryState.mockResolvedValueOnce('absent');
-      const result = await queueFollowUp(ctx, { request, scope, id: 'entry', followUpMode });
-      expect(result).toEqual({ id: 'entry', queued: true, state: 'queued', length: 1 });
-      expect(mocks.append).toHaveBeenCalledWith(
-        scope,
-        expect.objectContaining({ request, followUpMode }),
-        operationId,
-      );
-      expect(mocks.notifyFollowUp).toHaveBeenCalledWith(
-        ctx.db,
-        operationId,
-        'entry',
-        ctx.userId,
-        followUpMode,
-      );
-      expect(mocks.append.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.notifyFollowUp.mock.invocationCallOrder[0],
-      );
-    },
-  );
-  it('keeps an accepted entry if its notification fails and replays the same id', async () => {
-    mocks.findOwnLiveRuns.mockResolvedValue(['op_go_' + 'a'.repeat(32)]);
-    mocks.notifyFollowUp.mockRejectedValueOnce(new Error('lost notification'));
-    mocks.entryState.mockResolvedValueOnce('absent').mockResolvedValueOnce('taken');
-    expect(await queueFollowUp(ctx, { request, scope, id: 'entry' })).toMatchObject({
-      queued: true,
-      state: 'queued',
-    });
-    expect(await queueFollowUp(ctx, { request, scope, id: 'entry' })).toMatchObject({
-      queued: true,
-      state: 'taken',
-    });
-    expect(mocks.append).toHaveBeenCalledTimes(1);
+  it('retains the queue when the run stops or fails during append', async () => {
+    mocks.isRunAlive.mockResolvedValue(false);
+    mocks.completedNormally.mockResolvedValue(false);
+    expect(await queueFollowUp(ctx, { request, scope })).toMatchObject({ queued: true });
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
-  it.each(['op_go_' + 'b'.repeat(32), 'legacy'])(
-    'retains the queue when %s stops or fails during append',
-    async (operationId) => {
-      mocks.findOwnLiveRuns.mockResolvedValue([operationId]);
-      mocks.isRunAlive.mockResolvedValue(false);
-      mocks.completedNormally.mockResolvedValue(false);
-      expect(await queueFollowUp(ctx, { request, scope })).toMatchObject({ queued: true });
-      expect(mocks.remove).not.toHaveBeenCalled();
-    },
-  );
 
   it('queues behind the newest live run when no run is named', async () => {
     const result = await queueFollowUp(ctx, { request, scope });

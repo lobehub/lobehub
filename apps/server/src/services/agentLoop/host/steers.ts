@@ -6,21 +6,33 @@ import { redisService } from '@/server/services/redis';
 import type { HostStore } from '@/server/services/redis/loopHost';
 
 import type { QueuedFollowUp } from '../../aiAgent/steerQueue';
-import { unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
+import { confirmJoined, unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import type { HostOperation } from './operation';
 
 const keepMs = 7 * 24 * 60 * 60_000;
 const key = (id: string) => `steer:${id}`;
 
+export interface GivenSteer {
+  entry: QueuedFollowUp;
+  turnId: string;
+}
+
 /**
  * Called before a steer goes to Go. Go only takes its text. Should the turn end
  * without it, it is queued again with everything the composer sent.
  */
-export const keepSteer = (store: HostStore, entry: QueuedFollowUp) =>
-  store.set(key(entry.id), JSON.stringify(entry), keepMs);
+export const keepSteer = (store: HostStore, given: GivenSteer) =>
+  store.set(key(given.entry.id), JSON.stringify(given), keepMs);
+
+export async function givenSteer(store: HostStore, id: string): Promise<GivenSteer | undefined> {
+  const kept = await store.get(key(id));
+  return kept ? JSON.parse(kept) : undefined;
+}
+
+export const forgetSteer = (store: HostStore, id: string) => store.delete(key(id));
 
 /** A steer is only given to a turn with the same settings, so this is what was sent. */
-function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
+export function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
   const { agentSender } = JSON.parse(steer.metadataJson || '{}') as {
     agentSender?: AgentSenderMetadata;
   };
@@ -30,6 +42,7 @@ function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
     createdAt: Number(steer.sentAtMs),
     followUpMode: 'steer',
     id: steer.id,
+    ...(steer.joinOnly && { joinOnly: true as const }),
     request: {
       agentId: operation.agentId ?? undefined,
       appContext: {
@@ -46,28 +59,29 @@ function fromSteer(operation: HostOperation, steer: Steer): QueuedFollowUp {
   };
 }
 
-/** Puts the steers a turn did not use back into the public queue, first in line. */
+/** The follow-up a steer was made of. */
+export const followUpOf = async (store: HostStore, operation: HostOperation, steer: Steer) =>
+  (await givenSteer(store, steer.id))?.entry ?? fromSteer(operation, steer);
+
+/**
+ * Puts the steers a turn did not use back into the public queue, first in line.
+ * One that could only join this turn stays held by it, for whoever sent it.
+ */
 export async function returnSteers(
   db: LobeChatDatabase,
   store: HostStore,
   operation: HostOperation,
   steers: Steer[],
 ) {
-  const waiting = steers.filter((steer) => !steer.joinOnly);
   // Nobody types behind a child, and a deleted conversation has no queue.
-  if (!waiting.length || !operation.topicId || operation.parentOperationId) return;
-
+  if (!operation.topicId || operation.parentOperationId) return;
   const scope = {
     threadId: operation.threadId,
     topicId: operation.topicId,
     userId: operation.userId,
   };
-  const entries = await Promise.all(
-    waiting.map(async (steer) => {
-      const kept = await store.get(key(steer.id));
-      return kept ? (JSON.parse(kept) as QueuedFollowUp) : fromSteer(operation, steer);
-    }),
-  );
+  await confirmJoined(db, scope, operation.createdAt);
+  const entries = await Promise.all(steers.map((steer) => followUpOf(store, operation, steer)));
   await redisService.steerQueue.prepend(
     scope,
     await unwrittenFollowUps(db, scope, entries),

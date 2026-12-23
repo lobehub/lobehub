@@ -33,7 +33,7 @@ import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext'
 import {
   listFollowUps,
   queueFollowUp,
-  removeFollowUp,
+  withdrawFollowUp,
 } from '@/server/services/aiAgent/steerQueue/followUps';
 import {
   ForeignLiveRunError,
@@ -282,8 +282,8 @@ export class RunRestService extends BaseService {
   }
 
   /** {@link requireRun}, plus `use` access to the run's agent for writes. */
-  private async requireWritableRun(id: string, options?: { allowLoopStop?: boolean }) {
-    const row = await this.requireRun(id, { legacyRuntime: !options?.allowLoopStop });
+  private async requireWritableRun(id: string, options?: { allowLoop?: boolean }) {
+    const row = await this.requireRun(id, { legacyRuntime: !options?.allowLoop });
     await assertCanUseOperationAgent({
       db: this.db,
       operationId: id,
@@ -639,7 +639,7 @@ export class RunRestService extends BaseService {
 
   async cancelRun(id: string): ServiceResult<CancelRunResult> {
     // interruptTask also handles Go operations through the authenticated host.
-    const row = await this.requireWritableRun(id, { allowLoopStop: true });
+    const row = await this.requireWritableRun(id, { allowLoop: true });
     const state = await this.loadState(id);
     const status = await this.resolveStatus(row, state);
     if (TERMINAL_RUN_STATUSES.includes(status)) return { cancelled: false, id, status };
@@ -1089,7 +1089,7 @@ export class RunRestService extends BaseService {
     id: string,
     body: QueueRunMessageRequest,
   ): ServiceResult<QueueRunMessageResult> {
-    const row = await this.requireWritableRun(id);
+    const row = await this.requireWritableRun(id, { allowLoop: true });
     const scope = this.queueScope(row);
     await assertCanUseAgentRunConversation({
       db: this.db,
@@ -1134,8 +1134,8 @@ export class RunRestService extends BaseService {
   }
 
   async listQueuedMessages(id: string): ServiceResult<{ items: RunQueuedMessage[] }> {
-    const row = await this.requireRun(id, { legacyRuntime: true });
-    const items = await listFollowUps(this.queueScope(row));
+    const row = await this.requireRun(id);
+    const items = await listFollowUps({ db: this.db }, this.queueScope(row));
     return {
       items: items.map((item) => ({
         content: item.prompt,
@@ -1151,8 +1151,12 @@ export class RunRestService extends BaseService {
     id: string,
     messageId: string,
   ): ServiceResult<RemoveRunQueuedMessageResult> {
-    const row = await this.requireWritableRun(id);
-    const { removed, state } = await removeFollowUp(this.queueScope(row), messageId);
+    const row = await this.requireWritableRun(id, { allowLoop: true });
+    const { removed, state } = await withdrawFollowUp(
+      { db: this.db, workspaceId: this.workspaceId },
+      this.queueScope(row),
+      messageId,
+    );
     return { id: messageId, removed, state };
   }
 }

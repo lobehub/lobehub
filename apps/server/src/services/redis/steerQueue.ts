@@ -400,11 +400,19 @@ return taken
  * die between committing and acknowledging a drain. Its lease may already
  * have lapsed into the waiting list, or a later drain, by the time it
  * retries. Remove only the committed ids and preserve the order and lease of
- * every other entry. The existing taken tombstones make append idempotent.
+ * every other entry. A run on the Go engine never drained its entries, so
+ * the taken tombstones that make append idempotent are written here too.
+ *
+ * KEYS[1] = queue; KEYS[2] = drained batches; KEYS[3] = taken ids;
+ * ARGV[1] = ttl; ARGV[2..] = entry ids
  */
 const CONFIRM_SCRIPT = `${LUA_HELPERS}
 local written = {}
-for _, id in ipairs(ARGV) do written[id] = true end
+for i = 2, #ARGV do
+  written[ARGV[i]] = true
+  redis.call('SADD', KEYS[3], ARGV[i])
+end
+redis.call('EXPIRE', KEYS[3], ARGV[1])
 for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
   if written[header(item)] then redis.call('LREM', KEYS[1], 1, item) end
 end
@@ -633,7 +641,15 @@ export const steerQueue = {
     if (!ids.length) return;
     const redis = await getClient();
     if (!redis) throw new SteerQueueUnavailableError('acknowledge written follow-ups');
-    await redis.eval(CONFIRM_SCRIPT, 2, keyOf(scope), drainedKeyOf(scope), ...ids);
+    await redis.eval(
+      CONFIRM_SCRIPT,
+      3,
+      keyOf(scope),
+      drainedKeyOf(scope),
+      takenKeyOf(scope),
+      QUEUE_TTL_SECONDS,
+      ...ids,
+    );
   },
 
   /**
