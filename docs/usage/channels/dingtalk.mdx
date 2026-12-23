@@ -186,6 +186,15 @@ Controls which DingTalk groups the robot will respond in.
 
 See the [Channels overview](/docs/usage/channels/overview#direct-message-policy) for cross-platform details.
 
+## Interactive Card Callbacks
+
+LobeHub subscribes to DingTalk's card callback topic (`/v1.0/card/instances/callback`): when a member clicks a button or submits a form on an **interactive card**, the card event is delivered to the single chat or group the card lives in as a user message, handled by the agent, and the agent's answer is sent back to the same conversation as a new message.
+
+- Group cards reply to the group (`openConversationId`); robot single-chat cards reply to the clicking member's `userId`.
+- The action is rendered as text, e.g. `[Card action] action=accept | actionIds: 1` (the `params` pairs plus `actionIds`).
+- The card is not updated in place yet: the callback answers with an empty response (`{"response": null}`), and the agent's answer arrives as a new message.
+- The card itself must be delivered by another service or from the DingTalk card platform (`callbackType: STREAM`); LobeHub currently receives and answers card events only.
+
 ## Configuration Reference
 
 | Field                         | Required | Description                                                                                     |
@@ -208,6 +217,7 @@ See the [Channels overview](/docs/usage/channels/overview#direct-message-policy)
 - **No reactions** — DingTalk robots have no reaction API.
 - **Group attachments** — When users @-mention the robot in a group, DingTalk does not deliver audio, video, or file messages; send them in a single chat instead.
 - **Outbound files** — Images with a public URL are sent as images; other files the agent sends are delivered as links.
+- **No in-place card updates** — A card callback does not modify the card itself; the reply is sent as a new message.
 
 ## Troubleshooting
 

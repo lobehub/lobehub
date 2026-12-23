@@ -19,6 +19,7 @@
 2. **收消息**：两种模式二选一 ——HTTP 回调（需公网 HTTPS，`timestamp` + `sign` 头签名）或 **Stream 模式**（客户端出站 WebSocket）。群聊只推送 @ 机器人的消息，单聊推送全部消息。
 3. **回复**：回调自带临时 `sessionWebhook`（免 token，支持 @）；过期后走 OpenAPI：单聊 `oToMessages/batchSend`，群聊 `groupMessages/send`，二者都需要 `robotCode`。
 4. **消息模型**：出站消息用「模板 key + JSON 字符串参数」（`msgKey` + `msgParam`），不支持编辑普通消息；流式输出需要 AI 卡片（本包第一版不做）。
+5. **卡片回调**：用户在互动卡片上点击按钮时，钉钉通过独立 topic `/v1.0/card/instances/callback` 推送卡片回调；ACK 的 `data` 就是卡片更新。见 §5.5。
 
 **地址列表**
 
@@ -97,17 +98,20 @@
 {
   "clientId": "dingxxxxxxxx",
   "clientSecret": "xxxxxxxx",
-  "subscriptions": [{ "type": "CALLBACK", "topic": "/v1.0/im/bot/messages/get" }],
+  "subscriptions": [
+    { "type": "CALLBACK", "topic": "/v1.0/im/bot/messages/get" },
+    { "type": "CALLBACK", "topic": "/v1.0/card/instances/callback" }
+  ],
   "ua": "lobehub-chat-adapter-dingtalk/0.1.0"
 }
 ```
 
-| 字段             | 说明                                                                      |
-| ---------------- | ------------------------------------------------------------------------- |
-| `subscriptions`  | `type` 为 `EVENT`（`topic: "*"`）或 `CALLBACK`（机器人消息 topic 见上）。 |
-| `ua` / `localIp` | 可选，排障用。                                                            |
+| 字段             | 说明                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `subscriptions`  | `type` 为 `EVENT`（`topic: "*"`）或 `CALLBACK`（机器人消息 `/v1.0/im/bot/messages/get`、卡片回调 `/v1.0/card/instances/callback`）。 |
+| `ua` / `localIp` | 可选，排障用。                                                                                                                       |
 
-响应 `{ "endpoint": "wss://...", "ticket": "..." }`。**ticket 90 秒有效且只能建一条连接，不得复用**，所以每次重连都必须重新注册。本实现只订阅机器人消息回调，不订阅事件。
+响应 `{ "endpoint": "wss://...", "ticket": "..." }`。**ticket 90 秒有效且只能建一条连接，不得复用**，所以每次重连都必须重新注册。本实现订阅机器人消息回调与卡片回调两个 topic，不订阅事件。
 
 ### 4.2 建立 WebSocket
 
@@ -150,15 +154,16 @@
 
 ### 4.4 帧处理（实现：`DingTalkStreamConnection.handleFrame`）
 
-| 帧                                                        | 处理                                                                                               |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `SYSTEM` / `ping`                                         | 原样回显 `data`（含 `opaque`），`code: 200`。                                                      |
-| `SYSTEM` / `disconnect`                                   | 服务端约 10 秒后断 TCP；本实现**立即**关闭 socket 并走重连（新 ticket），缩短空窗。无需 ACK。      |
-| `SYSTEM` / 其他（`CONNECTED`、`REGISTERED`、`KEEPALIVE`） | 仅记录日志。                                                                                       |
-| `CALLBACK` / `/v1.0/im/bot/messages/get`                  | **先 ACK**（`{"response":null}`），再把 `data` 原文签名后 POST 到 `webhookUrl`；转发失败只记日志。 |
-| `CALLBACK` / 其他 topic                                   | ACK `404 topic not supported`，不转发。                                                            |
-| `EVENT`                                                   | ACK `{"status":"SUCCESS"}`，避免服务端重推（本实现不订阅事件，属兜底）。                           |
-| 非 JSON 帧                                                | 丢弃并记录日志。                                                                                   |
+| 帧                                                        | 处理                                                                                                                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SYSTEM` / `ping`                                         | 原样回显 `data`（含 `opaque`），`code: 200`。                                                                                                                                |
+| `SYSTEM` / `disconnect`                                   | 服务端约 10 秒后断 TCP；本实现**立即**关闭 socket 并走重连（新 ticket），缩短空窗。无需 ACK。                                                                                |
+| `SYSTEM` / 其他（`CONNECTED`、`REGISTERED`、`KEEPALIVE`） | 仅记录日志。                                                                                                                                                                 |
+| `CALLBACK` / `/v1.0/im/bot/messages/get`                  | **先 ACK**（`{"response":null}`），再把 `data` 原文签名后 POST 到 `webhookUrl`；转发失败只记日志。                                                                           |
+| `CALLBACK` / `/v1.0/card/instances/callback`              | **先转发**，等 `webhookUrl` 应答后把应答 JSON 原样作为 ACK 的 `data`（卡片回调是请求/响应式，见 §5.5）；10s 超时、转发失败或应答不含 `response` 时回退 `{"response":null}`。 |
+| `CALLBACK` / 其他 topic                                   | ACK `404 topic not supported`，不转发。                                                                                                                                      |
+| `EVENT`                                                   | ACK `{"status":"SUCCESS"}`，避免服务端重推（本实现不订阅事件，属兜底）。                                                                                                     |
+| 非 JSON 帧                                                | 丢弃并记录日志。                                                                                                                                                             |
 
 机器人消息是 **fire-and-forget**：网络超时不会重推。所以 ACK 不能等 Agent 执行完，必须在收到帧后立即回；Agent 执行在 webhook 管线中异步进行。
 
@@ -274,6 +279,38 @@ POST /v1.0/robot/messageFiles/download
 ```
 
 Adapter 生成的 `Attachment`：`fetchData()` 先换 URL 再下载；`fetchMetadata.downloadCode` 保留下载码，消息经队列序列化后可据此重建 fetcher。下载码的有效期文档未写（未核实）。
+
+### 5.5 卡片互动回调（互动卡片）
+
+用户在机器人发出的**互动卡片**上点击按钮或提交表单时，钉钉通过**卡片回调**推送，和机器人消息是**两条独立的 topic**（核对日期 2026-12-23；来源：钉钉 Stream 协议文档、官方 Go SDK `card/model.go`、`dingtalk-card-examples`）：
+
+| 项目          | 值                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| Stream topic  | `/v1.0/card/instances/callback`（`CALLBACK`）                                              |
+| 请求载荷      | `{ content, corpId, extension, outTrackId, spaceId, spaceType, type, userId, userIdType }` |
+| ACK 的 `data` | `{"response": <卡片增量更新>}`；没有要更新的内容时为 `{"response": null}`                  |
+
+请求字段：
+
+| 字段         | 说明                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `outTrackId` | 卡片实例 ID，与创建卡片时传的 `outTrackId` 一致                                         |
+| `spaceType`  | `IM_GROUP`（群聊）或 `IM_ROBOT`（机器人与成员的单聊）                                   |
+| `spaceId`    | `IM_GROUP` 时是群 `openConversationId`；`IM_ROBOT` 时是成员 `userId`                    |
+| `userId`     | 点击按钮的成员 staffId                                                                  |
+| `content`    | **JSON 字符串**：`{"cardPrivateData":{"actionIds":["1"],"params":{"action":"accept"}}}` |
+| `type`       | 回调类型，按钮回传为 `actionCallback`                                                   |
+
+- 卡片回调是**请求/响应式**的：钉钉从 ACK 的 `data` 读卡片更新（`cardUpdateOptions` + `cardData.cardParamMap` / `userPrivateData.cardParamMap`），所以不能像机器人消息那样先回固定内容再异步处理，必须等处理结果。
+- 订阅卡片回调 topic 无需在开发者后台额外配置，随 `connections/open` 的 `subscriptions` 提交即可。
+- 互动卡片本身用 `POST /v1.0/card/instances/createAndDeliver` 发送（`callbackType: 'STREAM'`，`openSpaceId` 为 `dtv1.card//IM_GROUP.<openConversationId>` 或 `dtv1.card//IM_ROBOT.<staffId>`）。**本包目前不发互动卡片**，只接收并响应回调。
+
+**本实现的处理（`DingTalkAdapter.handleCardCallback`）**：
+
+1. 验签（与机器人消息同一套 `timestamp` + `sign`）后，按 `spaceType` + `spaceId` 定位会话：`IM_GROUP` → `dingtalk:group:<spaceId>`，其余 → `dingtalk:single:<staffId>`。
+2. 把按钮动作合成一条发往该会话的**用户消息**交给 Agent：文本形如 `[Card action] action=accept | actionIds: 1`（`params` 键值 + `actionIds`；`content` 缺失或解析失败时为 `[Card action]`）。`isMention = true`（点机器人卡片就是找机器人），`userId` / `senderStaffId` 取 `userId`。
+3. 返回 `{"response": null}` —— 不原地更新卡片；Agent 的回复作为一条新消息发回会话（卡片回调不带 `sessionWebhook`，走 OpenAPI `groupMessages/send` / `oToMessages/batchSend`）。
+4. Stream 网关上卡片回调要等 webhook 应答后才回 ACK（超时 10s）；webhook 不可达或应答不含 `response` 时回退 `{"response": null}`，避免点击无响应。
 
 ## 6. 发送消息
 
@@ -440,17 +477,18 @@ sequenceDiagram
 
 ### 10.2 单元测试
 
-`bunx vitest run`（包目录）覆盖：gateway 握手 /ping 回显 / CALLBACK ACK 与签名转发 / 404 topic /disconnect 重连 / 退避与计数重置 / 注册长时间失败后持续重试 / 回 pong 的空闲连接不重连 / 未回 pong 的半开连接被替换 /abort/durationMs；入站单聊、群聊 @、外部联系人、richText、picture、audio、video、file、空消息、自身消息、验签失败与过期；出站 sessionWebhook 优先、单聊 batchSend、群聊 groupMessages、sessionWebhook 失效回退、过期跳过、限流映射、token 过期刷新重试、错误分类表、UTF-8 截断。
+`bunx vitest run`（包目录）覆盖：gateway 握手 /ping 回显 / CALLBACK ACK 与签名转发 / 404 topic /disconnect 重连 / 退避与计数重置 / 注册长时间失败后持续重试 / 回 pong 的空闲连接不重连 / 未回 pong 的半开连接被替换 /abort/durationMs；入站单聊、群聊 @、外部联系人、richText、picture、audio、video、file、空消息、自身消息、验签失败与过期；卡片回调（群 / 单聊、动作文本、参数渲染、坏 `content`、转发失败回退、ACK 携带应答）；出站 sessionWebhook 优先、单聊 batchSend、群聊 groupMessages、sessionWebhook 失效回退、过期跳过、限流映射、token 过期刷新重试、错误分类表、UTF-8 截断。
 
 ### 10.3 未实测清单
 
-| #   | 项                                                                             |
-| --- | ------------------------------------------------------------------------------ |
-| D1  | 真实企业中 Stream 单聊、群聊 @ 的回复回推（入站已实测：单聊与群聊 @ 均能收到） |
-| D2  | `sessionWebhook` 实际有效期与失效时的 `errcode`                                |
-| D4  | 群聊 `text.content` 是否总是去掉 @机器人（含多人 @ 场景）                      |
-| D5  | 20001 配额耗尽载荷形态                                                         |
-| D6  | 入站图片下载码有效期、下载后 MIME（当前图片 / 音视频不预设 MIME，由下游嗅探）  |
+| #   | 项                                                                                      |
+| --- | --------------------------------------------------------------------------------------- |
+| D1  | 真实企业中 Stream 单聊、群聊 @ 的回复回推（入站已实测：单聊与群聊 @ 均能收到）          |
+| D2  | `sessionWebhook` 实际有效期与失效时的 `errcode`                                         |
+| D4  | 群聊 `text.content` 是否总是去掉 @机器人（含多人 @ 场景）                               |
+| D5  | 20001 配额耗尽载荷形态                                                                  |
+| D6  | 入站图片下载码有效期、下载后 MIME（当前图片 / 音视频不预设 MIME，由下游嗅探）           |
+| D7  | 真实互动卡片按钮点击的 Stream 卡片回调、ACK 应答与 `spaceId` 形态（未在真实企业里点过） |
 
 ## 11. 服务端平台接入（`apps/server/src/services/bot/platforms/dingtalk/`）
 

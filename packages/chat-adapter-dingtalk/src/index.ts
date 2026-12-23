@@ -18,6 +18,9 @@ export type {
   DingTalkApiErrorBody,
   DingTalkAtUser,
   DingTalkBatchSendResponse,
+  DingTalkCardActionContent,
+  DingTalkCardCallback,
+  DingTalkCardCallbackResponse,
   DingTalkConnectionOpenResponse,
   DingTalkGroupSendResponse,
   DingTalkInboundMsgType,
@@ -31,6 +34,7 @@ export type {
   DingTalkThreadId,
 } from './types';
 export {
+  DINGTALK_CARD_SPACE_TYPES,
   DINGTALK_CONVERSATION_TYPE,
   DINGTALK_MSG_KEYS,
   DINGTALK_STREAM_FRAME_TYPES,

@@ -30,6 +30,8 @@ export interface DingTalkThreadId {
 export const DINGTALK_STREAM_TOPICS = {
   /** Robot message callback */
   BOT_MESSAGE: '/v1.0/im/bot/messages/get',
+  /** Interactive card callback: a member clicked a button / submitted a form on a card */
+  CARD_CALLBACK: '/v1.0/card/instances/callback',
   /** System: graceful close, server drops TCP ~10s later */
   DISCONNECT: 'disconnect',
   /** System: health check, echo `opaque` back */
@@ -150,6 +152,61 @@ export interface DingTalkRawMessage {
   /** Unix ms */
   sessionWebhookExpiredTime?: number;
   text?: { content: string };
+}
+
+// ---- Card interaction callback (interactive cards) ----
+
+/** `spaceType` of a card callback: the kind of chat the card was delivered to. */
+export const DINGTALK_CARD_SPACE_TYPES = {
+  /** Group chat — `spaceId` is the group's `openConversationId` */
+  GROUP: 'IM_GROUP',
+  /** Robot 1:1 chat — `spaceId` is the member's staffId */
+  ROBOT: 'IM_ROBOT',
+} as const;
+
+/** `content` of a card callback (a JSON string in the payload) */
+export interface DingTalkCardActionContent {
+  cardPrivateData?: {
+    /** IDs of the interactive components that fired */
+    actionIds?: string[];
+    /** Parameters configured on the component (回传请求) */
+    params?: Record<string, unknown>;
+  };
+}
+
+/**
+ * Card interaction callback — `data` of a `/v1.0/card/instances/callback`
+ * Stream frame, or the body of an HTTP-mode card callback.
+ *
+ * There is no message here: a member clicked a button on an interactive card.
+ * `spaceType` + `spaceId` locate the conversation the card lives in.
+ */
+export interface DingTalkCardCallback {
+  /** JSON string of DingTalkCardActionContent */
+  content?: string;
+  corpId?: string;
+  /** JSON string */
+  extension?: string;
+  /** Card instance id (the `outTrackId` the card was delivered with) */
+  outTrackId: string;
+  /** IM_GROUP: openConversationId; IM_ROBOT: staffId */
+  spaceId: string;
+  spaceType: string;
+  /** e.g. `actionCallback` */
+  type?: string;
+  /** staffId of the member who clicked */
+  userId: string;
+  userIdType?: number;
+}
+
+/**
+ * Card update carried in the Stream ACK (`{"response": ...}`). Omitted
+ * (`response: null`) when there is nothing to update.
+ */
+export interface DingTalkCardCallbackResponse {
+  cardData?: { cardParamMap: Record<string, string> };
+  cardUpdateOptions?: { updateCardDataByKey?: boolean; updatePrivateDataByKey?: boolean };
+  userPrivateData?: { cardParamMap: Record<string, string> };
 }
 
 // ---- OpenAPI ----

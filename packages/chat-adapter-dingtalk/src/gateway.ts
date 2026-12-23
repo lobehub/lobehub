@@ -22,8 +22,17 @@ const DEFAULT_PING_INTERVAL_MS = 30_000;
 
 const FORWARD_TIMEOUT_MS = 30_000;
 
+/**
+ * Card callbacks are request/response: the ACK frame carries the card update,
+ * so the webhook has to answer before the ACK is sent. DingTalk gives a card
+ * callback a short window, so the wait is much shorter than the robot message
+ * forward timeout.
+ */
+const CARD_CALLBACK_FORWARD_TIMEOUT_MS = 10_000;
+
 export const DEFAULT_STREAM_SUBSCRIPTIONS: DingTalkStreamSubscription[] = [
   { topic: DINGTALK_STREAM_TOPICS.BOT_MESSAGE, type: 'CALLBACK' },
+  { topic: DINGTALK_STREAM_TOPICS.CARD_CALLBACK, type: 'CALLBACK' },
 ];
 
 export interface DingTalkGatewayOptions {
@@ -289,13 +298,17 @@ export class DingTalkStreamConnection {
       }
 
       case DINGTALK_STREAM_FRAME_TYPES.CALLBACK: {
-        if (topic !== DINGTALK_STREAM_TOPICS.BOT_MESSAGE) {
-          this.ack(ws, messageId, 404, JSON.stringify({ response: null }), 'topic not supported');
+        if (topic === DINGTALK_STREAM_TOPICS.BOT_MESSAGE) {
+          // Robot messages are fire-and-forget: ACK immediately, never block on the agent.
+          this.ack(ws, messageId, 200, JSON.stringify({ response: null }));
+          this.forwardCallback(frame.data, messageId);
           return;
         }
-        // Robot messages are fire-and-forget: ACK immediately, never block on the agent.
-        this.ack(ws, messageId, 200, JSON.stringify({ response: null }));
-        this.forwardCallback(frame.data, messageId);
+        if (topic === DINGTALK_STREAM_TOPICS.CARD_CALLBACK) {
+          this.handleCardCallback(ws, frame.data, messageId);
+          return;
+        }
+        this.ack(ws, messageId, 404, JSON.stringify({ response: null }), 'topic not supported');
         return;
       }
 
@@ -327,6 +340,43 @@ export class DingTalkStreamConnection {
     ws.send(JSON.stringify(ack));
   }
 
+  /**
+   * Card callbacks are request/response: the ACK data is the card update the
+   * webhook returns (`{"response": ...}`). Forward the callback, echo the
+   * webhook's answer back as the ACK, and fall back to an empty response when
+   * the webhook is unreachable or answers something else — a click must never
+   * hang waiting for an ACK.
+   */
+  private handleCardCallback(ws: WebSocket, data: string, messageId?: string): void {
+    const emptyResponse = JSON.stringify({ response: null });
+    const respond = (ackData: string) => this.ack(ws, messageId, 200, ackData);
+
+    const timestamp = String(Date.now());
+    fetch(this.options.webhookUrl, {
+      body: data,
+      headers: {
+        'Content-Type': 'application/json',
+        'sign': signCallback(timestamp, this.options.clientSecret),
+        'timestamp': timestamp,
+      },
+      method: 'POST',
+      signal: AbortSignal.timeout(CARD_CALLBACK_FORWARD_TIMEOUT_MS),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          this.log('Card callback forward failed: status=%d', res.status);
+          respond(emptyResponse);
+          return;
+        }
+        const text = await res.text();
+        respond(isCardCallbackAckData(text) ? text : emptyResponse);
+      })
+      .catch((err) => {
+        this.log('Failed to forward card callback %s to webhook: %O', messageId, err);
+        respond(emptyResponse);
+      });
+  }
+
   private forwardCallback(data: string, messageId?: string): void {
     const timestamp = String(Date.now());
     fetch(this.options.webhookUrl, {
@@ -341,5 +391,15 @@ export class DingTalkStreamConnection {
     }).catch((err) => {
       this.log('Failed to forward callback %s to webhook: %O', messageId, err);
     });
+  }
+}
+
+/** Whether a webhook answer is a valid card callback ACK payload (`{"response": ...}`). */
+function isCardCallbackAckData(text: string): boolean {
+  try {
+    const parsed = JSON.parse(text);
+    return !!parsed && typeof parsed === 'object' && 'response' in parsed;
+  } catch {
+    return false;
   }
 }
