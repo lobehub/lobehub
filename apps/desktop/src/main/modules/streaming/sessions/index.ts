@@ -35,7 +35,8 @@ import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { daemonFiles } from '../daemon/files';
 import { connectJson } from '../daemon/jsonSocket';
-import { spawnStreamDaemon } from '../daemon/spawnDaemon';
+import { followSignIn } from '../daemon/signInFollower';
+import { daemonIdentity, spawnStreamDaemon } from '../daemon/spawnDaemon';
 import { StreamDaemonSupervisor } from '../daemon/supervisor';
 import { forkStreamHost } from '../host/hostProcess';
 import { STREAM_TOOLS_DIR_ENV } from '../host/shellModules';
@@ -146,7 +147,7 @@ const createPresenceTray = (): PresenceTray => {
 };
 
 /** Opt-in while it is new: publish from the stream host daemon so sessions outlive app updates. */
-const streamDaemonEnabled = (app: App) =>
+export const streamDaemonEnabled = (app: App) =>
   process.platform === 'darwin' &&
   (process.env.LOBEHUB_STREAM_DAEMON === '1' ||
     app.storeManager.get('streamingHostDaemon', false) === true);
@@ -254,9 +255,9 @@ export class StreamingRuntime {
     const daemonScript = path.join(mainDir, '../streamHost/streamDaemon.js');
     if (streamDaemonEnabled(app) && existsSync(daemonScript)) {
       const userDataDir = electronApp.getPath('userData');
+      const identity = daemonIdentity(electronApp.getVersion(), daemonScript);
       this.daemon = new StreamDaemonSupervisor({
-        // The daemon counts as current when it runs the bundle of the core this app runs.
-        appVersion: daemonScript,
+        appVersion: identity,
         authorize: authorizeDesktop,
         connect: () => connectJson(daemonFiles(userDataDir).socket),
         log: (message) => logger.info(message),
@@ -275,7 +276,7 @@ export class StreamingRuntime {
               toolsDir:
                 process.env[STREAM_TOOLS_DIR_ENV] ?? path.join(userDataDir, 'streaming-tools'),
               userDataDir,
-              version: daemonScript,
+              version: identity,
             },
             (message) => logger.warn(message),
           ),
@@ -318,7 +319,7 @@ export class StreamingRuntime {
   }
 
   /** Binds streaming to the personal gateway connection `client`. */
-  serve(client: GatewayClient) {
+  serve(client: GatewayClient, connectionStatus: () => string | undefined = () => undefined) {
     client.setCapabilities(streamingCapabilities());
     this.sessions.attachGateway({
       get connected() {
@@ -328,26 +329,14 @@ export class StreamingRuntime {
       sendStreamSignal: (signal) => client.sendStreamSignal(signal),
     });
     // The stream host daemon connects as this device with the same sign-in.
-    const shareSignIn = () => {
-      const { gatewayUrl, serverUrl, token, userId } = client.credentials;
-      if (serverUrl && userId)
-        this.daemon?.setGateway({
-          deviceId: client.currentDeviceId,
-          gatewayUrl,
-          serverUrl,
-          token,
-          userId,
-        });
-    };
-    shareSignIn();
-    client.on('token_changed', shareSignIn);
+    const daemon = this.daemon;
+    if (daemon)
+      followSignIn(client, { connectionStatus, setGateway: (config) => daemon.setGateway(config) });
     // `disconnected` is final (sign-out, manual disconnect); a network drop reports `reconnecting`
     // and leaves the peer-to-peer sessions running.
     client.on('status_changed', (status) => {
       if (status === 'connected') this.sessions.gatewayConnected();
-      if (status !== 'disconnected') return;
-      this.sessions.stopAll('signed_out');
-      this.daemon?.setGateway(undefined);
+      if (status === 'disconnected') this.sessions.stopAll('signed_out');
     });
   }
 

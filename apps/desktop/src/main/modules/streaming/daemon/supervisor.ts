@@ -78,7 +78,16 @@ export class StreamDaemonSupervisor {
     if (this.quitting) return;
     this.quitting = true;
     clearTimeout(this.retryTimer);
-    this.link?.send({ type: restarting ? 'keep' : 'stop' });
+    if (this.link) {
+      this.link.send({ type: restarting ? 'keep' : 'stop' });
+      return;
+    }
+    // Not attached (yet): a daemon left by the previous app would stream on without the user.
+    if (restarting) return;
+    void this.deps.connect().then((link) => {
+      link?.send({ type: 'stop' });
+      link?.close();
+    });
   }
 
   private async attempt() {

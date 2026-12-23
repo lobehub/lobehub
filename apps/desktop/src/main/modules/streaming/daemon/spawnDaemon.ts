@@ -3,6 +3,12 @@ import { spawn } from 'node:child_process';
 import { SHELL_NODE_MODULES_ENV, STREAM_TOOLS_DIR_ENV } from '../host/shellModules';
 import { STREAM_DAEMON_USER_DATA_ENV, STREAM_DAEMON_VERSION_ENV } from './env';
 
+/**
+ * Which daemon counts as this app's: the bundle path changes with a core update, the shell version
+ * with an update that replaces the app (same path, new code). Any other daemon is retired.
+ */
+export const daemonIdentity = (shellVersion: string, script: string) => `${shellVersion} ${script}`;
+
 export interface SpawnDaemonOptions {
   /** The app shell's node_modules, for a packaged core that lives outside the shell. */
   shellNodeModules?: string;

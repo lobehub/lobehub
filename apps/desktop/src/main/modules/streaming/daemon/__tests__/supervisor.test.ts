@@ -181,4 +181,21 @@ describe('StreamDaemonSupervisor', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(connect).toHaveBeenCalledTimes(2);
   });
+
+  it('stops a daemon on quit even before it has attached to it', async () => {
+    const late = fakeLink();
+    const supervisor = make();
+    connect.mockResolvedValueOnce(late);
+    supervisor.prepareQuit(false);
+    await flush();
+    expect(late.sent).toEqual([{ type: 'stop' }]);
+    expect(late.close).toHaveBeenCalled();
+  });
+
+  it('leaves an unattached daemon alone on a restart', async () => {
+    const supervisor = make();
+    supervisor.prepareQuit(true);
+    await flush();
+    expect(connect).not.toHaveBeenCalled();
+  });
 });

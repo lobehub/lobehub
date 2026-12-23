@@ -2,10 +2,11 @@ import { app } from 'electron';
 
 import { isAppRestarting } from '@/modules/streaming/daemon/quitIntent';
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
-import { StreamingRuntime } from '@/modules/streaming/sessions';
+import { streamDaemonEnabled, StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
+import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
 import { relaunchApp } from '@/utils/relaunchApp';
@@ -28,7 +29,14 @@ export default class StreamingCtr extends ControllerModule {
    */
   afterAppReady() {
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    setStreamingServer((client) => this.streaming.serve(client));
+    setStreamingServer((client) =>
+      this.streaming.serve(client, () =>
+        this.app.getService(GatewayConnectionService)?.getStatus(),
+      ),
+    );
+    // The daemon may hold a session for the app that just restarted: take it back right away,
+    // not once the gateway connects.
+    if (streamDaemonEnabled(this.app)) this.runtime ??= new StreamingRuntime(this.app);
     // An update or relaunch keeps the stream host daemon's sessions; any other quit ends them.
     app.on('before-quit', () => this.runtime?.prepareQuit(isAppRestarting()));
 
