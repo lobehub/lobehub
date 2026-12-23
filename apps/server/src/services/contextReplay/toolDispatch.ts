@@ -3,7 +3,11 @@ import { builtinTools } from '@lobechat/builtin-tools';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { assertToolDispatchPolicy } from '@lobechat/mecha';
 import type { ContextReplayExecutionBinding } from '@lobechat/types';
-import { getOptedInPluginIds, resolveAgentAgencyConfig } from '@lobechat/types';
+import {
+  getOptedInPluginIds,
+  normalizeBuiltinToolIdentifier,
+  resolveAgentAgencyConfig,
+} from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
@@ -99,7 +103,9 @@ export const assertCurrentToolDispatch = async (
     // Device and environment changes are judged against the binding this run
     // started under (`expectedBinding`), never against the run's routed device.
     currentBinding: bindingOf(loaded),
-    manifest: builtinTools.find((tool) => tool.identifier === input.identifier)?.manifest,
+    manifest: builtinTools.find(
+      (tool) => tool.identifier === normalizeBuiltinToolIdentifier(input.identifier),
+    )?.manifest,
   });
 };
 

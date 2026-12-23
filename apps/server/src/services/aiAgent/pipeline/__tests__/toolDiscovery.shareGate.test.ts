@@ -455,7 +455,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
     });
 
     it('lists LobeHub Skill tools only for granted providers', async () => {
-      await visitorTurn([{ identifier: 'lobe-calculator' }, { identifier: 'linear' }]);
+      await visitorTurn([{ identifier: 'builtin-calculator' }, { identifier: 'linear' }]);
 
       expect(mockGetLobehubSkillManifests).toHaveBeenCalledWith(
         expect.objectContaining({ providerIds: ['linear'] }),
@@ -463,7 +463,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
     });
 
     it('does not ask the Market about the creator connections without an extension grant', async () => {
-      await visitorTurn([{ identifier: 'lobe-calculator' }]);
+      await visitorTurn([{ identifier: 'builtin-calculator' }]);
 
       expect(mockGetLobehubSkillManifests).not.toHaveBeenCalled();
       expect(mockGetComposioManifests).not.toHaveBeenCalled();
@@ -472,7 +472,7 @@ describe('discoverTools - share gate blocks ungranted connectors early', () => {
     it('reads only granted Composio connections into the activatable pool', async () => {
       mockGetComposioManifests.mockResolvedValue([manifestOf('gmail')]);
 
-      await visitorTurn([{ identifier: 'gmail' }, { identifier: 'lobe-calculator' }]);
+      await visitorTurn([{ identifier: 'gmail' }, { identifier: 'builtin-calculator' }]);
 
       expect(mockGetComposioManifests).toHaveBeenCalledWith(expect.anything(), {
         connectors: undefined,

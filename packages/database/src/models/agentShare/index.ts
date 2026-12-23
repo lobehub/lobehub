@@ -12,6 +12,7 @@ import type {
   AgentShareGrantSource,
   AgentShareVisibility,
 } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifiers, normalizeShareToolGrants } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 
@@ -58,7 +59,8 @@ const normalizeAgentShareConfig = (
   allowReadMemory: config?.allowReadMemory ?? DEFAULT_AGENT_SHARE_CONFIG.allowReadMemory,
   autoGrantAgentTools: config?.autoGrantAgentTools,
   /** Left absent like `skillGrants`: absent marks a share whose Agent tools were never reviewed. */
-  declinedGrantIds: config?.declinedGrantIds,
+  declinedGrantIds:
+    config?.declinedGrantIds && normalizeBuiltinToolIdentifiers(config.declinedGrantIds),
   demoCases: config?.demoCases ?? [],
   deviceAccess: config?.deviceAccess ?? 'none',
   deviceAllowUserIds: config?.deviceAllowUserIds ?? [],
@@ -78,7 +80,7 @@ const normalizeAgentShareConfig = (
   /** Left absent like `slug`: readers take absent as `playful`. */
   tipStyle: config?.tipStyle,
   tipsEnabled: config?.tipsEnabled ?? DEFAULT_AGENT_SHARE_CONFIG.tipsEnabled,
-  toolGrants: config?.toolGrants ?? DEFAULT_AGENT_SHARE_CONFIG.toolGrants,
+  toolGrants: normalizeShareToolGrants(config?.toolGrants ?? DEFAULT_AGENT_SHARE_CONFIG.toolGrants),
 });
 
 /** An `agentShares` row with `shareConfig` filled via `normalizeAgentShareConfig`. */
