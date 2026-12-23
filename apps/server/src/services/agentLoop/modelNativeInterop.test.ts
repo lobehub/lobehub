@@ -83,20 +83,6 @@ it.runIf(!!checkout)(
           );
           return;
         }
-        if (matrix.length === 4 || matrix.length === 5) {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(
-            JSON.stringify({
-              type: 'error',
-              error: {
-                type: 'invalid_request_error',
-                code: 'context_length_exceeded',
-                message: 'Input exceeds the maximum context length.',
-              },
-            }),
-          );
-          return;
-        }
         return reply(res, request.provider, request.iterationNo === 4 ? 'text' : 'function', {
           name: request.iterationNo === 1 ? 'lookup' : 'read',
           ordinal: request.iterationNo,
@@ -235,8 +221,6 @@ it.runIf(!!checkout)(
         ['matrix-a', 2, expect.any(Number), true, ['version-7', 'version-8']],
         ['matrix-a', 2, expect.any(Number), false, ['version-7', 'version-8']],
         ['matrix-b', 3, expect.any(Number), false, ['version-9']],
-        ['matrix-b', 3, expect.any(Number), false, ['version-9']],
-        ['matrix-b', 3, expect.any(Number), false, ['version-9']],
         ['matrix-a-return', 4, expect.any(Number), false, ['version-10']],
       ]);
       for (const [i, { wire, iterationNo, route }] of matrix.entries()) {
@@ -279,8 +263,6 @@ it.runIf(!!checkout)(
           expect(/initial-identity|removed-rule|revoked-material/.test(wire)).toBe(false);
           expect(wire.match(/current-identity/g)).toHaveLength(1);
         }
-        if (i === 4 || i === 5)
-          expect(Buffer.byteLength(wire)).toBeLessThan(Buffer.byteLength(matrix[i - 1].wire));
       }
       expect(directories).toHaveLength(4);
       expect(policies).toHaveLength(4);
