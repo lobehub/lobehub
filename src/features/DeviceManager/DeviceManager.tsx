@@ -309,10 +309,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const { onConnect, onOpenDevice, scope } = props;
   const { t } = useTranslation('setting');
   const isWorkspace = scope === 'workspace';
-  // The `managed_cloud_device` flag gates only the entry that creates a managed
-  // device. Managed devices that already exist still list and open here.
+  // Only the entry that creates a managed device is a business feature. Managed
+  // devices that already exist still list and open here.
   const showManagedDeviceCreate = useServerConfigStore(
-    serverConfigSelectors.enableManagedCloudDevice,
+    serverConfigSelectors.enableBusinessFeatures,
   );
   const managedFeatured = useManagedDeviceFeatured(scope);
   const isManagedFeatured = showManagedDeviceCreate && managedFeatured;

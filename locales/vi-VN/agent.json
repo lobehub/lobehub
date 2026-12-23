@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Mô hình hiện tại của bạn sử dụng nhà cung cấp khác. Chọn một mô hình được cung cấp bởi LobeHub, sau đó bật chia sẻ.",
   "share.settings.link.modelDisabledTitle": "Chuyển đổi nhà cung cấp mô hình để bật chia sẻ",
   "share.settings.link.offHint": "Chia sẻ đã tắt. Bật nó để nhận một liên kết mà bạn có thể chia sẻ — tắt lại chỉ tạm dừng, và liên kết sẽ tiếp tục hoạt động bất cứ khi nào bạn bật lại.",
-  "share.settings.link.publishDisabled": "Chia sẻ chưa khả dụng trên tài khoản của bạn. Bạn vẫn có thể tắt một liên kết chia sẻ đã được xuất bản.",
   "share.settings.link.slugError.invalid": "Chỉ sử dụng chữ cái thường, số và dấu gạch ngang, và không bắt đầu hoặc kết thúc bằng dấu gạch ngang.",
   "share.settings.link.slugError.reserved": "Từ này đã được dành riêng. Vui lòng chọn từ khác.",
   "share.settings.link.slugError.taken": "Liên kết tùy chỉnh này đã được sử dụng.",

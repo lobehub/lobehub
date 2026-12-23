@@ -119,7 +119,7 @@ const EnvironmentTargetSelect = ({
   const { canManageAgent } = useAgentManagementAccess(agentId);
   const isWorkspaceAgent = !!agent?.workspaceId;
   const managedDevicesEnabled = useServerConfigStore(
-    serverConfigSelectors.enableManagedCloudDevice,
+    serverConfigSelectors.enableBusinessFeatures,
   );
   const { data: devices, isConfirmed, isLoading } = useDeviceList();
 

@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Tu modelo actual utiliza otro proveedor. Elige un modelo proporcionado por LobeHub y luego activa el uso compartido.",
   "share.settings.link.modelDisabledTitle": "Cambia de proveedor de modelo para habilitar el uso compartido",
   "share.settings.link.offHint": "El uso compartido está desactivado. Actívalo para obtener un enlace que puedas distribuir; desactivarlo nuevamente solo lo pausa, y el mismo enlace se reanuda cuando lo vuelvas a activar.",
-  "share.settings.link.publishDisabled": "El uso compartido no está disponible en tu cuenta todavía. Aún puedes desactivar un enlace que ya hayas publicado.",
   "share.settings.link.slugError.invalid": "Usa solo letras minúsculas, números y guiones, y no comiences ni termines con un guion.",
   "share.settings.link.slugError.reserved": "Esta palabra está reservada. Por favor, elige otra.",
   "share.settings.link.slugError.taken": "Este enlace personalizado ya está en uso.",

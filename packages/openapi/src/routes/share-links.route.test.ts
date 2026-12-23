@@ -80,11 +80,6 @@ vi.mock('@lobechat/business-const', async (importOriginal) => {
   };
 });
 
-vi.mock('@/server/featureFlags', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  getServerFeatureFlagsStateFromRuntimeConfig: async () => ({ enableAgentShare: true }),
-}));
-
 const { getTestDB } = await import('@/database/core/getTestDB');
 const { agentShares, agents, apiKeys, topicShares, topics, users, workspaceMembers, workspaces } =
   await import('@/database/schemas');

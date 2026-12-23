@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Mevcut modeliniz başka bir sağlayıcı kullanıyor. LobeHub tarafından sağlanan bir model seçin, ardından paylaşımı etkinleştirin.",
   "share.settings.link.modelDisabledTitle": "Paylaşımı etkinleştirmek için model sağlayıcılarını değiştirin",
   "share.settings.link.offHint": "Paylaşım kapalı. Dağıtabileceğiniz bir bağlantı almak için açın — tekrar kapatmak yalnızca duraklatır ve aynı bağlantı tekrar açtığınızda devam eder.",
-  "share.settings.link.publishDisabled": "Paylaşım henüz hesabınızda kullanılamıyor. Daha önce yayınladığınız bir paylaşımı yine de kapatabilirsiniz.",
   "share.settings.link.slugError.invalid": "Sadece küçük harfler, sayılar ve tireler kullanın ve tire ile başlamayın veya bitirmeyin.",
   "share.settings.link.slugError.reserved": "Bu kelime ayrılmıştır. Lütfen başka bir tane seçin.",
   "share.settings.link.slugError.taken": "Bu özel bağlantı zaten alınmış.",
