@@ -8,6 +8,9 @@ interface TunnelConnection {
   readonly activeTunnelCount: number;
 }
 
+/** Interactive shell I/O within this window keeps a managed cloud machine awake. */
+export const TERMINAL_ACTIVITY_IDLE_MS = 15 * 60 * 1000;
+
 /** The work queue of one `lh connect` process, shared by every gateway connection it owns. */
 export const createWork = ({
   client,
@@ -30,3 +33,16 @@ export const createWork = ({
         client.activeTunnelCount,
       ),
   });
+
+export const isManagedDeviceBusy = ({
+  client,
+  terminals,
+  work,
+}: {
+  client: TunnelConnection;
+  terminals: { getActiveSessionCount: (maxIdleMs?: number) => number };
+  work: WorkQueue;
+}) =>
+  work.count('agent run', 'shell') > 0 ||
+  client.activeTunnelCount > 0 ||
+  terminals.getActiveSessionCount(TERMINAL_ACTIVITY_IDLE_MS) > 0;

@@ -19,6 +19,7 @@ import { VLIST_CLASS_NAME } from '@/features/Conversation/ChatList/constants';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
@@ -187,6 +188,10 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const { reportActivity } = useConversationManagedDeviceKeepAlive({
+    agentId: context.agentId,
+    topicId: context.topicId,
+  });
 
   const hooks = useMemo(
     () =>
@@ -217,6 +222,9 @@ const Conversation = memo(() => {
             overflowY: 'auto',
             position: 'relative',
           }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+          onWheelCapture={reportActivity}
         >
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={context.agentId} topicId={context.topicId} />
@@ -261,11 +269,17 @@ const Conversation = memo(() => {
         </Flexbox>
       </SplitDropZone>
       {!isSubagentThread && !topicPending && (
-        <MessageForwardFooter>
-          <div ref={composerRef} style={{ flex: 'none' }}>
-            {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
-          </div>
-        </MessageForwardFooter>
+        <div
+          style={{ display: 'contents' }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+        >
+          <MessageForwardFooter>
+            <div ref={composerRef} style={{ flex: 'none' }}>
+              {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+            </div>
+          </MessageForwardFooter>
+        </div>
       )}
       {topicPending && (
         <Flexbox horizontal align={'center'} justify={'center'} paddingBlock={6} paddingInline={16}>

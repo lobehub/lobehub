@@ -92,7 +92,7 @@ import { loadPty } from '../../utils/pty';
 import { sweepLocalTraces } from '../../utils/traceMaintenance';
 import { restartConnector } from '../connectRestart';
 import { printConnectStatus } from '../connectStatus';
-import { createWork } from './connectWork';
+import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
 import { registerConnectExternalCommand } from './external';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
@@ -654,12 +654,11 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // agent dispatch alike, and each probe starts a Codex app-server process.
   const nativeRuntimes = createRuntimeProbeCache(probeNativeRuntimes);
 
-  // Tool calls and RPCs report themselves through `begin()`; agent runs (which
-  // outlive their dispatch), background shells and tunnels are polled.
+  // Tool calls and RPCs report themselves through `begin()`; agent runs, shells, tunnels and active terminals are polled.
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => work.count('agent run', 'shell') > 0 || client.activeTunnelCount > 0,
+        isBusy: () => isManagedDeviceBusy({ client, terminals, work }),
         logger: { debug },
       })
     : undefined;

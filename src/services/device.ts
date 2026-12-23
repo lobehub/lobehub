@@ -54,6 +54,11 @@ class DeviceService {
     return client.device.wakeManagedDevice.mutate({ deviceId });
   }
 
+  /** Forward throttled human interaction so an online cloud machine stays awake while in use. */
+  touchDeviceActivity({ deviceId, scope }: { deviceId: string; scope?: DeviceScope }) {
+    return terminalClient(scope).device.touchDeviceActivity.mutate({ deviceId });
+  }
+
   /** Fixed workspace agents pinning a workspace device (blocks remove / make private). */
   getFixedAgentBindings(deviceId: string) {
     return lambdaClient.device.getFixedAgentBindings.query({ deviceId });
