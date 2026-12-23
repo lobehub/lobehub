@@ -597,6 +597,19 @@ describe('durable approval ordering', () => {
     ).toHaveLength(2);
     expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
   });
+  it('records the same model facts on a successor as on the turn that asked', async () => {
+    const { turnId, approve, commit } = await propose();
+    await commit(1n);
+    await approve(B);
+    const [next] = await successors(turnId);
+    const configs = await db
+      .select({ config: agentOperations.modelRuntimeConfig, id: agentOperations.id })
+      .from(agentOperations)
+      .where(eq(agentOperations.userId, userId));
+    const config = (id: string) => configs.find((row) => row.id === id)?.config;
+    expect(config(turnId)).toHaveProperty('mediaCapabilities');
+    expect(config(next.id)).toEqual(config(turnId));
+  });
   it('expires only the unresolved card after close and never schedules an empty turn', async () => {
     const { turnId, approve, commit } = await propose([B, D]);
     await approve(D);
