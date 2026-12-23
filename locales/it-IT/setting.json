@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "La riduzione dei posti avrà effetto nel prossimo ciclo di fatturazione. Il ciclo corrente non è rimborsabile.",
   "workspace.billingPage.billing.change.title": "Modifica piano",
   "workspace.billingPage.billing.changeFailed": "Aggiornamento dell'abbonamento non riuscito.",
-  "workspace.billingPage.billing.changeFailedRetry": "Impossibile aggiornare l'abbonamento. Controlla la connessione e riprova.",
   "workspace.billingPage.billing.changeSuccess": "Aggiornamento dell'abbonamento salvato.",
   "workspace.billingPage.billing.charges.monthly": "Addebiti mensili",
   "workspace.billingPage.billing.charges.yearly": "Addebiti annuali",

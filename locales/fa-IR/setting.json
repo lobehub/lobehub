@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "کاهش تعداد صندلی‌ها در چرخه صورتحساب بعدی اعمال می‌شود. چرخه فعلی بازپرداخت نمی‌شود.",
   "workspace.billingPage.billing.change.title": "تنظیم طرح",
   "workspace.billingPage.billing.changeFailed": "به‌روزرسانی اشتراک ناموفق بود.",
-  "workspace.billingPage.billing.changeFailedRetry": "اشتراک به‌روزرسانی نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.",
   "workspace.billingPage.billing.changeSuccess": "به‌روزرسانی اشتراک ذخیره شد.",
   "workspace.billingPage.billing.charges.monthly": "هزینه‌های ماهانه",
   "workspace.billingPage.billing.charges.yearly": "هزینه‌های سالانه",

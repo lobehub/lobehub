@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "좌석 수 감소는 다음 청구 주기에 적용됩니다. 현재 주기는 환불되지 않습니다.",
   "workspace.billingPage.billing.change.title": "플랜 조정",
   "workspace.billingPage.billing.changeFailed": "구독 업데이트에 실패했습니다.",
-  "workspace.billingPage.billing.changeFailedRetry": "구독을 업데이트하지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
   "workspace.billingPage.billing.changeSuccess": "구독 업데이트가 저장되었습니다.",
   "workspace.billingPage.billing.charges.monthly": "월간 청구",
   "workspace.billingPage.billing.charges.yearly": "연간 청구",

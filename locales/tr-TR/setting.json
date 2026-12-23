@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "Koltuk azaltma, bir sonraki fatura döneminde geçerli olur. Mevcut dönem için geri ödeme yapılmaz.",
   "workspace.billingPage.billing.change.title": "Planı ayarla",
   "workspace.billingPage.billing.changeFailed": "Abonelik güncellenemedi.",
-  "workspace.billingPage.billing.changeFailedRetry": "Abonelik güncellenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
   "workspace.billingPage.billing.changeSuccess": "Abonelik güncellemesi kaydedildi.",
   "workspace.billingPage.billing.charges.monthly": "Aylık ücretler",
   "workspace.billingPage.billing.charges.yearly": "Yıllık ücretler",

@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "座席数の削減は次の請求サイクルで有効になります。現在のサイクルでは返金されません。",
   "workspace.billingPage.billing.change.title": "プランを調整",
   "workspace.billingPage.billing.changeFailed": "サブスクリプションの更新に失敗しました。",
-  "workspace.billingPage.billing.changeFailedRetry": "サブスクリプションを更新できませんでした。接続を確認して再試行してください。",
   "workspace.billingPage.billing.changeSuccess": "サブスクリプションの更新が保存されました。",
   "workspace.billingPage.billing.charges.monthly": "月額請求",
   "workspace.billingPage.billing.charges.yearly": "年額請求",

@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "減少座位數將在下一個計費週期生效。當前週期不予退款。",
   "workspace.billingPage.billing.change.title": "調整方案",
   "workspace.billingPage.billing.changeFailed": "更新訂閱失敗。",
-  "workspace.billingPage.billing.changeFailedRetry": "無法更新訂閱。請檢查連線後再試一次。",
   "workspace.billingPage.billing.changeSuccess": "訂閱更新已儲存。",
   "workspace.billingPage.billing.charges.monthly": "每月費用",
   "workspace.billingPage.billing.charges.yearly": "每年費用",

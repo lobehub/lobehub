@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "Het verminderen van plaatsen wordt van kracht in de volgende factureringscyclus. De huidige cyclus wordt niet terugbetaald.",
   "workspace.billingPage.billing.change.title": "Plan aanpassen",
   "workspace.billingPage.billing.changeFailed": "Abonnement bijwerken mislukt.",
-  "workspace.billingPage.billing.changeFailedRetry": "Het abonnement kon niet worden bijgewerkt. Controleer je verbinding en probeer het opnieuw.",
   "workspace.billingPage.billing.changeSuccess": "Abonnementswijziging opgeslagen.",
   "workspace.billingPage.billing.charges.monthly": "Maandelijkse kosten",
   "workspace.billingPage.billing.charges.yearly": "Jaarlijkse kosten",

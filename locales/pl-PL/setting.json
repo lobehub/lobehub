@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "Zmniejszenie liczby miejsc zacznie obowiązywać w następnym cyklu rozliczeniowym. Obecny cykl nie podlega zwrotowi.",
   "workspace.billingPage.billing.change.title": "Dostosuj plan",
   "workspace.billingPage.billing.changeFailed": "Nie udało się zaktualizować subskrypcji.",
-  "workspace.billingPage.billing.changeFailedRetry": "Nie udało się zaktualizować subskrypcji. Sprawdź połączenie i spróbuj ponownie.",
   "workspace.billingPage.billing.changeSuccess": "Aktualizacja subskrypcji zapisana.",
   "workspace.billingPage.billing.charges.monthly": "Opłaty miesięczne",
   "workspace.billingPage.billing.charges.yearly": "Opłaty roczne",

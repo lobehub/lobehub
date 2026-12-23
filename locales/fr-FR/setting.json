@@ -3504,7 +3504,6 @@
   "workspace.billingPage.billing.change.seatReductionHint": "La réduction des sièges prend effet au prochain cycle de facturation. Le cycle actuel n'est pas remboursé.",
   "workspace.billingPage.billing.change.title": "Ajuster le plan",
   "workspace.billingPage.billing.changeFailed": "Échec de la mise à jour de l'abonnement.",
-  "workspace.billingPage.billing.changeFailedRetry": "Impossible de mettre à jour l'abonnement. Vérifiez votre connexion et réessayez.",
   "workspace.billingPage.billing.changeSuccess": "Mise à jour de l'abonnement enregistrée.",
   "workspace.billingPage.billing.charges.monthly": "Frais mensuels",
   "workspace.billingPage.billing.charges.yearly": "Frais annuels",
