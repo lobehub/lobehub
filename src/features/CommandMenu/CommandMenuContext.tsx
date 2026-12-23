@@ -4,12 +4,13 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 
 import type { MenuContext, PageType, SelectedAgent } from './types';
-import { detectContext } from './utils/context';
+import { detectContext, extractAgentId } from './utils/context';
 import type { ValidSearchType } from './utils/queryParser';
 import { parseSearchQuery } from './utils/queryParser';
 
 interface CommandMenuContextValue {
   activeAgentId: string | undefined;
+  clearAgentScope: () => void;
   menuContext: MenuContext;
   mounted: boolean;
   onClose: () => void;
@@ -42,14 +43,16 @@ export const CommandMenuProvider = ({ children, onClose, pathname }: CommandMenu
   const [search, setSearchState] = useState('');
   const [typeFilter, setTypeFilterState] = useState<ValidSearchType | undefined>(undefined);
   const [selectedAgent, setSelectedAgentState] = useState<SelectedAgent | undefined>(undefined);
+  const [clearedAgentId, setClearedAgentId] = useState<string | undefined>(undefined);
 
   // Memoize derived values
   const menuContext = useMemo(() => detectContext(pathname ?? '/'), [pathname]);
-  const activeAgentId = useMemo(() => {
-    if (menuContext !== 'agent') return undefined;
-    const match = pathname?.match(/^\/agent\/([^/?]+)/);
-    return match?.[1] || undefined;
-  }, [menuContext, pathname]);
+  const detectedAgentId = useMemo(() => extractAgentId(pathname), [pathname]);
+  const activeAgentId =
+    detectedAgentId && clearedAgentId !== detectedAgentId ? detectedAgentId : undefined;
+  const clearAgentScope = useCallback(() => {
+    if (detectedAgentId) setClearedAgentId(detectedAgentId);
+  }, [detectedAgentId]);
   const page = pages.at(-1);
   const viewMode: MenuViewMode = search.trim().length > 0 ? 'search' : 'default';
 
@@ -81,6 +84,7 @@ export const CommandMenuProvider = ({ children, onClose, pathname }: CommandMenu
   const contextValue = useMemo<CommandMenuContextValue>(
     () => ({
       activeAgentId,
+      clearAgentScope,
       menuContext,
       mounted: true, // Always true after initial render since provider only mounts on client
       onClose,
@@ -99,6 +103,7 @@ export const CommandMenuProvider = ({ children, onClose, pathname }: CommandMenu
     }),
     [
       activeAgentId,
+      clearAgentScope,
       menuContext,
       onClose,
       page,

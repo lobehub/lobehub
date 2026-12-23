@@ -32,7 +32,11 @@ import { libraryVisibleFile, notAgentShareFileReference } from '../../../utils/f
 import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
-import { searchableMessage } from '../../../utils/searchableMessage';
+import {
+  notAutomatedPromptMessage,
+  notHiddenSystemTopic,
+  searchableMessage,
+} from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notTrashed } from '../../../utils/softDelete';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
@@ -288,6 +292,7 @@ export const hydrateTopics = async (
         // topics here is enough to keep them out of the creator's results.
         notShareVisitorTopic(),
         notChannelTopic(),
+        notHiddenSystemTopic(topics.trigger),
         agentId ? eq(topics.agentId, agentId) : undefined,
         visibleParent(topics.agentId, agents.id),
         visibleParent(topics.groupId, chatGroups.id),
@@ -394,6 +399,8 @@ export const hydrateMessages = async (
         // Twin of the topics guard in `hydrateTopics`.
         notShareVisitorMessage(),
         notChannelTopicRef(messages.topicId),
+        notHiddenSystemTopic(topics.trigger),
+        notAutomatedPromptMessage(messages.role),
         agentId ? eq(messages.agentId, agentId) : undefined,
         visibleParent(messages.agentId, agents.id),
         visibleParent(messages.groupId, chatGroups.id),

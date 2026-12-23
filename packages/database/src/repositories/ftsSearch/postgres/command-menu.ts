@@ -17,7 +17,11 @@ import {
 } from '../../../utils/fileVisibility';
 import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
-import { searchableMessageText } from '../../../utils/searchableMessage';
+import {
+  notAutomatedPromptMessage,
+  notHiddenSystemTopic,
+  searchableMessageText,
+} from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
@@ -167,6 +171,7 @@ export async function searchTopics(
       score: score.as('score'),
       sessionId: topics.sessionId,
       title: topics.title,
+      trigger: topics.trigger,
       updatedAt: topics.updatedAt,
       workspaceId: topics.workspaceId,
     })
@@ -225,6 +230,7 @@ export async function searchTopics(
     .where(
       and(
         context.liftedScopeWhere(hits.workspaceId),
+        notHiddenSystemTopic(hits.trigger),
         agentId ? eq(hits.agentId, agentId) : undefined,
       ),
     )
@@ -350,6 +356,8 @@ export async function searchMessages(
         // match content @@@, so filtering after the candidate pool preserves eligible hits.
         searchableMessageText(hits.content, hits.summary),
         or(isNull(hits.topicId), isNotNull(topics.id)),
+        notHiddenSystemTopic(topics.trigger),
+        notAutomatedPromptMessage(hits.role),
       ),
     )
     .orderBy(desc(hits.score))

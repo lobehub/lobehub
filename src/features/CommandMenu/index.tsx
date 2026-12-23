@@ -54,6 +54,8 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   } = useCommandMenu();
 
   const {
+    activeAgentId,
+    clearAgentScope,
     menuContext,
     page,
     pages,
@@ -157,7 +159,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                 onClose();
               }
             }
-            // Backspace clears selected agent when search is empty, or goes to previous page
+            // Backspace clears active scope chips right-to-left when search is empty, or goes back
             if (e.key === 'Backspace' && !search) {
               if (selectedAgent) {
                 e.preventDefault();
@@ -165,6 +167,14 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
               } else if (pages.length > 0) {
                 e.preventDefault();
                 setPages((prev) => prev.slice(0, -1));
+              } else if (typeFilter) {
+                e.preventDefault();
+                searchAnalytics.trackFilterChange();
+                setTypeFilter(undefined);
+              } else if (activeAgentId) {
+                e.preventDefault();
+                searchAnalytics.trackFilterChange();
+                clearAgentScope();
               }
             }
           }}
