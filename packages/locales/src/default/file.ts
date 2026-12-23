@@ -70,7 +70,7 @@ export default {
   'docs.library.agentSpaces.items_other': '{{count}} items',
   'docs.library.agentSpaces.openFailed': "Couldn't open this agent's knowledge base. Try again.",
   'docs.library.agentSpaces.untitled': 'Untitled agent',
-  'docs.library.tabs.agents': 'Agents',
+  'docs.library.tabs.agents': 'Agent knowledge bases',
   'docs.library.tabs.mine': 'My knowledge bases',
   'docs.library.emptyDesc':
     'Gather related files and pages into a knowledge base to share them with your team and agents',

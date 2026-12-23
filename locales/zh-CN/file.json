@@ -105,7 +105,7 @@
   "docs.library.emptyDesc": "把相关的文件和文稿收进知识库，供团队和助理一起使用",
   "docs.library.emptyTitle": "还没有知识库",
   "docs.library.noDescription": "暂无简介",
-  "docs.library.tabs.agents": "助理",
+  "docs.library.tabs.agents": "助理知识库",
   "docs.library.tabs.mine": "我的知识库",
   "docs.library.updatedAt": "更新于 {{time}}",
   "docs.mergeNotice.confirm": "知道了",

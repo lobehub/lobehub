@@ -49,6 +49,8 @@ export interface AgentKnowledgeSpaceItem extends AgentKnowledgeSpaceOwner {
   itemCount: number;
   /** Some documents are still outside the library, so opening it has to move them in first. */
   pending: boolean;
+  /** Titles of the most recently changed items, newest first; a taste of what is inside. */
+  recentTitles: string[];
   /** Latest change of a listed item; `null` for an empty library. */
   updatedAt: Date | null;
 }

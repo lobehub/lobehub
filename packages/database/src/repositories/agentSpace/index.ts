@@ -8,7 +8,6 @@ import {
   and,
   asc,
   count,
-  countDistinct,
   desc,
   eq,
   inArray,
@@ -17,6 +16,7 @@ import {
   ne,
   not,
   notExists,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -61,6 +61,18 @@ const isOrdinaryDocumentOf = (agentId: string | AnyPgColumn) =>
     // `starts_with`, not LIKE: agent ids contain `_`, a LIKE wildcard.
     sql`starts_with(${documents.source}, 'agent-document://' || ${agentId} || '/')`,
   )!;
+
+/** How many titles a library's card previews. */
+const RECENT_TITLE_COUNT = 3;
+
+const documentTitle = sql`coalesce(nullif(trim(${documents.title}), ''), ${documents.filename})`;
+
+/** The newest titled items of a group, with their time so several groups can be merged. */
+const recentItems = (title: SQL | AnyPgColumn, updatedAt: AnyPgColumn) =>
+  sql<{ at: number; title: string }[] | null>`to_json((array_agg(
+    json_build_object('title', ${title}, 'at', extract(epoch from ${updatedAt}))
+    ORDER BY ${updatedAt} DESC
+  ) FILTER (WHERE ${title} IS NOT NULL))[1:${sql.raw(String(RECENT_TITLE_COUNT))}])`;
 
 const agentIdentityColumns = {
   agentId: agents.id,
@@ -150,6 +162,17 @@ export class AgentSpaceRepository {
    * hide every agent nobody has opened since.
    */
   async list(): Promise<AgentKnowledgeSpaceItem[]> {
+    // Distinct: an agent can hold one binding per member for the same document.
+    const liveBindings = this.db
+      .selectDistinct({
+        agentId: agentDocuments.agentId,
+        documentId: agentDocuments.documentId,
+      })
+      .from(agentDocuments)
+      .innerJoin(agents, eq(agents.id, agentDocuments.agentId))
+      .where(and(buildWorkspaceWhere(this.scope(), agents), isNull(agentDocuments.deletedAt)))
+      .as('live_bindings');
+
     const [listedAgents, filed, uploaded, waiting] = await Promise.all([
       this.db
         .select({
@@ -176,7 +199,12 @@ export class AgentSpaceRepository {
         .where(and(buildWorkspaceWhere(this.scope(), agents), listedAgentWhere()))
         .orderBy(desc(agents.updatedAt)),
       this.db
-        .select({ key: knowledgeBases.id, total: count(), updatedAt: max(documents.updatedAt) })
+        .select({
+          key: knowledgeBases.id,
+          recent: recentItems(documentTitle, documents.updatedAt),
+          total: count(),
+          updatedAt: max(documents.updatedAt),
+        })
         .from(documents)
         .innerJoin(knowledgeBases, eq(knowledgeBases.id, documents.knowledgeBaseId))
         .where(
@@ -191,7 +219,12 @@ export class AgentSpaceRepository {
         )
         .groupBy(knowledgeBases.id),
       this.db
-        .select({ key: knowledgeBases.id, total: count(), updatedAt: max(files.updatedAt) })
+        .select({
+          key: knowledgeBases.id,
+          recent: recentItems(files.name, files.updatedAt),
+          total: count(),
+          updatedAt: max(files.updatedAt),
+        })
         .from(knowledgeBaseFiles)
         .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeBaseFiles.knowledgeBaseId))
         .innerJoin(files, eq(files.id, knowledgeBaseFiles.fileId))
@@ -206,24 +239,21 @@ export class AgentSpaceRepository {
         .groupBy(knowledgeBases.id),
       this.db
         .select({
-          key: agents.id,
-          // An agent can hold one binding per member for the same document.
-          total: countDistinct(documents.id),
+          key: liveBindings.agentId,
+          recent: recentItems(documentTitle, documents.updatedAt),
+          total: count(),
           updatedAt: max(documents.updatedAt),
         })
-        .from(agentDocuments)
-        .innerJoin(agents, eq(agents.id, agentDocuments.agentId))
-        .innerJoin(documents, eq(documents.id, agentDocuments.documentId))
+        .from(liveBindings)
+        .innerJoin(documents, eq(documents.id, liveBindings.documentId))
         .where(
           and(
-            buildWorkspaceWhere(this.scope(), agents),
-            isNull(agentDocuments.deletedAt),
             isNull(documents.knowledgeBaseId),
-            isOrdinaryDocumentOf(agents.id),
+            isOrdinaryDocumentOf(liveBindings.agentId),
             this.listedDocumentWhere(),
           ),
         )
-        .groupBy(agents.id),
+        .groupBy(liveBindings.agentId),
     ]);
 
     const filedBySpace = new Map(filed.map((row) => [row.key, row]));
@@ -249,6 +279,11 @@ export class AgentSpaceRepository {
           id: spaceId,
           itemCount: parts.reduce((sum, { total }) => sum + total, 0),
           pending: pending !== undefined,
+          recentTitles: parts
+            .flatMap(({ recent }) => recent ?? [])
+            .sort((a, b) => b.at - a.at)
+            .slice(0, RECENT_TITLE_COUNT)
+            .map(({ title }) => title),
           updatedAt: changes.length > 0 ? new Date(Math.max(...changes)) : null,
         };
       })
