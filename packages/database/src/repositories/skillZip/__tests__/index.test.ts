@@ -117,6 +117,25 @@ describe('SkillZipRepository', () => {
     expect(await storedHashes()).toEqual(['returning']);
   });
 
+  it('keeps a package another skill ships as one of its files', async () => {
+    const fileKey = 'skills/source_files/parent/archives/helper.zip';
+    await storeZips(zip('helper', fileKey));
+
+    expect(await repository.reserve(zip('helper'))).toBe(fileKey);
+    await serverDB.update(globalFiles).set({ accessedAt: sql`now() - interval '1 day'` });
+
+    expect(await repository.releaseUnused(['helper'], deleteObjects)).toEqual([]);
+    expect(deleteObjects).not.toHaveBeenCalled();
+    expect(await storedHashes()).toEqual(['helper']);
+  });
+
+  it('points a package stored anywhere else at its own key', async () => {
+    await storeZips(zip('upload', 'files/upload.zip'));
+
+    expect(await repository.reserve(zip('upload'))).toBe('skills/zip/upload.zip');
+    expect(await repository.reserve(zip('fresh'))).toBe('skills/zip/fresh.zip');
+  });
+
   it('never touches an object outside the skill package prefix', async () => {
     await storeZips(zip('upload', 'files/upload.zip'));
 

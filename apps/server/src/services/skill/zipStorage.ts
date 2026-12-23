@@ -19,7 +19,7 @@ export const storeSkillZip = async (
 ): Promise<void> => {
   const key = `skills/zip/${hash}.zip`;
   // Reserved first, so a concurrent release of the same package cannot delete this upload.
-  await new SkillZipRepository(db).reserve({
+  const uploadKey = await new SkillZipRepository(db).reserve({
     creator: userId,
     fileType: 'application/zip',
     hashId: hash,
@@ -28,7 +28,7 @@ export const storeSkillZip = async (
     url: key,
   });
   await new FileService(db, userId, workspaceId).uploadBuffer(
-    key,
+    uploadKey,
     Buffer.from(bytes),
     'application/zip',
   );

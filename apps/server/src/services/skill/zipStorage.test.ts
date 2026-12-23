@@ -34,11 +34,17 @@ beforeEach(() => {
 });
 
 describe('skill zip storage', () => {
-  it('reserves the package before uploading it', async () => {
+  it('reserves the package, then uploads it to the key the row points at', async () => {
+    mocks.reserve.mockResolvedValue('skills/source_files/parent/helper.zip');
     await storeSkillZip(owner, 'hash', new Uint8Array([1, 2]));
 
     expect(mocks.reserve).toHaveBeenCalledWith(
       expect.objectContaining({ hashId: 'hash', size: 2, url: 'skills/zip/hash.zip' }),
+    );
+    expect(mocks.uploadBuffer).toHaveBeenCalledWith(
+      'skills/source_files/parent/helper.zip',
+      expect.any(Buffer),
+      'application/zip',
     );
     expect(mocks.reserve.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.uploadBuffer.mock.invocationCallOrder[0],

@@ -13,6 +13,8 @@ import { skillZipReservedSince } from '../../utils/skillVersionRetention';
 
 /** Where skill packages live in object storage; nothing outside it is ever released here. */
 const SKILL_ZIP_PREFIX = 'skills/zip/';
+/** Where the files beside `SKILL.md` live: `<prefix><zip hash>/<path>`. */
+export const SKILL_FILE_PREFIX = 'skills/source_files/';
 /** Packages one transaction locks while it deletes their objects. */
 const RELEASE_BATCH_SIZE = 200;
 
@@ -31,15 +33,31 @@ export type DeleteObjects = (keys: string[]) => Promise<string[]>;
 export class SkillZipRepository {
   constructor(private readonly db: LobeChatDatabase) {}
 
-  /** Records a package about to be uploaded. Call it before the upload, not after. */
-  reserve = async (file: NewGlobalFile) => {
-    await this.db
+  /**
+   * Records a package about to be uploaded. Call it before the upload, not after.
+   *
+   * A skill may ship the same zip as one of its files, which only its
+   * `resources` JSON records. The row then stays at that file's key, outside
+   * what {@link releaseUnused} may delete.
+   *
+   * Returns:
+   * - The key to upload the package to.
+   */
+  reserve = async (file: NewGlobalFile): Promise<string> => {
+    const isSkillFile = like(globalFiles.url, `${SKILL_FILE_PREFIX}%`);
+    const [row] = await this.db
       .insert(globalFiles)
       .values(file)
       .onConflictDoUpdate({
-        set: { accessedAt: sql`now()`, metadata: file.metadata, url: file.url },
+        set: {
+          accessedAt: sql`now()`,
+          metadata: sql`CASE WHEN ${isSkillFile} THEN ${globalFiles.metadata} ELSE excluded.metadata END`,
+          url: sql`CASE WHEN ${isSkillFile} THEN ${globalFiles.url} ELSE excluded.url END`,
+        },
         target: globalFiles.hashId,
-      });
+      })
+      .returning({ url: globalFiles.url });
+    return row.url;
   };
 
   /**
