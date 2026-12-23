@@ -557,6 +557,79 @@ export const initModelRuntimeWithUserPayload = (
   return new ModelRuntime(runtime, hooks);
 };
 
+/** A provider as an engine outside this process reaches it. */
+export interface ProviderConnection {
+  /** What decrypts to an account. Only ever sent encrypted. */
+  account: Record<string, string>;
+  /** Settings of the deployment and of the runtime, none of them secret. */
+  options: Record<string, string>;
+}
+
+const textFields = (fields: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(fields).flatMap(([name, value]) =>
+      value === undefined || value === null || value === '' ? [] : [[name, String(value)]],
+    ),
+  );
+
+/**
+ * The endpoint and account `initModelRuntimeWithUserPayload` would use, for a
+ * caller that does not run the provider here. All keys of a list are kept: who
+ * sends the request picks one. An address a user typed goes with the account,
+ * so that connections to it are guarded. One the deployment configured is an option.
+ */
+export const describeProviderConnection = (
+  provider: string,
+  payload: ClientSecretPayload,
+): ProviderConnection => {
+  const runtimeProvider = payload.runtimeProvider ?? provider;
+  if (runtimeProvider === ModelProvider.VertexAI) {
+    // `buildVertexOptions` without its checks, which belong to whoever connects.
+    // The endpoint follows from the region, and the runtime ignores a base URL.
+    const env: Partial<NodeJS.ProcessEnv> = canUseServerProviderConfig(provider, payload)
+      ? process.env
+      : {};
+    const credentials = payload.apiKey || env.VERTEXAI_CREDENTIALS;
+    const owned = safeParseJSON<Record<string, string>>(credentials ?? '')?.project_id;
+    return {
+      account: textFields({ apiKey: credentials }),
+      options: textFields({
+        location: payload.vertexAIRegion || env.VERTEXAI_LOCATION,
+        project: owned ? undefined : env.VERTEXAI_PROJECT,
+      }),
+    };
+  }
+
+  const params: Record<string, unknown> = getParamsFromPayload(
+    provider,
+    payload,
+    (keys) => keys ?? '',
+  );
+  return {
+    account: textFields({
+      apiKey: params.apiKey ?? params.apikey,
+      awsAccessKeyId: params.accessKeyId,
+      awsSecretAccessKey: params.accessKeySecret,
+      awsSessionToken: params.sessionToken,
+      baseURL: payload.baseURL,
+      baseURLOrAccountID: payload.cloudflareBaseURLOrAccountID,
+      ...(runtimeProvider === ModelProvider.GithubCopilot && {
+        apiKey: undefined,
+        copilotToken: params.bearerToken,
+        copilotTokenExpiresAt: params.bearerTokenExpiresAt,
+        githubToken: params.oauthAccessToken || params.apiKey,
+      }),
+    }),
+    options: textFields({
+      baseURL: payload.baseURL ? undefined : params.baseURL,
+      baseURLOrAccountID: payload.cloudflareBaseURLOrAccountID
+        ? undefined
+        : params.baseURLOrAccountID,
+      region: params.region,
+    }),
+  };
+};
+
 /**
  * Raw provider configuration read once by a caller such as the agent LLM
  * transport. `keyVaults` stays encrypted until `initModelRuntimeFromDB` needs
