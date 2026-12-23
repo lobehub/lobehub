@@ -85,9 +85,8 @@ const LibraryGallery = memo(() => {
       <NavHeader
         style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
         left={
-          <Flexbox horizontal align={'center'} gap={12} style={{ marginLeft: 8 }}>
-            <span style={{ whiteSpace: 'nowrap' }}>{t('docs.section.library')}</span>
-            {showAgentSpaces && (
+          <Flexbox horizontal align={'center'} style={{ marginLeft: 8 }}>
+            {showAgentSpaces ? (
               <Tabs
                 activeKey={showingAgents ? AGENTS_TAB : MINE_TAB}
                 size={'small'}
@@ -102,6 +101,8 @@ const LibraryGallery = memo(() => {
                   })
                 }
               />
+            ) : (
+              <span style={{ whiteSpace: 'nowrap' }}>{t('docs.section.library')}</span>
             )}
           </Flexbox>
         }

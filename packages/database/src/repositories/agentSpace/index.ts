@@ -62,17 +62,20 @@ const isOrdinaryDocumentOf = (agentId: string | AnyPgColumn) =>
     sql`starts_with(${documents.source}, 'agent-document://' || ${agentId} || '/')`,
   )!;
 
-/** How many titles a library's card previews. */
-const RECENT_TITLE_COUNT = 3;
+/** How many items a library's card previews. */
+const RECENT_ITEM_COUNT = 3;
+
+/** Enough source text for a card's two-line excerpt once markup is stripped. */
+const EXCERPT_SOURCE_LENGTH = 1024;
 
 const documentTitle = sql`coalesce(nullif(trim(${documents.title}), ''), ${documents.filename})`;
 
 /** The newest titled items of a group, with their time so several groups can be merged. */
-const recentItems = (title: SQL | AnyPgColumn, updatedAt: AnyPgColumn) =>
-  sql<{ at: number; title: string }[] | null>`to_json((array_agg(
-    json_build_object('title', ${title}, 'at', extract(epoch from ${updatedAt}))
+const recentItems = (id: AnyPgColumn, title: SQL | AnyPgColumn, updatedAt: AnyPgColumn) =>
+  sql<{ at: number; id: string; title: string }[] | null>`to_json((array_agg(
+    json_build_object('id', ${id}, 'title', ${title}, 'at', extract(epoch from ${updatedAt}))
     ORDER BY ${updatedAt} DESC
-  ) FILTER (WHERE ${title} IS NOT NULL))[1:${sql.raw(String(RECENT_TITLE_COUNT))}])`;
+  ) FILTER (WHERE ${title} IS NOT NULL))[1:${sql.raw(String(RECENT_ITEM_COUNT))}])`;
 
 const agentIdentityColumns = {
   agentId: agents.id,
@@ -161,7 +164,7 @@ export class AgentSpaceRepository {
    * Migration runs per agent as agents are used, so listing built spaces alone would
    * hide every agent nobody has opened since.
    */
-  async list(): Promise<AgentKnowledgeSpaceItem[]> {
+  async list(): Promise<Omit<AgentKnowledgeSpaceItem, 'excerpt'>[]> {
     // Distinct: an agent can hold one binding per member for the same document.
     const liveBindings = this.db
       .selectDistinct({
@@ -201,7 +204,7 @@ export class AgentSpaceRepository {
       this.db
         .select({
           key: knowledgeBases.id,
-          recent: recentItems(documentTitle, documents.updatedAt),
+          recent: recentItems(documents.id, documentTitle, documents.updatedAt),
           total: count(),
           updatedAt: max(documents.updatedAt),
         })
@@ -221,7 +224,7 @@ export class AgentSpaceRepository {
       this.db
         .select({
           key: knowledgeBases.id,
-          recent: recentItems(files.name, files.updatedAt),
+          recent: recentItems(files.id, files.name, files.updatedAt),
           total: count(),
           updatedAt: max(files.updatedAt),
         })
@@ -240,7 +243,7 @@ export class AgentSpaceRepository {
       this.db
         .select({
           key: liveBindings.agentId,
-          recent: recentItems(documentTitle, documents.updatedAt),
+          recent: recentItems(documents.id, documentTitle, documents.updatedAt),
           total: count(),
           updatedAt: max(documents.updatedAt),
         })
@@ -279,15 +282,35 @@ export class AgentSpaceRepository {
           id: spaceId,
           itemCount: parts.reduce((sum, { total }) => sum + total, 0),
           pending: pending !== undefined,
-          recentTitles: parts
+          recentItems: parts
             .flatMap(({ recent }) => recent ?? [])
             .sort((a, b) => b.at - a.at)
-            .slice(0, RECENT_TITLE_COUNT)
-            .map(({ title }) => title),
+            .slice(0, RECENT_ITEM_COUNT)
+            .map(({ id, title }) => ({ id, title })),
           updatedAt: changes.length > 0 ? new Date(Math.max(...changes)) : null,
         };
       })
       .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
+  }
+
+  /**
+   * Reads the beginning of documents picked from {@link list}, to build excerpts from.
+   *
+   * Separate from the listing because it touches document bodies: only the one document
+   * a card shows is read, not every document it counts.
+   */
+  async readExcerptSources(documentIds: string[]) {
+    if (documentIds.length === 0) return [];
+
+    return this.db
+      .select({
+        content: sql<string | null>`left(${documents.content}, ${EXCERPT_SOURCE_LENGTH})`,
+        fileType: documents.fileType,
+        id: documents.id,
+        title: documents.title,
+      })
+      .from(documents)
+      .where(and(inArray(documents.id, documentIds), this.listedDocumentWhere()));
   }
 
   /**

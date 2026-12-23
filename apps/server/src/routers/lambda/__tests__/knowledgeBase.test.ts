@@ -41,6 +41,7 @@ const agentSpaceMocks = vi.hoisted(() => ({
   flags: vi.fn(),
   list: vi.fn(),
   open: vi.fn(),
+  readExcerptSources: vi.fn(async (): Promise<unknown[]> => []),
 }));
 
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
@@ -62,6 +63,7 @@ vi.mock('@/database/repositories/agentSpace', () => ({
   AgentSpaceRepository: class {
     findOwner = agentSpaceMocks.findOwner;
     list = agentSpaceMocks.list;
+    readExcerptSources = agentSpaceMocks.readExcerptSources;
   },
 }));
 
@@ -407,26 +409,58 @@ describe('knowledgeBaseRouter', () => {
 
     it('lists agent spaces once the flag is on', async () => {
       agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
-      agentSpaceMocks.list.mockResolvedValue([{ id: 'kb-agent' }]);
+      agentSpaceMocks.list.mockResolvedValue([{ id: 'kb-agent', recentItems: [] }]);
 
-      await expect(caller.getAgentSpaces()).resolves.toEqual([{ id: 'kb-agent' }]);
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([{ id: 'kb-agent' }]);
     });
 
     it('drops spaces the caller is restricted from browsing', async () => {
       agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
-      agentSpaceMocks.list.mockResolvedValue([{ id: 'kb-agent' }, { id: 'kb-restricted' }]);
+      agentSpaceMocks.list.mockResolvedValue([
+        { id: 'kb-agent', recentItems: [] },
+        { id: 'kb-restricted', recentItems: [{ id: 'docs_secret', title: 'Secret' }] },
+      ]);
       routerMocks.filterRestrictedKnowledgeBases.mockImplementationOnce(async (_ctx, items) =>
         (items as { id: string }[]).filter((item) => item.id !== 'kb-restricted'),
       );
 
-      await expect(caller.getAgentSpaces()).resolves.toEqual([{ id: 'kb-agent' }]);
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([{ id: 'kb-agent' }]);
+      expect(agentSpaceMocks.readExcerptSources).toHaveBeenLastCalledWith([]);
     });
 
     it('keeps agents whose space is not built yet', async () => {
       agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
-      agentSpaceMocks.list.mockResolvedValue([{ agentId: 'agt-1', id: null }]);
+      agentSpaceMocks.list.mockResolvedValue([{ agentId: 'agt-1', id: null, recentItems: [] }]);
 
-      await expect(caller.getAgentSpaces()).resolves.toEqual([{ agentId: 'agt-1', id: null }]);
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([
+        { agentId: 'agt-1', excerpt: null, id: null },
+      ]);
+    });
+
+    it('shows the opening text of the newest document, without markup or its title', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.list.mockResolvedValue([
+        {
+          id: 'kb-agent',
+          recentItems: [
+            { id: 'docs_1', title: 'Weekly' },
+            { id: 'docs_2', title: 'Older' },
+          ],
+        },
+      ]);
+      agentSpaceMocks.readExcerptSources.mockResolvedValueOnce([
+        {
+          content: '# Weekly\n\n**Shipped** the tab.',
+          fileType: 'custom/document',
+          id: 'docs_1',
+          title: 'Weekly',
+        },
+      ]);
+
+      await expect(caller.getAgentSpaces()).resolves.toMatchObject([
+        { excerpt: 'Shipped the tab.' },
+      ]);
+      expect(agentSpaceMocks.readExcerptSources).toHaveBeenLastCalledWith(['docs_1']);
     });
   });
 

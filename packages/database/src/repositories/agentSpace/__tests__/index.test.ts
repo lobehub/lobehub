@@ -199,7 +199,18 @@ describe('AgentSpaceRepository', () => {
       await insertDocument('doc-5', { title: 'Deleted', updatedAt: day(5) }, { deletedAt: day(5) });
 
       const [space] = await repository.list();
-      expect(space.recentTitles).toEqual(['Newest', 'Third', 'second.md']);
+      expect(space.recentItems.map(({ title }) => title)).toEqual(['Newest', 'Third', 'second.md']);
+    });
+
+    it('reads excerpt sources only for documents the caller can see', async () => {
+      await insertDocument('doc-body', { content: 'x'.repeat(5000), title: 'Body' });
+
+      const [source] = await repository.readExcerptSources(['doc-body', 'missing']);
+      expect(source).toMatchObject({ id: 'doc-body', title: 'Body' });
+      expect(source.content).toHaveLength(1024);
+      await expect(
+        new AgentSpaceRepository(db, otherUserId).readExcerptSources(['doc-body']),
+      ).resolves.toEqual([]);
     });
 
     it('includes the inbox under its default identity, and no other built-in agent', async () => {

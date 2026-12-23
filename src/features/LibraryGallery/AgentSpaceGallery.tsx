@@ -15,7 +15,7 @@ import AgentSpaceCard from './AgentSpaceCard';
 import { libraryCardStyles } from './LibraryCard';
 
 /** Measured height of `AgentSpaceCard`, so the placeholder does not jump. */
-const CARD_HEIGHT = 214;
+const CARD_HEIGHT = 234;
 
 interface AgentSpaceGalleryProps {
   onOpen: (id: string) => void;

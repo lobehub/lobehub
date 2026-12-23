@@ -17,28 +17,36 @@ import { useDensity } from '@/styles/density';
 import type { AgentKnowledgeSpaceItem } from '@/types/knowledgeBase';
 
 import { libraryCardStyles } from './LibraryCard';
+import { agentSpaceCardMarker } from './markers.stylex';
 
-const COVER_HEIGHT = 116;
+const COVER_HEIGHT = 136;
 
 const styles = stylex.create({
-  // The agent's own color, brought to one strength first: picked backgrounds are
-  // near-white while generated characters are vivid, and both have to read as a
-  // calm tint on the card in either theme.
-  cover: (color: string) => ({
-    backgroundColor: `color-mix(in oklab, oklch(from ${color} 0.72 min(0.14, calc(c * 5)) h) 16%, ${cssVar.colorBgContainer})`,
+  // Brought to one strength first: picked backgrounds are near-white while
+  // generated characters are vivid, and both have to carry the same layers.
+  ink: (color: string) => ({
+    '--agent-space-ink': `oklch(from ${color} 0.7 min(0.15, calc(c * 6)) h)`,
   }),
-  coverFrame: {
-    overflow: 'hidden',
-    flex: 'none',
-    width: '100%',
-    height: COVER_HEIGHT,
-    paddingBlockStart: '16px',
-    paddingBlockEnd: '12px',
-    paddingInline: '16px',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundPosition: 'center',
-    backgroundSize: 'cover',
+  // The agent's color fades from the cover to the front sheet.
+  // Ruled like a dotted notebook. The sheets stand in it and are cut off by its bottom edge.
+  cover: {
+    'overflow': 'hidden',
+    'display': 'flex',
+    'flex': 'none',
+    'flexDirection': 'column',
+    'justifyContent': 'flex-end',
+    'width': '100%',
+    'height': COVER_HEIGHT,
+    'borderBlockEndWidth': '1px',
+    'borderBlockEndStyle': 'solid',
+    'borderBlockEndColor': `color-mix(in oklab, var(--agent-space-ink) 24%, ${cssVar.colorBgContainer})`,
+    '--agent-space-ink': cssVar.gray,
+    'backgroundColor': `color-mix(in oklab, var(--agent-space-ink) 36%, ${cssVar.colorBgContainer})`,
+    'backgroundImage': `radial-gradient(color-mix(in srgb, ${cssVar.colorBgContainer} 50%, transparent) 1px, transparent 1.5px)`,
+    'backgroundPosition': 'center',
+    'backgroundSize': '10px 10px',
   },
+  coverImage: { backgroundSize: 'cover' },
   description: {
     overflow: 'hidden',
     fontSize: '12px',
@@ -47,38 +55,68 @@ const styles = stylex.create({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  // More than one item: a second sheet shows behind the top edge.
-  pile: {
-    '::before': {
-      position: 'absolute',
-      insetBlockStart: '-6px',
-      insetInline: '10px',
-      height: '6px',
-      borderStartStartRadius: cssVar.borderRadiusSM,
-      borderStartEndRadius: cssVar.borderRadiusSM,
-      backgroundColor: cssVar.colorBgContainer,
-      content: '""',
-      opacity: 0.6,
-    },
+  excerpt: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    fontSize: '12px',
+    lineHeight: '18px',
+    color: cssVar.colorTextSecondary,
   },
   sheet: {
     position: 'relative',
+    flex: 'none',
+    borderStartStartRadius: cssVar.borderRadius,
+    borderStartEndRadius: cssVar.borderRadius,
+    boxShadow: cssVar.boxShadowTertiary,
+    transitionProperty: 'transform',
+    transitionDuration: '0.2s',
+    transitionTimingFunction: cssVar.motionEaseInOut,
+  },
+  // A sheet behind shows its title strip and continues under the one in front.
+  sheetBehind: {
+    overflow: 'hidden',
+    height: '36px',
+    marginBlockEnd: '-8px',
+    paddingInline: '12px',
+    fontSize: '12px',
+    lineHeight: '28px',
+    color: `color-mix(in oklab, var(--agent-space-ink) 35%, ${cssVar.colorText})`,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  sheetFront: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '4px',
-    height: '100%',
+    gap: '2px',
+    marginInline: '12px',
     paddingBlock: '8px',
     paddingInline: '12px',
-    borderRadius: cssVar.borderRadius,
-    backgroundColor: cssVar.colorBgContainer,
-    boxShadow: cssVar.boxShadowTertiary,
+    backgroundColor: `color-mix(in oklab, var(--agent-space-ink) 5%, ${cssVar.colorBgContainer})`,
   },
-  sheetTitle: {
+  sheetMiddle: {
+    marginInline: '20px',
+    backgroundColor: `color-mix(in oklab, var(--agent-space-ink) 14%, ${cssVar.colorBgContainer})`,
+    transform: {
+      default: null,
+      [stylex.when.ancestor(':hover', agentSpaceCardMarker)]: 'translateY(-2px)',
+    },
+  },
+  sheetBack: {
+    marginInline: '28px',
+    backgroundColor: `color-mix(in oklab, var(--agent-space-ink) 24%, ${cssVar.colorBgContainer})`,
+    transform: {
+      default: null,
+      [stylex.when.ancestor(':hover', agentSpaceCardMarker)]: 'translateY(-4px)',
+    },
+  },
+  title: {
     overflow: 'hidden',
-    flex: 'none',
-    fontSize: '12px',
+    fontSize: '13px',
+    fontWeight: 600,
     lineHeight: '20px',
-    color: { 'default': cssVar.colorTextTertiary, ':first-child': cssVar.colorText },
+    color: cssVar.colorText,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
@@ -91,7 +129,7 @@ interface AgentSpaceCardProps {
   space: AgentKnowledgeSpaceItem;
 }
 
-/** An agent's library: the latest pages in it, then whose it is and how much it holds. */
+/** An agent's library: its latest pages stacked newest in front, then whose it is and how much it holds. */
 const AgentSpaceCard = memo<AgentSpaceCardProps>(({ onOpen, opening, space }) => {
   const { t } = useTranslation('file');
   const { tokens } = useDensity();
@@ -104,13 +142,18 @@ const AgentSpaceCard = memo<AgentSpaceCardProps>(({ onOpen, opening, space }) =>
     background,
     Boolean(coverImage),
   );
-  const cover = stylex.props(styles.coverFrame, coverColor ? styles.cover(coverColor) : null);
+  const cover = stylex.props(
+    styles.cover,
+    coverColor ? styles.ink(coverColor) : null,
+    coverImage ? styles.coverImage : null,
+  );
+  const [front, middle, back] = space.recentItems;
 
   return (
     <button
       aria-busy={opening}
       type={'button'}
-      {...stylex.props(libraryCardStyles.card)}
+      {...stylex.props(libraryCardStyles.card, agentSpaceCardMarker)}
       onClick={() => onOpen(space)}
     >
       <div
@@ -120,13 +163,22 @@ const AgentSpaceCard = memo<AgentSpaceCardProps>(({ onOpen, opening, space }) =>
           ...(coverImage && { backgroundImage: `url(${JSON.stringify(coverImage)})` }),
         }}
       >
-        <div {...stylex.props(styles.sheet, space.itemCount > 1 && styles.pile)}>
-          {space.recentTitles.map((title, index) => (
-            <span key={index} {...stylex.props(styles.sheetTitle)}>
-              {title}
-            </span>
-          ))}
-        </div>
+        {back && (
+          <div {...stylex.props(styles.sheet, styles.sheetBehind, styles.sheetBack)}>
+            {back.title}
+          </div>
+        )}
+        {middle && (
+          <div {...stylex.props(styles.sheet, styles.sheetBehind, styles.sheetMiddle)}>
+            {middle.title}
+          </div>
+        )}
+        {front && (
+          <div {...stylex.props(styles.sheet, styles.sheetFront)}>
+            <span {...stylex.props(styles.title)}>{front.title}</span>
+            {space.excerpt && <span {...stylex.props(styles.excerpt)}>{space.excerpt}</span>}
+          </div>
+        )}
       </div>
       <Flexbox gap={12} padding={tokens.spaceLg} width={'100%'}>
         <Flexbox horizontal align={'center'} gap={10} height={40}>
