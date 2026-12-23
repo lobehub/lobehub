@@ -16,6 +16,7 @@ import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { DocumentService } from '@/server/services/document';
+import { copyStoredBody } from '@/server/services/document/bodyStorage';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
 import {
   assertCanCreateInKnowledgeBase,
@@ -827,6 +828,7 @@ export const documentRouter = router({
         input.targetWorkspaceId,
         ctx.userId,
         input.targetVisibility,
+        { copyStoredBody },
       );
     }),
 });

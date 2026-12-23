@@ -12,6 +12,7 @@ import {
 } from '../../../schemas';
 import type { Transaction } from '../../../type';
 import { AGENT_SPACE_TYPE } from '../../../utils/agentSpaceOwnership';
+import { inlineDocumentBody } from '../../../utils/documentBody';
 import { DEFAULT_AGENT_DOCUMENT_BINDING } from '../defaultBinding';
 import { normalizePolicy } from '../policy';
 import {
@@ -133,6 +134,7 @@ export async function insertBackingDocument(
     parentId,
     source,
     sourceType = AGENT_DOCUMENT_SOURCE_TYPE,
+    storedBody,
     title: providedTitle,
     updatedAt,
   } = params ?? {};
@@ -169,6 +171,7 @@ export async function insertBackingDocument(
     // Keep newly created agent resources shared within their existing workspace scope.
     visibility: 'public',
     workspaceId: ctx.workspaceId ?? null,
+    ...(storedBody ? { ...storedBody, editorData: null } : {}),
   };
 
   const [insertedDocument] = await trx.insert(documents).values(documentPayload).returning();
@@ -290,7 +293,7 @@ export async function updateBackingDocumentAsSkillIndex(
     .set({
       content: params.content,
       description: getMetadataDescription(scopedMetadata),
-      ...(params.editorData !== undefined && { editorData: params.editorData }),
+      ...(params.editorData !== undefined && inlineDocumentBody(params.editorData)),
       filename: params.filename,
       fileType: 'skills/index',
       metadata: scopedMetadata,

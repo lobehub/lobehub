@@ -67,6 +67,32 @@ export const toStoredDocumentBody = async (
   return { bodyBytes: json.byteLength, bodyKey: key, editorData: null };
 };
 
+/**
+ * Copies a stored body into `targetDocumentId`'s prefix, keeping its content
+ * hash, so the copy outlives the source's prefix being deleted. Passed to the
+ * database copy paths as `copyStoredBody`.
+ */
+export const copyStoredBody = async (
+  sourceKey: string,
+  targetDocumentId: string,
+): Promise<{ bodyBytes: number; bodyKey: string }> => {
+  const s3 = getBodyS3();
+  if (!s3) throw new Error(`Document body ${sourceKey} is in S3, but S3 is not configured`);
+
+  const bytes = await s3.getFileByteArray(sourceKey, { op: 'document.copyBody' });
+  const bodyKey = documentBodyKey(
+    targetDocumentId,
+    sourceKey
+      .split('/')
+      .at(-1)!
+      .replace(/\.json$/, ''),
+  );
+  await s3.uploadBuffer(bodyKey, Buffer.from(bytes), BODY_CONTENT_TYPE, undefined, {
+    private: true,
+  });
+  return { bodyBytes: bytes.byteLength, bodyKey };
+};
+
 /** Reads a body stored at `key`. Throws when it cannot be read: a page must not open empty. */
 export const readDocumentBody = async (key: string): Promise<Record<string, any>> => {
   const s3 = getBodyS3();

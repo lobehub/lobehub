@@ -1,6 +1,7 @@
 import { AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import type { DocumentAccessScope } from '@lobechat/types';
 import { ordinaryDocumentAccessScope } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 
 import type { AgentDocumentContext } from '../../models/agentDocuments/agentDocument/context';
 import {
@@ -42,7 +43,9 @@ import type {
   DocumentLoadRules,
   PolicyLoad,
 } from '../../models/agentDocuments/types';
+import { documents } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { copiedDocumentBody, type DocumentBodyCopyOptions } from '../../utils/documentBody';
 import { AgentSpaceRepository } from '../agentSpace';
 
 export interface AgentDocumentUpsertParams {
@@ -157,9 +160,24 @@ export class AgentDocumentRepository {
   /**
    * Duplicates a live agent document under a new filename for the same agent.
    */
-  async copy(documentId: string, newTitle?: string): Promise<AgentDocument | undefined> {
+  async copy(
+    documentId: string,
+    newTitle?: string,
+    options?: DocumentBodyCopyOptions,
+  ): Promise<AgentDocument | undefined> {
     const existing = await findById(this.ctx, documentId);
     if (!existing) return undefined;
+
+    // A body in object storage is copied under the new backing document's id.
+    const [backing] = await this.ctx.db
+      .select({ bodyKey: documents.bodyKey })
+      .from(documents)
+      .where(eq(documents.id, existing.documentId))
+      .limit(1);
+    const { bodyBytes, bodyKey, id } = await copiedDocumentBody(
+      { bodyKey: backing?.bodyKey, editorData: existing.editorData },
+      options,
+    );
 
     const title = newTitle?.trim();
     const filename = title
@@ -169,12 +187,12 @@ export class AgentDocumentRepository {
     // Empty-parse shells must not be duplicated as another shell (the clone
     // reads as Lexical error #38 and blocks cleanup); see `copyDocument.ts`
     // for the shell detection and raw-text downgrade.
-    return this.create(
-      existing.agentId,
-      filename,
-      existing.content,
-      buildCopyParams(existing, title),
-    );
+    return this.create(existing.agentId, filename, existing.content, {
+      ...buildCopyParams(existing, title),
+      ...(id && bodyKey && bodyBytes !== undefined
+        ? { storedBody: { bodyBytes, bodyKey, id } }
+        : {}),
+    });
   }
 
   /**

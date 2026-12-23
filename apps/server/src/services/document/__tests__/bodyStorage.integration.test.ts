@@ -4,8 +4,10 @@ import { desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
+import { DocumentModel } from '@/database/models/document';
 import type { LobeChatDatabase } from '@/database/type';
 
+import { copyStoredBody } from '../bodyStorage';
 import { DocumentService } from '../index';
 
 const { objects, s3State } = vi.hoisted(() => ({
@@ -181,5 +183,22 @@ describe('DocumentService body storage', () => {
     await service.deleteDocument(id);
 
     expect([...objects.keys()].filter((key) => key.startsWith(`documents/${id}/`))).toEqual([]);
+  });
+
+  it('keeps a copy readable after its source is deleted', async () => {
+    const { id } = await create(largeBody('A'));
+
+    const { rootId } = await new DocumentModel(serverDB, userId).copyToWorkspace(
+      id,
+      null,
+      userId,
+      undefined,
+      { copyStoredBody },
+    );
+    expect((await readRow(rootId)).bodyKey).toMatch(new RegExp(`^documents/${rootId}/`));
+
+    await service.deleteDocument(id);
+
+    expect((await service.getDocumentById(rootId))?.editorData).toEqual(largeBody('A'));
   });
 });

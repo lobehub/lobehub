@@ -5,6 +5,7 @@ import { businessFileTransferStorageCheck } from '@/business/server/lambda-route
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { DOCUMENT_TRANSFER_FOREIGN_ROWS, DocumentModel } from '@/database/models/document';
 import { router } from '@/libs/trpc/lambda';
+import { copyStoredBody } from '@/server/services/document/bodyStorage';
 import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
@@ -194,6 +195,7 @@ export const transferRouter = router({
           input.targetWorkspaceId,
           ctx.userId,
           input.targetVisibility,
+          { copyStoredBody },
         );
       }
 
