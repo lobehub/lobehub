@@ -36,7 +36,12 @@ const mockKnowledgeBaseModelUpdate = vi.fn();
 const mockDocumentModelFindByIds = vi.fn();
 const mockFileModelFindByIds = vi.fn();
 
-const agentSpaceMocks = vi.hoisted(() => ({ flags: vi.fn(), list: vi.fn() }));
+const agentSpaceMocks = vi.hoisted(() => ({
+  findOwner: vi.fn(),
+  flags: vi.fn(),
+  list: vi.fn(),
+  open: vi.fn(),
+}));
 
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
   const { trpc } = await import('@/libs/trpc/lambda/init');
@@ -55,9 +60,12 @@ vi.mock('@/server/featureFlags', () => ({
 
 vi.mock('@/database/repositories/agentSpace', () => ({
   AgentSpaceRepository: class {
+    findOwner = agentSpaceMocks.findOwner;
     list = agentSpaceMocks.list;
   },
 }));
+
+vi.mock('@/server/services/agentSpace', () => ({ openAgentSpace: agentSpaceMocks.open }));
 
 vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileTransferStorageCheck: routerMocks.businessFileTransferStorageCheck,
@@ -412,6 +420,58 @@ describe('knowledgeBaseRouter', () => {
       );
 
       await expect(caller.getAgentSpaces()).resolves.toEqual([{ id: 'kb-agent' }]);
+    });
+
+    it('keeps agents whose space is not built yet', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.list.mockResolvedValue([{ agentId: 'agt-1', id: null }]);
+
+      await expect(caller.getAgentSpaces()).resolves.toEqual([{ agentId: 'agt-1', id: null }]);
+    });
+  });
+
+  describe('openAgentSpace', () => {
+    it('returns the prepared library', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.open.mockResolvedValue('kb-agent');
+
+      await expect(caller.openAgentSpace({ agentId: 'agt-1' })).resolves.toBe('kb-agent');
+    });
+
+    it('is not found for an agent the caller cannot see', async () => {
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: true });
+      agentSpaceMocks.open.mockResolvedValue(undefined);
+
+      await expect(caller.openAgentSpace({ agentId: 'agt-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('does nothing while the rollout flag is off', async () => {
+      agentSpaceMocks.open.mockClear();
+      agentSpaceMocks.flags.mockResolvedValue({ enableAgentKnowledgeSpace: false });
+
+      await expect(caller.openAgentSpace({ agentId: 'agt-1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(agentSpaceMocks.open).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getKnowledgeBaseById', () => {
+    it("presents an agent's space by its agent", async () => {
+      mockKnowledgeBaseModelFindById.mockResolvedValue({
+        ...publicMemberKnowledgeBase(),
+        name: 'Old name',
+        settings: { owner: { id: 'agt-1', type: 'agent' } },
+        type: 'agent',
+      });
+      agentSpaceMocks.findOwner.mockResolvedValue({ agentId: 'agt-1', title: 'New name' });
+
+      await expect(caller.getKnowledgeBaseById({ id: 'kb-1' })).resolves.toMatchObject({
+        agent: { agentId: 'agt-1' },
+        name: 'New name',
+      });
     });
   });
 

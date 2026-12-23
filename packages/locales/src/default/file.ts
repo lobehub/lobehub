@@ -63,8 +63,12 @@ export default {
   'docs.home.tabs.mine': 'Created by me',
   'docs.home.tabs.recent': 'Recently updated',
   'docs.home.tabs.shared': 'Shared with me',
-  'docs.library.agentSpaces.emptyDesc': "An agent's documents appear here once you open that agent",
+  'docs.library.agentSpaces.emptyDesc':
+    'When an agent writes documents, its own knowledge base shows up here',
   'docs.library.agentSpaces.emptyTitle': 'No agent knowledge bases yet',
+  'docs.library.agentSpaces.items_one': '{{count}} item',
+  'docs.library.agentSpaces.items_other': '{{count}} items',
+  'docs.library.agentSpaces.openFailed': "Couldn't open this agent's knowledge base. Try again.",
   'docs.library.agentSpaces.untitled': 'Untitled agent',
   'docs.library.tabs.agents': 'Agents',
   'docs.library.tabs.mine': 'My knowledge bases',

@@ -132,6 +132,17 @@ export class KnowledgeBaseCrudActionImpl {
 
   // ---- writes ------------------------------------------------------------
 
+  /**
+   * Resolves the library to open for an agent, moving in documents still waiting
+   * outside it. A library that is already complete costs no request.
+   */
+  openAgentSpace = async ({
+    agentId,
+    id,
+    pending,
+  }: Pick<AgentKnowledgeSpaceItem, 'agentId' | 'id' | 'pending'>): Promise<string> =>
+    id && !pending ? id : knowledgeBaseService.openAgentSpace(agentId);
+
   createNewKnowledgeBase = async (params: CreateKnowledgeBaseParams): Promise<string> => {
     const id = await knowledgeBaseService.createKnowledgeBase(params);
 
