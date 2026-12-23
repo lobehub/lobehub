@@ -16,6 +16,7 @@ export { registeredPresence } from './deviceDiscovery';
 export { currentGoSnapshot, currentGoSnapshots } from './traceArchive/authority';
 export { issueVisitorTicket } from './visitor';
 export { workspaceDeviceFeature, workspaceDeviceGrant } from './workspaceDevice';
+export { reviewsPending } from '@/database/models/agentTurn/approvals';
 export {
   readLoopDeployment,
   requireLoopDeployment,
