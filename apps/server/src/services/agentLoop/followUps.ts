@@ -227,6 +227,8 @@ async function adopt(
       scope,
       adoption,
       held.map((entry) => entry.id),
+      // They still wait for this turn. A stop must not hand them to the next.
+      row.id,
     );
   // An incompatible steer at the head ends this turn normally. Queue mode
   // and everything behind it must wait, without stopping generation.
