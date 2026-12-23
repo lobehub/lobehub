@@ -1,6 +1,7 @@
 import { McpEventsIdentifier } from '@lobechat/builtin-tool-mcp-events';
 import { WebhookIdentifier } from '@lobechat/builtin-tool-webhook';
 import { WorkIdentifier } from '@lobechat/builtin-tool-work';
+import { businessServerOnlyToolIds } from '@lobechat/business-builtin-tools/serverOnly';
 
 /**
  * Builtin tools only the server runtime can execute: they have no browser executor (their work
@@ -11,4 +12,5 @@ export const serverOnlyToolIds: readonly string[] = [
   McpEventsIdentifier,
   WebhookIdentifier,
   WorkIdentifier,
+  ...businessServerOnlyToolIds,
 ];

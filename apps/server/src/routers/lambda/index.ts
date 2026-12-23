@@ -6,6 +6,7 @@ import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
 import { channelRouter } from '@/business/server/lambda-routers/channel';
 import { contactRouter } from '@/business/server/lambda-routers/contact';
+import { fileEditorRouter } from '@/business/server/lambda-routers/fileEditor';
 import { fileShareRouter } from '@/business/server/lambda-routers/fileShare';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
 import { referralRouter } from '@/business/server/lambda-routers/referral';
@@ -270,6 +271,7 @@ export const lambdaRouter = router({
   workspaceUserSettings: workspaceUserSettingsRouter,
   accountDeletion: accountDeletionRouter,
   artifactShare: artifactShareRouter,
+  fileEditor: fileEditorRouter,
   fileShare: fileShareRouter,
   pageShare: pageShareRouter,
   referral: referralRouter,
