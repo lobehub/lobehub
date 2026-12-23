@@ -26,6 +26,7 @@
   "actions.copyMenu.link": "链接",
   "actions.copyMenu.topicId": "话题 ID",
   "actions.copyMenu.topicPrompt": "话题 Prompt",
+  "actions.copyMenu.workingDirectory": "工作目录",
   "actions.copySessionId": "复制话题 ID",
   "actions.copySessionIdSuccess": "话题 ID 已复制",
   "actions.copyTopicPrompt": "复制话题 Prompt",

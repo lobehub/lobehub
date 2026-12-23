@@ -49,6 +49,7 @@ export default {
   'actions.copyMenu.link': 'Link',
   'actions.copyMenu.topicId': 'Topic ID',
   'actions.copyMenu.topicPrompt': 'Topic prompt',
+  'actions.copyMenu.workingDirectory': 'Working directory',
   'actions.copySessionId': 'Copy topic ID',
   'actions.copySessionIdSuccess': 'Topic ID copied',
   'actions.reportProblem': 'Report bug',
