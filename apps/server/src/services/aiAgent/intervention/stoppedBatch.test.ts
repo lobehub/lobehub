@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { create } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,11 +6,9 @@ import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics } from '@/database/schemas';
-import { SignalResponseSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { clean, ids, seed, toolRow } from '@/server/services/agentLoop/host/host.testHelper';
 import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide';
-import type { SignalInit } from '@/server/services/agentLoop/turn/services';
-import { memoryStore } from '@/server/services/redis/loopHost';
+import { answer, fakeTurn, turnId as turn } from '@/server/services/agentLoop/turn/turn.testHelper';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { InterventionController } from './InterventionController';
@@ -24,7 +21,6 @@ vi.mock('@/server/services/agentLoop/turn/services', () => ({
 }));
 
 const db = await getTestDB();
-const turn = 'op_go_0123456789abcdef0123456789abcdef';
 const previous = 'op_previous';
 const other = 'host-tool-2';
 const interruptOperation = vi.fn(async () => true);
@@ -93,11 +89,9 @@ const stop = (operationId: string, values: Partial<Stop> = {}) =>
     ...values,
   });
 
-const taken = (status = SignalStatus.ACCEPTED) => create(SignalResponseSchema, { status });
-
 beforeEach(() => {
   vi.clearAllMocks();
-  go.signal.mockResolvedValue(taken());
+  go.signal.mockResolvedValue(answer());
 });
 afterAll(() => clean(db));
 
@@ -113,9 +107,9 @@ describe('stopping a turn on its cards', () => {
 
     await park(turn);
     let atSignal: unknown;
-    go.signal.mockImplementation(async (_init: SignalInit) => {
+    go.signal.mockImplementation(async () => {
       atSignal = await cards();
-      return taken();
+      return answer();
     });
     expect(await stop(turn, values)).toEqual({
       operationId: turn,
@@ -190,7 +184,7 @@ describe('stopping a turn on its cards', () => {
       },
       state: 'claimed',
     } as never;
-    const services = { db, signal: go.signal, store: memoryStore() };
+    const services = { ...fakeTurn(db), signal: go.signal };
 
     it('closes the cards of a visitor too', async () => {
       await park(turn, 'visitor');

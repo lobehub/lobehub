@@ -1,174 +1,145 @@
-import { Code } from '@connectrpc/connect';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { create } from '@bufbuild/protobuf';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LobeChatDatabase } from '@/database/type';
+import type { agentOperations } from '@/database/schemas';
+import { messages, topics } from '@/database/schemas';
+import { GetViewResponseSchema } from '@/server/modules/AgentLoop/proto/turn_pb';
 
+import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
+import { clean, ids, seed } from './host/host.testHelper';
 import { inspectTurn, stopTurn } from './public';
+import { type FakeTurn, fakeTurn, signals, turnId } from './turn/turn.testHelper';
 
-const mocks = vi.hoisted(() => ({
-  append: vi.fn(),
-  authorize: vi.fn(),
-  read: vi.fn(),
-  schedule: vi.fn(),
-  stop: vi.fn(),
-  tools: vi.fn(),
-  writer: vi.fn(),
-}));
-vi.mock('@/server/modules/AgentLoop/configuration', () => ({
-  requireLoopDeployment: () => ({}),
-  readLoopDeployment: vi.fn(),
-}));
-vi.mock('./capabilities', () => ({ negotiate: vi.fn() }));
-vi.mock('./deviceDiscovery', () => ({ registeredPresence: vi.fn() }));
-vi.mock('./traceArchive/authority', () => ({
-  currentGoSnapshot: vi.fn(),
-  currentGoSnapshots: vi.fn(),
-}));
-vi.mock('./visitor', () => ({ issueVisitorTicket: vi.fn() }));
-vi.mock('./workspaceDevice', () => ({
-  workspaceDeviceFeature: vi.fn(),
-  workspaceDeviceGrant: vi.fn(),
-}));
-vi.mock('./execution', () => ({ listTurnTools: mocks.tools }));
-vi.mock('./inbox', () => ({
-  appendCommand: mocks.append,
-  scheduleCommand: mocks.schedule,
-  stopLoopTurn: mocks.stop,
-}));
-vi.mock('./transaction', () => ({
-  readTurn: mocks.read,
-  assertStillAuthorized: mocks.authorize,
-  controlledTurn: async (
-    _db: unknown,
-    _config: unknown,
-    id: string,
-    _change: unknown,
-    apply: (turn: unknown) => unknown,
-  ) => apply(await mocks.read(id)),
-}));
+const go = vi.hoisted(() => ({ services: undefined as unknown }));
+vi.mock('./turn/services', () => ({ turnServices: () => go.services }));
+vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 
-const db = {} as LobeChatDatabase;
-const id = 'op_go_opaque';
-const caller = {
-  kind: 'channel' as const,
-  topicId: 'topic',
+const db = await getTestDB();
+let services: FakeTurn;
+const writer = vi.fn(async () => true);
+const channel = {
   channelId: 'channel',
+  holdsWriter: writer,
   jobId: 'job',
-  holdsWriter: mocks.writer,
+  kind: 'channel' as const,
+  topicId: ids.topic,
 };
-const turn = (phase = 'dispatched') => ({
-  db: { locked: true },
-  state: { phase, stopRequested: false },
-  row: { topicId: 'topic', metadata: { channelRun: { requesterAuthored: true } } },
+const run = { channelRun: { requesterAuthored: true } };
+const shared = (shareId: string) => ({ agentShare: { shareId, visitorUserId: 'guest' } });
+const start = (metadata: object, values: Partial<typeof agentOperations.$inferInsert> = {}) =>
+  seed(db, { operation: { id: turnId, metadata: metadata as never, ...values } });
+const phase = (value: string) =>
+  services.view.mockResolvedValue(create(GetViewResponseSchema, { found: true, phase: value }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  writer.mockResolvedValue(true);
+  go.services = services = fakeTurn(db);
+});
+afterAll(() => clean(db));
+
+describe('a Channel', () => {
+  it('stops the turn whose writer it holds, once', async () => {
+    await start(run);
+    expect(await stopTurn(db, turnId, channel)).toEqual({ operationId: turnId, success: true });
+    expect(signals(services)).toMatchObject([
+      { actorId: 'channel:channel', case: 'stop', signalId: `channel-stop:job:${turnId}` },
+    ]);
+  });
+
+  it('reaches nothing after the reservation, the share or the writer changed', async () => {
+    await start(run);
+    for (const wrong of [
+      { ...channel, topicId: 'other' },
+      { ...channel, shareId: 'unrelated' },
+    ]) {
+      await expect(stopTurn(db, turnId, wrong)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(await inspectTurn(db, turnId, wrong)).toBeUndefined();
+    }
+    writer.mockResolvedValue(false);
+    await expect(stopTurn(db, turnId, channel)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await start({});
+    expect(await inspectTurn(db, turnId, channel)).toBeUndefined();
+    expect(services.signal).not.toHaveBeenCalled();
+  });
+
+  it('keeps the writer for as long as a device may still work', async () => {
+    await start(run, { status: 'interrupted' });
+    const release = { phase: 'committed', stopRequested: false, unknownDeviceOperation: false };
+    expect(await inspectTurn(db, turnId, channel)).toEqual(release);
+    const loopAction = { dispatchId: 'dispatch', unconfirmed: true };
+    await db
+      .update(messages)
+      .set({ metadata: { loopAction, operationId: turnId } as never })
+      .where(eq(messages.id, ids.tool));
+    expect(await inspectTurn(db, turnId, channel)).toEqual({
+      ...release,
+      unknownDeviceOperation: true,
+    });
+    expect(services.view).not.toHaveBeenCalled();
+  });
 });
 
-describe('Channel and visitor public control', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.writer.mockResolvedValue(true);
-    mocks.read.mockResolvedValue(turn());
-    mocks.append.mockResolvedValue({ eventId: 'command' });
+describe('a Topic of the user', () => {
+  const caller = {
+    agentId: ids.agent,
+    kind: 'topic' as const,
+    topicId: ids.topic,
+    userId: ids.user,
+  };
+
+  it.each([
+    ['running', 'dispatched'],
+    ['parked', 'parked'],
+    ['queued', 'queued'],
+  ])('is %s', async (value, expected) => {
+    await start({ loop: { epoch: 1 } });
+    phase(value);
+    expect(await inspectTurn(db, turnId, caller)).toMatchObject({ phase: expected });
   });
-  it('checks the physical writer under the same lock and emits an idempotent stop', async () => {
-    await expect(stopTurn(db, id, caller)).resolves.toEqual({ success: true, operationId: id });
-    expect(mocks.writer).toHaveBeenCalledExactlyOnceWith({ locked: true });
-    expect(mocks.append).toHaveBeenCalledExactlyOnceWith(
-      turn(),
-      expect.objectContaining({
-        actorId: 'channel:channel',
-        commandId: 'channel-stop:job:' + id,
-        kind: 'stop',
-      }),
-      expect.any(String),
-    );
-    expect(mocks.schedule).toHaveBeenCalledWith(db, {}, 'command');
-    mocks.read.mockResolvedValue(turn('committed'));
-    await stopTurn(db, id, caller);
-    expect(mocks.append).toHaveBeenCalledTimes(1);
+
+  it('waits for Go before it is running', async () => {
+    await start({});
+    expect(await inspectTurn(db, turnId, caller)).toMatchObject({ phase: 'queued' });
   });
-  it('does not grant access when a reservation, share, or writer has changed', async () => {
-    for (const wrong of [
-      { ...caller, topicId: 'other' },
-      { ...caller, shareId: 'unrelated' },
+
+  it('does not lend its identity', async () => {
+    await start({});
+    phase('running');
+    for (const key of ['agentId', 'topicId', 'userId', 'workspaceId'])
+      expect(await inspectTurn(db, turnId, { ...caller, [key]: 'other' })).toBeUndefined();
+    for (const metadata of [
+      run,
+      { loop: shared('share') },
+      { loop: { accessRevoked: true } },
+      { loop: { webhookWake: {} } },
     ]) {
-      await expect(stopTurn(db, id, wrong)).rejects.toMatchObject({ code: Code.PermissionDenied });
-      expect(await inspectTurn(db, id, wrong)).toBeUndefined();
+      await start(metadata);
+      expect(await inspectTurn(db, turnId, caller)).toBeUndefined();
     }
-    mocks.writer.mockResolvedValue(false);
-    await expect(stopTurn(db, id, caller)).rejects.toMatchObject({ code: Code.PermissionDenied });
-    mocks.read.mockResolvedValue({ ...turn(), row: { topicId: 'topic', metadata: {} } });
-    expect(await inspectTurn(db, id, caller)).toBeUndefined();
-    expect(mocks.append).not.toHaveBeenCalled();
-    expect(mocks.tools).not.toHaveBeenCalled();
+    await start({}, { parentOperationId: 'op_parent' });
+    expect(await inspectTurn(db, turnId, caller)).toBeUndefined();
+    await start({});
+    await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, ids.topic));
+    await expect(inspectTurn(db, turnId, caller)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
-  it.each(['claimed', 'unknown', 'completed'])(
-    'retains a terminal writer while its device action is %s',
-    async (status) => {
-      mocks.read.mockResolvedValue(turn('committed'));
-      mocks.tools.mockResolvedValue([
-        { executor: 'server', status: 'unknown' },
-        { executor: 'device', status },
-      ]);
-      expect(await inspectTurn(db, id, caller)).toMatchObject({
-        phase: 'committed',
-        unknownDeviceOperation: status !== 'completed',
-      });
-    },
-  );
-  it.each([0, 1])(
-    'requires evidence of device exit if the execution vanished at epoch %i',
-    async (epoch) => {
-      const lost = turn('committed');
-      mocks.read.mockResolvedValue({
-        ...lost,
-        state: { ...lost.state, commitId: 'execution-missing', epoch },
-      });
-      mocks.tools.mockResolvedValue([]);
-      expect(await inspectTurn(db, id, caller)).toMatchObject({
-        unknownDeviceOperation: epoch > 0,
-      });
-    },
-  );
-  it('binds an ordinary Topic to its exact account, workspace, agent and live grant', async () => {
-    const scope = {
-      kind: 'topic' as const,
-      topicId: 'topic',
-      userId: 'owner',
-      agentId: 'agent',
-      workspaceId: 'team',
-    };
-    const ordinary = { ...turn(), row: { ...scope, metadata: {} } };
-    mocks.read.mockResolvedValue(ordinary);
-    expect(await inspectTurn(db, id, scope)).toMatchObject({
-      phase: 'dispatched',
-      stopRequested: false,
+});
+
+it('lets a visitor stop their own turn and no other', async () => {
+  await start({ loop: shared('share') });
+  const visitor = {
+    actorId: 'guest',
+    kind: 'visitor' as const,
+    shareId: 'share',
+    topicId: ids.topic,
+  };
+  for (const key of ['actorId', 'shareId', 'topicId'])
+    await expect(stopTurn(db, turnId, { ...visitor, [key]: 'other' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
     });
-    expect(mocks.authorize).toHaveBeenCalledExactlyOnceWith(ordinary);
-    mocks.authorize.mockClear();
-    for (const key of ['topicId', 'userId', 'agentId', 'workspaceId']) {
-      expect(await inspectTurn(db, id, { ...scope, [key]: 'other' })).toBeUndefined();
-    }
-    for (const state of [
-      { agentShare: {} },
-      { accessRevoked: true },
-      { child: {} },
-      { webhookWake: {} },
-    ]) {
-      mocks.read.mockResolvedValue({ ...ordinary, state: { ...ordinary.state, ...state } });
-      expect(await inspectTurn(db, id, scope)).toBeUndefined();
-    }
-    mocks.read.mockResolvedValue({
-      ...ordinary,
-      row: { ...ordinary.row, metadata: turn().row.metadata },
-    });
-    expect(await inspectTurn(db, id, scope)).toBeUndefined();
-    expect(mocks.authorize).not.toHaveBeenCalled();
-    expect(mocks.tools).not.toHaveBeenCalled();
-  });
-  it('passes both share and topic to the visitor-specific stop', async () => {
-    const scope = { topicId: 'topic', shareId: 'share' };
-    await stopTurn(db, id, { kind: 'visitor', actorId: 'guest', ...scope });
-    expect(mocks.stop).toHaveBeenCalledExactlyOnceWith(db, id, 'guest', scope);
-    expect(mocks.read).not.toHaveBeenCalled();
-  });
+  expect(services.signal).not.toHaveBeenCalled();
+  await stopTurn(db, turnId, visitor);
+  expect(signals(services)).toMatchObject([{ actorId: 'guest', case: 'stop' }]);
 });

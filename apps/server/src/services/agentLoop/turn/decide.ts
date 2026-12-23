@@ -1,7 +1,5 @@
 import type { ExecAgentResult } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
-import { isRecord } from '@lobechat/utils/object';
-import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 
 import {
@@ -22,13 +20,14 @@ import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resu
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 
 import type { HostOperation } from '../host/operation';
+import { turnNotFound, visitorOf } from './access';
 import { approvalAfterReview, approvalFor } from './approval';
 import { carryOutResolution, sendDecisions } from './decisions';
 import { isTurn } from './identity';
 import type { TurnServices } from './services';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
-type Services = Pick<TurnServices, 'db' | 'signal' | 'store'>;
+type Services = Pick<TurnServices, 'db' | 'report' | 'signal' | 'store'>;
 
 async function readOperation(
   { db }: Services,
@@ -192,12 +191,6 @@ export interface VisitorDecisionParams {
   visitorUserId: string;
 }
 
-const visitorOf = ({ metadata }: HostOperation) => {
-  const loop = metadata?.loop;
-  const share = isRecord(loop) && isRecord(loop.agentShare) ? loop.agentShare : {};
-  return { shareId: share.shareId, visitorUserId: share.visitorUserId };
-};
-
 /**
  * A visitor answers the calls of their own turn, and reaches no other turn of
  * the creator. The caller has read the share, which must still be open.
@@ -209,7 +202,6 @@ export async function decideForVisitor(
   state: 'already_resolved' | 'claimed';
   status: Exclude<AgentInterventionReviewStatus, 'pending' | 'unavailable'>;
 }> {
-  const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
   const [operation] = await services.db
     .select()
     .from(agentOperations)
@@ -221,7 +213,7 @@ export async function decideForVisitor(
     visitor?.shareId !== shareId ||
     visitor.visitorUserId !== visitorUserId
   )
-    throw notFound();
+    throw turnNotFound();
   const { agentId, userId: ownerUserId, workspaceId } = operation;
   const resolution = await resolveAgentInterventionBySource({
     ...source,
@@ -230,7 +222,7 @@ export async function decideForVisitor(
     shareVisitor: { agentId, ownerUserId, topicId },
     workspaceId: workspaceId ?? undefined,
   });
-  if (!resolution.handled) throw notFound();
+  if (!resolution.handled) throw turnNotFound();
   if (resolution.state === 'already_resolved')
     return { state: resolution.state, status: resolution.status };
   const { status } = await dispatchTurnResolution(services, resolution, {

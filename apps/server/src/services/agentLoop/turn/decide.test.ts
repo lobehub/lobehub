@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,28 +7,20 @@ import * as review from '@/business/server/agent-run/agentInterventionReview';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics, userSettings } from '@/database/schemas';
 import { type Approval, ApprovalSchema } from '@/server/modules/AgentLoop/proto/input_pb';
-import {
-  type Decision,
-  SignalRequestSchema,
-  SignalResponseSchema,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
 import { dispatchClaimedAgentIntervention } from '@/server/routers/lambda/aiAgent/interventionDispatch';
 import { claimApprovalResume } from '@/server/services/aiAgent/pipeline/approvalResume';
 import { loadResumeParentMessage } from '@/server/services/aiAgent/pipeline/resumeParent';
-import { memoryStore } from '@/server/services/redis/loopHost';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, ids, parse, seed, toolRow } from '../host/host.testHelper';
 import { keepApproval } from './approval';
 import { decideByRun, decideForVisitor, dispatchTurnResolution } from './decide';
-import type { SignalInit } from './services';
+import { fakeTurn, signals, turnId as turn } from './turn.testHelper';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
 
 const db = await getTestDB();
-const turn = 'op_go_0123456789abcdef0123456789abcdef';
 const other = 'host-tool-2';
 const ask = {
   apiName: 'askUserQuestion',
@@ -62,20 +54,8 @@ async function park(operationId: string, metadata: Record<string, unknown> = {})
 
 const appContext = { topicId: ids.topic };
 const messageModel = () => new MessageModel(db, ids.user);
-const recorder = (status = SignalStatus.ACCEPTED) => ({
-  db,
-  signal: vi.fn(async (_init: SignalInit) => create(SignalResponseSchema, { status })),
-  store: memoryStore(),
-});
-type Recorder = ReturnType<typeof recorder>;
-const decisions = ({ signal }: Recorder) =>
-  signal.mock.calls.map(([init]) => {
-    const { actorId, kind } = fromBinary(
-      SignalRequestSchema,
-      toBinary(SignalRequestSchema, create(SignalRequestSchema, init)),
-    );
-    return { ...(kind.value as Decision), actorId };
-  });
+const recorder = () => fakeTurn(db);
+const decisions = signals;
 
 type Resume = Parameters<typeof decideByRun>[1];
 const decide = (resume: Resume, services = recorder()) =>

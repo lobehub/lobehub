@@ -23,6 +23,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 
 import { isTurn } from '../agentLoop/turn/identity';
 import { turnServices } from '../agentLoop/turn/services';
+import { stopTurn } from '../agentLoop/turn/stop';
 import { AgentRuntimeService } from './AgentRuntimeService';
 import { GroupMemberAnchorNotFoundError } from './AgentRuntimeService/groupMember';
 import { endRunMeter } from './runMeterReport';
@@ -109,7 +110,7 @@ type Candidate = Awaited<ReturnType<ParkedInterventionExpiry['listExpired']>>[nu
  * continuation.
  *
  * Go owns the runs of its engine: their cards and reviews are closed the same
- * way, and the rest is left to a stop signal (see {@link stopTurn}).
+ * way, and the rest is left to a stop signal (see {@link stopParked}).
  *
  * Runtime state in Redis is not touched: it expires two hours after the last
  * step (`AgentStateManager`), long before a run qualifies here.
@@ -245,7 +246,7 @@ export class ParkedInterventionExpiry {
       await interventionModel.markBatchTerminal(operationId, batchId, 'session_ended');
     }
 
-    if (isTurn(operationId)) return this.stopTurn(candidate, staleBefore);
+    if (isTurn(operationId)) return this.stopParked(candidate, staleBefore);
 
     if (topicId) await this.releaseTopic(candidate);
     if (candidate.isGroupMember && !answeredByUser) await this.reportToSupervisor(candidate);
@@ -275,7 +276,7 @@ export class ParkedInterventionExpiry {
    * Go ends the operation, and what follows an end follows from its `finished`
    * event. A stop that does not arrive leaves the run a candidate.
    */
-  private async stopTurn({ id, userId }: Candidate, staleBefore: Date) {
+  private async stopParked({ id, userId }: Candidate, staleBefore: Date) {
     const [parked] = await this.db
       .select({ id: agentOperations.id })
       .from(agentOperations)
@@ -288,13 +289,11 @@ export class ParkedInterventionExpiry {
       );
     if (!parked) return 'answered' as const;
 
-    const response = await turnServices(this.db).signal({
+    await stopTurn(turnServices(this.db), id, {
       actorId: userId,
-      kind: { case: 'stop', value: { reason: 'approval_expired' } },
+      reason: 'approval_expired',
       signalId: `expired:${id}`,
-      turnId: id,
     });
-    if (!response) throw new Error('Go has no record of the parked turn');
     return 'expired' as const;
   }
 

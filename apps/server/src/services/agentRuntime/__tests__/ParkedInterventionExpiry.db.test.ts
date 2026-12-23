@@ -613,12 +613,13 @@ describe('ParkedInterventionExpiry (real database)', () => {
 
     it('is stopped by a later sweep when the signal did not arrive', async () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-      await seedParkedRun({ id: turn });
+      await seedParkedRun({ id: turn, metadata: { loop: { epoch: 1 } } });
       go.signal.mockRejectedValueOnce(new Error('connection lost'));
       expect(await sweep()).toMatchObject({ expired: 0, failed: 1 });
       const after = await snapshot(turn);
       expect(after.operation.status).toBe('waiting_for_human');
-      go.signal.mockResolvedValueOnce(undefined);
+      // Go took the turn once, so it is not ended without it.
+      go.signal.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
       expect(await sweep()).toMatchObject({ expired: 0, failed: 1 });
 
       expect(await sweep()).toMatchObject({ expired: 1, failed: 0 });

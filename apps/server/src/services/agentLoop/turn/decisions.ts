@@ -19,11 +19,12 @@ import { closeReviews } from '../host/approvals';
 import { type HostOperation, isEnded } from '../host/operation';
 import { controlResult } from '../host/resultControl';
 import type { SignalInit, TurnServices } from './services';
+import { stopTurn } from './stop';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 
-export type DecisionServices = Pick<TurnServices, 'db' | 'signal'>;
+export type DecisionServices = Pick<TurnServices, 'db' | 'report' | 'signal'>;
 
 type SettledStatus = Exclude<AgentInterventionReviewStatus, 'pending' | 'unavailable'>;
 
@@ -132,7 +133,8 @@ async function decisionsOf(
  * the same turn. Throws `HumanApprovalAlreadyResolvedError` when another
  * decision came first or the turn has ended.
  */
-export async function sendDecisions({ db, signal }: DecisionServices, request: DecisionRequest) {
+export async function sendDecisions(services: DecisionServices, request: DecisionRequest) {
+  const { db, signal } = services;
   const { action, actorId, approval, operation } = request;
   const resolutionId = request.resolutionId ?? operation.id;
   const workspaceId = operation.workspaceId ?? undefined;
@@ -149,7 +151,6 @@ export async function sendDecisions({ db, signal }: DecisionServices, request: D
     // Go forgets a turn some time after its end.
     const status = response?.status ?? SignalStatus.TURN_ENDED;
     if (status === SignalStatus.ACCEPTED || status === SignalStatus.DUPLICATE) return;
-    if (status === SignalStatus.TURN_ENDED && action.type === 'stop') return;
     if (status === SignalStatus.TURN_ENDED || status === SignalStatus.CONFLICT)
       throw new HumanApprovalAlreadyResolvedError(id);
     throw new Error(`The turn did not take the decision: ${status}`);
@@ -161,7 +162,10 @@ export async function sendDecisions({ db, signal }: DecisionServices, request: D
       ...action,
       approvalResolutionRequestId: request.resolutionId,
     });
-    return send('stop', { case: 'stop', value: { reason: 'user_stopped' } });
+    return stopTurn(services, operation.id, {
+      actorId,
+      signalId: `decision:${resolutionId}:stop`,
+    });
   }
   const decisions = await decisionsOf(model, request);
   for (const decision of decisions)

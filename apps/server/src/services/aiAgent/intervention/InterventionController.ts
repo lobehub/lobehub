@@ -16,10 +16,10 @@ import type { MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
-import { stopOwnedTurn } from '@/server/services/agentLoop/inbox';
 import { sendDecisions } from '@/server/services/agentLoop/turn/decisions';
 import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
+import { stopOwn } from '@/server/services/agentLoop/turn/stop';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
@@ -109,7 +109,7 @@ export class InterventionController {
     pending: boolean;
   }): Promise<{ success: boolean }> {
     const { followUpMode, operationId, pending } = params;
-    if (operationId.startsWith('op_go_')) return { success: false };
+    if (isTurn(operationId)) return { success: false };
     const success = await this.deps.agentRuntimeService.setQueuedMessages(
       operationId,
       pending,
@@ -173,9 +173,9 @@ export class InterventionController {
 
     // Thread-only cancellation obtains the same durable identity here as a
     // direct stop. No legacy process or device fallback may receive this id.
-    if (resolvedOperationId.startsWith('op_go_')) {
+    if (isTurn(resolvedOperationId)) {
       const { db, userId, workspaceId } = this.deps;
-      return stopOwnedTurn(db, resolvedOperationId, { userId, workspaceId }, params);
+      return stopOwn(db, resolvedOperationId, { userId, workspaceId }, params);
     }
 
     // Not every cancellation entry point knows the topic (reconnect, task,

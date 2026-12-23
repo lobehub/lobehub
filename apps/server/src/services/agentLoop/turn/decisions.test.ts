@@ -51,7 +51,7 @@ const decide = async (
 ) => {
   const operation = await loadOperation(db, ids.turn, scope as never);
   await sendDecisions(
-    { db, signal },
+    { db, report: vi.fn(), signal },
     { action, actorId: 'actor', operation, resolutionId: 'resolution', ...values },
   );
   return signal;
@@ -199,7 +199,7 @@ describe('carryOutResolution', () => {
     }) as never;
   const carryOut = async (signal: ReturnType<typeof answered>, value = resolution()) =>
     carryOutResolution(
-      { db, signal },
+      { db, report: vi.fn(), signal },
       await loadOperation(db, ids.turn, scope as never),
       value,
       'actor',

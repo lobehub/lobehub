@@ -1,20 +1,18 @@
-import { create } from '@bufbuild/protobuf';
 import { readChannelRun } from '@lobechat/types';
+import { and, eq, sql } from 'drizzle-orm';
 
+import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
+import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
 
-import { hasUnconfirmedDevice } from './channelDevices';
-import { appendCommand, scheduleCommand, stopLoopTurn } from './inbox';
-import { change } from './mutation';
-import { type LockedTurn, revoked, sha256 } from './state';
-import { assertStillAuthorized, controlledTurn, readTurn } from './transaction';
+import { type HostOperation, isEnded } from './host/operation';
+import { findTurn, turnNotFound, visitorOf } from './turn/access';
 import {
   decideForVisitor as decideTurnForVisitor,
   type VisitorDecisionParams,
 } from './turn/decide';
 import { turnServices } from './turn/services';
+import { stopForVisitor, stopTurn as stop } from './turn/stop';
 
 export { negotiate } from './capabilities';
 export { registeredPresence } from './deviceDiscovery';
@@ -47,74 +45,87 @@ type StopCaller =
       holdsWriter: (db: LobeChatDatabase) => Promise<boolean>;
     });
 
-const matchesReservation = ({ row, state }: LockedTurn, reservation: Reservation) =>
-  !!readChannelRun(row.metadata) &&
-  row.topicId === reservation.topicId &&
-  state.agentShare?.shareId === reservation.shareId;
+const matchesReservation = (operation: HostOperation, reservation: Reservation) =>
+  !!readChannelRun(operation.metadata) &&
+  operation.topicId === reservation.topicId &&
+  visitorOf(operation)?.shareId === reservation.shareId;
 
 /** Server-only control. A Channel owns a specific physical writer, never the
- * account or visitor whose credentials started it. Recheck the reservation
- * inside the same fence as the stop. */
+ * account or visitor whose credentials started it. */
 export async function stopTurn(db: LobeChatDatabase, turnId: string, caller: StopCaller) {
-  if (caller.kind === 'visitor')
-    return stopLoopTurn(db, turnId, caller.actorId, {
-      shareId: caller.shareId,
-      topicId: caller.topicId,
-    });
+  if (caller.kind === 'visitor') return stopForVisitor(db, turnId, caller);
 
-  const deployment = requireLoopDeployment();
-  const accepted = await controlledTurn(
-    db,
-    deployment,
-    turnId,
-    { ...change('stop', turnId, turnId), finish: true },
-    async (turn) => {
-      if (!matchesReservation(turn, caller) || !(await caller.holdsWriter(turn.db))) revoked();
-      if (turn.state.phase === 'committed' || turn.state.stopRequested) return;
-      const commandId = 'channel-stop:' + caller.jobId + ':' + turnId;
-      return appendCommand(
-        turn,
-        create(CommandSchema, { actorId: 'channel:' + caller.channelId, commandId, kind: 'stop' }),
-        sha256(commandId),
-      );
-    },
-  );
-  scheduleCommand(db, deployment, accepted?.eventId);
+  const { channelId, holdsWriter, jobId } = caller;
+  if (!matchesReservation(await findTurn(db, turnId), caller) || !(await holdsWriter(db)))
+    throw turnNotFound();
+  await stop(turnServices(db), turnId, {
+    actorId: `channel:${channelId}`,
+    signalId: `channel-stop:${jobId}:${turnId}`,
+  });
   return { operationId: turnId, success: true };
 }
+
+/** Whether a device may still be working for a turn that has ended. */
+async function hasUnconfirmedDevice(db: LobeChatDatabase, { id, topicId }: HostOperation) {
+  if (!topicId) return true;
+  const [open] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.topicId, topicId),
+        eq(messages.role, 'tool'),
+        sql`${messages.metadata}->>'operationId' = ${id}`,
+        sql`${messages.metadata}#>>'{loopAction,unconfirmed}' = 'true'`,
+      ),
+    )
+    .limit(1);
+  return !!open;
+}
+
+const phases: Record<string, string> = { running: 'dispatched' };
 
 /** A terminal model answer alone cannot release an unconfirmed device writer. */
 export async function inspectTurn(
   db: LobeChatDatabase,
   turnId: string,
   caller: Reservation | TopicCaller,
-) {
-  const turn = await readTurn(db, requireLoopDeployment(), turnId);
-  const { row, state } = turn;
-  const { phase, stopRequested } = state;
-  if ('kind' in caller && caller.kind === 'topic') {
+): Promise<{ phase: string; stopRequested: boolean; unknownDeviceOperation: boolean } | undefined> {
+  const operation = await findTurn(db, turnId);
+  const ofTopic = 'kind' in caller && caller.kind === 'topic';
+  if (ofTopic) {
     // Login-scoped Channel tools may name their ordinary Topic run. They
     // cannot borrow the identity of a Channel, child or visitor.
+    const { agentId, appContext, metadata, parentOperationId, taskId, topicId } = operation;
+    const loop = metadata?.loop as { accessRevoked?: boolean; webhookWake?: unknown } | undefined;
     if (
-      row.topicId !== caller.topicId ||
-      row.userId !== caller.userId ||
-      row.agentId !== caller.agentId ||
-      (row.workspaceId ?? undefined) !== caller.workspaceId ||
-      row.taskId ||
-      readChannelRun(row.metadata) ||
-      row.appContext?.channelBinding ||
-      state.child ||
-      state.webhookWake ||
-      state.agentShare ||
-      state.accessRevoked
+      topicId !== caller.topicId ||
+      operation.userId !== caller.userId ||
+      agentId !== caller.agentId ||
+      (operation.workspaceId ?? undefined) !== caller.workspaceId ||
+      taskId ||
+      parentOperationId ||
+      readChannelRun(metadata) ||
+      appContext?.channelBinding ||
+      loop?.webhookWake ||
+      loop?.accessRevoked ||
+      visitorOf(operation)
     )
       return;
-    await assertStillAuthorized(turn);
-    return { phase, stopRequested, unknownDeviceOperation: false };
-  }
-  if (!matchesReservation(turn, caller)) return;
-  const { listTurnTools } = await import('./execution');
-  const unknownDeviceOperation =
-    phase === 'committed' && (await hasUnconfirmedDevice(turn, await listTurnTools(db, turnId)));
-  return { phase, stopRequested, unknownDeviceOperation };
+    const { userId, workspaceId } = caller;
+    await assertOperationVisibleToCaller({ db, operationId: turnId, userId, workspaceId });
+  } else if (!matchesReservation(operation, caller)) return;
+
+  if (isEnded(operation))
+    return {
+      phase: 'committed',
+      stopRequested: false,
+      unknownDeviceOperation: !ofTopic && (await hasUnconfirmedDevice(db, operation)),
+    };
+  const { found, phase } = await turnServices(db).view({ turnId, visibility: 'owner' });
+  return {
+    phase: found ? (phases[phase] ?? phase) : 'queued',
+    stopRequested: false,
+    unknownDeviceOperation: false,
+  };
 }
