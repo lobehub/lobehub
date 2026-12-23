@@ -22,7 +22,7 @@ latest (`terminationGracePeriodSeconds: 3600`).
 | `identifier`, `api_name`, `arguments_json`                              | As the model gave them, not repaired                                                                             |
 | `source`                                                                | `message_plugins.type`                                                                                           |
 | `manifest_json`                                                         | The definition Go stores. Empty only for a builtin tool of the catalog. It holds no connection                   |
-| `deadline_ms`                                                           | Absolute Unix ms. 0 means none. At the deadline the tool is cancelled                                            |
+| `deadline_ms`                                                           | Absolute Unix ms. At the deadline the tool is cancelled. 0 means none, see below                                 |
 | `runtime_json`                                                          | `{"run": string, "step": ToolStepFacts}`                                                                         |
 | `continuation`, `answer_json`                                           | Returned from a `Deferred`. Empty on a first call                                                                |
 
@@ -51,15 +51,18 @@ latest (`terminationGracePeriodSeconds: 3600`).
 - At most one run per `(dispatch_id, step.attempt, continuation)`, over all
   replicas. Sending the same request again returns its reply, or follows the
   running call until `deadline_ms`.
-- Replies are kept for one hour after they were made.
+- That a call started is remembered for 7 days after its deadline, its reply for
+  one hour after it was made. In between, the answer is `DeadlineExceeded`.
+- Always set a deadline. Without one, a request that asks again for the call of
+  a lost server waits for days.
 - A `Deferred` that Go never received is not signalled. Send the same request
   again to get it.
 
-| Connect code                                                            | Meaning                                                                                            |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `Unavailable`                                                           | The tool did not start, or this replica cannot tell. Sending the same request again is always safe |
-| `DeadlineExceeded`                                                      | It started, and no reply came by `deadline_ms`. The outcome is unknown                             |
-| `NotFound`, `PermissionDenied`, `InvalidArgument`, `FailedPrecondition` | Refused for good, nothing ran. `FailedPrecondition`: the turn has already ended                    |
+| Connect code                                                            | Meaning                                                                                                                           |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `Unavailable`                                                           | The tool did not start, or this replica cannot tell. Also a lost database or Redis. Sending the same request again is always safe |
+| `DeadlineExceeded`                                                      | It started, and no reply came by `deadline_ms`. The outcome is unknown                                                            |
+| `NotFound`, `PermissionDenied`, `InvalidArgument`, `FailedPrecondition` | Refused for good, nothing ran. `FailedPrecondition`: the turn has already ended                                                   |
 
 After `Accepted` there is no Connect error from the tool itself. Every failure
 is a `ToolResult` with `success=false`.

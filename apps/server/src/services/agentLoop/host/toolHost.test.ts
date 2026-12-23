@@ -199,18 +199,72 @@ describe('sending a call again', () => {
     expect(await waiting).toBe(Code.Unavailable);
   });
 
+  it('never runs a call again because much time went by since it started', async () => {
+    const { finish, spy, started } = slowTool({ obeys: false });
+    const store = memoryStore();
+    const lost = new AbortController();
+    const first = collect(
+      new ToolHost(services(db, { store })).execute(
+        await request(undefined, { deadlineMs: BigInt(Date.now() + 60_000) }),
+        lost.signal,
+      ),
+    );
+    await started;
+    lost.abort();
+    await first;
+
+    const later = Date.now() + 30 * 60 * 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    const again = await request(undefined, { deadlineMs: BigInt(later - 9_500) });
+    const code = codeOf(new ToolHost(services(db, { store })).execute(again, never));
+    await Promise.race([
+      code,
+      vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2)).catch(() => {}),
+    ]);
+    clock.mockRestore();
+    finish(ok);
+    expect(await code).toBe(Code.DeadlineExceeded);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts once when a slow connection held Accepted back', async () => {
+    const tool = mockTool(() => ok);
+    const store = memoryStore();
+    const message = await request();
+    const slow = new ToolHost(services(db, { store })).execute(message, never);
+    await slow.next();
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 60_000);
+    expect((await executeResult(new ToolHost(services(db, { store })), message)).content).toBe(
+      'done',
+    );
+    const [reply] = await collect(slow);
+    expect(reply.kind).toMatchObject({ case: 'result', value: { content: 'done' } });
+    expect(tool).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['the database', 'Redis'])('asks for the call again when %s is away', async (what) => {
+    const tool = mockTool(() => ok);
+    const lost = () => Promise.reject(new Error('Connection is closed.'));
+    const store = { ...memoryStore(), ...(what === 'Redis' && { setNew: lost }) };
+    const broken = { select: () => ({ from: () => ({ where: lost }) }) } as never;
+    const host = new ToolHost(services(what === 'Redis' ? db : broken, { store }));
+    expect(await codeOf(host.execute(await request(), never))).toBe(Code.Unavailable);
+    expect(tool).not.toHaveBeenCalled();
+  });
+
   it('says the outcome is unknown at the deadline of a lost run', async () => {
     const store = memoryStore();
     const message = await request(undefined, { deadlineMs: BigInt(Date.now() - 9_500) });
     // What a killed process leaves behind.
-    const claim = vi.spyOn(store, 'setNew').mockResolvedValue(false);
+    const tool = mockTool(() => ok);
     vi.spyOn(store, 'get').mockImplementation(async (key) =>
-      key.startsWith('call:') ? '1' : null,
+      key.startsWith('started:') ? '1' : null,
     );
     expect(await codeOf(new ToolHost(services(db, { store })).execute(message, never))).toBe(
       Code.DeadlineExceeded,
     );
-    expect(claim).toHaveBeenCalled();
+    expect(tool).not.toHaveBeenCalled();
   });
 });
 

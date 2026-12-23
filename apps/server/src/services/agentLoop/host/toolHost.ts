@@ -22,15 +22,7 @@ import {
   sealContinuation,
   type ShellWait,
 } from './continuation';
-import {
-  handAnswer,
-  keepReply,
-  pollMs,
-  readReply,
-  replyTtlMs,
-  ToolExecution,
-  wait,
-} from './execution';
+import { handAnswer, keepReply, pollMs, readReply, ToolExecution, wait } from './execution';
 import {
   CHECK_SOURCES,
   checkContextSources,
@@ -75,9 +67,11 @@ interface PreparedCall {
   step: ToolStepFacts;
 }
 
-/** A claim lasts this long before the call starts, and a day without a deadline. */
+/** Who took a call has this long to start it. */
 const claimMs = 30_000;
 const dayMs = 24 * 60 * 60_000;
+/** After its deadline, a started call is remembered this long. Longer than any outage of Go. */
+const startedMs = 7 * dayMs;
 /** A cancelled tool gets this long to give its real result. */
 const settleMs = 10_000;
 const cancelPollMs = 10_000;
@@ -85,6 +79,7 @@ const cancelPollMs = 10_000;
 const answeredMs = 14 * 60_000;
 
 const claimKey = (id: string) => `call:${id}`;
+const startedKey = (id: string) => `started:${id}`;
 const cancelKey = (dispatchId: string) => `cancelled:${dispatchId}`;
 const clearedKey = (dispatchId: string) => `cleared:${dispatchId}`;
 
@@ -107,6 +102,21 @@ export class ToolHost {
     request: ExecuteToolRequest,
     signal: AbortSignal,
   ): AsyncGenerator<ExecuteToolEvent> {
+    try {
+      yield* this.serve(request, signal);
+    } catch (error) {
+      if (error instanceof ConnectError) throw error;
+      // A tool's own failure is a result. This is a lost database or Redis,
+      // and Go would take any other code for a refusal.
+      console.error('[AgentLoop] Cannot serve a tool call', error);
+      throw new ConnectError('Cannot serve the call now', Code.Unavailable);
+    }
+  }
+
+  private async *serve(
+    request: ExecuteToolRequest,
+    signal: AbortSignal,
+  ): AsyncGenerator<ExecuteToolEvent> {
     const { store } = this.services;
     const call = await this.prepare(request);
     if (request.identifier === INTERNAL_IDENTIFIER && request.apiName === CHECK_SOURCES) {
@@ -119,7 +129,10 @@ export class ToolHost {
     const deadlineMs = Number(request.deadlineMs);
     const resumed = call.continuation?.kind === 'mcp-open';
     const claimed =
-      !resumed && !this.running.has(id) && (await store.setNew(claimKey(id), '1', claimMs));
+      !resumed &&
+      !this.running.has(id) &&
+      (await store.get(startedKey(id))) === null &&
+      (await store.setNew(claimKey(id), '1', claimMs));
     if (claimed) {
       let accepted = false;
       try {
@@ -132,8 +145,9 @@ export class ToolHost {
         if (!accepted) await store.delete(claimKey(id));
       }
       if (!accepted) return;
-      await store.set(claimKey(id), '1', this.lifeOf(deadlineMs));
-      this.start(call);
+      // The claim can have run out while `Accepted` was on its way.
+      const life = Math.max(0, deadlineMs - Date.now()) + startedMs;
+      if (await store.setNew(startedKey(id), '1', life)) this.start(call);
     } else {
       yield acceptedEvent();
       if (resumed) await this.answerOpenCall(call);
@@ -181,11 +195,11 @@ export class ToolHost {
   private async followElsewhere(id: string, index: number, stop: AbortSignal) {
     const { store } = this.services;
     while (!stop.aborted) {
-      // In this order, because the claim outlives the reply.
       const claimed = await store.get(claimKey(id));
+      const started = await store.get(startedKey(id));
       const reply = await readReply(store, id, index);
       if (reply) return reply;
-      if (!claimed) throw new ConnectError('The tool did not start', Code.Unavailable);
+      if (!claimed && !started) throw new ConnectError('The tool did not start', Code.Unavailable);
       await wait(pollMs, stop);
     }
   }
@@ -196,9 +210,6 @@ export class ToolHost {
     for (const id of dispatchIds) await store.set(cancelKey(id), '1', dayMs);
     await store.publish(JSON.stringify({ cancel: dispatchIds }));
   }
-
-  private lifeOf = (deadlineMs: number) =>
-    Math.max(0, deadlineMs ? deadlineMs - Date.now() : dayMs) + replyTtlMs;
 
   private listen() {
     this.listening ??= this.services.store
