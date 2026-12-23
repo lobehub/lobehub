@@ -1,0 +1,196 @@
+import type {
+  AgentRunBinding,
+  AgentRunLineage,
+  AgentRunPlan,
+  AgentRunPrincipal,
+  AgentState,
+  DiscoveredAgentFiles,
+  RunAgentSnapshot,
+} from '@lobechat/agent-runtime';
+import type { LobeToolManifest, ToolSource } from '@lobechat/context-engine';
+import type { StepContextTodoItem } from '@lobechat/types';
+import { z } from 'zod';
+
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+
+import { open, seal } from './seal';
+
+/**
+ * What tools read about the run and no table keeps. This server fixes it when
+ * the turn starts. Everything the operation row holds is read from there.
+ */
+export interface ToolRunFacts {
+  acceptsImageToolErrorCard?: boolean;
+  /** Parts of the agent definition as it was when the turn started. */
+  agent?: Pick<
+    RunAgentSnapshot,
+    'agencyConfig' | 'chatConfig' | 'model' | 'preserveThinkingOverride' | 'provider'
+  >;
+  /** The device and working directory the turn started on. */
+  binding?: Pick<AgentRunBinding, 'device' | 'executionBinding'>;
+  disabledPluginIds?: string[];
+  evalContext?: NonNullable<AgentState['world']>['eval'];
+  /** Display names a group action may use instead of an agent ID. */
+  groupMembers?: Record<string, { name: string }>;
+  /** Paths of the instruction files the first request already shows. */
+  instructionPaths?: string[];
+  lineage?: AgentRunLineage;
+  /** Connections of the MCP tools, credentials included, by identifier. */
+  mcpParams?: Record<string, unknown>;
+  plan?: Pick<AgentRunPlan, 'eval' | 'execution' | 'skills'>;
+  principal?: AgentRunPrincipal;
+  projectId?: string;
+  tools: {
+    enabledIds: string[];
+    grantedIds?: string[];
+    /** Every tool the run knows, offered or not. */
+    knownIds: string[];
+    sources?: Record<string, ToolSource>;
+  };
+}
+
+/** What only the engine knows, because it changes from call to call. */
+export interface ToolStepFacts {
+  /** Skills the conversation activated so far. */
+  activatedSkills?: unknown[];
+  /** IDs of tools activated since the turn started, in order. */
+  activatedToolIds?: string[];
+  /** 1 for the first try. The same call is tried again after `retry`. */
+  attempt?: number;
+  /** Calls of this very tool in this turn, including this one. */
+  callIndex?: number;
+  /** Totals of the turn before this call, as stored on the operation. */
+  cost?: AgentState['cost'];
+  currentTodos?: StepContextTodoItem[];
+  /** The device in use, once it is not the one the turn started with. */
+  device?: AgentRunBinding['device'];
+  /** Whose device that is. Only read together with `device`. */
+  deviceScope?: 'personal' | 'workspace';
+  discoveredAgentFiles?: DiscoveredAgentFiles;
+  /** `batch` when the model asked for several server tools at once. */
+  mode: 'batch' | 'single';
+  model: string;
+  provider: string;
+  todoCallStreak?: number;
+  usage?: AgentState['usage'];
+}
+
+/** `ExecuteToolRequest.runtime_json`. */
+export interface ToolRuntime {
+  /** `sealToolRun`, sent with the turn and returned unread. */
+  run: string;
+  step: ToolStepFacts;
+}
+
+const object = z.record(z.string(), z.unknown());
+const runtimeSchema = z.object({
+  run: z.string().min(1),
+  step: z.looseObject({
+    activatedSkills: z.array(z.unknown()).optional(),
+    activatedToolIds: z.array(z.string()).optional(),
+    attempt: z.number().int().positive().optional(),
+    callIndex: z.number().int().positive().optional(),
+    cost: object.optional(),
+    currentTodos: z.array(object).optional(),
+    device: object.optional(),
+    deviceScope: z.enum(['personal', 'workspace']).optional(),
+    discoveredAgentFiles: z
+      .looseObject({
+        deviceId: z.string(),
+        dirs: z.array(z.string()),
+        instructionPaths: z.array(z.string()),
+        skills: z.array(object),
+      })
+      .optional(),
+    mode: z.enum(['single', 'batch']),
+    model: z.string(),
+    provider: z.string(),
+    todoCallStreak: z.number().int().nonnegative().optional(),
+    usage: object.optional(),
+  }),
+});
+
+/** The part of the previous engine's state that its tool transport reads. */
+export function toolRunFacts(state: Partial<AgentState>): ToolRunFacts {
+  const { binding, host, operationToolSet, origin, plan, principal, world } = state;
+  const manifests: Record<string, LobeToolManifest & { mcpParams?: unknown }> = {
+    ...operationToolSet?.manifestMap,
+    ...operationToolSet?.deferredManifestMap,
+  };
+  const members = (world?.group as { agentMap?: Record<string, { name: string }> } | undefined)
+    ?.agentMap;
+
+  return {
+    acceptsImageToolErrorCard: host?.acceptsImageToolErrorCard,
+    agent: world?.agent && {
+      agencyConfig: world.agent.agencyConfig,
+      chatConfig: world.agent.chatConfig,
+      model: world.agent.model,
+      preserveThinkingOverride: world.agent.preserveThinkingOverride,
+      provider: world.agent.provider,
+    },
+    binding: binding && { device: binding.device, executionBinding: binding.executionBinding },
+    disabledPluginIds: world?.disabledPluginIds,
+    evalContext: world?.eval,
+    groupMembers:
+      members &&
+      Object.fromEntries(Object.entries(members).map(([id, { name }]) => [id, { name }])),
+    instructionPaths: world?.projectInstructions?.flatMap((file) => (file.path ? [file.path] : [])),
+    lineage: origin?.lineage,
+    mcpParams: Object.fromEntries(
+      Object.entries(manifests).flatMap(([id, { mcpParams }]) =>
+        mcpParams ? [[id, mcpParams]] : [],
+      ),
+    ),
+    plan: plan && {
+      eval: plan.eval,
+      execution: plan.execution,
+      skills: plan.skills && {
+        ...plan.skills,
+        // Tools look a skill up by name. Its text is read where it is stored.
+        skills: plan.skills.skills?.map(({ content: _content, ...skill }: any) => skill),
+      },
+    },
+    principal,
+    projectId: origin?.projectId,
+    tools: {
+      enabledIds: operationToolSet?.enabledToolIds ?? [],
+      grantedIds: operationToolSet?.grantedToolIds,
+      knownIds: Object.keys(manifests),
+      sources: operationToolSet?.sourceMap,
+    },
+  };
+}
+
+/** The definition Go stores. The connection stays in the sealed part. */
+export const withoutConnection = <T extends { mcpParams?: unknown }>({
+  mcpParams: _connection,
+  ...manifest
+}: T) => manifest;
+
+const context = (deployment: LoopDeployment, turnId: string) => [
+  'tool-run',
+  deployment.LOOP_DEPLOYMENT_ID,
+  turnId,
+];
+
+/**
+ * The value `ToolRuntime.run` carries. Sealed, because it states who the run
+ * acts for and what it may do, and this server must not take that from a
+ * request.
+ */
+export async function sealToolRun(deployment: LoopDeployment, turnId: string, facts: ToolRunFacts) {
+  return Buffer.from(await seal(context(deployment, turnId), facts)).toString('base64');
+}
+
+export async function openToolRuntime(
+  deployment: LoopDeployment,
+  turnId: string,
+  json: string,
+): Promise<{ run: ToolRunFacts; step: ToolStepFacts }> {
+  const { run, step } = runtimeSchema.parse(JSON.parse(json));
+  return {
+    run: await open<ToolRunFacts>(context(deployment, turnId), Buffer.from(run, 'base64')),
+    step: step as unknown as ToolStepFacts,
+  };
+}

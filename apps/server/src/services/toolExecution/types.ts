@@ -1,6 +1,11 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { type LobeChatDatabase } from '@lobechat/database';
-import type { McpElicitationContinuation } from '@lobechat/mcp-elicitation';
+import type {
+  McpElicitationCheckpoint,
+  McpElicitationContinuation,
+  McpElicitationHost,
+} from '@lobechat/mcp-elicitation';
+import type { McpElicitationRequest } from '@lobechat/mcp-elicitation/types';
 import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentResult,
@@ -179,6 +184,22 @@ export interface RunAgentFiles {
   knownDirs: string[];
   /** Every skill name in the run's pool, so a discovered skill never shadows one. */
   skillNames: string[];
+}
+
+/** What an MCP call needs to go on once the user has answered. */
+export interface McpQuestion {
+  checkpoint: McpElicitationCheckpoint;
+  /** Fingerprint of the connection. The answer only goes to the same one. */
+  connectionBinding: string;
+  deadline: number;
+  requests: Record<string, McpElicitationRequest>;
+}
+
+export interface McpInteraction {
+  /** Answers a server that asks while its own call is still open. */
+  host: (deadline: number) => McpElicitationHost;
+  /** The call ended with a question. It is made again with the answer. */
+  suspend: (question: McpQuestion) => void;
 }
 
 export interface ToolExecutionContext {
@@ -364,6 +385,11 @@ export interface ToolExecutionContext {
    */
   localSandboxNetwork?: boolean;
   mcpContinuation?: McpElicitationContinuation;
+  /**
+   * Set when the caller keeps a waiting MCP call itself. Nothing about the
+   * question is then written to the tool message or the interventions.
+   */
+  mcpInteraction?: McpInteraction;
   memoryEffort?: string;
   memoryEmbeddingRuntime?: ToolExecutionMemoryEmbeddingRuntime;
   /** Memory tool permission from agent chat config */

@@ -369,8 +369,13 @@ export class ToolExecutionService {
       };
     }
 
+    const interaction = context.mcpInteraction;
     const elicitationService =
-      context.serverDB && context.userId && context.operationId && context.assistantMessageId
+      !interaction &&
+      context.serverDB &&
+      context.userId &&
+      context.operationId &&
+      context.assistantMessageId
         ? new McpElicitationService(
             context.serverDB,
             context.userId,
@@ -609,7 +614,8 @@ export class ToolExecutionService {
           timeoutMs: Math.max(1, deadline - Date.now()),
           continuation: context.mcpContinuation,
           host:
-            elicitationService && identity
+            interaction?.host(deadline) ??
+            (elicitationService && identity
               ? {
                   request: async (request, requestContext) => {
                     return elicitationService
@@ -617,7 +623,7 @@ export class ToolExecutionService {
                       .request(request, requestContext);
                   },
                 }
-              : undefined,
+              : undefined),
         },
       });
 
@@ -639,18 +645,31 @@ export class ToolExecutionService {
         success: result?.success !== false,
       };
     } catch (error) {
-      if (error instanceof McpInputRequiredError && elicitationService && identity) {
+      if (
+        error instanceof McpInputRequiredError &&
+        (interaction || (elicitationService && identity))
+      ) {
         const entries = Object.entries(error.checkpoint.inputRequired.inputRequests ?? {});
         const requests: Record<string, ElicitRequestParams> = Object.fromEntries(
           entries.map(([key, request]) => [key, request.params as ElicitRequestParams]),
         );
-        const pending = await elicitationService.open(identity, {
+        const question = {
           checkpoint: error.checkpoint,
           connectionBinding: mcpConnectionBinding(mcpParams, mcpConnectorAccount),
           deadline,
-          legacy: false,
           requests,
-        });
+        };
+        if (interaction) {
+          interaction.suspend(question);
+          return {
+            content: '',
+            deferred: true,
+            state: { status: 'pending', toolMessageId },
+            success: true,
+            toolMessageId,
+          };
+        }
+        const pending = await elicitationService!.open(identity!, { ...question, legacy: false });
         return {
           content: '',
           deferred: true,
@@ -837,7 +856,7 @@ export class ToolExecutionService {
       !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
-      context.operationId && context.assistantMessageId
+      !context.mcpInteraction && context.operationId && context.assistantMessageId
         ? {
             apiName,
             assistantMessageId: context.assistantMessageId,

@@ -1,0 +1,51 @@
+// @vitest-environment node
+import Redis from 'ioredis';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+import { type HostStore, memoryStore, redisStore } from './loopHost';
+
+/**
+ * Both stores have to behave the same. The Redis half is skipped unless
+ * `LOOP_HOST_REAL_REDIS_URL` points at a disposable database.
+ */
+const url = process.env.LOOP_HOST_REAL_REDIS_URL;
+const deployment = `test-${Date.now()}`;
+const redis = url ? new Redis(url) : undefined;
+
+afterAll(async () => {
+  if (!redis) return;
+  const keys = await redis.keys(`loop:host:${deployment}:*`);
+  if (keys.length) await redis.del(...keys);
+  redis.disconnect();
+});
+
+const stores: [string, (() => HostStore) | undefined][] = [
+  ['memory', memoryStore],
+  ['Redis', redis && (() => redisStore(redis, deployment))],
+];
+describe.each(stores)('loop host store in %s', (_name, open) => {
+  it.skipIf(!open)('claims a key once until it expires or is deleted', async () => {
+    const store = open!();
+    expect(await store.setNew('claim', 'a', 150)).toBe(true);
+    expect(await store.setNew('claim', 'b', 150)).toBe(false);
+    expect(await store.get('claim')).toBe('a');
+    await vi.waitFor(async () => expect(await store.get('claim')).toBeNull());
+    expect(await store.setNew('claim', 'b', 60_000)).toBe(true);
+    await store.delete('claim');
+    expect(await store.get('claim')).toBeNull();
+    await store.set('claim', 'c', 60_000);
+    await store.set('claim', 'd', 60_000);
+    expect(await store.get('claim')).toBe('d');
+    await store.delete('claim');
+  });
+
+  it.skipIf(!open)('sends a message to every subscriber', async () => {
+    const store = open!();
+    const other = open === memoryStore ? store : open!();
+    const got: string[] = [];
+    await store.subscribe((message) => got.push(`1 ${message}`));
+    await other.subscribe((message) => got.push(`2 ${message}`));
+    await store.publish('stop');
+    await vi.waitFor(() => expect(got.sort()).toEqual(['1 stop', '2 stop']));
+  });
+});

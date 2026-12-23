@@ -1,0 +1,93 @@
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+
+import {
+  type DeferredSchema,
+  ExecuteToolEventSchema,
+} from '@/server/modules/AgentLoop/proto/host_pb';
+import type { ToolResultSchema } from '@/server/modules/AgentLoop/proto/signal_pb';
+
+import type { McpInputRequest } from './question';
+import type { MemberAnchor, ToolRowChanges } from './toolRow';
+import type { ToolRunReply } from './toolRun';
+
+/** `ToolResult.metadata_json`. */
+export interface ToolReplyMetadata {
+  aborted?: boolean;
+  anchors?: MemberAnchor[];
+  attempts?: number;
+  cost?: number;
+  deviceExecutionTime?: number;
+  executionTime?: number;
+  metadata?: Record<string, unknown>;
+  resultBlocked?: boolean;
+  workRegistration?: unknown;
+}
+
+/** `Deferred.request_json`. */
+export interface DeferredRequest {
+  anchors?: MemberAnchor[];
+  metadata?: Record<string, unknown>;
+  request?: McpInputRequest;
+  state?: Record<string, unknown>;
+}
+
+/** Undefined for an object without content, so that only existing keys are sent. */
+const filled = <T extends object>(value: T | undefined) =>
+  value && Object.values(value).some((item) => item !== undefined) ? value : undefined;
+
+const encode = (value: unknown) => (value == null ? '' : JSON.stringify(value));
+
+export const acceptedEvent = () =>
+  create(ExecuteToolEventSchema, { kind: { case: 'accepted', value: {} } });
+
+export function resultEvent(
+  dispatchId: string,
+  startedAtMs: number,
+  reply: Omit<ToolRunReply, 'row'> & { row?: ToolRowChanges },
+  materialsPatch?: Record<string, unknown>,
+) {
+  const { aborted, attempts, cost, result, resultBlocked, row } = reply;
+  const metadata: ToolReplyMetadata = {
+    aborted,
+    anchors: row?.anchors.length ? row.anchors : undefined,
+    attempts,
+    cost,
+    deviceExecutionTime: result.deviceExecutionTime,
+    executionTime: result.executionTime,
+    metadata: filled(row?.metadata),
+    resultBlocked: resultBlocked || undefined,
+    workRegistration: result.workRegistration,
+  };
+  const value: MessageInitShape<typeof ToolResultSchema> = {
+    content: result.content ?? '',
+    dispatchId,
+    errorJson: encode(result.error),
+    finishedAtMs: BigInt(Date.now()),
+    materialsPatchJson: encode(filled(materialsPatch)),
+    metadataJson: encode(metadata),
+    startedAtMs: BigInt(startedAtMs),
+    stateJson: encode(result.state),
+    stop: result.stop === true,
+    success: result.success,
+  };
+  return create(ExecuteToolEventSchema, { kind: { case: 'result', value } });
+}
+
+export function deferredEvent({
+  request,
+  row,
+  ...value
+}: Omit<MessageInitShape<typeof DeferredSchema>, '$typeName' | 'requestJson'> & {
+  request?: McpInputRequest;
+  row?: ToolRowChanges;
+}) {
+  const body: DeferredRequest = {
+    anchors: row?.anchors.length ? row.anchors : undefined,
+    metadata: filled(row?.metadata),
+    request,
+    state: filled(row?.state),
+  };
+  return create(ExecuteToolEventSchema, {
+    kind: { case: 'deferred', value: { ...value, requestJson: encode(filled(body)) } },
+  });
+}

@@ -165,7 +165,7 @@ export type CompleteDeferredShellOutcome =
  * parked and gave up waiting — not that the command failed. The shell id lets
  * the model check on it (or kill it) instead of assuming the work was undone.
  */
-const timeoutContent = (commandId?: string, timeoutMs?: number): string => {
+export const timeoutContent = (commandId?: string, timeoutMs?: number): string => {
   const minutes = Math.round((timeoutMs ?? 0) / 60_000) || undefined;
   const waited = minutes ? `${minutes} minutes` : 'the configured wait';
   const shell = commandId ? ` (shell_id: ${commandId})` : '';
