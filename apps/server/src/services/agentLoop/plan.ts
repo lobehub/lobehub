@@ -12,7 +12,12 @@ import { AiModelModel } from '@/database/models/aiModel';
 import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
-import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
+import {
+  type BranchHead,
+  branchHead,
+  initialBranch,
+  writeBranch,
+} from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   type GatewayRoute,
@@ -574,6 +579,9 @@ export async function reserveBranch(
   turnId: string,
   threadId?: string | null,
   expectedHistoryRev?: number,
+  // Saves the reservation together with other changes to the locked row.
+  save = (next: BranchHead, current: BranchHead | null) =>
+    writeBranch(db, owner, topicId, threadId, current, next),
 ) {
   const current = await branchHead(db, owner, topicId, threadId, true);
   const row = current ?? initialBranch();
@@ -590,7 +598,7 @@ export async function reserveBranch(
     generation: row.generation + 1,
     historyRev: row.historyRev + 1,
   };
-  if (!(await writeBranch(db, owner, topicId, threadId, current, next)))
+  if (!(await save(next, current)))
     throw new TRPCError({ code: 'CONFLICT', message: 'Branch changed.' });
   return next;
 }

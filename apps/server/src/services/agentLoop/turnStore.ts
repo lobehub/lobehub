@@ -38,20 +38,24 @@ import { loadActions } from './actionState';
 import { freezeSettlement, markSettled } from './admission';
 import { reserveAttempt } from './attempts';
 import { scheduleWait } from './deadlines';
+import { pendingEvent } from './delivery';
 import { connection, records } from './execution';
 import { readTool } from './execution/toolRequests';
 import { releaseWait, waitDigest } from './execution/waits';
+import { ensureAssistant } from './history';
 import { readHistory } from './historySnapshot';
 import { turnHistory } from './loadSpine';
 import { releasePrefix } from './modelInput';
 import { closeIfRevoked, writeOutcome } from './outcome';
 import { parkedView } from './parkedView';
+import { deliverOutcomeSoon } from './promptDelivery';
 import { refreshPlan } from './sourceRefresh';
 import { PlanChanged } from './sources';
 import {
   assertEpoch,
   assertRevision,
   attemptIdFor,
+  closedByHost,
   conflict,
   encode,
   fenced,
@@ -73,6 +77,7 @@ import {
   writeState,
 } from './transaction';
 import { saveWait } from './waitRecovery';
+import { peek } from './work';
 
 const slotRenewalMs = 75_000;
 function usesSlot({ row, state }: LockedTurn) {
@@ -514,7 +519,14 @@ export class TurnStore {
   }
 
   async dispatch(input: StreamModelRequest) {
-    const reserved = await this.locked(input.turnId, (turn) => reserveAttempt(turn, input));
+    const reserved = await this.locked(input.turnId, async (turn) => {
+      const attempt = await reserveAttempt(turn, input);
+      // Let a page opened during this request find the answer it will fill.
+      const n = input.iterationNo;
+      if (attempt?.plan && n > 1 && n === (turn.state.completedIteration ?? 0) + 1)
+        await ensureAssistant(turn, n);
+      return attempt;
+    });
     if (!reserved) throw new PlanChanged();
     return reserved;
   }
@@ -609,15 +621,17 @@ export class TurnStore {
       },
     );
     releasePrefix(request);
-    if (!committed) {
-      await this.settle(turnId);
-      revoked();
-    }
+    // The outcome is durable and its settlement is queued. Billing trouble
+    // must not make the worker treat a confirmed Commit as failed.
+    await this.settle(turnId).catch(() =>
+      console.warn('[AgentLoop] Settlement deferred', { turnId }),
+    );
+    if (committed) deliverOutcomeSoon(this.db, this.deployment, turnId, committed);
+    if (!committed) revoked();
     if (startedAtMs !== undefined) {
       hostSpan('turn.wall', startedAtMs, Date.now());
       hostSpan('turn.wait', 0, committed.waitDurationMs);
     }
-    await this.settle(turnId);
     return create(CommitResponseSchema, {
       committedRevision: BigInt(committed.historyRev),
       summaryJson: committed.summaryJson,
@@ -625,6 +639,29 @@ export class TurnStore {
       pendingCount: BigInt(committed.pendingCount),
       epoch: BigInt(committed.epoch),
     });
+  }
+
+  /** The worker retires only turns it committed. Remove what it still holds for
+   * a turn the host closed, once every effect of that end has been delivered:
+   * retirement drops the deliveries that remain. */
+  async retireClosed(turnId: string) {
+    const { state } = await readTurn(this.db, this.deployment, turnId);
+    if (!closedByHost(state)) return;
+    const { dispatch, execution } = connection(this.db);
+    for (const kind of ['settle', 'hook', 'child-complete', 'cancel-children', 'final'] as const) {
+      const { eventId } = pendingEvent(turnId, state, kind);
+      if (await peek(this.db, kind === 'settle' ? 'settlement' : 'delivery', turnId, eventId))
+        throw new ConnectError('Turn effects are pending', Code.Unavailable);
+    }
+    const runtime = await dispatch.inspect({ turnId });
+    // Another worker may still pick the turn up, learn that it is settled and
+    // retire it normally.
+    if (runtime.found && ['notifying', 'done'].includes(runtime.phase)) return;
+    if (runtime.found && runtime.phase !== 'rejected')
+      throw new ConnectError('Turn is still owned', Code.Unavailable);
+    // Never reuse the deletion override. The execution service checks
+    // the phase, epoch and concurrent source cleanup atomically.
+    await execution.retire({ turnId, throughEpoch: runtime.epoch, abandoned: true });
   }
 
   async settle(turnId: string) {
@@ -658,16 +695,7 @@ export class TurnStore {
       )
         fenced();
       if (current.state.branchId) await markSettled(current.db, row.id);
-      if (missing) {
-        // Never reuse the deletion override. The execution service checks
-        // the phase, epoch and concurrent source cleanup atomically.
-        await connection(current.db).execution.retire({
-          turnId,
-          throughEpoch: current.runtime?.epoch ?? 0n,
-          abandoned: true,
-        });
-        return;
-      }
+      if (missing) return;
       await writeState(current, { ...current.state, pending: false });
     });
   }

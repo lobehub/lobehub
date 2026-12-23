@@ -1,18 +1,20 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { and, eq, lt, sql } from 'drizzle-orm';
 
+import { closeTurnReviews } from '@/database/models/agentTurn/approvals';
 import { agentOperations as op, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
-import { startTurn } from './delivery';
+import { abortOperationCards } from '../agentRuntime/abortOperationCards';
+import { finishChildThread } from './childThread';
+import { enqueue, startTurn } from './delivery';
 import { bindRuntime } from './execution';
 import { UnrecoverableLaunchError } from './planProjection';
-import { loopState, operationLink } from './state';
+import { type LoopState, loopState, operationLink } from './state';
 import { decisionPage, deliverDecision, pendingDecisions } from './successor';
 import { lockBranch } from './transaction';
-import { schedule } from './work';
 
 const size = 24;
 type Cursor = { at: string; id: string };
@@ -72,14 +74,18 @@ async function markMissing(
       type: 'ServerAgentRuntimeError',
       message: 'Execution state is unavailable. The request was not replayed.',
     };
-    // A lost execution namespace has no sealed worker to release the slot
-    // and fee. Register a durable retry before finishing. The consumer locks
-    // this row again and never pays out an uncommitted terminal transition.
-    await schedule(inner, 'settlement', {
-      kind: 'settle',
-      eventId: 'execution-missing:' + id,
-      turnId: id,
-    });
+    const closed: LoopState = {
+      ...state,
+      commitId: 'execution-missing',
+      finishReason: 'interrupted',
+      phase: 'committed',
+    };
+    // A lost execution namespace has no sealed worker to release the slot and
+    // fee, or to report the end. Register durable retries before finishing.
+    // Their consumers never act on an uncommitted terminal transition.
+    for (const kind of ['settle', 'hook', 'cancel-children', 'final', 'retire'] as const)
+      await enqueue(inner, id, closed, kind);
+    if (state.child) await enqueue(inner, id, closed, 'child-complete');
     const processingTimeMs = Math.max(
       0,
       Math.min(2147483647, row.updatedAt.getTime() - (row.startedAt ?? row.createdAt).getTime()),
@@ -95,15 +101,27 @@ async function markMissing(
         updatedAt: now,
         metadata: {
           ...row.metadata,
-          loop: operationLink({
-            ...state,
-            commitId: 'execution-missing',
-            finishReason: 'interrupted',
-          }),
+          loop: operationLink(closed),
         },
       })
       .where(eq(op.id, id));
+    // The tool records may be gone. The approvals and cards they asked for are
+    // permanent rows, and nobody is left to act on an answer.
+    await closeTurnReviews(inner, id);
+    if (state.child)
+      await finishChildThread({ db: inner, row, state }, 'error', now, row.model, {
+        totalLlmCalls: row.llmCalls ?? 0,
+        totalToolCalls: row.toolCalls ?? 0,
+        totalTokens: row.totalTokens ?? 0,
+        totalCost: row.totalCost ?? 0,
+      });
     if (row.topicId) {
+      await abortOperationCards(inner, {
+        operationId: id,
+        topicId: row.topicId,
+        userId: row.userId,
+        workspaceId: row.workspaceId ?? undefined,
+      });
       await inner
         .update(messages)
         .set({ content: '', error, updatedAt: now })

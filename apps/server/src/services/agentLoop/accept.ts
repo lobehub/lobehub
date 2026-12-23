@@ -1,4 +1,3 @@
-import { create } from '@bufbuild/protobuf';
 import { type ExecAgentResult, readChannelRun, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -13,7 +12,6 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
-import { ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { isSelfLearningEnabledInPreference } from '@/server/services/agentSignal/featureGate';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
@@ -36,6 +34,7 @@ import { negotiate, requireFeatures } from './capabilities';
 import { channelBinding, senderScope } from './channelBinding';
 import { bindChild, constrainChildPlan } from './childPolicy';
 import { createChildThread } from './childThread';
+import { planVerification } from './completionEffects';
 import { deliver } from './delivery';
 import { projectDeviceLookup } from './deviceDiscovery';
 import { bindEpoch, bindRuntime, records } from './execution';
@@ -44,7 +43,7 @@ import { operationModelConfig } from './frozenContext';
 import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
 import { launchSourceDigest } from './launchSource';
-import { writeOutcome } from './outcome';
+import { assertRouteDelivery, requestFields } from './operationFields';
 import { buildPlan, prepareSelection, reserveBranch, setSignalCapture, storePlan } from './plan';
 import { planServices } from './planServices';
 import { resolveRelay } from './sender';
@@ -52,6 +51,7 @@ import { type LoopState, loopState, operationLink, sha256 } from './state';
 import { allowedParent, createTurnThread, readThread } from './threadScope';
 import { setTraceDestination } from './traceDestination';
 import { assertStillAuthorized, readTurn, withLockedTurn, writeState } from './transaction';
+import { failHostStart } from './unstarted';
 import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
 
@@ -269,7 +269,7 @@ export async function acceptLoopTurn(
       ...(params.historyRev === undefined ? [] : [params.historyRev]),
     ]),
   );
-  const afterCommit: (() => void)[] = [];
+  const afterCommit: (() => unknown)[] = [];
   const slotMode = resolveRunSlotPolicy(
     { ...params, parentMessageId: undefined, resume: false },
     { agentConfig, workspaceId },
@@ -443,6 +443,7 @@ export async function acceptLoopTurn(
           );
           return {
             createdThreadId: newThread ? (existing.threadId ?? undefined) : undefined,
+            hasHooks: false,
             startPending: false,
             assistantMessageId: state.assistantMessageId,
             createdAt: existing.createdAt,
@@ -690,6 +691,29 @@ export async function acceptLoopTurn(
             operationId,
             appContext?.threadId,
             preview?.historyRev ?? params.historyRev,
+            child || appContext?.threadId
+              ? undefined
+              : async (next) => {
+                  // One write claims the branch and shows the topic as running.
+                  const [saved] = await topicModel.updateMetadata(
+                    turn.topicId,
+                    {
+                      harness: 'go-v1',
+                      runningOperation: {
+                        assistantMessageId: turn.assistantMessageId,
+                        engine: 'go-v1',
+                        generation: next.generation,
+                        turnId: operationId,
+                        heteroType: external?.head.agentType ?? null,
+                        operationId,
+                        scope: appContext?.scope ?? undefined,
+                        startedAt: startedAt.toISOString(),
+                      },
+                    },
+                    { loopBranch: next, status: 'running' },
+                  );
+                  return !!saved;
+                },
           ));
         const { history, plan, sources } = await buildPlan(
           {
@@ -709,6 +733,7 @@ export async function acceptLoopTurn(
           selection.plan,
         );
         if (child) await constrainChildPlan(plan, child);
+        assertRouteDelivery(params, { agentId: resolvedAgentId, userId, workspaceId }, plan);
         if (!profile) conflict();
         const agentSignals = !external && optedIn;
         setSignalCapture(plan, profile.supported, agentSignals);
@@ -726,7 +751,7 @@ export async function acceptLoopTurn(
           agentShare,
           hasHooks: hostContext ? true : undefined,
           webhookWake: webhook?.grant,
-          startPending: params.onOperationCreated || hostContext ? true : undefined,
+          startPending: params.onOperationCreated ? true : undefined,
           trigger: turn.requestTriggerMetadata.trigger,
           billingAgentId: child?.billingAgentId ?? resolvedAgentId,
           branchId: branch.id,
@@ -755,10 +780,16 @@ export async function acceptLoopTurn(
           pending: true,
           phase: 'queued',
         };
+        const fields = requestFields(
+          { ...params, appContext },
+          operationId,
+          turn.topicEditingGroupId,
+        );
         const values = {
           agentId: resolvedAgentId,
+          maxSteps: fields.maxSteps,
           appContext: {
-            scope: appContext?.scope,
+            ...fields.appContext,
             ...(channel && { channelBinding: channel }),
             sourceMessageId: userMessageId,
             sourceBinding: sourceBinding({
@@ -776,7 +807,7 @@ export async function acceptLoopTurn(
           chatGroupId: appContext?.groupId,
           workspaceId,
           id: operationId,
-          metadata: { ...existing?.metadata, loop: operationLink(state) },
+          metadata: { ...existing?.metadata, ...fields.metadata, loop: operationLink(state) },
           parentOperationId: child?.child.parentTurn,
           model: turn.model,
           modelRuntimeConfig: operationModelConfig(plan, turn.model, turn.provider),
@@ -816,27 +847,15 @@ export async function acceptLoopTurn(
             agentId: resolvedAgentId,
             topicId: turn.topicId,
           });
-        const eventId = state.startPending ? undefined : operationId;
-        if (!initialLoop && !child && !appContext?.threadId) {
-          const [saved] = await topicModel.updateMetadata(
-            turn.topicId,
-            {
-              harness: 'go-v1',
-              runningOperation: {
-                assistantMessageId: turn.assistantMessageId,
-                engine: 'go-v1',
-                generation: branch.generation,
-                turnId: operationId,
-                heteroType: external?.head.agentType ?? null,
-                operationId,
-                scope: appContext?.scope ?? undefined,
-                startedAt: startedAt.toISOString(),
-              },
-            },
-            { status: 'running' },
+        if (input.operationTaskId)
+          afterCommit.push(() =>
+            planVerification(deps.db, {
+              ...values,
+              workspaceId: workspaceId ?? null,
+              parentOperationId: values.parentOperationId ?? null,
+            }),
           );
-          if (!saved) conflict();
-        }
+        const eventId = state.startPending ? undefined : operationId;
         await grant.bind(
           db,
           {
@@ -850,6 +869,7 @@ export async function acceptLoopTurn(
         );
         return {
           createdThreadId,
+          hasHooks: state.hasHooks,
           startPending: state.startPending,
           assistantMessageId: turn.assistantMessageId,
           createdAt: operation.createdAt,
@@ -866,9 +886,11 @@ export async function acceptLoopTurn(
   );
   runSlot.handedOff = true;
   runFee.handedOff = true;
+  // The sealed copy is already stored, so reconciliation can start this turn
+  // without its admitting process. Only a callback has to finish here first.
+  if (accepted.hasHooks) registerLocalHooks(operationId, params.hooks);
   if (accepted.startPending) {
     try {
-      registerLocalHooks(operationId, params.hooks);
       await params.onOperationCreated?.(operationId);
       accepted.eventId = await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
         if (!turn.state.startPending || turn.state.phase !== 'queued') conflict();
@@ -876,17 +898,7 @@ export async function acceptLoopTurn(
         return operationId;
       });
     } catch (error) {
-      await withLockedTurn(deps.db, deployment, operationId, async (turn) => {
-        if (!turn.state.startPending || turn.state.phase !== 'queued') return;
-        await writeOutcome(
-          turn,
-          create(ModelResultSchema, {
-            errorMessage: 'Host callback failed',
-            finishReason: 'error',
-          }),
-          { commitDigest: sha256(operationId), commitId: 'host-start-failed' },
-        );
-      });
+      await failHostStart(deps.db, deployment, operationId);
       throw error;
     }
   }

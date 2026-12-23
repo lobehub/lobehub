@@ -14,6 +14,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { readOutput } from './attemptOutput';
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { messageScope } from './spineRows';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
@@ -172,6 +173,7 @@ export async function saveAssistant(
     if (existing.attempt !== logicalId || existing.turnId !== row.id) fenced();
     if (!final || existing.final) return id;
   }
+  const output = attempt?.hasOutput ? await readOutput(db, row.id, run.attemptId) : undefined;
   const usage = attempt?.usage ?? parseUsage(run.usage);
   const tools: ChatToolPayload[] = response.toolCalls.map((call) => {
     const tool = plan?.tools.find((item) => item.name === call.name);
@@ -205,12 +207,7 @@ export async function saveAssistant(
     },
     ...(events.length > 0 && { loopNotifications: true }),
     ...(final && { loopHistoryRev: state.historyRev + 1 }),
-    ...(final?.work && {
-      work: {
-        rootOperationId: state.child?.parentTurn ?? row.id,
-        userMessageId: row.appContext?.sourceMessageId,
-      },
-    }),
+    ...(final?.work && { work: workAnchor(turn) }),
     loopRoute: response.routeRef || plan?.route?.routeRef,
   };
   const reparent =
@@ -224,12 +221,16 @@ export async function saveAssistant(
       content:
         stopped && !response.content && !response.reasoning && !tools.length && !run.fileIds.length
           ? undefined
-          : response.content,
+          : (output?.content ?? response.content),
       tools: tools.length ? tools : null,
       ...(reparent && { parentId: state.tailMessageId, createdAt: new Date() }),
       reasoning:
-        response.reasoning || response.signature
-          ? { content: response.reasoning, signature: response.signature || undefined }
+        response.reasoning || response.signature || output?.reasoning
+          ? {
+              content: response.reasoning,
+              signature: response.signature || undefined,
+              ...output?.reasoning,
+            }
           : null,
       search: run.searchJson ? GroundingSearchSchema.parse(object(run.searchJson)) : undefined,
       error: final?.error ?? null,
@@ -240,7 +241,8 @@ export async function saveAssistant(
       updatedAt: new Date(),
     })
     .where(answerWhere(turn, id));
-  await attachFiles(turn, id, run.fileIds);
+  // Ordered parts already place each picture, like the previous engine does.
+  if (!output?.content) await attachFiles(turn, id, run.fileIds);
   if (!existing.turnId || n > (turn.state.completedIteration ?? 0))
     await writeState(turn, {
       ...turn.state,
@@ -251,6 +253,11 @@ export async function saveAssistant(
   return id;
 }
 
+const workAnchor = ({ row, state }: LockedTurn) => ({
+  rootOperationId: state.child?.parentTurn ?? row.id,
+  userMessageId: row.appContext?.sourceMessageId,
+});
+
 // A Commit only projects the last unfinished answer. Adopted user messages
 // and accepted tools already have permanent, individually addressable rows.
 export async function persistHistory(
@@ -259,6 +266,7 @@ export async function persistHistory(
   plan: Plan | undefined,
   evidence: Evidence | undefined,
   error: unknown,
+  usedTools = false,
 ) {
   const { db, state, row } = turn;
   if (!row.topicId || !row.appContext?.sourceMessageId) return;
@@ -278,11 +286,19 @@ export async function persistHistory(
   const completed = state.completedIteration ?? 0;
   if (last && last.iterationNo < completed) fenced();
   const pendingPlaceholder = (state.placeholderIteration ?? 1) > completed;
-  const hasWork =
-    !!result.actions.length || result.runs.some((run) => run.response?.toolCalls.length);
   const notice = policyNotice(result.finishReason);
-  if (completed && !pendingPlaceholder && (!last || last.iterationNo === completed) && !notice)
+  if (completed && !pendingPlaceholder && (!last || last.iterationNo === completed) && !notice) {
+    // Looking for follow-ups saves the answer before it is known to be the last.
+    const id = answerId(turn, completed);
+    if (usedTools && state.tailMessageId === id && !last?.response?.toolCalls.length)
+      await db
+        .update(messages)
+        .set({
+          metadata: sql`coalesce(${messages.metadata},'{}'::jsonb)||${JSON.stringify({ work: workAnchor(turn) })}::jsonb`,
+        })
+        .where(answerWhere(turn, id));
     return state.tailMessageId;
+  }
   // A proposal cut off by policy has no registered tool or durable card.
   // Leave the immutable model response intact for the diagnostic transcript.
   const blocked = !!notice && !!last?.response?.toolCalls.length && !last.actionIds.length;
@@ -311,7 +327,7 @@ export async function persistHistory(
         });
   return saveAssistant(turn, run, plan, evidence, {
     error,
-    work: hasWork,
+    work: usedTools,
     reason: result.finishReason,
   });
 }

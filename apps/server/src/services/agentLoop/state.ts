@@ -146,6 +146,13 @@ export type LockedTurn = {
   row: AgentTurnHead;
   state: LoopState;
 };
+export const neverStarted = ({ runtime, state }: LockedTurn) =>
+  !runtime?.found && !state.epoch && state.phase === 'queued';
+// The host ended these turns itself: no worker took them, or it rejects them. It
+// never confirms a Commit, so nothing may wait for that confirmation.
+export const closedByHost = (state: LoopState) =>
+  state.phase === 'committed' &&
+  (!state.epoch || !!state.accessRevoked || state.commitId === 'execution-missing');
 export type Scope = { userId: string; workspaceId?: string | null };
 // The operation survives the execution namespace. It never owns the
 // command stream, mutable lease, pending work, plan or tool receipts.

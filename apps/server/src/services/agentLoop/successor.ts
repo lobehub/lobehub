@@ -31,6 +31,7 @@ import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { startTurn } from './delivery';
 import { bindEpoch, bindRuntime, records } from './execution';
 import { changeTool, copyTransferredTool } from './execution/toolRequests';
+import { operationModelConfig } from './frozenContext';
 import { appendCommand, scheduleCommand } from './inbox';
 import { setSignalCapture, storePlan } from './plan';
 import { refreshedPlan } from './sourceRefresh';
@@ -185,7 +186,8 @@ async function createSuccessor(
     toolCalls: 0,
     chatGroupId: row.chatGroupId,
     metadata: { loop: operationLink(next) },
-    modelRuntimeConfig: { model: plan.route?.model, provider: plan.route?.provider },
+    modelRuntimeConfig:
+      plan.route && operationModelConfig(plan, plan.route.model, plan.route.provider),
     model: plan.route?.model,
     provider: plan.route?.provider,
     startedAt,

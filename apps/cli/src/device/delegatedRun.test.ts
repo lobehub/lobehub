@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -257,6 +257,106 @@ describe('delegated agent process', () => {
       server.closeAllConnections();
       server.close();
     }
+  });
+  describe('with a login the host returned', () => {
+    const run = async (login: object, agentType = 'codex') => {
+      const { request, args, client } = fixture();
+      request.toolCall.arguments = JSON.stringify({ ...args, agentType });
+      const seen = path.join(home, 'env.json');
+      const script = path.join(home, 'login-child.mjs');
+      await writeFile(
+        script,
+        `
+        import {writeFileSync} from 'node:fs';
+        for await (const _ of process.stdin) {}
+        writeFileSync(${JSON.stringify(seen)}, JSON.stringify({env:process.env,argv:process.argv}));
+        const operationId = process.argv[process.argv.indexOf('--operation-id')+1];
+        console.log(JSON.stringify({type:'stream_start',operationId,stepIndex:0,timestamp:1,data:{}}));
+      `,
+      );
+      const bodies: any[] = [];
+      const server = createServer(async (req, res) => {
+        let raw = '';
+        for await (const part of req) raw += part;
+        const body = JSON.parse(raw);
+        bodies.push(body);
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            ...(body.mode === 'claim' && { login }),
+            finishReason: body.finishReason,
+            sourceSeq: body.events?.at(-1).sourceSeq ?? body.sourceSeq ?? 0,
+            topicId: 'topic',
+          }),
+        );
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as { port: number };
+      try {
+        await runDelegatedAgent(
+          request,
+          {
+            client,
+            deviceId: 'device',
+            getAuth: () => ({
+              serverUrl: 'http://127.0.0.1:' + port,
+              token: 'local-test',
+              tokenType: 'apiKey',
+            }),
+          },
+          [script],
+        );
+      } finally {
+        server.close();
+      }
+      const child = await readFile(seen, 'utf8').then(JSON.parse, () => undefined);
+      return { bodies, child, client };
+    };
+    const secret = {
+      baseUrl: 'https://relay.invalid',
+      expiresAt: '2999-01-01T00:00:00.000Z',
+      token: 'plan-run-token',
+      type: 'anthropic-relay',
+    };
+
+    it('runs the agent with it, in the environment only', async () => {
+      vi.stubEnv('ANTHROPIC_API_KEY', 'own-key');
+      const { bodies, child, client } = await run(
+        { runCredential: { provider: 'claude-code', secret } },
+        'claude-code',
+      );
+      expect(bodies[0]).toMatchObject({ acceptsLogin: true, mode: 'claim' });
+      expect(child.env).toMatchObject({
+        ANTHROPIC_AUTH_TOKEN: 'plan-run-token',
+        ANTHROPIC_BASE_URL: 'https://relay.invalid',
+      });
+      expect(child.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+      const reported = JSON.stringify([
+        child.argv,
+        bodies,
+        client.sendToolCallResponse.mock.calls,
+        client.reportToolCallCompletion.mock.calls,
+      ]);
+      expect(reported).not.toContain('plan-run-token');
+      expect(bodies.at(-1)).toMatchObject({ finishReason: 'stop', mode: 'finish' });
+    });
+
+    it('says why and starts nothing when it cannot be used', async () => {
+      const { bodies, child } = await run(
+        {
+          runCredential: {
+            provider: 'claude-code',
+            secret: { ...secret, expiresAt: '2001-01-01T00:00:00.000Z' },
+          },
+        },
+        'claude-code',
+      );
+      expect(child).toBeUndefined();
+      expect(bodies[1].events).toMatchObject([
+        { event: { data: { message: expect.stringContaining('expired') }, type: 'error' } },
+      ]);
+      expect(bodies.at(-1)).toMatchObject({ finishReason: 'error', mode: 'finish' });
+    });
   });
   it('closes a claim with incomplete attachments without running the child', async () => {
     const { request, args, client } = fixture();

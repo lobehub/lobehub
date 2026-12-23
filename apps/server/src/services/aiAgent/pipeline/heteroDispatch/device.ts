@@ -1,15 +1,11 @@
-import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
 import type { ExecAgentResult } from '@lobechat/types';
 import {
   ChatErrorType,
-  DEVICE_LOGIN_RUN_ACCOUNT_ID,
   getWorkingDirSessionPath,
   isWorkingDirectorySelectionFixed,
 } from '@lobechat/types';
 import debug from 'debug';
 
-import { describeDeviceAgentRunAccount } from '@/business/server/deviceAgentRunAccountDescription';
-import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import type { ExecutionPlan } from '@/helpers/executionTarget';
@@ -17,7 +13,6 @@ import {
   readUncommittedChanges,
   shouldCheckUncommittedChanges,
 } from '@/helpers/uncommittedChanges';
-import { AgentQuotaService } from '@/server/services/agentQuota';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import { describeUnavailableManagedDevice } from '@/server/services/deviceGateway/managedDeviceUnavailable';
@@ -46,12 +41,8 @@ import { checkCallerToolsSupport, checkDenyToolPermissionsSupport } from '../sha
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
-import { resolveTopicRunAccount } from './runAccount';
-import {
-  buildRunAccountRecord,
-  recordRunAccount,
-  type RunAccountPlanAccount,
-} from './runAccountRecord';
+import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
+import { describePlanAccount, resolveClaudeAccountPlan, resolveSuppliedAccount } from './runLogin';
 import { scheduleTimedOutDispatchConfirmation } from './timeoutConfirmation';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch, settleInOrder } from './utils';
@@ -62,66 +53,6 @@ const log = debug('lobe-server:ai-agent-service');
 type CliDispatchPlan = Exclude<ExecutionPlan, { kind: 'device-wakeable' }>;
 
 type CliDispatchParams = Parameters<typeof dispatchToCliDevice>[2];
-
-/**
- * The Claude Code account the agent's Manage-accounts choice routes this run
- * to. The device maps it to one of its own logins: without it the device
- * always spawned on its default login, whatever account the user picked.
- * An agent whose env picks its own login, or the quota service failing, means
- * no routing — the run must not be blocked by account bookkeeping.
- */
-const resolveClaudeAccountPlan = async (
-  deps: HeteroDispatchDeps,
-  params: {
-    agentId: string;
-    /** Gateway id of the device the run is dispatched to. */
-    deviceId: string;
-    heteroType: HeteroDispatchInput['heteroType'];
-    heterogeneousProvider: HeteroDispatchInput['heterogeneousProvider'];
-  },
-) => {
-  if (params.heteroType !== 'claude-code') return;
-  if (claudeCodeAgentEnvPicksLogin(params.heterogeneousProvider?.env)) return;
-
-  try {
-    const quota = new AgentQuotaService(deps.db, deps.userId, deps.workspaceId);
-    // The device's own account choice wins; an agent-wide pin made on another
-    // machine must not block this one.
-    const plan = await quota.planDeviceRun(params.agentId, {
-      deviceId: await quota.resolveDeviceRowId(params.deviceId),
-      provider: 'claude-code',
-    });
-    return plan ?? undefined;
-  } catch (err) {
-    log('execAgent: Claude Code account routing failed: %O', err);
-    return;
-  }
-};
-
-const describePlanAccount = async (
-  scope: { userId: string; workspaceId?: string },
-  purchaseId: string | undefined,
-  applied: boolean,
-): Promise<RunAccountPlanAccount | undefined> => {
-  if (!purchaseId) return;
-  try {
-    const description = await describeDeviceAgentRunAccount({
-      ...scope,
-      accountId: purchaseId,
-    });
-    return {
-      applied,
-      ...(description?.issue && { issue: description.issue }),
-      ...(description?.providerAccountId && {
-        providerAccountId: description.providerAccountId,
-      }),
-      purchaseId,
-    };
-  } catch (error) {
-    log('execAgent: describe run account failed: %O', error);
-    return { applied, purchaseId };
-  }
-};
 
 /**
  * Dispatch a local CLI hetero agent to the device its execution plan routed it
@@ -477,30 +408,17 @@ export const dispatchToCliDevice = async (
     ? []
     : await Promise.all([
         traceHeteroStage('device run_credential', async () => {
-          const scope = {
-            userId: deps.userId,
-            ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
-          };
-          const accountId = await resolveTopicRunAccount({
-            request: {
-              ...scope,
-              agentId: resolvedAgentId,
-              agentType: deviceHeteroParams.agentType,
-              deviceId: dispatchDeviceId,
-            },
-            topicId,
-            topicModel: deps.topicModel,
-          });
-          // An explicit choice of the device's own login names no plan to describe or skip.
-          planPurchaseId = accountId === DEVICE_LOGIN_RUN_ACCOUNT_ID ? undefined : accountId;
-          return resolveDeviceAgentRunCredential({
-            ...scope,
-            ...(accountId ? { accountId } : {}),
+          const supplied = await resolveSuppliedAccount(deps.topicModel, {
             agentId: resolvedAgentId,
             agentType: deviceHeteroParams.agentType,
             deviceId: dispatchDeviceId,
             operationId,
+            topicId,
+            userId: deps.userId,
+            ...(dispatchWorkspaceId && { workspaceId: dispatchWorkspaceId }),
           });
+          planPurchaseId = supplied.purchaseId;
+          return supplied.credential;
         }),
         traceHeteroStage('device credential_ticket', () =>
           issueRunCredentialTicket(deps.db, {

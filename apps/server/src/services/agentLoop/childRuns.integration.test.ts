@@ -9,14 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, threads, topics, users } from '@/database/schemas';
+import { agentOperations, agents, messages, threads, topics, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { AiAgentService } from '../aiAgent';
 import { claim, register } from './actions';
 import { lockAction } from './actionState';
 import { childInvocation } from './childPolicy';
@@ -25,12 +27,18 @@ import { childStartPrefix } from './delivery';
 import { clearDeliveries, deliveries } from './delivery.testHelper';
 import { readTool } from './execution/toolRequests';
 import { submitCommand } from './inbox';
+import { reconcileStarts } from './outboxClaims';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { scopedRun } from './toolSessions/connector';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import {
+  createAdmissionFixture,
+  createTurnFixture,
+  runtimeFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -201,7 +209,7 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
     deliveries(turnId).filter((item) => item.eventId === childStartPrefix + actionId),
   ).toHaveLength(1);
   const source = { kind: 'child' as const, sourceId: actionId, parentTurn: turnId, dispatchId };
-  const run = async () => {
+  const admit = async () => {
     const start = delegate
       ? createAdmissionFixture(
           db,
@@ -224,9 +232,13 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
     const retry = vi.fn(exec);
     await launchChild(db, deployment, turnId, childStartPrefix + actionId, retry);
     expect(retry).not.toHaveBeenCalled();
+    return { start, params };
+  };
+  const run = async () => {
+    const { start, params } = await admit();
     return createTurnFixture({ db, deployment, userId, store, send: start })(false, params);
   };
-  return { source, turnId, run, root };
+  return { source, turnId, admit, run, root };
 }
 
 describe('child operation admission and delivery', () => {
@@ -311,6 +323,145 @@ describe('child operation admission and delivery', () => {
     expect((await readTurn(db, deployment, child.turnId)).state).toMatchObject({
       stopRequested: true,
       acceptedSeq: 2,
+    });
+  });
+  it.each(['waiting_for_human', 'waiting_for_client', 'waiting_for_async_tool'] as const)(
+    'stops a child that is parked in %s when its parent is cancelled',
+    async (status) => {
+      const { turnId, run } = await dispatchChild(true);
+      const child = await run();
+      await db.update(agentOperations).set({ status }).where(eq(agentOperations.id, child.turnId));
+      await cancelChildren(db, deployment, turnId);
+      expect((await readTurn(db, deployment, child.turnId)).state.stopRequested).toBe(true);
+    },
+  );
+  it('reports the words of a child answer that also holds pictures', async () => {
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    await child.dispatch();
+    await child.commit(1n);
+    const { state } = await readTurn(db, deployment, child.turnId);
+    await db
+      .update(messages)
+      .set({
+        content: JSON.stringify([
+          { text: 'a chart: ', type: 'text' },
+          { image: '/f/file_1', type: 'image' },
+          { text: 'rising', type: 'text' },
+        ]),
+        metadata: { isMultimodal: true },
+      })
+      .where(eq(messages.id, state.tailMessageId!));
+    await deliverChild(db, deployment, child.turnId);
+    const tool = await readTool(db, turnId, actionId);
+    const receipt = Buffer.from(tool!.receipt!, 'base64').toString();
+    expect(receipt).toContain('a chart: rising');
+    expect(receipt).not.toContain('file_1');
+  });
+
+  it('starts a child and returns its answer without waiting for the next poll', async () => {
+    const deferred: (() => unknown)[] = [];
+    vi.mocked(afterUnscoped).mockImplementation((work) => void deferred.push(work));
+    const exec = vi.spyOn(AiAgentService.prototype, 'execAgent').mockImplementation(
+      (params) =>
+        send({
+          ...(params as Parameters<typeof send>[0]),
+          clientIds: undefined,
+          commandId: undefined,
+          interactiveStart: false,
+        }) as never,
+    );
+    const flush = () => Promise.allSettled(deferred.splice(0).map(async (work) => work()));
+    try {
+      const { turnId } = await dispatchChild();
+      await flush();
+      const [row] = await db
+        .select({ id: agentOperations.id })
+        .from(agentOperations)
+        .where(eq(agentOperations.parentOperationId, turnId));
+      expect(row).toBeDefined();
+      expect(deliveries(turnId).map((item) => item.kind)).not.toContain('child-start');
+      const child = await createTurnFixture({
+        db,
+        deployment,
+        send: async () => ({ generation: 1, operationId: row.id }) as never,
+        store,
+        userId,
+      })();
+      await child.dispatch();
+      deferred.length = 0;
+      await child.commit(1n);
+      // The worker still has to record that it received the confirmation.
+      const returned = flush();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect((await readTool(db, turnId, actionId))!.receipt).toBeFalsy();
+      runtimeFixture.heads.get(child.turnId)!.phase = 'notifying';
+      await returned;
+      expect((await readTool(db, turnId, actionId))!.receipt).toBeTruthy();
+      expect(deliveries(child.turnId).map((item) => item.kind)).not.toContain('child-complete');
+      expect(exec).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(afterUnscoped).mockReset();
+      exec.mockRestore();
+    }
+  });
+
+  it('closes a child that the worker never started and reports it to the parent', async () => {
+    const { turnId, admit } = await dispatchChild();
+    // Admitted in PostgreSQL, but the first Start never reached the worker.
+    await admit();
+    await cancelChildren(db, deployment, turnId);
+    const [child] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.parentOperationId, turnId));
+    expect(child.status).toBe('interrupted');
+    const [thread] = await db.select().from(threads).where(eq(threads.id, child.threadId!));
+    expect(thread.status).toBe(ThreadStatus.Cancel);
+    expect(deliveries(child.id).map((item) => item.kind)).toContain('child-complete');
+    await deliverChild(db, deployment, child.id);
+    expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
+      status: 'cancelled',
+    });
+    await cancelChildren(db, deployment, turnId);
+  });
+  it('retries a cancellation the worker could not accept without holding back siblings', async () => {
+    const { turnId, run } = await dispatchChild(true);
+    const child = await run();
+    const missing = 'op_go_' + 'c'.repeat(32);
+    const [row] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, child.turnId));
+    // Its execution namespace is gone, so only reconciliation may close it.
+    await db.insert(agentOperations).values({ ...row, id: missing, createdAt: new Date(0) });
+    await expect(cancelChildren(db, deployment, turnId)).rejects.toMatchObject({
+      code: Code.Unavailable,
+    });
+    expect((await readTurn(db, deployment, child.turnId)).state.stopRequested).toBe(true);
+  });
+  it('reports a child whose execution was lost to its parent and its thread', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    runtimeFixture.heads.delete(child.turnId);
+    runtimeFixture.values.delete(child.turnId);
+    await db
+      .update(agentOperations)
+      .set({ createdAt: new Date(0), updatedAt: new Date(1) })
+      .where(eq(agentOperations.id, child.turnId));
+    await reconcileStarts(db, deployment);
+    const [op] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, child.turnId));
+    expect(op.status).toBe('error');
+    const [thread] = await db.select().from(threads).where(eq(threads.id, op.threadId!));
+    expect(thread.status).toBe(ThreadStatus.Failed);
+    expect(deliveries(child.turnId).map((item) => item.kind)).toContain('child-complete');
+    await deliverChild(db, deployment, child.turnId);
+    expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
+      status: 'failed',
     });
   });
   it('rejects a forged parent, mismatched dispatch and exhausted ancestry', async () => {

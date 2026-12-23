@@ -21,6 +21,7 @@ import { z } from 'zod';
 
 import { CLI_API_KEY_ENV_NAMES } from '../constants/auth';
 import { getTask, removeTask, saveTask } from '../daemon/taskRegistry';
+import { resolveSpawnLogin } from './agentRun';
 import { cancelAgentRun, isAgentRunStopRequested, registerAgentRun } from './agentRunRegistry';
 import { forwardSteering } from './delegatedSteering';
 import { DelegatedTransport, type Finish } from './delegatedTransport';
@@ -83,7 +84,9 @@ function stopGroup(pid: number) {
 }
 
 /** Only the host's immutable dispatch can reach the local CLI. No raw command,
- * extra flags, executable path, environment or authentication come from it. */
+ * extra flags, executable path or environment come from it. The login the user
+ * picked arrives with the claim, reaches the child's environment only and is
+ * never logged or saved. */
 export async function runDelegatedAgent(
   request: ToolCallRequestMessage,
   { client, deviceId, getAuth, workspaceId }: Settings,
@@ -118,7 +121,7 @@ export async function runDelegatedAgent(
     sessionId: args.sessionId,
     workspaceId,
   });
-  const { attachments, topicId } = await transport.claim();
+  const { attachments, login, topicId } = await transport.claim();
   let pending = false;
   let finishReason: Finish = 'error';
   let pid: number | undefined;
@@ -154,9 +157,24 @@ export async function runDelegatedAgent(
       isNewSession: !resumeSessionId,
       denyToolPermissions: true,
     });
+    const account = await resolveSpawnLogin({ agentType, ...login });
+    if (account.kind === 'reject') {
+      await transport.append(
+        JSON.stringify({
+          data: { message: account.reason },
+          operationId,
+          stepIndex: 0,
+          timestamp: Date.now(),
+          type: 'error',
+        }),
+      );
+      await transport.flush();
+      throw new Error('External login unavailable');
+    }
     const env = stripInheritedRunIdentity(process.env);
     for (const key of [
       ...CLI_API_KEY_ENV_NAMES,
+      ...(account.unsetEnv ?? []),
       'LOBEHUB_JWT',
       'LOBEHUB_SERVER',
       'LOBEHUB_SERVICE_TOKEN',
@@ -185,7 +203,7 @@ export async function runDelegatedAgent(
       {
         cwd: dir,
         detached: true,
-        env: { ...env, [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1' },
+        env: { ...env, ...account.env, [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1' },
         stdio: ['pipe', 'pipe', 'ignore', 'ipc'],
         windowsHide: true,
       },

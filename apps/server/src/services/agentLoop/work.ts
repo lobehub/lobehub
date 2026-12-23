@@ -11,19 +11,12 @@ export const alarmId = (
   handoff: Extract<LoopHandoff, { kind: 'wait' | 'action' }>,
 ) => 'deadline:' + sha256(JSON.stringify([turnId, handoff]));
 export type Queue =
-  | 'delivery'
-  | 'signal'
-  | 'admission'
-  | 'tools'
-  | 'cleanup'
-  | 'checkpoint'
-  | 'settlement'
-  | 'notification'
-  | 'recovery';
+  'delivery' | 'signal' | 'admission' | 'tools' | 'cleanup' | 'settlement' | 'recovery';
 export type WorkKind =
   | 'receipt'
   | 'admission'
   | 'settle'
+  | 'retire'
   | 'child-start'
   | 'child-complete'
   | 'child-cancel'

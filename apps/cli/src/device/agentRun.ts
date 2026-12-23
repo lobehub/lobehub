@@ -124,60 +124,73 @@ export function spawnHeteroAgentRun(
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
   // Only agents that accept an installed credential pay for the lookup.
-  if (params.agentType !== 'claude-code' && params.agentType !== 'codex') {
-    return spawnWithAccountRouting(params, logger);
-  }
+  if (!acceptsCredential(params.agentType) && !params.claudeAccountRouting)
+    return startHeteroAgentRun(params, {}, logger);
 
-  // Precedence: a credential the server sent with this run, then one it
-  // installed on this device, win over both the device's own login and Claude
-  // Code account routing; an expired or unreadable one fails the run rather
-  // than falling back to another login.
-  const options = { rootDir: agentCredentialRootDir() };
-  return resolveRunCredentialSpawnEnv(params.agentType, params.runCredential, options)
-    .then((fromRun) =>
-      fromRun.kind === 'none' ? resolveAgentCredentialSpawnEnv(params.agentType, options) : fromRun,
-    )
-    .then((credential) => {
-      if (credential.kind === 'none') return spawnWithAccountRouting(params, logger);
-      if (credential.kind === 'reject') {
-        logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
-        return { reason: credential.reason, status: 'rejected' as const };
-      }
-      const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
+  return resolveSpawnLogin(params).then((login) => {
+    if (login.kind === 'reject') {
+      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${login.reason}`);
+      return { reason: login.reason, status: 'rejected' as const };
+    }
+    if (login.source)
       logger?.info?.(
-        `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
+        `hetero exec uses the ${login.source} ${params.agentType} credential (op=${params.operationId})`,
       );
-      return startHeteroAgentRun(params, credential.env, logger, credential.unsetEnv);
-    });
+    return startHeteroAgentRun(params, login.env, logger, login.unsetEnv);
+  });
 }
 
-function spawnWithAccountRouting(
-  params: SpawnHeteroAgentRunParams,
-  logger?: SpawnHeteroAgentRunLogger,
-): Promise<AgentRunAckResult> {
-  if (params.agentType === 'codex' && params.codexAccountRouting) {
-    // One Codex login per device: the routing confirms it or rejects the run.
-    const inheritedEnv = stripInheritedRunIdentity(process.env);
-    return checkCodexAccountRouting(params.codexAccountRouting, {
-      readIdentity: () => readDefaultCodexIdentity(inheritedEnv),
-    }).then((check) => {
-      if (check.kind === 'spawn') return startHeteroAgentRun(params, {}, logger, check.unsetEnv);
-      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${check.reason}`);
-      return { reason: check.reason, status: 'rejected' as const };
-    });
+const acceptsCredential = (agentType: string) =>
+  agentType === 'claude-code' || agentType === 'codex';
+
+export type SpawnLogin =
+  | {
+      env: Record<string, string>;
+      kind: 'spawn';
+      /** Where the credential in `env` came from, if there is one. */
+      source?: 'installed' | 'run';
+      /** Inherited env keys that would outrank the credential in `env`. */
+      unsetEnv?: readonly string[];
+    }
+  | { kind: 'reject'; reason: string };
+
+/** The login one agent run uses on this device. */
+export async function resolveSpawnLogin(
+  params: Pick<
+    SpawnHeteroAgentRunParams,
+    'agentType' | 'claudeAccountRouting' | 'codexAccountRouting' | 'runCredential'
+  >,
+): Promise<SpawnLogin> {
+  const { agentType, claudeAccountRouting, codexAccountRouting, runCredential } = params;
+  if (acceptsCredential(agentType)) {
+    // Precedence: a credential the server sent with this run, then one it
+    // installed on this device, win over both the device's own login and Claude
+    // Code account routing; an expired or unreadable one fails the run rather
+    // than falling back to another login.
+    const options = { rootDir: agentCredentialRootDir() };
+    const fromRun = await resolveRunCredentialSpawnEnv(agentType, runCredential, options);
+    const credential =
+      fromRun.kind === 'none' ? await resolveAgentCredentialSpawnEnv(agentType, options) : fromRun;
+    if (credential.kind === 'reject') return credential;
+    if (credential.kind === 'spawn')
+      return { ...credential, source: runCredential?.provider === agentType ? 'run' : 'installed' };
   }
-  if (!params.claudeAccountRouting) return startHeteroAgentRun(params, {}, logger);
+
+  const inheritedEnv = stripInheritedRunIdentity(process.env);
+  if (agentType === 'codex' && codexAccountRouting) {
+    // One Codex login per device: the routing confirms it or rejects the run.
+    const check = await checkCodexAccountRouting(codexAccountRouting, {
+      readIdentity: () => readDefaultCodexIdentity(inheritedEnv),
+    });
+    return check.kind === 'spawn' ? { ...check, env: {} } : check;
+  }
+  if (!claudeAccountRouting) return { env: {}, kind: 'spawn' };
 
   // A plain CLI device holds one Claude Code login (the one `claude` uses
   // here), so routing either confirms it or rejects a run pinned elsewhere.
-  const inheritedEnv = stripInheritedRunIdentity(process.env);
-  return resolveClaudeAccountSpawnEnv(params.claudeAccountRouting, {
+  return resolveClaudeAccountSpawnEnv(claudeAccountRouting, {
     inheritedEnv,
     listLogins: () => listDefaultClaudeLogin(inheritedEnv),
-  }).then((account) => {
-    if (account.kind === 'spawn') return startHeteroAgentRun(params, account.env, logger);
-    logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${account.reason}`);
-    return { reason: account.reason, status: 'rejected' as const };
   });
 }
 

@@ -22,7 +22,12 @@ const entry = z
   })
   .strict();
 export const externalInput = z.discriminatedUnion('mode', [
-  z.object({ ...identity, mode: z.literal('claim') }).strict(),
+  z.strictObject({
+    ...identity,
+    mode: z.literal('claim'),
+    /** The device runs with the login this claim returns, or not at all. */
+    acceptsLogin: z.boolean().optional(),
+  }),
   z.object({ ...identity, mode: z.literal('probe') }).strict(),
   z.strictObject({
     ...identity,

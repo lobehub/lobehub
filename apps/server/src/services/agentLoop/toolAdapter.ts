@@ -26,6 +26,7 @@ import { isSkillScript } from './deviceSkill';
 import { type BuiltinEvidence } from './execution/toolRequests';
 import { changeTool } from './execution/toolRequests';
 import { appendCommand } from './inbox';
+import { startChildSoon } from './promptDelivery';
 import { visitorContext } from './shareTools';
 import { refreshedPlan, refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './state';
@@ -135,8 +136,10 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
     }
     await changeTool(tx, stored.id, { dispatchedAt: new Date() }, turn.row.id);
     const startChild = tool.executor === 'child' && tool.apiName !== 'cancelSubAgent';
-    if (startChild) await enqueueChild(turn, stored.id);
-    if (startChild) return { ready: false as const, receipt: undefined };
+    if (startChild) {
+      await enqueueChild(turn, stored.id);
+      return { ready: false as const, receipt: undefined, childOf: stored.id };
+    }
     return {
       ready: true as const,
       context,
@@ -242,6 +245,7 @@ export async function* invokeTool(
   const { actionId, dispatchId } = request;
   // Nothing is left to run here: a child was started, or the call is answered.
   if (!input.ready) {
+    if (input.childOf) startChildSoon(db, config, request.turnId, input.childOf);
     yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
     yield create(InvokeToolResponseSchema, {
       accepted: true,

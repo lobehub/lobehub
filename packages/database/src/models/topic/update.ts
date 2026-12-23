@@ -3,7 +3,7 @@ import { and, eq, or, sql } from 'drizzle-orm';
 import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
 import { messages, type TopicItem, topics } from '../../schemas';
-import { withoutBranch } from '../../utils/loopBranch';
+import { type BranchHead, withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
@@ -246,6 +246,11 @@ export const recomputeUsage = async (ctx: TopicModelContext, id: string) =>
  */
 export interface UpdateMetadataOptions {
   /**
+   * Internal run startup: the branch snapshot reserved for the run. A patch can
+   * never carry it, and the caller must hold the row lock it was read under.
+   */
+  loopBranch?: BranchHead;
+  /**
    * Checked against the row's current metadata under the row lock; the write is
    * skipped (and `[]` returned) when it fails. Lets a caller undo its own
    * earlier write without clobbering one that landed after it.
@@ -304,6 +309,7 @@ export const updateMetadata = async (
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a
       // legacy topic's claim is resolved from its old markers first.
       ...carriedOwnedWorktrees(existing.metadata),
+      ...(options?.loopBranch && { loopBranch: options.loopBranch }),
     } as ChatTopicMetadata);
 
     return tx

@@ -120,12 +120,13 @@ end
 local function held(behind)
   return behind ~= nil and string.sub(behind, 1, 1) == '${HELD}'
 end
--- A join-only entry stays held by its run; any other goes back unbound.
-local function unbind(item)
+-- A join-only entry stays held by its run; any other goes back behind the given
+-- run, or unbound without one.
+local function rebind(item, op)
   local id, behind = header(item)
   if held(behind) then return item end
   local nl = string.find(item, '\\n', 1, true)
-  return id .. '\\t${UNBOUND}' .. string.sub(item, nl)
+  return id .. '\\t' .. (op or '${UNBOUND}') .. string.sub(item, nl)
 end
 local function splitBatch(batch)
   local parts = {}
@@ -145,9 +146,9 @@ end
 local function joinBatch(expiry, items)
   return tostring(expiry) .. SEP .. table.concat(items, SEP)
 end
-local function pushFront(qkey, items)
+local function pushFront(qkey, items, op)
   if #items == 0 then return end
-  for i = #items, 1, -1 do redis.call('LPUSH', qkey, unbind(items[i])) end
+  for i = #items, 1, -1 do redis.call('LPUSH', qkey, rebind(items[i], op)) end
   -- A drain that took the whole list deleted the queue key; the push recreated
   -- it without a TTL, and an abandoned follow-up must still expire.
   redis.call('EXPIRE', qkey, ${QUEUE_TTL_SECONDS})
@@ -397,29 +398,30 @@ return 1
 
 /**
  * Settles part or all of a drained batch: the listed entries go back to the
- * head of the queue, unbound, in order; the batch keeps the rest, or is gone
- * once nothing is left. An empty list acknowledges the whole batch (delivered).
+ * head of the queue in order, behind the given run or unbound; the batch keeps
+ * the rest, or is gone once nothing is left. An empty list acknowledges the
+ * whole batch (delivered).
  *
  * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = drain id; ARGV[2] = ttl;
- * ARGV[3..] = entry ids to return
+ * ARGV[3] = operation id to wait behind, or empty; ARGV[4..] = entry ids to return
  */
 const SETTLE_SCRIPT = `${LUA_HELPERS}
 local batch = redis.call('HGET', KEYS[2], ARGV[1])
 if not batch then return 0 end
 local back = {}
-for i = 3, #ARGV do back[ARGV[i]] = true end
+for i = 4, #ARGV do back[ARGV[i]] = true end
 local expiry, items = splitBatch(batch)
 local returned = {}
 local kept = {}
 for _, item in ipairs(items) do
   local id = header(item)
-  if #ARGV >= 3 and back[id] then table.insert(returned, item) else table.insert(kept, item) end
+  if #ARGV >= 4 and back[id] then table.insert(returned, item) else table.insert(kept, item) end
 end
 if #returned > 0 then
-  pushFront(KEYS[1], returned)
+  pushFront(KEYS[1], returned, ARGV[3] ~= '' and ARGV[3] or nil)
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
-if #ARGV < 3 or #kept == 0 then
+if #ARGV < 4 or #kept == 0 then
   redis.call('HDEL', KEYS[2], ARGV[1])
 else
   redis.call('HSET', KEYS[2], ARGV[1], joinBatch(expiry, kept))
@@ -580,14 +582,20 @@ export const steerQueue = {
   },
 
   /**
-   * Settles a drained batch: `returnIds` go back to the head of the queue,
-   * unbound (a join-only entry stays held by its run); with none, the whole
-   * batch is acknowledged as delivered.
+   * Settles a drained batch: `returnIds` go back to the head of the queue; with
+   * none, the whole batch is acknowledged as delivered. They wait behind
+   * `operationId` when it is still running, and are unbound otherwise (a
+   * join-only entry stays held by its run either way).
    *
    * @throws when Redis is unavailable — the batch then stays and goes back to
    * the queue on its own once its lease lapses
    */
-  async settle(scope: SteerQueueScope, drainId: string, returnIds: string[] = []): Promise<void> {
+  async settle(
+    scope: SteerQueueScope,
+    drainId: string,
+    returnIds: string[] = [],
+    operationId = '',
+  ): Promise<void> {
     const redis = await getClient();
     if (!redis) throw new SteerQueueUnavailableError('settle queued follow-ups');
 
@@ -598,6 +606,7 @@ export const steerQueue = {
       drainedKeyOf(scope),
       drainId,
       QUEUE_TTL_SECONDS,
+      operationId,
       ...returnIds,
     );
   },

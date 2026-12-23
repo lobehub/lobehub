@@ -5,13 +5,13 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agents, messages, topics, users } from '@/database/schemas';
+import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { AdoptFollowUpsRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
 import { redisService } from '@/server/services/redis';
 
-import type { QueuedFollowUp } from '../aiAgent/steerQueue';
+import { drainOwnFollowUps, type QueuedFollowUp } from '../aiAgent/steerQueue';
 import { listFollowUps, removeFollowUp } from '../aiAgent/steerQueue/followUps';
 import { adoptFollowUps, childInstructionWritten, drainFollowUps } from './followUps';
 import { type LockedTurn, type LoopState, stateSchema } from './state';
@@ -47,8 +47,18 @@ vi.mock('../aiAgent', () => ({
   },
 }));
 vi.mock('./intervention', () => ({ frozenIntervention: () => ({ approvalMode: 'manual' }) }));
+vi.mock('./outcome', () => ({
+  closeIfRevoked: async (turn: LockedTurn) => {
+    try {
+      await controls.authorize(turn);
+      return false;
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.PermissionDenied) return true;
+      throw error;
+    }
+  },
+}));
 vi.mock('./transaction', () => ({
-  assertStillAuthorized: controls.authorize,
   readPlanBundle: async () => ({ plan: { tools: [] }, sources: { deviceId: 'device-1' } }),
   readTurn: async () => turn,
   withLockedTurn: async (
@@ -142,6 +152,7 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)(
     afterEach(async () => {
       vi.restoreAllMocks();
       vi.clearAllMocks();
+      await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
       await db.delete(users).where(eq(users.id, userId));
     });
 
@@ -205,6 +216,23 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)(
       expect(await queue.list(scope)).toMatchObject([{ request: rich }]);
       expect(controls.write).not.toHaveBeenCalled();
     });
+    it.each([
+      ['interrupted', []],
+      ['done', ['wait', 'later']],
+    ] as const)(
+      'leaves a returned send behind its own turn, which ended %s',
+      async (status, taken) => {
+        await append('wait', { followUpMode: 'queue' });
+        await append('later');
+        expect(await adopt()).toMatchObject({ interrupt: false, messages: [] });
+        await db.insert(agentOperations).values({ id: turnId, userId, status });
+        // The next run of this conversation. A stop must not send these.
+        const next = await drainOwnFollowUps({ db, userId }, scope, 'op_next');
+        expect(next.entries.map((entry) => entry.id)).toEqual(taken);
+        if (!taken.length)
+          expect((await queue.list(scope)).map((entry) => entry.id)).toEqual(['wait', 'later']);
+      },
+    );
     it('recovers the same lease after the writer failed before commit', async () => {
       await append('survive');
       controls.write.mockImplementationOnce(() => {

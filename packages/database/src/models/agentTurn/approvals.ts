@@ -125,6 +125,22 @@ export async function resolveReview(
   return row ? resolutionId : undefined;
 }
 
+/** Withdraw every open approval of a turn that ended without its worker. */
+export async function closeTurnReviews(db: LobeChatDatabase, turnId: string) {
+  const now = new Date();
+  await db
+    .update(items)
+    .set({
+      status: 'cancelled',
+      version: sql`${items.version}+1`,
+      resolvedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(eq(items.operationId, turnId), eq(items.source, 'go-v1'), eq(items.status, 'pending')),
+    );
+}
+
 export async function closeReviews(
   db: LobeChatDatabase,
   turnId: string,

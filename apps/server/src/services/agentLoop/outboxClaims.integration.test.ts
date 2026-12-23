@@ -11,6 +11,7 @@ import { branchHead } from '@/database/utils/loopBranch';
 
 import { deliver } from './delivery';
 import { connection } from './execution';
+import { stopLoopTurn } from './inbox';
 import { drainOutbox } from './outbox';
 import { pendingOperations, reconcileStarts } from './outboxClaims';
 import {
@@ -151,6 +152,11 @@ describe('bounded recovery queues', () => {
       expect(runtimeFixture.values.has(turnId)).toBe(true);
       await drainOutbox(db, deployment);
       expect(settleAgentRunFee).toHaveBeenCalledOnce();
+      // Retirement drops what is still queued, so it follows every other effect.
+      expect(runtimeFixture.values.has(turnId)).toBe(true);
+      expireQueue('settlement');
+      await drainOutbox(db, deployment);
+      expect(settleAgentRunFee).toHaveBeenCalledOnce();
       expect(runtimeFixture.heads.has(turnId)).toBe(false);
       expect(runtimeFixture.values.has(turnId)).toBe(false);
       expect(start).not.toHaveBeenCalled();
@@ -172,6 +178,27 @@ describe('bounded recovery queues', () => {
     );
     expect(start).not.toHaveBeenCalled();
     expect((await operation(turnId)).status).toBe('running');
+  });
+  it('lets the user stop a turn whose first Start never reached the worker', async () => {
+    const { operationId: id } = await send();
+    const append = vi.spyOn(connection(db).dispatch, 'append');
+    expect(await stopLoopTurn(db, id, userId)).toMatchObject({ success: true });
+    expect(append).not.toHaveBeenCalled();
+    expect(await operation(id)).toMatchObject({
+      status: 'interrupted',
+      metadata: { loop: { commitId: 'stop-before-start' } },
+    });
+    expect((await branchHead(db, { userId }, topicId))?.activeTurnId).toBeNull();
+    await drainOutbox(db, deployment);
+    expect(settleAgentRunFee).toHaveBeenCalledOnce();
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, id);
+    expireQueue('settlement');
+    await drainOutbox(db, deployment);
+    expect(runtimeFixture.values.has(id)).toBe(false);
+    // A late Start or a repeated stop cannot revive the closed turn.
+    await deliver(db, deployment, id);
+    expect(runtimeFixture.starts.has(id)).toBe(false);
+    expect(await stopLoopTurn(db, id, userId)).toMatchObject({ success: true });
   });
   it('uses independent budgets, de-duplicates jobs and rejects stale acknowledgement', async () => {
     const put = (queue: Queue, kind: WorkKind, n: number, at = 1) =>

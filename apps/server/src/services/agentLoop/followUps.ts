@@ -1,5 +1,4 @@
 import { create } from '@bufbuild/protobuf';
-import { Code, ConnectError } from '@connectrpc/connect';
 import { LH_COMMAND_TOOL_IDENTIFIERS } from '@lobechat/context-engine';
 import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -40,14 +39,9 @@ import { unwrittenFollowUps } from '../aiAgent/steerQueue/written';
 import { composerContent } from './composerContent';
 import { renderFollowUp } from './environment';
 import { frozenIntervention } from './intervention';
+import { closeIfRevoked } from './outcome';
 import { assertEpoch, fenced, type LockedTurn, revoked, sha256 } from './state';
-import {
-  assertStillAuthorized,
-  readPlanBundle,
-  readTurn,
-  withLockedTurn,
-  writeState,
-} from './transaction';
+import { readPlanBundle, readTurn, withLockedTurn, writeState } from './transaction';
 
 function conversation({ row, state }: LockedTurn): SteerQueueScope | undefined {
   if (!row.topicId || state.agentShare) return;
@@ -227,6 +221,8 @@ async function adopt(
       scope,
       adoption,
       held.map((entry) => entry.id),
+      // They still wait for this turn. A stop must not hand them to the next.
+      row.id,
     );
   // An incompatible steer at the head ends this turn normally. Queue mode
   // and everything behind it must wait, without stopping generation.
@@ -258,10 +254,7 @@ export async function adoptFollowUps(
     if (request.seenSeq > BigInt(turn.state.acceptedSeq)) fenced();
     const scope = conversation(turn);
     if (!scope || turn.state.external || turn.state.stopRequested) return;
-    try {
-      await assertStillAuthorized(turn);
-    } catch (error) {
-      if (!(error instanceof ConnectError && error.code === Code.PermissionDenied)) throw error;
+    if (await closeIfRevoked(turn)) {
       const batch = await drainOwnFollowUps(
         {
           db: turn.db,
@@ -273,10 +266,11 @@ export async function adoptFollowUps(
         { drainId: adoption },
       );
       await redisService.steerQueue.settle(scope, batch.drainId);
-      revoked();
+      return 'revoked' as const;
     }
     return { ...(await adopt(turn, scope, request, adoption)), scope };
   });
+  if (result === 'revoked') revoked();
   if (!result) return create(AdoptFollowUpsResponseSchema);
   // PostgreSQL is committed before Redis forgets anything. Re-reading a
   // committed message is safe even after a lease expired or the epoch changed.

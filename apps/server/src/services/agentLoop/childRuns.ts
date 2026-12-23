@@ -6,6 +6,7 @@ import { agentOperations, messages, threads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
+import { extractTextFromMessage } from '../agentRuntime/CompletionLifecycle/messageContent';
 import { queueSubAgentSteer } from '../aiAgent/steerQueue/subAgent';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { makeReceipt, record } from './actions';
@@ -15,7 +16,7 @@ import type { ChildSource } from './childTypes';
 import { childCancelPrefix, childStartPrefix } from './delivery';
 import { readTool } from './execution/toolRequests';
 import { childInstructionWritten } from './followUps';
-import { submitCommand } from './inbox';
+import { stopTurn } from './inbox';
 import { fenced, type LockedTurn, revoked, type Scope, sha256 } from './state';
 import { assertStillAuthorized, readTurn, withLockedTurn } from './transaction';
 
@@ -220,7 +221,7 @@ export async function deliverChild(
         row.id,
       );
     const [answer] = await parent.db
-      .select({ content: messages.content })
+      .select({ content: messages.content, metadata: messages.metadata })
       .from(messages)
       .where(
         and(
@@ -231,7 +232,7 @@ export async function deliverChild(
       );
     if (!answer)
       return complete(parent, source, 'failed', 'The child answer is unavailable.', row.id);
-    const text = answer.content ?? '';
+    const text = extractTextFromMessage(answer) ?? '';
     return complete(
       parent,
       source,
@@ -295,18 +296,15 @@ export async function cancelNamedChild(
   await cancelChild(db, deployment, child.row.id, parent.row.userId);
 }
 
-async function cancelChild(
+const cancelChild = (
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   id: string,
   userId: string,
-) {
-  await withLockedTurn(db, deployment, id, async (child) => {
+) =>
+  stopTurn(db, deployment, id, userId, 'cancel-child:' + id, (child) => {
     if (child.row.userId !== userId) revoked();
-    if (child.state.phase === 'committed' || child.state.stopRequested) return;
-    await submitCommand(child, { kind: 'stop', commandId: 'cancel-child:' + id }, userId);
   });
-}
 
 export async function cancelChildren(
   db: LobeChatDatabase,
@@ -322,10 +320,22 @@ export async function cancelChildren(
         eq(agentOperations.parentOperationId, parentId),
         eq(agentOperations.userId, parent.row.userId),
         sql`${agentOperations.metadata}->'loop'->>'deploymentId'=${deployment.LOOP_DEPLOYMENT_ID}`,
-        inArray(agentOperations.status, ['idle', 'running']),
+        inArray(agentOperations.status, [
+          'idle',
+          'running',
+          'waiting_for_human',
+          'waiting_for_client',
+          'waiting_for_async_tool',
+        ]),
       ),
     );
-  for (const child of children) await cancelChild(db, deployment, child.id, parent.row.userId);
+  // One child that cannot be reached must not leave its siblings running.
+  const results = await Promise.allSettled(
+    children.map((child) => cancelChild(db, deployment, child.id, parent.row.userId)),
+  );
+  // Always a retryable code: the caller acknowledges NotFound for good.
+  if (results.some((result) => result.status === 'rejected'))
+    throw new ConnectError('Child cancellation incomplete', Code.Unavailable);
 }
 
 export async function cancelExpiredChild(

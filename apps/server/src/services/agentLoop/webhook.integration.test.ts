@@ -20,6 +20,7 @@ import {
   receiverTestSecret,
   signedWebhookHeaders,
 } from '@/server/services/inboundWebhook/receiverTestUtils';
+import { WebhookDeliveryServerRuntime } from '@/server/services/toolExecution/serverRuntimes/webhookDelivery';
 
 import { receiveInboundWebhook } from '../inboundWebhook/receiver';
 import { wakeInboundWebhook } from '../inboundWebhook/waker';
@@ -43,6 +44,12 @@ const deployment = {
 const vault = vi.hoisted(() => ({
   encrypt: async (v: string) => 'sealed:' + v,
   decrypt: async (v: string) => ({ plaintext: v.slice(7), wasAuthentic: true }),
+}));
+const delivery = vi.hoisted(() => ({ available: false, toRoute: vi.fn() }));
+vi.mock('@/business/server/channel/runDelivery', async (original) => ({
+  ...(await original<object>()),
+  deliverWebhookRouteToChannel: delivery.toRoute,
+  isChannelDeliveryAvailable: () => delivery.available,
 }));
 vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
   isWebhookEnabled: async () => true,
@@ -292,6 +299,91 @@ describe('MCP event admission', () => {
     expect(op.topic).not.toBe(topicId);
     expect(op.trigger).toBe(RequestTrigger.Webhook);
     expect(await pending()).toEqual([{ status: 'processed', attempts: 1 }]);
+  });
+  describe('routed deliveries', () => {
+    beforeEach(async () => {
+      delivery.available = true;
+      delivery.toRoute.mockReset().mockResolvedValue({ messageId: 'cms_1', result: 'posted' });
+      id = (
+        await webhook.create({
+          agentId,
+          kind: 'generic',
+          name: 'Alerts',
+          verification: { scheme: 'bearer_token' },
+          secret: 'token',
+          status: 'active',
+          config: {
+            topicMode: 'new',
+            autoApprove: false,
+            delivery: { channelId: 'chn_single' },
+            routes: [route],
+          },
+        })
+      ).id;
+      await db.insert(signals).values({
+        agentId,
+        userId,
+        source: 'webhook',
+        type: 'webhook',
+        externalId: id + ':synthetic',
+        scopeKey: 'inbound-webhook:' + id,
+        metadata: { address: { webhookId: id } },
+        occurredAt: new Date(),
+        payload: { body: { issue: 'fixture' }, headers: {} },
+      });
+    });
+    afterEach(() => {
+      delivery.available = false;
+    });
+    const route = { channelId: 'chn_refund', id: 'rt_refund', instructions: 'Only refunds' };
+
+    it('lets the accepted turn deliver to exactly the routes its wake was granted', async () => {
+      await db
+        .update(agents)
+        .set({ chatConfig: { newTopicHarness: 'go-v1' } })
+        .where(eq(agents.id, agentId));
+      expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
+      const [op] = await operations();
+      expect(op.operationId).toMatch(/^op_go_/);
+      const { plan } = await store.acquire(acquireRequest(op.operationId));
+      expect(plan?.tools).toContainEqual(
+        expect.objectContaining({ namespace: 'lobe-webhook-delivery', apiName: 'deliverToRoute' }),
+      );
+      const runtime = new WebhookDeliveryServerRuntime({
+        agentId,
+        db,
+        operationId: op.operationId,
+        toolCallId: 'call_1',
+        userId,
+      });
+      expect(await runtime.deliverToRoute({ content: 'done', routeId: route.id })).toMatchObject({
+        state: { channelId: route.channelId, result: 'posted' },
+        success: true,
+      });
+      expect(await runtime.deliverToRoute({ content: 'x', routeId: 'rt_other' })).toMatchObject({
+        error: { type: 'route_not_allowed' },
+      });
+    });
+
+    it('refuses a wake whose agent cannot call the delivery tool', async () => {
+      const outcome = await wakeInboundWebhook(db, id, {
+        execute: (params) =>
+          fixture({
+            ...params,
+            clientCapabilities: undefined,
+            clientIds: undefined,
+            disableTools: true,
+            interactiveStart: false,
+          }),
+      });
+      expect(outcome).toEqual({ outcome: 'failed' });
+      expect(await operations()).toHaveLength(0);
+      const [row] = await db
+        .select({ lastError: inboundWebhooks.lastError })
+        .from(inboundWebhooks)
+        .where(eq(inboundWebhooks.id, id));
+      expect(row.lastError).toBe('channel_unavailable');
+    });
   });
   it.each(['subscription', 'connector', 'lease', 'untrusted', 'routed'] as const)(
     'rolls back the entire admission if %s changes during the claim',

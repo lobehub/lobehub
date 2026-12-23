@@ -17,6 +17,12 @@ vi.mock('@/database/core/db-adaptor', () => ({
 const mocks = vi.hoisted(() => ({
   findOwnLiveRuns: vi.fn(),
   interruptOperation: vi.fn(),
+  stopLoopTurn: vi.fn(),
+}));
+
+vi.mock('@/server/services/agentLoop/inbox', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  stopLoopTurn: mocks.stopLoopTurn,
 }));
 
 vi.mock('@/server/services/agentRuntime', () => ({
@@ -46,6 +52,8 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
     mocks.interruptOperation.mockReset();
     mocks.interruptOperation.mockResolvedValue(true);
     mocks.findOwnLiveRuns.mockReset();
+    mocks.stopLoopTurn.mockReset();
+    mocks.stopLoopTurn.mockResolvedValue({ success: true });
 
     const [agent] = await serverDB.insert(agents).values({ title: 'A', userId }).returning();
     const [topic] = await serverDB
@@ -96,6 +104,22 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
       stopped: 0,
       success: false,
     });
+  });
+
+  it('keeps stopping the remaining runs when one of them cannot be stopped', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.findOwnLiveRuns.mockResolvedValue(['op_go_a', 'op-b', 'op_go_c', 'op-d']);
+    mocks.stopLoopTurn.mockRejectedValueOnce(new Error('worker unavailable'));
+    mocks.interruptOperation.mockRejectedValueOnce(new Error('device unavailable'));
+
+    expect(await caller().interruptTask({ topicId })).toMatchObject({
+      running: 4,
+      stopped: 2,
+      success: false,
+    });
+    expect(mocks.stopLoopTurn).toHaveBeenCalledTimes(2);
+    expect(mocks.interruptOperation).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 
   it('still requires one of thread, operation or topic', async () => {

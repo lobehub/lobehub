@@ -11,6 +11,7 @@ import { change } from '../mutation';
 import { fenced, invalid, type LockedTurn, reused, revoked, type Scope } from '../state';
 import { assertStillAuthorized, controlledTurn, withLockedTurn, writeState } from '../transaction';
 import { claimAttachments } from './attachments';
+import { type ExternalLogin, resolveExternalLogin } from './login';
 import { delegatedCallId } from './plan';
 import { projectExternal } from './projection';
 import { confirmSteers, pollSteering } from './steering';
@@ -20,6 +21,7 @@ import { type ExternalInput, type PreparedEvent, prepareEvents } from './wire';
 type Ack = {
   attachments?: Awaited<ReturnType<typeof claimAttachments>>;
   confirmedSteers?: string[];
+  login?: ExternalLogin;
   steering?: Awaited<ReturnType<typeof pollSteering>>;
   sourceSeq: number;
   topicId?: string;
@@ -141,6 +143,7 @@ export async function receiveExternal(
 ): Promise<Ack> {
   const events = body.mode === 'batch' ? prepareEvents(turnId, body) : [];
   let last: Ack | undefined;
+  let claimed: LockedTurn | undefined;
   do {
     const slice: PreparedEvent[] = [];
     let bytes = 0;
@@ -151,7 +154,10 @@ export async function receiveExternal(
     }
     let ack: Ack;
     try {
-      const apply = (turn: LockedTurn) => ingest(turn, actor, body, slice);
+      const apply = (turn: LockedTurn) => {
+        if (body.mode === 'claim') claimed = turn;
+        return ingest(turn, actor, body, slice);
+      };
       // Event batches have their own monotonic producer sequence. Only
       // transitions that change control or close the action need a handoff.
       ack =
@@ -195,6 +201,27 @@ export async function receiveExternal(
     }
     if (ack.eventId) scheduleCommand(db, config, ack.eventId);
     delete ack.eventId;
+    if (
+      body.mode === 'claim' &&
+      claimed &&
+      !ack.sourceSeq &&
+      !ack.finishReason &&
+      !ack.stopRequested
+    ) {
+      const { acceptsLogin, ...run } = body;
+      const login = await resolveExternalLogin({ ...claimed, db }).catch(() => null);
+      // Never let the run bill an account the user did not pick.
+      if (login === null || (login && !acceptsLogin)) {
+        console.warn('[AgentLoop] External login unavailable', { turnId });
+        return receiveExternal(db, config, turnId, actor, {
+          ...run,
+          finishReason: 'error',
+          mode: 'finish',
+          sourceSeq: 0,
+        });
+      }
+      if (login) ack.login = login;
+    }
     last = ack;
     if (ack.stopRequested || ack.resyncSnapshots?.length || ack.retryFrom) return ack;
   } while (events.length);
