@@ -260,7 +260,7 @@ export class AiAgentService {
   }
 
   /** Dependency bundle for one turn of `execAgent` (`pipeline/execTurn.ts`). */
-  private get execAgentTurnDeps(): ExecAgentTurnDeps {
+  get execAgentTurnDeps(): ExecAgentTurnDeps {
     return {
       agentDocumentsService: this.agentDocumentsService,
       agentModel: this.agentModel,
