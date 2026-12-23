@@ -48,6 +48,22 @@ describe('bindReferencedFiles', () => {
     expect(await ownerOf('dropped')).toEqual({ ownerId: 'docs_1' });
   });
 
+  it('binds the page image when the same bytes were uploaded earlier for a chat', async () => {
+    // Re-uploaded bytes share one storage key, and the earlier chat copy comes first.
+    const base = { fileType: 'image/png', name: 'b.png', size: 1, userId, url: 'pages/same.png' };
+    await db.insert(files).values({ ...base, id: 'chat-copy', ownerType: 'message' });
+    await db.insert(files).values({ ...base, id: 'page-copy', ownerType: 'document' });
+
+    await bindReferencedFiles(db, {
+      owner: { id: 'docs_1', type: 'document' },
+      urls: ['https://bucket.example.com/pages/same.png?X-Amz-Signature=sig'],
+      userId,
+    });
+
+    expect(await ownerOf('page-copy')).toEqual({ ownerId: 'docs_1' });
+    expect(await ownerOf('chat-copy')).toEqual({ ownerId: null });
+  });
+
   it("does not bind an agent's avatar to a page that shows it", async () => {
     await bindReferencedFiles(db, {
       owner: { id: 'docs_1', type: 'document' },

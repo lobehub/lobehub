@@ -26,6 +26,12 @@ export const bindReferencedFiles = async (
     workspaceId?: string;
   },
 ): Promise<string[]> => {
-  const fileIds = await resolveFileIdsFromUrls(urls, { db, userId, workspaceId });
+  // Every copy behind a shared storage key: `bindFileOwner` keeps only those
+  // uploaded for this kind of owner and not yet bound.
+  const fileIds = await resolveFileIdsFromUrls(
+    urls,
+    { db, userId, workspaceId },
+    { everyCopy: true },
+  );
   return bindFileOwner(db, { fileIds, owner, userId });
 };
