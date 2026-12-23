@@ -26,9 +26,9 @@ import {
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
-import { announceHeldCalls, requestReviews } from './approvals';
+import { keepApproval } from '../turn/approval';
+import { announceHeldCalls, closeReviews, requestReviews } from './approvals';
 import { reportChild } from './childResult';
-import { closeReviews } from './decisions';
 import { type HostOperation, isEnded, loadOperation } from './operation';
 import { returnSteers } from './steers';
 import { announceStep } from './steps';
@@ -138,6 +138,7 @@ export class TurnEvents {
     switch (kind.case) {
       case 'approvalRequested': {
         await step('hook', () => announceHeldCalls(this.services.db, op, kind.value));
+        await keepApproval(this.services.store, op.id, kind.value.approval);
         return requestReviews(this.services.db, op, scope!, kind.value);
       }
       case 'parked': {

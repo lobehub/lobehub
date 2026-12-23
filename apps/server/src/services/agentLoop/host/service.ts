@@ -6,9 +6,9 @@ import type { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 import { createHostStore, type HostStore } from '@/server/services/redis/loopHost';
 import { hostStream } from '@/server/utils/loopHostObservation';
 
+import { turnClient } from '../turn/client';
 import { type HostDependencies, hostDependencies } from './dependencies';
 import { ToolHost } from './toolHost';
-import { turnClient } from './turnClient';
 import { TurnEvents } from './turnEvents';
 
 /** Images and device results come and go in one message. */

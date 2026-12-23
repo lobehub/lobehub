@@ -11,7 +11,6 @@ import {
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
 import {
-  type SignalRequest,
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
@@ -20,22 +19,23 @@ import * as cards from '@/server/services/agentRuntime/abortOperationCards';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { clean, ids, parse, scope, seed } from '../host/host.testHelper';
+import { loadOperation } from '../host/operation';
 import { carryOutResolution, type DecisionRequest, sendDecisions } from './decisions';
-import { clean, ids, parse, scope, seed } from './host.testHelper';
-import { loadOperation } from './operation';
+import type { SignalInit } from './services';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
 
 const db = await getTestDB();
 const answered = (status = SignalStatus.ACCEPTED) =>
-  vi.fn(async (_request: SignalRequest) => create(SignalResponseSchema, { status }));
+  vi.fn(async (_init: SignalInit) => create(SignalResponseSchema, { status }));
 /** What Go receives. */
 const sent = (signal: ReturnType<typeof answered>) =>
-  signal.mock.calls.map(([request]) => {
+  signal.mock.calls.map(([init]) => {
     const { kind, signalId } = fromBinary(
       SignalRequestSchema,
-      toBinary(SignalRequestSchema, request),
+      toBinary(SignalRequestSchema, create(SignalRequestSchema, init)),
     );
     return { ...(kind.value as any), signalId };
   });
@@ -215,7 +215,7 @@ describe('carryOutResolution', () => {
     expect(rollbackAgentInterventionResolution).toHaveBeenCalledWith(claim);
     expect(close).not.toHaveBeenCalled();
 
-    const signal = vi.fn(async (_request: SignalRequest) => {
+    const signal = vi.fn(async (_init: SignalInit) => {
       await db.update(agentOperations).set({ status: 'interrupted' });
       return create(SignalResponseSchema, { status: SignalStatus.TURN_ENDED });
     });

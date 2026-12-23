@@ -22,6 +22,7 @@ import {
   sealContinuation,
   type ShellWait,
 } from './continuation';
+import { renewCredentialGrants } from './credentialGrants';
 import { handAnswer, keepReply, pollMs, readReply, ToolExecution, wait } from './execution';
 import {
   CHECK_SOURCES,
@@ -351,6 +352,10 @@ export class ToolHost {
         attempts: 0,
         result: await shellExpired(db, operation, request, continuation.state),
       });
+
+    // Visitors have no saved credentials.
+    if (!continuation && !request.scope?.visitor)
+      await renewCredentialGrants(db, operation, request);
 
     let answered: ToolCall['answered'];
     if (continuation?.kind === 'mcp') {

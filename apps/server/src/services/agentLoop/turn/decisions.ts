@@ -1,41 +1,53 @@
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import {
-  type AgentInterventionRuntimeAction,
+  type AgentInterventionReviewStatus,
   onAgentInterventionResolutionPublished,
   type ResolveAgentInterventionResult,
   rollbackAgentInterventionResolution,
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas';
-import type { LobeChatDatabase } from '@/database/type';
 import type { Approval } from '@/server/modules/AgentLoop/proto/input_pb';
-import {
-  type DecisionSchema,
-  type SignalRequest,
-  SignalRequestSchema,
-  type SignalResponse,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
-import { closeOperationReviews } from '@/server/services/agentRuntime/abortOperationCards';
+import { type DecisionSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
-import { type HostOperation, isEnded } from './operation';
-import { controlResult } from './resultControl';
+import { closeReviews } from '../host/approvals';
+import { type HostOperation, isEnded } from '../host/operation';
+import { controlResult } from '../host/resultControl';
+import type { SignalInit, TurnServices } from './services';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
-type RuntimeAction = Exclude<AgentInterventionRuntimeAction, { type: 'heterogeneous_response' }>;
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 
-export interface DecisionServices {
-  db: LobeChatDatabase;
-  /** `TurnService.Signal`. */
-  signal: (request: SignalRequest) => Promise<SignalResponse>;
-}
+export type DecisionServices = Pick<TurnServices, 'db' | 'signal'>;
+
+type SettledStatus = Exclude<AgentInterventionReviewStatus, 'pending' | 'unavailable'>;
+
+/** What the turn has to know of a claimed action. */
+export type DecidedAction =
+  | {
+      decisions: {
+        /** The model hears about either kind of rejection. */
+        decision: 'approved' | 'rejected' | 'rejected_continue';
+        parentMessageId: string;
+        rejectionReason?: string;
+      }[];
+      type: 'resume_approval';
+    }
+  | {
+      content: string;
+      outcome?: 'skipped' | 'submitted';
+      parentMessageId: string;
+      pluginState?: Record<string, unknown>;
+      rejectionReason?: string;
+      type: 'resume_tool_result';
+    }
+  | { terminalStatus: 'cancelled' | 'stopped'; type: 'stop' };
 
 export interface DecisionRequest {
-  action: RuntimeAction;
+  action: DecidedAction;
   actorId: string;
   /** Settings for the later calls of the turn, as the previous continuation got them. */
   approval?: Approval;
@@ -44,7 +56,7 @@ export interface DecisionRequest {
   resolutionId: string;
 }
 
-const statusOf = (action: RuntimeAction) => {
+const statusOf = (action: DecidedAction): SettledStatus => {
   switch (action.type) {
     case 'resume_approval': {
       const kinds = new Set(action.decisions.map(({ decision }) => decision));
@@ -63,7 +75,7 @@ const statusOf = (action: RuntimeAction) => {
 async function answerOf(
   model: MessageModel,
   operation: HostOperation,
-  action: Extract<RuntimeAction, { type: 'resume_tool_result' }>,
+  action: Extract<DecidedAction, { type: 'resume_tool_result' }>,
 ): Promise<DecisionInit> {
   const skipped = action.outcome === 'skipped';
   const { result } = await controlResult(model, operation, {
@@ -118,16 +130,15 @@ export async function sendDecisions({ db, signal }: DecisionServices, request: D
   const model = new MessageModel(db, operation.userId, workspaceId, undefined, {
     includeShareVisitor: true,
   });
-  const send = async (id: string, kind: MessageInitShape<typeof SignalRequestSchema>['kind']) => {
-    const { status } = await signal(
-      create(SignalRequestSchema, {
-        actorId,
-        kind,
-        sentAtMs: BigInt(Date.now()),
-        signalId: `decision:${resolutionId}:${id}`,
-        turnId: operation.id,
-      }),
-    );
+  const send = async (id: string, kind: SignalInit['kind']) => {
+    const response = await signal({
+      actorId,
+      kind,
+      signalId: `decision:${resolutionId}:${id}`,
+      turnId: operation.id,
+    });
+    // Go forgets a turn some time after its end.
+    const status = response?.status ?? SignalStatus.TURN_ENDED;
     if (status === SignalStatus.ACCEPTED || status === SignalStatus.DUPLICATE) return;
     if (status === SignalStatus.TURN_ENDED && action.type === 'stop') return;
     if (status === SignalStatus.TURN_ENDED || status === SignalStatus.CONFLICT)
@@ -186,7 +197,3 @@ export async function carryOutResolution(
   await onAgentInterventionResolutionPublished({ ...claim, status });
   return status;
 }
-
-/** Ends the records a finished turn left open. Go has settled the cards. */
-export const closeReviews = (db: LobeChatDatabase, { id, userId, workspaceId }: HostOperation) =>
-  closeOperationReviews(db, { operationId: id, userId, workspaceId: workspaceId ?? undefined });

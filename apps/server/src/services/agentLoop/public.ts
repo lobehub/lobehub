@@ -10,18 +10,25 @@ import { appendCommand, scheduleCommand, stopLoopTurn } from './inbox';
 import { change } from './mutation';
 import { type LockedTurn, revoked, sha256 } from './state';
 import { assertStillAuthorized, controlledTurn, readTurn } from './transaction';
+import {
+  decideForVisitor as decideTurnForVisitor,
+  type VisitorDecisionParams,
+} from './turn/decide';
+import { turnServices } from './turn/services';
 
 export { negotiate } from './capabilities';
 export { registeredPresence } from './deviceDiscovery';
 export { currentGoSnapshot, currentGoSnapshots } from './traceArchive/authority';
 export { issueVisitorTicket } from './visitor';
-export { decideForVisitor } from './visitorDecision';
 export { workspaceDeviceFeature, workspaceDeviceGrant } from './workspaceDevice';
 export { reviewsPending } from '@/database/models/agentTurn/approvals';
 export {
   readLoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
+
+export const decideForVisitor = (db: LobeChatDatabase, params: VisitorDecisionParams) =>
+  decideTurnForVisitor(turnServices(db), params);
 
 type Reservation = { shareId?: string; topicId: string };
 type TopicCaller = {

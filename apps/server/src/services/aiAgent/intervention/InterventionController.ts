@@ -17,6 +17,9 @@ import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
 import { stopOwnedTurn } from '@/server/services/agentLoop/inbox';
+import { sendDecisions } from '@/server/services/agentLoop/turn/decisions';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
@@ -431,8 +434,7 @@ export class InterventionController {
     const operation = await this.deps.agentOperationModel.findById(operationId);
     if (
       !operation ||
-      operationId.startsWith('op_go_') ||
-      !!operation.metadata?.loop ||
+      (!isTurn(operationId) && !!operation.metadata?.loop) ||
       operation.topicId !== topicId ||
       (operation.status !== 'waiting_for_human' && operation.status !== 'interrupted')
     ) {
@@ -518,6 +520,16 @@ export class InterventionController {
         'unsettled_batch_members',
         'stopPendingApproval: interrupted operation has unsettled batch members',
       );
+    }
+
+    if (isTurn(operationId)) {
+      await sendDecisions(turnServices(this.deps.db), {
+        action: { terminalStatus: 'stopped', type: 'stop' },
+        actorId: this.deps.userId,
+        operation,
+        resolutionId: approvalResolutionRequestId ?? operationId,
+      });
+      return { operationId, settledToolMessageIds: toolMessageIds, success: true };
     }
 
     await this.deps.messageModel.resolveHumanApproval(
