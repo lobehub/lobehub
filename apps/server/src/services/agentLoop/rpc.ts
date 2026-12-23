@@ -7,11 +7,13 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ActionService } from '@/server/modules/AgentLoop/proto/action_pb';
 import { LeaseService } from '@/server/modules/AgentLoop/proto/dispatch_pb';
+import { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
 import { AdapterService } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { hostPhase, hostStream } from '@/server/utils/loopHostObservation';
 
 import { claimForWorker, receive, registerActionGroup } from './actions';
 import { adoptFollowUps } from './followUps';
+import { hostMessageBytes, hostService } from './host/service';
 import { streamModel } from './modelAdapter';
 import { saveProgress } from './progress';
 import { invokeTool } from './toolAdapter';
@@ -56,6 +58,10 @@ export function createLoopHandlers(db: LobeChatDatabase, deployment: LoopDeploym
       hostStream('tool.stream', invokeTool(db, deployment, request, ctx.signal)),
     streamModel: (request, ctx) =>
       hostStream('adapter.stream', streamModel(db, store, request, ctx.signal)),
+  });
+  router.service(HostService, hostService(db, deployment), {
+    readMaxBytes: hostMessageBytes,
+    writeMaxBytes: hostMessageBytes,
   });
   return new Map(
     router.handlers.map((handler) => [

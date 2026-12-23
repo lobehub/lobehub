@@ -3,6 +3,15 @@
 What `ExecuteTool` and `OnTurnEvent` expect and return, field by field. Types
 live in `runtime.ts`, `reply.ts`, `question.ts` and `toolRow.ts`.
 
+Both methods are served over HTTP/1.1 with the service token, one message up to
+64 MiB in either direction. `Signal` and `AttachTrace` have no limit of their
+own on this side, so Go has to read up to 64 MiB as well.
+
+A stopping server takes new requests for 5 more seconds, then refuses
+connections: nothing started, send the call to another replica. It ends its
+running tools, hands their results over, and exits after 59.5 minutes at the
+latest (`terminationGracePeriodSeconds: 3600`).
+
 ## ExecuteToolRequest
 
 | Field                                                                   | Rule                                                                                                             |

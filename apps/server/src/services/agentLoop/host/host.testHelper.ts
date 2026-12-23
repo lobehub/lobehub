@@ -148,6 +148,7 @@ export async function request(
   > & {
       scope?: object;
     } = {},
+  deploymentId = deployment.LOOP_DEPLOYMENT_ID,
 ) {
   return create(ExecuteToolRequestSchema, {
     apiName: call.apiName,
@@ -156,7 +157,7 @@ export async function request(
     dispatchId: 'dispatch',
     identifier: call.identifier,
     runtimeJson: JSON.stringify({
-      run: await sealToolRun(deployment, ids.turn, facts),
+      run: await sealToolRun({ ...deployment, LOOP_DEPLOYMENT_ID: deploymentId }, ids.turn, facts),
       step: { ...step, ...stepFacts },
     }),
     scope,
