@@ -12,12 +12,6 @@ import { AiModelModel } from '@/database/models/aiModel';
 import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
-import {
-  type BranchHead,
-  branchHead,
-  initialBranch,
-  writeBranch,
-} from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import {
   type GatewayRoute,
@@ -33,12 +27,14 @@ import { resolveServerModel } from '@/server/modules/ModelRuntime';
 import { shouldUseAgentS3Tracing } from '../agentRuntime/snapshotStore';
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
 import { collectSelectedSkillIds } from '../aiAgent/pipeline/operationSkillSet';
+import type { RunFeeClaim } from '../aiAgent/pipeline/runFee';
 import { resolveRunSettings } from '../aiAgent/pipeline/runSettings';
+import type { RunSlotClaim } from '../aiAgent/pipeline/runSlot';
 import { discoverTools, type ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
-import type { TurnSetupDeps, TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
+import type { TurnSetupDeps, TurnSetupInput, TurnSetupResult } from '../aiAgent/pipeline/turnSetup';
+import type { RunFacts } from '../aiAgent/runFacts';
 import { applyShareGateToToolSet } from '../aiAgent/shareGate';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import type { Acceptance } from './accept';
 import { agentDirectory, delegationSelection } from './agentDirectory';
 import { historicalSkills } from './builtinContext';
 import { includeCodeMode } from './code/definition';
@@ -83,6 +79,26 @@ import { promptDevice, toolVariables } from './toolVariables';
 import { bindWorkspaceDevice, isDeviceFileWrite, workspaceDeviceFeature } from './workspaceDevice';
 
 export { version } from './sources';
+
+export type Acceptance = Pick<
+  TurnSetupInput,
+  | 'agentConfig'
+  | 'agentSlug'
+  | 'assistantAgentId'
+  | 'conversationAgentId'
+  | 'resolvedAgentId'
+  | 'throwIfExecutionAborted'
+> & {
+  autoSkillIds?: string[];
+  operationTaskId?: string;
+  replayOnly?: boolean;
+  disabledPluginIds?: string[];
+  deployment?: LoopDeployment;
+  runFacts: RunFacts;
+  runFee: RunFeeClaim;
+  runSlot: RunSlotClaim;
+};
+
 type ProjectLookup = {
   afterAdmission?: (work: () => void) => void;
   projectDevice?: ReturnType<typeof projectDeviceLookup>;
@@ -135,8 +151,6 @@ export type PlanInput = Pick<
   | 'operationTaskId'
   | 'throwIfExecutionAborted'
 > & { inheritedSkillIds?: string[]; historicalSkillCalls?: boolean };
-
-type Ownership = { userId: string; workspaceId?: string | null };
 
 export async function resolveRoute(
   db: LobeChatDatabase,
@@ -586,37 +600,6 @@ async function prepareProjection(
     return { tools: enabled, ...prompt, deviceDirectory };
   };
   return { finish, selectedContent };
-}
-
-export async function reserveBranch(
-  db: LobeChatDatabase,
-  owner: Ownership,
-  topicId: string,
-  turnId: string,
-  threadId?: string | null,
-  expectedHistoryRev?: number,
-  // Saves the reservation together with other changes to the locked row.
-  save = (next: BranchHead, current: BranchHead | null) =>
-    writeBranch(db, owner, topicId, threadId, current, next),
-) {
-  const current = await branchHead(db, owner, topicId, threadId, true);
-  const row = current ?? initialBranch();
-  if (current === undefined || row.activeTurnId)
-    throw new TRPCError({ code: 'CONFLICT', message: 'Another turn owns this conversation.' });
-  if (expectedHistoryRev !== undefined && row.historyRev !== expectedHistoryRev)
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Conversation history changed. Refresh the conversation before sending.',
-    });
-  const next = {
-    ...row,
-    activeTurnId: turnId,
-    generation: row.generation + 1,
-    historyRev: row.historyRev + 1,
-  };
-  if (!(await save(next, current)))
-    throw new TRPCError({ code: 'CONFLICT', message: 'Branch changed.' });
-  return next;
 }
 
 async function readPlanInputs(

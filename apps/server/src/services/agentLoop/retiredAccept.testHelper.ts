@@ -9,20 +9,17 @@ import type { LobeChatDatabase } from '@/database/type';
 import { initialBranch } from '@/database/utils/loopBranch';
 import { hasLoopState, sourceBinding } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
-import {
-  type LoopDeployment,
-  requireLoopDeployment,
-} from '@/server/modules/AgentLoop/configuration';
+import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { isSelfLearningEnabledInPreference } from '@/server/services/agentSignal/featureGate';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { ExecAgentTurnDeps } from '../aiAgent/pipeline/execTurn';
-import { type RunFeeClaim, shouldHoldRunFee } from '../aiAgent/pipeline/runFee';
-import { resolveRunSlotPolicy, type RunSlotClaim } from '../aiAgent/pipeline/runSlot';
+import { shouldHoldRunFee } from '../aiAgent/pipeline/runFee';
+import { resolveRunSlotPolicy } from '../aiAgent/pipeline/runSlot';
 import { resolveRunStartingModel } from '../aiAgent/pipeline/topicModelPin';
-import { setupTurn, type TurnSetupInput } from '../aiAgent/pipeline/turnSetup';
+import { setupTurn } from '../aiAgent/pipeline/turnSetup';
 import type { RunFacts } from '../aiAgent/runFacts';
 import { resolveSentAt } from '../aiAgent/sentAt';
 import { assertAgentRelayHop } from '../aiAgent/sourceAttribution';
@@ -45,9 +42,10 @@ import { registerLocalHooks, sealHostHooks } from './hostHooks';
 import { directCommandId, hostTurnId } from './identity';
 import { launchSourceDigest } from './launchSource';
 import { assertRouteDelivery, requestFields } from './operationFields';
-import { buildPlan, prepareSelection, reserveBranch, setSignalCapture, storePlan } from './plan';
+import { type Acceptance, buildPlan, prepareSelection, setSignalCapture, storePlan } from './plan';
 import { planServices } from './planServices';
 import { resolveRelay } from './sender';
+import { reserveBranch } from './start/branch';
 import { type LoopState, loopState, operationLink, sha256 } from './state';
 import { allowedParent, createTurnThread, readThread } from './threadScope';
 import { setTraceDestination } from './traceDestination';
@@ -55,25 +53,6 @@ import { assertStillAuthorized, readTurn, withLockedTurn, writeState } from './t
 import { failHostStart } from './unstarted';
 import { requireWakeSource } from './webhook';
 import { workspaceDeviceFeature } from './workspaceDevice';
-
-export type Acceptance = Pick<
-  TurnSetupInput,
-  | 'agentConfig'
-  | 'agentSlug'
-  | 'assistantAgentId'
-  | 'conversationAgentId'
-  | 'resolvedAgentId'
-  | 'throwIfExecutionAborted'
-> & {
-  autoSkillIds?: string[];
-  operationTaskId?: string;
-  replayOnly?: boolean;
-  disabledPluginIds?: string[];
-  deployment?: LoopDeployment;
-  runFacts: RunFacts;
-  runFee: RunFeeClaim;
-  runSlot: RunSlotClaim;
-};
 
 async function signalPreference(facts: RunFacts) {
   try {
@@ -103,7 +82,9 @@ function conflict(): never {
 }
 
 /**
- * Unsupported requests on a bound topic must not leak onto the legacy queue.
+ * How a turn used to be accepted. Nothing starts one this way any more: the
+ * tests of the previous worker protocol need turns until that protocol is
+ * deleted, and this helper goes with them.
  */
 export async function acceptLoopTurn(
   deps: ExecAgentTurnDeps,
@@ -715,7 +696,7 @@ export async function acceptLoopTurn(
             turn.topicId,
             operationId,
             appContext?.threadId,
-            preview?.historyRev ?? params.historyRev,
+            { historyRev: preview?.historyRev ?? params.historyRev, interactiveStart: true },
             child || appContext?.threadId
               ? undefined
               : async (next) => {

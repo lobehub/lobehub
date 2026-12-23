@@ -1,9 +1,8 @@
 import { runsExternalAgent } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { hasPriorAdmission } from '@/server/services/agentLoop/admission';
 import { directCommandId } from '@/server/services/agentLoop/identity';
+import { wasAccepted } from '@/server/services/agentLoop/start/command';
 
 import type { RunFacts } from '../runFacts';
 import type { InternalExecAgentParams } from '../types';
@@ -80,8 +79,7 @@ export const resolveRunEngine = async (
   // client-provided topic ids. A topic of the previous engine never ran one.
   const retryKey =
     opens && (bound || !topic) ? directCommandId(params, resolvedAgentId, shareGate) : undefined;
-  const replayOnly = retryKey
-    ? await hasPriorAdmission(deps, retryKey, readLoopDeployment()?.LOOP_DEPLOYMENT_ID)
-    : false;
+  const { db, userId, workspaceId } = deps;
+  const replayOnly = retryKey ? await wasAccepted({ db, userId, workspaceId }, retryKey) : false;
   return { agent, engine: replayOnly ? 'go-v1' : 'legacy', replayOnly };
 };

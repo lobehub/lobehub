@@ -92,7 +92,7 @@ import { resolveRunEngine, type RunEngine } from './pipeline/runEngine';
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
-import { runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
+import { retireLiveRun, runWithTopicStart, type TopicStartDeps } from './pipeline/topicStart';
 import { bindTopicWorkingDirectory } from './pipeline/topicWorkingDirectory';
 import { createRunFacts, type RunFacts } from './runFacts';
 import { resolveAgentSenderFromOperation } from './sourceAttribution';
@@ -278,6 +278,8 @@ export class AiAgentService {
       resolveOperationTaskId: (id) => this.resolveOperationTaskId(id),
       resolveSourceAgentSnapshot: (agentId, sourceOperationId) =>
         this.resolveSourceAgentSnapshot(agentId, sourceOperationId),
+      retireLiveRun: (params, runFacts) =>
+        retireLiveRun({ ...this.topicStartDeps, runFacts }, params),
       retirePendingApprovalOperation: (opId) => this.retirePendingApprovalOperation(opId),
       topicModel: this.topicModel,
       userId: this.userId,

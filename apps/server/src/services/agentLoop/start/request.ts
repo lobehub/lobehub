@@ -24,7 +24,7 @@ import { archiveRoot, retentionDays } from '../traceDestination';
 import type { CollectedRun } from './collect';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
-import { buildModelRoute, type RouteOwner } from './route';
+import { buildModelRoute, type RouteOwner, type RouteTarget } from './route';
 
 /** Hooks that only carry a child's result to its parent. The engine does that itself. */
 const bridgeHooks = new Set(['group-member-bridge', 'sub-agent-bridge']);
@@ -145,6 +145,11 @@ const ownerOf = (db: LobeChatDatabase, { origin }: AgentState): RouteOwner => ({
   workspaceId: origin?.workspaceId ?? undefined,
 });
 
+const mainModel = ({ built, state }: CollectedRun): RouteTarget => {
+  const { model, provider } = state.modelRuntimeConfig!;
+  return { executionModel: built.executionModel ?? model, model, provider };
+};
+
 /** What decides who pays for a request, the same for every model of the run. */
 const billingOf = ({ operationId, origin, principal }: AgentState) => {
   return {
@@ -158,14 +163,8 @@ const billingOf = ({ operationId, origin, principal }: AgentState) => {
   };
 };
 
-export const routeOf = (
-  db: LobeChatDatabase,
-  state: AgentState,
-  target = {
-    model: state.modelRuntimeConfig!.model,
-    provider: state.modelRuntimeConfig!.provider,
-  },
-) => buildModelRoute(ownerOf(db, state), target, billingOf(state));
+export const routeOf = (db: LobeChatDatabase, state: AgentState, target: RouteTarget) =>
+  buildModelRoute(ownerOf(db, state), target, billingOf(state));
 
 async function contextOf({
   db,
@@ -213,7 +212,7 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
 
   const [context, route, summaryRoute] = await Promise.all([
     contextOf(input),
-    routeOf(db, state),
+    routeOf(db, state, mainModel(run)),
     summarizer && routeOf(db, state, summarizer),
   ]);
 
@@ -261,7 +260,7 @@ export async function buildEstimateRequest(
   const { db, pendingActions, place, run } = input;
   const [context, route] = await Promise.all([
     contextOf({ ...input, hookTypes: [] }),
-    routeOf(db, run.state),
+    routeOf(db, run.state, mainModel(run)),
   ]);
   return create(EstimateContextRequestSchema, {
     context,

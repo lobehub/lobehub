@@ -3,7 +3,10 @@ import type { AgentShareVisitorIds } from '@lobechat/types';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { type Scope, scopeKey, sha256 } from './state';
 
-export type HostSource = NonNullable<InternalExecAgentParams['loopSource']>;
+export type HostSource = Pick<
+  NonNullable<InternalExecAgentParams['loopSource']>,
+  'kind' | 'sourceId'
+>;
 
 export function hostCommandId(source: HostSource, agentId: string) {
   // A scheduled occurrence belongs to the task, including if a user changes

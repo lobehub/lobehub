@@ -14,10 +14,9 @@ import { pickTopicModelPin, type resolveRunStartingModel } from '../aiAgent/pipe
 import { hasPendingTopicMove } from '../aiAgent/pipeline/topicProject';
 import { initialTurnDevice, pinnedTurnDevice } from '../aiAgent/pipeline/turnSetup';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import type { Acceptance } from './accept';
 import { verifyFiles } from './attachments';
 import type { negotiate } from './capabilities';
-import { type PlanDeps, prepareNativePlan } from './plan';
+import { type Acceptance, type PlanDeps, prepareNativePlan } from './plan';
 
 type Start = Awaited<ReturnType<typeof resolveRunStartingModel>>;
 

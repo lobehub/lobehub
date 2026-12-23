@@ -10,14 +10,14 @@ import { agentOperations, agents, threads, topics, users } from '@/database/sche
 import { AiAgentService } from '../index';
 import type * as TopicStartReservation from '../topicStartReservation';
 
-const { acceptLoopTurn, dispatchHeteroAgent, hasPriorAdmission } = vi.hoisted(() => ({
-  acceptLoopTurn: vi.fn(),
+const { acceptTurn, dispatchHeteroAgent, wasAccepted } = vi.hoisted(() => ({
+  acceptTurn: vi.fn(),
   dispatchHeteroAgent: vi.fn(),
-  hasPriorAdmission: vi.fn(),
+  wasAccepted: vi.fn(),
 }));
 vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent }));
-vi.mock('@/server/services/agentLoop/accept', () => ({ acceptLoopTurn }));
-vi.mock('@/server/services/agentLoop/admission', () => ({ hasPriorAdmission }));
+vi.mock('@/server/services/agentLoop/start/accept', () => ({ acceptTurn }));
+vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted }));
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
 vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
 
@@ -83,9 +83,9 @@ const liveTurn = (id: string, extra: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  hasPriorAdmission.mockResolvedValue(false);
+  wasAccepted.mockResolvedValue(false);
   dispatchHeteroAgent.mockResolvedValue({ operationId: 'op_external', success: true });
-  acceptLoopTurn.mockResolvedValue({ engine: 'go-v1', operationId: 'op_go_1' });
+  acceptTurn.mockResolvedValue({ engine: 'go-v1', operationId: 'op_go_1' });
 });
 afterEach(clean);
 
@@ -99,7 +99,7 @@ describe('external agents on a topic of the Go engine', () => {
     await seed({ harness: 'go-v1' });
     await send();
 
-    expect(acceptLoopTurn).not.toHaveBeenCalled();
+    expect(acceptTurn).not.toHaveBeenCalled();
     expect(dispatched()).toEqual(legacy);
     // The creator answers the agent's permission requests; only a visitor is denied.
     expect(dispatched().context.shareGate).toBeUndefined();
@@ -110,29 +110,29 @@ describe('external agents on a topic of the Go engine', () => {
     await seed({ harness: 'go-v1' }, { model: 'gpt-4' });
     await db.update(topics).set({ model: 'codex' }).where(eq(topics.id, topicId));
     await send();
-    expect(acceptLoopTurn).not.toHaveBeenCalled();
+    expect(acceptTurn).not.toHaveBeenCalled();
     expect(dispatched().input.heteroType).toBe('codex');
   });
 
   it('keeps a regular agent of the same topic on the Go engine', async () => {
     await seed({ harness: 'go-v1' }, { model: 'gpt-4' });
     await send();
-    expect(acceptLoopTurn).toHaveBeenCalledOnce();
+    expect(acceptTurn).toHaveBeenCalledOnce();
     expect(dispatchHeteroAgent).not.toHaveBeenCalled();
   });
 
   it('opens a new conversation without the default of the agent', async () => {
     await seed({});
     await send({ appContext: undefined });
-    expect(acceptLoopTurn).not.toHaveBeenCalled();
+    expect(acceptTurn).not.toHaveBeenCalled();
     expect(dispatchHeteroAgent).toHaveBeenCalledOnce();
   });
 
   it('returns the receipt of a command the Go engine took before the agent changed', async () => {
     await seed({ harness: 'go-v1' });
-    hasPriorAdmission.mockResolvedValue(true);
+    wasAccepted.mockResolvedValue(true);
     await send();
-    expect(acceptLoopTurn.mock.calls[0][2]).toMatchObject({ replayOnly: true });
+    expect(acceptTurn.mock.calls[0][2]).toMatchObject({ replayOnly: true });
     expect(dispatchHeteroAgent).not.toHaveBeenCalled();
   });
 
@@ -146,7 +146,7 @@ describe('external agents on a topic of the Go engine', () => {
         runningOperation: { engine: 'go-v1', generation: 1, operationId: turnId },
       });
       await liveTurn(turnId);
-      await expect(send({ interactiveStart })).rejects.toThrow(/Go worker|remained busy/);
+      await expect(send({ interactiveStart })).rejects.toThrow(/held by the turn|remained busy/);
       expect(dispatchHeteroAgent).not.toHaveBeenCalled();
 
       await db

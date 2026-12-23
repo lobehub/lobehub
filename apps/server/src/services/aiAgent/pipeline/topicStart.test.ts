@@ -111,7 +111,9 @@ describe('runWithTopicStart — existing threads', () => {
       userId: 'user-1',
     } as unknown as TopicStartDeps;
 
-    await expect(supersedeRunningForegroundOperation(deps, 'tpc-1', [])).resolves.toBeUndefined();
+    await expect(
+      supersedeRunningForegroundOperation(deps, composerSend, 'tpc-1', []),
+    ).resolves.toBeUndefined();
     await expect(
       resolveRunStartingModel(
         { topicModel: deps.topicModel },
@@ -152,7 +154,9 @@ describe('runWithTopicStart — existing threads', () => {
       userId: 'user-1',
     } as unknown as TopicStartDeps;
 
-    await expect(supersedeRunningForegroundOperation(deps, 'tpc-1', [])).resolves.toEqual({
+    await expect(
+      supersedeRunningForegroundOperation(deps, composerSend, 'tpc-1', []),
+    ).resolves.toEqual({
       holderId: 'op-live',
       kind: 'client_missed',
     });

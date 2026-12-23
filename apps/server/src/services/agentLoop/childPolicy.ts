@@ -46,7 +46,7 @@ export function sameScope(left: Scope, right: Scope) {
 export async function childInvocation(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
-  source: ChildSource,
+  source: Omit<ChildSource, 'turnId'>,
   lock = false,
 ) {
   const parent = await readTurn(db, deployment, source.parentTurn, lock);
@@ -190,7 +190,7 @@ export async function constrainChildPlan(
 export async function bindChild(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
-  source: ChildSource,
+  source: Omit<ChildSource, 'turnId'>,
   owner: Scope,
   agentId: string,
   prompt: string,

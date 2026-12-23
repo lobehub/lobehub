@@ -18,6 +18,7 @@ import { isTransientDatabaseError } from './databaseError';
 import { childCancelPrefix, childStartPrefix } from './delivery';
 import { readTool } from './execution/toolRequests';
 import { childInstructionWritten } from './followUps';
+import { hostCommandId, hostTurnId } from './identity';
 import { stopTurn } from './inbox';
 import { fenced, type LockedTurn, revoked, type Scope, sha256 } from './state';
 import { assertStillAuthorized, readTurn, withLockedTurn } from './transaction';
@@ -42,7 +43,7 @@ async function childOf(db: LobeChatDatabase, parent: LockedTurn, id: string) {
 
 async function complete(
   parent: LockedTurn,
-  source: ChildSource,
+  source: Omit<ChildSource, 'turnId'>,
   status: 'completed' | 'failed' | 'cancelled',
   content: string,
   operationId?: string,
@@ -84,7 +85,7 @@ export async function launchChild(
   const parent = await readTurn(db, deployment, parentId);
   const action = await lockAction(parent, actionId);
   if (action.status !== 'claimed' || (await childOf(db, parent, actionId))) return;
-  const source: ChildSource = {
+  const source: Omit<ChildSource, 'turnId'> = {
     kind: 'child',
     sourceId: actionId,
     parentTurn: parentId,
@@ -152,7 +153,10 @@ export async function launchChild(
       ...selector,
       agentId: target,
       appContext: { isSubAgent: true, isolationThread: true, topicId, threadId },
-      loopSource: source,
+      loopSource: {
+        ...source,
+        turnId: hostTurnId(parent.row, hostCommandId(source, target)),
+      },
       parentOperationId: parentId,
       prompt: args.instruction,
       title: args.description,
@@ -192,7 +196,7 @@ export async function deliverChild(
   const { row, state } = turn;
   const child = state.child;
   if (!child || state.phase !== 'committed') fenced();
-  const source: ChildSource = {
+  const source: Omit<ChildSource, 'turnId'> = {
     kind: 'child',
     sourceId: child.actionId,
     dispatchId: child.dispatchId,

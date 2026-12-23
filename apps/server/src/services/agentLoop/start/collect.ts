@@ -4,9 +4,11 @@ import {
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
 import { planAttachmentPreviews } from '@lobechat/context-engine';
+import { type FrozenModelFacts, readFrozenModelFacts } from '@lobechat/mecha';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 
+import { loadModels } from '@/business/client/model-bank/loadModels';
 import {
   buildServerCallLlmContext,
   type ServerCallLlmContextBuildResult,
@@ -16,6 +18,7 @@ import {
   type ServerCallLlmTooling,
 } from '@/server/modules/AgentRuntime/adapters/serverCallLlmTooling';
 import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
+import { createServerModelParamsProviders } from '@/server/modules/Mecha/ModelParams/providers';
 import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntimeService/executeStep/deviceBinding';
 import {
   applyOperationInitSlots,
@@ -55,6 +58,8 @@ export interface RunSource {
 
 export interface CollectedRun {
   built: ServerCallLlmContextBuildResult;
+  /** Facts of the model an alias or Auto stands for. */
+  executionFacts?: FrozenModelFacts;
   /** What the previous engine would start its first step with. */
   state: AgentState;
   tooling: ServerCallLlmTooling;
@@ -217,5 +222,12 @@ export async function collectContext(
     state,
     tooling,
   });
-  return { built, state, tooling };
+  const executionFacts =
+    built.executionModel &&
+    // Without the user's own settings, as those are for the model they selected.
+    (await readFrozenModelFacts(
+      { agent: { id: state.world?.agent?.id }, model: built.executionModel, provider },
+      createServerModelParamsProviders({ builtinModels: await loadModels() }),
+    ));
+  return { built, executionFacts: executionFacts || undefined, state, tooling };
 }

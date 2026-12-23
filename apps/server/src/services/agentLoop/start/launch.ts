@@ -3,6 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { SerializedAgentHook } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
+import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
@@ -29,7 +30,10 @@ export interface AcceptedTurn {
   /** `sealAsk`. */
   ask: string;
   assistantMessageId: string;
+  /** The agent the whole run tree is charged to. */
+  billingAgentId: string;
   branchId: string;
+  causeId: string;
   commandDigest: string;
   commitId?: string;
   deploymentId: string;
@@ -41,6 +45,9 @@ export interface AcceptedTurn {
   parentDispatchId?: string;
   /** When a child is stopped, as epoch milliseconds. */
   stopAtMs?: number;
+  tracePolicy: 'full';
+  traceRef: string;
+  trigger?: string;
 }
 
 export const acceptedTurn = ({ metadata }: Pick<HostOperation, 'metadata'>) =>
@@ -95,14 +102,23 @@ async function collect(
   const state = await buildRunState(source);
   const grant = params[webhookRouteGrantKey];
   if (grant)
-    assertRouteDelivery(grant, {
-      agentId: state.origin?.agentId,
-      shared: !!state.principal?.actor?.shareVisitor,
-      toolSet: state.operationToolSet!,
-      trigger: state.origin?.trigger,
-      userId: deps.userId,
-      workspaceId: deps.workspaceId,
-    });
+    try {
+      assertRouteDelivery(grant, {
+        agentId: state.origin?.agentId,
+        shared: !!state.principal?.actor?.shareVisitor,
+        toolSet: state.operationToolSet!,
+        trigger: state.origin?.trigger,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      });
+    } catch (error) {
+      // The owner of the webhook looks for the reason there.
+      await new InboundWebhookModel(deps.db, deps.userId, deps.workspaceId).update(
+        grant.webhookId,
+        { lastError: 'channel_unavailable' },
+      );
+      throw error;
+    }
   const { previous, read } = snapshotReader(client);
   const run = await collectContext(deps, state, read);
   return buildStartRequest({

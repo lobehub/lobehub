@@ -20,8 +20,8 @@ import { appEnv } from '@/envs/app';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { acceptLoopTurn } from '@/server/services/agentLoop/accept';
 import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
+import { acceptTurn } from '@/server/services/agentLoop/start/accept';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
@@ -85,6 +85,8 @@ export interface ExecAgentTurnDeps {
     destinationAgentId: string,
     sourceOperationId?: string,
   ) => Promise<AgentSenderMetadata | undefined>;
+  /** See `pipeline/topicStart`. */
+  retireLiveRun: (params: InternalExecAgentParams, runFacts?: RunFacts) => Promise<void>;
   retirePendingApprovalOperation: (operationId: string) => Promise<void>;
   topicModel: TopicModel;
   userId: string;
@@ -218,19 +220,6 @@ export const execAgentTurn = async (
   // Determine the identifier to use (agentId takes precedence)
   const identifier = agentId || slug!;
 
-  if (params.reservedOperationId) {
-    const reserved = await deps.agentOperationModel.findById(params.reservedOperationId);
-    if (
-      !reserved ||
-      reserved.status !== 'idle' ||
-      reserved.agentId !== agentId ||
-      reserved.topicId !== appContext?.topicId ||
-      reserved.userId !== deps.userId ||
-      (reserved.workspaceId ?? undefined) !== deps.workspaceId
-    )
-      throw new Error('The reserved operation does not match this execution');
-  }
-
   log('execAgent: identifier=%s, prompt=%s', identifier, prompt.slice(0, 50));
 
   const operationTaskId = await deps.resolveOperationTaskId(taskId ?? appContext?.taskId);
@@ -308,26 +297,33 @@ export const execAgentTurn = async (
   }
 
   if (engine === 'go-v1') {
-    return acceptLoopTurn(
+    return acceptTurn(
       deps,
       { ...params, shareGate },
       {
-        operationTaskId,
-        agentConfig,
-        agentSlug,
-        assistantAgentId,
-        conversationAgentId,
+        agent,
         deployment: readLoopDeployment(),
+        operationTaskId,
         replayOnly,
-        autoSkillIds,
-        disabledPluginIds,
-        resolvedAgentId,
         runFacts,
         runFee,
         runSlot,
         throwIfExecutionAborted,
       },
     ).catch(rethrowLoopAdmissionError);
+  }
+
+  if (params.reservedOperationId) {
+    const reserved = await deps.agentOperationModel.findById(params.reservedOperationId);
+    if (
+      !reserved ||
+      reserved.status !== 'idle' ||
+      reserved.agentId !== agentId ||
+      reserved.topicId !== appContext?.topicId ||
+      reserved.userId !== deps.userId ||
+      (reserved.workspaceId ?? undefined) !== deps.workspaceId
+    )
+      throw new Error('The reserved operation does not match this execution');
   }
 
   // Before the turn writes any row: a refused send leaves nothing behind.

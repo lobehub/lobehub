@@ -302,9 +302,11 @@ export const updateMetadata = async (
       ...existing.metadata,
       ...writable,
       ...(existing.metadata?.harness === 'go-v1' && { harness: 'go-v1' }),
-      ...(existing.metadata?.runningOperation?.engine === 'go-v1' && {
-        runningOperation: existing.metadata.runningOperation,
-      }),
+      // Only the turn that takes the branch may take over the mark of another.
+      ...(existing.metadata?.runningOperation?.engine === 'go-v1' &&
+        !options?.loopBranch && {
+          runningOperation: existing.metadata.runningOperation,
+        }),
       ...(mergedOnboardingSession && { onboardingSession: mergedOnboardingSession }),
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a
       // legacy topic's claim is resolved from its old markers first.

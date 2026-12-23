@@ -11,6 +11,7 @@ import {
   type BilledRouteInput,
   resolveBilledRoute,
 } from '@/business/server/agent-run/loopModelRoute';
+import { resolveExecutionModelId } from '@/business/server/resolveExecutionModel';
 import { aiProviders } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
@@ -29,6 +30,8 @@ export interface RouteOwner {
 }
 
 export interface RouteTarget {
+  /** What an alias or Auto stands for, when the context was already built for it. */
+  executionModel?: string;
   model: string;
   provider: string;
 }
@@ -81,12 +84,26 @@ export async function buildModelRoute(
   const cardJson = JSON.stringify(await modelCard(target));
 
   if (provider === BRANDING_PROVIDER) {
+    const { topicId, trigger, userAgent } = metadata;
+    const executionModel =
+      target.executionModel ??
+      (await resolveExecutionModelId({
+        model,
+        provider,
+        topicId,
+        trigger,
+        userAgent,
+        userId,
+        workspaceId,
+      }));
     const billed = await resolveBilledRoute({
       metadata,
-      model,
+      model: executionModel,
       operationId: metadata.operationId,
       provider,
-      topicId: metadata.topicId,
+      // Access and spending follow what the user selected.
+      requestedModel: executionModel === model ? undefined : model,
+      topicId,
       userId,
       workspaceId,
     });

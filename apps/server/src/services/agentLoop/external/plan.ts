@@ -30,7 +30,7 @@ import {
 import type { TurnSetupResult } from '../../aiAgent/pipeline/turnSetup';
 import { resolveDeviceWorkingDirectoryConfig } from '../../aiAgent/resolveDeviceWorkingDirectory';
 import type { InternalExecAgentParams } from '../../aiAgent/types';
-import type { Acceptance } from '../accept';
+import type { Acceptance } from '../plan';
 import { version } from '../sources';
 import { revoked, type Scope, scopeKey, sha256 } from '../state';
 

@@ -17,11 +17,11 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { GatewayRouteSchema, ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { acceptLoopTurn } from './accept';
 import { finalizeAttempt } from './attempts';
 import { notifyFollowUp } from './inbox';
 import { storePlan } from './plan';
 import { saveProgress } from './progress';
+import { acceptLoopTurn } from './retiredAccept.testHelper';
 import { runtimeFixture, testClaim } from './runtime.testHelper';
 import { sha256 } from './state';
 import { readPlan, withLockedTurn } from './transaction';

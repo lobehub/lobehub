@@ -1,5 +1,3 @@
-import './runtime.testHelper';
-
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,18 +13,23 @@ import {
   topics,
   userConnectors,
   users,
+  userSettings,
 } from '@/database/schemas';
+import type * as RouteDelivery from '@/server/services/inboundWebhook/assertRouteDelivery';
+import { assertRouteDelivery } from '@/server/services/inboundWebhook/assertRouteDelivery';
 import {
   receiverTestSecret,
   signedWebhookHeaders,
 } from '@/server/services/inboundWebhook/receiverTestUtils';
+import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE } from '@/server/services/inboundWebhook/routeGrant';
 import { WebhookDeliveryServerRuntime } from '@/server/services/toolExecution/serverRuntimes/webhookDelivery';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { AiAgentService } from '../aiAgent';
+import type { InternalExecAgentParams } from '../aiAgent/types';
 import { receiveInboundWebhook } from '../inboundWebhook/receiver';
 import { wakeInboundWebhook } from '../inboundWebhook/waker';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
-import { acquireRequest, createAdmissionFixture, workerProfile } from './turnFixture';
-import { TurnStore } from './turnStore';
 
 const userId = 'loop-event-account';
 const topicId = 'tpc_loop_event';
@@ -42,8 +45,9 @@ const deployment = {
   LOOP_WORKER_URL: 'http://localhost:10002',
 };
 const vault = vi.hoisted(() => ({
-  encrypt: async (v: string) => 'sealed:' + v,
   decrypt: async (v: string) => ({ plaintext: v.slice(7), wasAuthentic: true }),
+  encrypt: async (v: string) => 'sealed:' + v,
+  encryptObject: async (v: unknown) => 'sealed:' + JSON.stringify(v),
 }));
 const delivery = vi.hoisted(() => ({ available: false, toRoute: vi.fn() }));
 vi.mock('@/business/server/channel/runDelivery', async (original) => ({
@@ -51,13 +55,21 @@ vi.mock('@/business/server/channel/runDelivery', async (original) => ({
   deliverWebhookRouteToChannel: delivery.toRoute,
   isChannelDeliveryAvailable: () => delivery.available,
 }));
+vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
+vi.mock('@/server/services/inboundWebhook/assertRouteDelivery', async (original) => {
+  const { assertRouteDelivery } = await original<typeof RouteDelivery>();
+  return { assertRouteDelivery: vi.fn(assertRouteDelivery) };
+});
 vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
   isWebhookEnabled: async () => true,
 }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => vault },
 }));
-vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
+vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
+  ...(await original<object>()),
+  afterUnscoped: vi.fn(),
+}));
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   readLoopDeployment: () => deployment,
@@ -77,24 +89,7 @@ vi.mock('@/server/services/redis', async (orig) => ({
     },
   },
 }));
-vi.mock('./capabilities', async (original) => ({
-  ...(await original<object>()),
-  negotiate: async () =>
-    workerProfile([
-      'turn.v1',
-      'execution.redis.v1',
-      'sync.v1',
-      'park.v1',
-      'view.v1',
-      'context.v1',
-      'trace.v1',
-      'switch.v1',
-      'actions.v1',
-      'tools.v1',
-    ]),
-}));
 const db = await singleConnectionTestDB();
-const store = new TurnStore(db, deployment);
 const webhook = new InboundWebhookModel(db, userId, undefined, vault);
 let id: string;
 beforeEach(async () => {
@@ -157,19 +152,13 @@ const receive = (eventId = 'event-1', valid = true) => {
     headers: signedWebhookHeaders(valid ? body : body + '!', { id: 'delivery-' + eventId }),
   });
 };
-const fixture = createAdmissionFixture(
-  db,
-  deployment,
-  userId,
-  agentId,
-  topicId,
-  'msg_event_usr',
-  'msg_event_reply',
-);
+const execute = (params: InternalExecAgentParams) =>
+  new AiAgentService(db, userId).execAgent(params);
 const operations = () =>
   db
     .select({
       operationId: agentOperations.id,
+      status: agentOperations.status,
       trigger: agentOperations.trigger,
       topic: agentOperations.topicId,
     })
@@ -188,6 +177,7 @@ describe('MCP event admission', () => {
     expect((await receive()).status).toBe(200);
     expect((await receive()).status).toBe(200);
     expect(await pending()).toHaveLength(1);
+    await db.insert(userSettings).values({ general: { timezone: 'Asia/Tokyo' }, id: userId });
     expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
     expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'empty' });
     const ops = await operations();
@@ -203,19 +193,20 @@ describe('MCP event admission', () => {
       .where(eq(signalDecisions.scopeKey, 'inbound-webhook:' + id));
     expect(decisions).toEqual([{ op: ops[0].operationId, outcome: 'wake' }]);
     expect(await pending()).toEqual([{ attempts: 1, status: 'processed' }]);
-    const turn = await store.acquire(acquireRequest(ops[0].operationId));
-    const event = turn.messages.findLast((m) => !m.id.startsWith('context:'));
+    const stored = await db.select().from(messages).where(eq(messages.topicId, topicId));
+    const event = stored.find(({ role }) => role === 'user');
     expect(event?.content).toContain('synthetic issue');
     expect(event?.content).toContain('Summarize new issues.');
-    expect(
-      JSON.stringify(turn, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
-    ).not.toContain(receiverTestSecret);
+    // Read next to a transaction that may hold the only connection.
+    expect(event?.metadata?.sentAt).toMatchObject({ timezone: 'Asia/Tokyo' });
+    const rows = await db.select().from(agentOperations).where(eq(agentOperations.userId, userId));
+    expect(JSON.stringify([stored, rows])).not.toContain(receiverTestSecret);
   });
   it('keeps the first delivery committed if the agent response is lost after admission', async () => {
     await receive();
     const outcome = await wakeInboundWebhook(db, id, {
       execute: async (params) => {
-        await fixture({ ...params, interactiveStart: false, clientCapabilities: undefined });
+        await execute(params);
         throw new Error('Lost acknowledgment.');
       },
     });
@@ -259,16 +250,6 @@ describe('MCP event admission', () => {
         { op: null, outcome: 'defer' },
       ]),
     );
-  });
-  it('blocks acquisition after connector access is revoked', async () => {
-    await receive();
-    expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
-    const [op] = await operations();
-    await db
-      .update(userConnectors)
-      .set({ isEnabled: false })
-      .where(eq(userConnectors.id, connectorId));
-    await expect(store.acquire(acquireRequest(op.operationId))).rejects.toThrow(/REVOKED/);
   });
   it('uses the existing agent default for an authenticated generic webhook without route grants', async () => {
     id = (
@@ -345,10 +326,6 @@ describe('MCP event admission', () => {
       expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
       const [op] = await operations();
       expect(op.operationId).toMatch(/^op_go_/);
-      const { plan } = await store.acquire(acquireRequest(op.operationId));
-      expect(plan?.tools).toContainEqual(
-        expect.objectContaining({ namespace: 'lobe-webhook-delivery', apiName: 'deliverToRoute' }),
-      );
       const runtime = new WebhookDeliveryServerRuntime({
         agentId,
         db,
@@ -365,24 +342,33 @@ describe('MCP event admission', () => {
       });
     });
 
-    it('refuses a wake whose agent cannot call the delivery tool', async () => {
-      const outcome = await wakeInboundWebhook(db, id, {
-        execute: (params) =>
-          fixture({
-            ...params,
-            clientCapabilities: undefined,
-            clientIds: undefined,
-            disableTools: true,
-            interactiveStart: false,
-          }),
-      });
-      expect(outcome).toEqual({ outcome: 'failed' });
-      expect(await operations()).toHaveLength(0);
+    const lastError = async () => {
       const [row] = await db
         .select({ lastError: inboundWebhooks.lastError })
         .from(inboundWebhooks)
         .where(eq(inboundWebhooks.id, id));
-      expect(row.lastError).toBe('channel_unavailable');
+      return row.lastError;
+    };
+
+    it('refuses a wake that may not call any tool', async () => {
+      const outcome = await wakeInboundWebhook(db, id, {
+        execute: (params) => execute({ ...params, disableTools: true }),
+      });
+      expect(outcome).toEqual({ outcome: 'failed' });
+      expect(await operations()).toEqual([]);
+      expect(await lastError()).toBe('channel_unavailable');
+    });
+
+    it('ends a wake whose agent turns out to lack the delivery tool, and says why', async () => {
+      expect(await wakeInboundWebhook(db, id)).toEqual({ outcome: 'processed' });
+      vi.mocked(assertRouteDelivery).mockImplementationOnce(() => {
+        throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+      });
+      for (const [work] of vi.mocked(afterUnscoped).mock.calls.splice(0)) await work();
+      const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+      expect(asked.filter((url) => url.startsWith(deployment.LOOP_WORKER_URL))).toEqual([]);
+      expect(await operations()).toMatchObject([{ status: 'error' }]);
+      expect(await lastError()).toBe('channel_unavailable');
     });
   });
   it.each(['subscription', 'connector', 'lease', 'untrusted', 'routed'] as const)(
@@ -412,7 +398,7 @@ describe('MCP event admission', () => {
               .update(inboundWebhooks)
               .set({ status: 'paused' })
               .where(eq(inboundWebhooks.id, id));
-          return fixture({ ...params, interactiveStart: false, clientCapabilities: undefined });
+          return execute(params);
         },
       });
       expect(outcome.outcome).toBe('failed');

@@ -5,7 +5,6 @@ import { Code } from '@connectrpc/connect';
 import { PolicyLoad } from '@lobechat/agent-templates';
 import { RequestTrigger } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
-import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -29,8 +28,6 @@ import {
   agentInterventions,
   agentOperations,
   agents,
-  agentShares,
-  aiModels,
   documents,
   files,
   messagePlugins,
@@ -46,19 +43,12 @@ import {
   ModelResultSchema,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
-import {
-  assertLegacyMessageTargets,
-  assertLegacyTopic,
-} from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { FileService } from '../file';
-import type { acceptLoopTurn } from './accept';
 import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { drainAdmissions } from './admission';
-import { negotiate } from './capabilities';
 import {
   clearDeliveries,
   deliveries,
@@ -72,7 +62,6 @@ import { readTool } from './execution/toolRequests';
 import { deliverCompletion, openHostHooks } from './hostHooks';
 import { payloadFor } from './modelInput';
 import { loopOperationStatus } from './operationStatus';
-import { resolveRoute } from './plan';
 import { readLaunch, readTurnHistory } from './planProjection';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
@@ -89,8 +78,6 @@ import {
 } from './turnFixture';
 import { TurnStore } from './turnStore';
 import { authorizeProjection, pendingActions, snapshot } from './views';
-import { issueVisitorTicket } from './visitor';
-import { captureStartDeliveries } from './wakeFixture';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
@@ -161,198 +148,6 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-describe('admission through the original turn setup', () => {
-  it('pins deployment overrides to one route while keeping the logical billing model', async () => {
-    await db.insert(aiModels).values({
-      id: 'logical',
-      providerId: 'azure',
-      config: { deploymentName: 'east-deployment' },
-      userId,
-    });
-    const route = await resolveRoute(db, { userId }, 'azure', 'logical');
-    await db
-      .update(aiModels)
-      .set({ config: { deploymentName: 'west-deployment' } })
-      .where(eq(aiModels.userId, userId));
-    expect(route.model).toBe('logical');
-    expect(JSON.parse(route.optionsJson)).toEqual({ deploymentName: 'east-deployment' });
-    const changed = await resolveRoute(db, { userId }, 'azure', 'logical');
-    expect(changed.routeRef).not.toBe(route.routeRef);
-    expect(JSON.parse(changed.optionsJson).deploymentName).toBe('west-deployment');
-    const other = await resolveRoute(db, { userId }, 'openai', 'logical');
-    expect(JSON.parse(other.optionsJson)).toEqual({});
-  });
-  it('joins a concurrent retry while worker capabilities are being checked', async () => {
-    vi.mocked(negotiate).mockImplementationOnce(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 75));
-      return workerProfile([
-        'turn.v1',
-        'sync.v1',
-        'park.v1',
-        'view.v1',
-        'switch.v1',
-        'context.v1',
-        'trace.v1',
-      ]);
-    });
-    const [first, duplicate] = await Promise.all([send(), send()]);
-    expect(first).toEqual(duplicate);
-    expect(negotiate).toHaveBeenCalledTimes(1);
-    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
-  });
-  it('uses the admitted agent route on the durable wake and retains separate device ownership', async () => {
-    const { operationId } = await send();
-    expect(await captureStartDeliveries(db, deployment, operationId)).toEqual([7n]);
-    const { plan } = await store.acquire(acquireRequest(operationId));
-    expect(plan?.gateway).toMatchObject({
-      agentRouteVersion: 7n,
-      deviceRouteVersion: 3n,
-      agentAuthority: 'edge',
-      deviceAuthority: 'go',
-    });
-  });
-  it('returns the same operation IDs on replay and claims only one fee and run slot', async () => {
-    const first = await send();
-    expect(first).toMatchObject({
-      agentId,
-      assistantMessageId,
-      engine: 'go-v1',
-      topicId,
-      userMessageId,
-    });
-    expect(await send()).toEqual(first);
-    expect(
-      await db
-        .select({ metadata: messages.metadata })
-        .from(messages)
-        .where(eq(messages.id, assistantMessageId)),
-    ).toMatchObject([{ metadata: { operationId: first.operationId } }]);
-    await expect(send({ prompt: 'different' })).rejects.toMatchObject({ code: 'CONFLICT' });
-    expect(acquireAgentRunSlot).toHaveBeenCalledTimes(1);
-    expect(holdAgentRunFee).toHaveBeenCalledTimes(1);
-    expect(rebindAgentRunFee).toHaveBeenCalledWith(userId, expect.any(String), first.operationId);
-    const pair = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.topicId, topicId))
-      .orderBy(messages.createdAt, messages.id);
-    expect(pair.map((row) => row.id)).toEqual([userMessageId, assistantMessageId]);
-    expect(pair[1].createdAt.getTime()).toBeGreaterThan(pair[0].createdAt.getTime());
-    const topicModel = new TopicModel(db, userId);
-    expect((await topicModel.findById(topicId))?.metadata?.conversationMode).toBe('agent');
-    expect(pair[0].metadata?.conversationMode).toBe('agent');
-    await topicModel.update(topicId, { metadata: {} });
-    await topicModel.updateMetadata(topicId, { harness: 'legacy', runningOperation: null });
-    expect(
-      await topicModel.settleRunningOperation(topicId, first.operationId, 'active', {
-        rejectInFlightOperation: true,
-      }),
-    ).toMatchObject({ status: 'in_flight' });
-    expect((await topicModel.findById(topicId))?.metadata).toMatchObject({
-      harness: 'go-v1',
-      runningOperation: { engine: 'go-v1', operationId: first.operationId },
-    });
-    await expect(
-      topicModel.resolveConversationMode(topicId, 'agent', assertLegacyTopic),
-    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    await expect(assertLegacyMessageTargets({ db, userId }, [topicId])).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
-  });
-
-  it('rolls back all rows and defers the wake and signal until commit', async () => {
-    vi.mocked(rebindAgentRunFee).mockRejectedValueOnce(new Error('fee unavailable'));
-    await expect(send()).rejects.toThrow('fee unavailable');
-    expect(await db.select().from(topics).where(eq(topics.id, topicId))).toHaveLength(0);
-    expect(await db.select().from(messages).where(eq(messages.topicId, topicId))).toHaveLength(0);
-    expect(
-      await db.select().from(agentOperations).where(eq(agentOperations.userId, userId)),
-    ).toHaveLength(0);
-    expect(afterUnscoped).not.toHaveBeenCalled();
-    expect(reservations(userId)).toEqual([]);
-    const holder = vi.mocked(rebindAgentRunFee).mock.calls[0][1];
-    expect(releaseAgentRunFee).toHaveBeenCalledWith(userId, holder);
-    expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, holder);
-    const retry = await send();
-    expect(await send()).toEqual(retry);
-    expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
-    expect(rebindAgentRunFee).toHaveBeenLastCalledWith(
-      userId,
-      expect.not.stringMatching(holder),
-      retry.operationId,
-    );
-  });
-
-  it('keeps each selection attached to its owner without changing stored user text', async () => {
-    const metadata = {
-      contextSelections: [
-        {
-          id: 'quote',
-          source: 'message',
-          messageId: 'msg_quoted',
-          senderName: 'Other <user>',
-          content: 'quoted & text',
-        },
-        { id: 'code', source: 'code', filePath: 'local.ts', content: 'const x=1' },
-        { id: 'page', source: 'page', pageId: 'page', content: 'primary paragraph' },
-      ],
-      pageSelections: [{ id: 'page', pageId: 'page', content: 'primary paragraph' }],
-      localSystemToolSnapshots: [
-        {
-          apiName: 'readFile',
-          arguments: {},
-          capturedAt: '2026-01-01',
-          content: 'local observation',
-          identifier: 'lobe-local-system',
-          snapshotId: 'snapshot',
-          success: true,
-          toolCallId: 'tool',
-        },
-      ],
-    } satisfies NonNullable<
-      NonNullable<Parameters<typeof acceptLoopTurn>[1]['userMessage']>['metadata']
-    >;
-    const { acquired } = await fixture(false, { userMessage: { metadata } });
-    const message = acquired.messages.find((item) => item.id === userMessageId)!;
-    expect(message.role).toBe('user');
-    expect(message.content).toContain('quoted &amp; text');
-    expect(message.content.indexOf('quoted')).toBeLessThan(message.content.indexOf('user input'));
-    expect(message.content).toContain('const x=1');
-    expect(message.content.split('primary paragraph')).toHaveLength(2);
-    expect(message.toolCalls).toEqual([]);
-    // A file read when the message was sent is repeated as the tool result it was.
-    const snapshot = acquired.messages.find((item) => item.role === 'tool');
-    expect(snapshot?.content).toContain('local observation');
-    const [row] = await db
-      .select({ content: messages.content })
-      .from(messages)
-      .where(eq(messages.id, userMessageId));
-    expect(row.content).toBe('user input');
-  });
-
-  it('refuses missing capabilities, incompatible turns and legacy topics before a fee hold', async () => {
-    await expect(send({ clientCapabilities: [] })).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
-    await expect(send({ steer: true })).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
-    await db.insert(topics).values({ agentId, id: topicId, userId });
-    await expect(send({ appContext: { topicId } })).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
-    expect(holdAgentRunFee).not.toHaveBeenCalled();
-  });
-
-  it('answers a send to a conversation that was deleted meanwhile as the previous engine does', async () => {
-    await expect(send({ appContext: { topicId: 'tpc_deleted' } })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-      message: 'Topic not found.',
-    });
-    expect(holdAgentRunFee).not.toHaveBeenCalled();
-  });
-});
-
 it('keeps the business fields of the request on the operation', async () => {
   const result = await send({
     apiKeyId: 'key_1',
@@ -388,79 +183,6 @@ it('keeps the business fields of the request on the operation', async () => {
     apiKeyId: 'key_1',
     clientId: 'client_1',
     loop: expect.any(Object),
-  });
-});
-
-describe('share projection', () => {
-  it('keeps the visitor audience separate from billing, checks the live link and revokes on every boundary', async () => {
-    await new UserPersonaModel(db, userId).upsertPersona({ persona: 'owner only' });
-    const visitorUserId = 'visitor-for-loop';
-    await db.insert(users).values({ id: visitorUserId });
-    try {
-      const [share] = await db
-        .insert(agentShares)
-        .values({ agentId, visibility: 'link' })
-        .returning({ shareId: agentShares.id });
-      const ids = { agentId, ...share, visitorUserId };
-      const turn = await send({
-        interactiveStart: false,
-        trigger: RequestTrigger.AgentShare,
-        shareGate: { ...ids, canUseDevice: false, shareConfig: {} },
-      });
-      const { operationId } = turn;
-      const [topic] = await db
-        .select({ senderId: topics.senderId })
-        .from(topics)
-        .where(eq(topics.id, topicId));
-      expect(topic.senderId).toBe(visitorUserId);
-      expect(holdAgentRunFee).toHaveBeenCalledWith(
-        expect.objectContaining({ userId, agentShare: ids }),
-      );
-      const ticket = await issueVisitorTicket(db, { ...ids, operationId, topicId }, deployment);
-      const { payload } = await jwtVerify(
-        ticket.token,
-        new TextEncoder().encode(deployment.LOOP_GATEWAY_JWT_SECRET),
-        { audience: 'urn:lobehub:loop:gateway', issuer: 'urn:lobehub:loop' },
-      );
-      expect(payload).toMatchObject({ sub: visitorUserId, operationId, scope: 'visitor' });
-      await expect(
-        issueVisitorTicket(db, { ...ids, operationId, topicId, visitorUserId: userId }, deployment),
-      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-      await expect(
-        withLockedTurn(db, deployment, operationId, (locked) =>
-          authorizeProjection(locked, { userId }),
-        ),
-      ).rejects.toMatchObject({ code: Code.PermissionDenied });
-      const old = acquireRequest(operationId);
-      old.capabilities = old.capabilities.filter((value) => value !== 'visitor.v1');
-      await expect(store.acquire(old)).rejects.toMatchObject({ code: Code.FailedPrecondition });
-      const admitted = await store.acquire(acquireRequest(operationId));
-      expect(admitted.plan?.materials.map((item) => item.text)).not.toContain('owner only');
-      expect(admitted).toMatchObject({ userId, viewerUserId: visitorUserId, viewScope: 'visitor' });
-      expect(admitted.originActionId).toBeUndefined();
-      await db
-        .update(agentShares)
-        .set({ visibility: 'private' })
-        .where(eq(agentShares.id, share.shareId));
-      await expect(
-        issueVisitorTicket(db, { ...ids, operationId, topicId }, deployment),
-      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-      await expect(store.acquire(acquireRequest(operationId))).rejects.toMatchObject({
-        code: Code.PermissionDenied,
-      });
-      expect(
-        await store.sync(
-          create(SyncRequestSchema, {
-            turnId: operationId,
-            epoch: admitted.epoch,
-            historyRev: admitted.historyRev,
-            workerId: 'worker',
-          }),
-        ),
-      ).toMatchObject({ revoked: true });
-    } finally {
-      await db.delete(users).where(eq(users.id, visitorUserId));
-    }
   });
 });
 

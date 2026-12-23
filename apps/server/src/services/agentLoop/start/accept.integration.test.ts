@@ -1,0 +1,610 @@
+// @vitest-environment node
+import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  acquireAgentRunSlot,
+  releaseAgentRunSlot,
+} from '@/business/server/agent-run/runConcurrency';
+import { holdAgentRunFee, releaseAgentRunFee } from '@/business/server/agent-run/runFee';
+import { getTestDB } from '@/database/core/getTestDB';
+import {
+  agentOperations,
+  agents,
+  agentShares,
+  messages,
+  threads,
+  topics,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '@/database/schemas';
+import { branchHead } from '@/database/utils/loopBranch';
+import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
+import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import { AiAgentService } from '@/server/services/aiAgent';
+import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+
+import { launch } from './launch';
+
+const userId = 'user_start_accept';
+const otherId = 'user_start_other';
+const agentId = 'agt_start_accept';
+const topicId = 'tpc_start_accept';
+const { deployment } = vi.hoisted(() => {
+  process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
+  return {
+    deployment: {
+      LOOP_DEPLOYMENT_ID: 'test',
+      LOOP_ENABLED_AGENTS: [],
+      LOOP_ENABLED_USERS: [],
+      LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+      LOOP_GATEWAY_URL: 'http://127.0.0.1:9',
+      LOOP_SERVICE_TOKEN: 's'.repeat(32),
+      LOOP_WORKER_URL: 'http://127.0.0.1:9',
+    },
+  };
+});
+vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
+  ...(await original<object>()),
+  readLoopDeployment: () => deployment,
+}));
+vi.mock('@/business/server/agent-run/runConcurrency', () => ({
+  acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
+  rebindAgentRunSlot: vi.fn(),
+  releaseAgentRunSlot: vi.fn(),
+  renewAgentRunSlot: vi.fn(),
+}));
+vi.mock('@/business/server/agent-run/runFee', () => ({
+  holdAgentRunFee: vi.fn(),
+  rebindAgentRunFee: vi.fn(),
+  releaseAgentRunFee: vi.fn(),
+  settleAgentRunFee: vi.fn(),
+}));
+vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', async (original) => ({
+  ...(await original<object>()),
+  resolveProviderRelay: vi.fn(),
+}));
+vi.mock('@/server/services/agentSignal', () => ({
+  enqueueAgentSignalSourceEvent: vi.fn(async () => {}),
+}));
+vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
+vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
+vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
+  ...(await original<object>()),
+  afterUnscoped: vi.fn(),
+}));
+vi.mock('./launch', async (original) => ({ ...(await original<object>()), launch: vi.fn() }));
+
+const db = await getTestDB();
+const base = {
+  agentId,
+  clientCapabilities: ['go-v1'],
+  commandId: 'command-1',
+  interactiveStart: true,
+  prompt: 'Hello',
+  trigger: RequestTrigger.Chat,
+};
+const send = (
+  extra: Partial<InternalExecAgentParams> = {},
+  options: { includeShareVisitor?: boolean; sender?: string; workspaceId?: string } = {},
+) => new AiAgentService(db, options.sender ?? userId, options).execAgent({ ...base, ...extra });
+/** How a share or a channel sends on behalf of its sender. */
+const forSender = { includeShareVisitor: true };
+const inTopic = { appContext: { topicId } };
+const bindTopic = (extra: Partial<typeof topics.$inferInsert> = {}) =>
+  db.insert(topics).values({
+    agentId,
+    id: topicId,
+    metadata: { harness: 'go-v1' },
+    userId,
+    ...extra,
+  });
+const operations = () =>
+  db
+    .select()
+    .from(agentOperations)
+    .where(inArray(agentOperations.userId, [userId, otherId]));
+const operationOf = async (id: string) =>
+  (await db.select().from(agentOperations).where(eq(agentOperations.id, id)))[0];
+const finish = (id: string) =>
+  db.update(agentOperations).set({ status: 'done' }).where(eq(agentOperations.id, id));
+const park = (id: string) =>
+  db.update(agentOperations).set({ status: 'waiting_for_human' }).where(eq(agentOperations.id, id));
+const messagesOf = (topic: string) =>
+  db.select().from(messages).where(eq(messages.topicId, topic)).orderBy(messages.createdAt);
+const topicOf = async (id: string) => (await db.select().from(topics).where(eq(topics.id, id)))[0];
+/** Runs what the request left for after its response. */
+const settle = async () => {
+  for (const [work] of vi.mocked(afterUnscoped).mock.calls.splice(0)) await work();
+};
+const nothingWritten = async () => {
+  expect(await operations()).toEqual([]);
+  for (const table of [topics, messages, threads])
+    expect(await db.select({ id: table.id }).from(table).where(eq(table.userId, userId))).toEqual(
+      [],
+    );
+};
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await db.insert(users).values([{ id: userId }, { id: otherId }]);
+  await db.insert(agents).values({
+    chatConfig: { newTopicHarness: 'go-v1' },
+    id: agentId,
+    model: 'gpt-4o',
+    provider: 'openai',
+    userId,
+  });
+});
+afterEach(async () => {
+  await db.delete(agentOperations).where(inArray(agentOperations.userId, [userId, otherId]));
+  await db.delete(users).where(inArray(users.id, [userId, otherId]));
+});
+
+describe('an accepted turn', () => {
+  it('has its messages, its operation and the mark on the topic before the engine hears of it', async () => {
+    const result = await send({
+      clientIds: { assistantMessageId: 'msg_start_reply', userMessageId: 'msg_start_question' },
+      clientIp: '192.0.2.1',
+      hooks: [
+        { handler: async () => {}, id: 'local', type: 'onComplete' },
+        {
+          handler: async () => {},
+          id: 'remote',
+          type: 'onComplete',
+          webhook: { url: '/api/agent/webhooks/test' },
+        },
+      ],
+      maxSteps: 7,
+      timeLimitMs: 60_000,
+      userAgent: 'test-agent/1',
+    } as never);
+    expect(result).toMatchObject({
+      assistantMessageId: 'msg_start_reply',
+      autoStarted: true,
+      engine: 'go-v1',
+      success: true,
+      userMessageId: 'msg_start_question',
+    });
+    const operation = await operationOf(result.operationId);
+    expect(operation).toMatchObject({
+      agentId,
+      appContext: { sourceMessageId: 'msg_start_question' },
+      maxSteps: 7,
+      metadata: {
+        _hooks: [{ id: 'remote', type: 'onComplete' }],
+        clientIp: '192.0.2.1',
+        lineage: { rootAgentId: agentId },
+        loop: {
+          assistantMessageId: 'msg_start_reply',
+          billingAgentId: agentId,
+          deploymentId: 'test',
+          generation: 1,
+        },
+        timeLimit: { timeoutMs: 60_000 },
+        userAgent: 'test-agent/1',
+      },
+      model: 'gpt-4o',
+      provider: 'openai',
+      status: 'running',
+      topicId: result.topicId,
+      trigger: RequestTrigger.Chat,
+    });
+    expect((operation.metadata as any)._hooks).toHaveLength(1);
+    const topic = await topicOf(result.topicId);
+    expect(topic).toMatchObject({
+      metadata: {
+        harness: 'go-v1',
+        runningOperation: { engine: 'go-v1', generation: 1, operationId: result.operationId },
+      },
+      status: 'running',
+    });
+    expect((await branchHead(db, { userId }, result.topicId))?.activeTurnId).toBe(
+      result.operationId,
+    );
+    expect((await messagesOf(result.topicId)).map(({ id, role }) => [id, role])).toEqual([
+      ['msg_start_question', 'user'],
+      ['msg_start_reply', 'assistant'],
+    ]);
+
+    expect(launch).not.toHaveBeenCalled();
+    await settle();
+    // What was read while the rows were written still answers afterwards.
+    const [[event, , facts]] = vi.mocked(enqueueAgentSignalSourceEvent).mock.calls;
+    expect(event).toMatchObject({ sourceId: 'msg_start_question' });
+    await expect(facts?.userPreference).resolves.not.toThrow();
+    expect(launch).toHaveBeenCalledOnce();
+    expect(vi.mocked(launch).mock.calls[0][2].id).toBe(result.operationId);
+  });
+
+  it('answers a repeated command with the first result, whatever the agent became', async () => {
+    const first = await send();
+    await db
+      .update(agents)
+      .set({ chatConfig: { newTopicHarness: 'legacy' } })
+      .where(eq(agents.id, agentId));
+    expect(await send()).toEqual(first);
+    await expect(send({ prompt: 'Something else' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await operations()).toHaveLength(1);
+    expect(await messagesOf(first.topicId)).toHaveLength(2);
+    expect(holdAgentRunFee).toHaveBeenCalledOnce();
+    expect(acquireAgentRunSlot).toHaveBeenCalledOnce();
+    await settle();
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it('starts another turn for a request that cannot be repeated', async () => {
+    await bindTopic();
+    const first = await send({ ...inTopic, commandId: undefined });
+    await finish(first.operationId);
+    const second = await send({ ...inTopic, commandId: undefined });
+    expect(second.operationId).not.toBe(first.operationId);
+    expect((await operationOf(second.operationId)).metadata).toMatchObject({
+      loop: { generation: 2 },
+    });
+  });
+
+  it('keeps the visitor of a share and who pays for the turn', async () => {
+    const [{ shareId }] = await db
+      .insert(agentShares)
+      .values({ agentId, visibility: 'link' })
+      .returning({ shareId: agentShares.id });
+    await bindTopic({ senderId: otherId, trigger: RequestTrigger.AgentShare });
+    const shareGate = {
+      agentId,
+      canUseDevice: true,
+      shareConfig: {},
+      shareId,
+      visitorUserId: otherId,
+    };
+    const { operationId } = await send(
+      { ...inTopic, shareGate, trigger: RequestTrigger.AgentShare } as never,
+      forSender,
+    );
+    expect((await operationOf(operationId)).metadata).toMatchObject({
+      loop: {
+        agentShare: { agentId, canUseDevice: true, shareId, visitorUserId: otherId },
+        billingAgentId: agentId,
+        followUpSettings: { userInterventionConfig: { approvalMode: 'manual' } },
+      },
+    });
+    // The conversation of a visitor is no conversation of the owner.
+    await finish(operationId);
+    await expect(send({ ...inTopic, commandId: 'owner' })).rejects.toThrow('Topic not found');
+  });
+
+  it('remembers which queued messages it delivers', async () => {
+    await bindTopic();
+    const queued: Partial<InternalExecAgentParams> = {
+      ...inTopic,
+      clientCapabilities: undefined,
+      clientIds: { assistantMessageId: 'msg_queued_reply', userMessageId: 'msg_queued' },
+      commandId: undefined,
+      interactiveStart: false,
+      legacySteerDelivery: true,
+      queuedEntryIds: ['entry-1'],
+    };
+    const first = await send(queued);
+    // The queue may deliver again after a lost answer.
+    expect((await send(queued)).operationId).toBe(first.operationId);
+    const [question] = await messagesOf(topicId);
+    expect(question.metadata).toMatchObject({ loopLink: { queuedEntryIds: ['entry-1'] } });
+  });
+
+  it('ends the turn if its caller fails before the engine gets it', async () => {
+    const created = vi.fn(async () => {
+      throw new Error('The caller gave up.');
+    });
+    await expect(send({ onOperationCreated: created })).rejects.toThrow('The caller gave up.');
+    const [operation] = await operations();
+    expect(created).toHaveBeenCalledWith(operation.id);
+    expect(operation.status).toBe('error');
+    expect((await topicOf(operation.topicId!)).metadata?.runningOperation ?? null).toBeNull();
+    await settle();
+    expect(launch).not.toHaveBeenCalled();
+  });
+});
+
+describe('a refused turn', () => {
+  it('leaves nothing behind, and the same command may be sent again', async () => {
+    await expect(send({ fileIds: ['file_unknown'] })).rejects.toBeTruthy();
+    await nothingWritten();
+    expect(releaseAgentRunFee).toHaveBeenCalledOnce();
+    expect(releaseAgentRunSlot).toHaveBeenCalledOnce();
+    await expect(send()).resolves.toMatchObject({ engine: 'go-v1' });
+  });
+
+  it.each([
+    ['a client that cannot show it', { clientCapabilities: [] }],
+    ['a second call to start it', { autoStart: false }],
+    ['an answer to a card', { resumeApproval: { decision: 'approved' } }],
+    ['an unusable revision', { historyRev: -1 }],
+    ['an oversized command', { commandId: 'c'.repeat(513) }],
+    ['a parent outside of any conversation', { parentMessageId: 'msg_unknown' }],
+  ])('is refused before it costs anything: %s', async (_name, extra) => {
+    await expect(send(extra as never)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await nothingWritten();
+    if (!('parentMessageId' in extra)) expect(holdAgentRunFee).not.toHaveBeenCalled();
+  });
+
+  it('does not run a graph', async () => {
+    await db
+      .update(agents)
+      .set({ agencyConfig: { enableGraphMode: true, graph: { nodes: [] } } as never })
+      .where(eq(agents.id, agentId));
+    await expect(send()).rejects.toThrow('Graph agents');
+    await nothingWritten();
+  });
+
+  it('does not run on a model only a client can reach', async () => {
+    vi.mocked(resolveProviderRelay).mockResolvedValueOnce({ deviceId: 'device' } as never);
+    await expect(send()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await nothingWritten();
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+  });
+
+  it('finds no topic that was deleted or belongs to someone else', async () => {
+    await expect(send({ appContext: { topicId: 'tpc_missing' } })).rejects.toThrow(
+      'Topic not found',
+    );
+    await bindTopic({ userId: otherId });
+    await expect(send(inTopic)).rejects.toThrow('Topic not found');
+    expect(await operations()).toEqual([]);
+  });
+
+  it('continues only from a message of its own conversation', async () => {
+    await bindTopic();
+    await db.insert(topics).values({ agentId, id: topicId + '_2', userId });
+    await db.insert(messages).values([
+      { content: 'here', id: 'msg_here', role: 'user', topicId, userId },
+      { content: 'there', id: 'msg_there', role: 'user', topicId: topicId + '_2', userId },
+    ]);
+    await expect(send({ ...inTopic, parentMessageId: 'msg_there' })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    await expect(send({ ...inTopic, parentMessageId: 'msg_here' })).resolves.toMatchObject({
+      topicId,
+    });
+  });
+});
+
+describe('a conversation that is busy', () => {
+  it('refuses a person at once and lets work of the server wait', async () => {
+    await bindTopic();
+    const first = await send(inTopic);
+    await park(first.operationId);
+    await expect(send({ ...inTopic, commandId: 'command-2' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    const waiting = send({ ...inTopic, commandId: 'command-3', interactiveStart: undefined });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await operations()).toHaveLength(1);
+    await finish(first.operationId);
+    const second = await waiting;
+    expect((await topicOf(topicId)).metadata?.runningOperation?.operationId).toBe(
+      second.operationId,
+    );
+    // The refused one never held a fee, the waiting one held a single one.
+    expect(holdAgentRunFee).toHaveBeenCalledTimes(2);
+    expect(releaseAgentRunFee).not.toHaveBeenCalled();
+  });
+
+  it('is taken over from a turn of the same person, once that turn let go', async () => {
+    await bindTopic();
+    const first = await send(inTopic);
+    const stop = vi
+      .spyOn(AiAgentService.prototype, 'interruptTask')
+      .mockImplementation(async ({ operationId }) => {
+        setTimeout(async () => void (await finish(operationId!)), 150);
+        return { success: true };
+      });
+    const second = await send({ ...inTopic, commandId: 'command-2' });
+    expect(stop.mock.calls).toEqual([[{ operationId: first.operationId, topicId }]]);
+    expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, first.operationId);
+    // It continues after everything the stopped turn wrote.
+    const question = (await messagesOf(topicId)).find(({ id }) => id === second.userMessageId);
+    expect(question?.parentId).toBe(first.assistantMessageId);
+    stop.mockRestore();
+  });
+
+  it('gives up waiting without a trace', { timeout: 20_000 }, async () => {
+    await bindTopic();
+    await send(inTopic);
+    await expect(
+      send({ ...inTopic, commandId: 'command-2', interactiveStart: undefined }),
+    ).rejects.toBeInstanceOf(TopicStartReservationError);
+    expect(await operations()).toHaveLength(1);
+    expect(await messagesOf(topicId)).toHaveLength(2);
+  });
+
+  it('is only the thread or the main conversation a turn runs in', async () => {
+    await bindTopic();
+    const main = await send(inTopic);
+    await finish(main.operationId);
+    const appContext = {
+      newThread: { sourceMessageId: main.assistantMessageId, type: ThreadType.Continuation },
+      topicId,
+    };
+    const fork = await send({ appContext, commandId: 'fork' });
+    expect(fork.createdThreadId).toBeTruthy();
+    // A repeated fork does not open a second thread.
+    expect(await send({ appContext, commandId: 'fork' })).toEqual(fork);
+    expect(await db.select().from(threads).where(eq(threads.topicId, topicId))).toHaveLength(1);
+
+    const inThread = { appContext: { threadId: fork.createdThreadId!, topicId } };
+    await expect(send({ ...inThread, commandId: 'thread-2' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    await expect(send({ ...inTopic, commandId: 'main-2' })).resolves.toMatchObject({ topicId });
+    await finish(fork.operationId);
+    await expect(send({ ...inThread, commandId: 'thread-3' })).resolves.toMatchObject({ topicId });
+  });
+
+  it('does not open a thread below a message of another conversation', async () => {
+    await bindTopic();
+    await db.insert(topics).values({ agentId, id: topicId + '_2', userId });
+    await db
+      .insert(messages)
+      .values({ content: 'there', id: 'msg_there', role: 'user', topicId: topicId + '_2', userId });
+    await expect(
+      send({
+        appContext: {
+          newThread: { sourceMessageId: 'msg_there', type: ThreadType.Continuation },
+          topicId,
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await db.select().from(threads).where(eq(threads.topicId, topicId))).toEqual([]);
+  });
+
+  it('never stops the turn a late replacement already started', async () => {
+    await bindTopic();
+    const service = new AiAgentService(db, userId);
+    const stop = vi.spyOn(service, 'interruptTask');
+    const request = { ...base, ...inTopic };
+    const first = await service.execAgent(request);
+    await expect(
+      service.execAgent({ ...request, replacesOperationId: first.operationId }),
+    ).resolves.toMatchObject({ operationId: first.operationId });
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('includes a run of the previous engine in a thread', async () => {
+    await bindTopic();
+    await db.insert(threads).values({ id: 'thd_start', topicId, type: 'continuation', userId });
+    await db.insert(agentOperations).values({
+      agentId,
+      id: 'op_external',
+      status: 'waiting_for_human',
+      threadId: 'thd_start',
+      topicId,
+      userId,
+    });
+    const inThread = { appContext: { threadId: 'thd_start', topicId } };
+    await expect(send(inThread)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await finish('op_external');
+    await expect(send(inThread)).resolves.toMatchObject({ topicId });
+  });
+});
+
+describe('a turn whose operation was written before', () => {
+  const operationId = `op_go_${'a'.repeat(32)}`;
+  const reserved = {
+    ...inTopic,
+    commandId: `channel:${operationId}`,
+    interactiveStart: false,
+    reservedOperationId: operationId,
+    trigger: 'channel',
+  };
+  const reserve = (extra: Partial<typeof agentOperations.$inferInsert> = {}) =>
+    db.insert(agentOperations).values({
+      agentId,
+      id: operationId,
+      metadata: channelRunMetadata({ requesterAuthored: false }),
+      status: 'idle',
+      topicId,
+      trigger: 'channel',
+      userId,
+      ...extra,
+    });
+
+  it('takes that operation, with what it already says', async () => {
+    await bindTopic({ trigger: 'channel' });
+    await reserve();
+    const first = await send(reserved);
+    expect(first.operationId).toBe(operationId);
+    expect(await send(reserved)).toEqual(first);
+    expect(await operationOf(operationId)).toMatchObject({
+      metadata: { channelRun: { requesterAuthored: false }, loop: { generation: 1 } },
+      status: 'running',
+    });
+    expect(holdAgentRunFee).toHaveBeenCalledOnce();
+  });
+
+  it('speaks for the sender the channel bound to it, and for nobody else', async () => {
+    const channelBinding = {
+      executionUserId: userId,
+      kind: 'connected' as const,
+      requesterId: otherId,
+      version: 1 as const,
+    };
+    await bindTopic({ senderId: otherId, trigger: 'channel' });
+    await reserve();
+    // The request itself cannot claim to come from a sender.
+    await expect(
+      send({ ...reserved, appContext: { channelBinding, topicId } } as never),
+    ).rejects.toThrow('Topic not found');
+    await db
+      .update(agentOperations)
+      .set({ appContext: { channelBinding } })
+      .where(eq(agentOperations.id, operationId));
+    await expect(send(reserved, forSender)).resolves.toMatchObject({ operationId });
+    expect((await operationOf(operationId)).appContext).toMatchObject({ channelBinding });
+  });
+
+  it.each([
+    ['ended', { status: 'interrupted' }],
+    ['has another trigger', { trigger: 'chat' }],
+    ['belongs to another topic', { topicId: null }],
+  ])('is refused when the operation %s', async (_name, extra) => {
+    await bindTopic({ trigger: 'channel' });
+    await reserve(extra as never);
+    await expect(send(reserved)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await messagesOf(topicId)).toEqual([]);
+  });
+
+  it('keeps the operation for another try when the start fails', async () => {
+    await bindTopic({ trigger: 'channel' });
+    await reserve();
+    await expect(send({ ...reserved, fileIds: ['file_unknown'] })).rejects.toBeTruthy();
+    expect(await operationOf(operationId)).toMatchObject({ status: 'idle' });
+    await expect(send(reserved)).resolves.toMatchObject({ operationId });
+  });
+});
+
+describe('members of a workspace', () => {
+  const workspaceId = 'ws_start_accept';
+  beforeEach(async () => {
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Test', primaryOwnerId: userId, slug: workspaceId });
+    await db.insert(workspaceMembers).values([
+      { role: 'owner', userId, workspaceId },
+      { role: 'member', userId: otherId, workspaceId },
+    ]);
+    await db
+      .update(agents)
+      .set({ visibility: 'public', workspaceId })
+      .where(eq(agents.id, agentId));
+  });
+  afterEach(() => db.delete(workspaces).where(eq(workspaces.id, workspaceId)));
+
+  it('cannot answer for each other with the same command', async () => {
+    const race = await Promise.allSettled([
+      send({}, { workspaceId }),
+      send({}, { sender: otherId, workspaceId }),
+    ]);
+    const winner = race.findIndex(({ status }) => status === 'fulfilled');
+    expect(race.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    expect(race[1 - winner]).toMatchObject({ reason: { code: 'CONFLICT' } });
+    const [operation, ...rest] = await operations();
+    expect(rest).toEqual([]);
+    expect(operation.workspaceId).toBe(workspaceId);
+    expect(
+      await db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.workspaceId, workspaceId))),
+    ).toHaveLength(2);
+  });
+
+  it('cannot start an agent that was taken away from them', async () => {
+    await db.update(agents).set({ visibility: 'private' }).where(eq(agents.id, agentId));
+    await expect(send({}, { sender: otherId, workspaceId })).rejects.toBeTruthy();
+    expect(await operations()).toEqual([]);
+  });
+});

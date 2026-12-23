@@ -431,6 +431,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   suppressUserMessage?: boolean;
   /** Task ID that triggered this execution (if trigger is 'task') */
   taskId?: string;
+  /** The caller holds the thread's start fence, see `startOnThread`. */
+  threadStartFenceHeld?: boolean;
   /**
    * Wall-clock budget in ms. Past it the run wraps up with a summary, like at
    * `maxSteps` (`state.timeLimit`).

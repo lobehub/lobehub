@@ -4,9 +4,9 @@ import isEqual from 'fast-deep-equal';
 
 import { isLocalSandboxEnabled } from '@/helpers/executionTarget';
 import type { ServerCallLlmContextBuildResult } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextBuilder';
-import type { ServerCallLlmTooling } from '@/server/modules/AgentRuntime/adapters/serverCallLlmTooling';
 
 import { withoutConnection } from '../host/runtime';
+import type { CollectedRun } from './collect';
 import type { buildPolicy } from './policy';
 import { restrictedInstructions } from './policy';
 
@@ -82,8 +82,9 @@ export function contextInput(
 }
 
 /** What model parameters are resolved from for every request of the turn. */
-export function modelMaterials(state: AgentState) {
+export function modelMaterials({ built, executionFacts, state }: CollectedRun) {
   const agent = state.world?.agent;
+  const config = state.modelRuntimeConfig;
   const stream = state.plan?.stream;
   return {
     agent: {
@@ -96,10 +97,18 @@ export function modelMaterials(state: AgentState) {
       preserveThinkingOverride: agent?.preserveThinkingOverride,
       subAgentChatConfigOverride: agent?.subAgentChatConfigOverride,
     },
-    facts: state.modelRuntimeConfig?.modelFacts,
-    mediaCapabilities:
-      state.modelRuntimeConfig?.modelFacts?.mediaCapabilities ??
-      state.modelRuntimeConfig?.mediaCapabilities,
+    facts: executionFacts ?? config?.modelFacts,
+    mediaCapabilities: executionFacts
+      ? undefined
+      : (config?.modelFacts?.mediaCapabilities ?? config?.mediaCapabilities),
+    // The model is told what the user selected, not what serves it.
+    ...(built.executionModel && {
+      requested: {
+        model: config?.model,
+        modelDisplayName: built.contextEngineInput?.modelDisplayName,
+        modelKnowledgeCutoff: built.contextEngineInput?.modelKnowledgeCutoff,
+      },
+    }),
     searchDecision: state.world?.searchDecision,
   };
 }
@@ -109,13 +118,15 @@ export function deviceRun(state: AgentState, { hosted }: { hosted: boolean }) {
   const agency = state.world?.agent?.agencyConfig;
   const execution = state.plan?.execution;
   return {
+    // What the devices of the conversation are compared with later.
+    binding: state.binding?.executionBinding ?? null,
     disabledSkillIds: state.world?.disabledPluginIds ?? [],
     // A hook or an evaluation looks at each call, and those run on this server.
     ...(hosted && { hosted: true }),
     instructionPaths: (state.world?.projectInstructions ?? []).flatMap(({ path }) =>
       path ? [path] : [],
     ),
-    // Always present: without it the engine refuses to run commands.
+    // Without it or the binding the engine leaves every call to this server.
     sandbox: (execution && isLocalSandboxEnabled(agency, execution.target)) ?? null,
     sandboxNetwork: agency?.localSandboxNetwork === true,
     scope: state.principal?.actor?.deviceScope,
@@ -123,14 +134,11 @@ export function deviceRun(state: AgentState, { hosted }: { hosted: boolean }) {
   };
 }
 
-export interface MaterialsInput {
+export interface MaterialsInput extends CollectedRun {
   apiMode?: string;
-  built: ServerCallLlmContextBuildResult;
   /** Hooks or an evaluation watch the tool calls of this run. */
   hosted: boolean;
   policy: Awaited<ReturnType<typeof buildPolicy>>;
-  state: AgentState;
-  tooling: ServerCallLlmTooling;
   /** `sealToolRun`. */
   toolRun: string;
 }
@@ -152,7 +160,7 @@ export function buildMaterials(options: MaterialsInput) {
     deviceRun: deviceRun(state, { hosted }),
     execution: state.plan?.execution,
     input: contextInput(built.contextEngineInput, state.messages, tooling.toolDiscoveryConfig),
-    model: modelMaterials(state),
+    model: modelMaterials(options),
     payload: { apiMode, toolChoice: state.toolChoice },
     policy,
     restricted: restrictedInstructions(state),
