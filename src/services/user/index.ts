@@ -107,6 +107,10 @@ export class UserService {
     return lambdaClient.user.updateAvatar.mutate(avatar);
   };
 
+  updateBio = async (bio: string) => {
+    return lambdaClient.user.updateBio.mutate(bio);
+  };
+
   updateInterests = async (interests: string[]) => {
     return lambdaClient.user.updateInterests.mutate(interests);
   };

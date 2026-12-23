@@ -102,6 +102,7 @@ export class CommonActionImpl {
       data.avatar || data.userId
         ? merge(state.user, {
             avatar: data.avatar,
+            bio: data.bio,
             email: data.email,
             firstName: data.firstName,
             fullName: data.fullName,
@@ -196,6 +197,27 @@ export class CommonActionImpl {
   updateAvatar = async (avatar: string): Promise<void> => {
     await userService.updateAvatar(avatar);
     await this.#get().refreshUserState();
+  };
+
+  updateBio = async (bio: string): Promise<void> => {
+    const trimmed = bio.trim();
+    const previousUser = this.#get().user;
+    if (previousUser) {
+      this.#set(
+        { user: { ...previousUser, bio: trimmed || null } },
+        false,
+        n('updateBio/optimistic'),
+      );
+    }
+    try {
+      await userService.updateBio(trimmed);
+      await this.#get().refreshUserState();
+    } catch (error) {
+      if (previousUser) {
+        this.#set({ user: previousUser }, false, n('updateBio/rollback'));
+      }
+      throw error;
+    }
   };
 
   updateFullName = async (fullName: string): Promise<void> => {
@@ -296,6 +318,7 @@ export class CommonActionImpl {
             data.userId,
             {
               avatar: data.avatar ?? '',
+              bio: data.bio ?? undefined,
               email: data.email,
               firstName: data.firstName,
               fullName: data.fullName,
