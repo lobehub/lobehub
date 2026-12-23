@@ -1,5 +1,4 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import type { SerializedAgentHook } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
@@ -21,11 +20,9 @@ import {
   SignalStatus,
 } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { closeOperationReviews } from '@/server/services/agentRuntime/abortOperationCards';
-import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import { controlDeferredToolResult } from '@/server/services/agentRuntime/hooks/deferredToolResultControl';
 
 import { type HostOperation, isEnded } from './operation';
-import { operationState } from './turnState';
+import { controlResult } from './resultControl';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
 type RuntimeAction = Exclude<AgentInterventionRuntimeAction, { type: 'heterogeneous_response' }>;
@@ -69,21 +66,11 @@ async function answerOf(
   action: Extract<RuntimeAction, { type: 'resume_tool_result' }>,
 ): Promise<DecisionInit> {
   const skipped = action.outcome === 'skipped';
-  const { result } = await controlDeferredToolResult(
-    {
-      dispatcher: hookDispatcher,
-      loadDurableHooks: async () => operation.metadata?._hooks as SerializedAgentHook[] | undefined,
-      loadState: async (id) => (id === operation.id ? operationState(operation) : null),
-      messageModel: model,
-      userId: operation.userId,
-      workspaceId: operation.workspaceId ?? undefined,
-    },
-    {
-      operationId: operation.id,
-      result: { content: action.content, state: action.pluginState, success: !skipped },
-      toolMessageId: action.parentMessageId,
-    },
-  );
+  const { result } = await controlResult(model, operation, {
+    operationId: operation.id,
+    result: { content: action.content, state: action.pluginState, success: !skipped },
+    toolMessageId: action.parentMessageId,
+  });
   return {
     answer: {
       content: result.content,

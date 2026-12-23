@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
-import { agentOperations, chatGroups, messages } from '@/database/schemas';
+import { agentOperations, chatGroups, messagePlugins, messages } from '@/database/schemas';
 import type { ExecuteToolRequest } from '@/server/modules/AgentLoop/proto/host_pb';
 import {
   type SignalRequest,
@@ -15,6 +15,8 @@ import {
   SignalStatus,
 } from '@/server/modules/AgentLoop/proto/signal_pb';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
+import { completeDeferredShell } from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
+import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import * as replay from '@/server/services/contextReplay';
 import { mcpService } from '@/server/services/mcp';
 import * as resume from '@/server/services/mcp/elicitation/resume';
@@ -498,6 +500,81 @@ describe('a group action', () => {
     expect(parse(result.metadataJson).anchors).toBeUndefined();
     expect(signal).not.toHaveBeenCalled();
   });
+});
+
+describe('a command that reports by itself', () => {
+  const command = {
+    apiName: 'runCommand',
+    argumentsJson: '{"command":"sleep"}',
+    identifier: 'lobe-local-system',
+  };
+
+  it('waits, and ends as the previous engine ends it when the device stays silent', async () => {
+    mockTool(() => ({
+      content: '',
+      state: { commandId: 'shell-1', completionWatch: true, running: true },
+      success: true,
+    }));
+    const reply = await execute(new ToolHost(services(db)), await request(undefined, command));
+    if (reply.case !== 'deferred') throw new Error(`Got ${reply.case}`);
+    const { continuation, nextCheckMs, reason, requestJson } = reply.value;
+    const { state } = parse(requestJson);
+    expect(reason).toBe('remote');
+    expect(state).toMatchObject({ asyncShell: { commandId: 'shell-1' }, status: 'pending' });
+    expect(Number(nextCheckMs)).toBeGreaterThan(Date.now());
+
+    // The previous engine, with the same placeholder on the row.
+    await db.update(messagePlugins).set({ state }).where(eq(messagePlugins.id, ids.tool));
+    await completeDeferredShell(
+      {
+        controlCompletedToolResult: async ({ result }) => ({
+          blocked: false,
+          cancelled: false,
+          result,
+        }),
+        findParkedToolMessageId: async () => ids.tool,
+        messageModel: new MessageModel(db, ids.user),
+        tryResumeParentFromAsyncTool: async () => true,
+      },
+      {
+        operationId: ids.turn,
+        reason: 'timeout',
+        result: { content: null, success: false, toolCallId: ids.toolCall },
+      },
+    );
+    const legacy = await toolRow(db);
+    await seed(db);
+
+    const again = await request(undefined, { ...command, continuation });
+    const result = await executeResult(new ToolHost(services(db)), again);
+    expect(result).toMatchObject({ content: legacy.content, success: false });
+    expect(parse(result.errorJson)).toEqual(legacy.error);
+    expect(parse(result.stateJson)).toEqual({
+      ...(legacy.state as object),
+      finishedAt: expect.any(String),
+    });
+
+    vi.spyOn(hookDispatcher, 'hasAfterToolCallControl').mockReturnValue(true);
+    vi.spyOn(hookDispatcher, 'evaluateAfterToolCall').mockResolvedValue({
+      reason: 'not for the model',
+      status: 'blocked',
+    } as never);
+    const blocked = await executeResult(new ToolHost(services(db)), again);
+    expect(parse(blocked.stateJson)).toMatchObject({ type: 'blocked' });
+  });
+});
+
+it('returns the materials a tool changed, and its result when they cannot be read', async () => {
+  mockTool(() => ok);
+  const refreshMaterials = vi
+    .fn<NonNullable<HostServices['refreshMaterials']>>()
+    .mockResolvedValueOnce({ credentials: ['a'] })
+    .mockRejectedValueOnce(new Error('unreachable'));
+  const host = new ToolHost(services(db, { refreshMaterials }));
+  const changed = await executeResult(host, await request());
+  expect(parse(changed.materialsPatchJson)).toEqual({ credentials: ['a'] });
+  const unread = await executeResult(host, await request(undefined, { dispatchId: 'other' }));
+  expect(unread).toMatchObject({ content: 'done', materialsPatchJson: '', success: true });
 });
 
 describe('questions of an MCP server', () => {

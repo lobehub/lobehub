@@ -9,7 +9,6 @@ import type {
   ExecuteToolRequest,
 } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { SignalRequest, SignalResponse } from '@/server/modules/AgentLoop/proto/signal_pb';
-import { timeoutContent } from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import type { HostStore } from '@/server/services/redis/loopHost';
 import type { McpInteraction, McpQuestion } from '@/server/services/toolExecution/types';
@@ -44,6 +43,7 @@ import { answerFailed, answerMcpCall, describeQuestion, readAnswers, unanswered 
 import { acceptedEvent, deferredEvent, resultEvent } from './reply';
 import { openToolRuntime, type ToolRunFacts, type ToolStepFacts } from './runtime';
 import { sha256 } from './seal';
+import { shellExpired } from './shell';
 import { runTool, type ToolCall, type ToolRunReply } from './toolRun';
 
 export interface HostServices {
@@ -338,7 +338,7 @@ export class ToolHost {
     if (continuation?.kind === 'shell')
       return resultEvent(dispatchId, startedAt, {
         attempts: 0,
-        result: shellExpired(continuation.state),
+        result: await shellExpired(db, operation, request, continuation.state),
       });
 
     let answered: ToolCall['answered'];
@@ -547,16 +547,3 @@ function startsInBackground(argumentsJson: string) {
     return false;
   }
 }
-
-/** What the previous engine writes when the device never reported back. */
-const shellExpired = (state: ShellWait) => ({
-  content: timeoutContent(state.asyncShell.commandId, state.asyncShell.timeoutMs),
-  error: { message: 'Command did not finish within its wait window.', type: 'timeout' },
-  state: {
-    commandId: state.asyncShell.commandId,
-    ...state,
-    finishedAt: new Date().toISOString(),
-    status: 'error',
-  },
-  success: false,
-});
