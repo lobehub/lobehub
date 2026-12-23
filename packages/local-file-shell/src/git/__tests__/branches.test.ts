@@ -59,6 +59,17 @@ describe('branch read operations', () => {
     expect(branches.map((b) => b.name).sort()).toEqual(['feature', 'main']);
   });
 
+  it('lists a branch sharing its name with a tag so that checkout attaches HEAD', async () => {
+    git(repo, 'branch', 'release');
+    git(repo, 'tag', 'release');
+
+    const names = (await listGitBranches(repo)).map((b) => b.name).sort();
+    expect(names).toEqual(['main', 'release']);
+
+    expect(await checkoutGitBranch({ branch: names[1], path: repo })).toEqual({ success: true });
+    expect(git(repo, 'symbolic-ref', 'HEAD')).toBe('refs/heads/release');
+  });
+
   it('listGitRemoteBranches returns [] when there is no origin', async () => {
     expect(await listGitRemoteBranches(repo)).toEqual([]);
   });

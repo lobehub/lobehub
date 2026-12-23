@@ -22,8 +22,9 @@ const readGit = async (args: string[], cwd: string): Promise<string | undefined>
 };
 
 /** The branch HEAD is on, or undefined when detached / unreadable. */
-const readCurrentBranch = (dirPath: string) =>
-  readGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], dirPath);
+const readCurrentBranch = async (dirPath: string) =>
+  // Not `--short`: with a tag of the same name it yields `heads/<branch>`.
+  (await readGit(['symbolic-ref', '--quiet', 'HEAD'], dirPath))?.replace(/^refs\/heads\//, '');
 
 const readBranchSha = (dirPath: string, branch: string) =>
   readGit(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], dirPath);
