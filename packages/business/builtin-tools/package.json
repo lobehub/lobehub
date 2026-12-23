@@ -4,8 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client.ts",
-    "./serverOnly": "./src/serverOnly.ts"
+    "./client": "./src/client.ts"
   },
   "main": "./src/index.ts",
   "devDependencies": {
