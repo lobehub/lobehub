@@ -45,8 +45,7 @@ const seedParagraph = (lexicalEditor: ReturnType<typeof createEditor>, text: str
 /** The document's inline nodes, flattened to `[type, textContent]` pairs. */
 const readInlineNodes = (lexicalEditor: ReturnType<typeof createEditor>) =>
   lexicalEditor.read(() =>
-    $getRoot()
-      .getFirstChild<any>()
+    ($getRoot().getFirstChild() as any)
       ?.getChildren()
       .map((node: any) => [
         $isActionTagNode(node) ? node.actionType : node.getType(),
