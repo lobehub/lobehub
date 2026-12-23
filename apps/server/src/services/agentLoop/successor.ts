@@ -72,8 +72,14 @@ type Decision = {
 };
 type Accepted = { eventId?: string; result: LoopCommandResult };
 class ReserveSuccessor extends Error {}
-const decisionContent = (approved: boolean, reason?: string) =>
-  approved ? undefined : reason?.trim() || 'The user rejected this tool call.';
+/** The previous engine's wording. The reason alone would read as a tool result. */
+const decisionContent = (approved: boolean, reason?: string) => {
+  if (approved) return;
+  const text = reason?.trim();
+  return text
+    ? `User reject this tool calling with reason: ${text}`
+    : 'User reject this tool calling without reason';
+};
 
 async function createSuccessor(
   turn: LockedTurn,

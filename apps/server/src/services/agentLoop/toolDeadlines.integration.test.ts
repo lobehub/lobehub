@@ -157,9 +157,9 @@ describe('what later turns read about a call', () => {
     }
     const { messages: input } = await follow();
     const update = input.findIndex((message) => message.name === 'read' && message.role === 'user');
-    expect(input[update].content).toBe(
-      'Tool update for read (call): ' + (kind === 'reject' ? 'too risky' : (await card()).content),
-    );
+    if (kind === 'reject')
+      expect((await card()).content).toBe('User reject this tool calling with reason: too risky');
+    expect(input[update].content).toBe('Tool update for read (call): ' + (await card()).content);
     expect(input[update + 1].content).toContain('next question');
     expect(input.find((message) => message.role === 'tool')?.content).toContain('pending_approval');
   });

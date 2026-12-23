@@ -497,6 +497,12 @@ describe('durable approval ordering', () => {
         expect(await reject()).toMatchObject({ acceptedSeq: 2, duplicate: false });
         expect(await reject()).toMatchObject({ acceptedSeq: 2, duplicate: true });
         await expect(reject('other')).rejects.toMatchObject({ code: Code.AlreadyExists });
+        const [answer] = await db
+          .select({ content: messages.content })
+          .from(messages)
+          .innerJoin(messagePlugins, eq(messages.id, messagePlugins.id))
+          .where(eq(messagePlugins.toolCallId, 'call-' + B));
+        expect(answer.content).toBe('User reject this tool calling with reason: declined');
       } else {
         await withLockedTurn(db, deployment, turnId, (turn) =>
           expireAction(turn, [B], { mode: 'all' }),
@@ -546,7 +552,12 @@ describe('durable approval ordering', () => {
           deployment,
           turnId,
           B,
-          { version: 1, commandId: 'late-' + B, decision },
+          {
+            version: 1,
+            commandId: 'late-' + B,
+            decision,
+            ...(decision === 'reject' && { text: ' wrong file ' }),
+          },
           userId,
           async () => {},
         );
@@ -568,7 +579,10 @@ describe('durable approval ordering', () => {
       if (decision === 'approve') await completeOnce(next.operationId, B);
       else {
         const command = [...runtimeFixture.commands.get(next.operationId)!.values()][0].command;
-        expect(command.action?.decisionContent).toBe('The user rejected this tool call.');
+        // The reason alone would read as the output of the tool.
+        expect(command.action?.decisionContent).toBe(
+          'User reject this tool calling with reason: wrong file',
+        );
         expect(command.action?.receipt).toBeUndefined();
         await expect(dispatchOnce(next.operationId, B)).rejects.toBeDefined();
       }
