@@ -36342,7 +36342,6 @@ paths:
                       format: uri
                     - type: "null"
                 rubrics:
-                  default: []
                   maxItems: 100
                   type: array
                   items:
@@ -60743,7 +60742,6 @@ paths:
                     - string
                     - "null"
                 isActive:
-                  default: true
                   type:
                     - boolean
                     - "null"
@@ -64293,12 +64291,10 @@ paths:
                   type: string
                   minLength: 1
                 isActive:
-                  default: true
                   type:
                     - boolean
                     - "null"
                 isSystem:
-                  default: false
                   type:
                     - boolean
                     - "null"
