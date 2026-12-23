@@ -505,7 +505,6 @@ describe('UserModel', () => {
       const settings = await serverDB.query.userSettings.findFirst({
         where: eq(userSettings.id, userId),
       });
-
       expect(settings?.tool).toEqual({
         grantRevision: 1,
         humanIntervention: { approvalMode: 'auto-run' },
@@ -534,7 +533,6 @@ describe('UserModel', () => {
       const settings = await serverDB.query.userSettings.findFirst({
         where: eq(userSettings.id, userId),
       });
-
       expect(settings?.tool).toEqual({
         grantRevision: 1,
         humanIntervention: { approvalMode: 'auto-run' },
