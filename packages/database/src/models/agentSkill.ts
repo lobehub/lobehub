@@ -6,6 +6,7 @@ import isEqual from 'fast-deep-equal';
 import type { NewAgentSkill } from '../schemas';
 import { agentSkills, agentSkillVersions } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
@@ -126,7 +127,10 @@ export class AgentSkillModel {
       return result;
     });
 
-  /** Snapshots `row` (already at its new `latestVersion`) as that version. */
+  /**
+   * Snapshots `row` (already at its new `latestVersion`) as that version, and
+   * drops the versions past the retention limit.
+   */
   private insertVersion = async (
     tx: Transaction,
     row: SkillItem,
@@ -147,6 +151,7 @@ export class AgentSkillModel {
         },
       ),
     );
+    await pruneSkillVersions(tx, row.id, row.latestVersion!);
   };
 
   /** The next version number, read from the row in the statement that writes it. */

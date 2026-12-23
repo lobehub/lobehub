@@ -16,6 +16,7 @@ import {
   agentSkillVersions,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 /** One published package: what a version snapshots and the skill row mirrors. */
@@ -347,6 +348,7 @@ export class AgentSkillRegistryModel {
       .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)));
   };
 
+  /** Writes a new version, and drops the versions past the retention limit. */
   private insertVersion = async (
     tx: Transaction,
     skillId: string,
@@ -365,6 +367,7 @@ export class AgentSkillRegistryModel {
         zipFileHash: input.zipFileHash ?? null,
       }),
     );
+    await pruneSkillVersions(tx, skillId, version);
   };
 
   /**
@@ -432,7 +435,7 @@ export class AgentSkillRegistryModel {
 
   // ========== Versions ==========
 
-  /** Every version of a skill in scope, newest first. */
+  /** Every version a skill in scope still keeps, newest first. */
   listVersions = async (skillId: string): Promise<SkillVersionSummary[]> =>
     this.db
       .select({
