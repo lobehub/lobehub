@@ -13,7 +13,6 @@ const block = (id: string, toolResultIds: string[] = []): RenderableAssistantCon
   content: `block ${id}`,
   createdAt: 0,
   id,
-  role: 'assistant',
   tools: toolResultIds.map((result_msg_id, idx) => ({
     apiName: 'read',
     arguments: '{}',
@@ -22,7 +21,6 @@ const block = (id: string, toolResultIds: string[] = []): RenderableAssistantCon
     result_msg_id,
     type: 'builtin',
   })),
-  updatedAt: 0,
 });
 
 describe('revealTarget helpers', () => {
