@@ -134,7 +134,7 @@ const clodChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 256_000,
     description:
-      'Gemma 4 31B Instruct is a mid-size open Gemma variant for instruction following, light reasoning, and efficient deployment via Together.',
+      'Gemma 4 31B Instruct is a mid-size open Gemma variant for instruction following, light reasoning, and efficient deployment.',
     displayName: 'Gemma 4 31B IT',
     enabled: true,
     id: 'clod/gemma-4-31b-it',
