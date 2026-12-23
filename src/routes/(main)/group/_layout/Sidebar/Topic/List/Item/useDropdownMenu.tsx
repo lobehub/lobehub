@@ -5,6 +5,7 @@ import { Icon, toast } from '@lobehub/ui';
 import {
   Archive,
   ArchiveRestore,
+  CopyPlus,
   ExternalLink,
   Hash,
   Link2,
@@ -29,6 +30,7 @@ import { useAgentGroupStore } from '@/store/agentGroup';
 import { useChatStore } from '@/store/chat';
 import { useElectronStore } from '@/store/electron';
 import { useGlobalStore } from '@/store/global';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 interface TopicItemDropdownMenuProps {
   id?: string;
@@ -87,6 +89,35 @@ export const useTopicItemDropdownMenu = ({
 
   return useCallback(() => {
     if (!id) return [];
+
+    const mobile = isMobileSurface();
+    const copyItems = [
+      {
+        icon: <Icon icon={Hash} />,
+        key: 'copySessionId',
+        label: mobile ? t('actions.copySessionId') : t('actions.copyMenu.topicId'),
+        onClick: () => {
+          navigator.clipboard.writeText(id);
+          toast.success(t('actions.copySessionIdSuccess'));
+        },
+        sfSymbol: 'number' as const,
+      },
+      {
+        icon: <Icon icon={Link2} />,
+        key: 'copyLink',
+        label: mobile ? t('actions.copyLink') : t('actions.copyMenu.link'),
+        onClick: () => {
+          if (!activeGroupId) return;
+          const url = `${appOrigin}${buildWorkspaceAwarePath(
+            GROUP_CHAT_TOPIC_URL(activeGroupId, id),
+            activeWorkspaceSlug,
+          )}`;
+          navigator.clipboard.writeText(url);
+          toast.success(t('actions.copyLinkSuccess'));
+        },
+        sfSymbol: 'link' as const,
+      },
+    ];
 
     return [
       {
@@ -159,37 +190,26 @@ export const useTopicItemDropdownMenu = ({
             },
           ]
         : []),
-      {
-        icon: <Icon icon={Hash} />,
-        key: 'copySessionId',
-        label: t('actions.copySessionId'),
-        onClick: () => {
-          navigator.clipboard.writeText(id);
-          toast.success(t('actions.copySessionIdSuccess'));
-        },
-      },
-      {
-        icon: <Icon icon={Link2} />,
-        key: 'copyLink',
-        label: t('actions.copyLink'),
-        onClick: () => {
-          if (!activeGroupId) return;
-          const url = `${appOrigin}${buildWorkspaceAwarePath(
-            GROUP_CHAT_TOPIC_URL(activeGroupId, id),
-            activeWorkspaceSlug,
-          )}`;
-          navigator.clipboard.writeText(url);
-          toast.success(t('actions.copyLinkSuccess'));
-        },
-      },
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={LucideCopy} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+              sfSymbol: 'doc.on.doc' as const,
+            },
+          ]),
       {
         disabled: !canCreateTopic,
-        icon: <Icon icon={LucideCopy} />,
+        icon: <Icon icon={CopyPlus} />,
         key: 'duplicate',
         label: t('actions.duplicate'),
         onClick: () => {
           duplicateTopic(id);
         },
+        sfSymbol: 'plus.square.on.square',
       },
       {
         type: 'divider' as const,
