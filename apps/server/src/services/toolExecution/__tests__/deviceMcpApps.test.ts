@@ -224,6 +224,55 @@ describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
   });
 });
 
+describe('ToolExecutionService — what the model reads of a tunneled call', () => {
+  const structuredContent = { temperature: 20 };
+  const answer = (text: string, state: Record<string, unknown> = {}, success = true) =>
+    vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({
+      content: text,
+      state: { content: text ? [{ text, type: 'text' }] : [], structuredContent, ...state },
+      success,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row.boundDeviceId = '';
+    row.workspaceId = null;
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
+    vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
+  });
+
+  it('reads the structured output of a tool that answers with nothing else', async () => {
+    answer('');
+    expect((await run(connectorManifest)).content).toBe('{"temperature":20}');
+  });
+
+  it('reads structured output the text does not carry', async () => {
+    answer('Sunny');
+    expect((await run(connectorManifest)).content).toBe('Sunny\n\n{"temperature":20}');
+  });
+
+  it('reads output that the text already serializes once', async () => {
+    answer('{ "temperature": 20 }');
+    expect((await run(connectorManifest)).content).toBe('{ "temperature": 20 }');
+  });
+
+  it('keeps structured output for the view when the result has one', async () => {
+    answer('shown', { mcpApp: { resourceUri: 'ui://apps/view' } });
+    expect((await run(connectorManifest)).content).toBe('shown');
+  });
+
+  it('reads it when the view the device names is dropped', async () => {
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(false);
+    answer('shown', { mcpApp: { resourceUri: 'ui://apps/view' } });
+    expect((await run(connectorManifest)).content).toBe('shown\n\n{"temperature":20}');
+  });
+
+  it('keeps the plain text of a client that sends no state', async () => {
+    vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({ content: 'ok', success: true });
+    expect((await run(connectorManifest)).content).toBe('ok');
+  });
+});
+
 describe('ToolExecutionService — MCP session owner of a server-side connector call', () => {
   const http = { name: 'apps', type: 'http', url: 'https://mcp.example.com' };
 

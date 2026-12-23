@@ -10,10 +10,11 @@ const serializes = (text: unknown, value: unknown) => {
 };
 
 /**
- * What the model reads of a server MCP call: the text of its content blocks,
- * as the client and device paths give it. The raw `CallToolResult` stays in
- * the tool message's state for the UI (MCP Apps, the Debug pane): serializing
- * it here sent every text block to the model twice, and its `_meta` too.
+ * What the model reads of an MCP call the server or a device ran: the text of
+ * its content blocks, as the client path gives it. The raw `CallToolResult`
+ * stays in the tool message's state for the UI (MCP Apps, the Debug pane):
+ * serializing it here sent every text block to the model twice, and its `_meta`
+ * too.
  *
  * A result without an MCP App view adds its `structuredContent` when no text
  * block already serializes it (the MCP spec asks tools to do both). A view's
