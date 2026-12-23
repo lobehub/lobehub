@@ -581,6 +581,19 @@ export const execAgentTurn = async (
     ? Promise.resolve(buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'))
     : resolveSentAt(() => runFacts.userSettings(shareGate?.visitorUserId), sentAtClock);
 
+  // A continuation (an approval, an answered question) carries on the run it
+  // replaces, so it stays on that run's machine. The request names no device
+  // and has no user message to carry a source device, so without this an
+  // `auto` Agent with several devices online started unrouted and its first
+  // command failed with "No active device". A share visitor's run is routed
+  // by its grant alone.
+  const continuedDeviceId =
+    effectiveResume && approvalSourceOperationId && !requestedDeviceId && !shareGate
+      ? await deps.agentRuntimeService
+          .findOperationDeviceId(approvalSourceOperationId)
+          .catch(() => undefined)
+      : undefined;
+
   // Stage 3 + shared turn setup — topic creation/reuse (with the pinned
   // model), device-access policy, hetero detection, attachment ingestion, and
   // the persisted user/assistant rows (see `pipeline/turnSetup`).
@@ -626,7 +639,7 @@ export const execAgentTurn = async (
             : undefined,
         prompt,
         providerOverride,
-        requestedDeviceId,
+        requestedDeviceId: requestedDeviceId ?? continuedDeviceId,
         requireDevice,
         reservedOperationId: params.reservedOperationId,
         resolvedAgentId,

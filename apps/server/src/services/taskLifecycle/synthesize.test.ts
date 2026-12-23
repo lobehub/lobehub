@@ -67,6 +67,32 @@ describe('shouldEmitTopicBrief', () => {
     expect(result.reason).toBe('needs-llm-judge');
   });
 
+  describe('Channel delivery', () => {
+    it.each(['schedule', 'heartbeat', null] as const)(
+      "returns 'no' for a %s run whose answer reached the Channel",
+      (automationMode) => {
+        const result = shouldEmitTopicBrief(
+          baseInput({ reachedChannel: true, task: { automationMode } }),
+        );
+        expect(result).toEqual({ emit: 'no', reason: 'channel-delivery' });
+      },
+    );
+
+    it("still returns 'yes' for a failed run", () => {
+      const result = shouldEmitTopicBrief(
+        baseInput({ reachedChannel: true, reason: 'error', task: { automationMode: 'schedule' } }),
+      );
+      expect(result.emit).toBe('yes');
+    });
+
+    it('keeps the scheduled-tick brief when the answer did not reach the Channel', () => {
+      const result = shouldEmitTopicBrief(
+        baseInput({ reachedChannel: false, task: { automationMode: 'schedule' } }),
+      );
+      expect(result).toEqual({ emit: 'yes', reason: 'scheduled-tick' });
+    });
+  });
+
   it("returns 'unknown' for heartbeat even when other conditions look fine", () => {
     const result = shouldEmitTopicBrief(
       baseInput({

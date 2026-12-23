@@ -5,7 +5,10 @@ import type {
 import { STREAM_PROTOCOL_VERSION } from '@lobechat/electron-client-ipc/streaming';
 import type { MessagePortMain } from 'electron';
 
+import { macSyncPasteboard } from '../clipboard/backends';
 import { ClipboardClient } from '../clipboard/endpoints';
+import { PasteHold } from '../clipboard/pasteHold';
+import { ViewerClipboardSync } from '../clipboard/sync';
 import { FileSender } from '../files/sender';
 import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
@@ -20,12 +23,29 @@ import { codecStringOf, ownBuffer, toAnnexB } from './annexB';
 export class ViewerBridge {
   readonly session: ViewerSession;
   private hello?: Extract<ViewerToHostMessage, { type: 'hello' }>;
+  private quality?: Extract<ViewerToHostMessage, { type: 'quality' }>;
   private received = 0;
   /** The last keyframe's parameter sets, to tell the window when a new stream starts. */
   private lastParamSets?: string;
   private readonly clipboard = new ClipboardClient({
+    onSynced: (content, visit) => this.clipboardSync.receive(content, visit),
     send: (wire) => this.session.sendClipboard(wire),
   });
+
+  private readonly clipboardSync = new ViewerClipboardSync({
+    client: this.clipboard,
+    onFailed: (reason, message) => {
+      if (!this.closed) this.post({ action: 'sync-failed', message, reason, type: 'clipboard' });
+    },
+    pasteboard: macSyncPasteboard,
+  });
+
+  private readonly input = new PasteHold({
+    delivery: () => this.clipboardSync.delivery,
+    send: (input) => this.session.sendInput(input),
+  });
+
+  private closed = false;
 
   private readonly files = new FileSender({
     available: () => this.session.filesOpen,
@@ -87,6 +107,8 @@ export class ViewerBridge {
   }
 
   close() {
+    this.closed = true;
+    this.input.close();
     this.clipboard.close();
     this.files.close();
     this.session.close();
@@ -132,6 +154,10 @@ export class ViewerBridge {
         );
         break;
       }
+      case 'clipboard-sync': {
+        this.clipboardSync.setActive(message.active);
+        break;
+      }
       case 'file-send': {
         this.files.add(message.id, message.path);
         break;
@@ -145,11 +171,20 @@ export class ViewerBridge {
         break;
       }
       case 'input': {
-        this.session.sendInput(message.input);
+        this.input.push(message.input);
         break;
       }
       case 'keyframe': {
         this.session.requestKeyframe();
+        break;
+      }
+      case 'quality': {
+        this.quality = message;
+        this.session.sendControl(message);
+        break;
+      }
+      case 'hinge': {
+        this.session.sendControl({ angle: message.angle, type: 'hinge' });
         break;
       }
       case 'unlock': {
@@ -163,6 +198,7 @@ export class ViewerBridge {
   private sendHello() {
     if (!this.hello || !this.session.controlOpen) return;
     this.session.sendControl({
+      android: true,
       decoders: this.hello.decoders,
       protocol: STREAM_PROTOCOL_VERSION,
       type: 'hello',
@@ -170,5 +206,7 @@ export class ViewerBridge {
       viewport: this.hello.viewport,
       unattendedCredential: this.options.unattendedCredential,
     });
+    // Usually chosen before the channel opened, and ahead of the source the viewer picks next.
+    if (this.quality) this.session.sendControl(this.quality);
   }
 }

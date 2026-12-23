@@ -25,13 +25,15 @@ import { FileTextIcon, GlobeIcon, Trash2Icon } from 'lucide-react';
 import type { CSSProperties, DragEvent, MouseEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { ICON_SIZE } from '@/const/iconSize';
-import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
+import {
+  buildAgentDocumentPath,
+  buildAgentSkillPath,
+} from '@/features/AgentDocumentPage/navigation';
 import {
   type AgentDocumentListMutator,
   DocumentExplorerTree,
@@ -50,6 +52,7 @@ import {
   useProjectSkills,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import { showContextMenu } from '@/libs/contextMenu';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
@@ -341,7 +344,15 @@ interface AgentDocumentsGroupProps {
    * fetches only once the user actually opens the resources panel.
    */
   enabled?: boolean;
+  /** Called when a filter tab is clicked, so a controlled `activeFilter` can follow it. */
+  onFilterChange?: (filter: ResourceFilter) => void;
   openMode?: DocumentOpenMode;
+  /**
+   * The standalone Documents / Skills page sidebar (`/agent/:aid/docs`,
+   * `/agent/:aid/skills/:skillId`): offers only those two tabs and behaves as
+   * on a document page even when no document is open.
+   */
+  pageMode?: boolean;
   showFilterTabs?: boolean;
   showLocalProjectSkills?: boolean;
   style?: CSSProperties;
@@ -354,7 +365,9 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     compact,
     deviceId,
     enabled = true,
+    onFilterChange,
     openMode,
+    pageMode = false,
     showFilterTabs = true,
     showLocalProjectSkills = false,
     style,
@@ -364,10 +377,15 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const agentId = useAgentStore((s) => s.activeAgentId);
     const canManageUserSkills = useCanManageUserSkills(agentId || '');
-    const { docId } = useParams<{ docId?: string }>();
+    // The docs page sidebar is portal'd into the shell on desktop, outside the tab
+    // router; read the active tab's params so the open document / skill stays lit.
+    const { docId, skillId: activeSkillId } = useActiveRouteParams<{
+      docId?: string;
+      skillId?: string;
+    }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
-    const isDocumentMode = !!docId;
+    const isDocumentMode = !!docId || pageMode;
     const canManageSkills = !isDocumentMode && canManageUserSkills;
     const resolvedOpenMode = openMode ?? (isDocumentMode ? 'route' : 'portal');
     const isLocalEnabled = useAgentStore((s) =>
@@ -627,9 +645,15 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       selectSkill: selectOwnedSkill,
     } = ownedRows;
 
+    // On the standalone page an own skill opens its page; in the chat it opens the modal.
     const openMergedAgentSkill = useCallback(
-      (item: SkillListItem) => (isOwned(item) ? openOwnedSkill(item) : openAgentSkill(item)),
-      [isOwned, openAgentSkill, openOwnedSkill],
+      (item: SkillListItem) => {
+        if (!isOwned(item)) return openAgentSkill(item);
+        if (resolvedOpenMode === 'route' && agentId)
+          return navigate(buildAgentSkillPath(agentId, item.id));
+        openOwnedSkill(item);
+      },
+      [agentId, isOwned, navigate, openAgentSkill, openOwnedSkill, resolvedOpenMode],
     );
 
     // Both pickers exist only while a composer is mounted; otherwise a click opens the skill.
@@ -738,6 +762,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         {matchedAgentSkillItems.length > 0 && (
           <SkillsList
             compact
+            activeSkillId={activeSkillId}
             items={matchedAgentSkillItems}
             renderSkillExtra={renderMergedAgentSkillExtra}
             onOpenFile={openAgentSkillFile}
@@ -915,7 +940,10 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
                   {...stylex.props(styles.pillTab, active && styles.pillActive)}
                   key={option.value}
                   role={'tab'}
-                  onClick={() => setFilter(option.value)}
+                  onClick={() => {
+                    setFilter(option.value);
+                    onFilterChange?.(option.value);
+                  }}
                 >
                   {t(option.labelKey)}
                 </div>

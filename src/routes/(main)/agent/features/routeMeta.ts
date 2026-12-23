@@ -77,6 +77,11 @@ const CredentialsDynamicMeta = lazy(() =>
     default: module.CredentialsDynamicMeta,
   })),
 );
+const AgentSkillDetailDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.AgentSkillDetailDynamicMeta,
+  })),
+);
 const SkillsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.SkillsDynamicMeta,
@@ -219,6 +224,13 @@ export const agentSkillsRouteMeta = routeMeta({
   DynamicMeta: SkillsDynamicMeta,
   icon: SparklesIcon,
   Skeleton: ProfileSkeleton,
+  titleKey: 'navigation.skills',
+});
+
+export const agentSkillDetailRouteMeta = routeMeta({
+  DynamicMeta: AgentSkillDetailDynamicMeta,
+  icon: SparklesIcon,
+  Skeleton: createSurfaceSkeleton('detail'),
   titleKey: 'navigation.skills',
 });
 

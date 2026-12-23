@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { isTopicListSource, SIDEBAR_TOPIC_SOURCES, type SidebarTopicSource } from '@/const/topic';
-import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
+import { useChannelSidebarEnabled } from '@/hooks/useChannelSidebarEnabled';
 
 import { useAgentTopicSources } from './hooks/useAgentTopicSources';
 
@@ -36,12 +36,13 @@ const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
  * channel, bot, webhook, API, task, eval) the active agent's sidebar lists.
  * Multi-select, stored on the agent. At least one topic-list source stays
  * picked; `channel` only appends Channel groups after the list, so it never
- * counts as that last one. `channel` is offered only where channels are on.
+ * counts as that last one. `channel` is offered only while Channels are turned
+ * on in the outer sidebar.
  */
 export const useSourceFilterItem = (): (() => DropdownItem) => {
   const { t } = useTranslation('topic');
   const { sources: storedSources, updateSources } = useAgentTopicSources();
-  const channelsEnabled = useChannelsEnabled();
+  const channelsEnabled = useChannelSidebarEnabled();
 
   return useCallback(() => {
     const options = channelsEnabled

@@ -50,6 +50,6 @@ describe('pgSearchGuard', () => {
     expect(error).toBeInstanceOf(PgSearchNotReadyError);
     expect((error as Error).message).toContain('missing 1 of its BM25 indexes (messages_bm25_idx)');
     expect((error as Error).message).toContain('0093_add_bm25_indexes_with_icu.sql');
-    expect((error as Error).message).toContain('0254_agent_name_bm25.sql');
+    expect((error as Error).message).toContain('0256_agent_name_bm25.sql');
   });
 });

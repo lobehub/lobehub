@@ -47,6 +47,8 @@ vi.mock('@/libs/observability/traceparent', () => ({
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: vi.fn(),
   isOIDCUserInactiveError: vi.fn().mockReturnValue(false),
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 
 // Minimal router that exercises heteroOperationAuth

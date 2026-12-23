@@ -1,7 +1,7 @@
 'use client';
 
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
-import { memo, Suspense, useMemo } from 'react';
+import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessConversationAnalytics } from '@/business/client/hooks/useBusinessConversationAnalytics';
@@ -27,6 +27,7 @@ import {
 import SplitDropZone from '@/features/Conversation/SplitDropZone';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { mergeConversationHooks } from '@/features/Conversation/utils/mergeConversationHooks';
+import { useHomeComposerHandoff } from '@/features/Home/composerHandoff';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useScheduledRunWatch } from '@/hooks/useScheduledRunWatch';
@@ -34,15 +35,17 @@ import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { threadSelectors, topicSelectors } from '@/store/chat/selectors';
+import { operationSelectors, threadSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import SkillCaptureBar from './SkillCaptureBar';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
+import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 
 const FLOATING_HEADER_SPACE = 44;
 
@@ -105,6 +108,10 @@ const Conversation = memo(() => {
   const { t } = useTranslation('chat');
   const context = useAgentContext();
   const messageDeepLink = useMessageDeepLink();
+  // A send from Home lands here: the composer slides down from where Home had it.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const messageViewportRef = useRef<HTMLDivElement>(null);
+  useHomeComposerHandoff(composerRef, messageViewportRef);
 
   // Get raw dbMessages from ChatStore for this context
   // ConversationStore will parse them internally to generate displayMessages
@@ -134,6 +141,21 @@ const Conversation = memo(() => {
       : undefined,
   );
   useGatewayReconnect(context.topicId, runningOperation, context.agentId);
+
+  // The "Save as skill" entry belongs to a finished main-line run of a LobeHub agent (a CLI
+  // agent's tools are not LobeHub skills); it is re-checked each time a reply finishes.
+  const isGenerating = useChatStore(operationSelectors.isAgentRuntimeRunningByContext(context));
+  const skillCapture = useSkillCaptureSuggestion({
+    agentId: context.agentId,
+    enabled:
+      !isGenerating &&
+      !runningOperation &&
+      !isSubagentThread &&
+      !isHeterogeneousAgent &&
+      !context.threadId,
+    topicId: context.topicId,
+  });
+
   // A run started on another device pushes here, so it streams without a refetch.
   useTopicRunEvents(context.topicId, context.agentId);
 
@@ -188,6 +210,7 @@ const Conversation = memo(() => {
         <Flexbox
           className={styles.messageViewport}
           flex={1}
+          ref={messageViewportRef}
           width={'100%'}
           style={{
             overflowX: 'hidden',
@@ -205,7 +228,14 @@ const Conversation = memo(() => {
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  isSubagentThread ? (
+                  skillCapture.suggestion ? (
+                    <SkillCaptureBar
+                      agentId={context.agentId!}
+                      mutate={skillCapture.mutate}
+                      suggestion={skillCapture.suggestion}
+                      topicId={context.topicId!}
+                    />
+                  ) : isSubagentThread ? (
                     <Flexbox
                       horizontal
                       align={'center'}
@@ -232,7 +262,9 @@ const Conversation = memo(() => {
       </SplitDropZone>
       {!isSubagentThread && !topicPending && (
         <MessageForwardFooter>
-          {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+          <div ref={composerRef} style={{ flex: 'none' }}>
+            {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+          </div>
         </MessageForwardFooter>
       )}
       {topicPending && (

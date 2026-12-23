@@ -111,7 +111,8 @@ describe('lh hetero exec argv', () => {
         await handle.exit;
 
         expect(spawnCalls).toHaveLength(1);
-        expect(spawnCalls[0].args).toMatchSnapshot();
+        // The temp HOME doubles as the cwd (Codex `-C` on resume): keep it out of the snapshot.
+        expect(spawnCalls[0].args.map((arg) => arg.replaceAll(home, '<cwd>'))).toMatchSnapshot();
       });
     }
   }

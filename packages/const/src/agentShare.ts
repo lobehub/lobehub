@@ -135,6 +135,7 @@ export const RESERVED_AGENT_SHARE_SLUGS: string[] = [
   'page-agent',
   'self-feedback-intent',
   'self-reflection',
+  'skill-curator',
   'skill-management',
   'task-agent',
   'verify-agent',

@@ -29,6 +29,7 @@ import type {
 import {
   DEFAULT_BRIEF_ACTIONS,
   readScheduleNotifyOnSuccess,
+  readTaskChannelDelivery,
   RequestTrigger,
   TASK_AUTOMATION_FAILURE_FUSE,
   TASK_RUN_SKIPPED_STATUS,
@@ -251,21 +252,27 @@ export class TaskLifecycleService {
         !!(await new GoalModel(this.db, this.userId, this.workspaceId).findByGraphTask(
           currentTask.id,
         ));
-      if (
+      //
+      //    A task that posts its results to a Channel writes its brief after the
+      //    post (step 8) instead: a run whose answer landed there needs no inbox
+      //    copy, and one the Channel refused falls back to the brief.
+      const synthesizesBrief =
         !skipped &&
         !isGoalLoopRound &&
         getBriefMode(currentTask) === 'auto' &&
-        currentTask &&
-        topicId &&
-        lastAssistantContent
-      ) {
+        !!currentTask &&
+        !!topicId &&
+        !!lastAssistantContent;
+      const briefAfterChannelPost =
+        synthesizesBrief && !!readTaskChannelDelivery(currentTask?.config);
+      if (synthesizesBrief && !briefAfterChannelPost) {
         await this.synthesizeTopicBrief(
           taskId,
           taskIdentifier,
-          topicId,
-          lastAssistantContent,
+          topicId!,
+          lastAssistantContent!,
           reason,
-          currentTask,
+          currentTask!,
         );
       }
 
@@ -433,17 +440,34 @@ export class TaskLifecycleService {
       //    A verify-bound run posts only once Verify accepts it (driveTaskFromVerify), so the
       //    Channel never reads an output a later verdict rejects. A skipped tick
       //    has no answer to post.
+      let channelPost: Awaited<ReturnType<typeof postTaskRunToChannel>> | undefined;
       if (currentTask && !verifyBound && !skipped)
-        await postTaskRunToChannel(this.db, {
+        channelPost = await postTaskRunToChannel(this.db, {
           operationId: params.operationId,
           scope: { userId: this.userId, workspaceId: this.workspaceId },
           task: currentTask,
-        }).catch((error) =>
+        }).catch((error) => {
           console.error(
             '[TaskLifecycle] Channel delivery failed for task=%s (non-fatal):',
             taskIdentifier,
             error,
-          ),
+          );
+          return undefined;
+        });
+
+      // 9. The brief step 4 left for after the Channel post. Skipped only when the
+      //    Channel has the run's answer (`posted`) or the run chose to say nothing
+      //    (`silent`); a refused or failed post, and a verify-bound run whose post
+      //    waits on Verify, still brief in the inbox.
+      if (briefAfterChannelPost)
+        await this.synthesizeTopicBrief(
+          taskId,
+          taskIdentifier,
+          topicId!,
+          lastAssistantContent!,
+          reason,
+          currentTask!,
+          { reachedChannel: channelPost === 'posted' || channelPost === 'silent' },
         );
     } else if (reason === 'error') {
       if (
@@ -1016,12 +1040,14 @@ export class TaskLifecycleService {
     lastAssistantContent: string,
     reason: string,
     currentTask: TaskItem,
+    { reachedChannel = false }: { reachedChannel?: boolean } = {},
   ): Promise<void> {
     try {
       const reviewConfig = this.taskModel.getReviewConfig(currentTask);
       const decisionInput = {
         hasReviewConfigEnabled: !!reviewConfig?.enabled,
         isTrivialContent: isTrivialAssistantContent(lastAssistantContent),
+        reachedChannel,
         reason,
         // We've already returned upstream when reviewTerminated was true; the
         // remaining decision lives in shouldEmitTopicBrief itself.

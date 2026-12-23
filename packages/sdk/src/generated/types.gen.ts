@@ -4826,6 +4826,7 @@ export type UserPreference = {
         enableInputMarkdown?: boolean;
         enableMessageTextSelectionActions?: boolean;
         enableIntegrations?: boolean;
+        enableNightlyReview?: boolean;
         enableOAuthApps?: boolean;
         enableProjects?: boolean;
         enableSelfLearning?: boolean;
@@ -29400,6 +29401,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableInputMarkdown?: boolean;
                 enableMessageTextSelectionActions?: boolean;
                 enableIntegrations?: boolean;
+                enableNightlyReview?: boolean;
                 enableOAuthApps?: boolean;
                 enableProjects?: boolean;
                 enableSelfLearning?: boolean;

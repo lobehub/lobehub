@@ -76,7 +76,9 @@ export const deriveSelfReviewSignals = (
         evidenceRefs: tool.messageIds.slice(0, 5).map((id) => ({ id, type: 'message' })),
         features: [toolFeature, ...feedbackFeatures],
         kind: 'frequent_tool_workflow',
-        strength: 'weak',
+        // Repetition across topics is what makes a workflow reusable: one topic stays an
+        // idea, two can be saved, three or more should be.
+        strength: topicCount >= 3 ? 'strong' : topicCount >= 2 ? 'medium' : 'weak',
       });
     }
 

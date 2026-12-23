@@ -299,14 +299,17 @@ const dashboardRoute: RouteObject = {
   path: 'dashboard',
 };
 
-/** Desktop keeps the Home sidebar beside `/topic/:topicId`; mobile opens the owning chat. */
+/**
+ * Desktop keeps the Home sidebar beside `/topic/:topicId`; mobile opens the owning chat. Optional
+ * like desktop's, so a desktop Home send's draft link (`/topic?agent=`) is not read as a workspace.
+ */
 const topicRoute: RouteObject = {
   element: dynamicElement(
     () => import('@/features/TopicConversation/Mobile'),
     'Mobile > Topic Redirect',
   ),
   handle: { meta: topicConversationRouteMeta },
-  path: 'topic/:topicId',
+  path: 'topic/:topicId?',
 };
 
 export const mobileWorkspaceRoutes: RouteObject[] = [

@@ -33,6 +33,7 @@ import {
 } from './intervention';
 import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
+import { scheduleOperationClassification } from './operationAnalysis';
 import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
 import { emitSignalEvents, isAgentShareRun } from './signals';
@@ -603,6 +604,26 @@ export class CompletionLifecycle {
       ) {
         const onTopicRunSettled = this.onTopicRunSettled;
         after(() => onTopicRunSettled({ operationId, topicId: settledTopicId }));
+      }
+
+      // Classify the user-facing turn. Same audience as the topic-settled hook above: root runs
+      // only, never sub-agent / member steps, Agent Signal background runs or share visitors.
+      if (
+        isSuccessLikeCompletionReason(reason) &&
+        !runOrigin.lineage?.parentOperationId &&
+        runOrigin.lineage?.isSubAgent !== true &&
+        runOrigin.lineage?.orchestrationRole !== 'member' &&
+        !runOrigin.signal &&
+        !isAgentShareRun(state)
+      ) {
+        scheduleOperationClassification({
+          agentId: runOrigin.agentId || undefined,
+          db: this.serverDB,
+          operationId,
+          topicId: settledTopicId,
+          userId: runOrigin.userId || this.userId,
+          workspaceId: this.workspaceId,
+        });
       }
 
       // Delivery checker: on a successful completion, run the confirmed verify

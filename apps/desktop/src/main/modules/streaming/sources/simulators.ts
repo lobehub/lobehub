@@ -26,7 +26,7 @@ export const parseSimctlDevices = (output: string): SimulatorEntry[] => {
 
   const entries: SimulatorEntry[] = [];
   for (const [runtimeId, list] of Object.entries(devices)) {
-    const runtime = /SimRuntime\.iOS-(\d+)-(\d+)$/.exec(runtimeId);
+    const runtime = /SimRuntime\.iOS-(\d+)-(\d+)(?:-|$)/.exec(runtimeId);
     if (!runtime || !Array.isArray(list)) continue;
     for (const device of list as Array<Record<string, unknown>>) {
       if (

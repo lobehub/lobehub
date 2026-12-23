@@ -1016,6 +1016,67 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       await service.onTopicComplete(createErrorParams('schedule'));
       expect(postToChannel).not.toHaveBeenCalled();
     });
+
+    describe('result brief', () => {
+      const delivered = () =>
+        baseTask({
+          automationMode: 'schedule',
+          config: { delivery: { channelId: 'chn_1' } },
+        } as Partial<TaskItem>);
+      const run = async () => {
+        const synthesize = vi
+          .spyOn(service as any, 'synthesizeTopicBrief')
+          .mockResolvedValue(undefined);
+        vi.spyOn(service as any, 'generateHandoff').mockResolvedValue(undefined);
+        await service.onTopicComplete({
+          lastAssistantContent: 'Patrol round finished: two new PRs need review, CI is green.',
+          operationId: 'op-1',
+          reason: 'done',
+          taskId: 'task-1',
+          taskIdentifier: 'TASK-1',
+          topicId: 'topic-1',
+        });
+        return synthesize;
+      };
+
+      it.each([
+        ['posted', true],
+        ['silent', true],
+        ['unavailable', false],
+        ['not-delivered', false],
+      ] as const)('briefs after a %s post with reachedChannel=%s', async (result, reached) => {
+        findById.mockResolvedValue(delivered());
+        postToChannel.mockResolvedValueOnce(result);
+
+        const synthesize = await run();
+
+        expect(synthesize).toHaveBeenCalledTimes(1);
+        expect(synthesize.mock.calls[0][6]).toEqual({ reachedChannel: reached });
+        expect(postToChannel.mock.invocationCallOrder[0]).toBeLessThan(
+          synthesize.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('falls back to the inbox brief when the post throws', async () => {
+        findById.mockResolvedValue(delivered());
+        postToChannel.mockRejectedValueOnce(new Error('boom'));
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const synthesize = await run();
+
+        expect(synthesize.mock.calls[0][6]).toEqual({ reachedChannel: false });
+      });
+
+      it('briefs a verify-bound run, whose post waits on Verify', async () => {
+        findById.mockResolvedValue(delivered());
+        verifyFindByOperation.mockResolvedValueOnce({ planConfirmedAt: new Date() });
+
+        const synthesize = await run();
+
+        expect(postToChannel).not.toHaveBeenCalled();
+        expect(synthesize.mock.calls[0][6]).toEqual({ reachedChannel: false });
+      });
+    });
   });
 
   describe('scheduled-task result notifications', () => {

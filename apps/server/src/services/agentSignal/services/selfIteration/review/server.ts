@@ -13,7 +13,10 @@ import { BriefModel } from '@/database/models/brief';
 import type { BriefItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AGENT_SIGNAL_DEFAULTS } from '@/server/services/agentSignal/constants';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import {
+  isAgentSignalEnabledForUser,
+  isNightlyReviewEnabledForUser,
+} from '@/server/services/agentSignal/featureGate';
 import { runMemoryActionAgent } from '@/server/services/agentSignal/policies/analyzeIntent/actions/userMemory';
 import { listAgentSignalReceipts } from '@/server/services/agentSignal/services/receiptService';
 import { redisSourceEventStore } from '@/server/services/agentSignal/store/adapters/redis/sourceEventStore';
@@ -1104,7 +1107,7 @@ export const createServerSelfReviewPolicyOptions = ({
       if (!selfIterationEnabled) return false;
       if (input.userId !== userId) return false;
       if (agentId && input.agentId !== agentId) return false;
-      if (!(await isAgentSignalEnabledForUser(db, userId))) return false;
+      if (!(await isNightlyReviewEnabledForUser(db, userId))) return false;
       if (!(await reviewContextModel.canAgentRunSelfIteration(input.agentId))) return false;
 
       const targets = await nightlyReviewModel.listActiveAgentTargets(userId, {
@@ -1118,6 +1121,7 @@ export const createServerSelfReviewPolicyOptions = ({
     },
     collectContext: (input) => collector.collect(input),
     db,
+    isSelfLearningEnabled: (targetUserId) => isAgentSignalEnabledForUser(db, targetUserId),
     workspaceId,
   };
 };

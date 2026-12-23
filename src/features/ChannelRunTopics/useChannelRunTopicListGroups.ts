@@ -17,7 +17,7 @@ export const useChannelRunTopicListGroups = (agentId: string) => {
   const expandedMap = useGlobalStore(systemStatusSelectors.expandedChannelRunTopicGroups);
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
-  const { error, loading, retry, topics } = useChannelRunTopics(agentId, true);
+  const { error, retry, topics } = useChannelRunTopics(agentId, true);
   const groups = useMemo(() => groupChannelRunTopicsByChannel(topics), [topics]);
   const expandedKeys = useMemo(
     () => groups.map((group) => group.channel.id).filter((id) => expandedMap?.[id] === true),
@@ -35,5 +35,5 @@ export const useChannelRunTopicListGroups = (agentId: string) => {
     [groups, updateSystemStatus],
   );
 
-  return { error, expandedKeys, groups, loading, retry, setExpandedKeys };
+  return { error, expandedKeys, groups, retry, setExpandedKeys };
 };

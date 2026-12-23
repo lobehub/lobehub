@@ -38,6 +38,8 @@ interface Session {
   peer: string;
   /** Signals that arrived before the host was started. */
   pending: SignalMessage[];
+  /** Viewer role: connect through TURN only. */
+  relayOnly?: boolean;
   /** The gateway gave this session no relay, so a network that needs one cannot connect. */
   relayUnavailable?: boolean;
   role: 'publisher' | 'viewer';
@@ -77,7 +79,7 @@ const DISCONNECT_GRACE_MS = 10_000;
  * How long a session may take to connect at all. The peer can stay silent for good: a gateway
  * without the streaming relay drops the open, and so does a desktop too old to publish.
  */
-const CONNECT_TIMEOUT_MS = 30_000;
+export const CONNECT_TIMEOUT_MS = 30_000;
 
 // A session macOS keeps off the local network may still connect through a reflexive or relayed
 // candidate; past this it ends with what to allow instead of waiting out the connect timeout.
@@ -103,11 +105,15 @@ export class StreamingSessionManager {
   }
 
   /** Starts viewing `targetDeviceId`; the caller wires the viewer window to the returned host. */
-  openViewer(targetDeviceId: string): { host: HostHandle; sessionId: string } {
+  openViewer(
+    targetDeviceId: string,
+    options: { relayOnly?: boolean } = {},
+  ): { host: HostHandle; sessionId: string } {
     if (!this.gateway) throw new Error('Device Gateway is not connected');
     const session = this.create(randomUUID(), 'viewer', targetDeviceId);
+    session.relayOnly = options.relayOnly;
     this.gateway.sendStreamSignal({ kind: 'open', sessionId: session.id, targetDeviceId });
-    this.log(session, 'opened');
+    this.log(session, options.relayOnly ? 'opened, relay only' : 'opened');
     return { host: session.host, sessionId: session.id };
   }
 
@@ -144,6 +150,7 @@ export class StreamingSessionManager {
   private start(session: Session, iceServers: StreamIceServer[]) {
     session.host.send({
       iceServers,
+      relayOnly: session.relayOnly,
       role: session.role,
       type: 'start',
       unattendedCredential:

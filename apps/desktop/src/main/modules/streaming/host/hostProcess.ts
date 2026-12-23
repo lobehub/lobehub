@@ -7,16 +7,20 @@ import { createLogger } from '@/utils/logger';
 
 import type { HostHandle } from '../sessions/sessionManager';
 import type { HostEvent } from './hostCommands';
-import { SHELL_NODE_MODULES_ENV } from './shellModules';
+import { SHELL_NODE_MODULES_ENV, STREAM_TOOLS_DIR_ENV } from './shellModules';
 
 const logger = createLogger('streaming:host');
 
 /** Forks one stream host utility process (built separately to dist/streamHost). */
 export const forkStreamHost = (): HostHandle => {
   const child = utilityProcess.fork(path.join(mainDir, '../streamHost/streamHost.js'), [], {
-    env: app.isPackaged
-      ? { ...process.env, [SHELL_NODE_MODULES_ENV]: path.join(app.getAppPath(), 'node_modules') }
-      : process.env,
+    env: {
+      ...process.env,
+      [STREAM_TOOLS_DIR_ENV]: path.join(app.getPath('userData'), 'streaming-tools'),
+      ...(app.isPackaged && {
+        [SHELL_NODE_MODULES_ENV]: path.join(app.getAppPath(), 'node_modules'),
+      }),
+    },
     serviceName: 'LobeHub Stream Host',
     // A packaged app has no terminal to inherit: what the host prints only survives in the main log.
     stdio: 'pipe',

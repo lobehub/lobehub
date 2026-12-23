@@ -1,6 +1,8 @@
 import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { WorkQueue } from '../../daemon/workQueue';
+import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { executeToolCall } from '../../tools';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
@@ -10,6 +12,8 @@ vi.mock('../../tools', () => ({
 }));
 
 vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
+
+vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
 
 vi.mock('../../device/mcp', () => ({
   executeDeviceMcpCall: vi.fn().mockResolvedValue({ content: 'mcp tool ran', success: true }),
@@ -23,12 +27,16 @@ const createClient = () => {
     on: vi.fn((event: string, handler: (...args: any[]) => Promise<void>) => {
       handlers[event] = handler;
     }),
+    getGatewayUrl: () => 'https://gateway.test',
     sendToolCallResponse: vi.fn(),
   };
   return { client, handlers };
 };
 
-const createContext = (): GatewayHandlerContext =>
+const createWork = () =>
+  new WorkQueue({ 'agent run': () => 0, 'shell': () => 0, 'terminal': () => 0, 'tunnel': () => 0 });
+
+const createContext = (work = createWork()): GatewayHandlerContext =>
   ({
     deps: {},
     error: vi.fn(),
@@ -36,9 +44,10 @@ const createContext = (): GatewayHandlerContext =>
     getToolAuth: () => ({ serverUrl: 'https://app.test', token: 'token' }),
     info: vi.fn(),
     isDaemonChild: true,
-    maintenance: { afterResponse: vi.fn(), run: (fn: () => unknown) => fn() },
+    maintenance: { afterResponse: vi.fn() },
     nativeRuntimes: { get: vi.fn().mockResolvedValue([]) },
     recordRequest: vi.fn(),
+    work,
   }) as unknown as GatewayHandlerContext;
 
 const toolCallRequest = (
@@ -65,6 +74,23 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     await handlers.tool_call_request(toolCallRequest({}));
 
     expect(executeToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the work queue busy between the tool calls of a conversation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const work = createWork();
+      bindGatewayClientHandlers(client as unknown as GatewayClient, createContext(work));
+      await handlers.tool_call_request(toolCallRequest({ type: 'tool' }));
+
+      // An MCP session opened by one call has to be there for the next.
+      vi.setSystemTime(Date.now() + 29 * 60 * 1000);
+      expect(work.running()).toEqual(['tool session']);
+      vi.setSystemTime(Date.now() + 60 * 1000);
+      expect(work.tryClose()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('runs a tunneled MCP call on the MCP runtime, not the same-named local tool', async () => {
@@ -222,6 +248,28 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
     });
   });
 
+  it('stays in the work queue until the server took the late result', async () => {
+    const work = createWork();
+    bindGatewayClientHandlers(client as unknown as GatewayClient, createContext(work));
+    vi.mocked(executeToolCall).mockResolvedValueOnce(stillRunning).mockResolvedValueOnce(finished);
+    let deliver!: (ack: unknown) => void;
+    client.reportToolCallCompletion.mockReturnValue(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+    );
+
+    await handlers.tool_call_request(runCommand({ toolCallId: 'call-1' }));
+    await flush();
+    // The command is over, its result is not delivered yet.
+    expect(client.reportToolCallCompletion).toHaveBeenCalledTimes(1);
+    expect(work.running()).toContain('completion report');
+
+    deliver({ operationId: 'op-1', status: 'delivered', toolCallId: 'call-1' });
+    await flush();
+    expect(work.running()).not.toContain('completion report');
+  });
+
   it('answers as before when the server did not ask for a late result', async () => {
     vi.mocked(executeToolCall).mockResolvedValueOnce(stillRunning);
 
@@ -246,6 +294,43 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
     );
     expect(executeToolCall).toHaveBeenCalledTimes(1);
     expect(client.reportToolCallCompletion).not.toHaveBeenCalled();
+  });
+});
+
+describe('bindGatewayClientHandlers exec_session_open', () => {
+  const request = { relayPath: '/relay', sessionId: 'session-1', type: 'exec_session_open' };
+
+  it('stays in the work queue until the session ends', async () => {
+    const work = createWork();
+    const { client, handlers } = createClient();
+    bindGatewayClientHandlers(client as unknown as GatewayClient, createContext(work));
+    let end!: () => void;
+    vi.mocked(handleExecSessionOpen).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        end = resolve;
+      }),
+    );
+
+    const session = handlers.exec_session_open(request);
+    expect(work.running()).toEqual(['exec session']);
+    expect(work.tryClose()).toBe(false);
+
+    end();
+    await session;
+    expect(work.tryClose()).toBe(true);
+  });
+
+  it('opens no session while the CLI is being replaced', async () => {
+    const work = createWork();
+    const context = createContext(work);
+    const { client, handlers } = createClient();
+    bindGatewayClientHandlers(client as unknown as GatewayClient, context);
+    vi.mocked(handleExecSessionOpen).mockClear();
+    work.tryClose();
+
+    await handlers.exec_session_open(request);
+    expect(handleExecSessionOpen).not.toHaveBeenCalled();
+    expect(context.error).toHaveBeenCalledWith(expect.stringContaining('updating or restarting'));
   });
 });
 

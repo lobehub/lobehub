@@ -469,6 +469,7 @@ const spawnCliAgent = async (
       options.agentType === 'codex'
         ? [...buildCodexLobeHubContextArgs(childEnv), ...(codexJwtFile?.args ?? [])]
         : undefined,
+    cwd,
     extraArgs: options.extraArgs ?? [],
     includePartialMessages: options.includePartialMessages ?? false,
     inputArgs: inputPlan.args,
