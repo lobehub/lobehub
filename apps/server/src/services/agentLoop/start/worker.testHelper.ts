@@ -1,0 +1,113 @@
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { connectNodeAdapter } from '@connectrpc/connect-node';
+
+import type { LobeChatDatabase } from '@/database/type';
+import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { HostService } from '@/server/modules/AgentLoop/proto/host_pb';
+
+import { hostMessageBytes, hostService } from '../host/service';
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+
+/** The Go engine and its gateway, built from a checkout and run against this process. */
+export async function openWorker({
+  databaseUrl,
+  db,
+  directory,
+  redisUrl,
+}: {
+  databaseUrl: string;
+  db: LobeChatDatabase;
+  directory: string;
+  redisUrl: string;
+}) {
+  const place = mkdtempSync(join(tmpdir(), 'loop-worker-'));
+  for (const command of ['engine', 'gateway'])
+    execFileSync(
+      'go',
+      ['build', '-buildvcs=false', '-o', join(place, command), `./cmd/${command}`],
+      {
+        cwd: directory,
+        stdio: 'inherit',
+      },
+    );
+  const [enginePort, gatewayPort, hostPort] = [
+    await freePort(),
+    await freePort(),
+    await freePort(),
+  ];
+  const deployment = {
+    LOOP_DEPLOYMENT_ID: `parity-${Date.now()}`,
+    LOOP_ENABLED_AGENTS: [],
+    LOOP_ENABLED_USERS: [],
+    LOOP_GATEWAY_JWT_SECRET: 'gateway-ticket-secret-of-the-parity-test',
+    LOOP_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
+    LOOP_SERVICE_TOKEN: 'service-token-of-the-parity-test-worker',
+    LOOP_WORKER_URL: `http://127.0.0.1:${enginePort}`,
+  } satisfies LoopDeployment;
+
+  const adapter = connectNodeAdapter({
+    readMaxBytes: hostMessageBytes,
+    routes: (router) => void router.service(HostService, hostService(db, deployment)),
+    writeMaxBytes: hostMessageBytes,
+  });
+  const host = createServer(adapter).listen(hostPort, '127.0.0.1');
+
+  const log: string[] = [];
+  const children: ChildProcess[] = [];
+  const run = (command: string, env: Record<string, string>) => {
+    const child = spawn(join(place, command), {
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (text: Buffer) => log.push(text.toString()));
+    children.push(child);
+  };
+  const gatewayToken = 'gateway-token-of-the-parity-test-worker';
+  run('gateway', {
+    LOOP_CHECKPOINT_REDIS_URL: redisUrl,
+    LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
+    LOOP_GATEWAY_ADDR: `127.0.0.1:${gatewayPort}`,
+    LOOP_GATEWAY_ALLOWED_ORIGINS: 'https://lobehub.test',
+    LOOP_GATEWAY_JWT_SECRET: deployment.LOOP_GATEWAY_JWT_SECRET,
+    LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
+    LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
+  });
+  run('engine', {
+    KEY_VAULTS_SECRET: process.env.KEY_VAULTS_SECRET!,
+    LOOP_CHECKPOINT_REDIS_URL: redisUrl,
+    LOOP_DATABASE_URL: databaseUrl,
+    LOOP_DEPLOYMENT_ID: deployment.LOOP_DEPLOYMENT_ID,
+    LOOP_GATEWAY_INTERNAL_URL: deployment.LOOP_GATEWAY_URL,
+    LOOP_GATEWAY_SERVICE_TOKEN: gatewayToken,
+    LOOP_HOST_URL: `http://127.0.0.1:${hostPort}`,
+    LOOP_LOBEHUB_VERSION: process.env.npm_package_version ?? '0.0.0',
+    LOOP_RELEASE: 'parity',
+    LOOP_SERVICE_TOKEN: deployment.LOOP_SERVICE_TOKEN,
+    LOOP_WORKER_ADDR: `127.0.0.1:${enginePort}`,
+  });
+  return {
+    close: () => {
+      for (const child of children) child.kill('SIGKILL');
+      host.closeAllConnections();
+      host.close();
+      rmSync(place, { force: true, recursive: true });
+    },
+    deployment,
+    /** What the processes have written so far. */
+    log,
+  };
+}

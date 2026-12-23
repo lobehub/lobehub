@@ -1,0 +1,242 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+/** One answer of a model. */
+export interface Reply {
+  calls?: { args: unknown; id: string; name: string }[];
+  text?: string;
+}
+
+export interface Captured {
+  body: string;
+  path: string;
+}
+
+const usage = { completion_tokens: 5, prompt_tokens: 10, total_tokens: 15 };
+
+const chat = ({ calls, text }: Reply) => {
+  const chunk = (delta: unknown, finish: string | null = null) => ({
+    choices: [{ delta, finish_reason: finish, index: 0 }],
+    created: 1,
+    id: 'chatcmpl-1',
+    model: 'served',
+    object: 'chat.completion.chunk',
+  });
+  const items: unknown[] = [chunk({ content: text ?? '', role: 'assistant' })];
+  for (const [index, { args, id, name }] of (calls ?? []).entries())
+    items.push(
+      chunk({
+        tool_calls: [
+          { function: { arguments: JSON.stringify(args), name }, id, index, type: 'function' },
+        ],
+      }),
+    );
+  items.push(
+    chunk({}, calls ? 'tool_calls' : 'stop'),
+    { ...chunk({}), choices: [], usage },
+    '[DONE]',
+  );
+  return items.map((item) => ['', item] as const);
+};
+
+const responses = ({ calls, text }: Reply) => {
+  const output = [
+    ...(text
+      ? [
+          {
+            content: [{ annotations: [], text, type: 'output_text' }],
+            id: 'msg_1',
+            role: 'assistant',
+            status: 'completed',
+            type: 'message',
+          },
+        ]
+      : []),
+    ...(calls ?? []).map(({ args, id, name }) => ({
+      arguments: JSON.stringify(args),
+      call_id: id,
+      id: `fc_${id}`,
+      name,
+      status: 'completed',
+      type: 'function_call',
+    })),
+  ];
+  const response = { created_at: 1, id: 'resp_1', model: 'served', object: 'response', output };
+  const events: Record<string, unknown>[] = [
+    { response: { ...response, output: [], status: 'in_progress' }, type: 'response.created' },
+  ];
+  for (const [index, item] of output.entries()) {
+    const at = { item_id: item.id, output_index: index };
+    if (item.type === 'message')
+      events.push(
+        {
+          item: { ...item, content: [], status: 'in_progress' },
+          output_index: index,
+          type: 'response.output_item.added',
+        },
+        {
+          ...at,
+          content_index: 0,
+          part: { annotations: [], text: '', type: 'output_text' },
+          type: 'response.content_part.added',
+        },
+        { ...at, content_index: 0, delta: text, type: 'response.output_text.delta' },
+      );
+    else
+      events.push(
+        {
+          item: { ...item, arguments: '', status: 'in_progress' },
+          output_index: index,
+          type: 'response.output_item.added',
+        },
+        {
+          ...at,
+          delta: (item as { arguments: string }).arguments,
+          type: 'response.function_call_arguments.delta',
+        },
+      );
+    events.push({ item, output_index: index, type: 'response.output_item.done' });
+  }
+  events.push({
+    response: {
+      ...response,
+      status: 'completed',
+      usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+    },
+    type: 'response.completed',
+  });
+  return events.map((event) => [event.type as string, event] as const);
+};
+
+const claude = ({ calls, text }: Reply) => {
+  const events: Record<string, unknown>[] = [
+    {
+      message: {
+        content: [],
+        id: 'msg_1',
+        model: 'served',
+        role: 'assistant',
+        stop_reason: null,
+        stop_sequence: null,
+        type: 'message',
+        usage: { input_tokens: 10, output_tokens: 1 },
+      },
+      type: 'message_start',
+    },
+  ];
+  const blocks = [
+    ...(text
+      ? [
+          [
+            { text: '', type: 'text' },
+            { text, type: 'text_delta' },
+          ] as const,
+        ]
+      : []),
+    ...(calls ?? []).map(
+      ({ args, id, name }) =>
+        [
+          { id, input: {}, name, type: 'tool_use' },
+          { partial_json: JSON.stringify(args), type: 'input_json_delta' },
+        ] as const,
+    ),
+  ];
+  for (const [index, [block, delta]] of blocks.entries())
+    events.push(
+      { content_block: block, index, type: 'content_block_start' },
+      { delta, index, type: 'content_block_delta' },
+      { index, type: 'content_block_stop' },
+    );
+  events.push(
+    {
+      delta: { stop_reason: calls ? 'tool_use' : 'end_turn', stop_sequence: null },
+      type: 'message_delta',
+      usage: { output_tokens: 5 },
+    },
+    { type: 'message_stop' },
+  );
+  return events.map((event) => [event.type as string, event] as const);
+};
+
+const gemini = ({ calls, text }: Reply) =>
+  [
+    {
+      candidates: [
+        {
+          content: {
+            parts: [
+              ...(text ? [{ text }] : []),
+              ...(calls ?? []).map(({ args, name }) => ({ functionCall: { args, name } })),
+            ],
+            role: 'model',
+          },
+          finishReason: 'STOP',
+          index: 0,
+        },
+      ],
+      modelVersion: 'served',
+      usageMetadata: { candidatesTokenCount: 5, promptTokenCount: 10, totalTokenCount: 15 },
+    },
+  ].map((item) => ['', item] as const);
+
+const formatOf = (path: string) => {
+  if (path.includes('/chat/completions')) return chat;
+  if (path.includes('/responses')) return responses;
+  if (path.includes('/messages')) return claude;
+  if (path.includes(':streamGenerateContent')) return gemini;
+};
+
+export const bodyOf = async (request: IncomingMessage) => {
+  const parts: Buffer[] = [];
+  for await (const part of request) parts.push(part as Buffer);
+  return Buffer.concat(parts);
+};
+
+export const listen = async (
+  handle: (request: IncomingMessage, response: ServerResponse) => unknown,
+) => {
+  const server = createServer((request, response) => void handle(request, response));
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+  };
+};
+
+/** Stands in for every model vendor: keeps what it is sent, and answers from a script. */
+export async function openVendor() {
+  const requests: Captured[] = [];
+  const files = new Map<string, { bytes: Buffer; type: string }>();
+  let script: Reply[] = [];
+  const server = await listen(async (request, response) => {
+    const path = request.url!;
+    const file = files.get(path);
+    if (file) return response.writeHead(200, { 'content-type': file.type }).end(file.bytes);
+    const body = (await bodyOf(request)).toString();
+    const format = formatOf(path);
+    if (!format) return response.writeHead(404).end();
+    requests.push({ body, path });
+    const reply = script.shift() ?? { text: 'Nothing was planned.' };
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const [event, data] of format(reply))
+      response.write(
+        `${event ? `event: ${event}\n` : ''}data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`,
+      );
+    response.end();
+  });
+  return {
+    ...server,
+    files,
+    /** Forgets earlier requests and answers the next ones in this order. */
+    plan: (replies: Reply[]) => {
+      requests.length = 0;
+      script = [...replies];
+    },
+    requests,
+  };
+}
