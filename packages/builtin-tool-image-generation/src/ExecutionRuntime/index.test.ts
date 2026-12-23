@@ -142,6 +142,25 @@ describe('ImageGenerationExecutionRuntime', () => {
     expect(result.state).toMatchObject({ defaultValues: { size: '1024x1024' }, parameters });
   });
 
+  it('titles the topic with the user request and forwards it for model routing', async () => {
+    const service = createService();
+    const runtime = new ImageGenerationExecutionRuntime(service);
+
+    await runtime.generateImage({
+      prompt: 'Hyper-realistic editorial photograph of a golden retriever, 35mm film',
+      userRequest: '  画一只金毛  ',
+      waitUntilComplete: false,
+    });
+
+    expect(service.createGenerationTopic).toHaveBeenCalledWith('image', '画一只金毛');
+    expect(service.createImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.not.objectContaining({ userRequest: expect.anything() }),
+        userRequest: '画一只金毛',
+      }),
+    );
+  });
+
   it('delegates omitted model and provider to createImage and uses batch resolution', async () => {
     const service = createService({
       createImage: vi.fn().mockResolvedValue({

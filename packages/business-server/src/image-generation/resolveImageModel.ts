@@ -6,12 +6,21 @@ export interface ResolveBusinessImageModelParams {
   model?: string;
   prompt: string;
   provider?: string;
+  /** Distinct non-empty reference image URLs across `imageUrl` and `imageUrls`. */
+  referenceImageCount: number;
   userId: string;
+  /** The user's own request, when the caller (e.g. the chat image tool) supplied it. */
+  userRequest?: string;
   workspaceId?: string;
 }
 
 export interface ResolveBusinessImageModelResult {
   model: string;
+  /**
+   * Generation params the routed model must run with. They replace caller params with the same
+   * key, because a caller of a routed virtual model cannot know which concrete model runs.
+   */
+  overrideParams?: Record<string, unknown>;
   provider: string;
   /** Original virtual or requested model id before routing, for attribution. */
   requestedModelId?: string;
