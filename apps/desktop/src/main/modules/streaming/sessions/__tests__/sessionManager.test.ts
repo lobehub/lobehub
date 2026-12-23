@@ -10,6 +10,7 @@ import { type GatewayLink, type HostHandle, StreamingSessionManager } from '../s
 const ICE = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
 
 class FakeGateway implements GatewayLink {
+  connected = true;
   readonly sent: Array<Omit<StreamSignalMessage, 'type'>> = [];
   private listener?: (message: StreamSignalDeliveryMessage) => void;
   onStreamSignal(listener: (message: StreamSignalDeliveryMessage) => void) {
@@ -184,6 +185,32 @@ describe('StreamingSessionManager', () => {
       hosts[0].emit({ state: 'connected', type: 'peer-state' });
       hosts[0].emit({ state: 'failed', type: 'peer-state' });
       expect(ended).toEqual([{ reason: 'connection_failed', sessionId }]);
+    });
+
+    it('holds open while waiting for authentication and sends it only once', () => {
+      gateway.connected = false;
+      const { sessionId } = manager.openViewer('mac');
+      expect(gateway.sent).toEqual([]);
+      gateway.connected = true;
+      manager.gatewayConnected();
+      manager.gatewayConnected();
+      expect(gateway.sent).toEqual([{ kind: 'open', sessionId, targetDeviceId: 'mac' }]);
+    });
+
+    it('allows a slow relay to connect after an unreachable interface', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: [{ urls: 'turns:relay.example.com' }],
+        kind: 'ice_servers',
+        sessionId,
+      });
+      hosts[0].emit({ type: 'local-network-blocked' });
+      vi.advanceTimersByTime(8000);
+      hosts[0].emit({ state: 'connected', type: 'peer-state' });
+      vi.advanceTimersByTime(60_000);
+      expect(ended).toEqual([]);
+      expect(localNetworkDenied).toEqual([]);
     });
 
     it('ends early and blames this Mac when it cannot reach the local network', () => {

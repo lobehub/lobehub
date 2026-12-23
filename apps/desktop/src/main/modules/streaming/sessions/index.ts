@@ -261,12 +261,16 @@ export class StreamingRuntime {
   serve(client: GatewayClient) {
     client.setCapabilities(streamingCapabilities());
     this.sessions.attachGateway({
+      get connected() {
+        return client.connectionStatus === 'connected';
+      },
       onStreamSignal: (listener) => client.on('stream_signal', listener),
       sendStreamSignal: (signal) => client.sendStreamSignal(signal),
     });
     // `disconnected` is final (sign-out, manual disconnect); a network drop reports `reconnecting`
     // and leaves the peer-to-peer sessions running.
     client.on('status_changed', (status) => {
+      if (status === 'connected') this.sessions.gatewayConnected();
       if (status === 'disconnected') this.sessions.stopAll('signed_out');
     });
   }
