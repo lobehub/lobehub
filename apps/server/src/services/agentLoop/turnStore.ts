@@ -32,6 +32,7 @@ import {
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { hostPhase, hostSpan } from '@/server/utils/loopHostObservation';
 
+import { limitClientCalls } from './actions';
 import { loadActions } from './actionState';
 import { freezeSettlement, markSettled } from './admission';
 import { reserveAttempt } from './attempts';
@@ -440,6 +441,10 @@ export class TurnStore {
           : waiting.some((t) => t?.executor === 'browser')
             ? 'waiting_for_client'
             : 'waiting_for_async_tool';
+        await limitClientCalls(
+          turn,
+          waiting.flatMap((t) => t ?? []),
+        );
         if (!prior)
           await saveWait(
             turn,

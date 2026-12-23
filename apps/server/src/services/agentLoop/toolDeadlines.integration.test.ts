@@ -324,6 +324,30 @@ describe('tool deadlines', () => {
     expect((await card()).content).toContain('may still have taken effect');
   });
 
+  it('does not wait for a day until a client runs an approved call', async () => {
+    const { turnId, actionId } = await registerBrowserFixture(db, deployment, fixture);
+    await setDeadline(turnId, actionId, Date.now() + 86_400_000);
+    await decide(turnId, actionId, 'approve');
+    const { park } = createParkFixture(turnId, actionId);
+    park.seenSeq = 2n;
+    park.recovery!.lastApplied = 2n;
+    park.deadlineMs = BigInt(Date.now() + 86_400_000);
+    expect((await store.park(park)).parked).toBe(true);
+    // The user approved the call and closed the page.
+    const waiting = (await readTool(db, turnId, actionId))!;
+    expect(waiting.status).toBe('approved');
+    expect(waiting.deadline.getTime()).toBeGreaterThan(Date.now() + 55_000);
+    expect(waiting.deadline.getTime()).toBeLessThan(Date.now() + 125_000);
+    const alarms = [...runtimeFixture.scheduled.values()].filter(
+      (entry) => JSON.parse(Buffer.from(entry.payload).toString()).handoff?.actionId === actionId,
+    );
+    expect(alarms.map((entry) => Number(entry.dueAtMs))).toEqual([waiting.deadline.getTime()]);
+    await setDeadline(turnId, actionId, 0);
+    await due(turnId, actionId);
+    expect((await readTool(db, turnId, actionId))?.status).toBe('expired');
+    expect(commands(turnId).at(-1)).toMatchObject({ kind: 'expire' });
+  });
+
   it('keeps an open request when the turn stops waiting for it', async () => {
     const { turnId, actionId } = await registerBrowserFixture(db, deployment, fixture);
     await setDeadline(turnId, actionId, Date.now() + 86_400_000);

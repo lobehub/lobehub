@@ -33,6 +33,7 @@ import { storePlan } from './plan';
 import { inspectTurn } from './public';
 import { sha256 } from './state';
 import { deliverDecision } from './successor';
+import { notices } from './toolNotices';
 import { readPlanBundle, withLockedTurn } from './transaction';
 import {
   createAdmissionFixture,
@@ -300,6 +301,24 @@ describe('authorized directory and approval', () => {
       );
     },
   );
+
+  it.each([true, false])('closes a call when its device is gone (directory=%s)', async (bound) => {
+    const { turnId, decideOnce, claimOnce } = await setup();
+    await decideOnce();
+    // Without a directory nothing in the plan reports the removal.
+    if (!bound)
+      await withLockedTurn(db, deployment, turnId, async (turn) => {
+        const { plan, sources } = await readPlanBundle(turn);
+        plan.tools[0].scopes.push('mcp.device.v1');
+        delete sources!.deviceDirectory;
+        await storePlan(turn.db, turnId, turn.state.branchId!, plan, undefined, sources);
+      });
+    await db.delete(devices).where(eq(devices.deviceId, deviceId));
+    const closed = await claimOnce();
+    expect(closed).toMatchObject({ alreadyDispatched: true, grant: '' });
+    expect(closed.action).toMatchObject({ status: 'expired', decisionContent: notices.changed });
+    expect((await readTool(db, turnId, actionId))?.status).toBe('expired');
+  });
 
   it.each([true, false])(
     'checks a failed Channel writer after retirement (late receipt=%s)',
