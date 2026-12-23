@@ -284,6 +284,7 @@ describe('SourceManager', () => {
           android: [phone('P1')],
           display: { available: true },
           quality: true,
+          scale: true,
           simulators: [],
           type: 'sources',
         },

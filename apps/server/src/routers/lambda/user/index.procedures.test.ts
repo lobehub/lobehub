@@ -52,6 +52,7 @@ function expected(): Array<
     ['signOutAllDevices', 'mutation', 10],
     ['startOnboardingUnderstanding', 'mutation', 14],
     ['updateAvatar', 'mutation', 11],
+    ['updateBio', 'mutation', 11],
     ['updateFullName', 'mutation', 11],
     ['updateGuide', 'mutation', 11],
     ['updateInterests', 'mutation', 11],

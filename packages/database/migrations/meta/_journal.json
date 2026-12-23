@@ -1796,8 +1796,15 @@
     {
       "idx": 256,
       "version": "7",
-      "when": 1797938824153,
-      "tag": "0256_video_frame_embeddings",
+      "when": 1798030560000,
+      "tag": "0256_user_bio",
+      "breakpoints": true
+    },
+    {
+      "idx": 257,
+      "version": "7",
+      "when": 1798068813038,
+      "tag": "0257_video_frame_embeddings",
       "breakpoints": true
     }
   ],

@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "8d9068e2-0abc-4885-851a-f46c1f7f0459",
+  "id": "5543343a-ac61-4901-b27a-cea6a1ee1be0",
   "policies": {},
   "prevId": "fea52750-3ca4-4f26-b964-3d465acbcad8",
   "roles": {},
@@ -48978,6 +48978,12 @@
         },
         "full_name": {
           "name": "full_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bio": {
+          "name": "bio",
           "type": "text",
           "primaryKey": false,
           "notNull": false

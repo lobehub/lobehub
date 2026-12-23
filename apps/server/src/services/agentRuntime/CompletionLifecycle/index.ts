@@ -3,10 +3,8 @@ import debug from 'debug';
 
 import { releaseAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { settleAgentRunFee } from '@/business/server/agent-run/runFee';
-import {
-  AgentOperationModel,
-  type RecordOperationStartParams,
-} from '@/database/models/agentOperation';
+import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
@@ -37,6 +35,7 @@ import { extractOutboundAttachments, extractTextFromMessageContent } from './mes
 import { scheduleOperationClassification } from './operationAnalysis';
 import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
+import { type OperationStartParams, reportRunMeterEnd, toRunMeterStart } from './runMeter';
 import { emitSignalEvents, isAgentShareRun } from './signals';
 import type {
   CompleteOperationOptions,
@@ -200,9 +199,20 @@ export class CompletionLifecycle {
    * require durable state before dispatch. Other runtime paths may preserve
    * the historical non-blocking behavior by ignoring the result.
    */
-  async recordStart(params: RecordOperationStartParams): Promise<boolean> {
+  async recordStart(start: OperationStartParams): Promise<boolean> {
+    const { continuesOperationId: _, ...params } = start;
     this.loadedOperationAgentSignals.delete(params.operationId);
     let persisted = true;
+    // Awaited so it lands before the first step can signal. It runs beside the
+    // row write, and an implementation bounds how long a slow one can hold it.
+    const meterStarted = startAgentRunMeter(
+      toRunMeterStart(start, { userId: this.userId, workspaceId: this.workspaceId }),
+    ).catch((error) => {
+      console.error('[CompletionLifecycle] startAgentRunMeter failed', {
+        error,
+        operationId: params.operationId,
+      });
+    });
     try {
       await this.agentOperationModel.recordStart(params);
     } catch (error) {
@@ -214,6 +224,7 @@ export class CompletionLifecycle {
         log('[%s] Failed to record operation start (non-fatal)', params.operationId);
       else log('[%s] Failed to record operation start (non-fatal): %O', params.operationId, error);
     }
+    await meterStarted;
 
     // Auto-instantiate the task's verify plan at run start so the completion gate
     // fires. Only for a top-level task operation — repair / verifier sub-agents
@@ -488,6 +499,11 @@ export class CompletionLifecycle {
       if (reason === 'waiting_for_human') {
         await this.notifyPendingAgentIntervention(operationId, state);
       }
+
+      await reportRunMeterEnd(operationId, state, reason, {
+        lost: options?.settledAsAbandoned,
+        userId: runOrigin.userId || this.userId,
+      });
 
       if (isAsyncToolPark) return;
 

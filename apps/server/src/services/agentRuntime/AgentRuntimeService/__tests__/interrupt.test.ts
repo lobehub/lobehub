@@ -10,6 +10,13 @@ import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
 import { setUpService } from './testUtils';
 
+const meter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  signalAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  startAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => meter);
+
 vi.mock('@lobechat/model-runtime', (...args) =>
   import('./testUtils').then((m) =>
     (m.lobechatModelRuntimeModule as (...a: any[]) => any)(...args),
@@ -274,6 +281,7 @@ describe('AgentRuntimeService', () => {
           id: 'op-dead',
           status: 'running',
           updatedAt,
+          userId: 'member-who-ran-it',
         } as Awaited<ReturnType<AgentOperationModel['findById']>>);
         settleStale.mockResolvedValue(true);
 
@@ -282,6 +290,13 @@ describe('AgentRuntimeService', () => {
         const staleBefore = settleStale.mock.calls[0][1];
         expect(staleBefore.getTime()).toBeGreaterThan(updatedAt.getTime());
         expect(staleBefore.getTime()).toBeLessThan(Date.now() - 5 * 60 * 1000);
+        expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
+          expect.objectContaining({
+            lost: true,
+            operationId: 'op-dead',
+            userId: 'member-who-ran-it',
+          }),
+        );
       });
 
       it('keeps refusing while the lease is fresh', async () => {

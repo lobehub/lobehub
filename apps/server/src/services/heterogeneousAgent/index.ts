@@ -37,6 +37,7 @@ import { type IStreamEventManager } from '@/server/modules/AgentRuntime/types';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import type { OperationCompletionShareVisitor } from '@/server/services/agentRuntime/CompletionLifecycle/types';
 import type { SerializedHook } from '@/server/services/agentRuntime/hooks/types';
+import { endRunMeter, signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { createDefaultSnapshotStore } from '@/server/services/agentRuntime/snapshotStore';
 import { releaseHeteroSteers } from '@/server/services/aiAgent/steerQueue/hetero';
 import { redisService } from '@/server/services/redis';
@@ -56,6 +57,7 @@ import {
 } from './HeteroTraceRecorder';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
+import { resolveRunMeterSignal } from './runMeterSignal';
 
 const log = debug('lobe-server:hetero-agent-service');
 
@@ -361,6 +363,9 @@ export class HeterogeneousAgentService {
       log('heteroIngest: ignore terminal or missing operation op=%s', operationId);
       return this.rejectIngest(operationId, 'operation-not-running', events.length);
     }
+
+    const meterSignal = resolveRunMeterSignal(events);
+    if (meterSignal) void signalRunMeter({ ...meterSignal, operationId, userId: this.userId });
 
     await this.trackCallerToolCalls(operationId, events);
 
@@ -784,6 +789,7 @@ export class HeterogeneousAgentService {
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }
+      await endRunMeter({ operationId, reason: completionReason, userId: this.userId });
       const stalePrepared = await tracePrepared;
       if (stalePrepared)
         await writePreparedHeteroTrace(this.operationOwner(operationId), stalePrepared);
