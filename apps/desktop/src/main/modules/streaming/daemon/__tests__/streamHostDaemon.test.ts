@@ -26,6 +26,7 @@ const fakeGateway = () => {
   const ready = new Set<(r: boolean) => void>();
   return {
     close: vi.fn(),
+    connected: true,
     deliver: (m: Partial<StreamSignalDeliveryMessage>) =>
       signal.forEach((l) => l(m as StreamSignalDeliveryMessage)),
     onReadyChange: (l: (r: boolean) => void) => ready.add(l),

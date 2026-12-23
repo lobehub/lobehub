@@ -44,6 +44,9 @@ export const createDaemonGateway = (
     close: () => {
       void client.disconnect();
     },
+    get connected() {
+      return client.connectionStatus === 'connected';
+    },
     onReadyChange: (listener) =>
       client.on('status_changed', (status) => listener(status === 'connected')),
     onStreamSignal: (listener) => client.on('stream_signal', listener),
