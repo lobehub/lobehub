@@ -14,6 +14,7 @@ import { decisionOwner, lockAction } from './actionState';
 import { limitNote } from './childLimits';
 import { childInvocation, sameScope } from './childPolicy';
 import type { ChildSource } from './childTypes';
+import { isTransientDatabaseError } from './databaseError';
 import { childCancelPrefix, childStartPrefix } from './delivery';
 import { readTool } from './execution/toolRequests';
 import { childInstructionWritten } from './followUps';
@@ -164,8 +165,9 @@ export async function launchChild(
     // will deliver the authoritative terminal receipt.
     if (await childOf(db, parent, actionId)) return;
     if (
-      error instanceof ConnectError &&
-      [Code.Unavailable, Code.DeadlineExceeded].includes(error.code)
+      isTransientDatabaseError(error) ||
+      (error instanceof ConnectError &&
+        [Code.Unavailable, Code.DeadlineExceeded].includes(error.code))
     )
       throw error;
     await withLockedTurn(db, deployment, parentId, (turn) =>

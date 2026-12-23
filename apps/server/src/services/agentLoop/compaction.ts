@@ -106,6 +106,22 @@ export async function readLinks(turn: SpineSource, where?: SQL): Promise<Link[]>
     );
 }
 
+/** What a summary is written from. A member can correct a message while the
+ * model writes, and the summary would keep the old text for good. */
+export async function messageMarks(db: LobeChatDatabase, ids: string[], lock = false) {
+  if (!ids.length) return '';
+  const query = db
+    .select({
+      id: messages.id,
+      mark: sql<string>`md5(coalesce(${messages.content},''))`,
+    })
+    .from(messages)
+    .where(inArray(messages.id, ids))
+    .orderBy(messages.id);
+  const rows = await (lock ? query.for('update') : query);
+  return JSON.stringify(rows.map(({ id, mark }) => [id, mark]));
+}
+
 /** Pair the messages of this turn with the rows they were saved to. Returns
  * nothing while the worker still builds on an older snapshot. */
 async function readConversation(
@@ -445,13 +461,15 @@ export async function summarizeHistory(
   const service = new MessageService(db, userId, workspaceId);
   const scope = {
     agentId: row.agentId ?? undefined,
-    allowShareVisitor: !!owner.agentShare,
+    // The sender of a share or a Channel owns the topic together with its owner.
+    allowShareVisitor: !!owner.agentShare || !!row.appContext?.channelBinding,
     groupId: row.chatGroupId ?? undefined,
     threadId: row.threadId ?? undefined,
     topicId,
   };
   const messageGroupId = idGenerator('messageGroups');
   let prepared: Awaited<ReturnType<MessageService['prepareCompression']>> | undefined;
+  let marks = '';
   const hooks = owner.hasHooks ? await readHostHooks(db, owner.operationId) : undefined;
   const messagesToCompress = flattenHistory(eligible);
   const run = compressContext({
@@ -477,6 +495,7 @@ export async function summarizeHistory(
           messageIds,
           sourceGroupIds,
         }): Promise<CompressionGroupCreateResult> => {
+          marks = await messageMarks(db, messageIds);
           prepared = await service.prepareCompression(topicId, messageIds, {
             ...scope,
             sourceGroupIds,
@@ -495,6 +514,8 @@ export async function summarizeHistory(
             sourceGroupIds,
           });
           await store.rewrite(input, async (locked) => {
+            if ((await messageMarks(locked.db, selectedIds, true)) !== marks)
+              throw new Error('A message changed while its summary was written');
             const repository = new CompressionRepository(locked.db, userId, workspaceId);
             const group = { content, sourceGroupIds, threadId: scope.threadId, topicId };
             await repository.createCompressionGroup({

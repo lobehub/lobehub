@@ -9,7 +9,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { branchHead } from '@/database/utils/loopBranch';
 
 import { MessageService } from '../message';
-import { readLinks, settledRows, SummaryTransport } from './compaction';
+import { messageMarks, readLinks, settledRows, SummaryTransport } from './compaction';
 import { fileUrls, readHistoryRows } from './historyRows';
 import { planServices } from './planServices';
 import type { SpineSource } from './spineRows';
@@ -33,6 +33,7 @@ export async function compactBranch(
   turn: SpineSource,
   head: string,
   recheck: (db: LobeChatDatabase) => Promise<void>,
+  signal?: AbortSignal,
 ) {
   const { beforeMessageId, model, provider, threadId, topicId } = input;
   const { userId } = caller;
@@ -63,6 +64,7 @@ export async function compactBranch(
   };
 
   const service = new MessageService(db, userId, workspaceId);
+  const marks = await messageMarks(db, messageIds);
   const { existingSummary, messagesToSummarize, metadata, sourceGroupIds } =
     await service.prepareCompression(topicId, messageIds, options);
   const { messages: prompt } = chainCompressContext(messagesToSummarize, existingSummary, {
@@ -76,7 +78,8 @@ export async function compactBranch(
     topicId,
     userId,
     workspaceId,
-  }).stream({ messages: prompt!, model, provider, stream: true });
+  }).stream({ messages: prompt!, model, provider, stream: true }, undefined, signal);
+  signal?.throwIfAborted();
   if (!content.trim()) throw new ConnectError('The summary is empty', Code.Unavailable);
   await service.recheckCompression(topicId, messageIds, metadata.withheldDocumentReads, options);
 
@@ -90,6 +93,8 @@ export async function compactBranch(
     const branch = topic && (await branchHead(locked, caller, topicId, threadId, true));
     if (branch === undefined || branch?.activeTurnId) staleSelection();
     await recheck(locked);
+    if ((await messageMarks(locked, messageIds, true)) !== marks) staleSelection();
+    signal?.throwIfAborted();
     const repository = new CompressionRepository(locked, userId, workspaceId);
     const group = { content, sourceGroupIds, threadId, topicId };
     const groupId = await repository.createCompressionGroup({ ...group, messageIds, metadata });

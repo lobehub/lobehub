@@ -254,6 +254,7 @@ export async function compactContext(
   db: LobeChatDatabase,
   caller: Scope,
   input: LoopCompactionInput,
+  signal?: AbortSignal,
 ): Promise<LoopCompactionResult> {
   const { beforeMessageId: _before, ...query } = input;
   const anchor = await source(db, caller, query);
@@ -271,6 +272,7 @@ export async function compactContext(
       selectedBranch(db, caller, anchor, input.topicId),
       anchor.head,
       recheck,
+      signal,
     ));
   return applied ? { applied } : { applied, reason: 'nothing_to_compact' };
 }

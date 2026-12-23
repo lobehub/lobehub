@@ -164,6 +164,8 @@ type Undo = {
   id: string;
   /** The replaced data, unless there was none. */
   raw: string | null;
+  /** This transaction deleted the record, so nothing carries its version. */
+  removed?: boolean;
   /** The version this transaction gave the record. A number counts from the
    * version of the journal: a turn numbers the records of one write in order. */
   written: number | string;
@@ -211,13 +213,14 @@ async function takeBack(
       const { items } = await client.execution.read({ turnId, collection, ids });
       for (const item of items) current.set(item.id, item.version);
     }
-    for (const { id, raw, written } of entries) {
+    for (const { id, raw, removed, written } of entries) {
       const ours = typeof written === 'number' ? version + BigInt(written) : BigInt(written);
-      if ((current.get(id) ?? 0n) !== ours) continue;
+      const expected = removed ? 0n : ours;
+      if ((current.get(id) ?? 0n) !== expected || (removed && raw === null)) continue;
       changes.push({
         collection,
         id,
-        version: ours,
+        version: expected,
         ...(raw === null ? { remove: true } : { data: Buffer.from(raw) }),
       });
     }
@@ -335,9 +338,11 @@ export function records(db: LobeChatDatabase, turnId: string, explicitEpoch?: bi
     if (open.version === undefined) await readHead(db, turnId, true);
     const position = new Map(changes.map((c, i) => [recordKey(c.collection, c.id), i + 1]));
     const undo = [...open.undo].flatMap(([key, entry]) => {
-      const written = position.get(key) ?? entry.written;
+      const index = position.get(key);
+      const written = index ?? entry.written;
+      const removed = index === undefined ? entry.removed : changes[index - 1].remove;
       // An earlier write that was refused changed nothing.
-      return written === undefined ? [] : [{ ...entry, written }];
+      return written === undefined ? [] : [{ ...entry, removed, written }];
     });
     const data: StoredJournal = { undo, xid: open.xid };
     return { collection: 'head' as const, id: journalId, data, version: open.version };
@@ -368,7 +373,10 @@ export function records(db: LobeChatDatabase, turnId: string, explicitEpoch?: bi
     for (const [i, { collection, data, id }] of encoded.entries()) {
       const key = recordKey(collection, id);
       const undo = journal!.undo.get(key);
-      if (undo) undo.written = String(written[i].version);
+      if (undo) {
+        undo.removed = !data;
+        undo.written = String(written[i].version);
+      }
       journal!.seen.set(key, {
         raw: data?.toString() ?? null,
         version: data ? written[i].version : 0n,

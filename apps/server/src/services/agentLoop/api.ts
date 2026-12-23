@@ -84,7 +84,7 @@ export const loopApi = router({
   compactContext: read
     .use(withScopedPermission('message:update'))
     .input(loopCompactionInputSchema.strict())
-    .mutation(({ ctx, input }) => compactContext(ctx.serverDB, ctx, input)),
+    .mutation(({ ctx, input, signal }) => compactContext(ctx.serverDB, ctx, input, signal)),
   previewContext: read
     .input(contextQuery)
     .query(({ ctx, input }) => previewContext(ctx.serverDB, requireLoopDeployment(), ctx, input)),

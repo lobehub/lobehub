@@ -19,6 +19,7 @@ import {
   topics,
   users,
 } from '@/database/schemas';
+import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import {
   HistoryBaselineSchema,
@@ -275,6 +276,44 @@ it('goes on with the full history when no summary could be written', async () =>
     finishReason: 'stop',
   });
   expect(chat).toHaveBeenCalledTimes(1);
+});
+
+it('drops a summary of a message that was corrected while it was written', async () => {
+  const { request, sync } = await begin(await converse(30, 1200, 3_000_000));
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  await stream(request());
+  const answer = chat.getMockImplementation()!;
+  chat.mockImplementationOnce(async (...args) => {
+    await db
+      .update(messages)
+      .set({ content: 'the corrected number' })
+      .where(eq(messages.id, 'msg_old_0'));
+    await answer(...args);
+  });
+  expect((await stream(request({ purpose: 'compaction' }))).complete).toBe(true);
+  expect(await groups()).toHaveLength(0);
+  expect(await grouped()).toEqual([]);
+  expect(await sync()).toBeUndefined();
+});
+
+it('summarizes a conversation from a channel', async () => {
+  const { request, turnId } = await begin(await converse(30, 1200, 3_000_000));
+  const requesterId = userId;
+  await db
+    .update(topics)
+    .set({ senderId: requesterId, trigger: CHANNEL_TOPIC_TRIGGER })
+    .where(eq(topics.id, topicId));
+  await db
+    .update(agentOperations)
+    .set({
+      appContext: {
+        channelBinding: { executionUserId: userId, kind: 'connected', requesterId, version: 1 },
+      },
+    })
+    .where(eq(agentOperations.id, turnId));
+  await stream(request());
+  await stream(request({ purpose: 'compaction' }));
+  expect(await groups()).toMatchObject([{ content: 'THE SUMMARY' }]);
 });
 
 it('takes over a summary whose worker was lost before the history was replaced', async () => {

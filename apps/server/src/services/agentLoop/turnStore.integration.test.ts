@@ -354,6 +354,7 @@ describe('durable single-model turn', () => {
       await store.acquire(acquire);
       const store1 = records(db, 'turn', 1n);
       await store1.write('context', 'kept', 'old');
+      const removed = await store1.write('context', 'removed', 'old');
       const before = await store.read('turn');
       const write = async (fail: boolean) =>
         withLockedTurn(db, deployment, 'turn', async (turn) => {
@@ -362,6 +363,11 @@ describe('durable single-model turn', () => {
           const inner = records(turn.db, 'turn');
           await inner.replace('context', 'kept', 'new');
           await inner.write('context', 'added', 'new');
+          await inner.remove(
+            'context',
+            'removed',
+            (await inner.get('context', 'removed'))!.version,
+          );
           if (fail) throw new Error('failed later');
         });
       await expect(write(true)).rejects.toThrow('failed later');
@@ -372,6 +378,9 @@ describe('durable single-model turn', () => {
       });
       expect((await store1.get('context', 'kept'))?.data).toBe('old');
       expect(await store1.get('context', 'added')).toBeUndefined();
+      const restored = await store1.get('context', 'removed');
+      expect(restored?.data).toBe('old');
+      expect(restored!.version).toBeGreaterThan(removed);
 
       await write(false);
       expect((await store.read('turn')).state.tailMessageId).toBe('second');
@@ -379,6 +388,7 @@ describe('durable single-model turn', () => {
         expect(turn.state.tailMessageId).toBe('second');
       });
       expect((await store1.get('context', 'kept'))?.data).toBe('new');
+      expect(await store1.get('context', 'removed')).toBeUndefined();
     });
   });
 

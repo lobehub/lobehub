@@ -368,6 +368,29 @@ describe('manual compaction', () => {
     expect(JSON.stringify(payload.messages)).not.toContain('sensitive-latest');
   });
 
+  it('writes nothing once the request was cancelled', async () => {
+    const controller = new AbortController();
+    const answer = chat.getMockImplementation()!;
+    chat.mockImplementationOnce(async (...call) => {
+      controller.abort();
+      await answer(...call);
+    });
+    await expect(compactContext(db, caller, args, controller.signal)).rejects.toThrow();
+    expect(await groups()).toEqual([]);
+    expect(await members()).toEqual([]);
+  });
+
+  it('writes nothing if a message was corrected meanwhile', async () => {
+    const answer = chat.getMockImplementation()!;
+    chat.mockImplementationOnce(async (...call) => {
+      await db.update(messages).set({ content: 'corrected' }).where(eq(messages.id, 'old'));
+      await answer(...call);
+    });
+    await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
+    expect(await groups()).toEqual([]);
+    expect(await members()).toEqual([]);
+  });
+
   it('writes a summary the next request starts with, and leaves the messages untouched', async () => {
     const history = () =>
       db

@@ -305,6 +305,48 @@ describe('child operation admission and delivery', () => {
       waitInTurn: true,
     });
   });
+  // Only a server runs two transactions at the same time.
+  it.skipIf(process.env.TEST_SERVER_DB !== '1')(
+    'does not hold the parent while its admission waits for the topic',
+    async () => {
+      const { admit, turnId } = await dispatchChild();
+      let admission: ReturnType<typeof admit> | undefined;
+      await db.transaction(async (tx) => {
+        // Every write of the parent takes the topic first, then the operation.
+        await tx.select().from(topics).where(eq(topics.id, topicId)).for('no key update');
+        admission = admit();
+        admission.catch(() => {});
+        await vi.waitFor(
+          async () => {
+            const { rows } = await db.execute(
+              sql`select pid from pg_locks where not granted and pid<>pg_backend_pid()`,
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          },
+          { interval: 10, timeout: 3000 },
+        );
+        await tx
+          .select({ id: agentOperations.id })
+          .from(agentOperations)
+          .where(eq(agentOperations.id, turnId))
+          .for('update', { noWait: true });
+      });
+      await admission;
+    },
+  );
+
+  it('tries again when the database could not admit the child', async () => {
+    const { source, turnId } = await dispatchChild();
+    const failure = Object.assign(new Error('Failed query'), {
+      cause: Object.assign(new Error('deadlock detected'), { code: '40P01' }),
+    });
+    const exec = vi.fn().mockRejectedValue(failure);
+    await expect(
+      launchChild(db, deployment, turnId, childStartPrefix + source.sourceId, exec),
+    ).rejects.toBe(failure);
+    expect((await readTool(db, turnId, source.sourceId))?.status).toBe('claimed');
+  });
+
   it('detaches a background child once and forwards cancellation down the same tenant chain', async () => {
     const { turnId, run } = await dispatchChild(true);
     const child = await run();

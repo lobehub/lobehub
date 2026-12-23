@@ -20,7 +20,7 @@ import { appendCommand } from './inbox';
 import { turnHistory } from './loadSpine';
 import { version } from './sources';
 import { fenced, revoked, type Scope, sha256 } from './state';
-import { assertStillAuthorized, readCurrentPlan, readTurn } from './transaction';
+import { assertStillAuthorized, lockBranch, readCurrentPlan, readTurn } from './transaction';
 
 const invocation = z.object({
   agentId: z.string().min(1).optional(),
@@ -186,6 +186,8 @@ export async function bindChild(
   agentId: string,
   prompt: string,
 ) {
+  // The child joins the topic of its parent, which every writer locks first.
+  await lockBranch(db, source.parentTurn);
   const link = await childInvocation(db, deployment, source, true);
   const { parent, action, child } = link;
   if (!sameScope(parent.row, owner) || link.target !== agentId || link.args.instruction !== prompt)
