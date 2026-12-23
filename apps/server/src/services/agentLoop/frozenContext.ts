@@ -8,6 +8,8 @@ import type { ToolAnchor } from './toolAnchors';
 
 export type FrozenContext = {
   anchors?: ToolAnchor[];
+  /** Whether and at which window the history of this turn is compacted. */
+  compression?: { enabled: boolean; maxWindowToken?: number };
   instructions?: string;
   modelParameters: Partial<ChatStreamPayload>;
   mediaCapabilities?: ReturnType<typeof operationMediaCapabilities>;

@@ -14,7 +14,6 @@ export type BranchHead = {
   activeTurnId: string | null;
   generation: number;
   historyRev: number;
-  manualCompactThrough: string | null;
   tailMessageId: string | null;
 };
 
@@ -74,7 +73,6 @@ export const initialBranch = (): BranchHead => ({
   generation: 0,
   historyRev: 0,
   activeTurnId: null,
-  manualCompactThrough: null,
   tailMessageId: null,
 });
 

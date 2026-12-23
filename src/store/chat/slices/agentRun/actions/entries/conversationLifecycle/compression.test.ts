@@ -98,23 +98,15 @@ describe('manual Go compaction', () => {
     });
   });
 
-  it('protects the failed user turn and preserves the original messages without a summary', async () => {
+  it('protects the failed user turn and shows the group the server wrote', async () => {
     const summary = vi.spyOn(chatService, 'fetchPresetTaskResult');
+    const refresh = vi.spyOn(useChatStore.getState(), 'refreshMessages').mockResolvedValue();
     compact.mockImplementationOnce(async () => {
       expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
       expect(
         operationSelectors.isInputVisiblyLoadingByContext(context)(useChatStore.getState()),
       ).toBe(true);
-      return {
-        applied: true,
-        manualCompaction: {
-          firstMessageId: 'a',
-          lastMessageId: 'b',
-          messageCount: 2,
-          beforeTokens: 40,
-          afterTokens: 6,
-        },
-      };
+      return { applied: true };
     });
     expect(
       await useChatStore
@@ -135,6 +127,7 @@ describe('manual Go compaction', () => {
     expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
     expect(messageService.createCompressionGroup).not.toHaveBeenCalled();
     expect(summary).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledWith(context);
     expect(toast.success).toHaveBeenCalledOnce();
   });
 

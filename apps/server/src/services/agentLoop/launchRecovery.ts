@@ -212,7 +212,6 @@ async function compile(
     profile.supported,
     undefined,
     profile.gateway,
-    branch.manualCompactThrough ?? undefined,
   );
   plan.budget!.deadlineMs = BigInt(deadline);
   plan.gateway = profile.gateway;

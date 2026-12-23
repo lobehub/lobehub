@@ -193,27 +193,19 @@ describe('read-only Loop context', () => {
     });
     expect(client.preview).toHaveBeenLastCalledWith(alternate, undefined);
   });
-  it('reads the current manual range even when a settled operation used the same model', async () => {
-    const manualCompaction = {
-      firstMessageId: 'a',
-      lastMessageId: 'b',
-      messageCount: 2,
-      beforeTokens: 90,
-      afterTokens: 5,
-    };
+  it('reads the preview again after a compaction, even for a settled operation of this model', async () => {
     const client = {
       context: vi.fn().mockResolvedValue(summary),
       preview: vi
         .fn()
-        .mockResolvedValueOnce({ ...preview, manualCompaction })
-        .mockResolvedValueOnce(preview),
+        .mockResolvedValueOnce({ ...preview, input: 90 })
+        .mockResolvedValueOnce({ ...preview, input: 5 }),
     };
     expect(await readLoopContext(client, query, 'op1')).toMatchObject({
       last,
-      preview: { manualCompaction },
+      preview: { input: 90 },
     });
-    expect((await readLoopContext(client, query, 'op1')).preview.manualCompaction).toBeUndefined();
-    expect(client.preview).toHaveBeenCalledTimes(2);
+    expect((await readLoopContext(client, query, 'op1')).preview.input).toBe(5);
   });
 
   it('does not display a previous operation or bypass an access denial', async () => {

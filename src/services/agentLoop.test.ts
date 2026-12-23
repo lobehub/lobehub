@@ -145,21 +145,13 @@ describe('loop control client', () => {
       beforeMessageId: 'failed-question',
       parentMessageId: 'selected',
     };
-    const manualCompaction = {
-      firstMessageId: 'first',
-      lastMessageId: 'last',
-      messageCount: 12,
-      beforeTokens: 470,
-      afterTokens: 90,
-    };
     const payload = { ...input, prompt: 'draft', files: ['private'] };
     rpc.compactContext.mutate.mockResolvedValueOnce({
       applied: true,
-      manualCompaction: { ...manualCompaction, prompt: 'private' },
+      summary: 'private',
     });
     await expect(createLoopClient('pinned').compact(payload)).resolves.toEqual({
       applied: true,
-      manualCompaction,
     });
     expect(rpc.compactContext.mutate).toHaveBeenCalledWith(input, expect.anything());
     expect(scoped).toHaveBeenCalledWith('pinned');

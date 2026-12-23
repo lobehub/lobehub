@@ -102,12 +102,9 @@ describe('canonical history as complete exchanges', () => {
         ],
       })
       .where(eq(messages.id, assistant));
-    const selectionVersions = new Map<string, string>();
-    const history = await loadSpine({ ...turns(), selectionVersions }, plan, head);
+    const history = await loadSpine(turns(), plan, head);
     expect(ids(history)).toEqual([origin, assistant, resultA, unanswered, head]);
     expect(history[2]).toMatchObject({ role: 'tool', toolCallId: 'a', content: '' });
-    expect(selectionVersions.get(resultA)).toBeTruthy();
-    expect(selectionVersions.has('msg_other_branch')).toBe(false);
     const preview = await loadSpine(turns(), plan, assistant);
     expect(ids(preview)).toEqual([origin, assistant, resultA, unanswered]);
     const single = await loadSpine({ ...turns(), sourceOnly: true }, plan, assistant);

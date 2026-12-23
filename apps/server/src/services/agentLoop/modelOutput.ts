@@ -1,3 +1,4 @@
+import { create } from '@bufbuild/protobuf';
 import { buildMessageMetadata } from '@lobechat/agent-runtime';
 import { tryCountRequestPayloadTokens } from '@lobechat/context-engine';
 import {
@@ -11,10 +12,12 @@ import {
   type LoopAttemptTiming,
   type ModelPerformance,
   type ModelUsage,
+  ModelUsageSchema,
 } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
+import { TokenUsageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { nanoid } from '@/utils/uuid';
 
@@ -49,6 +52,30 @@ export function modelPerformance(
   if (finite(latency)) result.latency = latency;
   if (finite(speed?.tps) && duration && speed?.duration === duration) result.tps = speed.tps;
   return Object.keys(result).length ? result : undefined;
+}
+
+function counter(value?: number) {
+  return value !== undefined && value >= 0 && Number.isSafeInteger(value)
+    ? BigInt(value)
+    : undefined;
+}
+
+export function toUsage(usage?: ModelUsage) {
+  if (!usage) return;
+  return create(TokenUsageSchema, {
+    inputTokens: counter(usage.totalInputTokens),
+    cacheRead: counter(usage.inputCachedTokens),
+    cacheWrite: counter(usage.inputWriteCacheTokens),
+    reasoningTokens: counter(usage.outputReasoningTokens),
+    costMicros: usage.cost === undefined ? undefined : counter(Math.round(usage.cost * 1e6)),
+    source: 'provider',
+    evidenceVersion: 1n,
+    outputTokens: counter(usage.totalOutputTokens),
+    totalTokens: counter(usage.totalTokens),
+    // Strip all fields other than known numeric counters. In particular, the
+    // provider diagnostics and full completion never go on the worker stream.
+    usageJson: JSON.stringify(ModelUsageSchema.parse(usage)),
+  });
 }
 
 export function modelOutput(

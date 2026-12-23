@@ -1,4 +1,3 @@
-import type { LoopManualCompaction } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -23,22 +22,9 @@ const failure = (error: unknown) => {
   return t('loop.compact.unavailable', { ns: 'chat' });
 };
 
-const compacted = (range?: LoopManualCompaction) => {
-  toast.success({
-    description: range
-      ? t('loop.compact.range', {
-          after: range.afterTokens.toLocaleString(),
-          before: range.beforeTokens.toLocaleString(),
-          count: range.messageCount,
-          ns: 'chat',
-        })
-      : undefined,
-    title: t('loop.compact.applied', { ns: 'chat' }),
-  });
-};
-
-/** The server records a boundary on this branch. Never stage a summary row,
- * send message text, or retry a write whose result may have been lost. */
+/** The server summarizes this branch and writes the group in one step. Never
+ * stage a summary row, send message text, or retry a write whose result may
+ * have been lost. */
 export const compactLoopContext = async (
   { context, parentOperationId, beforeMessageId }: ContextCompressionParams,
   get: () => ChatStore,
@@ -91,7 +77,8 @@ export const compactLoopContext = async (
       return false;
     }
 
-    compacted(result.manualCompaction);
+    await get().refreshMessages(context);
+    toast.success(t('loop.compact.applied', { ns: 'chat' }));
     return true;
   } catch (error) {
     if (!signal.aborted) {

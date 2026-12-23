@@ -1,110 +1,99 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { CompressionRepository } from '@lobechat/database';
+import { chainCompressContext } from '@lobechat/prompts';
 import type { LoopCompactionInput } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
-import { messagePlugins, messages, topics } from '@/database/schemas';
+import { messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
-import type { ModelMessage } from '@/server/modules/AgentLoop/proto/loop_pb';
-import type { ContextEstimate } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { branchHead } from '@/database/utils/loopBranch';
 
-import { selectionVersion } from './spineRows';
+import { MessageService } from '../message';
+import { readLinks, settledRows, SummaryTransport } from './compaction';
+import { fileUrls, readHistoryRows } from './historyRows';
+import { planServices } from './planServices';
+import type { SpineSource } from './spineRows';
 import type { Scope } from './state';
 
 export function staleSelection(): never {
   throw new ConnectError('Context changed, refresh the preview', Code.Aborted);
 }
 
-// Only the server chooses a boundary. Preserve the latest request and its
-// response, including every result in a parallel exchange. A retry can ask
-// to preserve an earlier request as well, never to cross the current one.
-export function compactThrough(history: ModelMessage[], beforeMessageId?: string) {
-  let cut = history.findLastIndex((m) => m.role === 'user' && !m.name);
-  if (beforeMessageId) {
-    const requested = history.findIndex(
-      (m) => m.id === beforeMessageId && m.role === 'user' && !m.name,
-    );
-    if (requested < 0) staleSelection();
-    cut = Math.min(cut, requested);
-  }
-  // A history limit can hide the user message. Keep the latest exchange.
-  if (cut < 0) cut = history.length - 1;
-  while (cut > 0 && history[cut]?.role === 'tool') cut--;
-  return cut > 0 ? history[cut - 1]?.id : undefined;
-}
-
-// A mixed-version deployment must explicitly acknowledge the field. No
-// receipt means an old coordinator ignored it, never a successful reduction.
-export function checkSelection(
-  history: ModelMessage[],
-  through: string,
-  estimate: ContextEstimate,
-) {
-  const receipt = estimate.manualCompaction;
-  if (!receipt)
-    throw new ConnectError('Manual compaction requires a newer worker', Code.FailedPrecondition);
-  if (!receipt.messageCount) return;
-  const first = history.findIndex((m) => m.id === receipt.firstMessageId);
-  const last = history.findIndex((m) => m.id === receipt.lastMessageId);
-  const end = history.findIndex((m) => m.id === through);
-  if (
-    first < 0 ||
-    last < first ||
-    end < last ||
-    receipt.messageCount > last - first + 1 ||
-    receipt.beforeTokens <= receipt.afterTokens ||
-    receipt.afterTokens !== estimate.input
-  ) {
-    throw new ConnectError('Mismatched compaction range', Code.FailedPrecondition);
-  }
-}
-
-export async function saveSelection(
+/**
+ * Fold the selected branch into one summary, the way `/compact` does in a
+ * legacy topic. Nothing is written until the model has answered.
+ *
+ * `beforeMessageId` keeps that request and everything after it, so a failed
+ * turn can be sent again over a shorter history.
+ */
+export async function compactBranch(
   db: LobeChatDatabase,
   caller: Scope,
   input: LoopCompactionInput,
-  through: string,
-  versions: Map<string, string>,
+  turn: SpineSource,
+  head: string,
   recheck: (db: LobeChatDatabase) => Promise<void>,
 ) {
-  const { topicId, threadId } = input;
-  // Remote projection and object retrieval have already finished. Serialize
-  // against branch reservation, check permissions and lock only selected rows.
+  const { beforeMessageId, model, provider, threadId, topicId } = input;
+  const { userId } = caller;
+  const workspaceId = caller.workspaceId ?? undefined;
+  const { messageModel } = planServices({ db, userId, workspaceId }, false);
+  let rows = await readHistoryRows(
+    turn,
+    { messageModel, resolveUrl: fileUrls(db, userId, workspaceId) },
+    head,
+  );
+  if (beforeMessageId) {
+    const boundary = rows.findIndex((row) => row.id === beforeMessageId && row.role === 'user');
+    if (boundary < 0) staleSelection();
+    rows = rows.slice(0, boundary);
+  }
+  // A thread shows the messages it branched from. They belong to the main topic.
+  rows = rows.filter((row) => (row.threadId ?? null) === (threadId ?? null));
+  const ids = rows.flatMap((row) => (row.role === 'compressedGroup' ? [] : [row.id]));
+  const links = await readLinks(turn, inArray(messages.id, ids));
+  const selected = settledRows(rows, new Map(links.map((link) => [link.id, link])));
+  const messageIds = selected.flatMap((row) => (row.role === 'compressedGroup' ? [] : [row.id]));
+  if (!messageIds.length) return false;
+  const options = {
+    agentId: input.agentId,
+    sourceGroupIds: selected.flatMap((row) => (row.role === 'compressedGroup' ? [row.id] : [])),
+    threadId,
+    topicId,
+  };
+
+  const service = new MessageService(db, userId, workspaceId);
+  const { existingSummary, messagesToSummarize, metadata, sourceGroupIds } =
+    await service.prepareCompression(topicId, messageIds, options);
+  const { messages: prompt } = chainCompressContext(messagesToSummarize, existingSummary, {
+    hasKeptRecentHistory: !!beforeMessageId,
+  });
+  const { content } = await new SummaryTransport(db, {
+    billingAgentId: input.agentId,
+    model,
+    operationId: 'compact-' + topicId,
+    stepIndex: 0,
+    topicId,
+    userId,
+    workspaceId,
+  }).stream({ messages: prompt!, model, provider, stream: true });
+  if (!content.trim()) throw new ConnectError('The summary is empty', Code.Unavailable);
+  await service.recheckCompression(topicId, messageIds, metadata.withheldDocumentReads, options);
+
   await db.transaction(async (tx) => {
+    const locked = tx as unknown as LobeChatDatabase;
     const [topic] = await tx
       .select({ id: topics.id })
       .from(topics)
       .where(eq(topics.id, topicId))
       .for('update');
-    if (!topic) staleSelection();
-    const database = tx as unknown as LobeChatDatabase;
-    const row = await branchHead(database, caller, topicId, threadId, true);
-    if (row === undefined || row?.activeTurnId) staleSelection();
-    await recheck(tx as unknown as LobeChatDatabase);
-    const selected = await tx
-      .select({ id: messages.id, version: selectionVersion })
-      .from(messages)
-      .leftJoin(messagePlugins, eq(messages.id, messagePlugins.id))
-      .where(
-        and(
-          eq(messages.topicId, topicId),
-          sql`${messages.id} = ANY(${sql.param([...versions.keys()])}::text[])`,
-        ),
-      )
-      .orderBy(messages.id)
-      .for('share', { of: messages });
-    if (
-      !versions.size ||
-      selected.length !== versions.size ||
-      selected.some((m) => versions.get(m.id) !== m.version)
-    )
-      staleSelection();
-    if (
-      !(await writeBranch(database, caller, topicId, threadId, row, {
-        ...(row ?? initialBranch()),
-        manualCompactThrough: through,
-      }))
-    )
-      staleSelection();
+    const branch = topic && (await branchHead(locked, caller, topicId, threadId, true));
+    if (branch === undefined || branch?.activeTurnId) staleSelection();
+    await recheck(locked);
+    const repository = new CompressionRepository(locked, userId, workspaceId);
+    const group = { content, sourceGroupIds, threadId, topicId };
+    const groupId = await repository.createCompressionGroup({ ...group, messageIds, metadata });
+    await repository.finalizeCompressionGroup({ ...group, groupId });
   });
+  return true;
 }

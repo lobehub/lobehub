@@ -16,6 +16,8 @@ export type ModelRequest = {
   model: string;
   provider: string;
   digest: string;
+  /** Set on a request that shortened the history instead of answering. */
+  purpose?: 'compaction';
   createdAt?: Date;
   completedAt?: Date;
   status: 'dispatched' | 'completed' | 'failed' | 'unknown';
@@ -39,6 +41,7 @@ export async function registerRequest(turn: LockedTurn, request: ModelRequest) {
     phase: 'dispatched' as const,
     attemptId,
     attemptCursor: { count, attemptNo, iterationNo },
+    ...(request.purpose === 'compaction' && { compactedIteration: iterationNo }),
   };
   try {
     const changed = await records(db, row.id).mutate([
@@ -89,7 +92,9 @@ export type Aggregate = {
 export async function completeRequest(
   db: LobeChatDatabase,
   keys: { turnId: string; attemptId: string; epoch: bigint; requestKey: string },
-  result: Pick<ModelRequest, 'status' | 'disposition' | 'timing' | 'usage' | 'upstreamId'>,
+  result: Pick<ModelRequest, 'status' | 'disposition' | 'timing' | 'usage' | 'upstreamId'> &
+    // A summary may come from another model than the one the step answers with.
+    Partial<Pick<ModelRequest, 'model' | 'provider'>>,
   version = 1n,
 ) {
   const { turnId, attemptId } = keys;

@@ -20,7 +20,12 @@ import { sha256, UnrecoverableLaunchError } from './state';
  * change assembles the prompt again from them, never from a second read.
  */
 export type HistorySnapshot = {
+  /** Messages of this turn the snapshot took in when it was compacted. The
+   * worker still holds them and leaves them out of the next request. */
+  covered?: string[];
   messages: ModelMessage[];
+  /** Files sent as a preview since the request first outgrew its threshold. */
+  previewFileIds?: string[];
   rows: UIChatMessage[];
 };
 
@@ -32,16 +37,16 @@ const chunkBytes = 4 * 1024 * 1024;
 const collection = 'launch';
 const chunkId = (digest: string, index: number) => `history:${digest}:${index}`;
 
-function pack({ messages, rows }: HistorySnapshot) {
+function pack({ messages, ...rest }: HistorySnapshot) {
   const prompt = toBinary(StreamModelRequestSchema, create(StreamModelRequestSchema, { messages }));
-  const body = JSON.stringify({ prompt: Buffer.from(prompt).toString('base64'), rows });
+  const body = JSON.stringify({ prompt: Buffer.from(prompt).toString('base64'), ...rest });
   return gzipSync(body).toString('base64');
 }
 
 function unpack(data: string): HistorySnapshot {
-  const { prompt, rows } = JSON.parse(gunzipSync(Buffer.from(data, 'base64')).toString());
+  const { prompt, ...rest } = JSON.parse(gunzipSync(Buffer.from(data, 'base64')).toString());
   const { messages } = fromBinary(StreamModelRequestSchema, Buffer.from(prompt, 'base64'));
-  return { messages, rows };
+  return { messages, ...rest };
 }
 
 /** Write the body before anything refers to it. The digest names the content,

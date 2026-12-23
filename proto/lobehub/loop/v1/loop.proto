@@ -59,6 +59,15 @@ message ModelMessage {
   string version = 13;
 }
 
+// The history a turn was admitted with, or its replacement after compaction.
+message HistoryBaseline {
+  string digest = 1;
+  repeated ModelMessage messages = 2;
+  // Live messages of this turn the snapshot already accounts for. The worker
+  // keeps their records and leaves them out of the next request.
+  repeated string covered_ids = 3;
+}
+
 message AcquireResponse {
   string turn_id = 1;
   string operation_id = 2;
@@ -87,6 +96,9 @@ message AcquireResponse {
   // only as an owner hint. A viewer must still re-read the authorized state.
   optional string origin_action_id = 21;
   reserved 22;
+  // Together with messages the same as HistoryBaseline.
+  string baseline = 23;
+  repeated string covered_ids = 24;
 }
 
 message StreamModelRequest {
@@ -110,6 +122,9 @@ message StreamModelRequest {
   // After a handoff the full input still travels to the adapter. It may
   // return a suffix only after verifying this earlier projected prefix.
   ProjectionCursor evidence_base = 15;
+  // Empty for an answer. "compaction" asks the host to shorten the history
+  // these messages come from. It reserves an attempt but yields no answer.
+  string purpose = 16;
 }
 
 message TokenUsage {

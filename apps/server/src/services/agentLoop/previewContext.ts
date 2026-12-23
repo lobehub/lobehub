@@ -18,7 +18,7 @@ import { createUserTurnAnchor } from '../aiAgent/pipeline/resolveUserMessagePare
 import { publicEstimate } from './contextEstimate';
 import { contextService } from './delivery';
 import { loadSpine } from './loadSpine';
-import { checkSelection, compactThrough, saveSelection, staleSelection } from './manualCompaction';
+import { compactBranch, staleSelection } from './manualCompaction';
 import { resolveRoute, version } from './plan';
 import { revoked, type Scope, scopeKey, sha256 } from './state';
 import { readThread } from './threadScope';
@@ -141,7 +141,6 @@ async function source(
     revision: branch?.historyRev ?? 0,
     generation: Math.max(1, branch?.generation ?? 1),
     active: branch?.activeTurnId ?? undefined,
-    manual: branch?.manualCompactThrough ?? undefined,
     topicUpdated: topic.updatedAt,
     head: head ?? inherited?.source ?? undefined,
     historyThreadId: inherited ? inherited.parent : threadId,
@@ -150,19 +149,33 @@ async function source(
   };
 }
 
+type Anchor = Awaited<ReturnType<typeof source>>;
+
+const selectedBranch = (
+  db: LobeChatDatabase,
+  { userId, workspaceId }: Scope,
+  { agent, historyThreadId, inheritedBoundary, sourceOnly }: Anchor,
+  topicId: string,
+) => ({
+  db,
+  sourceOnly,
+  inheritedBoundary,
+  row: { topicId, threadId: historyThreadId, userId, workspaceId: workspaceId ?? null },
+  state: {
+    historyCount: agent.config?.enableHistoryCount ? agent.config.historyCount : undefined,
+  },
+});
+
 /** Do not discover tools or sign/fetch attachments. Dynamic sources whose
  * definitions require execution are explicitly missing from this estimate. */
-async function projectContext(
+export async function previewContext(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   caller: Scope,
   input: Query,
-  manual?: LoopCompactionInput,
 ) {
   const anchor = await source(db, caller, input);
   const { agent, revision, generation, head, active } = anchor;
-  if (manual && active) staleSelection();
-  const selectionVersions = manual ? new Map<string, string>() : undefined;
   const route = await resolveRoute(db, caller, input.provider, input.model);
   const plan = create(PlanSchema, {
     route,
@@ -183,33 +196,10 @@ async function projectContext(
   });
   const messages =
     head && input.topicId
-      ? await loadSpine(
-          {
-            db,
-            sourceOnly: anchor.sourceOnly,
-            inheritedBoundary: anchor.inheritedBoundary,
-            selectionVersions,
-            row: {
-              topicId: input.topicId,
-              threadId: anchor.historyThreadId,
-              userId: caller.userId,
-              workspaceId: caller.workspaceId ?? null,
-            },
-            state: {
-              historyCount: agent.config?.enableHistoryCount
-                ? agent.config.historyCount
-                : undefined,
-            },
-          },
-          plan,
-          head,
-        )
+      ? await loadSpine(selectedBranch(db, caller, anchor, input.topicId), plan, head)
       : [];
-  const through = manual ? compactThrough(messages, manual.beforeMessageId) : anchor.manual;
-  if (manual && !through) return;
-  if (through) plan.manualCompactThrough = through;
   const operationId =
-    'preview-' + sha256(JSON.stringify([scopeKey(caller), input, head, revision, through]));
+    'preview-' + sha256(JSON.stringify([scopeKey(caller), input, head, revision]));
   const historyRev = BigInt(revision);
   const unknown: string[] = [];
   if (active) unknown.push('uncommitted_tail');
@@ -230,49 +220,47 @@ async function projectContext(
     estimate.model !== route.model
   )
     throw new ConnectError('Mismatched context projection', Code.FailedPrecondition);
-  if (through) checkSelection(messages, through, estimate);
-  const projection = publicEstimate(estimate, route);
-  const recheck = async (reader: LobeChatDatabase) => {
-    const current = await source(reader, caller, input);
-    if (
-      current.head !== head ||
-      current.historyThreadId !== anchor.historyThreadId ||
-      current.inheritedBoundary !== anchor.inheritedBoundary ||
-      current.sourceOnly !== anchor.sourceOnly ||
-      current.active !== active ||
-      current.manual !== anchor.manual ||
-      current.generation !== generation ||
-      current.revision !== revision ||
-      current.topicUpdated?.getTime() !== anchor.topicUpdated?.getTime() ||
-      current.agent.updatedAt.getTime() !== agent.updatedAt.getTime()
-    )
-      staleSelection();
-  };
-  if (manual && through && selectionVersions && projection.manualCompaction) {
-    await saveSelection(db, caller, manual, through, selectionVersions, recheck);
-  } else await recheck(db);
-  return projection;
+  const current = await source(db, caller, input);
+  if (
+    movedSince(anchor, current) ||
+    current.active !== active ||
+    current.topicUpdated?.getTime() !== anchor.topicUpdated?.getTime() ||
+    current.agent.updatedAt.getTime() !== agent.updatedAt.getTime()
+  )
+    staleSelection();
+  return publicEstimate(estimate, route);
 }
 
-export async function previewContext(
-  db: LobeChatDatabase,
-  deployment: LoopDeployment,
-  caller: Scope,
-  input: Query,
-) {
-  const estimate = await projectContext(db, deployment, caller, input);
-  if (!estimate) staleSelection();
-  return estimate;
-}
+/** Whether another turn or branch switch replaced the selected history. */
+const movedSince = (before: Anchor, now: Anchor) =>
+  now.head !== before.head ||
+  now.historyThreadId !== before.historyThreadId ||
+  now.inheritedBoundary !== before.inheritedBoundary ||
+  now.sourceOnly !== before.sourceOnly ||
+  now.generation !== before.generation ||
+  now.revision !== before.revision;
 
 export async function compactContext(
   db: LobeChatDatabase,
-  deployment: LoopDeployment,
   caller: Scope,
   input: LoopCompactionInput,
 ): Promise<LoopCompactionResult> {
-  const projection = await projectContext(db, deployment, caller, input, input);
-  return projection?.manualCompaction
-    ? { applied: true, manualCompaction: projection.manualCompaction }
-    : { applied: false, reason: 'nothing_to_compact' };
+  const { beforeMessageId: _before, ...query } = input;
+  const anchor = await source(db, caller, query);
+  if (anchor.active) staleSelection();
+  // Renaming the topic or editing the agent does not change what was summarized.
+  const recheck = async (reader: LobeChatDatabase) => {
+    if (movedSince(anchor, await source(reader, caller, query))) staleSelection();
+  };
+  const applied =
+    !!anchor.head &&
+    (await compactBranch(
+      db,
+      caller,
+      input,
+      selectedBranch(db, caller, anchor, input.topicId),
+      anchor.head,
+      recheck,
+    ));
+  return applied ? { applied } : { applied, reason: 'nothing_to_compact' };
 }

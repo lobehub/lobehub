@@ -238,6 +238,7 @@ export async function readPlanBundle(turn: LockedTurn) {
   const { db, row, state } = turn;
   if (!row.agentId) revoked();
   const { plan, sources: raw, history } = await readLaunch(db, row.id);
+  turn.history = history;
   const sources = raw ? hostSources.parse(raw) : undefined;
   const directory = sources?.deviceDirectory;
   const stamp = directory

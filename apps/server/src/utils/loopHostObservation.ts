@@ -27,6 +27,7 @@ type HostPhase =
   | 'action.receipt'
   | 'tool.stream'
   | 'adapter.stream'
+  | 'adapter.compaction'
   | 'adapter.reserve'
   | 'adapter.finalize'
   | 'adapter.render'

@@ -58,7 +58,7 @@ export function sumUsage(values: (ModelUsage | null | undefined)[]) {
 
 /** A run that used up its steps or its time still answers once, without tools.
  * The worker ends such a request with the notice that says so. */
-const isClosing = ({ messages, plan }: StreamModelRequest) =>
+export const isClosing = ({ messages, plan }: StreamModelRequest) =>
   plan?.tools.length === 0 && messages.at(-1)?.role === 'system';
 
 /** Admission precedes dispatch. Both request and attempt identities are fenced.
@@ -83,6 +83,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     const { route, versions, budget } = plan;
     const closing = isClosing(input);
     if (
+      (input.purpose && input.purpose !== 'compaction') ||
       !input.requestKey ||
       input.requestKey.length > 512 ||
       !input.attemptId ||
@@ -119,6 +120,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       provider: route.provider,
       requestKey: input.requestKey,
       iterationNo: input.iterationNo,
+      ...(input.purpose === 'compaction' && { purpose: 'compaction' }),
       status: 'dispatched',
       turnId: row.id,
     });
@@ -155,6 +157,7 @@ export async function finalizeAttempt(
   upstreamId?: string,
   timing?: LoopAttemptTiming,
   disposition?: string,
+  answeredBy?: { model: string; provider: string },
 ) {
   const late = await completeRequest(
     db,
@@ -167,6 +170,7 @@ export async function finalizeAttempt(
         disposition === 'unknown'
           ? disposition
           : undefined,
+      ...(answeredBy && { model: answeredBy.model, provider: answeredBy.provider }),
       status,
       timing,
       usage: parseUsage(usage),

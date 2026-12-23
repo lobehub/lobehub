@@ -27,6 +27,8 @@ export class CompressionGroupScopeError extends Error {
 export interface CreateCompressionGroupParams {
   content: string;
   editorData?: any;
+  /** Set by a caller that must know the id before the group exists. */
+  id?: string;
   messageIds: string[];
   metadata: CompressionGroupMetadata;
   /** A stale browser cannot create a legacy group after a topic upgrade. */
@@ -204,6 +206,7 @@ export class CompressionRepository {
       const [group] = await tx
         .insert(messageGroups)
         .values({
+          ...(params.id && { id: params.id }),
           content,
           // Date the group where its members sit in the conversation, not when it
           // was created. Readers place the group node by `createdAt`, and a

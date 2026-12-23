@@ -11,6 +11,7 @@ import type { InspectResponse } from '@/server/modules/AgentLoop/proto/dispatch_
 import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { childLinkSchema } from './childTypes';
+import type { HistoryRef } from './historySnapshot';
 
 // Timing is shared by the durable queue deadline and the transfer lease.
 export const queueTimeoutMs = 120_000;
@@ -86,6 +87,9 @@ export const stateSchema = z.object({
   startPending: z.boolean().optional(),
   activeAssistantId: z.string().optional(),
   completedIteration: z.number().int().nonnegative().optional(),
+  // The step whose history was last compacted. It is not compacted again, so
+  // a failed summary or a takeover never repeats one.
+  compactedIteration: z.number().int().positive().optional(),
   placeholderIteration: z.number().int().positive().optional(),
   lastHeartbeatMs: z.number().optional(),
   originalMessageId: z.string().optional(),
@@ -133,6 +137,8 @@ export const stateSchema = z.object({
 
 export type LoopState = z.infer<typeof stateSchema>;
 export type LockedTurn = {
+  /** The history snapshot the plan read in this transaction refers to. */
+  history?: HistoryRef;
   runtime?: InspectResponse;
   headVersion?: bigint;
   deployment?: LoopDeployment;

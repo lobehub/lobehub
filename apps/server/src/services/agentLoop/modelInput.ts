@@ -205,7 +205,11 @@ export function rememberPrefix(
   armExpiry();
 }
 
-function visiblePart(owner: Owner, input: StreamModelRequest, part: ModelMessage['parts'][number]) {
+function visiblePart(
+  owner: Pick<Owner, 'plan'>,
+  input: StreamModelRequest,
+  part: ModelMessage['parts'][number],
+) {
   if (!part.routeRef && !part.provider) return true;
   const route = owner.plan?.route;
   if (
@@ -221,7 +225,7 @@ function visiblePart(owner: Owner, input: StreamModelRequest, part: ModelMessage
 }
 
 export async function payloadFor(
-  owner: Owner,
+  owner: Pick<Owner, 'modelDeployment' | 'plan'>,
   input: StreamModelRequest,
 ): Promise<ChatStreamPayload> {
   const { plan } = owner;

@@ -13,7 +13,6 @@ import {
   type StreamModelRequest,
   type StreamModelResponse,
   StreamModelResponseSchema,
-  TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import {
@@ -25,6 +24,13 @@ import { hostPhase, observeAttemptTiming } from '@/server/utils/loopHostObservat
 import { ClientRelayUnavailable } from './admissionError';
 import { finalizeAttempt } from './attempts';
 import { finishTiming, noteOutput } from './attemptTiming';
+import {
+  adoptSummaries,
+  inspectCompaction,
+  previewAttachments,
+  summarizeHistory,
+  type SummaryResult,
+} from './compaction';
 import { notifyStep } from './hostHooks';
 import { type AttemptBoundary, classifyFailure, emptyFailure, evidenceFor } from './modelEvidence';
 import {
@@ -36,35 +42,11 @@ import {
   rememberPrefix,
 } from './modelInput';
 import { NativePolicy } from './modelNative';
-import { modelOutput, saveGeneratedImage } from './modelOutput';
+import { modelOutput, saveGeneratedImage, toUsage } from './modelOutput';
 import { modelTail, ModelTailTimeout } from './modelTail';
 import { ToolChanges } from './modelToolChanges';
 import { PlanChanged } from './sources';
 import type { TurnStore } from './turnStore';
-
-function counter(value?: number) {
-  return value !== undefined && value >= 0 && Number.isSafeInteger(value)
-    ? BigInt(value)
-    : undefined;
-}
-
-function toUsage(usage?: ModelUsage) {
-  if (!usage) return;
-  return create(TokenUsageSchema, {
-    inputTokens: counter(usage.totalInputTokens),
-    cacheRead: counter(usage.inputCachedTokens),
-    cacheWrite: counter(usage.inputWriteCacheTokens),
-    reasoningTokens: counter(usage.outputReasoningTokens),
-    costMicros: usage.cost === undefined ? undefined : counter(Math.round(usage.cost * 1e6)),
-    source: 'provider',
-    evidenceVersion: 1n,
-    outputTokens: counter(usage.totalOutputTokens),
-    totalTokens: counter(usage.totalTokens),
-    // Strip all fields other than known numeric counters. In particular, the
-    // provider diagnostics and full completion never go on the worker stream.
-    usageJson: JSON.stringify(ModelUsageSchema.parse(usage)),
-  });
-}
 
 type Owner = Awaited<ReturnType<TurnStore['dispatch']>>;
 type Attempt = AttemptBoundary & {
@@ -354,6 +336,90 @@ async function callModel(
   });
 }
 
+const planChanged = {
+  errorClass: 'plan_changed',
+  errorMessage: 'The authorized input plan changed.',
+};
+
+/** A definitive answer to a request that never reached a provider. */
+const refusal = (input: StreamModelRequest, errorClass: string, errorMessage?: string) =>
+  create(StreamModelResponseSchema, {
+    attemptId: input.attemptId,
+    complete: true,
+    seq: 1n,
+    ...(errorMessage && { errorMessage, finishReason: 'error' }),
+    evidence: { digest: input.planDigest, errorClass, disposition: 'not_sent' },
+  });
+
+/**
+ * Shorten the history instead of answering. Each request does one thing: take
+ * over a summary that was already written, shorten attachments, or summarize.
+ * The worker then reads the new history with Sync and sends its step again.
+ */
+async function* compactHistory(
+  db: LobeChatDatabase,
+  store: TurnStore,
+  input: StreamModelRequest,
+  signal: AbortSignal,
+) {
+  const unchanged = () => refusal(input, '');
+  if (await adoptSummaries(store, input)) {
+    yield unchanged();
+    return;
+  }
+  const inspected = await inspectCompaction(db, store, input);
+  if (!inspected) {
+    yield unchanged();
+    return;
+  }
+  if (inspected.choice.kind === 'preview') {
+    await previewAttachments(store, input, inspected);
+    yield unchanged();
+    return;
+  }
+  let owner: Owner;
+  try {
+    owner = await store.dispatch(input);
+  } catch (error) {
+    if (!(error instanceof PlanChanged)) throw error;
+    yield refusal(input, planChanged.errorClass, planChanged.errorMessage);
+    return;
+  }
+  const timing: LoopAttemptTiming = { adapterReceivedAtMs: Date.now() };
+  const result = await summarizeHistory(db, store, owner, input, inspected, signal).catch(
+    (error: unknown): SummaryResult => ({ error }),
+  );
+  const usage = toUsage(result.usage);
+  const disposition = result.groupId ? 'sent' : result.error ? 'unknown' : 'not_sent';
+  await finalizeAttempt(
+    db,
+    input,
+    result.groupId ? 'completed' : signal.aborted ? 'unknown' : 'failed',
+    usage,
+    undefined,
+    { ...timing, streamEndedAtMs: Date.now() },
+    disposition,
+    result.model && result.provider
+      ? { model: result.model, provider: result.provider }
+      : undefined,
+  );
+  signal.throwIfAborted();
+  // The step goes on with its full history when no summary could be written.
+  if (result.error)
+    console.warn('[AgentLoop] History compaction failed', {
+      error: result.error,
+      operationId: owner.operationId,
+    });
+  if (result.groupId) await adoptSummaries(store, input);
+  yield create(StreamModelResponseSchema, {
+    attemptId: input.attemptId,
+    complete: true,
+    seq: 1n,
+    usage,
+    evidence: { digest: input.planDigest, disposition },
+  });
+}
+
 /**
  * Preserve backpressure from the worker through to the provider. Cancelling
  * the Connect stream aborts the provider even when it has not emitted text.
@@ -368,15 +434,18 @@ export async function* streamModel(
   const timing: LoopAttemptTiming = { adapterReceivedAtMs: Date.now() };
   const expanded = expandPrefix(input);
   if (!expanded) {
-    yield create(StreamModelResponseSchema, {
-      attemptId: input.attemptId,
-      complete: true,
-      seq: 1n,
-      evidence: { digest: input.planDigest, errorClass: 'cache_miss', disposition: 'not_sent' },
-    });
+    yield refusal(input, 'cache_miss');
     return;
   }
   input = expanded;
+  if (input.purpose === 'compaction') {
+    yield* compactHistory(db, store, input, signal);
+    return;
+  }
+  if (await hostPhase('adapter.compaction', () => inspectCompaction(db, store, input))) {
+    yield refusal(input, 'compaction_required', 'The history has to be compacted first.');
+    return;
+  }
   let owner: Awaited<ReturnType<TurnStore['dispatch']>>;
   try {
     owner = await hostPhase('adapter.reserve', () => store.dispatch(input));
@@ -387,20 +456,9 @@ export async function* streamModel(
     // An older worker without evidence still needs the RPC failure.
     const relay = input.plan !== undefined && error instanceof ClientRelayUnavailable;
     if (!relay && !(error instanceof PlanChanged)) throw error;
-    yield create(StreamModelResponseSchema, {
-      attemptId: input.attemptId,
-      complete: true,
-      seq: 1n,
-      finishReason: 'error',
-      errorMessage: relay
-        ? 'A server-side model is required.'
-        : 'The authorized input plan changed.',
-      evidence: {
-        digest: input.planDigest,
-        errorClass: relay ? 'client_relay_unavailable' : 'plan_changed',
-        disposition: 'not_sent',
-      },
-    });
+    yield relay
+      ? refusal(input, 'client_relay_unavailable', 'A server-side model is required.')
+      : refusal(input, planChanged.errorClass, planChanged.errorMessage);
     return;
   }
   const bridge = new TransformStream<StreamModelResponse, StreamModelResponse>();

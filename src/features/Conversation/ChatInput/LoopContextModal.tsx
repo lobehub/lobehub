@@ -20,7 +20,6 @@ import { userProfileSelectors } from '@/store/user/selectors';
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../store';
 import { useEffectiveConversationModelConfig } from '../store/utils/effectiveModel';
 import { LoopAttempts } from './LoopAttempts';
-import { LoopCompactionRange } from './LoopCompactionRange';
 import { includeDraft, inputCapacity, type LoopBudgetDetails } from './loopContext';
 import { LoopRequestUsage, LoopRouteDetails } from './LoopRouteDetails';
 import { loopForTopic } from './loopRun';
@@ -371,13 +370,6 @@ const LoopContextModal = ({
                       </Text>
                     )}
                   </Flexbox>
-                  {result.preview.manualCompaction && (
-                    <LoopCompactionRange
-                      context={context}
-                      range={result.preview.manualCompaction}
-                      onClose={onClose}
-                    />
-                  )}
                   <BudgetCard
                     preview
                     extraDraft={extras}

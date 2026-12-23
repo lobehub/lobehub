@@ -10,6 +10,7 @@ import { directoryFeature } from './deviceDirectory';
 import { deviceSkill, skillDeviceFeature } from './deviceSkill';
 import { listTurnTools } from './execution/toolRequests';
 import { instructionVersion } from './frozenContext';
+import type { HistorySnapshot } from './historySnapshot';
 import { storePlan, switchRoute, unappliedSwitch } from './plan';
 import { reproject } from './rebuild';
 import { bindToolGrants, recordPlanChange, version } from './sources';
@@ -41,6 +42,7 @@ export async function refreshPlan(
   deployment: LoopDeployment,
   activation?: Activation,
   bundle?: Awaited<ReturnType<typeof readPlanBundle>>,
+  compacted?: Omit<HistorySnapshot, 'messages'>,
 ) {
   let current = bundle ?? (await readPlanBundle(turn));
   const requested = !activation && unappliedSwitch(turn, current.plan);
@@ -50,7 +52,7 @@ export async function refreshPlan(
   }
   const { plan: previous, sources, snapshot, changed, clock, unread } = current;
   if (activation && changed) revoked();
-  if ((!changed && !activation) || !sources) return previous;
+  if ((!changed && !activation && !compacted) || !sources) return previous;
   // A running delegate owns a frozen lease. Never reinterpret it as an LLM
   // plan or replace its arguments after the device has begun work.
   if (previous.delegatedCall) return previous;
@@ -63,6 +65,7 @@ export async function refreshPlan(
     sources,
     activation,
     !changed,
+    compacted,
   );
   if (activation && !activation.changed) return previous;
   const tools = unread ? previous.tools : projected.tools;
@@ -108,7 +111,16 @@ export async function refreshPlan(
   sources.projectedModel = [previous.route.provider, previous.route.model];
   sources.snapshot = snapshot;
   await recordPlanChange(db, row.id, plan, sources, state.acceptedSeq, previous);
-  await storePlan(db, row.id, state.branchId, plan, undefined, sources, undefined, history);
+  turn.history = await storePlan(
+    db,
+    row.id,
+    state.branchId,
+    plan,
+    undefined,
+    sources,
+    undefined,
+    history,
+  );
   if (plan.versions.tools !== previous.versions.tools) await expireChangedGrants(turn, plan);
   return plan;
 }

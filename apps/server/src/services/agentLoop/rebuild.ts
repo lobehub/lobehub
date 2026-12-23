@@ -15,6 +15,7 @@ import type { InternalExecAgentParams } from '../aiAgent/types';
 import { MarketService } from '../market';
 import { lockChildApprovals } from './childApprovals';
 import { frozenContext, instructionVersion } from './frozenContext';
+import type { HistorySnapshot } from './historySnapshot';
 import { frozenIntervention } from './intervention';
 import { type PlanDeps, projectSources } from './plan';
 import { readTurnHistory } from './planProjection';
@@ -109,6 +110,7 @@ export async function reproject(
   sources: HostSources,
   activation?: Activation,
   keepContext = true,
+  replacement?: Omit<HistorySnapshot, 'messages'>,
 ) {
   const { db, row, state } = turn;
   if (!plan.route) revoked();
@@ -119,10 +121,11 @@ export async function reproject(
   const userMessageId = row.appContext?.sourceMessageId;
   // The turn answers what it was admitted with. Reading the message or its
   // history again would mix in edits made while it runs.
-  const historyRows = (await readTurnHistory(db, row.id))?.rows;
-  const prompt = historyRows
-    ? (historyRows.find((item) => item.id === userMessageId)?.content ?? '')
-    : await sourcePrompt(db, topicId, userMessageId);
+  const history = replacement ?? (await readTurnHistory(db, row.id));
+  // A summary can have taken in the message this turn answers.
+  const prompt =
+    history?.rows.find((item) => item.id === userMessageId)?.content ??
+    (await sourcePrompt(db, topicId, userMessageId));
   return projectSources(
     deps,
     {
@@ -158,7 +161,7 @@ export async function reproject(
       operationTaskId: sources.taskId,
     },
     {
-      historyRows,
+      history,
       keepContext,
       topicId,
       projectId: sources.projectId,

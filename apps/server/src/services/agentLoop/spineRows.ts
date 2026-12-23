@@ -8,8 +8,6 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { fenced, type LockedTurn } from './state';
 import { threadedSpine } from './threadScope';
 
-export const selectionVersion = sql<string>`${messages}.xmin::text || '/' || coalesce(${messagePlugins}.xmin::text, '')`;
-
 type Options = {
   chain: SQL;
   extend: boolean;
@@ -17,7 +15,6 @@ type Options = {
   headOnly: boolean;
   inheritedBoundary: boolean;
   where: SQL;
-  versions?: Map<string, string>;
 };
 
 /** A link of the selected branch. Bodies come from the regular message reader. */
@@ -27,35 +24,31 @@ export type Row = {
   messageGroupId: string | null;
   parentId: string | null;
   role: string;
-  selectionVersion?: string;
   threadId: string | null;
   toolCallId: string | null;
   tools: unknown;
   updatedAt: Date;
 };
 
-function columns({ versions }: Options) {
-  return {
-    ...(versions && { selectionVersion }),
-    createdAt: messages.createdAt,
-    id: messages.id,
-    messageGroupId: messages.messageGroupId,
-    parentId: messages.parentId,
-    role: messages.role,
-    threadId: messages.threadId,
-    toolCallId: messagePlugins.toolCallId,
-    tools: sql<unknown>`CASE WHEN jsonb_typeof(${messages.tools})='array' THEN
+const columns = () => ({
+  createdAt: messages.createdAt,
+  id: messages.id,
+  messageGroupId: messages.messageGroupId,
+  parentId: messages.parentId,
+  role: messages.role,
+  threadId: messages.threadId,
+  toolCallId: messagePlugins.toolCallId,
+  tools: sql<unknown>`CASE WHEN jsonb_typeof(${messages.tools})='array' THEN
       (SELECT jsonb_agg(jsonb_build_object('id',item->'id','result_msg_id',item->'result_msg_id') ORDER BY ord)
        FROM jsonb_array_elements(${messages.tools}) WITH ORDINALITY AS calls(item,ord)) END`,
-    updatedAt: messages.updatedAt,
-  };
-}
+  updatedAt: messages.updatedAt,
+});
 
 async function readSpine(db: LobeChatDatabase, options: Options): Promise<Row[]> {
-  const { chain, extend, head, versions, where } = options;
+  const { chain, extend, head, where } = options;
   const rows = await db
     .select({
-      ...columns(options),
+      ...columns(),
       parentId: sql<string | null>`spine.parent_id`,
     })
     .from(messages)
@@ -75,9 +68,7 @@ async function readSpine(db: LobeChatDatabase, options: Options): Promise<Row[]>
     if (!current) fenced();
   }
   selected.reverse();
-  const result = extend ? await withInlineResults(db, options, selected) : selected;
-  if (versions) for (const row of result) versions.set(row.id, row.selectionVersion!);
-  return result;
+  return extend ? withInlineResults(db, options, selected) : selected;
 }
 
 // Tool rows can be siblings of the next user message. The parent chain
@@ -119,7 +110,7 @@ async function withInlineResults(db: LobeChatDatabase, options: Options, rows: R
       AND ${messages.threadId} IS NOT DISTINCT FROM walk.thread_id AND ${options.where}
   ) SELECT root,id FROM walk WHERE id<>root`;
   const candidates = await db
-    .select({ ...columns(options), root: sql<string>`inline_result.root` })
+    .select({ ...columns(), root: sql<string>`inline_result.root` })
     .from(messages)
     .innerJoin(sql`(${walk}) inline_result`, sql`inline_result.id=${messages.id}`)
     .innerJoin(
@@ -144,8 +135,6 @@ async function withInlineResults(db: LobeChatDatabase, options: Options, rows: R
 
 export type SpineSource = {
   db: LockedTurn['db'];
-  /** Captured by manual compression only. Never part of the persisted Plan. */
-  selectionVersions?: Map<string, string>;
   /** Empty standalone previews can expose only the explicit source, even if a tool. */
   sourceOnly?: boolean;
   /** An empty thread may inherit its selected source, never the source's later children. */
@@ -199,7 +188,6 @@ export async function readSelectedHistory(turn: SpineSource, selectedHead?: stri
     head,
     inheritedBoundary: !!turn.inheritedBoundary,
     headOnly,
-    versions: turn.selectionVersions,
     where,
   });
   if (!extended && rows.at(-1)?.role !== 'user') fenced();

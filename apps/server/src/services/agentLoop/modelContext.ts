@@ -7,7 +7,7 @@ import {
   type OperationSkillSet,
   type OperationToolSet,
 } from '@lobechat/context-engine';
-import type { ChatStreamPayload } from '@lobechat/model-runtime';
+import { type ChatStreamPayload, getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { AgentShareVisitorContext, RuntimeInitialContext } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
@@ -36,6 +36,7 @@ import {
 import { buildViewedGoalOverview } from '../aiAgent/pipeline/viewedGoalContext';
 import { buildViewedTaskContextPrompt } from '../aiAgent/pipeline/viewedTaskContext';
 import type { InternalExecAgentParams } from '../aiAgent/types';
+import { previewedFiles } from './compactionPolicy';
 import type { FrozenContext } from './frozenContext';
 import { projectMessages } from './historyMessages';
 import { fileUrls, flattenHistory, readHistoryRows } from './historyRows';
@@ -140,7 +141,7 @@ async function pageContext(
 }
 
 async function readPromptHistory({ deps, params, input, turn }: PromptInput) {
-  if (turn.historyRows) return turn.historyRows;
+  if (turn.history) return turn.history.rows;
   const { db, userId, workspaceId, messageModel } = deps;
   const { topicId } = turn;
   // A delayed or repeated send answers a row that already exists.
@@ -297,6 +298,20 @@ export async function buildPrompt(input: PromptInput) {
     state,
     tools.map((t) => t.name),
   );
+  const compression = {
+    enabled: agent.chatConfig?.enableContextCompression ?? true,
+    maxWindowToken: await getModelPropertyWithFallback<number | undefined>(
+      model,
+      'contextWindowTokens',
+      provider,
+    ),
+  };
+  const previewFileIds = previewedFiles(
+    compression,
+    messages,
+    tooling.tools,
+    turn.history?.previewFileIds,
+  );
   const assemble = () =>
     buildServerCallLlmContext({
       ctx,
@@ -304,7 +319,14 @@ export async function buildPrompt(input: PromptInput) {
       tooling,
       model,
       provider,
-      llmPayload: { messages, model, provider, tools: tooling.tools ?? [], isFirstMessage: true },
+      llmPayload: {
+        messages,
+        model,
+        provider,
+        tools: tooling.tools ?? [],
+        isFirstMessage: true,
+        ...(previewFileIds.length > 0 && { attachmentPreviewFileIds: previewFileIds }),
+      },
       contextReplay: restricted ? undefined : { invocationId: operationId },
     });
   // An admission, or a changed instruction source, starts from current facts. A
@@ -330,6 +352,7 @@ export async function buildPrompt(input: PromptInput) {
   );
   const context: FrozenContext = {
     anchors: anchors.map((anchor) => bindAnchor(anchor, history)),
+    compression,
     instructions: params.instructions,
     workingDirectory,
     mediaCapabilities: operationMediaCapabilities(modelMediaCapabilities ?? {}),
@@ -345,7 +368,12 @@ export async function buildPrompt(input: PromptInput) {
   };
   return {
     contextJson: JSON.stringify(context),
-    history: { messages: history, rows },
+    history: {
+      messages: history,
+      rows,
+      ...(turn.history?.covered && { covered: turn.history.covered }),
+      ...(previewFileIds.length > 0 && { previewFileIds }),
+    },
     materials,
   };
 }

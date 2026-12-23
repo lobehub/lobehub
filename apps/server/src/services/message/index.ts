@@ -10,6 +10,7 @@ import { CompressionRepository } from '@lobechat/database';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
 import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
 import {
+  type CompressionGroupMetadata,
   type CreateMessageParams,
   type HeterogeneousToolStateSnapshot,
   type QueryMessageParams,
@@ -579,7 +580,7 @@ export class MessageService {
   private async inspectCompressionSources(
     selected: UIChatMessage[],
     sourceGroups: CompressionGroupResult[],
-    options: QueryOptions,
+    options: QueryOptions & { allowShareVisitor?: boolean },
     alreadyWithheldSelectedReads?: ReadonlySet<string>,
   ): Promise<{ revokedSelectedReads: RevokedDocumentReads[]; withheldDocumentReads: string[] }> {
     const sourceMembersByGroup = await pMap(
@@ -594,7 +595,12 @@ export class MessageService {
       members.map((message) => message.id),
     );
     const sourceMessages =
-      allSourceMemberIds.length > 0 ? await this.messageModel.queryByIds(allSourceMemberIds) : [];
+      allSourceMemberIds.length > 0
+        ? await this.messageModel.queryByIds(
+            allSourceMemberIds,
+            options.allowShareVisitor ? { allowShareVisitor: true } : undefined,
+          )
+        : [];
     const sourceMessageById = new Map(sourceMessages.map((message) => [message.id, message]));
     const history = [...selected, ...sourceMessages];
     const resolvedAgentId =
@@ -751,27 +757,21 @@ export class MessageService {
   }
 
   /**
-   * Create a compression group for messages
-   * Creates a placeholder group, marks messages as compressed, and returns updated messages
-   *
-   * @param topicId - The topic ID
-   * @param messageIds - IDs of messages to compress
-   * @param options - Query options for returning updated messages
+   * Read what a compression of these messages needs, without changing anything:
+   * the messages with revoked reads withheld, the older summaries it replaces and
+   * the metadata its group will carry.
    */
-  async createCompressionGroup(
+  async prepareCompression(
     topicId: string,
     messageIds: string[],
-    options?: QueryOptions & { sourceGroupIds?: string[]; requireLegacyTopic?: boolean },
-  ): Promise<{
-    existingSummary?: string;
-    messageGroupId: string;
-    messages?: UIChatMessage[];
-    messagesToSummarize: UIChatMessage[];
-    success: boolean;
-  }> {
+    options?: QueryOptions & { allowShareVisitor?: boolean; sourceGroupIds?: string[] },
+  ) {
     const selectedIds = [...new Set(messageIds)];
     const sourceGroupIds = [...new Set(options?.sourceGroupIds ?? [])];
-    const selected = await this.messageModel.queryByIds(selectedIds, this.getQueryOptions());
+    const selected = await this.messageModel.queryByIds(selectedIds, {
+      ...this.getQueryOptions(),
+      ...(options?.allowShareVisitor && { allowShareVisitor: true }),
+    });
     if (
       selected.length !== selectedIds.length ||
       selected.some(
@@ -808,16 +808,72 @@ export class MessageService {
       sourceGroups.map((group) => group.metadata?.resources),
     );
 
+    return {
+      existingSummary:
+        sourceGroups
+          .map((group) => group.content)
+          .filter(Boolean)
+          .join('\n\n') || undefined,
+      messagesToSummarize,
+      metadata: {
+        originalMessageCount: selectedIds.length,
+        ...(resources && { resources }),
+        ...(withheldDocumentReads.length > 0 && { withheldDocumentReads }),
+      } satisfies CompressionGroupMetadata,
+      selectedIds,
+      sourceGroupIds,
+    };
+  }
+
+  /** Refuse a summary whose sources lost access while it was being written. */
+  async recheckCompression(
+    topicId: string,
+    messageIds: string[],
+    withheldDocumentReads: string[] = [],
+    options?: QueryOptions & { allowShareVisitor?: boolean; sourceGroupIds?: string[] },
+  ) {
+    const sourceGroups = (await this.compressionRepository.getCompressionGroups(topicId)).filter(
+      (group) => options?.sourceGroupIds?.includes(group.id),
+    );
+    await this.inspectCompressionSources(
+      await this.messageModel.queryByIds(
+        messageIds,
+        options?.allowShareVisitor ? { allowShareVisitor: true } : undefined,
+      ),
+      sourceGroups,
+      { ...options, topicId },
+      new Set(withheldDocumentReads),
+    );
+  }
+
+  /**
+   * Create a compression group for messages
+   * Creates a placeholder group, marks messages as compressed, and returns updated messages
+   *
+   * @param topicId - The topic ID
+   * @param messageIds - IDs of messages to compress
+   * @param options - Query options for returning updated messages
+   */
+  async createCompressionGroup(
+    topicId: string,
+    messageIds: string[],
+    options?: QueryOptions & { sourceGroupIds?: string[]; requireLegacyTopic?: boolean },
+  ): Promise<{
+    existingSummary?: string;
+    messageGroupId: string;
+    messages?: UIChatMessage[];
+    messagesToSummarize: UIChatMessage[];
+    success: boolean;
+  }> {
+    const { existingSummary, messagesToSummarize, metadata, selectedIds, sourceGroupIds } =
+      await this.prepareCompression(topicId, messageIds, options);
+
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
       ...(options?.requireLegacyTopic && { requireLegacyTopic: true }),
       content: '...', // Placeholder content
       messageIds: selectedIds,
-      metadata: {
-        originalMessageCount: selectedIds.length,
-        ...(resources && { resources }),
-        ...(withheldDocumentReads.length > 0 && { withheldDocumentReads }),
-      },
+      metadata,
       sourceGroupIds,
       threadId: options?.threadId,
       topicId,
@@ -839,11 +895,7 @@ export class MessageService {
     }
 
     return {
-      existingSummary:
-        sourceGroups
-          .map((group) => group.content)
-          .filter(Boolean)
-          .join('\n\n') || undefined,
+      existingSummary,
       messageGroupId,
       messages,
       messagesToSummarize,

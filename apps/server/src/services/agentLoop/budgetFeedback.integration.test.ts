@@ -1,24 +1,16 @@
 import './runtime.testHelper';
 
 import { create, toBinary } from '@bufbuild/protobuf';
-import { Code } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, messages, users } from '@/database/schemas';
-import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import { CommitRequestSchema, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
-import { negotiate } from './capabilities';
 import { modelRequests } from './execution/modelRequests';
 import { sha256 } from './state';
-import {
-  acquireRequest,
-  createAdmissionFixture,
-  createTurnFixture,
-  workerProfile,
-} from './turnFixture';
+import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('./capabilities', async (original) => ({
@@ -68,51 +60,6 @@ afterEach(async () => {
 });
 
 describe('context budget feedback', () => {
-  it('freezes a manual compaction boundary and refuses workers that could ignore it', async () => {
-    const { dispatch, commit } = await fixture(false, { historyRev: 0 });
-    await dispatch();
-    await commit(1n);
-    const current = await branchHead(db, { userId }, topicId);
-    expect(
-      await writeBranch(db, { userId }, topicId, null, current ?? null, {
-        ...(current ?? initialBranch()),
-        manualCompactThrough: reply,
-      }),
-    ).toBe(true);
-    const options = {
-      appContext: { topicId },
-      commandId: 'manual-next',
-      parentMessageId: reply,
-      clientIds: {
-        assistantMessageId: 'msg_manual_reply',
-        userMessageId: 'msg_manual_user',
-        topicId,
-      },
-    };
-    await expect(send(options)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-    expect(
-      await db.select({ id: messages.id }).from(messages).where(eq(messages.topicId, topicId)),
-    ).toHaveLength(2);
-    const feature = 'manual_compaction.v1';
-    vi.mocked(negotiate).mockResolvedValueOnce(
-      workerProfile([...acquireRequest('test').capabilities, feature]),
-    );
-    const { operationId } = await send({ ...options, commandId: 'manual-supported' });
-    const request = acquireRequest(operationId, 2n);
-    await expect(store.acquire(request)).rejects.toMatchObject({
-      code: Code.FailedPrecondition,
-      rawMessage: 'UNSUPPORTED_PLAN',
-    });
-    request.capabilities.push(feature);
-    const acquired = await store.acquire(request);
-    expect(acquired.plan?.features).toContain(feature);
-    expect(acquired.plan?.manualCompactThrough).toBe(reply);
-    expect(acquired.messages.filter((m) => !m.id.startsWith('context:')).map((m) => m.id)).toEqual([
-      userMessageId,
-      reply,
-      options.clientIds.userMessageId,
-    ]);
-  });
   it.each([
     {
       blocked: {

@@ -50,7 +50,7 @@ import { buildPrompt } from './modelContext';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature } from './modelToolChanges';
 import { type Launch, readLaunch } from './planProjection';
-import { baseFeatures } from './protocol';
+import { baseFeatures, compactionFeature } from './protocol';
 import {
   bindToolGrants,
   canonical,
@@ -107,7 +107,7 @@ export type PlanTurn = Pick<
   | 'userMessageId'
 > & {
   /** The stored history of a turn that is being projected again. */
-  historyRows?: HistorySnapshot['rows'];
+  history?: Omit<HistorySnapshot, 'messages'>;
   /** Keep the context the turn already injected: only its tools are new. */
   keepContext?: boolean;
   requestTriggerMetadata: Pick<TurnSetupResult['requestTriggerMetadata'], 'trigger'>;
@@ -777,7 +777,6 @@ export async function buildPlan(
   supported?: readonly string[],
   external?: Awaited<ReturnType<typeof prepareExternal>>,
   gateway?: GatewayRoute,
-  manualCompactThrough?: string,
   prepared?: Awaited<ReturnType<typeof prepareNativePlan>>,
 ) {
   const checked = await readPlanInputs(deps, params, input, turn, supported, external);
@@ -814,7 +813,7 @@ export async function buildPlan(
   const tracePolicy = shouldUseAgentS3Tracing() ? 'full' : 'off';
   const features = [
     ...baseFeatures,
-    ...(manualCompactThrough ? ['manual_compaction.v1'] : []),
+    ...(!external && supported?.includes(compactionFeature) ? [compactionFeature] : []),
     ...(external ? ['hetero.v1'] : []),
     ...(params.shareGate ? ['visitor.v1'] : []),
     ...(tools.length ? ['actions.v1', 'tools.v1'] : []),
@@ -844,7 +843,6 @@ export async function buildPlan(
     contextJson,
     interventionJson: JSON.stringify(interventionFor(params)),
     delegatedCall: external?.call,
-    manualCompactThrough,
     features,
     generation: BigInt(generation),
     groupId: params.appContext?.groupId ?? undefined,
@@ -919,6 +917,7 @@ export async function storePlan(
     ]);
   } else await store.write('launch', 'plan', data, existing?.version);
   if (previous && previous.digest !== stored?.digest) await dropHistory(db, turnId, previous);
+  return stored;
 }
 
 export async function prepareSwitch(turn: LockedTurn, plan: Plan, model: string, provider: string) {

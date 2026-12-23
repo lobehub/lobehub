@@ -61,6 +61,8 @@ message SyncRequest {
   uint64 history_rev = 5;
   string worker_id = 6;
   reserved 7, 8, 9;
+  // The history snapshot this worker holds. Empty when it cannot replace one.
+  string baseline = 10;
 }
 
 message SyncResponse {
@@ -73,6 +75,9 @@ message SyncResponse {
   int64 lease_until_ms = 6;
   bool revoked = 7;
   reserved 8;
+  // Serialized HistoryBaseline, present when the host rebuilt the history of
+  // this turn and the worker named a different one.
+  bytes history = 9;
 }
 
 message Recovery {

@@ -1,3 +1,4 @@
+export * from './coldCacheCompression';
 export * from './compressionCache';
 export * from './compressionCutPoint';
 export * from './discoveredAgentFiles';

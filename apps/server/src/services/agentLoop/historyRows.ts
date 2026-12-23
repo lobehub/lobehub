@@ -100,9 +100,7 @@ async function summaries(turn: SpineSource, reader: HistoryReader, chain: Row[])
     chain,
     finished.map((node) => node.id),
   );
-  return finished
-    .filter((node) => !abandoned.has(node.id))
-    .sort((a, b) => time(a.createdAt) - time(b.createdAt));
+  return finished.filter((node) => !abandoned.has(node.id));
 }
 
 /** The same bounded window as the legacy runtime: whole chunks leave the head,
@@ -113,6 +111,44 @@ function window(rows: Row[]) {
   const kept = rows.slice(Math.ceil((rows.length - pageSize) / chunk) * chunk);
   const start = kept.findIndex((row) => row.role === 'user');
   return start > 0 ? kept.slice(start) : kept;
+}
+
+type Link = Pick<Row, 'id' | 'parentId' | 'threadId'>;
+
+/** Bodies for chosen links, in their order, as the legacy runtime reads them. */
+export async function readRows(
+  links: Link[],
+  { messageModel, resolveUrl }: Pick<HistoryReader, 'messageModel' | 'resolveUrl'>,
+  reused: UIChatMessage[] = [],
+): Promise<UIChatMessage[]> {
+  const known = new Set(reused.map((row) => row.id));
+  const missing = links.filter(({ id }) => !known.has(id)).map(({ id }) => id);
+  const loaded = await messageModel.queryByIds(missing, {
+    allowShareVisitor: true,
+    viewModelPluginState: true,
+  });
+  const resolved = await resolveMessageFileUrls([...reused, ...loaded], resolveUrl);
+  const bodies = new Map(resolved.map((row) => [row.id, omitToolWorkRegistration(row)]));
+  return links.map(({ id, parentId, threadId }) => ({
+    ...(bodies.get(id) ?? fenced()),
+    parentId: parentId ?? undefined,
+    threadId,
+  })) as UIChatMessage[];
+}
+
+/** A summary is dated at its newest member, and precedes a verbatim row of the
+ * same millisecond. Never put it between a call and its result. */
+export function placeSummaries(rows: UIChatMessage[], groups: UIChatMessage[]) {
+  const result = [...rows];
+  for (const group of [...groups].sort((a, b) => time(a.createdAt) - time(b.createdAt))) {
+    let at = result.findIndex(
+      (row) => row.role !== 'compressedGroup' && time(row.createdAt) >= time(group.createdAt),
+    );
+    if (at < 0) at = result.length;
+    while (result[at]?.role === 'tool') at++;
+    result.splice(at, 0, group);
+  }
+  return result;
 }
 
 /**
@@ -131,36 +167,11 @@ export async function readHistoryRows(
   const links = window(chain.filter((row) => !summarized.has(row.messageGroupId ?? '')));
 
   const prior = new Map(reader.prior?.map((row) => [row.id, row]));
-  const reused: UIChatMessage[] = [];
-  const missing: string[] = [];
-  for (const { id, updatedAt } of links) {
+  const reused = links.flatMap(({ id, updatedAt }) => {
     const row = prior.get(id);
-    if (row && time(row.updatedAt) === time(updatedAt)) reused.push(row);
-    else missing.push(id);
-  }
-  const loaded = await reader.messageModel.queryByIds(missing, {
-    allowShareVisitor: true,
-    viewModelPluginState: true,
+    return row && time(row.updatedAt) === time(updatedAt) ? [row] : [];
   });
-  const resolved = await resolveMessageFileUrls([...reused, ...loaded], reader.resolveUrl);
-  const bodies = new Map(resolved.map((row) => [row.id, omitToolWorkRegistration(row)]));
-
-  const result = links.map(({ id, parentId, threadId }) => ({
-    ...(bodies.get(id) ?? fenced()),
-    parentId: parentId ?? undefined,
-    threadId,
-  })) as UIChatMessage[];
-  // A summary is dated at its newest member, and precedes a verbatim row of
-  // the same millisecond. Never put it between a call and its result.
-  for (const group of groups) {
-    let at = result.findIndex(
-      (row) => row.role !== 'compressedGroup' && time(row.createdAt) >= time(group.createdAt),
-    );
-    if (at < 0) at = result.length;
-    while (result[at]?.role === 'tool') at++;
-    result.splice(at, 0, group);
-  }
-  return result;
+  return placeSummaries(await readRows(links, reader, reused), groups);
 }
 
 /**

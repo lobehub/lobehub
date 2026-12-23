@@ -1,5 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
+import type { ChatMethodOptions, ChatStreamPayload } from '@lobechat/model-runtime';
 import { loopCompactionInputSchema } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ import { CompressionRepository } from '@/database/repositories/compression';
 import {
   agentOperations,
   agents,
+  messageGroups,
   messagePlugins,
   messages,
   threads,
@@ -18,15 +20,25 @@ import {
 import { branchHead, initialBranch, writeBranch } from '@/database/utils/loopBranch';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import type { PreviewRequest } from '@/server/modules/AgentLoop/proto/loop_pb';
-import {
-  ContextEstimateSchema,
-  ManualCompactionSchema,
-  RouteSchema,
-} from '@/server/modules/AgentLoop/proto/plan_pb';
+import { ContextEstimateSchema, RouteSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { compactContext, contextQuery, previewContext } from './previewContext';
 
 const preview = vi.hoisted(() => vi.fn());
+const chat = vi.hoisted(() =>
+  vi.fn<(payload: ChatStreamPayload, options: ChatMethodOptions) => Promise<void>>(),
+);
+vi.mock('@/server/modules/ModelRuntime', async (original) => ({
+  ...(await original<object>()),
+  initModelRuntimeFromDB: vi.fn(async () => ({ chat })),
+  resolveProviderResponseApiMode: vi.fn(async () => 'chatCompletion'),
+}));
+vi.mock('@lobechat/model-runtime', async (original) => ({
+  ...(await original<object>()),
+  consumeStreamUntilDone: vi.fn(),
+}));
+// The summary service signs file URLs. These conversations have none.
+vi.mock('../file', () => ({ FileService: vi.fn() }));
 vi.mock('./delivery', () => ({ contextService: () => ({ preview }) }));
 vi.mock('./plan', () => ({
   version: () => 1n,
@@ -183,9 +195,9 @@ describe('pre-send preview', () => {
       await expect(
         previewContext(db, deployment, caller, { ...args, parentMessageId }),
       ).rejects.toMatchObject({ code: Code.PermissionDenied });
-      await expect(
-        compactContext(db, deployment, caller, { ...args, parentMessageId }),
-      ).rejects.toMatchObject({ code: Code.PermissionDenied });
+      await expect(compactContext(db, caller, { ...args, parentMessageId })).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
     }
     expect(preview).not.toHaveBeenCalled();
   });
@@ -303,30 +315,21 @@ describe('pre-send preview', () => {
 describe('manual compaction', () => {
   const args = { ...input, topicId };
   const apply = (beforeMessageId?: string) =>
-    compactContext(db, deployment, caller, { ...args, beforeMessageId });
-  const receipt = {
-    beforeTokens: 800,
-    afterTokens: 12,
-    firstMessageId: 'old',
-    lastMessageId: 'reply',
-    messageCount: 2,
-  };
-  const readBranch = async () => {
-    const current = await branchHead(db, caller, topicId);
-    return current ? [current] : [];
-  };
-  function measured(request: PreviewRequest) {
-    return create(ContextEstimateSchema, {
-      ...reply(request),
-      compression: 'extractive',
-      manualCompaction: create(ManualCompactionSchema, {
-        ...receipt,
-        beforeTokens: 800n,
-        afterTokens: 12n,
-      }),
-    });
-  }
+    compactContext(db, caller, { ...args, beforeMessageId });
+  const groups = () => db.select().from(messageGroups).where(eq(messageGroups.topicId, topicId));
+  const members = async () =>
+    (
+      await db
+        .select({ group: messages.messageGroupId, id: messages.id })
+        .from(messages)
+        .where(eq(messages.topicId, topicId))
+        .orderBy(messages.createdAt)
+    ).flatMap((row) => (row.group ? [row.id] : []));
   beforeEach(async () => {
+    chat.mockReset().mockImplementation(async (_, { callback }) => {
+      await callback?.onText?.('WRITTEN BY THE MODEL');
+      await callback?.onCompletion?.({ text: 'WRITTEN BY THE MODEL' });
+    });
     await db
       .insert(topics)
       .values({ ...caller, id: topicId, agentId: input.agentId, metadata: { harness: 'go-v1' } });
@@ -341,9 +344,8 @@ describe('manual compaction', () => {
         createdAt: new Date(1700000000000 + i * 1000),
       })),
     );
-    preview.mockImplementation(measured);
   });
-  it('compresses only through the rendered branch and keeps the retry boundary separate', async () => {
+  it('folds only the rendered branch and keeps what follows the retry boundary', async () => {
     await db.insert(messages).values({
       ...caller,
       topicId,
@@ -358,98 +360,82 @@ describe('manual compaction', () => {
       parentMessageId: 'tail',
       beforeMessageId: 'latest',
     });
-    expect(selected.parentMessageId).toBe('tail');
-    expect(await compactContext(db, deployment, caller, selected)).toEqual({
-      applied: true,
-      manualCompaction: receipt,
-    });
-    expect((preview.mock.calls[0][0] as PreviewRequest).messages.map((m) => m.id)).toEqual([
-      'old',
-      'reply',
-      'latest',
-      'tail',
-    ]);
-    expect((await readBranch())[0].manualCompactThrough).toBe('reply');
+    expect(await compactContext(db, caller, selected)).toEqual({ applied: true });
+    expect(await members()).toEqual(['old', 'reply']);
+    const [payload] = chat.mock.calls[0];
+    expect(payload.model).toBe(input.model);
+    expect(JSON.stringify(payload.messages)).toContain('sensitive-old');
+    expect(JSON.stringify(payload.messages)).not.toContain('sensitive-latest');
   });
 
-  it('saves a branch boundary without modifying, masking or copying the original conversation', async () => {
+  it('writes a summary the next request starts with, and leaves the messages untouched', async () => {
     const history = () =>
-      db.select().from(messages).where(eq(messages.topicId, topicId)).orderBy(messages.id);
+      db
+        .select({ content: messages.content, id: messages.id, updatedAt: messages.updatedAt })
+        .from(messages)
+        .where(eq(messages.topicId, topicId))
+        .orderBy(messages.id);
     const original = await history();
-    expect(await apply('latest')).toEqual({ applied: true, manualCompaction: receipt });
-    expect(await readBranch()).toMatchObject([
-      {
-        manualCompactThrough: 'reply',
-        activeTurnId: null,
-        generation: 0,
-        historyRev: 0,
-      },
-    ]);
-    expect(JSON.stringify(await readBranch())).not.toContain('sensitive');
-    expect(await history()).toEqual(original);
-    expect(
-      await db.select().from(agentOperations).where(eq(agentOperations.userId, caller.userId)),
-    ).toHaveLength(0);
-    await db.update(messages).set({ content: 'replacement' }).where(eq(messages.id, 'old'));
-    expect(await previewContext(db, deployment, caller, args)).toMatchObject({
-      rawInput: 800,
-      input: 12,
-      manualCompaction: receipt,
+    expect(await apply()).toEqual({ applied: true });
+    expect(await groups()).toMatchObject([{ content: 'WRITTEN BY THE MODEL' }]);
+    expect(await members()).toEqual(['old', 'reply', 'latest', 'tail']);
+    expect((await history()).map(({ content, id }) => [id, content])).toEqual(
+      original.map(({ content, id }) => [id, content]),
+    );
+    await db.insert(messages).values({
+      ...caller,
+      topicId,
+      id: 'next',
+      role: 'user',
+      parentId: 'tail',
+      content: 'new question',
+      createdAt: new Date(),
     });
-    const last = preview.mock.calls.at(-1)![0] as PreviewRequest;
-    expect(last.plan?.manualCompactThrough).toBe('reply');
-    expect(last.messages[0]?.content).toBe('replacement');
-    expect((await apply()).applied).toBe(true);
-    expect(await readBranch()).toHaveLength(1);
+    await previewContext(db, deployment, caller, args);
+    const { messages: sent } = preview.mock.calls.at(-1)![0] as PreviewRequest;
+    expect(sent.map((item) => item.id)).toEqual([(await groups())[0].id, 'next']);
+    expect(sent[0].content).toContain('WRITTEN BY THE MODEL');
+
+    // A second run folds the previous summary into the new one.
+    expect(await apply()).toEqual({ applied: true });
+    expect(JSON.stringify(chat.mock.calls[1][0].messages)).toContain('WRITTEN BY THE MODEL');
+    expect(await groups()).toHaveLength(1);
+    expect(await members()).toEqual(['old', 'reply', 'latest', 'tail', 'next']);
   });
-  it('discards an in-flight preview when a historical row changes, even if the head did not change', async () => {
-    preview.mockImplementationOnce(async (request: PreviewRequest) => {
-      await db
-        .update(messages)
-        .set({ content: 'edited in another window' })
-        .where(eq(messages.id, 'old'));
-      return measured(request);
-    });
-    await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
-    expect(await readBranch()).toHaveLength(0);
-  });
-  it('rejects a concurrent active turn and stale or unrelated retry IDs', async () => {
-    await expect(apply('not-in-history')).rejects.toMatchObject({ code: Code.Aborted });
-    await expect(apply('reply')).rejects.toMatchObject({ code: Code.Aborted });
+
+  it('has nothing to do once everything is folded, or before the first request', async () => {
     expect(await apply('old')).toEqual({ applied: false, reason: 'nothing_to_compact' });
-    expect(preview).not.toHaveBeenCalled();
-    preview.mockImplementationOnce(async (request: PreviewRequest) => {
+    await apply();
+    chat.mockClear();
+    expect(await apply()).toEqual({ applied: false, reason: 'nothing_to_compact' });
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when a turn starts while the model is answering', async () => {
+    chat.mockImplementationOnce(async (_, { callback }) => {
       await writeBranch(db, caller, topicId, null, null, {
         ...initialBranch(),
         activeTurnId: 'running',
       });
-      return measured(request);
+      await callback?.onText?.('too late');
     });
     await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
     await expect(apply()).rejects.toMatchObject({ code: Code.Aborted });
-    expect(preview).toHaveBeenCalledTimes(1);
-    expect(await readBranch()).toMatchObject([
-      { manualCompactThrough: null, activeTurnId: 'running' },
-    ]);
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(await groups()).toHaveLength(0);
   });
-  it('distinguishes a missing feature, an unsafe receipt and an acknowledged no-op', async () => {
-    preview.mockImplementationOnce(reply);
-    await expect(apply()).rejects.toMatchObject({ code: Code.FailedPrecondition });
-    preview.mockImplementationOnce((request: PreviewRequest) => {
-      const out = measured(request);
-      out.manualCompaction!.lastMessageId = 'tail';
-      return out;
-    });
-    await expect(apply()).rejects.toMatchObject({ code: Code.FailedPrecondition });
-    preview.mockImplementationOnce((request: PreviewRequest) =>
-      create(ContextEstimateSchema, {
-        ...reply(request),
-        manualCompaction: create(ManualCompactionSchema),
-      }),
-    );
-    expect(await apply()).toEqual({ applied: false, reason: 'nothing_to_compact' });
-    expect(await readBranch()).toHaveLength(0);
+
+  it('writes nothing for a stale boundary, a failed request or an empty answer', async () => {
+    await expect(apply('not-in-history')).rejects.toMatchObject({ code: Code.Aborted });
+    await expect(apply('reply')).rejects.toMatchObject({ code: Code.Aborted });
+    chat.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(apply()).rejects.toThrow('unavailable');
+    chat.mockResolvedValueOnce();
+    await expect(apply()).rejects.toMatchObject({ code: Code.Unavailable });
+    expect(await groups()).toHaveLength(0);
+    expect(await members()).toEqual([]);
   });
+
   it('blocks a stale legacy browser while preserving legacy compression on old topics', async () => {
     const legacy = () =>
       new CompressionRepository(db, caller.userId).createCompressionGroup({

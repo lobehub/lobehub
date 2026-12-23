@@ -24,6 +24,7 @@ import {
   AcquireResponseSchema,
   type CommitRequest,
   CommitResponseSchema,
+  HistoryBaselineSchema,
   ModelResultSchema,
   RecoveryDeltaSchema,
   type StreamModelRequest,
@@ -39,6 +40,7 @@ import { scheduleWait } from './deadlines';
 import { connection, records } from './execution';
 import { readTool } from './execution/toolRequests';
 import { releaseWait, waitDigest } from './execution/waits';
+import { readHistory } from './historySnapshot';
 import { turnHistory } from './loadSpine';
 import { releasePrefix } from './modelInput';
 import { closeIfRevoked, writeOutcome } from './outcome';
@@ -62,7 +64,9 @@ import {
 import {
   assertStillAuthorized,
   controlledTurn,
+  lockBranch,
   readCommands,
+  readTurn,
   saveOwnership,
   withLockedTurn,
   writeState,
@@ -206,12 +210,13 @@ export class TurnStore {
             .filter((item) => item.kind === 'system')
             .map((item) => item.text)
             .join('\n\n') ?? state.systemRole;
+        const history = state.external
+          ? undefined
+          : await hostPhase('history.load', () => turnHistory(turn, plan));
         const input = create(StreamModelRequestSchema, {
           attemptId: attemptIdFor(claimId),
           epoch: BigInt(epoch),
-          messages: state.external
-            ? []
-            : (await hostPhase('history.load', () => turnHistory(turn, plan))).messages,
+          messages: history?.messages ?? [],
           model: plan?.route?.model ?? row.model,
           provider: plan?.route?.provider ?? row.provider,
           systemRole,
@@ -277,6 +282,8 @@ export class TurnStore {
           acceptedSeq: BigInt(state.acceptedSeq),
           agentId: row.agentId,
           assistantMessageId: state.assistantMessageId,
+          baseline: turn.history?.digest,
+          coveredIds: history?.covered,
           epoch: input.epoch,
           historyRev: BigInt(state.historyRev),
           messages: input.messages,
@@ -334,6 +341,18 @@ export class TurnStore {
         response.plan = plan;
         response.invalidateFrom =
           request.versions?.route !== plan.versions.route ? 'route' : 'policy';
+      }
+      // A worker that names its snapshot can replace it with the current one.
+      if (request.baseline && turn.history && turn.history.digest !== request.baseline) {
+        const { messages, covered } = await readHistory(turn.db, row.id, turn.history);
+        response.history = toBinary(
+          HistoryBaselineSchema,
+          create(HistoryBaselineSchema, {
+            coveredIds: covered,
+            digest: turn.history.digest,
+            messages,
+          }),
+        );
       }
       if (request.lastApplied < BigInt(state.acceptedSeq)) {
         response.commands = await readCommands(turn, request.lastApplied);
@@ -493,6 +512,35 @@ export class TurnStore {
     const reserved = await this.locked(input.turnId, (turn) => reserveAttempt(turn, input));
     if (!reserved) throw new PlanChanged();
     return reserved;
+  }
+
+  /** A look at the turn without holding it. */
+  read(turnId: string) {
+    return readTurn(this.db, this.deployment, turnId);
+  }
+
+  /** Change the stored conversation of a running step. Lock the conversation
+   * before the operation, in the order every other writer of both uses. */
+  async rewrite<T>(
+    input: Pick<StreamModelRequest, 'epoch' | 'turnId'>,
+    callback: (turn: LockedTurn) => Promise<T>,
+  ) {
+    return this.db.transaction(async (tx) => {
+      const db = tx as unknown as LobeChatDatabase;
+      await lockBranch(db, input.turnId);
+      const turn = await readTurn(db, this.deployment, input.turnId, true);
+      assertEpoch(turn.state, input.epoch);
+      if (turn.row.status !== 'running' || turn.state.stopRequested) fenced();
+      await assertStillAuthorized(turn);
+      return callback(turn);
+    });
+  }
+
+  /** Put a compacted conversation in place of the one this turn runs on. The
+   * worker picks it up with its next Sync, a successor with its Acquire. */
+  async replaceHistory(turn: LockedTurn, history: Parameters<typeof refreshPlan>[4]) {
+    await refreshPlan(turn, this.deployment, undefined, undefined, history);
+    await writeState(turn, { ...turn.state, inputDigest: undefined });
   }
 
   async commit(request: CommitRequest) {
