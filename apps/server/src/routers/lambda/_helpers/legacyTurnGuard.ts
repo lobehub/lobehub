@@ -1,7 +1,8 @@
+import { runsExternalAgent } from '@lobechat/const';
 import type { ChatTopicMetadata, SendMessageGatewayHandoff } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
-import type { AgentModel } from '@/database/models/agent';
+import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 
@@ -43,26 +44,43 @@ export function assertLegacyOperation(operation: {
   if (operation.metadata?.loop || operation.id.startsWith('op_go_')) requiresGateway();
 }
 
+type AgentReader = Pick<AgentModel, 'getAgentToolPolicy'>;
+
+/**
+ * Whether the previous engine may write into a conversation of this agent. An
+ * external agent always runs there, also in a topic bound to Go.
+ */
+export const legacyRunsAgent = async (agentModel: AgentReader, agentId?: string | null) =>
+  !!agentId && runsExternalAgent(await agentModel.getAgentToolPolicy(agentId));
+
 export async function assertLegacyNewTopic(
-  agentModel: Pick<AgentModel, 'getAgentToolPolicy'>,
+  agentModel: AgentReader,
   agentId?: string | null,
   pending?: Omit<PendingSend, 'agentId'>,
 ) {
-  if (
-    agentId &&
-    (await agentModel.getAgentToolPolicy(agentId))?.chatConfig?.newTopicHarness === 'go-v1'
-  )
+  if (!agentId) return;
+  const agent = await agentModel.getAgentToolPolicy(agentId);
+  if (agent?.chatConfig?.newTopicHarness === 'go-v1' && !runsExternalAgent(agent))
     requiresGateway({ ...pending, agentId });
 }
 
 /** Old clients can also append directly through createMessage or a batch. */
 export async function assertLegacyMessageTargets(
   ctx: { db: LobeChatDatabase; userId: string; workspaceId?: string | null },
-  topicIds: string[],
+  targets: { agentId?: string | null; topicId: string }[],
 ) {
-  if (!topicIds.length) return;
-  const topics = await new TopicModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined).findByIds([
-    ...new Set(topicIds),
+  if (!targets.length) return;
+  const workspaceId = ctx.workspaceId ?? undefined;
+  const topics = await new TopicModel(ctx.db, ctx.userId, workspaceId).findByIds([
+    ...new Set(targets.map((target) => target.topicId)),
   ]);
-  for (const topic of topics) assertLegacyTopic(topic.metadata);
+  const agentModel = new AgentModel(ctx.db, ctx.userId, workspaceId);
+  for (const topic of topics) {
+    if (topic.metadata?.harness !== 'go-v1') continue;
+    const agentIds = targets
+      .filter((target) => target.topicId === topic.id)
+      .map((target) => target.agentId ?? topic.agentId);
+    for (const agentId of new Set(agentIds))
+      if (!(await legacyRunsAgent(agentModel, agentId))) assertLegacyTopic(topic.metadata);
+  }
 }

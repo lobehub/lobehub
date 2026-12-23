@@ -247,7 +247,14 @@ export const messageRouter = router({
         op.type === 'createMessage' && op.message.topicId ? [op.message.topicId] : [],
       );
       await assertCreatorTopicTargets(guardCtx(ctx), createdTopicIds);
-      await assertLegacyMessageTargets(guardCtx(ctx), createdTopicIds);
+      await assertLegacyMessageTargets(
+        guardCtx(ctx),
+        operations.flatMap((op) =>
+          op.type === 'createMessage' && op.message.topicId
+            ? [{ agentId: op.message.agentId, topicId: op.message.topicId }]
+            : [],
+        ),
+      );
 
       return ctx.messageService.batchMutate(operations);
     }),
@@ -391,7 +398,9 @@ export const messageRouter = router({
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
         await assertCreatorTopicTargets(guardCtx(ctx), [input.topicId]);
-        await assertLegacyMessageTargets(guardCtx(ctx), [input.topicId]);
+        await assertLegacyMessageTargets(guardCtx(ctx), [
+          { agentId: resolved.agentId, topicId: input.topicId },
+        ]);
       }
 
       // Create message with the resolved agentId. The input is passthrough, so

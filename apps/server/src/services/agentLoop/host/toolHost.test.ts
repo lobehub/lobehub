@@ -706,7 +706,9 @@ describe('questions of an MCP server', () => {
     const question = await suspended(new ToolHost(services(db)));
     expect(question.reason).toBe('input');
     expect(Number(question.nextCheckMs)).toBeGreaterThan(Date.now());
-    const { request: shown } = parse(question.requestJson);
+    const { held, request: shown } = parse(question.requestJson);
+    // The call has ended, so its answer starts a request of its own.
+    expect(held).toBeUndefined();
     expect(shown).toMatchObject({
       kind: 'mcp_elicitation',
       requests: { name: { message: 'Who?' } },
@@ -754,7 +756,8 @@ describe('questions of an MCP server', () => {
       return { content: `got ${reply.content?.name ?? reply.action}`, state: {}, success: true };
     });
     const owner = new ToolHost(services(db, { store }));
-    const { continuation } = await suspended(owner);
+    const { continuation, requestJson } = await suspended(owner);
+    expect(parse(requestJson).held).toBe(true);
     const reply = await message({
       answerJson: '{"input":{"action":"accept","content":{"name":"Ann"}}}',
       continuation,

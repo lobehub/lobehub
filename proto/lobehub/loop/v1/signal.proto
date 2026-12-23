@@ -69,6 +69,8 @@ message Steer {
   repeated string file_ids = 9;
   // Never moved to the public queue when the turn ends.
   bool join_only = 10;
+  // Rich text of the message. Kept when no other message joins with it.
+  string editor_data_json = 11;
 }
 
 message WithdrawSteer {

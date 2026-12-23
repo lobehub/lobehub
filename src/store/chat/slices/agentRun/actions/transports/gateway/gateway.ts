@@ -846,14 +846,12 @@ export class GatewayActionImpl {
       : undefined;
 
     const revision = gatewayBranchPrecondition(this.#get(), params);
-    const desktopDeviceHints = params.externalDeviceId
-      ? { deviceId: params.externalDeviceId, requireDevice: true }
-      : await resolveDesktopDeviceHints(
-          executionContext.agentId,
-          executionContext.topicId
-            ? topicSelectors.getTopicById(executionContext.topicId)(this.#get())
-            : undefined,
-        );
+    const desktopDeviceHints = await resolveDesktopDeviceHints(
+      executionContext.agentId,
+      executionContext.topicId
+        ? topicSelectors.getTopicById(executionContext.topicId)(this.#get())
+        : undefined,
+    );
     const userInterventionConfig = resolveUserInterventionConfig();
 
     if (abortSignal?.aborted && !precreatedResult) {

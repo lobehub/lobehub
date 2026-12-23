@@ -9,7 +9,14 @@ import { z } from 'zod';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { requireWorkspaceRoleWhenScoped } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { router } from '@/libs/trpc/lambda';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
+import {
+  answerQuestion,
+  isTurnQuestion,
+  listQuestions,
+} from '@/server/services/agentLoop/turn/questions';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import {
   cancelClientMcpStep,
@@ -57,6 +64,7 @@ const identitySchema = z.object({
   toolCallId: z.string().min(1),
   toolMessageId: z.string().optional(),
 });
+const itemIdSchema = z.union([z.string().uuid(), z.string().max(1024).refine(isTurnQuestion)]);
 const responseSchema = z
   .object({
     action: z.enum(['accept', 'decline', 'cancel']),
@@ -122,8 +130,12 @@ export const mcpElicitationRouter = router({
     return null;
   }),
   recover: writeProcedure
-    .input(z.object({ itemId: z.string().uuid() }))
-    .mutation(({ ctx, input }) => recoverMcpElicitationResume(ctx.mcpElicitation, input.itemId)),
+    .input(z.object({ itemId: itemIdSchema }))
+    .mutation(async ({ ctx, input }) => {
+      // An answer reaches the Go engine before the user is told so.
+      if (isTurnQuestion(input.itemId)) return;
+      return recoverMcpElicitationResume(ctx.mcpElicitation, input.itemId);
+    }),
   beginProducer: writeProcedure
     .input(
       z.object({
@@ -228,18 +240,24 @@ export const mcpElicitationRouter = router({
   pending: procedure
     .input(z.object({ topicId: z.string(), threadId: z.string().nullable().optional() }))
     .query(async ({ input, ctx }): Promise<PendingMcpElicitation[]> => {
-      return ctx.mcpElicitation.invocations.listPending(input.topicId, input.threadId);
+      const [pending, asked] = await Promise.all([
+        ctx.mcpElicitation.invocations.listPending(input.topicId, input.threadId),
+        readLoopDeployment() ? listQuestions(turnServices(ctx.serverDB), ctx, input) : [],
+      ]);
+      return [...pending, ...asked];
     }),
   resolve: writeProcedure
     .input(
       z.object({
-        itemId: z.string().uuid(),
+        itemId: itemIdSchema,
         resolutionRequestId: z.string().uuid(),
         responses: z.record(z.string(), responseSchema),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       try {
+        if (isTurnQuestion(input.itemId))
+          return await answerQuestion(turnServices(ctx.serverDB), ctx, input);
         const { prior } = await ctx.mcpElicitation.claim(
           input.itemId,
           input.resolutionRequestId,

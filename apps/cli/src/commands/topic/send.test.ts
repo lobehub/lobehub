@@ -173,17 +173,16 @@ describe('lh topic send', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
-  it('refuses groups and attempts a non-superseding direct send for a full queue', async () => {
+  it('refuses a group conversation and a full queue', async () => {
     client.topic.getTopicDetail.query.mockResolvedValueOnce({ agentId: null, groupId: 'grp-1' });
     await run('topic', 'send', 'tpc-group', '-c', 'hello');
     expect(client.agentSteerQueue.append.mutate).not.toHaveBeenCalled();
 
     client.agentSteerQueue.append.mutate.mockResolvedValueOnce({ queued: false, reason: 'full' });
     await run('topic', 'send', 'tpc-target', '-c', 'hello');
-    expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ supersedeLiveRun: false }),
-    );
-    expect(exit).toHaveBeenCalledTimes(1);
+    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+
+    expect(exit).toHaveBeenCalledTimes(2);
   });
 
   it('passes the relay-limit refusal through to the agent', async () => {

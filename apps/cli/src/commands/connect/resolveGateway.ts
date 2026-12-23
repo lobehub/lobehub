@@ -15,7 +15,10 @@ import {
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { redactUrlCredentials } from '../../doctor/redact';
 
-/** Resolve one mode for the lifetime of this process, including restored workspace shares. */
+/**
+ * The device gateway this process connects to, for its lifetime and including restored workspace
+ * shares, and whether it also connects to the Go gateway.
+ */
 export const resolveConnectGateway = async ({
   gatewayEngine,
   info,
@@ -31,27 +34,22 @@ export const resolveConnectGateway = async ({
 }) => {
   const engine = gatewayEngine ?? process.env.LOBEHUB_DEVICE_GATEWAY_ENGINE;
   const loop = !!engine && isLoopDeviceGateway(engine);
-  if (loop && (override || managedUrl))
+  if (loop && managedUrl)
     throw new Error(
-      'Go gateway discovery needs an account and cannot be combined with --gateway or --managed',
+      'The Go gateway needs an account and cannot be combined with --managed. Unset LOBEHUB_DEVICE_GATEWAY_ENGINE or remove --gateway-engine.',
     );
-  // A ticket is issued after registration. Until then there is no gateway address to dial.
-  const gateway = loop
-    ? ({ endpoint: { source: 'server', url: serverUrl }, ok: true } as const)
-    : managedUrl
-      ? ({ endpoint: { source: 'override', url: managedUrl }, ok: true } as const)
-      : await resolveCliDeviceGateway({ override, serverUrl });
+  const gateway = managedUrl
+    ? ({ endpoint: { source: 'override', url: managedUrl }, ok: true } as const)
+    : await resolveCliDeviceGateway({ override, serverUrl });
   if (!gateway.ok) {
     const { detail, fix } = describeDeviceGatewayFailure(gateway, serverUrl);
     throw new Error(`${detail} ${fix}`);
   }
   const { endpoint } = gateway;
-  const description = loop
-    ? 'Go gateway (authenticated discovery)'
-    : managedUrl
-      ? `${redactUrlCredentials(endpoint.url)} (${MANAGED_GATEWAY_ENV})`
-      : describeDeviceGateway(endpoint);
-  if (!loop && !managedUrl && rememberGatewayOverride(serverUrl, endpoint))
+  const description = managedUrl
+    ? `${redactUrlCredentials(endpoint.url)} (${MANAGED_GATEWAY_ENV})`
+    : describeDeviceGateway(endpoint);
+  if (!managedUrl && rememberGatewayOverride(serverUrl, endpoint))
     info(
       `Saved ${redactUrlCredentials(endpoint.url)} as the device gateway for ${deviceGatewayServerKey(serverUrl) ?? 'this server'}. Later runs use it ahead of the server's own address.`,
     );
@@ -62,22 +60,18 @@ export const resolveConnectGateway = async ({
 export const createLoopGatewayOptions = ({
   externalOnly,
   getAuth,
-  getFreshMainToken,
-  loop,
+  getFreshAccountToken,
 }: {
   externalOnly?: boolean;
   getAuth: () => LoopDeviceCredential;
-  getFreshMainToken: () => Promise<string | undefined>;
-  loop: boolean;
+  getFreshAccountToken: () => Promise<string | undefined>;
 }) => {
-  const issueLoopTicket: IssueLoopDeviceTicket | undefined = loop
-    ? async (id, workspace) => {
-        if (getAuth().tokenType === 'jwt' && !(await getFreshMainToken()))
-          throw new Error('No current account token for device ticket');
-        return requestLoopTicket(getAuth(), { deviceId: id, kind: 'device' }, workspace);
-      }
-    : undefined;
-  const localTools = loop && !externalOnly;
+  const issueLoopTicket: IssueLoopDeviceTicket = async (id, workspace) => {
+    if (getAuth().tokenType === 'jwt' && !(await getFreshAccountToken()))
+      throw new Error('No current account token for device ticket');
+    return requestLoopTicket(getAuth(), { deviceId: id, kind: 'device' }, workspace);
+  };
+  const localTools = !externalOnly;
   return {
     issueLoopTicket,
     loopDirectoryV1: localTools,

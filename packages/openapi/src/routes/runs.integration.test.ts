@@ -326,7 +326,7 @@ describe('run protocol negotiation', () => {
     expect(modelCall).not.toHaveBeenCalled();
   });
 
-  it('keeps an authorized Go operation readable but refuses legacy controls, queue and stream', async () => {
+  it('keeps an authorized Go operation readable but refuses legacy interventions and stream', async () => {
     const topicId = 'tpc_bound_operation';
     const id = 'op_go_860b5642e5a04b7e9c117516831b81d3';
     await db.delete(agentOperations).where(eq(agentOperations.id, id));
@@ -343,11 +343,8 @@ describe('run protocol negotiation', () => {
     });
     expect((await request('/' + id)).status).toBe(200);
     expect((await request('/' + id + '/interventions')).status).toBe(412);
-    expect((await request('/' + id + '/messages')).status).toBe(412);
-    expect(
-      (await request('/' + id + '/messages', { body: { content: 'Follow-up' }, method: 'POST' }))
-        .status,
-    ).toBe(412);
+    // Not refused: it reaches the queue, which this suite has no Redis for.
+    expect((await request('/' + id + '/messages')).status).toBe(503);
     expect((await request('/' + id + '/events')).status).toBe(412);
     expect((await request('/' + id + '/events', { as: STRANGER })).status).toBe(404);
     expect(modelCall).not.toHaveBeenCalled();

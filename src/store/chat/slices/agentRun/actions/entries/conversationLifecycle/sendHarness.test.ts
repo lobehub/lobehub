@@ -6,53 +6,7 @@ import { topicService } from '@/services/topic';
 import * as agentStore from '@/store/agent';
 import type { ChatStore } from '@/store/chat/store';
 
-import {
-  acceptsGatewayHandoff,
-  externalLoopDevice,
-  resolveComposerRuntime,
-  resolveSendHarness,
-} from './sendHarness';
-
-describe('external CLI loop selection', () => {
-  it('pins the configured device or this desktop and never picks a device for an ordinary model', () => {
-    expect(externalLoopDevice({ boundDeviceId: 'pinned' }, 'claude-code', 'desktop')).toEqual({
-      deviceId: 'pinned',
-      unsupported: false,
-    });
-    expect(
-      externalLoopDevice({ heterogeneousProvider: { type: 'claude-code' } }, 'external', 'desktop'),
-    ).toEqual({ deviceId: 'desktop', unsupported: false });
-    expect(externalLoopDevice(undefined, 'model', 'desktop')).toBeUndefined();
-  });
-  it('routes a signed-in desktop CLI through Go and never uses the current computer for a workspace', () => {
-    const desktop = {
-      model: 'codex',
-      go: true,
-      desktopId: 'local',
-      isGatewayMode: true,
-      isWorkspaceAgent: false,
-    };
-    expect(resolveComposerRuntime(desktop)).toMatchObject({
-      external: { deviceId: 'local', unsupported: false },
-      runtimeType: 'gateway',
-    });
-    expect(resolveComposerRuntime({ ...desktop, workspaceScoped: true })).toMatchObject({
-      external: { unsupported: true },
-      runtimeType: 'gateway',
-    });
-    expect(resolveComposerRuntime({ ...desktop, go: false }).external).toBeUndefined();
-  });
-  it.each([
-    { executionTarget: 'device' as const },
-    { executionTarget: 'sandbox' as const },
-    { executionTarget: 'none' as const },
-    { heterogeneousProvider: { type: 'claude-code' as const, command: 'private' } },
-    { heterogeneousProvider: { type: 'claude-code' as const, authMode: 'api' as const } },
-    { heterogeneousProvider: { type: 'claude-code' as const, env: { TOKEN: 'private' } } },
-  ])('blocks unsupported targets and launch overrides before dispatch', (agency) => {
-    expect(externalLoopDevice(agency, 'claude-code', 'desktop')?.unsupported).toBe(true);
-  });
-});
+import { acceptsGatewayHandoff, resolveSendHarness } from './sendHarness';
 
 const context = { agentId: 'a', scope: 'main' as const, topicId: 't' };
 const bound = { id: 't', metadata: { harness: 'go-v1' } } as ChatTopic;
@@ -116,6 +70,26 @@ describe('resolveSendHarness', () => {
     } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
     expect(await resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
       go: true,
+      unavailable: false,
+    });
+  });
+
+  // Such an agent decides its own steps: the previous engine runs it everywhere.
+  it.each([
+    { agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } },
+    { model: 'codex' },
+  ])('keeps an external agent on the previous engine: %j', async (agent) => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
+    vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
+      agentMap: { a: { ...agent, chatConfig: { newTopicHarness: 'go-v1' } } },
+    } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
+    expect(await resolveSendHarness(store(), { ...context, topicId: null })).toMatchObject({
+      go: false,
+      unavailable: false,
+    });
+    expect(await resolveSendHarness(store(bound), context)).toEqual({
+      boundTopic: bound,
+      go: false,
       unavailable: false,
     });
   });

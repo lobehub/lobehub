@@ -28,6 +28,11 @@ export interface ToolReplyMetadata {
 /** `Deferred.request_json`. */
 export interface DeferredRequest {
   anchors?: MemberAnchor[];
+  /**
+   * The tool still runs while the user is asked. Its answer ends the call as any
+   * tool does, so the next model request also takes what the user sent meanwhile.
+   */
+  held?: true;
   metadata?: Record<string, unknown>;
   request?: McpInputRequest;
   state?: Record<string, unknown>;
@@ -76,18 +81,25 @@ export function resultEvent(
 }
 
 export function deferredEvent({
+  held,
   request,
   row,
   ...value
 }: Omit<MessageInitShape<typeof DeferredSchema>, '$typeName' | 'requestJson'> & {
+  held?: true;
   request?: McpInputRequest;
   row?: ToolRowChanges;
 }) {
   const body: DeferredRequest = {
     anchors: row?.anchors.length ? row.anchors : undefined,
+    held,
     metadata: filled(row?.metadata),
     request,
-    state: filled(row?.state),
+    // Windows ask for the question as long as this deadline is ahead.
+    state: filled({
+      ...row?.state,
+      ...(request && { mcpElicitation: { deadline: request.deadlineMs, kind: request.kind } }),
+    }),
   };
   return create(ExecuteToolEventSchema, {
     kind: { case: 'deferred', value: { ...value, requestJson: encode(filled(body)) } },

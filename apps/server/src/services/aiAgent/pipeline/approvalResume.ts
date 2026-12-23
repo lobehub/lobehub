@@ -68,6 +68,191 @@ export interface ClaimedApprovalResume {
   resumeApprovalPlugin?: MessagePluginItem;
 }
 
+export interface ValidatedApprovalDecision {
+  /** The same request already decided this row. */
+  alreadyClaimed: boolean;
+  entry: ClaimApprovalResumeInput['approvalDecisions'][number];
+  plugin: MessagePluginItem;
+  targetMessage: NonNullable<ClaimApprovalResumeInput['resumeParentMessage']>;
+}
+
+type ApprovalTargets = Pick<
+  ClaimApprovalResumeInput,
+  | 'appContext'
+  | 'approvalDecisions'
+  | 'parentMessageId'
+  | 'providedApprovalResolutionRequestId'
+  | 'providedApprovalSourceOperationId'
+  | 'resumeParentMessage'
+>;
+
+/** Checks the decisions of a request against the stored calls. Writes nothing. */
+export const validateApprovalDecisions = async (
+  messageModel: MessageModel,
+  {
+    appContext,
+    approvalDecisions,
+    parentMessageId,
+    providedApprovalResolutionRequestId,
+    providedApprovalSourceOperationId,
+    resumeParentMessage,
+  }: ApprovalTargets,
+): Promise<{ decisions: ValidatedApprovalDecision[]; sourceOperationId?: string }> => {
+  // Load and validate EVERY decision before applying any of them. The apply
+  // step writes per entry, so validating inline would leave a rejected batch
+  // half-persisted — some tools already marked approved with no run to
+  // execute them.
+  const validatedDecisions: ValidatedApprovalDecision[] = [];
+
+  for (const decisionEntry of approvalDecisions) {
+    // The single-decision form validated `parentMessageId` (the op-level
+    // resume anchor) as the target tool message. In the batch form each
+    // decision names its own tool message, so load and validate per entry —
+    // the op-level anchor is only one of them.
+    const targetMessage =
+      decisionEntry.parentMessageId === parentMessageId
+        ? resumeParentMessage
+        : await messageModel.findById(decisionEntry.parentMessageId);
+
+    if (!targetMessage) {
+      throw new Error(`resumeApproval: tool message not found: ${decisionEntry.parentMessageId}`);
+    }
+    if (targetMessage.role !== 'tool') {
+      throw new Error(
+        `resumeApproval.parentMessageId must point at a role='tool' message, got role='${targetMessage.role}'`,
+      );
+    }
+    if (targetMessage.topicId !== appContext?.topicId) {
+      throw new Error('appContext.topicId does not match approval target message');
+    }
+
+    const plugin = await messageModel.findMessagePlugin(decisionEntry.parentMessageId);
+    if (!plugin) {
+      throw new Error(
+        `resumeApproval: no plugin row for tool message ${decisionEntry.parentMessageId}`,
+      );
+    }
+    if (plugin.toolCallId && plugin.toolCallId !== decisionEntry.toolCallId) {
+      throw new Error(
+        `resumeApproval.toolCallId mismatch for message ${decisionEntry.parentMessageId}: ` +
+          `stored=${plugin.toolCallId}, requested=${decisionEntry.toolCallId}`,
+      );
+    }
+    const expectedStatus = decisionEntry.decision === 'approved' ? 'approved' : 'rejected';
+    const alreadyClaimed =
+      plugin.intervention?.status === expectedStatus &&
+      Boolean(providedApprovalResolutionRequestId) &&
+      plugin.intervention.resolutionRequestId === providedApprovalResolutionRequestId;
+    if (plugin.intervention?.status !== 'pending' && !alreadyClaimed) {
+      throw new HumanApprovalAlreadyResolvedError(decisionEntry.parentMessageId);
+    }
+
+    validatedDecisions.push({ alreadyClaimed, entry: decisionEntry, plugin, targetMessage });
+  }
+
+  // A batch resume executes every approved tool as ONE `call_tools_batch`
+  // under ONE assistant anchor and continues the LLM once. That is only
+  // meaningful when the calls actually came from the same assistant turn.
+  // The client scopes its selection, but a stale or hand-built request could
+  // mix an abandoned approval from an earlier turn into this one — which
+  // would run an unrelated tool and fold its result into a turn it does not
+  // belong to. Reject rather than silently anchoring on whichever entry came
+  // first.
+  const approvalOwnerIds = new Set(
+    validatedDecisions.map(({ targetMessage }) => targetMessage.parentId ?? '(none)'),
+  );
+  if (approvalOwnerIds.size > 1) {
+    throw new Error(
+      `resumeApprovals must resolve one assistant turn, got ${approvalOwnerIds.size} owners: ` +
+        [...approvalOwnerIds].join(', '),
+    );
+  }
+
+  if (!validatedDecisions.length) return { decisions: [] };
+
+  const sourceOperationIds = new Set(
+    validatedDecisions
+      .map(({ plugin }) => plugin.intervention?.operationId)
+      .filter((id): id is string => typeof id === 'string' && !!id),
+  );
+  if (
+    sourceOperationIds.size > 1 ||
+    (providedApprovalSourceOperationId &&
+      (sourceOperationIds.size !== 1 || !sourceOperationIds.has(providedApprovalSourceOperationId)))
+  ) {
+    throw new Error('Approval targets do not match the authoritative parked operation');
+  }
+  return {
+    decisions: validatedDecisions,
+    sourceOperationId: providedApprovalSourceOperationId ?? [...sourceOperationIds][0],
+  };
+};
+
+/** The same for the answer to a call that only a person can complete. */
+export const validateToolResultResume = async (
+  messageModel: MessageModel,
+  {
+    providedApprovalResolutionRequestId,
+    providedApprovalSourceOperationId,
+    resumeParentMessage,
+    resumeToolResult,
+  }: Omit<ApprovalTargets, 'approvalDecisions'> & {
+    resumeToolResult: NonNullable<ClaimApprovalResumeInput['resumeToolResult']>;
+  },
+) => {
+  if (!resumeParentMessage) {
+    throw new Error('resumeToolResult requires parentMessageId to point at a tool message');
+  }
+  if (resumeParentMessage.role !== 'tool') {
+    throw new Error(
+      `resumeToolResult.parentMessageId must point at a role='tool' message, got role='${resumeParentMessage.role}'`,
+    );
+  }
+
+  const resumeToolResultPlugin = await messageModel.findMessagePlugin(
+    resumeToolResult.parentMessageId,
+  );
+  if (!resumeToolResultPlugin) {
+    throw new Error(
+      `resumeToolResult: no plugin row for tool message ${resumeToolResult.parentMessageId}`,
+    );
+  }
+  if (
+    resumeToolResultPlugin.toolCallId &&
+    resumeToolResultPlugin.toolCallId !== resumeToolResult.toolCallId
+  ) {
+    throw new Error(
+      `resumeToolResult.toolCallId mismatch for message ${resumeToolResult.parentMessageId}: ` +
+        `stored=${resumeToolResultPlugin.toolCallId}, requested=${resumeToolResult.toolCallId}`,
+    );
+  }
+  const skipped = resumeToolResult.outcome === 'skipped';
+  const expectedToolResultStatus = skipped ? 'rejected' : 'approved';
+  const alreadyClaimed =
+    resumeToolResultPlugin.intervention?.status === expectedToolResultStatus &&
+    Boolean(providedApprovalResolutionRequestId) &&
+    resumeToolResultPlugin.intervention.resolutionRequestId ===
+      providedApprovalResolutionRequestId &&
+    (!skipped || resumeToolResultPlugin.intervention.skipped === true);
+  if (resumeToolResultPlugin.intervention?.status !== 'pending' && !alreadyClaimed) {
+    throw new HumanApprovalAlreadyResolvedError(resumeToolResult.parentMessageId);
+  }
+  const toolResultSourceOperationId = resumeToolResultPlugin.intervention?.operationId;
+  if (
+    providedApprovalSourceOperationId &&
+    toolResultSourceOperationId !== providedApprovalSourceOperationId
+  ) {
+    throw new Error('Approval target does not match the authoritative parked operation');
+  }
+  return {
+    alreadyClaimed,
+    plugin: resumeToolResultPlugin,
+    sourceOperationId:
+      providedApprovalSourceOperationId ?? toolResultSourceOperationId ?? undefined,
+    targetMessage: resumeParentMessage,
+  };
+};
+
 /**
  * Stages 2.6 + 2.7 of {@link AiAgentService.execAgent}.
  *
@@ -121,96 +306,13 @@ export const claimApprovalResume = async (
   let approvalSourceOperationId: string | undefined;
   let approvalSourceToolMessageIds: string[] = [];
 
-  // Load and validate EVERY decision before applying any of them. The apply
-  // step writes per entry, so validating inline would leave a rejected batch
-  // half-persisted — some tools already marked approved with no run to
-  // execute them.
-  const validatedDecisions: {
-    alreadyClaimed: boolean;
-    entry: (typeof approvalDecisions)[number];
-    plugin: MessagePluginItem;
-    targetMessage: NonNullable<typeof resumeParentMessage>;
-  }[] = [];
-
-  for (const decisionEntry of approvalDecisions) {
-    // The single-decision form validated `parentMessageId` (the op-level
-    // resume anchor) as the target tool message. In the batch form each
-    // decision names its own tool message, so load and validate per entry —
-    // the op-level anchor is only one of them.
-    const targetMessage =
-      decisionEntry.parentMessageId === parentMessageId
-        ? resumeParentMessage
-        : await deps.messageModel.findById(decisionEntry.parentMessageId);
-
-    if (!targetMessage) {
-      throw new Error(`resumeApproval: tool message not found: ${decisionEntry.parentMessageId}`);
-    }
-    if (targetMessage.role !== 'tool') {
-      throw new Error(
-        `resumeApproval.parentMessageId must point at a role='tool' message, got role='${targetMessage.role}'`,
-      );
-    }
-    if (targetMessage.topicId !== appContext?.topicId) {
-      throw new Error('appContext.topicId does not match approval target message');
-    }
-
-    const plugin = await deps.messageModel.findMessagePlugin(decisionEntry.parentMessageId);
-    if (!plugin) {
-      throw new Error(
-        `resumeApproval: no plugin row for tool message ${decisionEntry.parentMessageId}`,
-      );
-    }
-    if (plugin.toolCallId && plugin.toolCallId !== decisionEntry.toolCallId) {
-      throw new Error(
-        `resumeApproval.toolCallId mismatch for message ${decisionEntry.parentMessageId}: ` +
-          `stored=${plugin.toolCallId}, requested=${decisionEntry.toolCallId}`,
-      );
-    }
-    const expectedStatus = decisionEntry.decision === 'approved' ? 'approved' : 'rejected';
-    const alreadyClaimed =
-      plugin.intervention?.status === expectedStatus &&
-      Boolean(providedApprovalResolutionRequestId) &&
-      plugin.intervention.resolutionRequestId === providedApprovalResolutionRequestId;
-    if (plugin.intervention?.status !== 'pending' && !alreadyClaimed) {
-      throw new HumanApprovalAlreadyResolvedError(decisionEntry.parentMessageId);
-    }
-
-    validatedDecisions.push({ alreadyClaimed, entry: decisionEntry, plugin, targetMessage });
-  }
-
-  // A batch resume executes every approved tool as ONE `call_tools_batch`
-  // under ONE assistant anchor and continues the LLM once. That is only
-  // meaningful when the calls actually came from the same assistant turn.
-  // The client scopes its selection, but a stale or hand-built request could
-  // mix an abandoned approval from an earlier turn into this one — which
-  // would run an unrelated tool and fold its result into a turn it does not
-  // belong to. Reject rather than silently anchoring on whichever entry came
-  // first.
-  const approvalOwnerIds = new Set(
-    validatedDecisions.map(({ targetMessage }) => targetMessage.parentId ?? '(none)'),
+  const { decisions: validatedDecisions, sourceOperationId } = await validateApprovalDecisions(
+    deps.messageModel,
+    input,
   );
-  if (approvalOwnerIds.size > 1) {
-    throw new Error(
-      `resumeApprovals must resolve one assistant turn, got ${approvalOwnerIds.size} owners: ` +
-        [...approvalOwnerIds].join(', '),
-    );
-  }
 
   if (validatedDecisions.length > 0) {
-    const sourceOperationIds = new Set(
-      validatedDecisions
-        .map(({ plugin }) => plugin.intervention?.operationId)
-        .filter((id): id is string => typeof id === 'string' && !!id),
-    );
-    if (
-      sourceOperationIds.size > 1 ||
-      (providedApprovalSourceOperationId &&
-        (sourceOperationIds.size !== 1 ||
-          !sourceOperationIds.has(providedApprovalSourceOperationId)))
-    ) {
-      throw new Error('Approval targets do not match the authoritative parked operation');
-    }
-    approvalSourceOperationId = providedApprovalSourceOperationId ?? [...sourceOperationIds][0];
+    approvalSourceOperationId = sourceOperationId;
     approvalSourceToolMessageIds = validatedDecisions.map(({ entry }) => entry.parentMessageId);
     approvalResolutionRequestId = providedApprovalResolutionRequestId ?? `legacy_${nanoid()}`;
     const unclaimedDecisions = validatedDecisions.filter(({ alreadyClaimed }) => !alreadyClaimed);
@@ -297,52 +399,14 @@ export const claimApprovalResume = async (
 
   // 2.7. Human-answer resume — see the function doc above.
   if (resumeToolResult) {
-    if (!resumeParentMessage) {
-      throw new Error('resumeToolResult requires parentMessageId to point at a tool message');
-    }
-    if (resumeParentMessage.role !== 'tool') {
-      throw new Error(
-        `resumeToolResult.parentMessageId must point at a role='tool' message, got role='${resumeParentMessage.role}'`,
-      );
-    }
-
-    const resumeToolResultPlugin = await deps.messageModel.findMessagePlugin(
-      resumeToolResult.parentMessageId,
-    );
-    if (!resumeToolResultPlugin) {
-      throw new Error(
-        `resumeToolResult: no plugin row for tool message ${resumeToolResult.parentMessageId}`,
-      );
-    }
-    if (
-      resumeToolResultPlugin.toolCallId &&
-      resumeToolResultPlugin.toolCallId !== resumeToolResult.toolCallId
-    ) {
-      throw new Error(
-        `resumeToolResult.toolCallId mismatch for message ${resumeToolResult.parentMessageId}: ` +
-          `stored=${resumeToolResultPlugin.toolCallId}, requested=${resumeToolResult.toolCallId}`,
-      );
-    }
+    const {
+      alreadyClaimed,
+      plugin: resumeToolResultPlugin,
+      sourceOperationId: toolResultSourceOperationId,
+      targetMessage,
+    } = await validateToolResultResume(deps.messageModel, { ...input, resumeToolResult });
     const skipped = resumeToolResult.outcome === 'skipped';
-    const expectedToolResultStatus = skipped ? 'rejected' : 'approved';
-    const alreadyClaimed =
-      resumeToolResultPlugin.intervention?.status === expectedToolResultStatus &&
-      Boolean(providedApprovalResolutionRequestId) &&
-      resumeToolResultPlugin.intervention.resolutionRequestId ===
-        providedApprovalResolutionRequestId &&
-      (!skipped || resumeToolResultPlugin.intervention.skipped === true);
-    if (resumeToolResultPlugin.intervention?.status !== 'pending' && !alreadyClaimed) {
-      throw new HumanApprovalAlreadyResolvedError(resumeToolResult.parentMessageId);
-    }
-    const toolResultSourceOperationId = resumeToolResultPlugin.intervention?.operationId;
-    if (
-      providedApprovalSourceOperationId &&
-      toolResultSourceOperationId !== providedApprovalSourceOperationId
-    ) {
-      throw new Error('Approval target does not match the authoritative parked operation');
-    }
-    approvalSourceOperationId =
-      providedApprovalSourceOperationId ?? toolResultSourceOperationId ?? undefined;
+    approvalSourceOperationId = toolResultSourceOperationId;
     approvalSourceToolMessageIds = [resumeToolResult.parentMessageId];
 
     approvalResolutionRequestId = providedApprovalResolutionRequestId ?? `legacy_${nanoid()}`;
@@ -351,8 +415,7 @@ export const claimApprovalResume = async (
       : [
           {
             claimedResolutionRequestId: approvalResolutionRequestId,
-            content:
-              typeof resumeParentMessage.content === 'string' ? resumeParentMessage.content : '',
+            content: typeof targetMessage.content === 'string' ? targetMessage.content : '',
             id: resumeToolResult.parentMessageId,
             intervention: (resumeToolResultPlugin.intervention ?? {
               status: 'pending',

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { assertLegacyNewTopic, assertLegacyTopic } from './legacyTurnGuard';
+import { assertLegacyNewTopic, assertLegacyTopic, legacyRunsAgent } from './legacyTurnGuard';
 
 describe('legacy send guard before persistence', () => {
   const ids = { agentId: 'a', topicId: 't', userMessageId: 'm' };
@@ -39,5 +39,20 @@ describe('legacy send guard before persistence', () => {
     });
     getAgentToolPolicy.mockResolvedValue({});
     await expect(assertLegacyNewTopic({ getAgentToolPolicy }, 'a', ids)).resolves.toBeUndefined();
+  });
+
+  it('lets an external agent write, whatever its default and its topic say', async () => {
+    const chatConfig = { newTopicHarness: 'go-v1' };
+    for (const agent of [
+      { agencyConfig: { heterogeneousProvider: { type: 'claude-code' } }, chatConfig },
+      { chatConfig, model: 'codex' },
+    ]) {
+      const getAgentToolPolicy = vi.fn().mockResolvedValue(agent);
+      await expect(assertLegacyNewTopic({ getAgentToolPolicy }, 'a', ids)).resolves.toBeUndefined();
+      expect(await legacyRunsAgent({ getAgentToolPolicy }, 'a')).toBe(true);
+    }
+    const getAgentToolPolicy = vi.fn().mockResolvedValue({ chatConfig, model: 'gpt-5' });
+    expect(await legacyRunsAgent({ getAgentToolPolicy }, 'a')).toBe(false);
+    expect(await legacyRunsAgent({ getAgentToolPolicy })).toBe(false);
   });
 });

@@ -23,6 +23,9 @@ import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionStateTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
+import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type { AiAgentService } from '@/server/services/aiAgent';
 import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
 import {
@@ -471,6 +474,13 @@ export const dispatchClaimedAgentIntervention = async (
   } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
   const { runtimeAction } = resolution;
+  if (isTurn(runtimeAction.operationId))
+    return dispatchTurnResolution(turnServices(ctx.serverDB), resolution, {
+      actorId: ctx.userId,
+      visitor: !!ctx.shareGate,
+    }).catch((error) => {
+      throw mapDispatchError(error);
+    });
   let execution: ExecAgentResult | undefined;
   const publishedStatus = publishedStatusForRuntimeAction(runtimeAction);
   const dispatchProbe = await probeRuntimeActionDispatch(resolution, ctx);

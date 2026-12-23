@@ -26,11 +26,12 @@ import {
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
-import { announceHeldCalls, requestReviews } from './approvals';
+import { keepApproval } from '../turn/approval';
+import { announceHeldCalls, closeReviews, requestReviews } from './approvals';
 import { reportChild } from './childResult';
-import { closeReviews } from './decisions';
 import { type HostOperation, isEnded, loadOperation } from './operation';
 import { returnSteers } from './steers';
+import { announceStep } from './steps';
 import { completionReason, includesVisitor, turnState } from './turnState';
 
 /** What starts another turn. */
@@ -60,6 +61,8 @@ const keepMs = 7 * 24 * 60 * 60_000;
 const leaseMs = 60_000;
 /** Work of the previous engine that runs after the response gets this long. */
 const settleMs = 10_000;
+
+const endedKey = (turnId: string) => `ended:${turnId}`;
 
 type Step = (name: string, work: () => Promise<unknown>) => Promise<void>;
 
@@ -135,6 +138,7 @@ export class TurnEvents {
     switch (kind.case) {
       case 'approvalRequested': {
         await step('hook', () => announceHeldCalls(this.services.db, op, kind.value));
+        await keepApproval(this.services.store, op.id, kind.value.approval);
         return requestReviews(this.services.db, op, scope!, kind.value);
       }
       case 'parked': {
@@ -146,7 +150,13 @@ export class TurnEvents {
       case 'toolCancelled': {
         return this.services.cancelTools(kind.value.dispatchIds);
       }
+      case 'stepCompleted': {
+        // Go may report a step after the end. That must not replace the outcome.
+        if (await this.services.store.get(endedKey(op.id))) return;
+        return step('step', () => announceStep(this.services.db, op, scope!, kind.value));
+      }
       case 'finished': {
+        await this.services.store.set(endedKey(op.id), '1', keepMs);
         return this.finish(op, scope!, kind.value, eventId, step);
       }
     }

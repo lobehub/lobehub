@@ -74,7 +74,9 @@ export function memoryStore(): HostStore {
   };
 }
 
+let shared: HostStore | undefined;
+
 export function createHostStore(deploymentId: string): HostStore {
   const redis = getAgentRuntimeRedisClient();
-  return redis ? redisStore(redis, deploymentId) : memoryStore();
+  return redis ? redisStore(redis, deploymentId) : (shared ??= memoryStore());
 }

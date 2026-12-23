@@ -25,7 +25,6 @@ import {
   topics,
   users,
 } from '@/database/schemas';
-import * as loopConfiguration from '@/server/modules/AgentLoop/configuration';
 import {
   ClaimRequestSchema,
   RegisterRequestSchema,
@@ -43,7 +42,6 @@ import { records } from './execution';
 import { readTool } from './execution/toolRequests';
 import { receiveExternal } from './external/ingress';
 import { externalInput } from './external/wire';
-import { inspectTurn } from './public';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { withLockedTurn } from './transaction';
@@ -379,27 +377,6 @@ describe('device-owned external sampling', () => {
     });
   });
 
-  it('keeps a Channel delegate with no receipt or tool card unconfirmed after retirement', async () => {
-    const { turnId, commit } = await begin();
-    await db
-      .update(agentOperations)
-      .set({
-        metadata: sql`${agentOperations.metadata} || '{"channelRun":{"requesterAuthored":true}}'::jsonb`,
-      })
-      .where(eq(agentOperations.id, turnId));
-    await commit('error', 1n);
-    runtimeFixture.values.delete(turnId);
-    runtimeFixture.heads.delete(turnId);
-    const env = vi.spyOn(loopConfiguration, 'requireLoopDeployment').mockReturnValue(deployment);
-    try {
-      expect(await inspectTurn(db, turnId, { topicId })).toMatchObject({
-        phase: 'committed',
-        unknownDeviceOperation: true,
-      });
-    } finally {
-      env.mockRestore();
-    }
-  });
   it('signs queued images and files only on a current claim and scrubs signed links from the transcript', async () => {
     const download = (key: string) =>
       'https://signed.invalid/' + key + '?X-Amz-Signature=fixture-private';

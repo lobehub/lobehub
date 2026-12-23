@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -6,6 +6,33 @@ import { redisService } from '@/server/services/redis';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { QueuedFollowUp } from './index';
+
+const entryIds = sql<string[]>`${messages.metadata}->'loopLink'->'queuedEntryIds'`;
+const userMessagesOf = (scope: SteerQueueScope) =>
+  and(
+    eq(messages.userId, scope.userId),
+    eq(messages.topicId, scope.topicId),
+    scope.threadId ? eq(messages.threadId, scope.threadId) : isNull(messages.threadId),
+    eq(messages.role, 'user'),
+  );
+
+/** Records that the follow-ups a Go turn wrote since `start` are delivered. */
+export const confirmJoined = async (db: LobeChatDatabase, scope: SteerQueueScope, start: Date) => {
+  const joined = await db
+    .select({ ids: entryIds })
+    .from(messages)
+    .where(
+      and(
+        userMessagesOf(scope),
+        gte(messages.createdAt, start),
+        sql`jsonb_typeof(${entryIds}) = 'array'`,
+      ),
+    );
+  await redisService.steerQueue.confirmWritten(
+    scope,
+    joined.flatMap(({ ids }) => ids),
+  );
+};
 
 /** A new drain may include entries from a committed batch alongside new
  * sends. Check the individual receipts before deciding which ones to merge. */
@@ -19,19 +46,10 @@ export const unwrittenFollowUps = async (
     entries.map(({ id }) => sql`${id}`),
     sql`,`,
   );
-  const key = sql`${messages.metadata}->'loopLink'->'queuedEntryIds'`;
   const receipts = await db
-    .select({ ids: sql<string[]>`${key}` })
+    .select({ ids: entryIds })
     .from(messages)
-    .where(
-      and(
-        eq(messages.userId, scope.userId),
-        eq(messages.topicId, scope.topicId),
-        scope.threadId ? eq(messages.threadId, scope.threadId) : isNull(messages.threadId),
-        eq(messages.role, 'user'),
-        sql`jsonb_exists_any(${key}, array[${ids}]::text[])`,
-      ),
-    );
+    .where(and(userMessagesOf(scope), sql`jsonb_exists_any(${entryIds}, array[${ids}]::text[])`));
   const written = new Set(receipts.flatMap(({ ids }) => ids));
   const confirmed = entries.filter(({ id }) => written.has(id)).map(({ id }) => id);
   if (confirmed.length) await redisService.steerQueue.confirmWritten(scope, confirmed);

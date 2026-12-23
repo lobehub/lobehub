@@ -31,7 +31,10 @@ const controls = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/server/modules/AgentLoop/configuration', () => ({ requireLoopDeployment: () => ({}) }));
+vi.mock('@/server/modules/AgentLoop/configuration', () => ({
+  readLoopDeployment: () => undefined,
+  requireLoopDeployment: () => ({}),
+}));
 vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
   assertCanUseWorkspaceAgent: controls.access,
 }));
@@ -196,7 +199,10 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)(
       expect((await adopt()).messages.map((message) => message.content)).toEqual([
         expect.stringMatching(/^steer\n/),
       ]);
-      expect((await listFollowUps(scope)).map((entry) => entry.id)).toEqual(['queued', 'later']);
+      expect((await listFollowUps({ db }, scope)).map((entry) => entry.id)).toEqual([
+        'queued',
+        'later',
+      ]);
       expect(await adopt(2n, 4n)).toMatchObject({ interrupt: false, messages: [] });
       expect(await removeFollowUp(scope, 'queued')).toMatchObject({ state: 'removed' });
       expect(await removeFollowUp(scope, 'steer')).toMatchObject({ state: 'taken' });

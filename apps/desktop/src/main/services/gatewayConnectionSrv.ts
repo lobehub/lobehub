@@ -55,14 +55,8 @@ import type {
 import { registerBeforeConnect } from './gatewayDeviceRegistration';
 import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
-import {
-  describeResolutionFailure,
-  displayedEndpoint,
-  gatewayCapabilities,
-  type GatewaySession,
-  isDesktopLoopGateway,
-  loopTicketIssuer,
-} from './gatewaySession';
+import { GatewayLoopLinks } from './gatewayLoopLinks';
+import { describeResolutionFailure, type GatewaySession } from './gatewaySession';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import {
   extractUserIdFromJwt,
@@ -147,6 +141,19 @@ export default class GatewayConnectionService extends ServiceModule {
   /** Live workspace-share connections, keyed by workspaceId. */
   private workspaceClients = new Map<string, GatewayClient>();
   private workspaceTokens = new WorkspaceTokenTracker();
+  /** The Go gateway connections next to `client` and `workspaceClients`, when switched on. */
+  private readonly loopLinks = new GatewayLoopLinks({
+    bindRequests: (client, { deviceId, workspaceId }) =>
+      this.bindRequests(client, workspaceId ? { deviceId, workspaceId } : undefined),
+    getConnectionId: () => this.getConnectionId(),
+    isCurrentSession: (session) => this.isCurrentSession(session),
+    serves: () => ({ rpc: !!this.rpcHandler, tools: !!this.toolCallHandler }),
+    // Once the main connection gave up, a refresh waits for the user here, too.
+    tokenParams: () => ({
+      ...this.getTokenParams(),
+      ...(this.status === 'disconnected' && { tokenRefresher: null }),
+    }),
+  });
   /** Serializes enrollment restores per session so reconnect churn can't double-open sockets. */
   private workspaceRestoreFor: GatewaySession | null = null;
   /**
@@ -187,6 +194,10 @@ export default class GatewayConnectionService extends ServiceModule {
   /** Set token refresher function (for auth_expired handling) */
   setTokenRefresher(refresher: () => Promise<{ error?: string; success: boolean }>) {
     this.tokenRefresher = refresher;
+  }
+
+  private getTokenParams() {
+    return { logger, tokenProvider: this.tokenProvider, tokenRefresher: this.tokenRefresher };
   }
 
   /**
@@ -435,6 +446,7 @@ export default class GatewayConnectionService extends ServiceModule {
   async disconnect(): Promise<{ success: boolean }> {
     this.invalidateAttempts();
     this.session = null;
+    this.loopLinks.closeAll();
     this.connectionError = null;
 
     // A user-initiated disconnect turns the device off, so stop sampling too —
@@ -508,11 +520,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const [serverUrl, token] = await Promise.all([
       this.serverUrlProvider(),
-      resolveFreshPersonalToken({
-        logger,
-        tokenProvider: this.tokenProvider,
-        tokenRefresher: this.tokenRefresher,
-      }),
+      resolveFreshPersonalToken(this.getTokenParams()),
     ]);
     if (this.isStale(generation)) return CANCELLED;
 
@@ -528,10 +536,8 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     const userId = extractUserIdFromJwt(token, logger);
-    const loop = isDesktopLoopGateway();
-    const endpoint: DeviceGatewayResolutionWithDefault = loop
-      ? { endpoint: { source: 'server', url: serverKey }, ok: true }
-      : reuse && reuse.serverKey === serverKey && reuse.userId === userId
+    const endpoint: DeviceGatewayResolutionWithDefault =
+      reuse && reuse.serverKey === serverKey && reuse.userId === userId
         ? { endpoint: reuse.endpoint, ok: true }
         : await this.resolveEndpoint(serverUrl);
     if (this.isStale(generation)) return CANCELLED;
@@ -561,16 +567,11 @@ export default class GatewayConnectionService extends ServiceModule {
     // Share connections are only kept across a reconnect of the same login to
     // the same gateway; anything else belongs to the previous session.
     if (this.session && !this.isSameSession(this.session, session)) {
+      this.loopLinks.closeAll();
       await this.closeAllWorkspaceClients();
       if (this.isStale(generation)) return CANCELLED;
     }
     this.session = session;
-    if (loop)
-      session.issueLoopTicket = loopTicketIssuer(
-        session,
-        () => this.isCurrentSession(session),
-        () => ({ logger, tokenProvider: this.tokenProvider, tokenRefresher: this.tokenRefresher }),
-      );
 
     // Resolve the stable, user-scoped device id and register with the server
     // registry before opening the WS, so the device row exists by the time the
@@ -593,23 +594,17 @@ export default class GatewayConnectionService extends ServiceModule {
       await this.startMetricsSampler(identity.deviceId);
     }
 
-    const { GatewayClient } = await import('@lobechat/device-gateway-client');
+    const gateway = await import('@lobechat/device-gateway-client');
     if (this.isStale(generation)) return CANCELLED;
 
-    const client = new GatewayClient({
+    const client = new gateway.GatewayClient({
       channel: isDev ? 'desktop-dev' : 'desktop',
       connectionId: this.getConnectionId(),
       deviceId: this.getDeviceId(),
       gatewayUrl,
-      ...gatewayCapabilities(session, !!this.toolCallHandler, !!this.rpcHandler),
       getToken: () =>
         this.isCurrentSession(session)
-          ? resolveFreshPersonalToken({
-              expectedUserId: session.userId,
-              logger,
-              tokenProvider: this.tokenProvider,
-              tokenRefresher: this.tokenRefresher,
-            })
+          ? resolveFreshPersonalToken({ ...this.getTokenParams(), expectedUserId: session.userId })
           : Promise.resolve(null),
       logger,
       serverUrl: session.serverUrl,
@@ -620,6 +615,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     this.setupClientEvents(client);
     this.client = client;
+    this.loopLinks.ensure(gateway, session, { deviceId: this.getDeviceId() });
 
     await client.connect();
 
@@ -647,12 +643,27 @@ export default class GatewayConnectionService extends ServiceModule {
     return { error: message, errorCode: error.code, success: false };
   }
 
+  /** Route the requests of one connection; identical for every connection of this device. */
+  private bindRequests(client: GatewayClient, scope?: RpcConnectionScope) {
+    client.on('tool_call_request', (request) => {
+      this.handleToolCallRequest(request, client);
+    });
+    client.on('message_api_request', (request) => this.handleMessageApiRequest(request, client));
+
+    client.on('system_info_request', (request) => {
+      void this.handleSystemInfoRequest(client, request);
+    });
+
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
+
+    client.on('agent_run_request', (request) => {
+      this.handleAgentRunRequest(client, request, scope?.workspaceId);
+    });
+  }
+
   /**
-   * Bind the shared request handlers. All request routing (tool calls / RPCs /
-   * agent runs / system info) is identical for the personal connection and a
-   * workspace share connection; only connection lifecycle differs — a workspace
-   * scope skips global status broadcasting and refreshes its token by
-   * re-minting a workspace connect token instead of refreshing the user token.
+   * Bind a device gateway connection. A workspace scope skips global status
+   * broadcasting and re-mints its connect token instead of refreshing the user's.
    */
   private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
     if (scope) {
@@ -667,22 +678,7 @@ export default class GatewayConnectionService extends ServiceModule {
       });
     }
 
-    client.on('tool_call_request', (request) => {
-      this.handleToolCallRequest(request, client);
-    });
-
-    client.on('message_api_request', (request) => this.handleMessageApiRequest(request, client));
-
-    client.on('system_info_request', (request) => {
-      void this.handleSystemInfoRequest(client, request);
-    });
-
-    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
-
-    client.on('agent_run_request', (request) => {
-      this.handleAgentRunRequest(client, request, scope?.workspaceId);
-    });
-
+    this.bindRequests(client, scope);
     serveDeviceSessionsOf(client, scope);
 
     client.on('auth_expired', () => {
@@ -769,6 +765,7 @@ export default class GatewayConnectionService extends ServiceModule {
    * arrive on the workspace connection or the personal one — both route here.
    */
   async unenrollWorkspace(params: UnenrollWorkspaceParams): Promise<{ success: boolean }> {
+    this.loopLinks.close(params.workspaceId);
     await this.closeWorkspaceClient(params.workspaceId);
     if (this.session?.accountKey) {
       this.removePersistedWorkspaceEnrollment(this.session.accountKey, params.workspaceId);
@@ -818,17 +815,16 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const identity = await this.resolveWorkspaceDeviceIdentity(workspaceId);
 
-    const { GatewayClient } = await import('@lobechat/device-gateway-client');
+    const gateway = await import('@lobechat/device-gateway-client');
     if (!this.isCurrentSession(session)) {
       throw new Error('Device gateway session changed while opening the share connection');
     }
 
-    const client = new GatewayClient({
+    const client = new gateway.GatewayClient({
       channel: isDev ? 'desktop-dev' : 'desktop',
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
-      ...gatewayCapabilities(session, !!this.toolCallHandler, !!this.rpcHandler),
       getToken: this.workspaceTokens.createGetter({
         getClient: () => client,
         initialToken: token,
@@ -847,6 +843,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
+    this.loopLinks.ensure(gateway, session, { deviceId: identity.deviceId, workspaceId });
 
     await client.connect();
     return identity;
@@ -984,6 +981,7 @@ export default class GatewayConnectionService extends ServiceModule {
               `Workspace share ${workspaceId} was revoked while offline, clearing local enrollment`,
             );
             this.removePersistedWorkspaceEnrollment(accountKey, workspaceId);
+            this.loopLinks.close(workspaceId);
             continue;
           }
 
@@ -1242,6 +1240,8 @@ export default class GatewayConnectionService extends ServiceModule {
 
   /** The live connection on `client`'s principal, after any reconnect or re-enroll. */
   private currentClientFor(client: GatewayClient): () => GatewayClient | null {
+    const loopLink = this.loopLinks.readerFor(client);
+    if (loopLink) return loopLink;
     for (const [workspaceId, current] of this.workspaceClients) {
       if (current === client) return () => this.workspaceClients.get(workspaceId) ?? null;
     }
@@ -1532,7 +1532,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
     const session = this.session?.serverKey === serverKey ? this.session : null;
     return {
-      endpoint: displayedEndpoint(session, this.client),
+      endpoint: session ? { ...session.endpoint } : undefined,
       manualUrl: this.getSavedGatewayUrl(),
       serverUrl,
     };

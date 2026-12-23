@@ -45,6 +45,8 @@ import { branchHead } from '@/database/utils/loopBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { decideByRun } from '@/server/services/agentLoop/turn/decide';
+import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type {
   AgentExecutionParams,
   AgentExecutionResult,
@@ -556,6 +558,18 @@ export class AiAgentService {
    *   → AgentRuntimeService.createOperation(...)
    */
   async execAgent(inputParams: InternalExecAgentParams): Promise<ExecAgentResult> {
+    // A turn of the Go engine goes on by itself, so no run starts for a decision.
+    const decided = await decideByRun(
+      {
+        messageModel: this.messageModel,
+        services: () => turnServices(this.db),
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      },
+      inputParams,
+    );
+    if (decided) return decided;
+
     // An approval on a group member's tool continues that member, not the
     // conversation's supervisor (see `resolveGroupMemberApprovalContinuation`).
     const memberContinuation = await resolveGroupMemberApprovalContinuation(

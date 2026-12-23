@@ -124,6 +124,17 @@ request that goes on carries the same `dispatch_id` and `attempt`, and a new
 | `metadata` | Merge into the metadata of the row                                              |
 | `anchors`  | Tool rows to insert below the row of this call, by ID, ignoring ones that exist |
 | `request`  | The question for the user                                                       |
+| `held`     | `true` when the MCP server asked while its call is still open, see below        |
+
+`held`: the previous engine waits for this answer inside the tool call. The call
+then ends as any tool does, so the next model request also takes the messages
+the user sent meanwhile. After every other answer, the turn goes on from the
+answer alone, and its first request leaves such messages for the next one.
+
+The question is also kept in Redis until its deadline, under `question:<dispatch_id>`
+with an `id` of its own. A user lists it with `GetView` (`tool_input_required` calls
+of a turn that waits have no `request`) and answers it with `Signal(tool_input)`,
+`signal_id` `input:<resolution request>`.
 
 `MemberAnchor`: `id`, `toolCallId`, `agentId?`, `state?`, `metadata?`, and
 either `childTurnId` (its end fills the row) or `settled: true` with `content?`
@@ -158,11 +169,16 @@ so the user's route has to check it first.
 `identifier: "lobehub-internal"`. Not offered to the model. Same envelope, no
 hooks.
 
-| `api_name`              | `arguments_json`                                                                | Result                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call | `content` is the text for the model. When the archive fails it is only cut |
-| `save_generated_image`  | `{data, mimeType?}`, base64                                                     | `state_json` is `{fileId, url}`                                            |
-| `check_context_sources` | `{ids: string[]}`                                                               | `state_json` is `{revoked: string[]}`                                      |
+| `api_name`              | `arguments_json`                                                                                         | Result                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                              |
+| `save_generated_image`  | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                         |
+| `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
+| `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
+| `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
+
+`sign_device_run` is also evaluated on every request, and its answer is not kept
+here. The token must not reach a row, a log or a Trace.
 
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
@@ -208,11 +224,12 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 | `parked`             | The operation has the status in the event                                                                         | `waiting_for_human`: signals, `onComplete` hooks, task board, fee, run slot. `waiting_for_async_tool`: signals. All: run meter                            |
 | `resumed`            | The operation is `running` again                                                                                  | Takes the run slot without a limit, run meter                                                                                                             |
 | `tool_cancelled`     | The stop was decided                                                                                              | Cancels the calls on the replica that runs them, also calls that arrive later                                                                             |
+| `step_completed`     | Any step, only when `StartRequest.step_events` was set                                                            | Progress of a sub-agent on the channel of its parent, then the `afterStep` hooks. Failures are only logged. Nothing happens once `finished` was handled   |
 | `finished`           | The end is committed: operation, messages, topic, thread, usage                                                   | Result for the parent, signals, verify plan, hooks, run slot, fee, open reviews, steers back into the queue, next message, `AttachTrace` with the signals |
 
 - `parked`, `resumed` and `finished` of one turn come in order, each after the
-  previous one was confirmed. `approval_requested` and `tool_cancelled` must not
-  hold the others back.
+  previous one was confirmed. `approval_requested`, `tool_cancelled` and
+  `step_completed` must not hold the others back.
 - `Unavailable`, `DeadlineExceeded`, `Unknown` and `Internal`: send again.
   `NotFound`, `PermissionDenied` and `InvalidArgument` will not change.
 - Give a call at least 60 seconds. It goes on here when Go stops waiting, and
@@ -225,19 +242,25 @@ It is recognized by `event_id` for 7 days, and each of its steps is done once.
 - `ApprovalRequested.unknown_api`: one of the calls names an API no definition
   of the turn has.
 
+### Who asks for step events
+
+`wantsStepEvents(hooks, lineage)` of `steps.ts` gives `StartRequest.step_events`.
+Whoever starts the turn also registers its hooks in `hookDispatcher` under the
+turn ID, and stores those with a webhook in `metadata._hooks`.
+
 ### What the events read
 
 The turn ID starts with `op_go_`. These have to be stored by the first commit or
 kept up to date by Go:
 
-| Place                          | Key                                                                                                                                                                                |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent_operations`             | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger` |
-| `agent_operations.metadata`    | `_hooks`, `agentSignal`, `lineage`, `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge`    |
-| `agent_operations.app_context` | `sourceMessageId`, `scope`, `groupId`                                                                                                                                              |
-| Assistant rows                 | `metadata.operationId`                                                                                                                                                             |
-| Tool rows                      | `metadata.loopAction.dispatchId`                                                                                                                                                   |
-| `scope` of a child             | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                             |
+| Place                          | Key                                                                                                                                                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_operations`             | `status`, `completion_reason`, `error`, `model`, `provider`, `started_at`, `step_count`, `max_steps`, `force_finish`, `usage`, `cost`, `parent_operation_id`, `task_id`, `trigger`                                      |
+| `agent_operations.metadata`    | `_hooks`, `agentSignal`, `lineage` (with `progressAnchor` for a sub-agent), `timeLimit` `{deadline, timeoutMs}`, and for a group member `groupMemberBridge`. Not the hooks `sub-agent-bridge` and `group-member-bridge` |
+| `agent_operations.app_context` | `sourceMessageId`, `scope`, `groupId`                                                                                                                                                                                   |
+| Assistant rows                 | `metadata.operationId`                                                                                                                                                                                                  |
+| Tool rows                      | `metadata.loopAction.dispatchId`                                                                                                                                                                                        |
+| `scope` of a child             | `parent_turn_id`, `parent_dispatch_id`                                                                                                                                                                                  |
 
 `groupMemberBridge`: `{anchorMessageId, expectedMembers, groupToolMessageId,
 mode, onComplete, parentOperationId, threadId}`. `anchorMessageId` is

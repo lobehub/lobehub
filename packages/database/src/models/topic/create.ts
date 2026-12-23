@@ -3,6 +3,7 @@ import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { agents, topics } from '../../schemas';
+import { bindsToGo } from '../../utils/agentEngine';
 import { type BranchHead, withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
@@ -24,7 +25,7 @@ export function newTopicMetadata(
   const binding = sql<ChatTopicMetadata | null>`(
     select '{"harness":"go-v1"}'::jsonb from ${agents}
     where ${and(eq(agents.id, agentId), buildWorkspaceWhere(scope, agents))}
-      and ${agents.chatConfig}->>'newTopicHarness' = 'go-v1'
+      and ${bindsToGo}
   )`;
   return metadata
     ? sql<ChatTopicMetadata>`${JSON.stringify(metadata)}::jsonb || coalesce(${binding}, '{}'::jsonb)`

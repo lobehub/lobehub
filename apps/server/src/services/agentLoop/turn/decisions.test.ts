@@ -11,7 +11,6 @@ import {
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins } from '@/database/schemas';
 import {
-  type SignalRequest,
   SignalRequestSchema,
   SignalResponseSchema,
   SignalStatus,
@@ -20,22 +19,28 @@ import * as cards from '@/server/services/agentRuntime/abortOperationCards';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
-import { carryOutResolution, type DecisionRequest, sendDecisions } from './decisions';
-import { clean, ids, parse, scope, seed } from './host.testHelper';
-import { loadOperation } from './operation';
+import { clean, ids, parse, scope, seed } from '../host/host.testHelper';
+import { loadOperation } from '../host/operation';
+import {
+  carryOutResolution,
+  type DecidedAction,
+  type DecisionRequest,
+  sendDecisions,
+} from './decisions';
+import type { SignalInit } from './services';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
 vi.mock('@/business/server/agent-run/agentInterventionReview', { spy: true });
 
 const db = await getTestDB();
 const answered = (status = SignalStatus.ACCEPTED) =>
-  vi.fn(async (_request: SignalRequest) => create(SignalResponseSchema, { status }));
+  vi.fn(async (_init: SignalInit) => create(SignalResponseSchema, { status }));
 /** What Go receives. */
 const sent = (signal: ReturnType<typeof answered>) =>
-  signal.mock.calls.map(([request]) => {
+  signal.mock.calls.map(([init]) => {
     const { kind, signalId } = fromBinary(
       SignalRequestSchema,
-      toBinary(SignalRequestSchema, request),
+      toBinary(SignalRequestSchema, create(SignalRequestSchema, init)),
     );
     return { ...(kind.value as any), signalId };
   });
@@ -46,7 +51,7 @@ const decide = async (
 ) => {
   const operation = await loadOperation(db, ids.turn, scope as never);
   await sendDecisions(
-    { db, signal },
+    { db, report: vi.fn(), signal },
     { action, actorId: 'actor', operation, resolutionId: 'resolution', ...values },
   );
   return signal;
@@ -165,7 +170,18 @@ describe('sendDecisions', () => {
       await expect(decide(action as never, answered(status))).rejects.toBeInstanceOf(
         HumanApprovalAlreadyResolvedError,
       );
-    const stop = { terminalStatus: 'stopped', type: 'stop' } as never;
+    const card = { batchId: 'batch', operationId: ids.turn, status: 'pending' };
+    await db
+      .update(messagePlugins)
+      .set({ intervention: card as never })
+      .where(eq(messagePlugins.id, ids.tool));
+    const stop: DecidedAction = {
+      batchId: 'batch',
+      terminalStatus: 'stopped',
+      toolMessageIds: [ids.tool],
+      topicId: ids.topic,
+      type: 'stop',
+    };
     const [value] = sent(await decide(stop, answered(SignalStatus.TURN_ENDED)));
     expect(value).toMatchObject({ reason: 'user_stopped', signalId: 'decision:resolution:stop' });
     await expect(decide(stop, answered(SignalStatus.UNSPECIFIED))).rejects.toThrow('did not take');
@@ -183,7 +199,7 @@ describe('carryOutResolution', () => {
     }) as never;
   const carryOut = async (signal: ReturnType<typeof answered>, value = resolution()) =>
     carryOutResolution(
-      { db, signal },
+      { db, report: vi.fn(), signal },
       await loadOperation(db, ids.turn, scope as never),
       value,
       'actor',
@@ -215,7 +231,7 @@ describe('carryOutResolution', () => {
     expect(rollbackAgentInterventionResolution).toHaveBeenCalledWith(claim);
     expect(close).not.toHaveBeenCalled();
 
-    const signal = vi.fn(async (_request: SignalRequest) => {
+    const signal = vi.fn(async (_init: SignalInit) => {
       await db.update(agentOperations).set({ status: 'interrupted' });
       return create(SignalResponseSchema, { status: SignalStatus.TURN_ENDED });
     });

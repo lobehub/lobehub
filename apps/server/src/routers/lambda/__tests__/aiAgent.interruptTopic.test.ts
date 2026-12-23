@@ -20,9 +20,9 @@ const mocks = vi.hoisted(() => ({
   stopLoopTurn: vi.fn(),
 }));
 
-vi.mock('@/server/services/agentLoop/inbox', async (importOriginal) => ({
+vi.mock('@/server/services/agentLoop/turn/stop', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  stopLoopTurn: mocks.stopLoopTurn,
+  stopForUser: mocks.stopLoopTurn,
 }));
 
 vi.mock('@/server/services/agentRuntime', () => ({

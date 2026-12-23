@@ -6,8 +6,8 @@ import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gat
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkQueue } from '../../daemon/workQueue';
-import { runDelegatedAgent } from '../../device/delegatedRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
+import { runDeviceMcp } from '../../device/loopMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { executeToolCall } from '../../tools';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
@@ -18,9 +18,9 @@ vi.mock('../../tools', () => ({
 
 vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
 
-vi.mock('../../device/delegatedRun', () => ({ runDelegatedAgent: vi.fn() }));
-
 vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
+
+vi.mock('../../device/loopMcp', () => ({ runDeviceMcp: vi.fn() }));
 
 vi.mock('../../device/mcp', () => ({
   executeDeviceMcpCall: vi.fn().mockResolvedValue({ content: 'mcp tool ran', success: true }),
@@ -144,33 +144,30 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     expect(executeToolCall).toHaveBeenCalledTimes(2);
   });
 
-  it('holds the queue until the delegated result settles and refuses work after handover', async () => {
+  it('holds the queue until a bound MCP call settles and refuses work after handover', async () => {
     const work = createWork();
-    const delegated = { ...client, currentDeviceId: 'local', setCapabilities: vi.fn() };
-    bindGatewayClientHandlers(delegated as unknown as GatewayClient, {
+    const goClient = { ...client, currentDeviceId: 'local', setCapabilities: vi.fn() };
+    bindGatewayClientHandlers(goClient as unknown as GatewayClient, {
       ...createContext(work),
-      delegated: true,
+      goGateway: true,
     });
-    const request = toolCallRequest({
-      apiName: 'runAgent',
-      identifier: 'lobe-heterogeneous-agent',
-    });
+    const request = toolCallRequest({ apiName: 'call', identifier: 'lobe-device-mcp' });
     let finish!: () => void;
-    vi.mocked(runDelegatedAgent).mockImplementationOnce(
+    vi.mocked(runDeviceMcp).mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
           finish = resolve;
         }),
     );
     const pending = handlers.tool_call_request(request);
-    expect(runDelegatedAgent).toHaveBeenCalledTimes(1);
+    expect(runDeviceMcp).toHaveBeenCalledTimes(1);
     expect(work.running()).toEqual(['request']);
     expect(work.tryClose()).toBe(false);
     finish();
     await pending;
     expect(work.tryClose()).toBe(true);
     await handlers.tool_call_request({ ...request, requestId: 'after-handover' });
-    expect(runDelegatedAgent).toHaveBeenCalledTimes(1);
+    expect(runDeviceMcp).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {

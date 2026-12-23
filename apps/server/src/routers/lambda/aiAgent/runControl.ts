@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
-import { stopLoopTurn } from '@/server/services/agentLoop/inbox';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { stopForUser } from '@/server/services/agentLoop/turn/stop';
 import { findOwnLiveRuns } from '@/server/services/aiAgent/steerQueue/liveRuns';
 import { parkStoppedTaskRun } from '@/server/services/taskLifecycle/reconcileInterrupted';
 
@@ -133,12 +134,11 @@ export const runControlRouter = router({
         for (const runId of runIds) {
           // One run that cannot be stopped must not leave the others running.
           try {
-            const result = runId.startsWith('op_go_')
-              ? await stopLoopTurn(ctx.serverDB, runId, ctx.userId)
+            const result = isTurn(runId)
+              ? await stopForUser(ctx.serverDB, runId, ctx.userId)
               : await ctx.aiAgentService.interruptTask({ operationId: runId, topicId });
             if (result.success) stopped += 1;
-            if (!runId.startsWith('op_go_') && isConfirmedStop(result))
-              await parkStoppedRun(ctx, runId, topicId);
+            if (isConfirmedStop(result)) await parkStoppedRun(ctx, runId, topicId);
           } catch (error) {
             console.error('[aiAgent.interruptTask] stopping a live run failed', {
               error,
@@ -176,8 +176,11 @@ export const runControlRouter = router({
         });
       }
 
-      if (controlledOperationId?.startsWith('op_go_'))
-        return stopLoopTurn(ctx.serverDB, controlledOperationId, ctx.userId);
+      if (isTurn(controlledOperationId)) {
+        const result = await stopForUser(ctx.serverDB, controlledOperationId, ctx.userId);
+        if (!threadId) await parkStoppedRun(ctx, controlledOperationId, topicId);
+        return result;
+      }
       try {
         const result = await ctx.aiAgentService.interruptTask({ operationId, threadId, topicId });
         // A thread stop ends a sub-agent run, never the Task's own run.
@@ -229,7 +232,7 @@ export const runControlRouter = router({
         workspaceId: ctx.workspaceId,
       });
 
-      if (operationId.startsWith('op_go_')) throw new TRPCError({ code: 'CONFLICT' });
+      if (isTurn(operationId)) throw new TRPCError({ code: 'CONFLICT' });
 
       // Start execution using AgentRuntimeService
       const result = await ctx.agentRuntimeService.startExecution({

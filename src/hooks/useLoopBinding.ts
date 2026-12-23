@@ -1,4 +1,4 @@
-import { routesThroughGo } from '@/helpers/topicHarness';
+import { agentUsesGo } from '@/helpers/agentHarness';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -8,10 +8,7 @@ export const useLoopBinding = (agentId?: string | null, topicId?: string | null)
   const harness = useChatStore((state) =>
     topicId ? topicSelectors.getTopicById(topicId)(state)?.metadata?.harness : undefined,
   );
-  const initial = useAgentStore((state) =>
-    !topicId && agentId ? state.agentMap[agentId]?.chatConfig?.newTopicHarness : undefined,
-  );
-  return routesThroughGo(topicId, harness, initial);
+  return useAgentStore((state) => agentUsesGo(state, agentId, topicId, harness));
 };
 
 /** During an upgrade, a pre-existing run still uses the gateway that accepted it. */

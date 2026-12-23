@@ -7,6 +7,7 @@ import { messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { ApprovalRequested } from '@/server/modules/AgentLoop/proto/host_pb';
 import type { TurnScope } from '@/server/modules/AgentLoop/proto/input_pb';
+import { closeOperationReviews } from '@/server/services/agentRuntime/abortOperationCards';
 import { notifyPendingAgentIntervention } from '@/server/services/agentRuntime/CompletionLifecycle/intervention';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 
@@ -137,3 +138,7 @@ export async function announceHeldCalls(
     )
     .catch(() => {});
 }
+
+/** Ends the records a finished turn left open. Go has settled the cards. */
+export const closeReviews = (db: LobeChatDatabase, { id, userId, workspaceId }: HostOperation) =>
+  closeOperationReviews(db, { operationId: id, userId, workspaceId: workspaceId ?? undefined });

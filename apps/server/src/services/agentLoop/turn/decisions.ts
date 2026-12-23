@@ -1,50 +1,71 @@
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import { eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import {
-  type AgentInterventionRuntimeAction,
+  type AgentInterventionReviewStatus,
   onAgentInterventionResolutionPublished,
   type ResolveAgentInterventionResult,
   rollbackAgentInterventionResolution,
 } from '@/business/server/agent-run/agentInterventionReview';
 import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
 import { agentOperations } from '@/database/schemas';
-import type { LobeChatDatabase } from '@/database/type';
 import type { Approval } from '@/server/modules/AgentLoop/proto/input_pb';
-import {
-  type DecisionSchema,
-  type SignalRequest,
-  SignalRequestSchema,
-  type SignalResponse,
-  SignalStatus,
-} from '@/server/modules/AgentLoop/proto/signal_pb';
-import { closeOperationReviews } from '@/server/services/agentRuntime/abortOperationCards';
+import { type DecisionSchema, SignalStatus } from '@/server/modules/AgentLoop/proto/signal_pb';
 
-import { type HostOperation, isEnded } from './operation';
-import { controlResult } from './resultControl';
+import { StopPendingApprovalRejectedError } from '../../aiAgent/intervention/errors';
+import { settleStoppedBatch } from '../../aiAgent/intervention/stoppedBatch';
+import { closeReviews } from '../host/approvals';
+import { type HostOperation, isEnded } from '../host/operation';
+import { controlResult } from '../host/resultControl';
+import type { SignalInit, TurnServices } from './services';
+import { stopTurn } from './stop';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
-type RuntimeAction = Exclude<AgentInterventionRuntimeAction, { type: 'heterogeneous_response' }>;
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 
-export interface DecisionServices {
-  db: LobeChatDatabase;
-  /** `TurnService.Signal`. */
-  signal: (request: SignalRequest) => Promise<SignalResponse>;
-}
+export type DecisionServices = Pick<TurnServices, 'db' | 'report' | 'signal'>;
+
+type SettledStatus = Exclude<AgentInterventionReviewStatus, 'pending' | 'unavailable'>;
+
+/** What the turn has to know of a claimed action. */
+export type DecidedAction =
+  | {
+      decisions: {
+        /** The model hears about either kind of rejection. */
+        decision: 'approved' | 'rejected' | 'rejected_continue';
+        parentMessageId: string;
+        rejectionReason?: string;
+      }[];
+      type: 'resume_approval';
+    }
+  | {
+      content: string;
+      outcome?: 'skipped' | 'submitted';
+      parentMessageId: string;
+      pluginState?: Record<string, unknown>;
+      rejectionReason?: string;
+      type: 'resume_tool_result';
+    }
+  | {
+      batchId: string;
+      terminalStatus: 'cancelled' | 'stopped';
+      toolMessageIds: string[];
+      topicId: string;
+      type: 'stop';
+    };
 
 export interface DecisionRequest {
-  action: RuntimeAction;
+  action: DecidedAction;
   actorId: string;
   /** Settings for the later calls of the turn, as the previous continuation got them. */
   approval?: Approval;
   operation: HostOperation;
-  /** The same ID always decides the same way. A repeated request changes nothing. */
-  resolutionId: string;
+  /** The same ID always decides the same way. A repeated request changes nothing. Only a stop may lack one. */
+  resolutionId?: string;
 }
 
-const statusOf = (action: RuntimeAction) => {
+const statusOf = (action: DecidedAction): SettledStatus => {
   switch (action.type) {
     case 'resume_approval': {
       const kinds = new Set(action.decisions.map(({ decision }) => decision));
@@ -63,7 +84,7 @@ const statusOf = (action: RuntimeAction) => {
 async function answerOf(
   model: MessageModel,
   operation: HostOperation,
-  action: Extract<RuntimeAction, { type: 'resume_tool_result' }>,
+  action: Extract<DecidedAction, { type: 'resume_tool_result' }>,
 ): Promise<DecisionInit> {
   const skipped = action.outcome === 'skipped';
   const { result } = await controlResult(model, operation, {
@@ -112,31 +133,40 @@ async function decisionsOf(
  * the same turn. Throws `HumanApprovalAlreadyResolvedError` when another
  * decision came first or the turn has ended.
  */
-export async function sendDecisions({ db, signal }: DecisionServices, request: DecisionRequest) {
-  const { action, actorId, approval, operation, resolutionId } = request;
+export async function sendDecisions(services: DecisionServices, request: DecisionRequest) {
+  const { db, signal } = services;
+  const { action, actorId, approval, operation } = request;
+  const resolutionId = request.resolutionId ?? operation.id;
   const workspaceId = operation.workspaceId ?? undefined;
   const model = new MessageModel(db, operation.userId, workspaceId, undefined, {
     includeShareVisitor: true,
   });
-  const send = async (id: string, kind: MessageInitShape<typeof SignalRequestSchema>['kind']) => {
-    const { status } = await signal(
-      create(SignalRequestSchema, {
-        actorId,
-        kind,
-        sentAtMs: BigInt(Date.now()),
-        signalId: `decision:${resolutionId}:${id}`,
-        turnId: operation.id,
-      }),
-    );
+  const send = async (id: string, kind: SignalInit['kind']) => {
+    const response = await signal({
+      actorId,
+      kind,
+      signalId: `decision:${resolutionId}:${id}`,
+      turnId: operation.id,
+    });
+    // Go forgets a turn some time after its end.
+    const status = response?.status ?? SignalStatus.TURN_ENDED;
     if (status === SignalStatus.ACCEPTED || status === SignalStatus.DUPLICATE) return;
-    if (status === SignalStatus.TURN_ENDED && action.type === 'stop') return;
     if (status === SignalStatus.TURN_ENDED || status === SignalStatus.CONFLICT)
       throw new HumanApprovalAlreadyResolvedError(id);
     throw new Error(`The turn did not take the decision: ${status}`);
   };
 
-  if (action.type === 'stop')
-    return send('stop', { case: 'stop', value: { reason: 'user_stopped' } });
+  if (action.type === 'stop') {
+    // Go keeps what is on a closed card, and closes the ones left open itself.
+    await settleStoppedBatch(model, operation, {
+      ...action,
+      approvalResolutionRequestId: request.resolutionId,
+    });
+    return stopTurn(services, operation.id, {
+      actorId,
+      signalId: `decision:${resolutionId}:stop`,
+    });
+  }
   const decisions = await decisionsOf(model, request);
   for (const decision of decisions)
     await send(decision.toolMessageId!, {
@@ -171,7 +201,10 @@ export async function carryOutResolution(
       resolutionId: resolutionRequestId,
     });
   } catch (error) {
-    if (error instanceof HumanApprovalAlreadyResolvedError) {
+    if (
+      error instanceof HumanApprovalAlreadyResolvedError ||
+      error instanceof StopPendingApprovalRejectedError
+    ) {
       await rollbackAgentInterventionResolution(claim);
       // Too late for the `finished` event to close what is open again now.
       const [row] = await services.db
@@ -186,7 +219,3 @@ export async function carryOutResolution(
   await onAgentInterventionResolutionPublished({ ...claim, status });
   return status;
 }
-
-/** Ends the records a finished turn left open. Go has settled the cards. */
-export const closeReviews = (db: LobeChatDatabase, { id, userId, workspaceId }: HostOperation) =>
-  closeOperationReviews(db, { operationId: id, userId, workspaceId: workspaceId ?? undefined });

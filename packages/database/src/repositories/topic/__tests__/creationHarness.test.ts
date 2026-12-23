@@ -52,6 +52,50 @@ describe('Creation-time topic harness', () => {
     expect(later.metadata?.harness).toBeUndefined();
   });
 
+  it('leaves the topics of an external agent on the previous engine', async () => {
+    await db.insert(agents).values([
+      {
+        agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+        chatConfig: go,
+        id: 'external-provider',
+        userId,
+      },
+      { chatConfig: go, id: 'external-model', model: 'codex', userId },
+      { chatConfig: go, id: 'ordinary-model', model: 'gpt-5', userId },
+    ]);
+    const rows = await new TopicRepository(db, userId).batchCreate([
+      { agentId: 'external-provider', title: 'Provider' },
+      { agentId: 'external-model', title: 'Model' },
+      { agentId: 'ordinary-model', title: 'Ordinary' },
+    ]);
+    expect(rows.map((t) => t.metadata?.harness)).toEqual([undefined, undefined, 'go-v1']);
+    const source = await new TopicModel(db, userId).create({
+      agentId: 'external-provider',
+      title: 'Source',
+    });
+    const { topic } = await new TopicRepository(db, userId).duplicate(source.id);
+    expect(topic.metadata?.harness).toBeUndefined();
+  });
+
+  it('shows an external run in a bound topic and never revives a sealed one', async () => {
+    const model = new TopicModel(db, userId);
+    const running = { assistantMessageId: 'm', operationId: 'op_external' };
+    const bound = (id: string) => ({ agentId: id, metadata: { harness: 'go-v1' as const } });
+    const status = async (id: string, runOperationId?: string) => {
+      await model.update(id, { status: 'running' }, { runOperationId });
+      return (await model.findById(id))?.status;
+    };
+    const live = await model.create({ ...bound(agentId), title: 'Live' });
+    expect(await status(live.id, running.operationId)).not.toBe('running');
+    await model.updateMetadata(live.id, { runningOperation: running });
+    expect(await status(live.id, 'op_other')).not.toBe('running');
+    expect(await status(live.id, running.operationId)).toBe('running');
+    // A desktop CLI leaves no pointer.
+    await db.insert(agents).values({ id: 'desktop-cli', model: 'claude-code', userId });
+    const local = await model.create({ ...bound('desktop-cli'), title: 'Local' });
+    expect(await status(local.id)).toBe('running');
+  });
+
   it('selects each batch row independently, including a shared Agent owned by a different member', async () => {
     await db
       .insert(workspaces)

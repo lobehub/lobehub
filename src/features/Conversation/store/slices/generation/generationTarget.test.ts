@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as gatewayMode from '@/helpers/gatewayMode';
 import { topicService } from '@/services/topic';
+import * as agentStore from '@/store/agent';
 import { useChatStore } from '@/store/chat';
+import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import {
   shouldUseConfiguredGatewayResume,
   shouldUseGatewayResume,
@@ -44,16 +46,36 @@ describe('an existing topic keeps its engine across retry and approval entry poi
     expect(await generationTarget(context)).toMatchObject({ runtimeType: 'gateway', topic });
     expect(await shouldUseConfiguredGatewayResume(context, useChatStore.getState)).toBe(true);
   });
-  it('cannot reopen a desktop CLI on a Go-owned branch or silently switch when Go is disabled', async () => {
-    vi.spyOn(runtime, 'getEffectiveAgencyConfig').mockReturnValue({
-      agencyConfig: { heterogeneousProvider: { type: 'codex' }, executionTarget: 'local' },
+  it('refuses to switch engines silently when Go is disabled', async () => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(undefined);
+    expect(await generationTarget(context)).toBeUndefined();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+  it('retries an external agent where the previous engine runs it, also in a Go topic', async () => {
+    vi.spyOn(agentStore, 'getAgentStoreState').mockReturnValue({
+      agentMap: { a: { agencyConfig: { heterogeneousProvider: { type: 'codex' } } } },
+    } as unknown as ReturnType<typeof agentStore.getAgentStoreState>);
+    const run = vi.spyOn(runtime, 'getEffectiveAgencyConfig');
+    const provider = { type: 'codex' as const };
+    run.mockReturnValue({
+      agencyConfig: { executionTarget: 'local', heterogeneousProvider: provider },
       isWorkspaceAgent: false,
       workspaceScoped: false,
     });
-    expect(await generationTarget(context)).toBeUndefined();
-    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(undefined);
-    expect(await generationTarget(context)).toBeUndefined();
-    expect(toast.error).toHaveBeenCalledTimes(2);
+    const legacy = selectRuntimeType({
+      executionTarget: 'local',
+      heterogeneousProvider: provider,
+      isGatewayMode: false,
+      isWorkspaceAgent: false,
+      workspaceScoped: false,
+    });
+    expect(await generationTarget(context)).toEqual({
+      heterogeneousProvider: provider,
+      runtimeType: legacy,
+      topic,
+    });
+    expect(legacy).not.toBe('client');
+    expect(toast.error).not.toHaveBeenCalled();
   });
   it('ignores a stale client intervention only after an explicit topic upgrade', async () => {
     vi.spyOn(dbMessageSelectors, 'getDbMessageById').mockReturnValue(

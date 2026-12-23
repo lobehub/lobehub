@@ -1,0 +1,46 @@
+import { create, fromBinary, type MessageInitShape, toBinary } from '@bufbuild/protobuf';
+import { vi } from 'vitest';
+
+import type { LobeChatDatabase } from '@/database/type';
+import {
+  SignalRequestSchema,
+  SignalResponseSchema,
+  SignalStatus,
+} from '@/server/modules/AgentLoop/proto/signal_pb';
+import {
+  type EstimateContextResponse,
+  type GetViewResponse,
+  GetViewResponseSchema,
+} from '@/server/modules/AgentLoop/proto/turn_pb';
+import { memoryStore } from '@/server/services/redis/loopHost';
+
+import type { SignalInit, TurnServices } from './services';
+
+export const turnId = 'op_go_0123456789abcdef0123456789abcdef';
+
+export const answer = (
+  status = SignalStatus.ACCEPTED,
+  values: MessageInitShape<typeof SignalResponseSchema> = {},
+) => create(SignalResponseSchema, { ...values, status });
+
+/** A Go engine that gives every signal the same answer. */
+export const fakeTurn = (db: LobeChatDatabase, status?: SignalStatus) => ({
+  db,
+  estimate: vi.fn(async () => ({}) as EstimateContextResponse),
+  purge: vi.fn(async () => {}),
+  report: vi.fn<TurnServices['report']>(async () => {}),
+  signal: vi.fn<TurnServices['signal']>(async () => answer(status)),
+  store: memoryStore(),
+  view: vi.fn(async (): Promise<GetViewResponse> => create(GetViewResponseSchema, {})),
+});
+export type FakeTurn = ReturnType<typeof fakeTurn>;
+
+/** What Go receives. */
+export const signals = ({ signal }: Pick<FakeTurn, 'signal'>) =>
+  signal.mock.calls.map(([init]: [SignalInit]) => {
+    const { actorId, kind, signalId, turnId } = fromBinary(
+      SignalRequestSchema,
+      toBinary(SignalRequestSchema, create(SignalRequestSchema, init)),
+    );
+    return { ...(kind.value as any), actorId, case: kind.case, signalId, turnId };
+  });

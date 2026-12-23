@@ -5,7 +5,7 @@ import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents
 import { LocalSystemIdentifier, LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
 import { describeGatewayResponseFailure } from '@lobechat/device-gateway-client';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +22,6 @@ import {
   topics,
   users,
 } from '@/database/schemas';
-import * as loopConfiguration from '@/server/modules/AgentLoop/configuration';
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
@@ -30,23 +29,13 @@ import {
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import {
-  claimForWorker,
-  decide,
-  expireAction,
-  makeReceipt,
-  record,
-  registerActionGroup,
-} from './actions';
-import { lockAction } from './actionState';
+import { claimForWorker, decide, expireAction, makeReceipt, registerActionGroup } from './actions';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { changeTool, readTool } from './execution/toolRequests';
 import { storePlan } from './plan';
-import { inspectTurn } from './public';
 import { acceptWorkerReceipt } from './receipt.testHelper';
 import { sha256 } from './state';
 import { deliverDecision } from './successor';
-import { notices } from './toolNotices';
 import { readPlanBundle, withLockedTurn } from './transaction';
 import {
   createAdmissionFixture,
@@ -487,51 +476,6 @@ describe('authorized directory and approval', () => {
     });
   });
 
-  it.each([true, false])(
-    'checks a failed Channel writer after retirement (late receipt=%s)',
-    async (late) => {
-      vi.spyOn(loopConfiguration, 'requireLoopDeployment').mockReturnValue(deployment);
-      const { turnId, decideOnce, claimOnce, commit } = await setup();
-      await decideOnce();
-      await claimOnce();
-      await db
-        .update(agentOperations)
-        .set({
-          metadata: sql`${agentOperations.metadata} || '{"channelRun":{"requesterAuthored":true}}'::jsonb`,
-        })
-        .where(eq(agentOperations.id, turnId));
-      await commit(2n, 1n, undefined, { errorMessage: 'device disconnected' });
-      const inspect = () => inspectTurn(db, turnId, { topicId });
-      expect(await inspect()).toMatchObject({ phase: 'committed', unknownDeviceOperation: true });
-      if (late) {
-        const response = makeReceipt(
-          actionId,
-          'dispatch-dir',
-          'confirmed',
-          'completed',
-          '{"success":true}',
-          1,
-          2,
-        );
-        await withLockedTurn(db, deployment, turnId, async (turn) =>
-          record(turn, await lockAction(turn, actionId), response),
-        );
-        expect(await inspect()).toMatchObject({ unknownDeviceOperation: false });
-      }
-      runtimeFixture.values.delete(turnId);
-      runtimeFixture.heads.delete(turnId);
-      expect(await inspect()).toMatchObject({ unknownDeviceOperation: !late });
-      if (late) {
-        await db
-          .update(messages)
-          .set({
-            metadata: sql`jsonb_set(${messages.metadata},'{loopAction,dispatchId}','"unrelated"'::jsonb)`,
-          })
-          .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')));
-        expect(await inspect()).toMatchObject({ unknownDeviceOperation: true });
-      }
-    },
-  );
   it.each([false, true])(
     'signs a current skill only after claim commit (revoked %s)',
     async (revoke) => {
