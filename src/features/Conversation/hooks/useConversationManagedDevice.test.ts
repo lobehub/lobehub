@@ -2,6 +2,11 @@ import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  clearHydratedDraftState,
+  recordHydratedDraft,
+  saveDraft,
+} from '@/features/ChatInput/draftStorage';
 import { resetInflightWakes } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { deviceService } from '@/services/device';
 
@@ -183,6 +188,8 @@ describe('useWakeManagedDeviceOnTyping', () => {
   const props = { agentId: 'agt_1', contextKey: 'agt_1_tpc_1', topicId: 'tpc_1' };
 
   beforeEach(() => {
+    window.localStorage.clear();
+    clearHydratedDraftState();
     currentAgencyConfig = { boundDeviceId: 'cloud-1', executionTarget: 'device' };
     deviceOnline = false;
     resetInflightWakes();
@@ -247,6 +254,34 @@ describe('useWakeManagedDeviceOnTyping', () => {
 
     // Typing fresh text in the cloud-bound topic now triggers pre-warm.
     rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: 'hydrated old draft!' });
+    await waitFor(() => expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1));
+  });
+
+  it('ignores an asynchronously restored stored draft after topic switch and wakes only on subsequent typing', async () => {
+    saveDraft('agt_1_tpc_cloud', { root: { children: [{ text: 'restored draft' }] } });
+    currentAgencyConfig = { executionTarget: 'sandbox' };
+
+    const { rerender } = renderHook(
+      ({ contextKey, inputMessage }: { contextKey: string; inputMessage: string }) =>
+        useWakeManagedDeviceOnTyping({ agentId: 'agt_1', contextKey, inputMessage }),
+      { initialProps: { contextKey: 'agt_1_tpc_sandbox', inputMessage: 'typed in sandbox' } },
+    );
+
+    // First render after topic switch still carries the previous topic's inputMessage (or ''),
+    // before useChatInputDraft cleans the document and restores the saved Lexical JSON draft.
+    currentAgencyConfig = { boundDeviceId: 'cloud-1', executionTarget: 'device' };
+    rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: 'typed in sandbox' });
+    rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: '' });
+
+    // useChatInputDraft finishes writing the stored draft and publishes its markdown.
+    recordHydratedDraft('agt_1_tpc_cloud', 'restored draft');
+    rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: 'restored draft' });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(deviceService.wakeManagedDevice).not.toHaveBeenCalled();
+
+    // Appending fresh user text to the restored draft wakes the sleeping cloud machine once.
+    rerender({ contextKey: 'agt_1_tpc_cloud', inputMessage: 'restored draft!' });
     await waitFor(() => expect(deviceService.wakeManagedDevice).toHaveBeenCalledTimes(1));
   });
 });

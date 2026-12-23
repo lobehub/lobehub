@@ -111,5 +111,16 @@ describe('filesDeviceState', () => {
         wake: { status: 'ready' },
       }),
     ).toBe('unreadable');
+    expect(
+      resolveFilesFooterNotice({
+        ...sleepingCloud,
+        dataTruncated: false,
+        folderTruncatedCount: 0,
+        hasEntries: false,
+        showsPartialIndex: false,
+        showsRefreshFailure: true,
+        wake: { sleeping: true, status: 'ready' },
+      }),
+    ).toBeNull();
   });
 });

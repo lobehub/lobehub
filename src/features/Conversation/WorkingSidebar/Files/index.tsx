@@ -683,6 +683,7 @@ const Files = memo<FilesProps>(
       deviceConfirmed,
       deviceId: isSandbox ? undefined : deviceId,
       folderTruncatedCount: truncatedCount,
+      hasEntries: !isEmpty || Boolean(actions.pendingCreate),
       showsPartialIndex,
       showsRefreshFailure,
       wake,

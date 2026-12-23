@@ -1,6 +1,11 @@
 import type { LobeAgentAgencyConfig } from '@lobechat/types';
 import { useEffect, useRef, useState } from 'react';
 
+import {
+  consumeHydratedDraft,
+  getDraftEntry,
+  peekHydratedDraft,
+} from '@/features/ChatInput/draftStorage';
 import { useManagedDeviceActivity } from '@/features/WorkingDirectory/sources/useManagedDeviceActivity';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
@@ -45,6 +50,11 @@ export const resolveConversationTargetDeviceId = ({
 };
 
 export interface ComposerIntentSnapshot {
+  /**
+   * True when `contextKey` had a stored draft at navigation time that has not
+   * yet finished hydrating into `inputMessage`.
+   */
+  awaitingStoredDraft?: boolean;
   contextKey: string;
   hasAttachments: boolean;
   initialDraft: string;
@@ -63,17 +73,54 @@ export interface ComposerIntentSnapshot {
  */
 export const nextComposerWakeIntent = (
   prev: ComposerIntentSnapshot | undefined,
-  current: { contextKey: string; hasAttachments: boolean; inputMessage: string },
+  current: {
+    contextKey: string;
+    hasAttachments: boolean;
+    hasStoredDraft?: boolean;
+    hydratedDraft?: string;
+    inputMessage: string;
+  },
 ): ComposerIntentSnapshot => {
   const trimmed = current.inputMessage.trim();
   if (!prev || prev.contextKey !== current.contextKey) {
+    const hydrated = current.hydratedDraft?.trim();
+    const landedHydrated = hydrated !== undefined && trimmed === hydrated;
+    const awaitingStoredDraft = Boolean(current.hasStoredDraft && !landedHydrated);
     return {
+      awaitingStoredDraft,
       contextKey: current.contextKey,
       hasAttachments: current.hasAttachments,
-      initialDraft: trimmed,
-      intent: current.hasAttachments ? 1 : 0,
+      initialDraft: hydrated ?? (current.hasStoredDraft ? '' : trimmed),
+      intent: 0,
       lastText: trimmed,
     };
+  }
+
+  // Async draft restoration from `useChatInputDraft` lands one or more renders
+  // after `contextKey` switches (often preceded by `cleanDocument()` emitting '').
+  if (
+    prev.awaitingStoredDraft ||
+    (current.hydratedDraft !== undefined && trimmed === current.hydratedDraft.trim())
+  ) {
+    const hydrated = current.hydratedDraft?.trim();
+    if (hydrated !== undefined && trimmed === hydrated) {
+      return {
+        ...prev,
+        awaitingStoredDraft: false,
+        hasAttachments: current.hasAttachments,
+        initialDraft: trimmed,
+        lastText: trimmed,
+      };
+    }
+    if (trimmed.length === 0) {
+      const attachedWhileWaiting = current.hasAttachments && !prev.hasAttachments;
+      return {
+        ...prev,
+        hasAttachments: current.hasAttachments,
+        intent: prev.intent + (attachedWhileWaiting ? 1 : 0),
+        lastText: '',
+      };
+    }
   }
 
   const typedNewText =
@@ -88,13 +135,15 @@ export const nextComposerWakeIntent = (
     intent === prev.intent &&
     initialDraft === prev.initialDraft &&
     trimmed === prev.lastText &&
-    current.hasAttachments === prev.hasAttachments
+    current.hasAttachments === prev.hasAttachments &&
+    !prev.awaitingStoredDraft
   ) {
     return prev;
   }
 
   return {
     ...prev,
+    awaitingStoredDraft: false,
     hasAttachments: current.hasAttachments,
     initialDraft,
     intent,
@@ -160,11 +209,18 @@ export const useWakeManagedDeviceOnTyping = ({
   });
 
   useEffect(() => {
+    const isNewContext = snapshotRef.current?.contextKey !== contextKey;
+    const hydratedDraft = peekHydratedDraft(contextKey);
     const next = nextComposerWakeIntent(snapshotRef.current, {
       contextKey,
       hasAttachments,
+      hasStoredDraft: isNewContext ? Boolean(getDraftEntry(contextKey)) : false,
+      hydratedDraft,
       inputMessage,
     });
+    if (hydratedDraft !== undefined && inputMessage.trim() === hydratedDraft) {
+      consumeHydratedDraft(contextKey);
+    }
     snapshotRef.current = next;
     setGesture((prev) =>
       prev.contextKey === next.contextKey && prev.intent === next.intent

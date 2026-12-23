@@ -56,15 +56,20 @@ export const resolveFilesFooterNotice = ({
   deviceConfirmed,
   deviceId,
   folderTruncatedCount,
+  hasEntries = true,
   showsPartialIndex,
   showsRefreshFailure,
   wake,
 }: FilesDeviceContext & {
   dataTruncated: boolean;
   folderTruncatedCount: number;
+  /** False when the tree pane is rendering an empty state instead of cached entries. */
+  hasEntries?: boolean;
   showsPartialIndex: boolean;
   showsRefreshFailure: boolean;
 }): FilesFooterNoticeKind | null => {
+  if (!hasEntries) return null;
+
   if (deviceId) {
     const deviceState = resolveManagedDeviceWakeState({ device, deviceConfirmed, wake });
     if (deviceState && (deviceState !== 'device-offline' || showsRefreshFailure)) {
