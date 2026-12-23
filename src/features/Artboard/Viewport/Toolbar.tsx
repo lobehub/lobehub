@@ -2,7 +2,7 @@ import { type DropdownItem, DropdownMenu, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isMacOS } from '@/utils/platform';
@@ -22,7 +22,14 @@ const HINTS: Record<ZoomCommand, string> = {
 const styles = stylex.create({
   bar: {
     insetBlockEnd: 'calc(12px + env(safe-area-inset-bottom, 0px))',
-    insetInlineStart: 12,
+    insetInlineStart: '50%',
+    transform: 'translateX(-50%)',
+    // Above the comment pins (7, drawn before it), below an open comment card (8).
+    zIndex: 7,
+  },
+  // The bar's own fill hides the default, fainter line on a dark theme.
+  divider: {
+    backgroundColor: cssVar.colorBorder,
   },
   hint: {
     color: cssVar.colorTextTertiary,
@@ -38,13 +45,16 @@ const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable]'));
 
-interface ZoomBarProps {
+interface ToolbarProps {
+  /** Tools shown before the zoom control. */
+  children?: ReactNode;
   k: number;
   onFit: () => void;
   onZoom: (factor: number) => void;
 }
 
-const ZoomBar = ({ k, onFit, onZoom }: ZoomBarProps) => {
+/** The board's one toolbar, floating at the bottom center: its tools, then the zoom. */
+const Toolbar = ({ children, k, onFit, onZoom }: ToolbarProps) => {
   const { t } = useTranslation('project');
   const ref = useRef<HTMLDivElement>(null);
 
@@ -79,8 +89,18 @@ const ZoomBar = ({ k, onFit, onZoom }: ZoomBarProps) => {
   ];
 
   return (
-    <div ref={ref} {...stylex.props(floatStyles.float, floatStyles.bar, styles.bar)}>
-      <DropdownMenu items={items} placement={'topLeft'}>
+    <div
+      ref={ref}
+      role={'toolbar'}
+      {...stylex.props(floatStyles.float, floatStyles.bar, styles.bar)}
+    >
+      {children && (
+        <>
+          {children}
+          <span {...stylex.props(floatStyles.divider, styles.divider)} />
+        </>
+      )}
+      <DropdownMenu items={items} placement={'top'}>
         <div {...stylex.props(floatStyles.trigger)}>
           <span {...stylex.props(styles.value)}>{formatZoom(k)}</span>
           <Icon color={cssVar.colorTextTertiary} icon={ChevronDownIcon} />
@@ -90,4 +110,4 @@ const ZoomBar = ({ k, onFit, onZoom }: ZoomBarProps) => {
   );
 };
 
-export default ZoomBar;
+export default Toolbar;
