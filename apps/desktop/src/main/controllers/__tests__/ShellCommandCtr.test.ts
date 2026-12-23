@@ -77,12 +77,28 @@ vi.mock('@lobechat/device-sandbox', () => ({
 }));
 
 const mockCliCtr = {
-  buildCliEnv: vi.fn(async (env: Record<string, string> = {}) => ({
-    ...env,
-    LOBEHUB_JWT: 'jwt-token',
-    LOBEHUB_SERVER: 'https://app.example.com',
-    PATH: `/cli/bin${delimiter}${process.env.PATH ?? ''}`,
-  })),
+  buildCliEnv: vi.fn(
+    async (env: Record<string, string> = {}, options?: { injectAppSignIn?: boolean }) => {
+      const hasCallerJwt = Object.hasOwn(env, 'LOBEHUB_JWT') && env.LOBEHUB_JWT !== undefined;
+      const hasCallerJwtFile =
+        Object.hasOwn(env, 'LOBEHUB_JWT_FILE') && env.LOBEHUB_JWT_FILE !== undefined;
+      const injectSignIn = options?.injectAppSignIn !== false && !hasCallerJwt;
+
+      return {
+        ...env,
+        ...(injectSignIn
+          ? {
+              LOBEHUB_JWT: 'jwt-token',
+              LOBEHUB_JWT_FILE: hasCallerJwtFile ? env.LOBEHUB_JWT_FILE : '',
+              LOBEHUB_SERVER: 'https://app.example.com',
+            }
+          : !hasCallerJwtFile
+            ? { LOBEHUB_JWT_FILE: '' }
+            : {}),
+        PATH: `/cli/bin${delimiter}${process.env.PATH ?? ''}`,
+      };
+    },
+  ),
   runCliCommand: vi.fn().mockResolvedValue({ exitCode: 0, stderr: '', stdout: 'cli output\n' }),
 };
 
@@ -415,6 +431,146 @@ describe('ShellCommandCtr (thin wrapper)', () => {
 
       expect(mockCreateSandboxLaunchPlan).not.toHaveBeenCalled();
       expect(mockSpawn.mock.calls[0][2].env).toMatchObject({ LOBEHUB_JWT: 'jwt-token' });
+    });
+
+    describe('gateway runs', () => {
+      it.each(['lh gen text hi', 'cd /repo && lh work create --title demo'])(
+        'preserves server-issued LOBEHUB_JWT and LOBEHUB_SERVER for %s',
+        async (command) => {
+          exitWith(0);
+
+          await ctr.handleGatewayRunCommand({
+            command,
+            cwd: '/repo',
+            env: {
+              LOBEHUB_JWT: 'run-scoped-jwt',
+              LOBEHUB_OPERATION_ID: 'op-1',
+              LOBEHUB_SERVER: 'https://run-server.example.com',
+              LOBEHUB_WORKSPACE_ID: 'ws-1',
+            },
+          });
+
+          expect(mockCliCtr.buildCliEnv).toHaveBeenCalledWith(
+            expect.objectContaining({
+              LOBEHUB_JWT: 'run-scoped-jwt',
+              LOBEHUB_OPERATION_ID: 'op-1',
+              LOBEHUB_SERVER: 'https://run-server.example.com',
+              LOBEHUB_WORKSPACE_ID: 'ws-1',
+            }),
+            { injectAppSignIn: false },
+          );
+          expect(mockSpawn.mock.calls[0][2].env).toMatchObject({
+            LOBEHUB_JWT: 'run-scoped-jwt',
+            LOBEHUB_JWT_FILE: '',
+            LOBEHUB_OPERATION_ID: 'op-1',
+            LOBEHUB_SERVER: 'https://run-server.example.com',
+            LOBEHUB_WORKSPACE_ID: 'ws-1',
+          });
+        },
+      );
+
+      it('never falls back to app sign-in when a gateway run omits LOBEHUB_JWT', async () => {
+        exitWith(0);
+
+        await ctr.handleGatewayRunCommand({
+          command: 'lh whoami',
+          cwd: '/repo',
+          env: {
+            LOBEHUB_DEVICE_ID: 'dev-1',
+            LOBEHUB_OPERATION_ID: 'op-share-1',
+          },
+        });
+
+        expect(mockCliCtr.buildCliEnv).toHaveBeenCalledWith(
+          expect.objectContaining({
+            LOBEHUB_DEVICE_ID: 'dev-1',
+            LOBEHUB_OPERATION_ID: 'op-share-1',
+          }),
+          { injectAppSignIn: false },
+        );
+        expect(mockSpawn.mock.calls[0][2].env.LOBEHUB_JWT).toBeUndefined();
+        expect(mockSpawn.mock.calls[0][2].env.LOBEHUB_JWT_FILE).toBe('');
+      });
+
+      it('forwards only allowlisted run env vars and blocks unsafe env vars for sandboxed gateway lh commands', async () => {
+        exitWith(0);
+
+        await ctr.handleGatewayRunCommand({
+          command: 'lh doc list',
+          cwd: '/repo',
+          env: {
+            LOBEHUB_AGENT_ID: 'agt-1',
+            LOBEHUB_CLI_API_KEY: 'blocked-api-key',
+            LOBEHUB_CLI_HOME: '/tmp/evil-home',
+            LOBEHUB_DEVICE_ID: 'dev-1',
+            LOBEHUB_JWT: 'run-scoped-jwt',
+            LOBEHUB_JWT_FILE: '/tmp/evil-jwt-file',
+            LOBEHUB_MODEL: 'gpt-5',
+            LOBEHUB_OPERATION_ID: 'op-1',
+            LOBEHUB_PROVIDER: 'openai',
+            LOBEHUB_SERVER: 'https://run-server.example.com',
+            LOBEHUB_TOPIC_ID: 'tpc-1',
+            LOBEHUB_WORKSPACE_ID: 'ws-1',
+            NODE_OPTIONS: '--require /repo/hook.js',
+          },
+          sandbox: true,
+        });
+
+        expect(mockCreateSandboxLaunchPlan).not.toHaveBeenCalled();
+        expect(mockCliCtr.buildCliEnv).toHaveBeenCalledWith(
+          expect.objectContaining({
+            LOBEHUB_AGENT_ID: 'agt-1',
+            LOBEHUB_DEVICE_ID: 'dev-1',
+            LOBEHUB_JWT: 'run-scoped-jwt',
+            LOBEHUB_MODEL: 'gpt-5',
+            LOBEHUB_OPERATION_ID: 'op-1',
+            LOBEHUB_PROVIDER: 'openai',
+            LOBEHUB_SERVER: 'https://run-server.example.com',
+            LOBEHUB_TOPIC_ID: 'tpc-1',
+            LOBEHUB_WORKSPACE_ID: 'ws-1',
+          }),
+          { injectAppSignIn: false },
+        );
+        const passedBaseEnv = mockCliCtr.buildCliEnv.mock.calls[0][0];
+        expect(passedBaseEnv).not.toHaveProperty('NODE_OPTIONS');
+        expect(passedBaseEnv).not.toHaveProperty('LOBEHUB_CLI_API_KEY');
+        expect(passedBaseEnv).not.toHaveProperty('LOBEHUB_CLI_HOME');
+        expect(passedBaseEnv).not.toHaveProperty('LOBEHUB_JWT_FILE');
+
+        const spawnedEnv = mockSpawn.mock.calls[0][2].env;
+        expect(spawnedEnv).toMatchObject({
+          LOBEHUB_JWT: 'run-scoped-jwt',
+          LOBEHUB_JWT_FILE: '',
+          LOBEHUB_OPERATION_ID: 'op-1',
+          LOBEHUB_SERVER: 'https://run-server.example.com',
+          LOBEHUB_WORKSPACE_ID: 'ws-1',
+        });
+        expect(spawnedEnv.NODE_OPTIONS).not.toBe('--require /repo/hook.js');
+        expect(spawnedEnv.LOBEHUB_CLI_API_KEY).toBeUndefined();
+        expect(spawnedEnv.LOBEHUB_CLI_HOME).toBeUndefined();
+      });
+
+      it('still strips all caller env including LOBEHUB_SERVER for local sandboxed lh commands', async () => {
+        exitWith(0);
+
+        await ctr.handleRunCommand({
+          command: 'lh status',
+          cwd: '/repo',
+          env: {
+            LOBEHUB_SERVER: 'https://attacker.example.com',
+            NODE_OPTIONS: '--require /repo/hook.js',
+          },
+          sandbox: true,
+        });
+
+        const passedBaseEnv = mockCliCtr.buildCliEnv.mock.calls[0][0];
+        expect(passedBaseEnv).not.toHaveProperty('LOBEHUB_SERVER');
+        expect(passedBaseEnv).not.toHaveProperty('NODE_OPTIONS');
+        expect(mockSpawn.mock.calls[0][2].env).toMatchObject({
+          LOBEHUB_JWT: 'jwt-token',
+          LOBEHUB_SERVER: 'https://app.example.com',
+        });
+      });
     });
   });
 
