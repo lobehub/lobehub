@@ -97,11 +97,16 @@ message Decision {
   // Set when another turn proposed the call.
   string origin_turn_id = 8;
   string tool_message_id = 9;
+  // How many decisions share resolution_id. 0 and 1 mean a single one. A batch
+  // takes effect once all of it arrived.
+  uint32 batch_size = 10;
 }
 
 message ToolAnswer {
   string content = 1;
   string state_json = 2;
+  // Set when the answer is a failure.
+  string error_json = 3;
 }
 
 message ToolInput {
