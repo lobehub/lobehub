@@ -133,7 +133,8 @@ function fixture(mode: AnchorMode, tracePolicy = 'full', official = false, compa
     mode === 'tool_result' ? 'deepseek' : mode === 'tool_addition' ? 'anthropic' : 'openai';
   vi.stubEnv(
     provider === 'anthropic' ? 'ANTHROPIC_ENABLE_INLINE_TOOLS' : 'OPENAI_RESPONSES_TOOL_ANCHORING',
-    official ? undefined : provider === 'anthropic' ? '1' : mode,
+    // Claude's inline additions stay opt-in, on the official endpoint too.
+    provider === 'anthropic' ? '1' : official ? undefined : mode,
   );
   const model =
     provider === 'deepseek'
@@ -377,7 +378,7 @@ it.each([
   ['tool_result', false],
   ['tool_result', true],
 ] as const)(
-  'lets the SDK choose %s for its official channel across a cold host and new epoch, Anthropic-compatible=%s',
+  'uses %s on the official channel across a cold host and new epoch, Anthropic-compatible=%s',
   async (mode, compatible) => {
     const f = fixture(mode, 'full', true, compatible);
     try {
