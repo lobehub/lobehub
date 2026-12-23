@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 import { clone, create, toBinary } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -515,7 +516,7 @@ describe('provider channel isolation', () => {
       }),
     );
     const admitted = await store.dispatch(request);
-    const rendered = await payloadFor(db, admitted, request);
+    const rendered = await payloadFor(admitted, request);
     const item = rendered.messages.at(-1)!;
     expect(item.content).toBe('visible answer');
     expect(item.reasoning).toBeUndefined();
@@ -531,6 +532,48 @@ describe('provider channel isolation', () => {
     expect(route.capabilities).toContain('tools');
     expect(route.capabilities).not.toContain('signatures');
     expect(route.capabilities).not.toContain('reasoning');
+  });
+
+  it('admits one last request without tools once the steps or the time run out', async () => {
+    const { request, turnId } = await fixture();
+    const { plan } = await readLaunch(db, turnId);
+    const { maxRuns } = plan.budget!;
+    const notice = create(ModelMessageSchema, {
+      content: 'Write your final response',
+      role: 'system',
+    });
+    const attempt = (n: number, change: Partial<typeof request>) =>
+      store.dispatch({
+        ...request,
+        attemptId: `closing-${n}`,
+        planDigest: `closing-${n}`,
+        requestKey: `closing-${n}`,
+        ...change,
+      });
+    const closing = {
+      iterationNo: maxRuns + 1,
+      messages: [...request.messages, notice],
+      plan: { ...request.plan!, tools: [] },
+    };
+    const refused = { code: Code.InvalidArgument };
+    await expect(attempt(1, { iterationNo: maxRuns + 1 })).rejects.toMatchObject(refused);
+    await expect(attempt(2, { ...closing, messages: request.messages })).rejects.toMatchObject(
+      refused,
+    );
+    await expect(attempt(3, { ...closing, iterationNo: maxRuns + 2 })).rejects.toMatchObject(
+      refused,
+    );
+    plan.budget!.deadlineMs = BigInt(Date.now() - 1);
+    await withLockedTurn(db, deployment, turnId, (turn) =>
+      storePlan(turn.db, turnId, turn.state.branchId!, plan),
+    );
+    await expect(attempt(4, { iterationNo: 1 })).rejects.toMatchObject({
+      code: Code.FailedPrecondition,
+    });
+    const admitted = await attempt(5, closing);
+    const { messages, tools } = await payloadFor(admitted, { ...request, ...closing });
+    expect(messages.at(-1)).toEqual({ content: notice.content, role: 'system' });
+    expect(tools).toBeUndefined();
   });
 
   it('freezes one authorized reader across a concurrent provider edit', async () => {

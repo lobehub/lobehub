@@ -6,13 +6,14 @@ import {
   type ModelRuntimeDiagnostics,
   refineErrorCode,
 } from '@lobechat/model-runtime';
-import { AgentRuntimeErrorType } from '@lobechat/types';
+import { AgentRuntimeErrorType, type ModelUsage } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
 import {
   type ProjectionCursor,
   RequestEvidenceSchema,
 } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { classifyLLMError } from '@/server/modules/AgentRuntime/llmErrorClassification';
 import { hostEncode } from '@/server/utils/loopHostObservation';
 
 import type { NativePolicy } from './modelNative';
@@ -21,6 +22,20 @@ import type { PrefixComparison } from './modelPrefix';
 import { rejectedSampling } from './modelSampling';
 
 export class UnsupportedFeature extends Error {}
+
+type EmptyReply = {
+  calls: boolean;
+  finishReason?: string;
+  images: boolean;
+  reasoning: boolean;
+};
+
+type Failure = {
+  disposition: string;
+  errorClass: string;
+  overflow?: ReturnType<typeof providerOverflow>;
+  retry?: boolean;
+};
 
 export interface AttemptBoundary {
   base?: ProjectionCursor;
@@ -40,7 +55,7 @@ export interface AttemptBoundary {
 
 /** A provider callback can fire after text, reasoning, a tool proposal or usage.
  * Such a request cannot be classified as safely rejected, even after a 4xx. */
-export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
+export function classifyFailure(boundary: AttemptBoundary, error: unknown): Failure {
   boundary.native?.observe(boundary.diagnostics);
   if (boundary.native?.failure) return boundary.native.failure;
   const response = boundary.diagnostics.providerResponse;
@@ -73,8 +88,12 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
   // complete history. In particular, a 429 often quotes model token limits.
   let errorClass = 'provider_error';
   const detailText = message ?? '';
+  // The worker repeats an unchanged request exactly when the legacy runtime
+  // does. A quota that is used up answers 429 as well, and never recovers.
+  const retry = classifyLLMError(error).kind === 'retry';
   if (status === 401 || status === 403 || status === 404) errorClass = 'provider_error';
-  else if (status === 429 || code === 'rate_limit_exceeded') errorClass = 'rate_limited';
+  else if (status === 429 || code === 'rate_limit_exceeded')
+    errorClass = retry ? 'rate_limited' : 'provider_error';
   else if (
     status === 413 ||
     code === 'request_too_large' ||
@@ -143,6 +162,7 @@ export function classifyFailure(boundary: AttemptBoundary, error: unknown) {
   return {
     errorClass,
     disposition: !boundary.called ? 'not_sent' : rejected ? 'rejected' : 'unknown',
+    ...(errorClass === 'provider_error' && { retry }),
     ...(errorClass === 'context_length_exceeded' &&
       boundary.called &&
       rejected && { overflow: providerOverflow(detailText) }),
@@ -202,11 +222,27 @@ function projection(boundary: AttemptBoundary, payload: ChatStreamPayload) {
   };
 }
 
-export function evidenceFor(boundary: AttemptBoundary, error?: ReturnType<typeof classifyFailure>) {
+/** A stream that died on the transport before the model produced or billed
+ * anything. The legacy runtime repeats this empty reply and no other. */
+export function emptyFailure(
+  boundary: AttemptBoundary & { usage?: ModelUsage },
+  reply: EmptyReply,
+) {
+  const dropped =
+    reply.finishReason === 'network_error' &&
+    !reply.reasoning &&
+    !reply.calls &&
+    !reply.images &&
+    boundary.usage?.cost === undefined &&
+    boundary.usage?.totalOutputTokens === undefined;
+  return { disposition: 'unknown', errorClass: dropped ? 'network_empty' : 'empty' };
+}
+
+export function evidenceFor(boundary: AttemptBoundary, error?: Failure) {
   return hostEncode('adapter.evidence', () => buildEvidence(boundary, error));
 }
 
-function buildEvidence(boundary: AttemptBoundary, error?: ReturnType<typeof classifyFailure>) {
+function buildEvidence(boundary: AttemptBoundary, error?: Failure) {
   const { providerRequest, providerResponse } = boundary.diagnostics;
   const sentAt = providerRequest?.sentAt;
   const payload = boundary.payload;
@@ -238,6 +274,7 @@ function buildEvidence(boundary: AttemptBoundary, error?: ReturnType<typeof clas
     requestJson: rendered?.requestJson ?? '',
     mappingJson: JSON.stringify({
       overflow: error?.overflow,
+      retry: error?.retry,
       prefix: boundary.trace
         ? boundary.comparison?.report(rendered?.projectionCursor?.projectionDigest)
         : undefined,

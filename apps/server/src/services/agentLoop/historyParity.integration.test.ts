@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agents,
+  documents,
   files,
   messageGroups,
   messagePlugins,
@@ -95,8 +96,7 @@ async function build(chatConfig: Record<string, unknown> = {}, live: LiveMessage
     route: { capabilities: ['text', 'tools', 'image'], model, provider, routeRef: 'route' },
   });
   const payload = await payloadFor(
-    db,
-    { plan, userId } as Parameters<typeof payloadFor>[1],
+    { plan, userId } as Parameters<typeof payloadFor>[0],
     create(StreamModelRequestSchema, {
       messages: [
         ...compiled.history.messages,
@@ -248,6 +248,44 @@ describe('the prompt of a turn equals the legacy prompt for the same conversatio
     const { text } = await compare();
     expect(text).toContain('files_info');
     expect(text).toContain('https://files.test/f/file_pic');
+  });
+
+  it.each([
+    { model: 'claude-sonnet-4-6', provider: 'anthropic' },
+    { model: 'deepseek-reasoner', provider: 'deepseek' },
+  ])('keeps a long document and answers next to a picture $model may not see', async (route) => {
+    ({ model, provider } = route);
+    urls.clear();
+    await db.insert(files).values([
+      { fileType: 'image/png', id: 'file_pic', name: 'p.png', size: 3, url: 'k/p.png', userId },
+      { fileType: 'text/plain', id: 'file_doc', name: 'd.txt', size: 3, url: 'k/d.txt', userId },
+    ]);
+    await db.insert(documents).values({
+      content: 'x'.repeat(60_000) + 'END OF DOCUMENT',
+      fileId: 'file_doc',
+      fileType: 'text/plain',
+      id: 'docs_long',
+      source: 'k/d.txt',
+      sourceType: 'file',
+      totalCharCount: 60_015,
+      totalLineCount: 1,
+      userId,
+    });
+    const { FileService } = await import('../file');
+    vi.mocked(FileService).mockImplementation(function () {
+      return {
+        getFileAccessUrl: async ({ id }: { id: string }) => 'https://files.test/f/' + id,
+      } as never;
+    } as never);
+    for (const id of ['file_pic', 'file_doc']) urls.set(id, 'https://files.test/f/' + id);
+    await ask();
+    await db.insert(messagesFiles).values([
+      { fileId: 'file_pic', messageId: question, userId },
+      { fileId: 'file_doc', messageId: question, userId },
+    ]);
+    const { text } = await compare({}, provider === 'deepseek');
+    expect(text).toContain('END OF DOCUMENT');
+    expect(text.includes('"image_url"')).toBe(provider === 'anthropic');
   });
 
   it('counts history in rounds and never counts summarized messages', async () => {

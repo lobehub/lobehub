@@ -56,6 +56,11 @@ export function sumUsage(values: (ModelUsage | null | undefined)[]) {
   return Object.keys(usage).length ? ModelUsageSchema.parse(usage) : undefined;
 }
 
+/** A run that used up its steps or its time still answers once, without tools.
+ * The worker ends such a request with the notice that says so. */
+const isClosing = ({ messages, plan }: StreamModelRequest) =>
+  plan?.tools.length === 0 && messages.at(-1)?.role === 'system';
+
 /** Admission precedes dispatch. Both request and attempt identities are fenced.
  * Absence of a completion receipt does not authorize another provider call. */
 export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest) {
@@ -76,13 +81,14 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   if (plan) {
     if (unappliedSwitch(turn, plan)) throw new PlanChanged();
     const { route, versions, budget } = plan;
+    const closing = isClosing(input);
     if (
       !input.requestKey ||
       input.requestKey.length > 512 ||
       !input.attemptId ||
       input.attemptId.length > 512 ||
       !input.iterationNo ||
-      input.iterationNo > (budget?.maxRuns ?? 0) ||
+      input.iterationNo > (budget?.maxRuns ?? 0) + Number(closing) ||
       !input.planDigest ||
       input.planDigest.length > 256
     )
@@ -93,7 +99,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
       !route ||
       input.provider !== route.provider ||
       input.model !== route.model ||
-      (budget?.deadlineMs && budget.deadlineMs <= BigInt(Date.now()))
+      (!closing && budget?.deadlineMs && budget.deadlineMs <= BigInt(Date.now()))
     )
       fenced();
     if (encode(VersionsSchema, versions) !== encode(VersionsSchema, input.plan.versions))

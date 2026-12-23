@@ -1,18 +1,15 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 
-import type { LobeChatDatabase } from '@/database/type';
 import {
   type ModelMessage,
   type StreamModelRequest,
   StreamModelRequestSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { ProjectionCursor } from '@/server/modules/AgentLoop/proto/plan_pb';
-import { FileService } from '@/server/services/file';
 
-import { attachmentMaterial, readAttachments } from './attachments';
 import { frozenContext } from './frozenContext';
-import { carriedFields } from './historyMessages';
+import { carriedFields, carriesMedia } from './historyMessages';
 import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { PrefixComparison, type PrefixSample } from './modelPrefix';
@@ -94,12 +91,7 @@ export function comparePrefix(input: StreamModelRequest, owner: Owner) {
     prior?.sample && prior.expires > Date.now()
       ? { sample: prior.sample, messages: prior.messages, digest: prior.digest }
       : undefined;
-  return new PrefixComparison(
-    input,
-    plan,
-    baseline,
-    input.messages.some((m) => m.parts.some(attachmentId)),
-  );
+  return new PrefixComparison(input, plan, baseline, input.messages.some(carriesMedia));
 }
 
 export function expandPrefix(request: StreamModelRequest) {
@@ -168,12 +160,8 @@ export function rememberPrefix(
     (prior?.bytes ?? 0) +
     toBinary(StreamModelRequestSchema, create(StreamModelRequestSchema, { messages: added }))
       .length;
-  // Referenced material may have been removed or changed independently of
-  // the message list. Re-project it instead of inheriting stale evidence.
   const projection =
-    owner?.plan?.tracePolicy === 'full' &&
-    (!prior || prior.projection) &&
-    !added.some((item) => item.parts.some(attachmentId))
+    owner?.plan?.tracePolicy === 'full' && (!prior || prior.projection)
       ? {
           route: renderRoute(request, owner),
           system: request.systemRole,
@@ -218,13 +206,6 @@ export function rememberPrefix(
   armExpiry();
 }
 
-function attachmentId(part: ModelMessage['parts'][number]) {
-  return (
-    part.attachmentRef ||
-    (part.origin.startsWith('attachment:') && part.kind === 'text' ? part.id : '')
-  );
-}
-
 function visiblePart(owner: Owner, input: StreamModelRequest, part: ModelMessage['parts'][number]) {
   if (!part.routeRef && !part.provider) return true;
   const route = owner.plan?.route;
@@ -240,36 +221,7 @@ function visiblePart(owner: Owner, input: StreamModelRequest, part: ModelMessage
   return false;
 }
 
-async function attachments(db: LobeChatDatabase, owner: Owner, input: StreamModelRequest) {
-  const ids = input.messages.flatMap((item) =>
-    item.parts
-      .filter((part) => visiblePart(owner, input, part))
-      .map(attachmentId)
-      .filter(Boolean),
-  );
-  const attached = new Map<string, { mime: string; url: string; text?: string; version: bigint }>();
-  if (!ids.length) return attached;
-  const rows = await readAttachments(
-    db,
-    owner,
-    input.messages.map(({ id }) => id),
-    ids,
-  );
-  for (const row of rows) {
-    const material = attachmentMaterial(row, false);
-    if (material && row.url && row.mime)
-      attached.set(row.messageId + ':' + material.id, {
-        mime: row.mime,
-        url: row.url,
-        text: material.kind === 'excerpt' ? material.text : undefined,
-        version: material.version,
-      });
-  }
-  return attached;
-}
-
 export async function payloadFor(
-  db: LobeChatDatabase,
   owner: Owner,
   input: StreamModelRequest,
 ): Promise<ChatStreamPayload> {
@@ -307,7 +259,6 @@ export async function payloadFor(
     stream: frozen?.modelParameters.stream ?? true,
   };
   if (systemRole) payload.messages.push({ content: systemRole, role: 'system' });
-  const attached = await attachments(db, owner, input);
   for (const item of input.messages) {
     const { role, content, toolCalls, toolCallId, reasoning, signature } = item;
     if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'tool') invalid();
@@ -377,30 +328,7 @@ export async function payloadFor(
           });
           continue;
         }
-        const reference = attachmentId(part);
-        if (!reference) {
-          if (part.text) message.content.push({ type: 'text', text: part.text });
-          continue;
-        }
-        const file = attached.get(item.id + ':' + reference);
-        if (!file || (part.version && part.version !== file.version)) {
-          if (part.required) revoked();
-          continue;
-        }
-        const media = file.mime.split('/')[0];
-        if (!['image', 'video', 'audio'].includes(media) || !supports(media)) {
-          if (file.text !== undefined && (part.kind === 'excerpt' || part.kind === 'text')) {
-            message.content.push({ type: 'text', text: file.text });
-          } else if (part.required) throw new UnsupportedFeature();
-          continue;
-        }
-        // Only sign a scoped binary after checking the active route's abilities.
-        const url = await new FileService(db, owner.userId, owner.workspaceId).getFullFileUrl(
-          file.url,
-        );
-        if (media === 'image') message.content.push({ type: 'image_url', image_url: { url } });
-        else if (media === 'video') message.content.push({ type: 'video_url', video_url: { url } });
-        else message.content.push({ type: 'audio_url', audio_url: { url, mimeType: file.mime } });
+        if (part.text) message.content.push({ type: 'text', text: part.text });
       }
     }
     payload.messages.push(message);

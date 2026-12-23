@@ -12,6 +12,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { carryMessage } from './historyMessages';
 import { evidenceFor } from './modelEvidence';
 import { comparePrefix, releasePrefix, rememberPrefix } from './modelInput';
 
@@ -179,14 +180,17 @@ describe('normalized and serialized input evidence', () => {
     }
   });
 
-  it('releases memory on idle and skips requests with scoped attachments', () => {
+  it('releases memory on idle and skips requests with pictures', () => {
     vi.useFakeTimers();
     try {
       const { input, owner } = make('openai', 'gpt-4o', 'expiry');
       const file = {
         ...input,
         messages: [
-          create(ModelMessageSchema, { role: 'user', parts: [{ attachmentRef: 'file' }] }),
+          carryMessage(
+            { content: [{ image_url: { url: 'https://a/b' }, type: 'image_url' }], role: 'user' },
+            'picture',
+          ),
         ],
       };
       const comparison = comparePrefix(file, owner)!;

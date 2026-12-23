@@ -2,7 +2,6 @@ import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { LobeChatDatabase } from '@/database/type';
 import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import {
   MaterialSchema,
@@ -53,40 +52,40 @@ const fixture = () => {
     trigger: undefined,
     agentShare: undefined,
   };
-  return { db: {} as LobeChatDatabase, owner, input };
+  return { owner, input };
 };
 
 describe('frozen provider requests', () => {
   it('bounds the provider with the host reservation even when the worker requests a larger window', async () => {
-    const { db, owner, input } = fixture();
+    const { owner, input } = fixture();
     const route = owner.plan.route!;
     route.reservedOutput = 1024n;
     route.optionsJson = JSON.stringify({ temperature: 0.3 });
     input.plan!.route = create(RouteSchema, { reservedOutput: 64_000n, optionsJson: '{}' });
-    const payload = await payloadFor(db, owner, input);
+    const payload = await payloadFor(owner, input);
     expect(payload.max_tokens).toBe(1024);
     expect(payload.temperature).toBeUndefined();
     // Defaults belong to the resolved model. Do not turn a default into
     // a user preference that would carry over on a subsequent route switch.
     expect(JSON.parse(route.optionsJson)).toEqual({ temperature: 0.3 });
     input.plan!.route.optionsJson = JSON.stringify({ max_tokens: 65_536 });
-    await expect(payloadFor(db, owner, input)).rejects.toMatchObject({
+    await expect(payloadFor(owner, input)).rejects.toMatchObject({
       code: Code.InvalidArgument,
     });
   });
 
   it('preserves explicit smaller limits and older routes without reservations', async () => {
-    const { db, owner, input } = fixture();
-    expect((await payloadFor(db, owner, input)).max_tokens).toBeUndefined();
+    const { owner, input } = fixture();
+    expect((await payloadFor(owner, input)).max_tokens).toBeUndefined();
     owner.plan.route!.reservedOutput = 4096n;
     owner.plan.route!.optionsJson = JSON.stringify({ max_tokens: 64 });
-    expect((await payloadFor(db, owner, input)).max_tokens).toBe(64);
+    expect((await payloadFor(owner, input)).max_tokens).toBe(64);
   });
 
   it.each(['tool', 'user'])(
     'renders %s result images with the legacy media processor',
     async (role) => {
-      const { db, owner, input } = fixture();
+      const { owner, input } = fixture();
       const url = 'https://localhost.invalid/tool.png';
       const pending = role === 'user' ? 'Tool update for read (c1): ' : '';
       const text = pending + 'text';
@@ -101,7 +100,7 @@ describe('frozen provider requests', () => {
           },
         ],
       }).messages;
-      const plain = (await payloadFor(db, owner, input)).messages[0];
+      const plain = (await payloadFor(owner, input)).messages[0];
       expect(plain.content).toEqual(
         expect.stringContaining(
           text + '\n\n[image omitted: native vision is not supported. Media ref: msg_',
@@ -109,7 +108,7 @@ describe('frozen provider requests', () => {
       );
       expect(plain.content).not.toContain(url);
       owner.plan.route!.capabilities.push('image');
-      const vision = (await payloadFor(db, owner, input)).messages[0];
+      const vision = (await payloadFor(owner, input)).messages[0];
       expect(vision.role).toBe(role);
       expect(vision.content).toEqual([
         { type: 'text', text },
@@ -120,7 +119,7 @@ describe('frozen provider requests', () => {
   );
 
   it('never copies inline image bytes or unsupported SVG into text on downgrade', async () => {
-    const { db, owner, input } = fixture();
+    const { owner, input } = fixture();
     input.messages = create(StreamModelRequestSchema, {
       messages: [
         {
@@ -142,7 +141,7 @@ describe('frozen provider requests', () => {
     }).messages;
     for (const vision of [false, true]) {
       if (vision) owner.plan.route!.capabilities.push('image');
-      const result = (await payloadFor(db, owner, input)).messages[0];
+      const result = (await payloadFor(owner, input)).messages[0];
       expect(result.content).toEqual(
         expect.stringContaining(
           vision ? 'image/svg+xml is not a supported' : 'native vision is not supported',
@@ -153,46 +152,46 @@ describe('frozen provider requests', () => {
   });
 
   it('uses the selected subset and the trusted definitions', async () => {
-    const { db, owner, input } = fixture();
-    expect((await payloadFor(db, owner, input)).tools).toEqual([
+    const { owner, input } = fixture();
+    expect((await payloadFor(owner, input)).tools).toEqual([
       {
         type: 'function',
         function: { name: 'read', description: 'read safely', parameters: { type: 'object' } },
       },
     ]);
     input.plan!.tools[0].version = 7n;
-    await expect(payloadFor(db, owner, input)).rejects.toMatchObject({
+    await expect(payloadFor(owner, input)).rejects.toMatchObject({
       code: Code.InvalidArgument,
     });
     input.plan!.tools[0].version = 2n;
     input.plan!.tools.push(input.plan!.tools[0]);
-    await expect(payloadFor(db, owner, input)).rejects.toMatchObject({
+    await expect(payloadFor(owner, input)).rejects.toMatchObject({
       code: Code.InvalidArgument,
     });
     input.plan!.tools = [];
-    expect((await payloadFor(db, owner, input)).tools).toBeUndefined();
+    expect((await payloadFor(owner, input)).tools).toBeUndefined();
     input.plan!.tools = owner.plan.tools;
     owner.plan.route!.capabilities = ['text'];
-    await expect(payloadFor(db, owner, input)).rejects.toBeInstanceOf(UnsupportedFeature);
+    await expect(payloadFor(owner, input)).rejects.toBeInstanceOf(UnsupportedFeature);
   });
 
   it('never replays a signature from another route', async () => {
-    const { db, owner, input } = fixture();
+    const { owner, input } = fixture();
     input.messages[0].role = 'assistant';
     input.messages[0].reasoning = 'reason';
     input.messages[0].signature = 'signed';
     input.messages[0].provider = input.provider;
     input.messages[0].routeRef = 'another';
     owner.plan.route!.capabilities.push('signatures', 'reasoning');
-    expect((await payloadFor(db, owner, input)).messages[0].reasoning).toBeUndefined();
+    expect((await payloadFor(owner, input)).messages[0].reasoning).toBeUndefined();
     input.messages[0].routeRef = owner.plan.route!.routeRef;
-    expect((await payloadFor(db, owner, input)).messages[0].reasoning?.signature).toBe('signed');
+    expect((await payloadFor(owner, input)).messages[0].reasoning?.signature).toBe('signed');
     input.messages[0].role = 'user';
-    expect((await payloadFor(db, owner, input)).messages[0].reasoning).toBeUndefined();
+    expect((await payloadFor(owner, input)).messages[0].reasoning).toBeUndefined();
   });
 
   it('projects a signature without private reasoning when only signatures are enabled', async () => {
-    const { db, owner, input } = fixture();
+    const { owner, input } = fixture();
     owner.plan.route!.capabilities.push('signatures');
     Object.assign(input.messages[0], {
       provider: input.provider,
@@ -201,13 +200,13 @@ describe('frozen provider requests', () => {
       routeRef: 'original',
       signature: 'bound',
     });
-    const payload = await payloadFor(db, owner, input);
+    const payload = await payloadFor(owner, input);
     expect(payload.messages[0].reasoning?.signature).toBe('bound');
     expect(JSON.stringify(payload)).not.toContain('hidden');
   });
 
   it('drops optional material from another route and blocks required or incomplete bindings', async () => {
-    const { db, owner, input } = fixture();
+    const { owner, input } = fixture();
     const material = create(MaterialSchema, {
       provider: input.provider,
       routeRef: 'other',
@@ -215,19 +214,17 @@ describe('frozen provider requests', () => {
     });
     input.messages[0].parts.push(material);
     input.messages[0].content = '';
-    material.attachmentRef = 'do-not-resolve';
-    const projected = await payloadFor(db, owner, input);
+    const projected = await payloadFor(owner, input);
     expect(JSON.stringify(projected)).not.toContain('private-part');
     expect(projected.messages[0].content).toEqual([
       { type: 'text', text: '[Historical attachment unavailable on this route]' },
     ]);
     material.required = true;
-    await expect(payloadFor(db, owner, input)).rejects.toThrow();
-    material.attachmentRef = '';
+    await expect(payloadFor(owner, input)).rejects.toThrow();
     material.routeRef = '';
-    await expect(payloadFor(db, owner, input)).rejects.toThrow();
+    await expect(payloadFor(owner, input)).rejects.toThrow();
     material.routeRef = 'original';
-    expect(JSON.stringify(await payloadFor(db, owner, input))).toContain('private-part');
+    expect(JSON.stringify(await payloadFor(owner, input))).toContain('private-part');
   });
 
   it('preserves explicit negatives and never invents abilities for a custom endpoint', () => {
@@ -253,7 +250,7 @@ describe('frozen provider requests', () => {
   });
 
   it('projects only the suffix while sending the complete authorized input to the model', async () => {
-    const { input, owner, db } = fixture();
+    const { input, owner } = fixture();
     input.turnId = 'prefix-evidence';
     input.systemRole = 'system';
     input.messages[0].content = 'past'.repeat(64 * 1024);
@@ -288,7 +285,7 @@ describe('frozen provider requests', () => {
         }),
       )!;
       expect(evidencePrefix(stale, owner)).toBeUndefined();
-      const payload = await payloadFor(db, owner, full);
+      const payload = await payloadFor(owner, full);
       expect(payload.messages).toHaveLength(index + 3);
       expect(payload.messages[1].content).toHaveLength(256 * 1024);
       const evidence = evidenceFor({
@@ -340,17 +337,20 @@ describe('frozen provider requests', () => {
     }
   });
 
-  it('never inherits a partial prefix or material that must be resolved again', () => {
+  it('never inherits a partial prefix', () => {
     const { input, owner } = fixture();
     owner.plan.tracePolicy = 'full';
     input.turnId = 'dynamic-input';
     input.messages.push(
       create(StreamModelRequestSchema, {
-        messages: [{ role: 'user', parts: [{ kind: 'image', attachmentRef: 'file' }] }],
+        messages: [{ content: 'second', role: 'user' }],
       }).messages[0],
     );
     rememberPrefix(input, owner);
-    for (const retainPrefix of [1, 2]) {
+    for (const [retainPrefix, count] of [
+      [1, undefined],
+      [2, 2 + Number(!!input.systemRole)],
+    ] as const) {
       const next = expandPrefix({
         ...input,
         acceptEvidenceDelta: true,
@@ -359,7 +359,7 @@ describe('frozen provider requests', () => {
         planDigest: 'new',
         messages: [],
       })!;
-      expect(evidencePrefix(next, owner)).toBeUndefined();
+      expect(evidencePrefix(next, owner)?.count).toBe(count);
     }
   });
 
@@ -499,6 +499,19 @@ describe('provider boundary evidence', () => {
     );
     expect(classifyFailure(sent, { status: 413 }).errorClass).toBe('request_too_large');
     expect(classifyFailure(sent, new Error('network error')).disposition).toBe('unknown');
+  });
+  it.each([
+    ['an outage', { errorType: 'ProviderBizError', error: { status: 503 } }, true],
+    ['a dropped connection', new Error('fetch failed: ECONNRESET'), true],
+    ['an unnamed failure', { errorType: 'ProviderBizError', error: { status: 404 } }, true],
+    ['a refused request', { errorType: 'ProviderBizError', error: { status: 400 } }, false],
+    ['a bad key', { errorType: 'InvalidProviderAPIKey', error: { status: 401 } }, false],
+    ['a spent quota', { errorType: 'InsufficientQuota', error: { status: 429 } }, false],
+  ])('repeats %s only when the legacy runtime does', (_name, error, retry) => {
+    const failure = classifyFailure({ ...start, called: true }, error);
+    expect(failure.errorClass).toBe('provider_error');
+    const { mappingJson } = evidenceFor({ ...start, called: true }, failure);
+    expect(JSON.parse(mappingJson).retry).toBe(retry);
   });
   it('does not substitute runtime entry for a send timestamp', () => {
     const missing = evidenceFor(

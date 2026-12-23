@@ -201,6 +201,27 @@ describe('provider stream bridge', () => {
     expect(chat).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { completion: { finishReason: 'network_error' }, errorClass: 'network_empty' },
+    { completion: { finishReason: 'stop' }, errorClass: 'empty' },
+    {
+      completion: { finishReason: 'network_error', usage: { cost: 0.1 } },
+      errorClass: 'empty',
+    },
+    {
+      completion: { finishReason: 'network_error', reasoning: { content: 'thought' } },
+      errorClass: 'empty',
+    },
+  ])('names an empty reply $completion as $errorClass', async ({ completion, errorClass }) => {
+    chat.mockImplementation(async (_request, { callback }) => {
+      await callback?.onCompletion?.({ text: '', ...completion });
+    });
+    const frames = await Array.fromAsync(
+      streamModel(db, store, input, new AbortController().signal),
+    );
+    expect(frames.at(-1)?.evidence).toMatchObject({ disposition: 'unknown', errorClass });
+  });
+
   it('aborts the scoped provider when a consumer disconnects', async () => {
     chat.mockImplementation(async (_request, { callback, signal }) => {
       await callback?.onText?.('first');

@@ -848,7 +848,7 @@ describe('scoped attachment inputs', () => {
     });
     const { request } = await fixture(false, { fileIds: [fileId] });
     const owner = await store.dispatch(request);
-    const read = async () => JSON.stringify((await payloadFor(db, owner, request)).messages);
+    const read = async () => JSON.stringify((await payloadFor(owner, request)).messages);
     expect(await read()).toContain('allowed text');
     expect(await read()).toContain('https://files.test/f/' + fileId);
     expect(await read()).not.toContain(url);

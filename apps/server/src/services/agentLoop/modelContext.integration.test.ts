@@ -70,15 +70,15 @@ async function project(model: string, provider: string) {
     systemRole: system,
     messages: history,
   });
-  const owner = { userId, plan } as Parameters<typeof payloadFor>[1];
-  const payload = await payloadFor(db, owner, request);
+  const owner = { userId, plan } as Parameters<typeof payloadFor>[0];
+  const payload = await payloadFor(owner, request);
   const actual = await build.mock.results[0].value;
   expect(payload.messages).toEqual(actual.messages);
   expect(JSON.stringify(payload.messages)).toContain('runtime_configuration');
   expect(JSON.stringify(payload.messages)).toContain(systemRole);
   expect(JSON.stringify(payload.messages)).toContain(prompt);
   expect(payload.max_tokens).not.toBe(4096);
-  expect((await payloadFor(db, owner, request)).messages).toEqual(payload.messages);
+  expect((await payloadFor(owner, request)).messages).toEqual(payload.messages);
   expect(build).toHaveBeenCalledTimes(1);
   return payload.messages;
 }

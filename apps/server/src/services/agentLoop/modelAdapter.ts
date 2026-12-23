@@ -26,7 +26,7 @@ import { ClientRelayUnavailable } from './admissionError';
 import { finalizeAttempt } from './attempts';
 import { finishTiming, noteOutput } from './attemptTiming';
 import { notifyStep } from './hostHooks';
-import { type AttemptBoundary, classifyFailure, evidenceFor } from './modelEvidence';
+import { type AttemptBoundary, classifyFailure, emptyFailure, evidenceFor } from './modelEvidence';
 import {
   comparePrefix,
   evidencePrefix,
@@ -113,7 +113,7 @@ async function callModel(
         maxRetries: 0,
       }),
       resolveProviderResponseApiMode(db, userId, provider, workspaceId, readProviderConfig),
-      hostPhase('adapter.render', () => payloadFor(db, owner, input)),
+      hostPhase('adapter.render', () => payloadFor(owner, input)),
     ]),
   );
   boundary.payload = payload;
@@ -284,7 +284,12 @@ async function callModel(
       native.failure ??
         (failed
           ? classifyFailure(boundary, failure)
-          : { errorClass: 'empty', disposition: 'unknown' }),
+          : emptyFailure(boundary, {
+              calls: !!(calls ?? provisional)?.length,
+              finishReason: completion?.finishReason,
+              images: !!boundary.fileIds?.length,
+              reasoning: !!answer,
+            })),
     );
     await emit({
       complete: true,

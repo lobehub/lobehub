@@ -78,6 +78,12 @@ export function carriedFields(message: ModelMessage): Partial<ProviderMessage> |
   return fields as Partial<ProviderMessage>;
 }
 
+/** Whether the finished message holds a picture, a video or a recording. */
+export const carriesMedia = (message: ModelMessage) =>
+  message.parts.some(
+    (part) => isCarried(part) && /"type":"(?:image|video|audio)_url"/.test(part.text),
+  );
+
 function withPrefix(prefix: string, content: ProviderMessage['content']) {
   if (!Array.isArray(content)) return prefix + (content ?? '');
   const [first, ...rest] = content;
