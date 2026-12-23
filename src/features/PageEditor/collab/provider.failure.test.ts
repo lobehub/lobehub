@@ -1,5 +1,6 @@
+import { LoroAwareness } from '@lobehub/editor/loro';
+import { LoroDoc } from 'loro-crdt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as Y from 'yjs';
 
 import { PAGE_ROOM_SYNC_TIMEOUT_MS, PageCollabProvider } from './provider';
 
@@ -30,7 +31,7 @@ const synced = () => ({
   epoch: 'e1',
   reset: false,
   type: 'doc_synced',
-  update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+  update: b64(new LoroDoc().export({ mode: 'snapshot' })),
 });
 
 const setup = () => {
@@ -42,7 +43,9 @@ const setup = () => {
     onFailure: vi.fn(),
     onStatus: vi.fn(),
   };
-  const provider = new PageCollabProvider('doc_1', new Y.Doc(), room.mux as any, events);
+  const doc = new LoroDoc();
+  const awareness = new LoroAwareness(doc.peerIdStr);
+  const provider = new PageCollabProvider('doc_1', doc, awareness, room.mux as any, events);
   provider.connect();
   room.ready();
   return { events, provider, room };

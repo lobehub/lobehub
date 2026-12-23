@@ -20,6 +20,7 @@ import { StyleSheet } from '@/utils/styles';
 
 import { focusEditorAtBlankPoint } from './blankAreaClick';
 import CollabBlockedBanner from './collab/CollabBlockedBanner';
+import { useLoroCollab } from './collab/loroCollab';
 import { usePageCollabEligible, usePageCollabEnabled } from './collab/usePageCollab';
 import DocumentComments from './DocumentComments';
 import BlockCommentMarker from './DocumentComments/BlockCommentMarker';
@@ -507,6 +508,9 @@ export const PageEditor: FC<PageEditorProps> = ({
   const collabEnabled = usePageCollabEnabled();
   // Known once the document loads; a SKILL.md then leaves the room path.
   const collabEligible = usePageCollabEligible(pageId);
+  // A room page mounts once Loro loaded; a failed load leaves it on its stored body.
+  const loro = useLoroCollab(collabEnabled && collabEligible);
+  const inRoom = collabEligible && loro === 'ready';
   const [collabEpoch, setCollabEpoch] = useState(0);
   const handleCollabReset = useCallback(() => setCollabEpoch((epoch) => epoch + 1), []);
 
@@ -518,47 +522,51 @@ export const PageEditor: FC<PageEditorProps> = ({
     >
       {/* A collaboration binding lives for the editor kernel's lifetime, so each room gets a
           fresh kernel, and a document that leaves the room path drops the binding. */}
-      <EditorProvider
-        key={collabEnabled ? `${pageId}:${collabEligible ? collabEpoch : 'stored'}` : undefined}
-      >
-        <PageEditorProvider
-          emoji={emoji}
-          knowledgeBaseId={knowledgeBaseId}
-          metaReadOnly={metaReadOnly}
-          pageId={pageId}
-          title={title}
-          onBack={onBack}
-          onCollabReset={collabEnabled ? handleCollabReset : undefined}
-          onDocumentIdChange={onDocumentIdChange}
-          onDelete={() => {
-            if (!canEdit) return;
-
-            pageActions.deletePage(pageId || '');
-          }}
-          onEmojiChange={(emoji) => {
-            if (!canEdit) return;
-
-            onEmojiChange?.(emoji);
-          }}
-          onSave={() => {
-            if (!canEdit) return;
-
-            onSave?.();
-          }}
-          onTitleChange={(nextTitle) => {
-            if (!canEdit) return;
-
-            onTitleChange?.(nextTitle);
-          }}
+      {loro === 'loading' ? (
+        <PageEditorSkeleton panelOpen={rightPanel !== false && panelExpand} />
+      ) : (
+        <EditorProvider
+          key={collabEnabled ? `${pageId}:${inRoom ? collabEpoch : 'stored'}` : undefined}
         >
-          <PageEditorCanvas
-            askCopilotTarget={askCopilotTarget}
-            fullWidthHeader={fullWidthHeader}
-            header={header}
-            rightPanel={rightPanel}
-          />
-        </PageEditorProvider>
-      </EditorProvider>
+          <PageEditorProvider
+            emoji={emoji}
+            knowledgeBaseId={knowledgeBaseId}
+            metaReadOnly={metaReadOnly}
+            pageId={pageId}
+            title={title}
+            onBack={onBack}
+            onCollabReset={collabEnabled ? handleCollabReset : undefined}
+            onDocumentIdChange={onDocumentIdChange}
+            onDelete={() => {
+              if (!canEdit) return;
+
+              pageActions.deletePage(pageId || '');
+            }}
+            onEmojiChange={(emoji) => {
+              if (!canEdit) return;
+
+              onEmojiChange?.(emoji);
+            }}
+            onSave={() => {
+              if (!canEdit) return;
+
+              onSave?.();
+            }}
+            onTitleChange={(nextTitle) => {
+              if (!canEdit) return;
+
+              onTitleChange?.(nextTitle);
+            }}
+          >
+            <PageEditorCanvas
+              askCopilotTarget={askCopilotTarget}
+              fullWidthHeader={fullWidthHeader}
+              header={header}
+              rightPanel={rightPanel}
+            />
+          </PageEditorProvider>
+        </EditorProvider>
+      )}
     </PageAgentProvider>
   );
 };

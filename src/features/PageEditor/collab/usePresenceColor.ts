@@ -1,21 +1,25 @@
-import type { YjsAwarenessUser } from '@lobehub/editor';
 import { useEffect } from 'react';
 
-import { dropRecoloredCursors, resolvePresenceColor } from './presence';
+import {
+  dropRecoloredCursors,
+  type PresenceAwarenessUser,
+  type PresenceClientId,
+  resolvePresenceColor,
+} from './presence';
 
 type AwarenessState = Record<string, unknown>;
 
 interface PresenceAwareness {
   getLocalState: () => AwarenessState | null;
-  getStates: () => Map<number, AwarenessState>;
+  getStates: () => Map<PresenceClientId, AwarenessState>;
   off: (type: 'update', listener: () => void) => void;
   on: (type: 'update', listener: () => void) => void;
-  setLocalState: (state: AwarenessState) => void;
+  setLocalState: (state: any) => void;
 }
 
 interface UsePresenceColorParams {
   awareness: PresenceAwareness | undefined;
-  clientId: number | undefined;
+  clientId: PresenceClientId | undefined;
   getCursors: () => Parameters<typeof dropRecoloredCursors>[0] | undefined;
   joinedAt: number | undefined;
   userId: string | undefined;
@@ -37,7 +41,7 @@ export const usePresenceColor = ({
       if (local) {
         const users = Array.from(states, ([id, state]) => ({
           clientId: id,
-          state: state as YjsAwarenessUser['state'],
+          state: state as PresenceAwarenessUser['state'],
         }));
         const current = typeof local.color === 'string' ? local.color : '';
         const color = resolvePresenceColor(users, { clientId, color: current, joinedAt, userId });

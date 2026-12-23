@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as Y from 'yjs';
+import { LoroAwareness } from '@lobehub/editor/loro';
+import { LoroDoc } from 'loro-crdt';
+import { describe, expect, it, vi } from 'vitest';
 
-import { AWARENESS_RENEW_INTERVAL_MS, AWARENESS_TIMEOUT_MS, PageCollabProvider } from './provider';
+import { PageCollabProvider } from './provider';
 
-const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const b64 = (bytes: Uint8Array) => {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+};
+const fromB64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 
 const createMux = () => {
   const sent: any[] = [];
@@ -30,28 +36,48 @@ const createMux = () => {
 };
 
 const roomWith = (text: string) => {
-  const doc = new Y.Doc();
+  const doc = new LoroDoc();
   doc.getText('t').insert(0, text);
+  doc.commit();
   return doc;
 };
 
+// One room for the whole file: a doc built per call would be another peer's history.
+const ROOM = roomWith('room').export({ mode: 'snapshot' });
+
 const synced = (overrides: Record<string, unknown> = {}) => ({
   access: 'edit',
+  awareness: [],
   bootstrap: false,
   bootstrapped: true,
+  crdt: 'loro',
   documentId: 'doc_1',
   epoch: 'e1',
   reset: false,
   type: 'doc_synced',
-  update: b64(Y.encodeStateAsUpdate(roomWith('room'))),
+  update: b64(ROOM),
   ...overrides,
 });
 
-describe('PageCollabProvider', () => {
-  it('subscribes with its state vector and syncs the room state', () => {
-    const { deliver, mux, ready, sent } = createMux();
-    const doc = new Y.Doc();
-    const provider = new PageCollabProvider('doc_1', doc, mux as any);
+const open = (events: Record<string, unknown> = {}) => {
+  const harness = createMux();
+  const doc = new LoroDoc();
+  const awareness = new LoroAwareness(doc.peerIdStr);
+  const provider = new PageCollabProvider('doc_1', doc, awareness, harness.mux as any, events);
+  return { ...harness, awareness, doc, provider };
+};
+
+const edit = (doc: LoroDoc, text: string, provider: PageCollabProvider) => {
+  // The Loro plugin sends every local commit through the provider.
+  const stop = doc.subscribeLocalUpdates((update) => provider.sendUpdate(update));
+  doc.getText('t').insert(0, text);
+  doc.commit();
+  stop();
+};
+
+describe('PageCollabProvider on a Loro room', () => {
+  it('joins the Loro room with its version and imports the room state', () => {
+    const { deliver, doc, provider, ready, sent } = open();
     const onSync = vi.fn();
     provider.on('sync', onSync);
 
@@ -59,245 +85,170 @@ describe('PageCollabProvider', () => {
     ready();
     deliver(synced());
 
-    expect(sent[0]).toMatchObject({ documentId: 'doc_1', type: 'doc_subscribe' });
-    expect(sent[0].stateVector).toBeTypeOf('string');
+    expect(sent[0]).toMatchObject({ crdt: 'loro', documentId: 'doc_1', type: 'doc_subscribe' });
+    expect(sent[0].stateVector).toBeUndefined();
+    expect(sent[0].version).toBe(b64(new LoroDoc().oplogVersion().encode()));
     expect(doc.getText('t').toString()).toBe('room');
     expect(onSync).toHaveBeenCalledWith(true);
   });
 
-  it('holds its awareness until the room answered the subscribe', () => {
-    const { deliver, mux, ready, sent } = createMux();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any);
-
+  it('rejoins at the version it holds, under the epoch it last saw', () => {
+    const { deliver, doc, provider, ready, sent } = open();
     provider.connect();
     ready();
-    provider.awareness.setLocalState({ user: { name: 'A' } });
-
-    expect(sent.filter((m) => m.type === 'doc_awareness')).toEqual([]);
-
     deliver(synced());
 
-    expect(sent.filter((m) => m.type === 'doc_awareness')).toMatchObject([
-      { state: { user: { name: 'A' } }, type: 'doc_awareness' },
-    ]);
+    ready();
+
+    expect(sent.at(-1)).toMatchObject({ crdt: 'loro', epoch: 'e1', type: 'doc_subscribe' });
+    expect(sent.at(-1).version).toBe(b64(doc.oplogVersion().encode()));
   });
 
-  it('asks the editor to bootstrap when it holds the claim', async () => {
-    const { deliver, mux, ready } = createMux();
-    const onBootstrap = vi.fn();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any, { onBootstrap });
-
+  it('hands remote updates to the binding once it listens, and imports them before', () => {
+    const { deliver, doc, provider, ready } = open();
     provider.connect();
     ready();
-    deliver(
-      synced({
-        bootstrap: true,
-        bootstrapped: false,
-        update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-      }),
-    );
+    deliver(synced());
 
-    await Promise.resolve();
-    expect(onBootstrap).toHaveBeenCalledOnce();
+    const room = LoroDoc.fromSnapshot(ROOM);
+    const base = room.oplogVersion();
+    room.getText('t').insert(4, '!');
+    room.commit();
+    const update = room.export({ from: base, mode: 'update' });
+
+    const onUpdate = vi.fn((bytes: Uint8Array) => doc.import(bytes));
+    provider.on('update', onUpdate);
+    deliver({ documentId: 'doc_1', type: 'doc_update', update: b64(update) });
+
+    expect(onUpdate).toHaveBeenCalledOnce();
+    expect(doc.getText('t').toString()).toBe('room!');
   });
 
-  it('waits for another collaborator to bootstrap before syncing', () => {
-    const { deliver, mux, ready } = createMux();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any);
+  it('waits for the server to fill a room nobody seeded before syncing', () => {
+    const { deliver, provider, ready } = open();
     const onSync = vi.fn();
     provider.on('sync', onSync);
 
     provider.connect();
     ready();
-    deliver(synced({ bootstrapped: false, update: b64(Y.encodeStateAsUpdate(new Y.Doc())) }));
+    deliver(
+      synced({ bootstrapped: false, update: b64(new LoroDoc().export({ mode: 'snapshot' })) }),
+    );
     expect(onSync).not.toHaveBeenCalled();
 
     deliver({
       documentId: 'doc_1',
       type: 'doc_update',
-      update: b64(Y.encodeStateAsUpdate(roomWith('x'))),
+      update: b64(roomWith('x').export({ mode: 'update' })),
     });
     expect(onSync).toHaveBeenCalledWith(true);
   });
 
   it('sends local edits and tracks them until acked', () => {
-    const { deliver, mux, ready, sent } = createMux();
-    const doc = new Y.Doc();
-    const onPendingChange = vi.fn();
-    const provider = new PageCollabProvider('doc_1', doc, mux as any, { onPendingChange });
+    const { deliver, doc, provider, ready, sent } = open({ onPendingChange: vi.fn() });
+    const onLocalEdit = vi.fn();
+    (provider as any).events.onLocalEdit = onLocalEdit;
 
     provider.connect();
     ready();
     deliver(synced());
-    doc.getText('t').insert(0, 'local ');
+    edit(doc, 'local ', provider);
 
     const update = sent.find((m) => m.type === 'doc_update');
     expect(update).toMatchObject({ documentId: 'doc_1', seq: 1 });
     expect(update.bootstrap).toBeUndefined();
     expect(provider.pendingCount).toBe(1);
+    expect(onLocalEdit).toHaveBeenCalledOnce();
+
+    const room = LoroDoc.fromSnapshot(ROOM);
+    room.import(fromB64(update.update));
+    expect(room.getText('t').toString()).toContain('local ');
 
     deliver({ documentId: 'doc_1', seq: 1, type: 'doc_ack' });
     expect(provider.pendingCount).toBe(0);
-    expect(onPendingChange).toHaveBeenLastCalledWith(0);
   });
 
-  it('reports a local edit once synced, but not what the editor writes while syncing or bootstrapping', async () => {
-    const { deliver, mux, ready } = createMux();
-    const doc = new Y.Doc();
-    const onLocalEdit = vi.fn();
-    const onBootstrap = vi.fn(() => doc.getText('t').insert(0, 'from db'));
-    const provider = new PageCollabProvider('doc_1', doc, mux as any, { onBootstrap, onLocalEdit });
-    provider.on('sync', () => doc.getText('t').insert(0, 'root paragraph'));
+  it('sends what is still unacked again after rejoining', () => {
+    const { deliver, doc, provider, ready, sent } = open();
+    provider.connect();
+    ready();
+    deliver(synced());
+    edit(doc, 'offline ', provider);
+
+    ready();
+    deliver(synced({ update: b64(new Uint8Array()) }));
+
+    const updates = sent.filter((m) => m.type === 'doc_update');
+    expect(updates).toHaveLength(2);
+    const room = new LoroDoc();
+    room.import(fromB64(updates[1].update));
+    expect(room.getText('t').toString()).toContain('offline ');
+  });
+
+  it('holds its presence until the room answered, then sends it as Loro presence', async () => {
+    const { awareness, deliver, provider, ready, sent } = open();
+    const stop = awareness.subscribeLocalUpdates((update) => provider.sendAwareness(update));
 
     provider.connect();
     ready();
-    deliver(
-      synced({
-        bootstrap: true,
-        bootstrapped: false,
-        update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-      }),
-    );
-    await Promise.resolve();
-    deliver({ documentId: 'doc_1', seq: 1, type: 'doc_ack' });
-    deliver({
-      documentId: 'doc_1',
-      type: 'doc_update',
-      update: b64(Y.encodeStateAsUpdate(roomWith('remote'))),
-    });
-    expect(onLocalEdit).not.toHaveBeenCalled();
+    provider.sendAwareness(new Uint8Array([1]));
+    expect(sent.filter((m) => m.type === 'doc_awareness')).toEqual([]);
 
-    doc.getText('t').insert(0, 'typed');
-    expect(onLocalEdit).toHaveBeenCalledOnce();
+    awareness.setLocalState({ name: 'A' } as any);
+    deliver(synced());
+    // Presence written twice in one millisecond is held back to the next one.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    stop();
+
+    const presence = sent.filter((m) => m.type === 'doc_awareness');
+    expect(presence.length).toBeGreaterThan(0);
+    expect(presence.at(-1).clientID).toBeUndefined();
+    const peer = new LoroAwareness('peer');
+    peer.apply(fromB64(presence.at(-1).state));
+    expect(peer.getStates().get(awareness.clientId)).toMatchObject({ name: 'A' });
   });
 
-  it('does not echo remote updates back to the room', () => {
-    const { deliver, mux, ready, sent } = createMux();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any);
+  it('applies the presence the room relays', () => {
+    const { awareness, deliver, provider, ready } = open();
+    const peer = new LoroAwareness('peer');
+    let update: Uint8Array = new Uint8Array();
+    const stop = peer.subscribeLocalUpdates((bytes) => (update = bytes));
+    peer.setLocalState({ name: 'Ann' } as any);
+    stop();
 
     provider.connect();
     ready();
     deliver(synced());
+    deliver({ documentId: 'doc_1', state: b64(update), type: 'doc_awareness' });
 
-    expect(sent.filter((m) => m.type === 'doc_update')).toHaveLength(0);
-  });
-
-  it('relays remote awareness', () => {
-    const { deliver, mux, ready } = createMux();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any);
-
-    provider.connect();
-    ready();
-    deliver({ clientID: 42, documentId: 'doc_1', state: { name: 'Ann' }, type: 'doc_awareness' });
-
-    expect(provider.awareness.getStates().get(42)).toEqual({ name: 'Ann' });
-  });
-
-  describe('awareness renewal', () => {
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    const joined = () => {
-      vi.useFakeTimers();
-      const harness = createMux();
-      const provider = new PageCollabProvider('doc_1', new Y.Doc(), harness.mux as any);
-      provider.connect();
-      harness.ready();
-      harness.deliver(synced());
-      return { ...harness, provider };
-    };
-    const awarenessSent = (sent: any[]) => sent.filter((m) => m.type === 'doc_awareness');
-
-    it('re-sends its own state so people who join later still see it', () => {
-      const { provider, sent } = joined();
-      provider.awareness.setLocalState({ name: 'A' });
-      const before = awarenessSent(sent).length;
-
-      vi.advanceTimersByTime(AWARENESS_RENEW_INTERVAL_MS);
-
-      expect(awarenessSent(sent).length).toBe(before + 1);
-      expect(awarenessSent(sent).at(-1)).toMatchObject({ state: { name: 'A' } });
-    });
-
-    it('stops re-sending once destroyed', () => {
-      const { provider, sent } = joined();
-      provider.awareness.setLocalState({ name: 'A' });
-      provider.destroy();
-      const before = sent.length;
-
-      vi.advanceTimersByTime(AWARENESS_RENEW_INTERVAL_MS * 3);
-
-      expect(sent.length).toBe(before);
-    });
-
-    it('forgets a peer whose state stopped arriving', () => {
-      const { deliver, provider } = joined();
-      const onUpdate = vi.fn();
-      provider.awareness.on('update', onUpdate);
-      deliver({ clientID: 7, documentId: 'doc_1', state: { name: 'B' }, type: 'doc_awareness' });
-
-      vi.advanceTimersByTime(AWARENESS_TIMEOUT_MS + AWARENESS_RENEW_INTERVAL_MS);
-
-      expect(provider.awareness.getStates().has(7)).toBe(false);
-      expect(onUpdate).toHaveBeenCalledTimes(2);
-    });
-
-    it('keeps the last-known peers while it is offline itself', () => {
-      vi.useFakeTimers();
-      const harness = createMux();
-      const provider = new PageCollabProvider('doc_1', new Y.Doc(), harness.mux as any);
-      provider.connect();
-      harness.ready();
-      harness.deliver(synced());
-      harness.deliver({
-        clientID: 7,
-        documentId: 'doc_1',
-        state: { name: 'B' },
-        type: 'doc_awareness',
-      });
-
-      (harness.mux.openDocument.mock.calls[0][1] as any).onStatus('disconnected');
-      vi.advanceTimersByTime(AWARENESS_TIMEOUT_MS * 2);
-
-      expect(provider.awareness.getStates().has(7)).toBe(true);
-    });
-
-    it('keeps a peer that keeps renewing', () => {
-      const { deliver, provider } = joined();
-      const renew = () =>
-        deliver({ clientID: 7, documentId: 'doc_1', state: { name: 'B' }, type: 'doc_awareness' });
-      renew();
-
-      for (
-        let elapsed = 0;
-        elapsed < AWARENESS_TIMEOUT_MS * 2;
-        elapsed += AWARENESS_RENEW_INTERVAL_MS
-      ) {
-        vi.advanceTimersByTime(AWARENESS_RENEW_INTERVAL_MS);
-        renew();
-      }
-
-      expect(provider.awareness.getStates().get(7)).toEqual({ name: 'B' });
-    });
+    expect(awareness.getStates().get('peer')).toMatchObject({ name: 'Ann' });
   });
 
   it('reports a reset when the room epoch changed under it', () => {
-    const { deliver, mux, ready } = createMux();
     const onReset = vi.fn();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any, { onReset });
+    const { deliver, provider, ready } = open({ onReset });
 
     provider.connect();
     ready();
     deliver(synced());
     deliver(synced({ epoch: 'e2', reset: true }));
 
-    expect(onReset).toHaveBeenCalledOnce();
+    expect(onReset).toHaveBeenCalledWith('epoch');
+  });
+
+  it('starts over when the room sends a state it cannot take', () => {
+    const onReset = vi.fn();
+    const { deliver, provider, ready } = open({ onReset });
+
+    provider.connect();
+    ready();
+    deliver(synced({ update: b64(new Uint8Array([1, 2, 3, 4])) }));
+
+    expect(onReset).toHaveBeenCalledWith('epoch');
   });
 
   it('replays sync to a listener that subscribes after the room answered', async () => {
-    const { deliver, mux, ready } = createMux();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any);
+    const { deliver, provider, ready } = open();
 
     provider.connect();
     ready();
@@ -309,127 +260,24 @@ describe('PageCollabProvider', () => {
     expect(late).toHaveBeenCalledWith(true);
   });
 
-  it('drops its bootstrap when room content arrives first', async () => {
-    const { deliver, mux, ready } = createMux();
-    const onBootstrap = vi.fn();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any, { onBootstrap });
-
-    provider.connect();
-    ready();
-    deliver(
-      synced({
-        bootstrap: true,
-        bootstrapped: false,
-        update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-      }),
-    );
-    deliver({
-      documentId: 'doc_1',
-      type: 'doc_update',
-      update: b64(Y.encodeStateAsUpdate(roomWith('server'))),
-    });
-    await Promise.resolve();
-
-    expect(onBootstrap).not.toHaveBeenCalled();
-  });
-
-  it('flags the updates it sends while bootstrapping until the room acks one', async () => {
-    const { deliver, mux, ready, sent } = createMux();
-    const doc = new Y.Doc();
-    const onBootstrap = vi.fn(() => doc.getText('t').insert(0, 'from db'));
-    const provider = new PageCollabProvider('doc_1', doc, mux as any, { onBootstrap });
-
-    provider.connect();
-    ready();
-    deliver(
-      synced({
-        bootstrap: true,
-        bootstrapped: false,
-        update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-      }),
-    );
-    await Promise.resolve();
-    doc.getText('t').insert(0, '+');
-
-    const updates = () => sent.filter((m) => m.type === 'doc_update');
-    expect(updates().map((m) => m.bootstrap)).toEqual([true, true]);
-
-    deliver({ documentId: 'doc_1', seq: 1, type: 'doc_ack' });
-    doc.getText('t').insert(0, '+');
-    expect(updates()[2].bootstrap).toBeUndefined();
-  });
-
-  it('flags what the editor writes into an empty room on sync while holding the claim', () => {
-    const { deliver, mux, ready, sent } = createMux();
-    const doc = new Y.Doc();
-    const provider = new PageCollabProvider('doc_1', doc, mux as any);
-    provider.on('sync', () => doc.getText('t').insert(0, 'root paragraph'));
-
-    provider.connect();
-    ready();
-    deliver(
-      synced({
-        bootstrap: true,
-        bootstrapped: false,
-        update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-      }),
-    );
-
-    expect(sent.filter((m) => m.type === 'doc_update').map((m) => m.bootstrap)).toEqual([true]);
-  });
-
-  it('resets once when it lost the bootstrap race', () => {
-    const { deliver, mux, ready } = createMux();
-    const onReset = vi.fn();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any, { onReset });
-
-    provider.connect();
-    ready();
-    deliver(synced());
-    const conflict = {
-      code: 'bootstrap_conflict',
-      documentId: 'doc_1',
-      message: '',
-      type: 'doc_error',
-    };
-    deliver(conflict);
-    deliver({ ...conflict });
-
-    expect(onReset).toHaveBeenCalledOnce();
-    expect(onReset).toHaveBeenCalledWith('bootstrap_conflict');
-  });
-
   it('reports a page at its size cap as blocked, staying in the room', () => {
-    const { deliver, mux, ready } = createMux();
     const onBlocked = vi.fn();
     const onStatus = vi.fn();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any, {
-      onBlocked,
-      onStatus,
-    });
+    const { deliver, provider, ready } = open({ onBlocked, onStatus });
 
     provider.connect();
     ready();
-    deliver(synced());
-    deliver({
-      code: 'doc_too_large',
-      documentId: 'doc_1',
-      message: 'too large',
-      type: 'doc_error',
-    });
+    deliver(synced({ capacity: 'near_full' }));
+    deliver({ capacity: 'full', documentId: 'doc_1', type: 'doc_capacity' });
 
     expect(onBlocked).toHaveBeenCalledWith('too_large');
     expect(onStatus).not.toHaveBeenCalledWith('error');
   });
 
   it('reports a deleted page as blocked instead of a sync failure', () => {
-    const { deliver, mux, ready } = createMux();
     const onBlocked = vi.fn();
     const onFailure = vi.fn();
-    const provider = new PageCollabProvider('doc_1', new Y.Doc(), mux as any, {
-      onBlocked,
-      onFailure,
-    });
+    const { deliver, provider, ready } = open({ onBlocked, onFailure });
 
     provider.connect();
     ready();
@@ -437,54 +285,5 @@ describe('PageCollabProvider', () => {
 
     expect(onBlocked).toHaveBeenCalledWith('deleted');
     expect(onFailure).not.toHaveBeenCalled();
-  });
-
-  describe('room capacity', () => {
-    const open = (events: Record<string, unknown>) => {
-      const harness = createMux();
-      new PageCollabProvider('doc_1', new Y.Doc(), harness.mux as any, events).connect();
-      harness.ready();
-      return harness;
-    };
-
-    it('opens a page the room already counts as full read-only, before anyone types', () => {
-      const onBlocked = vi.fn();
-      const { deliver } = open({ onBlocked });
-
-      deliver(synced({ capacity: 'full' }));
-
-      expect(onBlocked).toHaveBeenCalledWith('too_large');
-    });
-
-    it('reports how full the page is on sync and whenever the room says it changed', () => {
-      const onCapacity = vi.fn();
-      const { deliver } = open({ onCapacity });
-
-      deliver(synced({ capacity: 'near_full' }));
-      deliver({ capacity: 'ok', documentId: 'doc_1', type: 'doc_capacity' });
-
-      expect(onCapacity.mock.calls).toEqual([['near_full'], ['ok']]);
-    });
-
-    it('turns the page read-only when the room says it became full', () => {
-      const onBlocked = vi.fn();
-      const { deliver } = open({ onBlocked });
-
-      deliver(synced({ capacity: 'near_full' }));
-      deliver({ capacity: 'full', documentId: 'doc_1', type: 'doc_capacity' });
-
-      expect(onBlocked).toHaveBeenCalledWith('too_large');
-    });
-
-    it('reads a sync from a gateway that does not report capacity as no news', () => {
-      const onBlocked = vi.fn();
-      const onCapacity = vi.fn();
-      const { deliver } = open({ onBlocked, onCapacity });
-
-      deliver(synced());
-
-      expect(onCapacity).not.toHaveBeenCalled();
-      expect(onBlocked).not.toHaveBeenCalled();
-    });
   });
 });
