@@ -1714,8 +1714,6 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
-  'settingAgent.driver.title': 'Driver',
-  'settingAgent.engine.desc': 'What runs this agent, and where it works.',
   'settingAgent.engine.heteroHint':
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',

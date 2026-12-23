@@ -62,26 +62,6 @@ const EngineEditor = memo(() => {
   // What is configured below depends on the driver above, so the section is named after it.
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
-  // The driver is the one big choice on this page, so every option is laid out in view with what
-  // the current one means for you above them.
-  const driverForm = (
-    <Flexbox gap={16}>
-      <Flexbox gap={4}>
-        <Text style={{ fontSize: 16, fontWeight: 600 }}>{t('settingAgent.driver.title')}</Text>
-        <Text type={'secondary'}>
-          {t(
-            !heterogeneousProvider
-              ? 'settingAgent.driver.brings.harness'
-              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
-                ? 'settingAgent.driver.brings.heteroInstruction'
-                : 'settingAgent.driver.brings.hetero',
-          )}
-        </Text>
-      </Flexbox>
-      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
-    </Flexbox>
-  );
-
   const authRows = useHeteroAuthRows(agentId, canEdit);
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
@@ -256,9 +236,19 @@ const EngineEditor = memo(() => {
         <Text fontSize={24} weight={600}>
           {t('settingAgent.engine.title')}
         </Text>
-        <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
+        {/* The page heading introduces the driver, the one big choice here: it says what the
+            current one means for you, and every option is laid out right below. */}
+        <Text type={'secondary'}>
+          {t(
+            !heterogeneousProvider
+              ? 'settingAgent.driver.brings.harness'
+              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
+                ? 'settingAgent.driver.brings.heteroInstruction'
+                : 'settingAgent.driver.brings.hetero',
+          )}
+        </Text>
       </Flexbox>
-      {driverForm}
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
       {isHeterogeneous ? (
         authRows.length > 0 || hasHeteroDefaults || showLaunchSource ? (
           heteroDefaultsForm
