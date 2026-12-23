@@ -58,8 +58,9 @@ export const workingTurns = (db: LobeChatDatabase, deploymentId: string, after?:
         gte(op.createdAt, before(oldestMs)),
         isOfDeployment(deploymentId),
         sql`${op.metadata} #>> '{loop,epoch}' is not null`,
-        after &&
-          sql`(${op.createdAt}, ${op.id}) > (${after.split('|')[0]}::timestamptz, ${after.split('|')[1]})`,
+        after === undefined
+          ? undefined
+          : sql`(${op.createdAt}, ${op.id}) > (${after.split('|')[0]}::timestamptz, ${after.split('|')[1]})`,
       ),
     )
     .orderBy(asc(op.createdAt), asc(op.id))

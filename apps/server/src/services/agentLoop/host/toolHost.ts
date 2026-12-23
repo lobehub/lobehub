@@ -24,12 +24,7 @@ import {
 } from './continuation';
 import { renewCredentialGrants } from './credentialGrants';
 import { handAnswer, keepReply, pollMs, readReply, ToolExecution, wait } from './execution';
-import {
-  CHECK_SOURCES,
-  checkContextSources,
-  INTERNAL_IDENTIFIER,
-  runInternalCall,
-} from './internalCalls';
+import { answerUnkept, INTERNAL_IDENTIFIER, isUnkept, runInternalCall } from './internalCalls';
 import { returnResult } from './lateResult';
 import { type HostOperation, isEnded, loadOperation } from './operation';
 import { answerFailed, answerMcpCall, describeQuestion, readAnswers, unanswered } from './question';
@@ -120,8 +115,8 @@ export class ToolHost {
   ): AsyncGenerator<ExecuteToolEvent> {
     const { store } = this.services;
     const call = await this.prepare(request);
-    if (request.identifier === INTERNAL_IDENTIFIER && request.apiName === CHECK_SOURCES) {
-      yield* this.checkSources(call);
+    if (isUnkept(request)) {
+      yield* this.answerNow(call);
       return;
     }
     const { id, index } = call;
@@ -180,16 +175,16 @@ export class ToolHost {
     }
   }
 
-  private async *checkSources(call: PreparedCall): AsyncGenerator<ExecuteToolEvent> {
+  private async *answerNow(call: PreparedCall): AsyncGenerator<ExecuteToolEvent> {
     const { db } = this.services;
     const startedAt = Date.now();
     yield acceptedEvent();
     try {
-      const result = await checkContextSources({ db, ...call });
+      const result = await answerUnkept({ db, ...call });
       yield resultEvent(call.request.dispatchId, startedAt, { attempts: 1, result });
     } catch (error) {
-      // Nothing may be sent to a model before this has an answer.
-      throw new ConnectError(`Cannot check the sources: ${error}`, Code.Unavailable);
+      // Nothing may be sent to a model before its sources are checked.
+      throw new ConnectError(`Cannot answer ${call.request.apiName}: ${error}`, Code.Unavailable);
     }
   }
 

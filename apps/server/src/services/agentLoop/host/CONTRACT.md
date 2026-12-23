@@ -158,11 +158,16 @@ so the user's route has to check it first.
 `identifier: "lobehub-internal"`. Not offered to the model. Same envelope, no
 hooks.
 
-| `api_name`              | `arguments_json`                                                                | Result                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call | `content` is the text for the model. When the archive fails it is only cut |
-| `save_generated_image`  | `{data, mimeType?}`, base64                                                     | `state_json` is `{fileId, url}`                                            |
-| `check_context_sources` | `{ids: string[]}`                                                               | `state_json` is `{revoked: string[]}`                                      |
+| `api_name`              | `arguments_json`                                                                                         | Result                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                              |
+| `save_generated_image`  | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                         |
+| `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
+| `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
+| `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
+
+`sign_device_run` is also evaluated on every request, and its answer is not kept
+here. The token must not reach a row, a log or a Trace.
 
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a

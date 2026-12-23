@@ -1,5 +1,6 @@
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { nanoid } from '@lobechat/utils';
+import { decodeJwt } from 'jose';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -7,6 +8,12 @@ import { fileEnv } from '@/envs/file';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { revokedContextSources } from '@/server/services/contextReplay';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
+import {
+  resolveLhServerUrl,
+  signDeviceRunToken,
+} from '@/server/services/toolExecution/preprocessLhCommand';
+import { uploadDeviceImageRead } from '@/server/services/toolExecution/serverRuntimes/deviceImageRead';
+import { resolveContentWorkspaceId } from '@/server/services/toolExecution/serverRuntimes/resolveWorkspaceScope';
 
 import type { HostOperation } from './operation';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
@@ -14,8 +21,15 @@ import type { ToolRunFacts, ToolStepFacts } from './runtime';
 /** `ExecuteToolRequest.identifier` of calls Go makes for itself. */
 export const INTERNAL_IDENTIFIER = 'lobehub-internal';
 
-/** Asks for the state of this very moment, so its answer is never kept. */
-export const CHECK_SOURCES = 'check_context_sources';
+const CHECK_SOURCES = 'check_context_sources';
+const SIGN_DEVICE_RUN = 'sign_device_run';
+
+/**
+ * Answered anew each time, and never kept: one asks for the state of this very
+ * moment, and the answer of the other is a secret.
+ */
+export const isUnkept = ({ apiName, identifier }: { apiName: string; identifier: string }) =>
+  identifier === INTERNAL_IDENTIFIER && [CHECK_SOURCES, SIGN_DEVICE_RUN].includes(apiName);
 
 const sourceArguments = z.object({ ids: z.array(z.string()) });
 const archiveArguments = z.object({
@@ -25,6 +39,19 @@ const archiveArguments = z.object({
   identifier: z.string(),
 });
 const imageArguments = z.object({ data: z.string().min(1), mimeType: z.string().optional() });
+const signArguments = z.object({ deviceId: z.string().min(1) });
+const deviceImageArguments = z.object({
+  cwd: z.string().optional(),
+  deviceId: z.string().min(1),
+  deviceWorkspaceId: z.string().optional(),
+  path: z.string(),
+  /** What the device answered, which names the image without showing it. */
+  result: z.object({
+    content: z.string().optional(),
+    state: z.record(z.string(), z.unknown()).optional(),
+    success: z.boolean().optional(),
+  }),
+});
 
 export interface InternalCall {
   db: LobeChatDatabase;
@@ -34,13 +61,38 @@ export interface InternalCall {
   step: ToolStepFacts;
 }
 
+/** Whose data the turn works on, which need not be where its device is. */
+const contentWorkspace = (db: LobeChatDatabase, { agentId, workspaceId }: HostOperation) =>
+  resolveContentWorkspaceId({
+    agentId: agentId ?? undefined,
+    serverDB: db,
+    workspaceId: workspaceId ?? undefined,
+  });
+
+/** What `lh` signs in with in a command on the device. A visitor gets no token. */
+async function signDeviceRun({ db, operation, request, run }: UnkeptCall) {
+  const { deviceId } = signArguments.parse(JSON.parse(request.argumentsJson));
+  const token = await signDeviceRunToken({
+    deviceId,
+    operationId: operation.id,
+    shareVisitor: !!run.principal?.actor?.shareVisitor,
+    userId: operation.userId,
+    workspaceId: await contentWorkspace(db, operation),
+  });
+  const expiresAtMs = token && decodeJwt(token).exp! * 1000;
+  return {
+    content: JSON.stringify({ expiresAtMs, server: resolveLhServerUrl(), token }),
+    success: true,
+  };
+}
+
+type UnkeptCall = Omit<InternalCall, 'step'>;
+
+export const answerUnkept = (call: UnkeptCall) =>
+  call.request.apiName === SIGN_DEVICE_RUN ? signDeviceRun(call) : checkContextSources(call);
+
 /** The sources of the context that the turn may no longer read. */
-export async function checkContextSources({
-  db,
-  operation,
-  request,
-  run,
-}: Omit<InternalCall, 'step'>) {
+async function checkContextSources({ db, operation, request, run }: UnkeptCall) {
   const { ids } = sourceArguments.parse(JSON.parse(request.argumentsJson));
   const revoked = await revokedContextSources(
     {
@@ -90,6 +142,21 @@ export async function runInternalCall({ db, operation, request, run, step }: Int
         `${fileEnv.NEXT_PUBLIC_S3_FILE_PATH}/generations/${day}/${nanoid()}.${extension}`,
       );
       return { content: '', state: { fileId, url }, success: true };
+    }
+    case 'upload_device_image': {
+      const { cwd, deviceId, deviceWorkspaceId, path, result } = deviceImageArguments.parse(
+        JSON.parse(request.argumentsJson),
+      );
+      const { content, state } = await uploadDeviceImageRead(result, {
+        args: { path },
+        cwd,
+        deviceId,
+        deviceWorkspaceId,
+        getContentWorkspaceId: () => contentWorkspace(db, operation),
+        serverDB: db,
+        userId,
+      });
+      return { content: content ?? '', state, success: true };
     }
     default: {
       throw new Error(`Unknown internal call ${request.apiName}`);

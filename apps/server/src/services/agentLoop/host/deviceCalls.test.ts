@@ -1,0 +1,177 @@
+// @vitest-environment node
+import { SignJWT } from 'jose';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { localSystemRuntime } from '@/server/services/toolExecution/serverRuntimes/localSystem';
+
+import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import {
+  clean,
+  executeResult,
+  ids,
+  parse,
+  request,
+  scope,
+  seed,
+  services,
+} from './host.testHelper';
+import { INTERNAL_IDENTIFIER } from './internalCalls';
+import { toolRunFacts } from './runtime';
+import { ToolHost } from './toolHost';
+
+const mocks = vi.hoisted(() => ({
+  device: vi.fn(),
+  read: vi.fn(),
+  sign: vi.fn(),
+  upload: vi.fn(),
+}));
+vi.mock('@/libs/trpc/utils/internalJwt', async (original) => ({
+  ...(await original<object>()),
+  signHeteroOperationJWT: mocks.sign,
+}));
+vi.mock('@/server/services/deviceGateway/authorizedToolCall', () => ({
+  executeAuthorizedDeviceToolCall: (_db: unknown, _device: unknown, call: unknown) =>
+    mocks.device(call),
+}));
+vi.mock('@/server/services/deviceGateway', () => ({
+  deviceGateway: { readExternalAssetForPublish: mocks.read },
+}));
+vi.mock('@/server/services/file', () => ({
+  FileService: class {
+    uploadFromBuffer = mocks.upload;
+  },
+}));
+
+const db = await getTestDB();
+const exp = Math.floor(Date.now() / 1000) + 3600;
+const token = await new SignJWT({})
+  .setExpirationTime(exp)
+  .setProtectedHeader({ alg: 'HS256' })
+  .sign(new Uint8Array(32));
+
+beforeEach(async () => {
+  await seed(db);
+  mocks.sign.mockResolvedValue(token);
+  mocks.read.mockResolvedValue({ base64: 'QUJD', contentType: 'image/png', success: true });
+  mocks.upload.mockResolvedValue({ fileId: 'file', url: 'https://files.example/a.png' });
+});
+afterEach(() => vi.clearAllMocks());
+afterAll(() => clean(db));
+
+const internal = (apiName: string, args: object, visitor?: { shareId: string; userId: string }) => {
+  const shareVisitor = visitor && {
+    agentId: ids.agent,
+    shareId: visitor.shareId,
+    visitorUserId: visitor.userId,
+  };
+  return request(toolRunFacts({ principal: { actor: { shareVisitor } } } as never), {
+    apiName,
+    argumentsJson: JSON.stringify(args),
+    dispatchId: `dispatch/${apiName}`,
+    identifier: INTERNAL_IDENTIFIER,
+    scope: { ...scope, visitor },
+  });
+};
+
+/** Runs a device tool as the previous engine does. */
+const previously = (apiName: string, args: object, context: object = {}) =>
+  (
+    localSystemRuntime.factory({
+      activeDeviceId: 'laptop',
+      activeDeviceScope: 'personal',
+      agentId: ids.agent,
+      operationId: ids.turn,
+      serverDB: db,
+      toolManifestMap: {},
+      userId: ids.user,
+      ...context,
+    } as never) as Record<string, (args: object) => Promise<any>>
+  )[apiName](args);
+
+it('signs a command on a device in as the previous engine does', async () => {
+  mocks.device.mockResolvedValue({ content: '', success: true });
+  await previously('runCommand', { command: 'lh whoami' });
+  const { env } = JSON.parse(mocks.device.mock.calls[0][0].arguments);
+
+  const deps = services(db);
+  const keep = [vi.spyOn(deps.store, 'set'), vi.spyOn(deps.store, 'setNew')];
+  const logged = (['log', 'warn', 'error'] as const).map((level) =>
+    vi.spyOn(console, level).mockImplementation(() => {}),
+  );
+  const host = new ToolHost(deps);
+  const message = await internal('sign_device_run', { deviceId: 'laptop' });
+  const { content, success } = await executeResult(host, message);
+  expect(success).toBe(true);
+  expect(parse(content)).toEqual({
+    expiresAtMs: exp * 1000,
+    server: env.LOBEHUB_SERVER,
+    token: env.LOBEHUB_JWT,
+  });
+  expect(env.LOBEHUB_JWT).toBe(token);
+
+  // A repeated call gets a fresh one, because none is kept.
+  await executeResult(host, message);
+  expect(mocks.sign.mock.calls).toEqual(Array.from({ length: 3 }, () => mocks.sign.mock.calls[0]));
+  for (const write of keep) expect(write).not.toHaveBeenCalled();
+  expect(JSON.stringify(logged.map(({ mock }) => mock.calls))).not.toContain(token);
+});
+
+it('gives a visitor no sign-in, like the previous engine', async () => {
+  mocks.device.mockResolvedValue({ content: '', success: true });
+  const visitor = { shareId: 'share', userId: 'visitor' };
+  await previously(
+    'runCommand',
+    { command: 'lh whoami' },
+    { agentShareVisitor: { shareId: 'share', visitorUserId: 'visitor' } },
+  );
+  expect(JSON.parse(mocks.device.mock.calls[0][0].arguments).env).not.toHaveProperty('LOBEHUB_JWT');
+
+  const message = await internal('sign_device_run', { deviceId: 'laptop' }, visitor);
+  const { content } = await executeResult(new ToolHost(services(db)), message);
+  expect(parse(content)).toEqual({ server: expect.any(String) });
+  expect(mocks.sign).not.toHaveBeenCalled();
+});
+
+const unseen = '[Image: a.png] (upload unavailable — no sign-in; the model cannot view this image)';
+const answer = {
+  content: unseen,
+  state: { agentFiles: ['AGENTS.md'], content: unseen, totalLines: 1 },
+  success: true,
+};
+
+it('uploads an image a device could only name, as the previous engine does', async () => {
+  mocks.device.mockResolvedValue(answer);
+  const { content, state } = await previously(
+    'readFile',
+    { path: 'a.png' },
+    { workingDirectory: '/work' },
+  );
+
+  const host = new ToolHost(services(db));
+  const message = await internal('upload_device_image', {
+    cwd: '/work',
+    deviceId: 'laptop',
+    path: 'a.png',
+    result: answer,
+  });
+  const reply = await executeResult(host, message);
+  expect(reply).toMatchObject({ content, success: true });
+  expect(parse(reply.stateJson)).toEqual(state);
+  expect(state).toMatchObject({ agentFiles: ['AGENTS.md'], images: [{ fileId: 'file' }] });
+  expect(mocks.read.mock.calls[1]).toEqual(mocks.read.mock.calls[0]);
+
+  await executeResult(host, message);
+  expect(mocks.upload).toHaveBeenCalledTimes(2);
+});
+
+it('leaves what the device said when the image cannot be read', async () => {
+  mocks.read.mockResolvedValue({ error: 'offline', success: false });
+  const message = await internal('upload_device_image', {
+    deviceId: 'laptop',
+    path: '/work/a.png',
+    result: answer,
+  });
+  const reply = await executeResult(new ToolHost(services(db)), message);
+  expect(reply).toMatchObject({ content: unseen, success: true });
+  expect(parse(reply.stateJson)).toEqual(answer.state);
+});
