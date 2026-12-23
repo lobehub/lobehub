@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as S3Module from '@/server/modules/S3';
+
 import {
   documentAccess,
   documentProjection,
+  documentProjectionUploadUrl,
   documentRoomStatus,
   documentSeed,
 } from '../documentCollab';
@@ -22,6 +25,31 @@ vi.mock('@/server/services/pageCollab/seed', () => ({ buildPageSeed, getPageRoom
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => ({}) }));
 
 vi.mock('@/server/services/pageCollab', () => ({ persistPageState, resolveRoomAccess }));
+
+const { s3 } = vi.hoisted(() => ({
+  s3: {
+    configured: true,
+    createPreSignedUpload: vi.fn(),
+    deleteFile: vi.fn(),
+    getFileByteArray: vi.fn(),
+  },
+}));
+
+vi.mock('@/server/modules/S3', async (importOriginal) => {
+  const actual = await importOriginal<typeof S3Module>();
+  return {
+    FileS3: class {
+      createPreSignedUpload = s3.createPreSignedUpload;
+      deleteFile = s3.deleteFile;
+      getFileByteArray = s3.getFileByteArray;
+
+      constructor() {
+        if (!s3.configured) throw new Error('S3 environment variables are not set completely');
+      }
+    },
+    FileTooLargeError: actual.FileTooLargeError,
+  };
+});
 
 const buildContext = (options: {
   body?: unknown;
@@ -192,6 +220,127 @@ describe('documentProjection', () => {
       limit: 500_000,
       plan: 'plus',
     });
+  });
+});
+
+describe('documentProjectionUploadUrl', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    s3.configured = true;
+    s3.createPreSignedUpload.mockResolvedValue({ url: 'https://s3.test/put?sig' });
+  });
+
+  const request = (query: Record<string, string>) =>
+    documentProjectionUploadUrl(buildContext({ query }));
+
+  it('requires a document', async () => {
+    expect((await request({})).status).toBe(400);
+    expect(s3.createPreSignedUpload).not.toHaveBeenCalled();
+  });
+
+  it('returns a private presigned PUT under the page and epoch', async () => {
+    const res = await request({ documentId: 'doc_1', epoch: 'e1' });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ key: expect.any(String), url: 'https://s3.test/put?sig' });
+    expect(body.key).toMatch(/^document-projections\/doc_1\/e1\/[\da-f-]{36}\.bin$/);
+    expect(s3.createPreSignedUpload).toHaveBeenCalledWith(body.key, undefined, { private: true });
+  });
+
+  it('hands out a new key for every upload', async () => {
+    const first = await (await request({ documentId: 'doc_1', epoch: 'e1' })).json();
+    const second = await (await request({ documentId: 'doc_1', epoch: 'e1' })).json();
+
+    expect(first.key).not.toBe(second.key);
+  });
+
+  it('answers a plain 404 without S3 so the room sends its state in the body', async () => {
+    s3.configured = false;
+
+    const res = await request({ documentId: 'doc_1', epoch: 'e1' });
+
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body.code).not.toBe('DOCUMENT_NOT_FOUND');
+    expect(body.error).not.toBe('Document not found');
+  });
+});
+
+describe('documentProjection by snapshot key', () => {
+  const key = 'document-projections/doc_1/e1/snap.bin';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    s3.configured = true;
+    s3.deleteFile.mockResolvedValue({});
+    persistPageState.mockResolvedValue(true);
+  });
+
+  const projectByKey = (snapshotKey: string, headers: Record<string, string> = {}) =>
+    documentProjection(
+      buildContext({
+        body: {},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Room-Snapshot-Key': snapshotKey,
+          ...headers,
+        },
+        query: { documentId: 'doc_1', epoch: 'e1' },
+      }),
+    );
+
+  it('reads the room state from S3 and projects it as autosave', async () => {
+    s3.getFileByteArray.mockResolvedValue(new Uint8Array([1, 2, 3]));
+
+    const res = await projectByKey(key, { 'X-Room-Actors': JSON.stringify(['u1', 'agent:u1']) });
+
+    expect(res.status).toBe(200);
+    expect(s3.getFileByteArray).toHaveBeenCalledWith(key, expect.anything());
+    expect(persistPageState).toHaveBeenCalledWith({}, 'doc_1', new Uint8Array([1, 2, 3]), {
+      history: { editorIds: ['u1'] },
+      saveSource: 'autosave',
+    });
+    expect(s3.deleteFile).toHaveBeenCalledWith(key);
+  });
+
+  it('projects a snapshot larger than a request body may carry', async () => {
+    s3.getFileByteArray.mockResolvedValue(new Uint8Array(8 * 1024 * 1024));
+
+    const res = await projectByKey(key, { 'X-Room-Size-Bytes': String(8 * 1024 * 1024) });
+
+    expect(res.status).toBe(200);
+    expect(persistPageState).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a key under another page', async () => {
+    const res = await projectByKey('document-projections/doc_2/e1/snap.bin');
+
+    expect(res.status).toBe(400);
+    expect(s3.getFileByteArray).not.toHaveBeenCalled();
+    expect(persistPageState).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 SNAPSHOT_NOT_FOUND when nothing was uploaded under the key', async () => {
+    s3.getFileByteArray.mockRejectedValue(
+      Object.assign(new Error('missing'), { name: 'NoSuchKey' }),
+    );
+
+    const res = await projectByKey(key);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'SNAPSHOT_NOT_FOUND' });
+    expect(persistPageState).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 DOCUMENT_NOT_FOUND when the page is gone', async () => {
+    s3.getFileByteArray.mockResolvedValue(new Uint8Array([1]));
+    persistPageState.mockResolvedValue(false);
+
+    const res = await projectByKey(key);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'DOCUMENT_NOT_FOUND' });
   });
 });
 

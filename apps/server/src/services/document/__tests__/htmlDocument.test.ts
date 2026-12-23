@@ -100,8 +100,11 @@ describe('DocumentService.updateDocument on an HTML document', () => {
     await service.updateDocument('doc-1', { fileType: HTML_DOCUMENT_FILE_TYPE });
 
     // Left behind, the pre-HTML JSON would be what the editor loads (and saves)
-    // if the page is ever turned back into a rich-text page.
+    // if the page is ever turned back into a rich-text page. A body stored in
+    // S3 is cleared the same way.
     expect(documentModel.update.mock.calls[0][1]).toEqual({
+      bodyBytes: null,
+      bodyKey: null,
       editorData: null,
       fileType: HTML_DOCUMENT_FILE_TYPE,
     });

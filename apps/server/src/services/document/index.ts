@@ -27,6 +27,7 @@ import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
+import { idGenerator } from '@/database/utils/idGenerator';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { normalizeEditorDataDiffNodes } from '@/libs/editor/normalizeDiffNodes';
@@ -42,6 +43,11 @@ import { parseFileInWorker } from '../fileParse';
 import { normalizeParseFileError } from '../fileParse/normalizeError';
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
+import {
+  deleteDocumentBodies,
+  resolveOptionalDocumentBody,
+  toStoredDocumentBody,
+} from './bodyStorage';
 import { countEditorDataText } from './editorData';
 import { DocumentHistoryService } from './history';
 import { assertValidDocumentParent } from './parentGuard';
@@ -313,9 +319,14 @@ export class DocumentService {
         ? { ...sanitizedMetadata, knowledgeBaseId }
         : sanitizedMetadata;
 
+    // A body too large for the row goes to S3 under the document's id, so the
+    // id is minted here instead of by the insert.
+    const id = idGenerator('documents', 16);
+    const body = await toStoredDocumentBody(id, editorData ?? null);
     const document = await this.documentModel.create({
+      ...body,
+      ...(body.bodyKey ? { id } : {}),
       content,
-      editorData,
       fileId,
       fileType,
       filename: title,
@@ -335,7 +346,7 @@ export class DocumentService {
     if (knowledgeBaseId && isAgentSpace)
       await this.agentSpaceRepository.adopt(knowledgeBaseId, [document.id]);
 
-    return document;
+    return body.bodyKey ? { ...document, editorData: editorData ?? null } : document;
   }
 
   /**
@@ -423,7 +434,7 @@ export class DocumentService {
    * Get document by ID
    */
   async getDocumentById(id: string) {
-    return this.documentModel.findById(id);
+    return resolveOptionalDocumentBody(await this.documentModel.findById(id));
   }
 
   /**
@@ -669,7 +680,9 @@ export class DocumentService {
     editorDataOverride?: Record<string, any>,
   ): Promise<SaveDocumentHistoryResult | undefined> {
     try {
-      const currentDocument = await this.documentModel.findById(documentId);
+      const currentDocument = editorDataOverride
+        ? undefined
+        : await this.getDocumentById(documentId);
       const editorData = editorDataOverride ?? currentDocument?.editorData;
       if (!isValidEditorData(editorData)) return undefined;
 
@@ -746,6 +759,7 @@ export class DocumentService {
     // Finally delete the document itself
     const deleted = await this.documentModel.delete(id);
     if (document.workspaceId) dropPageRooms([id]);
+    await deleteDocumentBodies(id);
     return deleted;
   }
 
@@ -832,7 +846,7 @@ export class DocumentService {
         this.workspaceId,
       );
 
-      const currentDocument = await documentModel.findById(id);
+      const currentDocument = await resolveOptionalDocumentBody(await documentModel.findById(id));
       if (!currentDocument) {
         throw new Error(`Document not found: ${id}`);
       }
@@ -941,9 +955,9 @@ export class DocumentService {
       }
 
       if (editorDataParam !== undefined) {
-        updates.editorData = editorDataParam;
+        Object.assign(updates, await toStoredDocumentBody(id, editorDataParam));
       } else if (isHtmlDocument && currentDocument.editorData != null) {
-        updates.editorData = null;
+        Object.assign(updates, await toStoredDocumentBody(id, null));
       }
 
       if (params.fileType !== undefined) {

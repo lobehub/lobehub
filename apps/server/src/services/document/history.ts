@@ -10,6 +10,7 @@ import {
 } from '@/const/documentHistory';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 
+import { resolveDocumentBody, toStoredDocumentBody } from './bodyStorage';
 import type {
   CompareDocumentHistoryItemsParams,
   CompareDocumentHistoryItemsResult,
@@ -72,6 +73,8 @@ export class DocumentHistoryService {
     }
 
     const editorIds = mergeEditorIds(params.editorIds);
+    // Resolved only when a version is written: a joined llm_call run writes none.
+    const storedBody = () => toStoredDocumentBody(params.documentId, params.editorData);
 
     // One agent run keeps one version: the state before its first edit. Later
     // edits of the same run only join their editors to it.
@@ -115,7 +118,7 @@ export class DocumentHistoryService {
         await this.db
           .update(documentHistories)
           .set({
-            editorData: params.editorData,
+            ...(await storedBody()),
             editorIds: editorIds
               ? mergeEditorIds(latest.editorIds ?? [latest.userId], editorIds)
               : latest.editorIds,
@@ -132,7 +135,7 @@ export class DocumentHistoryService {
       .values({
         agentId: params.agentId ?? null,
         documentId: params.documentId,
-        editorData: params.editorData,
+        ...(await storedBody()),
         editorIds,
         operationId: params.operationId ?? null,
         saveSource: params.saveSource,
@@ -178,7 +181,7 @@ export class DocumentHistoryService {
     // Treat 'head' as a special historyId representing the current document state
     if (params.historyId === 'head') {
       return {
-        editorData: getDocumentEditorData(headDocument),
+        editorData: getDocumentEditorData(await resolveDocumentBody(headDocument)),
         id: 'head',
         isCurrent: true,
         saveSource: 'system',
@@ -199,8 +202,9 @@ export class DocumentHistoryService {
       throw new Error(`Document history item not found: ${params.documentId}@${params.historyId}`);
     }
 
+    const { editorData } = await resolveDocumentBody(historyRow);
     return {
-      editorData: historyRow.editorData as Record<string, any>,
+      editorData: editorData as Record<string, any>,
       id: historyRow.id,
       isCurrent: false,
       saveSource: historyRow.saveSource as DocumentHistorySaveSource,
