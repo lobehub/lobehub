@@ -1263,6 +1263,20 @@ export default {
     '{{hobby}} does not include subscription usage; configure your own model API or top up your balance',
   'balance.subscriptionQuota': 'Subscription usage',
   'balance.subscriptionQuotaDesc': 'Subscription usage is spent first, then your balance',
+  'byokHint.action.close': 'Dismiss',
+  'byokHint.action.switchAuto': 'Switch to Auto and retry',
+  'byokHint.action.switchOfficial': 'Switch to LobeHub and retry',
+  'byokHint.action.upgrade': 'Upgrade to {{plan}}',
+  'byokHint.action.upgradeFor': 'Upgrade to {{plan}} for {{model}}',
+  'byokHint.desc.auto': 'Auto picks an available model for you. No API key needed.',
+  'byokHint.desc.official':
+    "Your plan includes {{model}} on LobeHub. It draws on your plan's usage.",
+  'byokHint.desc.upgrade':
+    "Your current plan doesn't include {{model}} on LobeHub. {{plan}} does, no API key needed.",
+  'byokHint.desc.upgradeGeneric': '{{plan}} includes models hosted by LobeHub, no API key needed.',
+  'byokHint.title.config': "{{provider}} is misconfigured, so retrying won't help",
+  'byokHint.title.unstable':
+    'In the last hour, <rate>{{rate}}%</rate> of your {{total}} requests through {{provider}} failed, wasting about {{minutes}} min',
   'cancelPlan.failed': "Couldn't cancel the subscription. Check your connection and try again.",
   'compare.monthlyQuota': 'Monthly usage',
   'plans.quota.freeLimit': 'One-time trial credits',
