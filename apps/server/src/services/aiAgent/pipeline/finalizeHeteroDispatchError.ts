@@ -117,6 +117,7 @@ export const finalizeHeteroDispatchError = async (
   //     hooks, so asking afterwards can no longer tell "delivered" from "never
   //     had one".
   const terminalReported = hookDispatcher.canDeliver(operationId, 'onComplete');
+  // Allowlisted causes only: the dispatch stage.
   await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
     includeShareVisitor: deps.includeShareVisitor,
   }).completeOperation(

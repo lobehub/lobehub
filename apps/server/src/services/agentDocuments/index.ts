@@ -60,6 +60,7 @@ import {
   createMarkdownEditorSnapshot,
   exportEditorDataSnapshot,
 } from './headlessEditor';
+import { mapInEventLoopTurns } from './mapInEventLoopTurns';
 
 /** Guards the ancestor walk against a corrupt parent cycle. */
 const MAX_TREE_DEPTH = 64;
@@ -200,12 +201,10 @@ export class AgentDocumentsService {
   private async projectDocuments<T extends AgentDocument | AgentDocumentWithRules>(
     docs: T[],
   ): Promise<T[]> {
-    return Promise.all(
-      docs.map(async (doc) => {
-        const projected = await this.projectDocumentContent(doc);
-        return { ...projected, ...deriveAgentDocumentFields(projected) };
-      }),
-    );
+    return mapInEventLoopTurns(docs, async (doc) => {
+      const projected = await this.projectDocumentContent(doc);
+      return { ...projected, ...deriveAgentDocumentFields(projected) };
+    });
   }
 
   private async attachLiteXML(
@@ -391,9 +390,12 @@ export class AgentDocumentsService {
     return this.projectDocuments(excludeArchivedToolResults(docs));
   }
 
-  async getAgentContextDocuments(agentId: string): Promise<AgentDocumentContextPayload[]> {
+  async getAgentContextDocuments(
+    agentId: string,
+    options?: Parameters<AgentDocumentModel['findContextByAgent']>[1],
+  ): Promise<AgentDocumentContextPayload[]> {
     const docs = excludeArchivedToolResults(
-      await this.agentDocumentModel.findContextByAgent(agentId),
+      await this.agentDocumentModel.findContextByAgent(agentId, options),
     );
 
     const projectedDocs = await Promise.all(

@@ -1,3 +1,4 @@
+import { isDesktop } from '@lobechat/const';
 import { type SWRResponse } from 'swr';
 
 import { useOnlyFetchOnceSWR } from '@/libs/swr';
@@ -6,6 +7,7 @@ import { globalService } from '@/services/global';
 import { type StoreSetter } from '@/store/types';
 import { type GlobalRuntimeConfig } from '@/types/serverConfig';
 
+import { writeCachedRuntimeConfig } from './desktopCache';
 import { type ServerConfigStore } from './store';
 
 const CLOUD_DESKTOP_BUSINESS_FEATURES_FLAG = '__LOBECLOUD_DESKTOP_BUSINESS_FEATURES__';
@@ -14,6 +16,23 @@ const setDesktopBusinessFeaturesFlag = (enableBusinessFeatures: boolean | undefi
   (globalThis as unknown as Record<string, boolean | undefined>)[
     CLOUD_DESKTOP_BUSINESS_FEATURES_FLAG
   ] = Boolean(enableBusinessFeatures);
+};
+
+/**
+ * The store fields a runtime config answers (also the initial state when the
+ * server rendered it into the page); records the desktop business flag too.
+ */
+export const applyRuntimeConfig = (data: GlobalRuntimeConfig): Partial<ServerConfigStore> => {
+  setDesktopBusinessFeaturesFlag(data.serverConfig.enableBusinessFeatures);
+
+  return {
+    billboard: data.billboard ?? null,
+    canAccessDevDock: data.serverFeatureFlags.enableDevDock === true,
+    featureFlags: data.serverFeatureFlags,
+    serverConfig: data.serverConfig,
+    serverConfigInit: true,
+    serverConfigLoaded: true,
+  };
 };
 
 type Setter = StoreSetter<ServerConfigStore>;
@@ -32,7 +51,11 @@ export class ServerConfigActionImpl {
     void get;
   }
 
-  useInitServerConfig = (): SWRResponse<GlobalRuntimeConfig> => {
+  /**
+   * @param userId The signed-in user the config is fetched for. Desktop caches
+   * the response under it for the next launch (`readCachedRuntimeConfig`).
+   */
+  useInitServerConfig = (userId?: string): SWRResponse<GlobalRuntimeConfig> => {
     return useOnlyFetchOnceSWR<GlobalRuntimeConfig>(
       serverConfigKeys.get,
       () => globalService.getGlobalConfig(),
@@ -42,19 +65,8 @@ export class ServerConfigActionImpl {
           this.#set({ serverConfigInit: true }, false, 'initServerConfigFallback');
         },
         onSuccess: (data) => {
-          setDesktopBusinessFeaturesFlag(data.serverConfig.enableBusinessFeatures);
-          this.#set(
-            {
-              billboard: data.billboard ?? null,
-              canAccessDevDock: data.serverFeatureFlags.enableDevDock === true,
-              featureFlags: data.serverFeatureFlags,
-              serverConfig: data.serverConfig,
-              serverConfigInit: true,
-              serverConfigLoaded: true,
-            },
-            false,
-            'initServerConfig',
-          );
+          this.#set(applyRuntimeConfig(data), false, 'initServerConfig');
+          if (isDesktop) void writeCachedRuntimeConfig(userId, data);
         },
       },
     );

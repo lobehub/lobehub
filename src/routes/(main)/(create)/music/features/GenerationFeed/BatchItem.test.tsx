@@ -34,6 +34,11 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 
 vi.mock('@/components/LobeIcons', () => ({ ModelIcon: () => null }));
 
+vi.mock('@/features/GenerationShareModal', () => ({
+  openGenerationShareModal: vi.fn(),
+  useCanShareGeneration: () => false,
+}));
+
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => navigate,
 }));
@@ -52,6 +57,7 @@ vi.mock('react-i18next', () => ({
 
 const failedSong = (detail: string): Generation => ({
   asset: null,
+  asyncTaskId: 'task-1',
   createdAt: new Date(),
   id: 'gen-1',
   seed: null,

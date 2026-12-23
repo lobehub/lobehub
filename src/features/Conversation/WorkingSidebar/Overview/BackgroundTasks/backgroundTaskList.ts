@@ -2,6 +2,14 @@ import type {
   HeteroBackgroundTask,
   HeteroBackgroundTaskStatus,
 } from '@lobechat/heterogeneous-agents';
+import type { ShellBackgroundTask } from '@lobechat/tool-runtime';
+
+import {
+  collectShellFollowUps,
+  readShellTask,
+  settleWithFollowUps,
+  type ShellFollowUpMessage,
+} from './shellTaskList';
 
 /** Finished tasks shown before "show all". */
 export const FINISHED_TASKS_PREVIEW = 5;
@@ -17,6 +25,7 @@ const STATUSES = new Set<HeteroBackgroundTaskStatus>([
 export interface BackgroundTaskItem {
   /** The tool message that started the task and carries its snapshot. */
   messageId: string;
+  shell?: ShellBackgroundTask;
   /**
    * What to show: a task stored as `running` whose run is gone (the app
    * restarted, the process died before it could say so) shows `interrupted`.
@@ -26,7 +35,7 @@ export interface BackgroundTaskItem {
   toolCallId: string;
 }
 
-interface ToolMessageLike {
+interface ToolMessageLike extends ShellFollowUpMessage {
   id: string;
   pluginState?: Record<string, any> | null;
   role?: string;
@@ -51,9 +60,25 @@ export const collectBackgroundTasks = (
   isRunLive: (operationId: string | undefined) => boolean,
 ): BackgroundTaskItem[] => {
   const items: BackgroundTaskItem[] = [];
+  let shellFollowUps: ReturnType<typeof collectShellFollowUps> | undefined;
   for (const message of messages) {
     if (message.role !== 'tool' || !message.tool_call_id) continue;
-    const task = readTask(message.pluginState?.backgroundTask);
+    const snapshot = message.pluginState?.backgroundTask;
+    const shellTask = readShellTask(snapshot);
+    if (shellTask) {
+      shellFollowUps ??= collectShellFollowUps(messages);
+      const shell = settleWithFollowUps(shellTask, shellFollowUps.get(shellTask.taskId));
+      items.push({
+        messageId: message.id,
+        shell,
+        status: shell.status,
+        task: shell,
+        toolCallId: message.tool_call_id,
+      });
+      continue;
+    }
+
+    const task = readTask(snapshot);
     if (!task) continue;
 
     const status =
@@ -96,9 +121,10 @@ const LIVE_OPERATION_STATUSES = new Set(['paused', 'running']);
  * How to stop a running task.
  * - `local`: this window hosts the run and can stop one task (SDK session);
  * - `server`: the run lives on a server-reached `lh` (device, gateway, cloud);
+ * - `shell`: a builtin `runCommand` reached on the machine that runs it;
  * - `undefined`: no way to stop just this task (a plain local CLI spawn).
  */
-export type BackgroundTaskStopRoute = 'local' | 'server';
+export type BackgroundTaskStopRoute = 'local' | 'server' | 'shell';
 
 /** The store operation that hosts a run, matched by local or server id. */
 export const findLiveOperation = <T extends OperationLike>(

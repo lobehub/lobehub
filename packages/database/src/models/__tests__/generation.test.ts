@@ -4,6 +4,8 @@ import { AsyncTaskStatus, FileSource } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FileService } from '@/server/services/file';
+
 import { getTestDB } from '../../core/getTestDB';
 import type { GenerationWithAsyncTask, NewGeneration } from '../../schemas';
 import {
@@ -20,7 +22,7 @@ import { GenerationModel } from '../generation';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
-// Mock FileService
+// Keep the real FileService (and its storage dependencies) from loading
 const mockGetFileAccessUrl = vi.fn();
 const mockGetFullFileUrl = vi.fn();
 vi.mock('@/server/services/file', () => ({
@@ -32,20 +34,27 @@ vi.mock('@/server/services/file', () => ({
   }),
 }));
 
-// Mock FileModel
 const mockFileModelCreate = vi.fn();
-vi.mock('../file', () => ({
-  FileModel: vi.fn(function () {
-    return {
-      create: mockFileModelCreate,
-    };
-  }),
-}));
+
+// Server-DB test files share one module cache per worker (`isolate: false`), so
+// the first file to load `../generation` decides which `../file` and FileService
+// every later file gets through GenerationModel. Stub the two collaborators on
+// each model instance instead: replacing `../file` here handed a fake FileModel
+// to later files, and this file must not depend on another file's FileService mock.
+const createModel = (ownerId: string, scopeWorkspaceId?: string) => {
+  const model = new GenerationModel(serverDB, ownerId, scopeWorkspaceId);
+  model['fileModel'].create = mockFileModelCreate;
+  model['fileService'] = {
+    getFileAccessUrl: mockGetFileAccessUrl,
+    getFullFileUrl: mockGetFullFileUrl,
+  } as unknown as FileService;
+  return model;
+};
 
 const userId = 'generation-test-user-id';
 const otherUserId = 'other-user-id';
 const workspaceId = 'generation-workspace';
-const generationModel = new GenerationModel(serverDB, userId);
+const generationModel = createModel(userId);
 
 // Test data
 const testTopic = {
@@ -247,7 +256,7 @@ describe('GenerationModel', () => {
         })
         .returning();
 
-      const otherMemberModel = new GenerationModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const result = await otherMemberModel.findById(generation.id);
 
       expect(result).toBeUndefined();
@@ -318,7 +327,7 @@ describe('GenerationModel', () => {
         })
         .returning();
 
-      const otherMemberModel = new GenerationModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const result = await otherMemberModel.findByIdWithAsyncTask(generation.id);
 
       expect(result).toBeUndefined();
@@ -532,7 +541,7 @@ describe('GenerationModel', () => {
         })
         .returning();
 
-      const workspaceModel = new GenerationModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const newAsset = {
         url: 'private-asset.jpg',
         thumbnailUrl: 'private-thumbnail.jpg',

@@ -24,10 +24,19 @@ class ProjectReviewService {
 
   listMembers = (projectId: string) => lambdaClient.projectReview.listMembers.query({ projectId });
 
+  listTransferCandidates = (projectId: string) =>
+    lambdaClient.projectReview.listTransferCandidates.query({ projectId });
+
   listSites = (projectId: string) => lambdaClient.projectReview.listSites.query({ projectId });
+
+  removeMember = (projectId: string, userId: string) =>
+    lambdaClient.projectReview.removeMember.mutate({ projectId, userId });
 
   setMemberRole = (projectId: string, userId: string, role: ProjectMemberRole | null) =>
     lambdaClient.projectReview.setMemberRole.mutate({ projectId, userId, role });
+
+  transferProject = (projectId: string, userId: string) =>
+    lambdaClient.projectReview.transferProject.mutate({ projectId, userId });
 
   updateSite = (id: string, input: Partial<ProjectSiteInput>) =>
     lambdaClient.projectReview.updateSite.mutate({ id, ...input });

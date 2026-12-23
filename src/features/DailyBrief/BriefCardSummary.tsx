@@ -60,7 +60,7 @@ const BriefCardSummary = memo<BriefCardSummaryProps>(({ summary }) => {
           icon={expanded ? ChevronsDownUpIcon : ChevronsUpDownIcon}
           iconPosition={'end'}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? t('brief.collapse') : t('brief.expandAll')}

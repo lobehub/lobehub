@@ -1,5 +1,5 @@
 import {
-  type AiModelReasoningConfig,
+  type AiModelChatConfig,
   type AiProviderModelListItem,
   type EnabledAiModel,
   type LobeDefaultAiModelListItem,
@@ -24,7 +24,7 @@ export interface AIModelsState {
    * The user's per-model-instance reasoning defaults, keyed by
    * `${providerId}/${modelId}` (personal scope, cross-workspace).
    */
-  modelReasoningConfigMap: Record<string, AiModelReasoningConfig | undefined>;
+  modelReasoningConfigMap: Record<string, AiModelChatConfig | undefined>;
   /** Replica bookkeeping of `modelReasoningConfigMap`. */
   modelReasoningConfigReplica: ReplicaState<AiModelReasoningConfigEntry>;
   /**
@@ -56,7 +56,7 @@ export const modelReasoningConfigKey = (provider: string, model: string) => `${p
  */
 export const seedModelReasoningConfigMap = (
   current: AIModelsState['modelReasoningConfigMap'],
-  configs: Record<string, AiModelReasoningConfig>,
+  configs: Record<string, AiModelChatConfig>,
   models: Pick<EnabledAiModel, 'id' | 'providerId'>[],
   updatingKeys: string[],
 ): AIModelsState['modelReasoningConfigMap'] => {

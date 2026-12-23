@@ -3,12 +3,20 @@ import { fileURLToPath } from 'node:url';
 
 const TYPE_ERROR = /^(.+?)\(\d+,\d+\): error (TS\d+): (.*)$/;
 
+// tsc truncates long unions as `... 4456 more ...`. The count follows unrelated
+// changes (a locale key added or removed elsewhere), so it is not part of the
+// error's identity.
+const TRUNCATED_UNION = /\.\.\. \d+ more \.\.\./g;
+
 const errorKeys = (log) =>
   log
     .split('\n')
     .map((line) => line.trim().match(TYPE_ERROR))
     .filter(Boolean)
-    .map(([, file, code, message]) => `${file}: ${code}: ${message}`);
+    .map(
+      ([, file, code, message]) =>
+        `${file}: ${code}: ${message.replaceAll(TRUNCATED_UNION, '... more ...')}`,
+    );
 
 export const newErrors = (baseLog, headLog) => {
   const unmatched = new Map();

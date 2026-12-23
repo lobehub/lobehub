@@ -9,6 +9,8 @@ import Header from './index';
 const mocks = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   marketSubmission: { isSubmitting: false, isUnderReview: false, open: vi.fn(), revision: 0 },
+  /** The options the header last passed to the submission hook. */
+  marketSubmissionOptions: undefined as { getPrompt: () => unknown } | undefined,
   agentState: {
     activeAgentId: 'agent-1',
     authorId: undefined as string | undefined,
@@ -160,7 +162,10 @@ vi.mock('@/features/AgentBreadcrumb', () => ({
 }));
 
 vi.mock('@/features/AgentMarketSubmission/useAgentMarketSubmission', () => ({
-  useAgentMarketSubmission: () => mocks.marketSubmission,
+  useAgentMarketSubmission: (options: { getPrompt: () => unknown }) => {
+    mocks.marketSubmissionOptions = options;
+    return mocks.marketSubmission;
+  },
 }));
 
 vi.mock('@/business/client/hooks/useHasActiveWorkspace', () => ({
@@ -300,6 +305,7 @@ describe('Agent profile Header', () => {
     mocks.shareSupport = { publishable: false, supported: false, visible: false };
     mocks.serverConfigState.featureFlags.enableAgentShare = undefined;
     mocks.serverConfigState.serverConfig.enableBusinessFeatures = true;
+    vi.stubGlobal('__MOBILE__', false);
   });
 
   describe('Market review entry', () => {
@@ -321,6 +327,35 @@ describe('Agent profile Header', () => {
       const entry = screen.getByRole('button', { name: 'marketSubmission.entry' });
       expect(screen.getByTestId('agent-profile-menu')).toContainElement(entry);
       expect(entry).toBeVisible();
+    });
+
+    it('submits the prompt from the mounted Instruction editor', () => {
+      const editorData = { root: { children: [] } };
+      mocks.profileState.editor = {
+        getDocument: vi.fn((format: string) => (format === 'json' ? editorData : 'Edited prompt')),
+      } as any;
+      render(<Header />);
+
+      expect(mocks.marketSubmissionOptions!.getPrompt()).toEqual({
+        editorData,
+        systemRole: 'Edited prompt',
+      });
+    });
+
+    // The profile store creates the editor up front, but its data sources exist
+    // only while the Instruction page mounts it — elsewhere the kernel throws.
+    it('submits the saved prompt when the Instruction editor is not mounted', () => {
+      mocks.profileState.editor = {
+        getDocument: vi.fn((format: string) => {
+          throw new Error(`DataSource for type "${format}" is not registered.`);
+        }),
+      };
+      render(<Header />);
+
+      expect(mocks.marketSubmissionOptions!.getPrompt()).toEqual({
+        editorData: undefined,
+        systemRole: 'You are helpful.',
+      });
     });
 
     it('offers submission independently of the share rollout flag', () => {
@@ -395,7 +430,8 @@ describe('Agent profile Header', () => {
   it.each([
     ['the role cannot edit content', { canEditResource: true, permission: false }],
     ['General Access is view-only', { canEditResource: false, permission: true }],
-  ])('disables the config entries when %s', (_label, { canEditResource, permission }) => {
+  ])('disables the mobile config entries when %s', (_label, { canEditResource, permission }) => {
+    vi.stubGlobal('__MOBILE__', true);
     mocks.permission.allowed = permission;
     mocks.resourceAccess.canEditResource = canEditResource;
     // No global mock reset in this file, so the shared spy carries calls in
@@ -405,7 +441,7 @@ describe('Agent profile Header', () => {
     render(<Header />);
 
     const settings = screen.getByRole('button', { name: 'advancedSettings' });
-    const permissionEntry = screen.getByRole('button', { name: 'permission.page.entry' });
+    const permissionEntry = screen.getByRole('button', { name: 'permission.page.agentEntry' });
 
     expect(settings).toBeDisabled();
     expect(permissionEntry).toBeDisabled();
@@ -444,29 +480,39 @@ describe('Agent profile Header', () => {
     await waitFor(() => expect(mocks.copyToClipboard).toHaveBeenCalledWith('agent-1'));
   });
 
+  it('leaves the config entries to the sidebar on desktop', () => {
+    render(<Header />);
+
+    expect(screen.queryByRole('button', { name: 'advancedSettings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'permission.page.agentEntry' })).toBeNull();
+  });
+
   it('shows workspace resource permission controls for the LobeAI inbox agent', () => {
+    vi.stubGlobal('__MOBILE__', true);
     mocks.agentState.isInbox = true;
 
     render(<Header />);
 
-    expect(screen.getByRole('button', { name: 'permission.page.entry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'permission.page.agentEntry' })).toBeInTheDocument();
     expect(screen.getByTestId('access-level-resource-id')).toHaveTextContent('agent-1');
   });
 
-  it('opens the Permission page from the menu entry', () => {
+  it('opens the Permission page from the mobile menu entry', () => {
+    vi.stubGlobal('__MOBILE__', true);
     render(<Header />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'permission.page.entry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'permission.page.agentEntry' }));
 
     expect(mocks.navigate).toHaveBeenCalledWith('/agent/agent-1/permission');
   });
 
   it('keeps the Permission entry on a private workspace agent — its model / environment policies still apply once shared', () => {
+    vi.stubGlobal('__MOBILE__', true);
     mocks.agentState.visibility = 'private';
 
     render(<Header />);
 
-    expect(screen.getByRole('button', { name: 'permission.page.entry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'permission.page.agentEntry' })).toBeInTheDocument();
     // Member access is meaningless while private, so the tag stays unbound.
     expect(screen.getByTestId('access-level-resource-id')).toHaveTextContent('');
   });
@@ -502,6 +548,22 @@ describe('Agent profile Header', () => {
     expect(exportedMarkdown).toContain('# Test Agent');
     expect(exportedMarkdown).not.toContain('You are helpful.');
     expect(exportedMarkdown).not.toContain('settingAgent.prompt.title');
+  });
+
+  it('should export the saved prompt when the Instruction editor is not mounted', async () => {
+    mocks.profileState.editor = {
+      getDocument: vi.fn((format: string) => {
+        throw new Error(`DataSource for type "${format}" is not registered.`);
+      }),
+    };
+
+    render(<Header />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    await expect(getLatestExportedBlob().text()).resolves.toContain('You are helpful.');
   });
 
   it('should ignore the hidden editor when exporting heterogeneous agent markdown', async () => {

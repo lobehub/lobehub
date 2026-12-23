@@ -11,8 +11,13 @@ const POLL_PLUGIN = {
   toolCallId: 'call_1',
 };
 
-const buildDeps = (plugin: unknown = POLL_PLUGIN, backfillSuccess = true) => {
+const buildDeps = (
+  plugin: unknown = POLL_PLUGIN,
+  backfillSuccess = true,
+  backfillNotFound = false,
+) => {
   const updateToolMessage = vi.fn(async (_id: string, _payload: any) => ({
+    ...(backfillNotFound && { notFound: true }),
     success: backfillSuccess,
   }));
   const tryResumeParentFromAsyncTool = vi.fn(async () => true);
@@ -23,22 +28,96 @@ const buildDeps = (plugin: unknown = POLL_PLUGIN, backfillSuccess = true) => {
     result: input.result,
   }));
 
+  const findMessagePluginByToolCallId = vi.fn(
+    async (_toolCallId: string, _options?: any) => plugin,
+  );
+  const findMessagePlugin = vi.fn(async (_id: string): Promise<any> => undefined);
+  // Not paused yet by default: the lookup falls back to the call id.
+  const findParkedToolMessageId = vi.fn(
+    async (_operationId: string, _toolCallId: string): Promise<string | undefined> => undefined,
+  );
+
   return {
     deps: {
       controlCompletedToolResult,
-      messageModel: { findMessagePlugin: vi.fn(), updateToolMessage } as any,
-      serverDB: {
-        query: { messagePlugins: { findFirst: vi.fn(async () => plugin) } },
-      } as any,
+      findParkedToolMessageId,
+      messageModel: { findMessagePlugin, findMessagePluginByToolCallId, updateToolMessage } as any,
       tryResumeParentFromAsyncTool,
     },
     controlCompletedToolResult,
+    findMessagePlugin,
+    findMessagePluginByToolCallId,
+    findParkedToolMessageId,
     tryResumeParentFromAsyncTool,
     updateToolMessage,
   };
 };
 
 describe('completeDeferredShell', () => {
+  it("writes into the row the operation's paused state names", async () => {
+    // Two parked shells in one scope can share a provider `tool_call_id`; the
+    // paused state names this operation's own placeholder, so recency or the
+    // call id never picks the other one.
+    const {
+      deps,
+      findMessagePlugin,
+      findMessagePluginByToolCallId,
+      findParkedToolMessageId,
+      tryResumeParentFromAsyncTool,
+      updateToolMessage,
+    } = buildDeps();
+    findParkedToolMessageId.mockResolvedValueOnce('msg_parked_own');
+    findMessagePlugin.mockResolvedValueOnce({ ...POLL_PLUGIN, id: 'msg_parked_own' });
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    expect(findParkedToolMessageId).toHaveBeenCalledWith('op_1', 'call_1');
+    expect(findMessagePlugin).toHaveBeenCalledWith('msg_parked_own');
+    expect(findMessagePluginByToolCallId).not.toHaveBeenCalled();
+    expect(updateToolMessage).toHaveBeenCalledWith('msg_parked_own', expect.anything());
+    expect(tryResumeParentFromAsyncTool).toHaveBeenCalledWith(
+      { parentOperationId: 'op_1' },
+      expect.objectContaining({ knownFulfilledMessageId: 'msg_parked_own' }),
+    );
+    expect(outcome).toEqual({ handled: true, resumed: true });
+  });
+
+  it('reports the placeholder gone when the row the paused state names was deleted', async () => {
+    const { deps, findMessagePluginByToolCallId, findParkedToolMessageId, updateToolMessage } =
+      buildDeps();
+    findParkedToolMessageId.mockResolvedValueOnce('msg_deleted');
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    // The park wrote that row before pausing, so this is a deletion, not the
+    // not-yet-written race: no resend can land.
+    expect(outcome).toEqual({ handled: false, reason: 'placeholder_gone' });
+    expect(findMessagePluginByToolCallId).not.toHaveBeenCalled();
+    expect(updateToolMessage).not.toHaveBeenCalled();
+  });
+
+  it('before the pause persists, only accepts a row this operation parked', async () => {
+    // `tool_call_id` can repeat even within one scope: another live parked
+    // shell's placeholder must never take this answer, so the fallback is
+    // narrowed to rows that record this operation.
+    const { deps, findMessagePluginByToolCallId } = buildDeps();
+
+    await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    expect(findMessagePluginByToolCallId).toHaveBeenCalledWith('call_1', {
+      stateContains: { asyncShell: { operationId: 'op_1' } },
+    });
+  });
+
   it('backfills the placeholder and resumes the parked operation', async () => {
     const { deps, tryResumeParentFromAsyncTool, updateToolMessage } = buildDeps();
 
@@ -239,9 +318,9 @@ describe('completeDeferredShell', () => {
     const { deps, tryResumeParentFromAsyncTool, updateToolMessage } = buildDeps();
     // A command that ends immediately can report before `parkAsyncShell` has
     // inserted the row: miss once, then find it.
-    (deps.serverDB as any).query.messagePlugins.findFirst = vi
+    deps.messageModel.findMessagePluginByToolCallId = vi
       .fn()
-      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(undefined)
       .mockResolvedValue(POLL_PLUGIN);
 
     const outcome = await completeDeferredShell(
@@ -259,7 +338,7 @@ describe('completeDeferredShell', () => {
 
   it('reports a missing placeholder instead of swallowing the completion', async () => {
     const { deps, updateToolMessage } = buildDeps();
-    (deps.serverDB as any).query.messagePlugins.findFirst = vi.fn(async () => null);
+    deps.messageModel.findMessagePluginByToolCallId = vi.fn(async () => undefined);
 
     const outcome = await completeDeferredShell(
       { ...deps, placeholderWait: { attempts: 0, intervalMs: 0 } },
@@ -273,6 +352,110 @@ describe('completeDeferredShell', () => {
     // because the device will not send it again.
     expect(outcome).toEqual({ handled: false, reason: 'placeholder_missing' });
     expect(updateToolMessage).not.toHaveBeenCalled();
+  });
+
+  describe('when no placeholder exists', () => {
+    const completion = {
+      operationId: 'op_1',
+      result: { content: 'fast', success: true, toolCallId: 'call_1' },
+    };
+
+    it.each(['operation_gone', 'operation_ended', 'no_step_in_flight', 'wait_expired'] as const)(
+      'stops at once when nothing can park the call any more (%s)',
+      async (wait) => {
+        const { deps, updateToolMessage } = buildDeps();
+        const findByCallId = vi.fn(async () => undefined);
+        deps.messageModel.findMessagePluginByToolCallId = findByCallId;
+        const checkDeferredShellWait = vi.fn(async () => wait);
+
+        const outcome = await completeDeferredShell(
+          { ...deps, checkDeferredShellWait, placeholderWait: { attempts: 6, intervalMs: 0 } },
+          completion,
+        );
+
+        // Permanent: the caller answers 4xx so the device stops resending,
+        // instead of a 503 on every resend until the delivery expires.
+        expect(outcome).toEqual({ handled: false, reason: 'not_awaiting', wait });
+        expect(checkDeferredShellWait).toHaveBeenCalledWith('op_1', 'call_1');
+        // One look before the check, one after it — no polling.
+        expect(findByCallId).toHaveBeenCalledTimes(2);
+        expect(updateToolMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('takes a park that landed while the wait was being checked', async () => {
+      // The park writes the row before its step lets go of the lock, so a
+      // lock found free means the row (if any) is visible by now.
+      const { deps, tryResumeParentFromAsyncTool, updateToolMessage } = buildDeps();
+      deps.messageModel.findMessagePluginByToolCallId = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValue(POLL_PLUGIN);
+
+      const outcome = await completeDeferredShell(
+        { ...deps, checkDeferredShellWait: async () => 'no_step_in_flight' },
+        completion,
+      );
+
+      expect(outcome).toEqual({ handled: true, resumed: true });
+      expect(updateToolMessage).toHaveBeenCalled();
+      expect(tryResumeParentFromAsyncTool).toHaveBeenCalled();
+    });
+
+    it("still backfills a finished run's placeholder without asking", async () => {
+      // A result landing after an interrupt (or a duplicate delivery) finds its
+      // row by call id first; the wait check is only for a row that is not there.
+      const { deps, updateToolMessage } = buildDeps();
+      const checkDeferredShellWait = vi.fn(async () => 'operation_ended' as const);
+
+      const outcome = await completeDeferredShell({ ...deps, checkDeferredShellWait }, completion);
+
+      expect(outcome).toMatchObject({ handled: true });
+      expect(checkDeferredShellWait).not.toHaveBeenCalled();
+      expect(updateToolMessage).toHaveBeenCalled();
+    });
+
+    it('keeps asking for a resend while a running step may still park it', async () => {
+      const { deps } = buildDeps();
+      const findByCallId = vi.fn(async () => undefined);
+      deps.messageModel.findMessagePluginByToolCallId = findByCallId;
+      const checkDeferredShellWait = vi.fn(async () => 'awaiting' as const);
+
+      const outcome = await completeDeferredShell(
+        { ...deps, checkDeferredShellWait, placeholderWait: { attempts: 2, intervalMs: 0 } },
+        completion,
+      );
+
+      expect(outcome).toEqual({ handled: false, reason: 'placeholder_missing' });
+      // Asked once, then polled as before.
+      expect(checkDeferredShellWait).toHaveBeenCalledTimes(1);
+      expect(findByCallId).toHaveBeenCalledTimes(3);
+    });
+
+    it('lands the resend once the running step has parked', async () => {
+      const { deps, tryResumeParentFromAsyncTool } = buildDeps();
+      let parked = false;
+      deps.messageModel.findMessagePluginByToolCallId = vi.fn(async () =>
+        parked ? POLL_PLUGIN : undefined,
+      );
+      const withWait = {
+        ...deps,
+        checkDeferredShellWait: async () => 'awaiting' as const,
+        placeholderWait: { attempts: 1, intervalMs: 0 },
+      };
+
+      await expect(completeDeferredShell(withWait, completion)).resolves.toEqual({
+        handled: false,
+        reason: 'placeholder_missing',
+      });
+
+      parked = true;
+      await expect(completeDeferredShell(withWait, completion)).resolves.toEqual({
+        handled: true,
+        resumed: true,
+      });
+      expect(tryResumeParentFromAsyncTool).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('ignores a result for a tool that was never parked', async () => {
@@ -303,5 +486,66 @@ describe('completeDeferredShell', () => {
       }),
     ).rejects.toThrow(/failed to backfill/);
     expect(tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
+  });
+
+  it('reports a placeholder deleted before the write as gone instead of throwing', async () => {
+    // `updateToolMessage` matched no row: the message (or its topic) was
+    // deleted. A throw would surface as a 5xx and the device would resend the
+    // same result until it expires; this failure is permanent.
+    const { deps, tryResumeParentFromAsyncTool } = buildDeps(POLL_PLUGIN, false, true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const outcome = await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'ok', success: true, toolCallId: 'call_1' },
+    });
+
+    expect(outcome).toEqual({ handled: false, reason: 'placeholder_gone' });
+    expect(tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
+  });
+});
+
+describe('completeDeferredShell background task snapshot', () => {
+  const runningTask = {
+    description: 'dev server',
+    host: { deviceId: 'device-1', kind: 'device' },
+    startedAt: 1,
+    status: 'running',
+    taskId: 'sh-1',
+    taskType: 'shell',
+    toolName: 'runCommand',
+  };
+  const pluginWithTask = {
+    ...POLL_PLUGIN,
+    state: { ...POLL_PLUGIN.state, backgroundTask: runningTask },
+  };
+
+  it.each([
+    ['completed', { exitCode: 0, running: false }],
+    ['failed', { exitCode: 1, running: false }],
+    ['stopped', { running: false, signal: 'SIGTERM' }],
+  ])('ends the task as %s with the device result', async (status, deviceState) => {
+    const { deps, updateToolMessage } = buildDeps(pluginWithTask);
+
+    await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'done', state: deviceState, success: true, toolCallId: 'call_1' },
+    });
+
+    const written = (updateToolMessage.mock.calls[0] as any[])[1].pluginState.backgroundTask;
+    expect(written).toMatchObject({ endedAt: expect.any(Number), status, taskId: 'sh-1' });
+  });
+
+  it('leaves the task running when the wait expired without a result', async () => {
+    const { deps, updateToolMessage } = buildDeps(pluginWithTask);
+
+    await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      reason: 'timeout',
+      result: { content: '', success: false, toolCallId: 'call_1' },
+    });
+
+    const written = (updateToolMessage.mock.calls[0] as any[])[1].pluginState.backgroundTask;
+    expect(written).toEqual(runningTask);
   });
 });

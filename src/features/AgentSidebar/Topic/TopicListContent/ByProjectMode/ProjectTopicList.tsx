@@ -9,6 +9,7 @@ import {
   TOPIC_GROUP_VISUALS,
   TOPIC_STATUS_VISUALS,
 } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import { projectDirectoryDeviceName } from '@/features/ChatInput/ControlBar/projectDeviceTargets';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -225,11 +226,15 @@ const ProjectTopicList = memo<ProjectTopicListProps>((props) => {
                 <Icon
                   color={STATUS_ICON[group.id].color}
                   icon={STATUS_ICON[group.id].icon}
-                  size={{ size: 12 }}
+                  size={{ size: ICON_SIZE.xs }}
                 />
               )
             ) : mode === 'byDevice' ? (
-              <Icon color={cssVar.colorTextTertiary} icon={LaptopIcon} size={{ size: 12 }} />
+              <Icon
+                color={cssVar.colorTextTertiary}
+                icon={LaptopIcon}
+                size={{ size: ICON_SIZE.xs }}
+              />
             ) : undefined
           }
           onStartInDirectory={onStartInDirectory}

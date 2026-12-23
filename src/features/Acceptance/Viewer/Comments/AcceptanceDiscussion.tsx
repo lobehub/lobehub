@@ -55,7 +55,7 @@ const SignInPrompt = memo(() => {
         {t('acceptance.comments.signInDescription')}
       </Text>
       <Flexbox horizontal gap={8}>
-        <Button href={buildAuthReturnUrl('signin', currentReturnPath())} type={'primary'}>
+        <Button href={buildAuthReturnUrl('signin', currentReturnPath())} variant={'primary'}>
           {t('acceptance.comments.signIn')}
         </Button>
         <Button href={buildAuthReturnUrl('signup', currentReturnPath())}>
@@ -262,6 +262,7 @@ const AcceptanceDiscussion = memo<{ onOpenChecks?: () => void }>(({ onOpenChecks
           <AccessRequestEntry
             at={entry.at}
             canManage={canManageAccess}
+            own={Boolean(viewerId) && entry.request.authorUserId === viewerId}
             request={entry.request}
             onAnswer={answerAccessRequest}
           />

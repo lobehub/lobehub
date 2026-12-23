@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     buildDeviceLhEnv: vi.fn(),
+    signDeviceRunToken: vi.fn(async () => undefined),
     checkHash: vi.fn(),
     createSandboxService: vi.fn(function () {
       return sandboxService;
@@ -128,6 +129,7 @@ vi.mock('@/server/services/toolExecution/preprocessLhCommand', () => ({
   buildDeviceLhEnv: mocks.buildDeviceLhEnv,
   isLhCommand: mocks.isLhCommand,
   preprocessLhCommand: mocks.preprocessLhCommand,
+  signDeviceRunToken: mocks.signDeviceRunToken,
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -150,8 +152,12 @@ const EXTRACTED_DIR = '/home/user/.lobehub/skills/extracted/zip-hash-1';
 const WORKING_DIR = '/home/user/LobeHub/sandbox/agent-1';
 
 const runOnDevice = async (context: {
+  agentId?: string;
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
+  model?: string;
+  operationId?: string;
+  provider?: string;
   workingDirectory?: string;
 }) => {
   const { skillsRuntime } = await import('../skills');
@@ -271,5 +277,128 @@ describe('skillsRuntime execScript Local Sandbox fence (device path)', () => {
     await runOnDevice({});
 
     expect(dispatchedArgs()).toEqual({ command: 'echo hi > /etc/owned', cwd: EXTRACTED_DIR });
+  });
+
+  // Like a local-system runCommand, a skill script learns which conversation,
+  // agent, device and model started it (LOBEHUB_TOPIC_ID and friends).
+  it('hands the run identity to the device command env', async () => {
+    mocks.buildDeviceLhEnv.mockReturnValue({ LOBEHUB_TOPIC_ID: 'topic-1' });
+
+    await runOnDevice({
+      agentId: 'agent-1',
+      model: 'claude-sonnet-5-5',
+      operationId: 'op-1',
+      provider: 'anthropic',
+    });
+
+    expect(mocks.buildDeviceLhEnv).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      deviceId: 'device-1',
+      model: 'claude-sonnet-5-5',
+      operationId: 'op-1',
+      provider: 'anthropic',
+      topicId: 'topic-1',
+      workspaceId: undefined,
+    });
+    expect(dispatchedArgs().env).toEqual({ LOBEHUB_TOPIC_ID: 'topic-1' });
+  });
+});
+
+describe('skillsRuntime cloud sandbox commands', () => {
+  const createRuntime = async (context: { activeDeviceId?: string } = {}) => {
+    const { skillsRuntime } = await import('../skills');
+    return skillsRuntime.factory({
+      serverDB: {} as never,
+      toolManifestMap: {},
+      topicId: 'topic-1',
+      userId: 'user-1',
+      ...context,
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mocks.getAgentSkills.mockResolvedValue([]);
+    mocks.getUserSettings.mockResolvedValue({ market: { accessToken: 'market-token' } });
+    mocks.resolveContentWorkspaceId.mockResolvedValue(undefined);
+    mocks.resolveRunWorkspaceId.mockResolvedValue(undefined);
+    mocks.preprocessLhCommand.mockImplementation(async (command: string) => ({
+      command,
+      isLhCommand: false,
+      skipSkillLookup: false,
+    }));
+  });
+
+  it('reads a still-running sandbox command by its shell id', async () => {
+    mocks.sandboxService.callTool.mockResolvedValueOnce({
+      result: { exitCode: 2, running: false, stderr: 'late failure', stdout: 'late output' },
+      success: true,
+    });
+    const runtime = await createRuntime();
+
+    const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+    expect(mocks.sandboxService.callTool).toHaveBeenCalledWith('getCommandOutput', {
+      commandId: 'cmd-1',
+    });
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('exit code 2');
+    expect(result.content).toContain('late output');
+    expect(result.state).toMatchObject({ executionEnv: 'sandbox', exitCode: 2 });
+  });
+
+  it('keeps the shell id while a polled command is still running', async () => {
+    mocks.sandboxService.callTool.mockResolvedValueOnce({
+      result: { output: 'step 1', running: true, success: true },
+      success: true,
+    });
+    const runtime = await createRuntime();
+
+    const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+    expect(result.success).toBe(true);
+    expect(result.state).toMatchObject({ exitCode: undefined, shellId: 'cmd-1' });
+  });
+
+  it('refuses the sandbox getCommandOutput while a device is routed', async () => {
+    const runtime = await createRuntime({ activeDeviceId: 'device-1' });
+
+    const result = await runtime.getCommandOutput({ shell_id: 'cmd-1' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('lobe-local-system getCommandOutput');
+    expect(mocks.createSandboxService).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [180_000, 180_000],
+    [3_600_000, 600_000],
+    [10, 1000],
+  ])('waits on a sandbox runCommand for %d ms as %d ms', async (timeout, wait) => {
+    mocks.sandboxService.callTool.mockResolvedValueOnce({
+      result: { exitCode: 0, stdout: 'ok' },
+      success: true,
+    });
+    const runtime = await createRuntime();
+
+    await runtime.runCommand({ command: 'pip install six', timeout });
+
+    expect(mocks.sandboxService.callTool).toHaveBeenCalledWith('runCommand', {
+      command: 'pip install six',
+      timeout: wait,
+    });
+  });
+
+  it('leaves the sandbox wait to the provider when the model sets none', async () => {
+    mocks.sandboxService.callTool.mockResolvedValueOnce({
+      result: { exitCode: 0, stdout: 'ok' },
+      success: true,
+    });
+    const runtime = await createRuntime();
+
+    await runtime.runCommand({ command: 'ls' });
+
+    expect(mocks.sandboxService.callTool).toHaveBeenCalledWith('runCommand', { command: 'ls' });
   });
 });

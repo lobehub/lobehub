@@ -7,6 +7,11 @@ export interface WechatAdapterConfig {
   botToken: string;
   /** Called immediately before outbound `sendmessage` requests are attempted. */
   onBeforeSendMessage?: (event: WechatOutboundSendEvent) => Promise<void> | void;
+  /**
+   * Bearer token forwarded messages must carry. Defaults to the token derived
+   * from `botToken` (see `deriveWechatWebhookToken`).
+   */
+  webhookToken?: string;
 }
 
 export interface WechatOutboundSendEvent {

@@ -5,6 +5,9 @@ import { createStaticStyles, cssVar, Flexbox, responsive, Text } from '@lobehub/
 import { Fragment, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
+
 import TopicCard from './TopicCard';
 import type { GroupBy } from './types';
 import { getProjectGroupTitle, getTimeGroupTitle } from './utils';
@@ -19,7 +22,7 @@ const styles = createStaticStyles(({ css }) => ({
       keeps wrapping instead of overflowing horizontally.
     */
     grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-    gap: 12px;
+    gap: ${densityVars.contentGap};
 
     width: 100%;
     min-width: 0;
@@ -29,7 +32,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   groupTitle: css`
-    margin-block-start: 8px;
+    margin-block-start: ${densityVars.spaceSm};
     padding-block-end: 4px;
 
     font-size: 13px;
@@ -47,9 +50,10 @@ interface TopicGridProps {
 
 const TopicGrid = memo<TopicGridProps>(({ groups, agentId, showGroupTitles, groupBy }) => {
   const { t } = useTranslation('topic');
+  const { contentGap } = useDensityTokens();
 
   return (
-    <Flexbox gap={12}>
+    <Flexbox gap={contentGap}>
       {groups.map((group) => {
         if (group.children.length === 0) return null;
         const title =

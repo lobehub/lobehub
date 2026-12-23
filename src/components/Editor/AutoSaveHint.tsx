@@ -73,7 +73,7 @@ const AutoSaveHint = memo<AutoSaveHintProps>(({ style, saveStatus, lastUpdatedTi
   if (saveStatus === 'failed')
     return (
       <span {...sx(styles.hint, styles.failed, style)} role="alert">
-        <Icon icon={TriangleAlertIcon} size={14} />
+        <Icon icon={TriangleAlertIcon} />
         {t('autoSave.failed')}
         {onRetry && (
           <>
@@ -88,7 +88,7 @@ const AutoSaveHint = memo<AutoSaveHintProps>(({ style, saveStatus, lastUpdatedTi
 
   return (
     <span {...sx(styles.hint, style)}>
-      <Icon icon={CloudIcon} size={14} />
+      <Icon icon={CloudIcon} />
       {saveStatus === 'saved' && lastUpdatedTime
         ? `${t('autoSave.saved')} ${dayjs(lastUpdatedTime).fromNow()}`
         : t('autoSave.latest')}

@@ -17,6 +17,7 @@ import {
   type LexicalCommand,
   type LexicalEditor,
   type ParagraphNode,
+  type TextNode,
 } from 'lexical';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,7 +163,7 @@ const setup = async ({
 const placeCaret = (editor: LexicalEditor, line: number, offset: number) =>
   commit(editor, () => {
     const paragraph = $getRoot().getChildAtIndex<ParagraphNode>(line)!;
-    const text = paragraph.getFirstChild();
+    const text = paragraph.getFirstChild<TextNode>();
     if (text) text.select(offset, offset);
     else paragraph.select(0, 0);
   });

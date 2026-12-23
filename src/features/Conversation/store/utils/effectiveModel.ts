@@ -33,18 +33,35 @@ interface EffectiveConversationModelSources {
   topic?: Pick<ChatTopic, 'model' | 'provider'>;
 }
 
+/**
+ * The conversation's topic, or for a blank conversation the model it was opened
+ * with when one was carried over from another topic (`pendingNewTopicModel`):
+ * its first send pins that model, so it already is the conversation's model.
+ */
 const getConversationTopic = (
   context: EffectiveConversationModelContext,
-  topicDataMap: ReturnType<typeof useChatStore.getState>['topicDataMap'],
-) => {
+  state: Pick<
+    ReturnType<typeof useChatStore.getState>,
+    'pendingNewTopicModel' | 'topicDataMap' | 'topicDetailMap'
+  >,
+): Pick<ChatTopic, 'model' | 'provider'> | undefined => {
   const topicListAgentId =
     context.groupId && context.scope === 'group' ? undefined : context.agentId;
 
-  return context.topicId
-    ? topicDataMap?.[
-        topicMapKey({ agentId: topicListAgentId, groupId: context.groupId })
-      ]?.items.find((item) => item.id === context.topicId)
-    : undefined;
+  if (!context.topicId) {
+    const pending = state.pendingNewTopicModel;
+    // Keyed by the topic owner, as staged (see `continueInNewTopic`); a sub-agent runs its own model.
+    return pending && !context.subAgentId && pending.agentId === context.agentId
+      ? { model: pending.model, provider: pending.provider }
+      : undefined;
+  }
+
+  const listed = state.topicDataMap?.[
+    topicMapKey({ agentId: topicListAgentId, groupId: context.groupId })
+  ]?.items.find((item) => item.id === context.topicId);
+
+  // A topic outside the loaded lists (e.g. a document's) is only loaded by id.
+  return listed ?? state.topicDetailMap?.[context.topicId];
 };
 
 const resolveEffectiveConversationModelConfig = (
@@ -100,7 +117,7 @@ export const getEffectiveConversationModelConfig = (
   // Guard on topicDataMap: this runs inside UI actions whose tests build
   // partially-mocked chat stores, and a capability guard must never throw.
   const chatState = useChatStore.getState();
-  const topic = getConversationTopic(context, chatState.topicDataMap);
+  const topic = getConversationTopic(context, chatState);
   const modelAgentId = context.subAgentId ?? context.agentId;
   const agentState = getAgentStoreState();
   const sharedConfig = agentSelectors.getAgentConfigById(modelAgentId)(agentState);
@@ -123,7 +140,7 @@ export const getEffectiveConversationModelConfig = (
 export const useEffectiveConversationModelConfig = (
   context: EffectiveConversationModelContext,
 ): EffectiveConversationModelConfig => {
-  const topic = useChatStore((state) => getConversationTopic(context, state.topicDataMap));
+  const topic = useChatStore((state) => getConversationTopic(context, state));
   const modelAgentId = context.subAgentId ?? context.agentId;
   const [agent, sharedConfig] = useAgentStore((state) => [
     agentByIdSelectors.getAgentById(modelAgentId)(state),

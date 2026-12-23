@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = stylex.create({
   agentRun: { color: cssVar.geekblue },
   chat: { color: cssVar.colorInfo },
@@ -75,7 +77,11 @@ const getIcon = (type: string) => {
 
 const SpendType = memo<SpendTypeProps>(({ type, children }) => (
   <Tooltip title={children}>
-    <Icon className={stylex.props(styles[type]).className} icon={getIcon(type)} size={16} />
+    <Icon
+      className={stylex.props(styles[type]).className}
+      icon={getIcon(type)}
+      size={ICON_SIZE.md}
+    />
   </Tooltip>
 ));
 

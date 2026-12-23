@@ -191,6 +191,27 @@ export class TerminalSessionManager {
     session.pty.write(Buffer.from(params.data, 'base64'));
   }
 
+  /**
+   * Shell pid of a live session, so a caller can inspect what the terminal is
+   * running before writing into it (the device secret broker checks for a
+   * password prompt). Undefined once the session has exited or is unknown.
+   */
+  livePid(id: string): number | undefined {
+    const session = this.sessions.get(id);
+    return session?.pty ? session.pty.pid : undefined;
+  }
+
+  /**
+   * Write raw bytes without encoding them anywhere first. Used for secrets:
+   * unlike {@link write}, no base64 copy of the value is ever made.
+   */
+  writeBytes(id: string, data: Uint8Array): void {
+    const session = this.require(id);
+    if (!session.pty) throw new Error(`Terminal session ${id} has exited`);
+    session.lastActiveAt = Date.now();
+    session.pty.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+  }
+
   read(params: ReadTerminalParams): ReadTerminalResult {
     const session = this.sessions.get(params.id);
     if (!session) {
@@ -241,6 +262,13 @@ export class TerminalSessionManager {
       }
     }
     return { closed: true };
+  }
+
+  /** Shells still running; an exited session kept for its output does not count. */
+  get liveCount(): number {
+    let count = 0;
+    for (const session of this.sessions.values()) if (session.pty) count++;
+    return count;
   }
 
   /** Kill every live shell and stop sweeping. Called on daemon shutdown. */

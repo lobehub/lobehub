@@ -10,17 +10,20 @@ import {
   Icon,
   ScrollArea,
   Text,
-  toast,
   useModalContext,
 } from '@lobehub/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { STATUS_META } from './taskStatusMeta';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { densityVars } from '@/styles/densityVars';
+
+import { getTaskStatusMeta, isScheduledTask } from './taskStatusMeta';
 
 const styles = createStaticStyles(({ css }) => ({
   actions: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   content: css`
@@ -35,7 +38,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   row: css`
     padding-block: 6px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
 
     &:not(:last-child) {
       border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -51,6 +54,7 @@ interface TaskStatusCascadeModalContentProps {
 }
 
 export interface TaskStatusCascadeItem {
+  automationMode?: string | null;
   identifier: string;
   name?: string | null;
   status?: string;
@@ -58,28 +62,30 @@ export interface TaskStatusCascadeItem {
 
 /**
  * Apply-and-close flow shared by the modal buttons: on failure the modal stays
- * open with an error toast so the user can retry or cancel explicitly, instead
+ * open with an inline error so the user can retry or cancel explicitly, instead
  * of the rejection being silently discarded.
  */
 export const useCascadeApply = (onApply: (includeSubtasks: boolean) => Promise<void>) => {
   const { t } = useTranslation('chat');
   const { close } = useModalContext();
   const [loadingAction, setLoadingAction] = useState<'all' | 'parent' | null>(null);
+  const [error, setError] = useState<InlineErrorState | null>(null);
 
   const handleApply = async (includeSubtasks: boolean) => {
     setLoadingAction(includeSubtasks ? 'all' : 'parent');
+    setError(null);
     try {
       await onApply(includeSubtasks);
       close();
     } catch (error) {
       console.error('[TaskStatusCascadeModal] Failed to apply status change:', error);
-      toast.error(t('taskDetail.statusCascade.applyFailed'));
+      setError(toInlineError(t('taskDetail.statusCascade.applyFailedRetry'), error));
     } finally {
       setLoadingAction(null);
     }
   };
 
-  return { handleApply, loadingAction };
+  return { error, handleApply, loadingAction };
 };
 
 const TaskStatusCascadeModalContent = ({
@@ -90,7 +96,7 @@ const TaskStatusCascadeModalContent = ({
 }: TaskStatusCascadeModalContentProps) => {
   const { t } = useTranslation('chat');
   const { close, setCanDismissByClickOutside } = useModalContext();
-  const { handleApply, loadingAction } = useCascadeApply(onApply);
+  const { error, handleApply, loadingAction } = useCascadeApply(onApply);
 
   useEffect(() => {
     setCanDismissByClickOutside(!loadingAction);
@@ -127,7 +133,7 @@ const TaskStatusCascadeModalContent = ({
         <ScrollArea className={styles.list}>
           {subtasks.map((task) => {
             const status = task.status as TaskStatus | undefined;
-            const meta = status ? STATUS_META[status] : STATUS_META.backlog;
+            const meta = getTaskStatusMeta(status ?? 'backlog', isScheduledTask(task));
 
             return (
               <Flexbox
@@ -137,17 +143,18 @@ const TaskStatusCascadeModalContent = ({
                 gap={10}
                 key={task.identifier}
               >
-                <Icon color={meta.color} icon={meta.icon} size={16} />
+                <Icon color={meta.color} icon={meta.icon} />
                 <Flexbox flex={1}>
                   <Text ellipsis>{task.name || task.identifier}</Text>
                 </Flexbox>
                 <Text color={cssVar.colorTextTertiary}>
-                  {t(`taskDetail.status.${status ?? 'backlog'}`, { defaultValue: meta.label })}
+                  {t(`taskDetail.${meta.labelKey}` as never, { defaultValue: meta.label })}
                 </Text>
               </Flexbox>
             );
           })}
         </ScrollArea>
+        {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       </Flexbox>
       <Flexbox horizontal className={styles.actions} gap={8} justify={'space-between'}>
         <Button disabled={!!loadingAction} onClick={handleCancel}>
@@ -164,7 +171,7 @@ const TaskStatusCascadeModalContent = ({
           <Button
             disabled={!!loadingAction}
             loading={loadingAction === 'all'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleApply(true)}
           >
             {t('taskDetail.statusCascade.updateAll')}

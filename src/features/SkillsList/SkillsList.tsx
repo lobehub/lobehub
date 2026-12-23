@@ -1,15 +1,29 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
-import { createStaticStyles, Flexbox, Icon, Tag, Text, Tooltip } from '@lobehub/ui';
+import {
+  ActionIcon,
+  createStaticStyles,
+  cx,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
+import { ChevronRightIcon, EyeIcon, FileIcon, FolderIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { useDensityTokens } from '@/styles/density';
+import { sidebarRow } from '@/styles/density.stylex';
+
 export interface SkillListItem {
+  /** A short tag after the name, e.g. the version; shown with the row actions on hover. */
+  badge?: string;
   description?: string;
-  /** Manual invocation only, as declared by the skill; not a disabled state. */
-  disableModelInvocation?: boolean;
   /**
    * Optional file tree for skills that bundle markdown/script assets. When
    * empty or omitted the row stays atomic (no chevron, no expansion).
@@ -22,18 +36,76 @@ export interface SkillListItem {
 }
 
 interface SkillsListProps {
+  /** The row whose page is open, lit like the current document in the document tree. */
+  activeSkillId?: string;
+  /** The WorkingSidebar row system. */
+  compact?: boolean;
   items: SkillListItem[];
   onOpenFile?: (item: SkillListItem, relativePath: string) => void;
   onOpenSkill?: (item: SkillListItem) => void;
   /** Select into the conversation instead of browsing the skill's files. */
   onSelectSkill?: (item: SkillListItem) => void;
+  onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   /**
    * When provided, each skill row becomes draggable and this fires on dragstart.
    * The handler is expected to write the drag payload onto `event.dataTransfer`
    * (see `writeSkillDragData`), letting the chat input resolve it on drop.
    */
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  /** Trailing content of a row, e.g. a source tag, a version or a row menu. */
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
 }
+
+const COMPACT_CHEVRON_SLOT = 16;
+
+interface SkillRowActionsProps {
+  /** The row's "more" menu; the button is left out when there is nothing to put in it. */
+  menuItems?: DropdownItem[];
+  /** Opens the skill's preview. */
+  onPreview?: () => void;
+}
+
+/**
+ * The trailing buttons every skill row shares, for `renderSkillExtra`: a
+ * preview eye and a "more" menu holding the row's other actions (delete and
+ * the like). Shown while the row is hovered or focused on pointer devices,
+ * always on touch; clicks stay off the row so they never select or open it.
+ */
+export const SkillRowActions = memo<SkillRowActionsProps>(({ menuItems, onPreview }) => {
+  const { t } = useTranslation('chat');
+  if (!onPreview && !menuItems?.length) return null;
+
+  return (
+    // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
+    <span
+      data-skill-row-reveal
+      style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {onPreview && (
+        <ActionIcon
+          aria-label={t('agentOwnedSkill.action.preview')}
+          icon={EyeIcon}
+          size={'small'}
+          title={t('agentOwnedSkill.action.preview')}
+          onClick={onPreview}
+        />
+      )}
+      {!!menuItems?.length && (
+        <DropdownMenu items={menuItems} placement={'bottomRight'}>
+          <ActionIcon
+            aria-label={t('agentOwnedSkill.action.more')}
+            icon={MoreHorizontalIcon}
+            size={'small'}
+            title={t('agentOwnedSkill.action.more')}
+          />
+        </DropdownMenu>
+      )}
+    </span>
+  );
+});
+
+SkillRowActions.displayName = 'SkillRowActions';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chevron: css`
@@ -83,10 +155,74 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       color: ${cssVar.colorText};
       background: ${cssVar.colorFillTertiary};
     }
+
+    /*
+     * The badge and row actions only show on hover or keyboard focus, and stay
+     * while the row's menu is open. Keyboard focus only (:focus-visible): the
+     * menu hands focus back to its trigger on close, which must not pin a row
+     * the pointer has left.
+     */
+    @media (hover: hover) {
+      & [data-skill-row-reveal] {
+        opacity: 0;
+        transition: opacity ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
+      }
+
+      &:hover [data-skill-row-reveal],
+      &:focus-visible [data-skill-row-reveal],
+      &:has(:focus-visible) [data-skill-row-reveal],
+      &:has([aria-expanded='true']) [data-skill-row-reveal] {
+        opacity: 1;
+      }
+    }
+  `,
+  itemActive: css`
+    color: ${cssVar.colorText};
+    background: ${cssVar.colorFillSecondary};
+
+    &:hover {
+      background: ${cssVar.colorFillSecondary};
+    }
+  `,
+  badge: css`
+    flex: none;
+    font-size: 12px;
+    color: ${cssVar.colorTextTertiary};
   `,
   itemIcon: css`
     flex-shrink: 0;
     color: ${cssVar.colorTextTertiary};
+  `,
+  compactItem: css`
+    height: auto;
+    min-height: ${sidebarRow.controlHeight};
+    padding-inline: ${sidebarRow.paddingInline};
+  `,
+  compactChildItem: css`
+    height: auto;
+    min-height: ${sidebarRow.controlHeight};
+    padding-inline-end: ${sidebarRow.paddingInline};
+    font-size: ${sidebarRow.textFontSize};
+  `,
+  compactIconBox: css`
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+
+    width: ${sidebarRow.iconBox};
+    height: ${sidebarRow.iconBox};
+
+    color: ${cssVar.colorTextTertiary};
+  `,
+  compactChevronSlot: css`
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+
+    width: ${COMPACT_CHEVRON_SLOT}px;
+    height: ${sidebarRow.textLineHeight};
   `,
   treeChevronSlot: css`
     display: flex;
@@ -142,8 +278,10 @@ const buildSkillTree = (paths: string[]): TreeNode[] => {
 
 const TREE_BASE_INSET = 24;
 const TREE_DEPTH_INDENT = 14;
+const COMPACT_TREE_DEPTH_INDENT = 12;
 
 interface TreeRowProps {
+  compact?: boolean;
   depth: number;
   expanded: Set<string>;
   node: TreeNode;
@@ -151,77 +289,107 @@ interface TreeRowProps {
   onToggleFolder: (folderPath: string) => void;
 }
 
-const TreeRow = memo<TreeRowProps>(({ depth, expanded, node, onOpenFile, onToggleFolder }) => {
-  const isOpen = expanded.has(node.path);
-  const paddingInlineStart = TREE_BASE_INSET + depth * TREE_DEPTH_INDENT;
+const TreeRow = memo<TreeRowProps>(
+  ({ compact, depth, expanded, node, onOpenFile, onToggleFolder }) => {
+    const density = useDensityTokens();
+    const isOpen = expanded.has(node.path);
+    const paddingInlineStart = compact
+      ? density.paddingInline +
+        COMPACT_CHEVRON_SLOT +
+        density.gap +
+        depth * COMPACT_TREE_DEPTH_INDENT
+      : TREE_BASE_INSET + depth * TREE_DEPTH_INDENT;
+    const rowClassName = cx(styles.childItem, compact && styles.compactChildItem);
+    const iconSize = compact ? density.iconSize : 12;
+    const rowGap = compact ? density.gap : 6;
+    const labelStyle = {
+      color: 'inherit',
+      flex: 1,
+      fontSize: compact ? density.fontSize : 12,
+      minWidth: 0,
+    };
+    const renderIcon = (icon: typeof FileIcon) =>
+      compact ? (
+        <span className={styles.compactIconBox}>
+          <Icon icon={icon} size={iconSize} />
+        </span>
+      ) : (
+        <Icon className={styles.childItemIcon} icon={icon} size={iconSize} />
+      );
 
-  if (node.isDirectory) {
+    if (node.isDirectory) {
+      return (
+        <>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={rowClassName}
+            gap={rowGap}
+            style={{ paddingInlineStart }}
+            onClick={() => onToggleFolder(node.path)}
+          >
+            <span className={compact ? styles.compactChevronSlot : styles.treeChevronSlot}>
+              <Icon
+                className={`${styles.chevron} ${isOpen ? styles.chevronExpanded : ''}`}
+                icon={ChevronRightIcon}
+                size={ICON_SIZE.xs}
+              />
+            </span>
+            {renderIcon(FolderIcon)}
+            <Text ellipsis style={labelStyle}>
+              {node.name}
+            </Text>
+          </Flexbox>
+          {isOpen &&
+            node.children.map((child) => (
+              <TreeRow
+                compact={compact}
+                depth={depth + 1}
+                expanded={expanded}
+                key={child.path}
+                node={child}
+                onOpenFile={onOpenFile}
+                onToggleFolder={onToggleFolder}
+              />
+            ))}
+        </>
+      );
+    }
+
     return (
-      <>
-        <Flexbox
-          horizontal
-          align={'center'}
-          className={styles.childItem}
-          gap={6}
-          style={{ paddingInlineStart }}
-          onClick={() => onToggleFolder(node.path)}
-        >
-          <span className={styles.treeChevronSlot}>
-            <Icon
-              className={`${styles.chevron} ${isOpen ? styles.chevronExpanded : ''}`}
-              icon={ChevronRightIcon}
-              size={12}
-            />
-          </span>
-          <Icon className={styles.childItemIcon} icon={FolderIcon} size={12} />
-          <Text ellipsis style={{ color: 'inherit', flex: 1, fontSize: 12, minWidth: 0 }}>
-            {node.name}
-          </Text>
-        </Flexbox>
-        {isOpen &&
-          node.children.map((child) => (
-            <TreeRow
-              depth={depth + 1}
-              expanded={expanded}
-              key={child.path}
-              node={child}
-              onOpenFile={onOpenFile}
-              onToggleFolder={onToggleFolder}
-            />
-          ))}
-      </>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={rowClassName}
+        gap={rowGap}
+        style={{ paddingInlineStart }}
+        title={node.path}
+        onClick={() => onOpenFile(node.path)}
+      >
+        <span className={compact ? styles.compactChevronSlot : styles.treeChevronSlot} />
+        {renderIcon(FileIcon)}
+        <Text ellipsis style={labelStyle}>
+          {node.name}
+        </Text>
+      </Flexbox>
     );
-  }
-
-  return (
-    <Flexbox
-      horizontal
-      align={'center'}
-      className={styles.childItem}
-      gap={6}
-      style={{ paddingInlineStart }}
-      title={node.path}
-      onClick={() => onOpenFile(node.path)}
-    >
-      <span className={styles.treeChevronSlot} />
-      <Icon className={styles.childItemIcon} icon={FileIcon} size={12} />
-      <Text ellipsis style={{ color: 'inherit', flex: 1, fontSize: 12, minWidth: 0 }}>
-        {node.name}
-      </Text>
-    </Flexbox>
-  );
-});
+  },
+);
 
 TreeRow.displayName = 'SkillsListTreeRow';
 
 interface SkillRowProps {
+  active?: boolean;
+  compact?: boolean;
   expanded: boolean;
   item: SkillListItem;
   onOpenFile?: (item: SkillListItem, relativePath: string) => void;
   onOpenSkill?: (item: SkillListItem) => void;
   onSelectSkill?: (item: SkillListItem) => void;
+  onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
   onToggle: (id: string) => void;
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
   reserveChevronSlot: boolean;
 }
 
@@ -230,16 +398,25 @@ interface SkillRowProps {
 // referentially equal and the memo actually bails out.
 const SkillRow = memo<SkillRowProps>(
   ({
+    active,
+    compact,
     expanded,
     item,
     onOpenFile,
     onOpenSkill,
     onSelectSkill,
+    onSkillContextMenu,
     onSkillDragStart,
     onToggle,
+    renderSkillExtra,
     reserveChevronSlot,
   }) => {
-    const { t } = useTranslation('chat');
+    const density = useDensityTokens();
+    const slotStyle = {
+      flexShrink: 0,
+      height: compact ? density.lineHeight : 20,
+      width: compact ? COMPACT_CHEVRON_SLOT : 20,
+    };
     const activateSkill = onSelectSkill ?? onOpenSkill;
     const files = onSelectSkill ? EMPTY_ARRAY : (item.files ?? EMPTY_ARRAY);
     const hasFiles = files.length > 0;
@@ -261,7 +438,7 @@ const SkillRow = memo<SkillRowProps>(
     );
 
     const nameNode = (
-      <Text ellipsis style={{ color: 'inherit', flex: 1, minWidth: 0 }}>
+      <Text ellipsis style={{ color: 'inherit', minWidth: 0 }}>
         {item.name}
       </Text>
     );
@@ -270,12 +447,14 @@ const SkillRow = memo<SkillRowProps>(
       <Flexbox
         horizontal
         align={'center'}
-        className={styles.item}
+        aria-current={active ? 'page' : undefined}
+        className={cx(styles.item, compact && styles.compactItem, active && styles.itemActive)}
         draggable={!!onSkillDragStart}
-        gap={6}
+        gap={compact ? density.gap : 6}
         role={activateSkill ? 'button' : undefined}
         tabIndex={activateSkill ? 0 : undefined}
         onClick={activateSkill ? () => activateSkill(item) : undefined}
+        onContextMenu={onSkillContextMenu ? (event) => onSkillContextMenu(item, event) : undefined}
         onDragStart={onSkillDragStart ? (event) => onSkillDragStart(item, event) : undefined}
         onKeyDown={(event) => {
           if (!activateSkill || event.target !== event.currentTarget) return;
@@ -289,7 +468,7 @@ const SkillRow = memo<SkillRowProps>(
           <Flexbox
             align={'center'}
             justify={'center'}
-            style={{ cursor: 'pointer', flexShrink: 0, height: 20, width: 20 }}
+            style={{ ...slotStyle, cursor: 'pointer' }}
             onClick={(e) => {
               e.stopPropagation();
               onToggle(item.id);
@@ -298,28 +477,36 @@ const SkillRow = memo<SkillRowProps>(
             <Icon
               className={`${styles.chevron} ${expanded ? styles.chevronExpanded : ''}`}
               icon={ChevronRightIcon}
-              size={14}
             />
           </Flexbox>
         ) : !onSelectSkill && reserveChevronSlot ? (
-          <span style={{ flexShrink: 0, height: 20, width: 20 }} />
+          <span style={slotStyle} />
         ) : null}
-        <Icon className={styles.itemIcon} icon={SkillsIcon} size={14} />
-        {item.description ? (
-          <Tooltip
-            placement={'left'}
-            title={<span className={styles.description}>{item.description}</span>}
-          >
-            {nameNode}
-          </Tooltip>
+        {compact ? (
+          <span className={styles.compactIconBox}>
+            <Icon icon={SkillsIcon} size={density.iconSize} />
+          </span>
         ) : (
-          nameNode
+          <Icon className={styles.itemIcon} icon={SkillsIcon} />
         )}
-        {item.disableModelInvocation && (
-          <Tag size={'small'} style={{ flexShrink: 0 }}>
-            {t('workingPanel.skills.manualOnly')}
-          </Tag>
-        )}
+        <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
+          {item.description ? (
+            <Tooltip
+              placement={'left'}
+              title={<span className={styles.description}>{item.description}</span>}
+            >
+              {nameNode}
+            </Tooltip>
+          ) : (
+            nameNode
+          )}
+          {item.badge && (
+            <span data-skill-row-reveal className={styles.badge}>
+              {item.badge}
+            </span>
+          )}
+        </Flexbox>
+        {renderSkillExtra?.(item)}
       </Flexbox>
     );
 
@@ -331,6 +518,7 @@ const SkillRow = memo<SkillRowProps>(
           onOpenFile &&
           tree.map((node) => (
             <TreeRow
+              compact={compact}
               depth={0}
               expanded={expandedFolders}
               key={node.path}
@@ -347,7 +535,17 @@ const SkillRow = memo<SkillRowProps>(
 SkillRow.displayName = 'SkillsListSkillRow';
 
 const SkillsList = memo<SkillsListProps>(
-  ({ items, onOpenFile, onOpenSkill, onSelectSkill, onSkillDragStart }) => {
+  ({
+    activeSkillId,
+    compact,
+    items,
+    onOpenFile,
+    onOpenSkill,
+    onSelectSkill,
+    onSkillContextMenu,
+    onSkillDragStart,
+    renderSkillExtra,
+  }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
     const toggle = useCallback((id: string) => {
@@ -365,16 +563,20 @@ const SkillsList = memo<SkillsListProps>(
     );
 
     return (
-      <Flexbox gap={2}>
+      <Flexbox gap={compact ? 1 : 2}>
         {items.map((item) => (
           <SkillRow
+            active={!!activeSkillId && activeSkillId === item.id}
+            compact={compact}
             expanded={expanded.has(item.id)}
             item={item}
             key={item.id}
+            renderSkillExtra={renderSkillExtra}
             reserveChevronSlot={reserveChevronSlot}
             onOpenFile={onOpenFile}
             onOpenSkill={onOpenSkill}
             onSelectSkill={onSelectSkill}
+            onSkillContextMenu={onSkillContextMenu}
             onSkillDragStart={onSkillDragStart}
             onToggle={toggle}
           />

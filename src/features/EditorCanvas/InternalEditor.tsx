@@ -11,12 +11,16 @@ import {
   ReactLiteXmlPlugin,
   ReactMathPlugin,
   ReactMentionPlugin,
+  ReactSlashOption,
+  ReactSlashPlugin,
   ReactTablePlugin,
   ReactToolbarPlugin,
   ReactVideoPlugin,
 } from '@lobehub/editor';
 import { Editor, useEditorState } from '@lobehub/editor/react';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- list markers live in editor content DOM no prop reaches
 import { createStaticStyles, cx } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import type { CSSProperties, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -24,6 +28,7 @@ import { useTranslation } from 'react-i18next';
 
 import { createChatInputRichPlugins } from '@/features/ChatInput/InputEditor/plugins';
 import { writeTopicCommentMentionMarkdown } from '@/features/Portal/TopicComments/editorUtils';
+import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
@@ -53,13 +58,9 @@ const VIDEO_FILTERS: FileFilter[] = [
 // Force the Lexical FileNode's outer `<span>` to render as its own block-
 // level row inside the paragraph. The inner card visuals (icon + name + size
 // + download button) live in `LinearFilePlugin`.
-const fileNodeStyles = createStaticStyles(({ css }) => ({
-  fileWrapper: css`
-    display: block !important;
-    width: 100% !important;
-    margin-block: 8px !important;
-  `,
-}));
+const fileNodeStyles = stylex.create({
+  fileWrapper: { display: 'block', width: '100%', marginBlock: '8px' },
+});
 
 // A bullet item's marker at a given nesting depth. Lexical nests a list inside a
 // `.editor_listItemNested` item; items holding only a nested list, and check
@@ -148,6 +149,8 @@ const listMarkerStyles = createStaticStyles(({ css, cssVar }) => {
     `,
   };
 });
+
+installTableObserverTeardownFix();
 
 /**
  * Base plugins for the editor (without image and toolbar, which need dynamic config)
@@ -273,6 +276,36 @@ const InternalEditor = memo<InternalEditorProps>(
       [allowContentBleed, disabled],
     );
 
+    // The `/` and `@` menus. `<Editor>` only mounts its slash plugin once a
+    // menu has items, but the kernel instantiates a plugin only if it
+    // registered before the editor initialised — so `@` members that load
+    // after mount (the usual case for a comment box) would never open a menu.
+    // Own the plugin here instead: it registers at mount whenever either menu
+    // is configured, and later items reach it as an options update.
+    const slashPlugin = useMemo(() => {
+      if (!slashItems && !mentionOption) return;
+
+      // The member chip's markdown writer is pinned on the mention plugin in
+      // STATIC_PLUGINS; the menu only takes the search and select options.
+      const { markdownWriter: _markdownWriter, ...mentionMenu } = mentionOption ?? {};
+
+      return Editor.withProps(ReactSlashPlugin, {
+        children: [
+          slashItems && <ReactSlashOption items={slashItems} key="/" maxLength={8} trigger="/" />,
+          mentionOption && (
+            <ReactSlashOption
+              key="@"
+              maxLength={8}
+              trigger="@"
+              {...mentionMenu}
+              items={mentionMenu.items ?? []}
+            />
+          ),
+        ],
+        getPopupContainer,
+      });
+    }, [getPopupContainer, mentionOption, slashItems]);
+
     // Build plugins array
     const plugins = useMemo(() => {
       // If custom plugins provided, use them directly
@@ -294,15 +327,23 @@ const InternalEditor = memo<InternalEditorProps>(
 
       const filePlugin = Editor.withProps(LinearFilePlugin, {
         handleUpload: handleFileUpload,
-        theme: { file: fileNodeStyles.fileWrapper as unknown as string },
+        theme: { file: stylex.props(fileNodeStyles.fileWrapper).className },
       });
 
       const mathPlugin = Editor.withProps(ReactMathPlugin, { enableInlineMath });
 
-      // Build base plugins with optional extra plugins prepended
-      const basePlugins = extraPlugins
-        ? [...extraPlugins, ...STATIC_PLUGINS, mathPlugin, imagePlugin, videoPlugin, filePlugin]
-        : [...STATIC_PLUGINS, mathPlugin, imagePlugin, videoPlugin, filePlugin];
+      // Build base plugins with optional extra plugins prepended. The slash
+      // plugin leads so its element keeps a stable position (plugins are
+      // keyed by index) when `extraPlugins` grows, e.g. once collab attaches.
+      const basePlugins = [
+        ...(slashPlugin ? [slashPlugin] : []),
+        ...(extraPlugins ?? []),
+        ...STATIC_PLUGINS,
+        mathPlugin,
+        imagePlugin,
+        videoPlugin,
+        filePlugin,
+      ];
 
       if (!floatingToolbar || disabled) return basePlugins;
 
@@ -360,6 +401,7 @@ const InternalEditor = memo<InternalEditorProps>(
       handlePickImage,
       handlePickVideo,
       readonlySelectionItems,
+      slashPlugin,
       toolbarExtraItems,
     ]);
 
@@ -503,10 +545,12 @@ const InternalEditor = memo<InternalEditorProps>(
             editable={editable && !disabled}
             editor={editor}
             getPopupContainer={getPopupContainer}
-            mentionOption={mentionOption}
+            // Custom plugins replace the built-in set, slash plugin included,
+            // so those callers keep `<Editor>`'s own menus.
+            mentionOption={customPlugins ? mentionOption : undefined}
             placeholder={finalPlaceholder}
             plugins={plugins}
-            slashOption={slashItems ? { items: slashItems } : undefined}
+            slashOption={customPlugins && slashItems ? { items: slashItems } : undefined}
             type={'text'}
             style={{
               paddingBottom: 32,

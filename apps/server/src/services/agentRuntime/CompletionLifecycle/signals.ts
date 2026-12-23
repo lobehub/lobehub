@@ -55,6 +55,7 @@ export async function emitSignalEvents(
   operationId: string,
   state: any,
   reason: string,
+  preloadedOperationSignal?: { agentSignal?: unknown },
 ): Promise<SignalEvent[]> {
   try {
     const {
@@ -83,14 +84,15 @@ export async function emitSignalEvents(
       reason === 'error' ? undefined : extractSelfIterationCompletionPayload(state);
     if (reason !== 'error' && !selfIteration) {
       try {
-        const operation = await deps.agentOperationModel.findById(operationId);
-        const operationMetadata = operation?.metadata;
-        if (operationMetadata?.agentSignal) {
+        const agentSignal = preloadedOperationSignal
+          ? preloadedOperationSignal.agentSignal
+          : (await deps.agentOperationModel.findById(operationId))?.metadata?.agentSignal;
+        if (agentSignal) {
           selfIteration = extractSelfIterationCompletionPayload({
             ...state,
             origin: {
               ...runOrigin,
-              signal: parseAgentSignalMarker(operationMetadata.agentSignal),
+              signal: parseAgentSignalMarker(agentSignal),
               userId: runOrigin.userId || deps.userId,
             },
           });

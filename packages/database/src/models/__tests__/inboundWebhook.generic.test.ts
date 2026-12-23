@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { agents, topics, users } from '../../schemas';
 import type { CreateInboundWebhook } from '../inboundWebhook';
-import { InboundWebhookModel } from '../inboundWebhook';
+import { InboundWebhookConfigConflictError, InboundWebhookModel } from '../inboundWebhook';
 
 const db = await getTestDB();
 const userId = 'inbound-generic-user';
@@ -87,6 +87,43 @@ describe('InboundWebhookModel generic rows', () => {
       arguments: {},
       eventName: 'issue.created',
     });
+  });
+
+  it('commits just one of two config replacements computed from the same snapshot', async () => {
+    const row = await model.create(generic());
+    const otherWriter = new InboundWebhookModel(db, userId);
+    const observed = await otherWriter.findById(row.id);
+    if (row.kind !== 'generic' || observed?.kind !== 'generic') throw new Error('expected generic');
+
+    const results = await Promise.allSettled([
+      model.update(
+        row.id,
+        { config: { ...row.config, autoApprove: true }, name: 'first' },
+        row.config,
+      ),
+      otherWriter.update(
+        row.id,
+        { config: { ...observed.config, topicMode: 'reuse' }, name: 'second' },
+        observed.config,
+      ),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((r) => r.status === 'rejected')?.reason).toBeInstanceOf(
+      InboundWebhookConfigConflictError,
+    );
+    const winner = results.find((r) => r.status === 'fulfilled');
+    expect(await model.findById(row.id)).toEqual(winner?.value);
+  });
+
+  it('allows an independent column update without invalidating a config edit, but not edits of a deleting webhook', async () => {
+    const row = await model.create(generic());
+    const config = { autoApprove: true, topicMode: 'new' } as const;
+    await model.update(row.id, { name: 'Renamed' });
+    const edited = await model.update(row.id, { config }, row.config);
+    expect(edited).toMatchObject({ config, name: 'Renamed' });
+    await model.update(row.id, { status: 'deleting' });
+    expect(await model.update(row.id, { config: row.config }, config)).toBeUndefined();
+    expect(await model.findById(row.id)).toMatchObject({ config, status: 'deleting' });
   });
 
   it('never merges an MCP state patch into a generic row', async () => {

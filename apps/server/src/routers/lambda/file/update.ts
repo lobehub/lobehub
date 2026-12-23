@@ -6,6 +6,7 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { router } from '@/libs/trpc/lambda';
+import { assertValidFileParent } from '@/server/services/document/parentGuard';
 import { stripAgentShareFileProvenance } from '@/types/files';
 
 import { assertFileNotInRestrictedKnowledgeBase } from '../_helpers/knowledgeBaseAccess';
@@ -32,7 +33,12 @@ export const updateRouter = router({
       // Resolve parentId if it's a slug (otherwise use as-is)
       let resolvedParentId: string | null | undefined = parentId;
       if (parentId) {
-        resolvedParentId = (await resolveAccessibleParentDocument(ctx, parentId)).id;
+        const parent = await resolveAccessibleParentDocument(ctx, parentId);
+        // `syncFromFile` below copies this parent onto the file's own page(s),
+        // which the library tree is read from: a file filed under its own page
+        // (or anything below it) would strand that page's subtree.
+        await assertValidFileParent(ctx.documentModel, { fileId: id, parent });
+        resolvedParentId = parent.id;
       }
 
       const updates: Parameters<typeof ctx.fileModel.update>[1] = {};

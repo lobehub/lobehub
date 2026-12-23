@@ -2,6 +2,7 @@ import type { GatewayMuxClient, OperationClient } from '@lobechat/agent-gateway-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ConstVersion from '@/const/version';
+import { RUN_SETTLE_DELAY_MS } from '@/libs/realtime/hub';
 import { messageService } from '@/services/message';
 import * as serverConfigStore from '@/store/serverConfig';
 
@@ -252,6 +253,39 @@ describe('GatewayActionImpl (multiplexed gateway transport)', () => {
 
       expect(refreshTopic).toHaveBeenCalledTimes(1);
       expect(refreshTopic).toHaveBeenCalledWith(expect.stringContaining('agent-1'));
+    });
+
+    // ROOT CAUSE:
+    //
+    // A run the server starts on its own (`lh topic send`, another device)
+    // only marks the topic; the notice can reach this tab before that marker
+    // (or, at the end, the operation's terminal status) is written. The one
+    // refetch per transition then read the pre-run row, and the sidebar showed
+    // no spinner until the user opened the topic.
+    //
+    // Before: one topic-list read per transition.
+    // After: the read repeats once after the hub's settle delay.
+    it('re-reads the topic list once the run has settled into the database', () => {
+      vi.useFakeTimers();
+      try {
+        const { mux, refreshTopic } = setup();
+        const meta = { agentId: 'agent-1', topicId: 'topic-1' };
+
+        mux.emit('lifecycle', lifecycle('cli-op', 'running', meta));
+        expect(refreshTopic).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+        expect(refreshTopic).toHaveBeenCalledTimes(2);
+
+        mux.emit('lifecycle', lifecycle('cli-op', 'completed', meta));
+        expect(refreshTopic).toHaveBeenCalledTimes(3);
+
+        vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+        expect(refreshTopic).toHaveBeenCalledTimes(4);
+        expect(refreshTopic).toHaveBeenLastCalledWith(expect.stringContaining('agent-1'));
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('ignores runs this tab is already streaming and runs without a topic', () => {

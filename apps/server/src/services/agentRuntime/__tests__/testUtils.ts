@@ -11,9 +11,11 @@ export const executeStepAgentRuntimeModule = () => ({
     return {
       createAgentOperation: vi.fn(),
       getOperationMetadata: vi.fn(),
+      getQueuedMessagesMode: vi.fn().mockResolvedValue(undefined),
       hasQueuedMessages: vi.fn().mockResolvedValue(false),
       isInterrupted: vi.fn().mockResolvedValue(false),
       loadAgentState: vi.fn(),
+      isStopped: vi.fn().mockResolvedValue(false),
       loadAgentStatus: vi.fn().mockResolvedValue(null),
       refreshStepLock: vi.fn().mockResolvedValue(true),
       releaseStepLock: vi.fn().mockResolvedValue(undefined),

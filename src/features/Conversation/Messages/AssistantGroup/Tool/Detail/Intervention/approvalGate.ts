@@ -1,5 +1,6 @@
 import { DEFAULT_SECURITY_BLACKLIST, InterventionChecker } from '@lobechat/agent-runtime';
 import type { HumanInterventionConfig } from '@lobechat/types';
+import { classifyToolInterventionPresentation } from '@lobechat/types';
 
 export type ApprovalChoice = 'approve' | 'approve-remember' | 'reject';
 
@@ -12,19 +13,42 @@ export const isChoiceSubmitBlocked = (choice: ApprovalChoice, approveDisabled = 
   approveDisabled && choice !== 'reject';
 
 /**
+ * Whether clicking a choice's row submits it, rather than only selecting it.
+ * An approve row has nothing left to fill in, so the click is the decision:
+ * `approve` starts highlighted, and a click that merely selected it looked
+ * like an approval while the run kept waiting. Reject still only selects, so
+ * the user can type a reason first. A held approval never submits.
+ */
+export const submitsOnRowClick = (choice: ApprovalChoice, approveDisabled = false) =>
+  choice !== 'reject' && !isChoiceSubmitBlocked(choice, approveDisabled);
+
+/**
  * Whether "approve, and don't ask again" can take effect for a call through
  * the allow-list (the generic remember step): the runtime skips approval for
  * allow-listed tools in manual and allow-list modes, but never for calls
  * that must always ask — an `always` policy, static or dynamic, or a
  * security-blacklist match.
+ *
+ * A form resolved by approval (a credential grant) is never rememberable
+ * either: its card shows the one thing being approved, the server offers no
+ * remember action for it, and remembering the tool would also approve sibling
+ * cards the user has not looked at.
  */
 export const canRememberViaAllowList = ({
+  apiName,
   config,
+  identifier,
   toolArgs = {},
 }: {
+  apiName?: string;
   config?: unknown;
+  identifier?: string;
   toolArgs?: Record<string, unknown>;
 }) => {
+  if (identifier) {
+    const { interactionKind, surface } = classifyToolInterventionPresentation(identifier, apiName);
+    if (surface === 'form' && interactionKind === 'tool_approval') return false;
+  }
   if (InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, toolArgs).blocked) {
     return false;
   }
@@ -117,17 +141,22 @@ export const dynamicAuditType = (config: unknown): string | undefined => {
  * audit, or when it fails, the sibling still asks (fails closed).
  */
 export const isCoveredByRemember = async ({
+  apiName,
   audit,
   config,
+  identifier,
   rememberAction,
   toolArgs,
 }: {
+  apiName?: string;
   audit?: (toolArgs: Record<string, unknown>) => boolean | Promise<boolean>;
   config?: unknown;
+  identifier?: string;
   rememberAction: 'allow-list' | 'tool';
   toolArgs: Record<string, unknown>;
 }) => {
-  if (rememberAction === 'allow-list') return canRememberViaAllowList({ config, toolArgs });
+  if (rememberAction === 'allow-list')
+    return canRememberViaAllowList({ apiName, config, identifier, toolArgs });
   if (!audit) return false;
   try {
     return !(await audit(toolArgs));

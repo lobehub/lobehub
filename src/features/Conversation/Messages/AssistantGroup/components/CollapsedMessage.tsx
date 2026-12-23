@@ -24,7 +24,7 @@ export const CollapsedMessage = memo<CollapsedMessageProps>(({ id, content }) =>
         <Button
           block
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={() => {
             toggleMessageCollapsed(id, false);
           }}

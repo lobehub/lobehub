@@ -18,7 +18,7 @@ const DatasetImportFooter: FC<FooterProps> = ({ canImport, importing, onImport, 
       <Button disabled={importing} onClick={onPrev}>
         {t('dataset.import.prev')}
       </Button>
-      <Button disabled={!canImport} loading={importing} type="primary" onClick={onImport}>
+      <Button disabled={!canImport} loading={importing} variant="primary" onClick={onImport}>
         {t('dataset.import.confirm')}
       </Button>
     </ModalFooter>

@@ -3,9 +3,13 @@ import type {
   LocalRuntimeHeterogeneousAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
+import { isToolCallIdTooLongMessage } from '@lobechat/utils/toolCallIdIssue';
 
 import type { TrpcClient } from '../api/client';
-import type { IngestAck, IngestSink } from './BatchIngester';
+import { type IngestAck, type IngestSink, IngestTerminalError } from './BatchIngester';
+import { CoalescingBatchIngester } from './CoalescingBatchIngester';
+import { log } from './logger';
+import { MaskingBatchIngester, SecretMasker } from './secretMasker';
 
 /**
  * `IngestSink` implementation that forwards batches to the server via tRPC
@@ -18,6 +22,9 @@ const withoutBackgroundTasks = (events: AgentStreamEvent[]) =>
   events.filter((event) => event.type !== 'background_task');
 
 export class TrpcIngestSink implements IngestSink {
+  /** Set when the run holds credentials: whatever is sent about it must not quote them. */
+  readonly masker = SecretMasker.fromEnv(process.env);
+
   /**
    * Cleared once the server refused a batch for carrying `background_task`
    * events: a server that predates them rejects the whole batch at input
@@ -34,12 +41,25 @@ export class TrpcIngestSink implements IngestSink {
   ) {}
 
   async finish(params: Parameters<IngestSink['finish']>[0]): Promise<void> {
+    try {
+      await this.sendFinish(params);
+    } catch (error) {
+      const code = (error as { data?: { code?: string } } | null)?.data?.code;
+      if (code !== 'BAD_REQUEST' || params.result !== 'interrupted') throw error;
+      // A server that predates `interrupted` rejects it at input validation;
+      // `error` is what it recorded for this run before, and still settles it.
+      log.warn('Server does not accept the interrupted finish result; reporting error instead');
+      await this.sendFinish({ ...params, result: 'error' });
+    }
+  }
+
+  private async sendFinish(params: Parameters<IngestSink['finish']>[0]): Promise<void> {
     const receipt = {
       agentType: this.agentType,
       assistantMessageId: this.assistantMessageId,
       operationId: this.operationId,
       topicId: this.topicId,
-      ...params,
+      ...(this.masker?.mask(params) ?? params),
     };
     // A native process may exit while the backend is restarting. Retain this
     // exact terminal receipt until acknowledged; never launch the agent again.
@@ -71,6 +91,12 @@ export class TrpcIngestSink implements IngestSink {
       return await this.send(sendable);
     } catch (error) {
       const code = (error as { data?: { code?: string } } | null)?.data?.code;
+      // The server could not store a tool call whose id is too long to index.
+      // Resending the batch fails the same way forever, so end the run with the
+      // server's explanation instead of retrying.
+      if (code === 'BAD_REQUEST' && isToolCallIdTooLongMessage((error as Error)?.message)) {
+        throw new IngestTerminalError((error as Error).message);
+      }
       const hasTasks = sendable.some((event) => event.type === 'background_task');
       if (code !== 'BAD_REQUEST' || !hasTasks) throw error;
       this.sendBackgroundTasks = false;
@@ -86,10 +112,34 @@ export class TrpcIngestSink implements IngestSink {
       events: events as any,
       operationId: this.operationId,
       topicId: this.topicId,
-    })) as { accepted?: boolean; reason?: string } | undefined;
+    })) as
+      | { accepted?: boolean; capabilities?: string[]; reason?: string; resyncSnapshots?: unknown }
+      | undefined;
 
     // Servers older than the refusal contract answer `{ ack: true }` with no
     // verdict; only an explicit `false` means the batch was discarded.
-    return { accepted: ack?.accepted !== false, reason: ack?.reason };
+    return {
+      accepted: ack?.accepted !== false,
+      capabilities: Array.isArray(ack?.capabilities) ? ack.capabilities : undefined,
+      reason: ack?.reason,
+      resyncSnapshots: Array.isArray(ack?.resyncSnapshots)
+        ? ack.resyncSnapshots.filter(
+            (k): k is 'reasoning' | 'text' => k === 'text' || k === 'reasoning',
+          )
+        : undefined,
+    };
   }
 }
+
+/** The ingester `sink`'s run sends its events through. */
+export const createServerIngester = (
+  sink: TrpcIngestSink,
+  onFatal: (error: Error) => void,
+): CoalescingBatchIngester =>
+  sink.masker
+    ? new MaskingBatchIngester(sink.masker, sink, onFatal)
+    : new CoalescingBatchIngester(sink, onFatal);
+
+/** The last 1 KB of an error, masked first: a cut inside a credential would hide it from the mask. */
+export const errorTail = (sink: TrpcIngestSink | undefined, detail: string): string =>
+  (sink?.masker?.mask(detail) ?? detail).slice(-1024);

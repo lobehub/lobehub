@@ -13,7 +13,8 @@ export type CloudErrorCode =
   | typeof ChatErrorType.FreePlanLimit
   | typeof ChatErrorType.InsufficientBudgetForModel
   | typeof ChatErrorType.LobeHubModelDeprecated
-  | typeof ChatErrorType.SubscriptionPlanLimit;
+  | typeof ChatErrorType.SubscriptionPlanLimit
+  | typeof ChatErrorType.WorkspaceModelRestricted;
 
 /** Every code the spec table can classify. */
 export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType;
@@ -137,6 +138,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider denied access (project blocked, model gated, etc.).',
   },
+
   [AgentRuntimeErrorType.AccountDeactivated]: {
     code: AgentRuntimeErrorType.AccountDeactivated,
     numericId: 1007,
@@ -158,6 +160,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description: 'Provider unavailable from the caller geographic region.',
+  },
+  // —— Cloud-only (tier 9) ——
+  [ChatErrorType.WorkspaceModelRestricted]: {
+    code: ChatErrorType.WorkspaceModelRestricted,
+    numericId: 1901,
+    category: 'auth',
+    severity: 'info',
+    attribution: 'user',
+    httpStatus: 403,
+    retryable: false,
+    countAsFailure: false,
+    description: 'A workspace admin restricted the requested LobeHub Cloud model for this member.',
   },
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
@@ -347,6 +361,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Upstream rejected the request for exceeding its per-request image count limit.',
   },
+  [AgentRuntimeErrorType.InputFileTooLarge]: {
+    code: AgentRuntimeErrorType.InputFileTooLarge,
+    numericId: 4008,
+    category: 'request',
+    severity: 'info',
+    attribution: 'user',
+    httpStatus: 400,
+    retryable: false,
+    routeFallback: false,
+    countAsFailure: false,
+    description: 'A user-attached file exceeds the size limit for inlining into the model request.',
+  },
   // —— Cloud-only (tier 9) ——
   [ChatErrorType.LobeHubModelDeprecated]: {
     code: ChatErrorType.LobeHubModelDeprecated,
@@ -380,7 +406,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'system',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: true,
     countAsFailure: false,
     description: 'Connection timeout / network drop talking to the provider.',
@@ -391,7 +417,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'system',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: false,
     routeFallback: true,
     countAsFailure: false,
@@ -403,7 +429,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'user',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: true,
     countAsFailure: false,
     description:
@@ -415,7 +441,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'user',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: true,
     countAsFailure: false,
     description:
@@ -429,7 +455,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     // The provider ended the response without a terminal event. Nothing on our
     // side failed to parse, so this is not a harness stream error.
     attribution: 'provider',
-    httpStatus: 502,
+    httpStatus: 500,
     retryable: true,
     routeFallback: true,
     countAsFailure: false,
@@ -455,10 +481,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'stream',
     severity: 'error',
     attribution: 'harness',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: false,
     countAsFailure: true,
-    description: 'Gateway watchdog killed an idle agent operation.',
+    description:
+      'The platform abandoned an agent operation that stopped making progress: the gateway inactivity watchdog, a stale lease the reaper reclaimed, or a running row whose state was lost (`AbandonOperationService`).',
   },
   [AgentRuntimeErrorType.ConversationParentMissing]: {
     code: AgentRuntimeErrorType.ConversationParentMissing,
@@ -537,6 +564,21 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: true,
     description:
       'A harness-side `JSON.parse` threw on data the harness produced or stored ("… in JSON at position N" / "Unexpected end of JSON input") — a serialization bug, not an upstream response.',
+  },
+
+  [AgentRuntimeErrorType.LlmStepTimeout]: {
+    code: AgentRuntimeErrorType.LlmStepTimeout,
+    numericId: 7009,
+    category: 'stream',
+    severity: 'error',
+    attribution: 'harness',
+    httpStatus: 500,
+    // The step already used the invocation's whole budget; a retry regenerates
+    // the same long output from scratch and is billed again by the upstream.
+    retryable: false,
+    countAsFailure: true,
+    description:
+      'A server-side LLM call was stopped shortly before its step invocation hit the host function timeout (`maxDuration`), typically a very long reasoning or output stream.',
   },
 
   // ─── 8xxx Provider (catch-all) ────────────────────────────────────────
@@ -777,6 +819,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description: 'Provider connection check failed during setup.',
+  },
+  [AgentRuntimeErrorType.ProviderBaseURLBlocked]: {
+    code: AgentRuntimeErrorType.ProviderBaseURLBlocked,
+    numericId: 9006,
+    category: 'config',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 400,
+    retryable: false,
+    countAsFailure: false,
+    description:
+      'User-supplied provider base URL resolves to a private / reserved address the server may not reach (SSRF protection).',
   },
   [AgentRuntimeErrorType.ClientLlmExecutorUnavailable]: {
     code: AgentRuntimeErrorType.ClientLlmExecutorUnavailable,

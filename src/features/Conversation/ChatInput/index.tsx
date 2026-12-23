@@ -6,11 +6,9 @@ import {
   type ChatInputActionsProps,
   type ChatInputProps as EditorChatInputProps,
 } from '@lobehub/editor/react';
-import { Flexbox, toast } from '@lobehub/ui';
-import i18next from 'i18next';
+import { Flexbox } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   getBusinessChatInputSendAreaPrefix,
@@ -23,12 +21,10 @@ import {
   prepareComposerGitSend,
   snapshotDraftGit,
 } from '@/features/ChatInput/ControlBar/DraftGit';
-import { resolveComposerHandoff } from '@/features/ChatInput/ControlBar/DraftGit/composerHandoff';
 import {
   type SendButtonHandler,
   type SendButtonProps,
 } from '@/features/ChatInput/store/initialState';
-import { checkProjectExecution } from '@/features/Projects/WorkingDirectories/checkExecution';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -37,10 +33,11 @@ import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 
-import { buildMessageContextSelections } from '../../ChatInput/utils/contextSelections';
 import WideScreenContainer from '../../WideScreenContainer';
 import { usePendingInterventions } from '../hooks/usePendingInterventions';
+import { useRecoverClientMcpSteps } from '../hooks/useRecoverClientMcpSteps';
 import InterventionBar from '../InterventionBar';
+import { McpElicitationConnectionError } from '../InterventionBar/McpElicitationForm';
 import {
   dataSelectors,
   messageStateSelectors,
@@ -48,19 +45,22 @@ import {
   useConversationStoreApi,
 } from '../store';
 import TodoProgress from '../TodoProgress';
+import IdleCacheNotice from './IdleCacheNotice';
 import InputCompletionErrorAlert from './InputCompletionErrorAlert';
 import LinkedGoalTray from './LinkedGoalTray';
 import OpStatusTray from './OpStatusTray';
+import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
+import { sendComposerDraft } from './sendComposerDraft';
 import SendErrorAlert from './SendErrorAlert';
 import { sendVoiceMessage } from './sendVoiceMessage';
 import { transcribeVoiceMessage } from './transcribeVoiceMessage';
 import { useConversationChatInputUiState } from './useConversationChatInputUiState';
 import { useRestoreServerQueue } from './useRestoreServerQueue';
 import {
+  createSendPreflightGate,
   getContextWindow,
   getConversationSendButtonProps,
-  partitionSendableUploads,
   toChatInputMessages,
 } from './utils';
 import {
@@ -210,7 +210,7 @@ const ChatInput = memo<ChatInputProps>(
     onEditorReady,
     skipScrollMarginWithList,
   }) => {
-    const { t } = useTranslation('chat');
+    useRecoverClientMcpSteps();
     // ConversationStore state
     const storeApi = useConversationStoreApi();
     const dbMessages = useConversationStore(dataSelectors.dbMessages);
@@ -304,12 +304,10 @@ const ChatInput = memo<ChatInputProps>(
     // can square the top corners of OpStatusTray when it sits flush below.
     const hasTodos = (selectCurrentTurnTodosFromMessages(dbMessages)?.items.length ?? 0) > 0;
 
-    // Detect whether OpStatusTray will render (mirrors its own `!startTime`
-    // gate) so LinkedGoalTray — which sits flush below it — can square its top corners
-    // and merge with the status strip instead of showing a seam.
-    const hasOpStatus = useChatStore(
-      (s) => operationSelectors.getVisibleAgentRuntimeStartTimeByContext(context)(s) !== undefined,
-    );
+    // Detect whether OpStatusTray will render so LinkedGoalTray — which sits flush
+    // below it — can square its top corners and merge with the status strip instead
+    // of showing a seam, and the send area can drop its duplicate running spinner.
+    const hasOpStatus = useChatStore(isOpStatusVisible(context));
 
     // Computed state
     const isInputEmpty = !inputMessage.trim() && fileList.length === 0 && contextList.length === 0;
@@ -318,8 +316,8 @@ const ChatInput = memo<ChatInputProps>(
     // Input stays enabled during agent execution — messages are queued.
     // When disableQueue is set (e.g. onboarding), block sending while loading.
     // disableSend hard-blocks regardless of content (host surface is read-only).
-    // Uploads in flight do not block: the send is queued until they settle (see
-    // `queueSendWhileUploading`).
+    // Uploads in flight do not block: the message is sent while they finish, or
+    // queued until they settle (see `shouldQueueSendWhileUploading`).
     const disabled =
       isInputEmpty || isWorktreePending || (!!disableQueue && isInputQueueBlocked) || !!disableSend;
 
@@ -349,149 +347,60 @@ const ChatInput = memo<ChatInputProps>(
         fileChatSelectors.chatContextSelections(liveContextKey)(fileStore).length > 0;
       return !hasText && !hasFiles && !hasContextSelections;
     }, [customDisabled, disableQueue, disableSend, isWorktreePending, storeApi]);
+    /**
+     * Cmd/Ctrl+Enter sends with the opposite Follow-up behavior while a run is
+     * going here (the send would wait behind it). With nothing running the key
+     * breaks the line as before.
+     */
+    const resolveAlternateSend = useCallback(() => {
+      const { context: liveContext } = storeApi.getState();
+      return operationSelectors.isInputLoadingByContext(liveContext)(useChatStore.getState());
+    }, [storeApi]);
+    /**
+     * Uploads still running at Send: the message normally goes out at once and shows
+     * in the conversation from the local previews while they finish. These sends
+     * keep the composer until the uploads settle instead:
+     * - a scheduled send, which persists the files' ids up front;
+     * - a send with a send-time git step (a branch pick or a new worktree), which
+     *   may ask for confirmation before the composer may be cleared;
+     * - a send while the conversation is busy, which joins the queue tray anyway.
+     */
+    const shouldQueueSendWhileUploading = useCallback(
+      ({ editorData }: { editorData?: Record<string, any> }) => {
+        const { context: liveContext, scheduledSendAt } = storeApi.getState();
+        if (scheduledSendAt) return true;
+        if (needsSendTimeGit(snapshotDraftGit(liveContext, editorData))) return true;
+
+        return operationSelectors.isInputLoadingByContext(liveContext)(useChatStore.getState());
+      },
+      [storeApi],
+    );
     const businessAlerts = useBusinessChatInputAlerts();
     const businessSendAreaPrefix = getBusinessChatInputSendAreaPrefix(sendAreaPrefix);
+    const sendGate = useMemo(createSendPreflightGate, []);
 
-    // Send handler - gets message, clears editor immediately, then sends
+    // Send handler - the composer's draft as it was when Send was pressed
     const handleSend: SendButtonHandler = useCallback(
-      async ({ clearContent, getMarkdownContent, getEditorData }) => {
+      async (params) => {
         // Host surface is read-only (e.g. page locked) — block Enter too, not
         // just the grayed-out button.
         if (disableSend || isWorktreePending) return;
-
-        // Get instant values from stores at trigger time
-        const fileStore = useFileStore.getState();
-        const uploadList = fileChatSelectors.chatUploadFileList(contextKey)(fileStore);
-        const currentIsUploading = fileChatSelectors.isUploadingFiles(contextKey)(fileStore);
-        const currentContextList = fileChatSelectors.chatContextSelections(contextKey)(fileStore);
-
-        // The composer queues a send until its uploads settle; reaching here with one
-        // still in flight means the send came from elsewhere, which cannot wait.
-        if (currentIsUploading) return;
-
-        // A failed or cancelled upload has no file to attach. It is left out of the
-        // message (its [Image #N] is pruned with it, so the numbers still match the
-        // images sent) and stays in the composer to retry or remove.
-        const { failed: failedUploads, sendable: currentFileList } =
-          partitionSendableUploads(uploadList);
-        // Said only once the send is settled (sent without them, or nothing left to
-        // send), never ahead of a return that sends nothing for another reason.
-        const notifyFailedUploads = () => {
-          if (failedUploads.length === 0) return;
-          toast.warning(t('input.uploadFailedNotSent', { count: failedUploads.length }));
-        };
 
         // Onboarding-style surfaces opt out of message queuing — pressing Enter
         // while the agent is streaming should be a no-op rather than enqueue.
         if (disableQueue && isInputQueueBlocked) return;
 
-        // Get content before clearing
-        const message = getMarkdownContent();
-        if (!message.trim() && currentFileList.length === 0 && currentContextList.length === 0) {
-          // Only failed uploads were attached: the queued send ends with nothing sent.
-          notifyFailedUploads();
-          return;
-        }
-
-        // A rejected preflight has no persisted message to recover from. Keep
-        // the composer and attachments intact until the target is usable.
-        const chatState = useChatStore.getState();
-        const sendContext = storeApi.getState().context;
-        const topic = sendContext.topicId
-          ? topicSelectors.getTopicById(sendContext.topicId)(chatState)
-          : undefined;
-        try {
-          await checkProjectExecution(topic, chatState.isGatewayModeEnabled(sendContext.agentId));
-        } catch (error) {
-          console.error('Project execution preflight failed', error);
-          toast.error(error instanceof Error ? error.message : String(error));
-          return;
-        }
-
-        notifyFailedUploads();
-
-        // Capture editor JSON state before clearing for rich text rendering
-        const editorData = getEditorData();
-
-        const clearComposer = () => {
-          clearContent();
-          fileStore.clearChatUploadFileList(
-            contextKey,
-            currentFileList.map((file) => file.id),
-          );
-          fileStore.clearChatContextSelections(contextKey);
-        };
-
-        // A deferred send was armed from the composer (see `scheduledSendAt`):
-        // park the turn as a `scheduled` topic instead of running it. Send stays
-        // the single commit action — picking a time never dispatches by itself.
-        //
-        // The composer is cleared only once the schedule is persisted, unlike the
-        // normal path below: a rejected schedule (the picked time just went past,
-        // the request failed) leaves no message row to recover the text from, so
-        // an up-front clear would simply lose it.
-        if (storeApi.getState().scheduledSendAt) {
-          // The scheduled run is created server-side later and cannot switch
-          // the picked branch or fork a worktree: refuse rather than drop them.
-          if (needsSendTimeGit(snapshotDraftGit(sendContext, editorData))) {
-            toast.error(i18next.t('workingDirectory.scheduleGitUnsupported', { ns: 'device' }));
-            return;
-          }
-          const scheduled = await storeApi.getState().commitScheduledSend(message, currentFileList);
-          if (scheduled) clearComposer();
-          return;
-        }
-
-        // A branch switch may need confirmation before sending. A worktree
-        // send carries its captured device and branch into persistence.
-        const gitPrep = await prepareComposerGitSend(sendContext, { editorData });
-        if (!gitPrep.ok) return;
-
-        // Clear content immediately for responsive UX — unless a git step ran
-        // and the composer changed hands meanwhile (see `resolveComposerHandoff`).
-        const handoff = resolveComposerHandoff({
-          acted: !!gitPrep.acted || !!gitPrep.firstSendWorktree,
-          editorUnchanged: getMarkdownContent() === message,
-          stillHere: messageMapKey(storeApi.getState().context) === messageMapKey(sendContext),
-        });
-        if (handoff.clearEditor) clearContent();
-        fileStore.clearChatUploadFileList(contextKey);
-        fileStore.clearChatContextSelections(contextKey);
-
-        const { contextSelections, pageSelections } =
-          buildMessageContextSelections(currentContextList);
-
-        // Fire and forget - send with captured message
-        await sendMessage({
-          contextSelections,
-          editorData,
-          files: currentFileList,
-          message,
-          ...(gitPrep.firstSendWorktree ? { firstSendWorktree: gitPrep.firstSendWorktree } : {}),
-          newTopicWorkingDirectory: gitPrep.newTopicWorkingDirectory,
-          ...(handoff.sendToOrigin ? { conversationContext: sendContext } : {}),
-          onMessagePersisted: gitPrep.onMessagePersisted,
-          onPreflightFailure: () => {
-            const store = useFileStore.getState();
-            // The composer was cleared up front; a send rejected before any
-            // message owned the content must hand every part of it back —
-            // uploads and context selections, not just the editor text the
-            // lifecycle restores on its own.
-            store.restoreChatUploadFileList(contextKey, currentFileList);
-            store.restoreChatContextSelections(contextKey, currentContextList);
-          },
-          pageSelections,
-        });
+        await sendComposerDraft(params, { contextKey, gate: sendGate, sendMessage, storeApi });
       },
       [
         contextKey,
+        sendGate,
         sendMessage,
         storeApi,
         disableQueue,
         disableSend,
         isInputQueueBlocked,
         isWorktreePending,
-        t,
       ],
     );
 
@@ -501,6 +410,8 @@ const ChatInput = memo<ChatInputProps>(
         // While the message is still being created there is no run to stop yet:
         // Send shows as loading, and Stop takes over once the run starts.
         generating: showStopButton && !isSendDispatchPending,
+        // Custom `children` replace the layout that mounts OpStatusTray.
+        hideRunningIndicator: !children && hasOpStatus,
         loading: isSendDispatchPending,
         onStop: stopGenerating,
         showSendWhileGenerating: showSendWhileGenerating && !isSendDispatchPending,
@@ -554,10 +465,16 @@ const ChatInput = memo<ChatInputProps>(
         {/* Keep the chat input mounted while an intervention panel is showing —
             unmounting would wipe the Lexical editor's in-memory document. */}
         <div style={{ display: hasPendingInterventions ? 'none' : 'contents' }}>
+          <McpElicitationConnectionError />
           {sendMessageErrorMsg && (
             <SendErrorAlert errorMessage={sendMessageErrorMsg} onClose={clearSendMessageError} />
           )}
-          {businessAlerts}
+          {/* A refused send already says what to do next; a second notice with its
+              own buttons beside it would compete for the same decision. */}
+          {!sendMessageErrorMsg && businessAlerts}
+          {/* About the next reply's cost, so it sits closest to the input. A send-area
+              cost estimate should step aside while it shows: both would price the same send. */}
+          {!sendMessageErrorMsg && <IdleCacheNotice />}
           <Flexbox
             paddingInline={12}
             ref={overlayRef}
@@ -602,7 +519,6 @@ const ChatInput = memo<ChatInputProps>(
 
     return (
       <ChatInputProvider
-        queueSendWhileUploading
         agentId={agentId}
         allowExpand={allowExpand}
         canRecordVoiceMessage={canRecordVoiceMessage}
@@ -613,6 +529,9 @@ const ChatInput = memo<ChatInputProps>(
         getMessages={getMessages}
         leftActions={leftActions}
         mentionItems={mentionItems}
+        queueSendWhileUploading={shouldQueueSendWhileUploading}
+        // A surface that blocks sends during a run has no follow-up to send another way.
+        resolveAlternateSend={disableQueue ? undefined : resolveAlternateSend}
         resolveSendBlocked={resolveSendBlocked}
         rightActions={rightActions}
         sendButtonProps={sendButtonProps}

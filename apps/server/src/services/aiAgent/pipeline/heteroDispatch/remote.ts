@@ -1,6 +1,8 @@
 import type { ExecAgentResult } from '@lobechat/types';
+import { resolveExternalAgentId } from '@lobechat/types';
 import debug from 'debug';
 
+import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
@@ -16,7 +18,7 @@ import { failHeteroDispatch } from './utils';
 const log = debug('lobe-server:ai-agent-service');
 
 /**
- * Notify-based platform agents (openclaw / hermes) communicate back via
+ * External agents (openclaw / hermes / registered ones) communicate back via
  * agentNotify.notify. A local run uses the requesting desktop's device ID;
  * a remote run uses agencyConfig.boundDeviceId. Both use the gateway transport,
  * so open the stream before the first notify arrives.
@@ -30,6 +32,8 @@ export const dispatchToPlatformDevice = async (
   params: {
     agentConfig: ExecRunContext['agentConfig'];
     canUseDevice: boolean;
+    /** The run answers a Channel message, so its token may read and write that Channel. */
+    channel?: boolean;
     deviceAccessReason: ExecRunContext['deviceAccessReason'];
     heteroType: HeteroDispatchInput['heteroType'];
     persistOperationMetadata: () => Promise<void>;
@@ -43,6 +47,7 @@ export const dispatchToPlatformDevice = async (
   const {
     agentConfig,
     canUseDevice,
+    channel,
     deviceAccessReason,
     heteroType,
     persistOperationMetadata,
@@ -54,7 +59,7 @@ export const dispatchToPlatformDevice = async (
   } = params;
   const { agentId: resolvedAgentId, assistantMessageId, operationId, topicId } = run;
 
-  // Platform task agents require either this desktop or a connected device — there is no sandbox to
+  // External agents require either this desktop or a connected device — there is no sandbox to
   // degrade to, so a denied sender (external bot user) is refused
   // outright instead of reaching the owner's machine.
   if (!canUseDevice) {
@@ -66,24 +71,27 @@ export const dispatchToPlatformDevice = async (
       deps,
       run,
       {
-        detail: 'This sender is not allowed to run agents on a bound device.',
+        detail:
+          deviceAccessReason === 'bot-channel-restricted'
+            ? 'Running agents on a bound device is not allowed in this channel.'
+            : 'This sender is not allowed to run agents on a bound device.',
         message: 'Device access denied',
       },
       { error: 'Device access denied', message: 'Remote hetero agent requires device access' },
     );
   }
   if (!remoteDeviceId) {
-    log('execAgent: openclaw/hermes requires a local or connected device');
+    log('execAgent: external agent requires a local or connected device');
     return failHeteroDispatch(
       deps,
       run,
       {
         detail: 'No local or connected device is available for this agent.',
-        message: 'No execution device for platform agent',
+        message: 'No execution device for external agent',
       },
       {
         error: 'No bound device',
-        message: 'Platform agent requires a local or connected device',
+        message: 'External agent requires a local or connected device',
       },
     );
   }
@@ -111,6 +119,28 @@ export const dispatchToPlatformDevice = async (
     remoteDeviceId,
     remoteDeviceWorkspaceId,
   );
+  // The run's own identity: the agent process on the device acts with this token, not with the
+  // device owner's login. It posts only this run's reply (`agent:notify`, bound to the
+  // operation by `agentNotify.notify`), reads and writes its Channel when it answers one, and
+  // stops working when the run ends. Best effort: an older device client ignores it.
+  const runToken = authorizationError
+    ? undefined
+    : await signHeteroOperationJWT({
+        capabilities: channel
+          ? ['agent:notify', 'channel:read', 'channel:message']
+          : ['agent:notify'],
+        deviceId: remoteDeviceId,
+        operationId,
+        // The operation's own user: every use re-checks the token against its operation row.
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      }).catch((error) => {
+        log('execAgent: failed to sign the external agent run token: %O', error);
+        return undefined;
+      });
+  const externalAgentId = resolveExternalAgentId(
+    agentConfig.agencyConfig?.heterogeneousProvider ?? undefined,
+  );
   const result = authorizationError
     ? {
         content: 'The workspace device is no longer registered or visible for this run.',
@@ -132,8 +162,11 @@ export const dispatchToPlatformDevice = async (
             cwd: undefined,
             operationId,
             parentOperationId: topicStartOwnerOperationId,
-            platformAgentId: agentConfig.agencyConfig?.heterogeneousProvider?.platformAgentId,
+            externalAgentId,
+            // Older device clients read the OpenClaw agent name from here.
+            platformAgentId: externalAgentId,
             prompt,
+            ...(runToken && { runToken }),
             taskId: operationId,
             topicId,
             // Scope notify callbacks to the same workspace as the dispatched

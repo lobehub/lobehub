@@ -1,12 +1,11 @@
 ---
 title: Build Your Own LobeHub - Choose Your Deployment Platform
 description: >-
-  Explore multiple deployment platforms like Vercel, Docker, Docker Compose, and
-  more to deploy LobeHub. Choose the platform that best suits your needs.
+  Explore multiple deployment platforms like Docker, Docker Compose, and more to
+  deploy LobeHub. Choose the platform that best suits your needs.
 tags:
   - LobeHub
   - Deployment Platform
-  - Vercel
   - Docker
   - Docker Compose
   - Alibaba Cloud
@@ -24,7 +23,7 @@ LobeHub consists of several key components:
 
 ### Core Services
 
-- **Next.js application** — Hybrid SSR/SPA frontend with API routes
+- **Hono server** — Serves the SPA frontend and the API routes
 - **PostgreSQL database** — Stores conversations, agents, files, and user data
 - **Redis** (optional) — Session storage and caching
 - **S3-compatible storage** — File uploads and knowledge base documents
@@ -54,41 +53,21 @@ LobeHub consists of several key components:
 - Requires server management
 - Need to handle backups and monitoring
 
-### Vercel
-
-**Best for:** Quick deployments, serverless scaling, low maintenance.
-
-**Pros:**
-
-- One-click deployment
-- Automatic HTTPS and CDN
-- Scales automatically
-- Free tier available
-
-**Cons:**
-
-- Requires an external PostgreSQL database
-- 10-second serverless function timeout limit
-- No WebSocket support
-- Less control over infrastructure
-
 ### Cloud Platforms (Zeabur, Sealos, Dokploy)
 
-Similar to Vercel with regional options. Good for specific geographic requirements with various pricing and feature differences.
+One-click templates that run the LobeHub Docker image on a managed platform, with regional options. Good for specific geographic requirements with various pricing and feature differences.
 
 ## Feature Comparison
 
-| Feature           | Docker       | Vercel      | Cloud Platforms |
-| ----------------- | ------------ | ----------- | --------------- |
-| Full control      | ✅            | ❌           | ⚠️              |
-| Custom domain     | ✅            | ✅           | ✅               |
-| One-click deploy  | ❌            | ✅           | ✅               |
-| Auto-scaling      | ❌            | ✅           | ✅               |
-| Free tier         | ✅            | ✅           | Varies          |
-| Function timeout  | Unlimited    | 10s         | Varies          |
-| WebSocket support | ✅            | ❌           | Varies          |
-| File storage      | Local/RustFS | External S3 | Varies          |
-| Database          | Included     | External    | Varies          |
+| Feature          | Docker       | Cloud Platforms |
+| ---------------- | ------------ | --------------- |
+| Full control     | ✅            | ⚠️              |
+| Custom domain    | ✅            | ✅               |
+| One-click deploy | ❌            | ✅               |
+| Auto-scaling     | ❌            | ✅               |
+| Free tier        | ✅            | Varies          |
+| File storage     | Local/RustFS | Varies          |
+| Database         | Included     | Varies          |
 
 ## Prerequisites
 
@@ -106,7 +85,7 @@ See [AI Provider Configuration](/docs/self-hosting/environment-variables/model-p
 
 **Database (for server deployment)** — PostgreSQL 14+ is required:
 
-- **Managed options**: Neon, Supabase, Railway, Vercel Postgres
+- **Managed options**: Neon, Supabase, Railway
 - **Self-hosted**: Docker (included in Docker Compose), AWS RDS, Google Cloud SQL
 
 ### Optional but Recommended
@@ -145,7 +124,7 @@ Authentication options:
 
 ## Next Steps
 
-1. **Choose your deployment method** — Docker for maximum control or Vercel for simplicity
+1. **Choose your deployment method** — Docker Compose for maximum control, or a cloud platform template for a managed setup
 2. **Gather API keys** — Obtain API keys from your chosen AI providers
 3. **Set up infrastructure** — Provision database, Redis, and storage as needed
 4. **Configure environment variables** — See the [environment variable reference](/docs/self-hosting/environment-variables)

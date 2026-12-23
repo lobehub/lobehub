@@ -1,13 +1,9 @@
 'use client';
 
-import { isDesktop } from '@lobechat/const';
-import { Flexbox } from '@lobehub/ui';
 import { memo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
 import { DeviceConnectModal, DeviceDetailPage, DeviceManager } from '@/features/DeviceManager';
-
-import ThisComputer from './ThisComputer';
 
 interface PageProps {
   mobile?: boolean;
@@ -33,10 +29,7 @@ const Page = memo<PageProps>(() => {
   // has no visibility tabs, and the shared settings header already shows the
   // page title, so the toolbar's leading slot stays empty.
   const list = (
-    <Flexbox gap={24}>
-      <DeviceManager scope={'personal'} onConnect={handleConnect} onOpenDevice={openDevice} />
-      {isDesktop && <ThisComputer />}
-    </Flexbox>
+    <DeviceManager scope={'personal'} onConnect={handleConnect} onOpenDevice={openDevice} />
   );
 
   const connectModal = (

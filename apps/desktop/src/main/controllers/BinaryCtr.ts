@@ -7,10 +7,10 @@ import type {
 } from '@lobechat/electron-client-ipc';
 import {
   getHeterogeneousAgentConfigOrThrow,
+  isExternalAgentType,
   isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
 } from '@lobechat/heterogeneous-agents';
-import { resolveRemotePlatformCommand } from '@lobechat/heterogeneous-agents/scanHost';
+import { resolveExternalAgentCommand } from '@lobechat/heterogeneous-agents/scanHost';
 import { detectDshCommand, DSH_COMMAND } from '@lobechat/heterogeneous-agents/spawn';
 
 import type { BinaryCategory, BinaryStatus } from '@/core/infrastructure/BinaryManager';
@@ -57,8 +57,8 @@ export default class BinaryCtr extends ControllerModule {
       invalidateLoginShellPathCache();
       return detectDshCommand(params.command?.trim() || DSH_COMMAND);
     }
-    if (isRemoteHeterogeneousType(params.agentType)) {
-      return resolveRemotePlatformCommand(params.agentType);
+    if (isExternalAgentType(params.agentType)) {
+      return resolveExternalAgentCommand(params.agentType);
     }
 
     const defaultCommand = getHeterogeneousAgentConfigOrThrow(params.agentType).defaultCommand;

@@ -11,9 +11,25 @@ export const WebhookApiName = {
   deleteWebhook: 'deleteWebhook',
   listWebhookCalls: 'listWebhookCalls',
   listWebhooks: 'listWebhooks',
+  removeWebhookRoute: 'removeWebhookRoute',
   sendTestWebhook: 'sendTestWebhook',
+  setWebhookRoute: 'setWebhookRoute',
   updateWebhook: 'updateWebhook',
 } as const;
+
+/** Where a Layer 2 route posts inside the current Channel conversation. */
+export type WebhookRouteTarget = 'channel' | 'thread';
+
+/** One Layer 2 Channel route summary shown to the model and result card. */
+export interface WebhookRouteSummary {
+  channelId: string;
+  channelTitle: string | null;
+  enabled: boolean;
+  id: string;
+  instructions: string;
+  threadId: string | null;
+  threadTitle: string | null;
+}
 
 /**
  * Where each run's final answer goes. `topic`: it stays in the run's own Topic. `channel`: it is
@@ -57,6 +73,8 @@ export interface WebhookSummary {
   lastError: InboundWebhookError | null;
   /** What people call it; free to rename. */
   name: string | null;
+  /** Layer 2 Channel delivery routes on this webhook (fan-out to multiple Channels). */
+  routes?: WebhookRouteSummary[];
   status: 'active' | 'error' | 'paused' | 'terminated';
   /** `new` = a new Topic per call, `reuse` = one shared Topic. */
   topicMode: GenericWebhookTopicMode;
@@ -90,6 +108,25 @@ export interface UpdateWebhookArgs {
   paused?: boolean;
   topicMode?: GenericWebhookTopicMode;
   webhookId: string;
+}
+
+// ── setWebhookRoute / removeWebhookRoute (required)
+export interface SetWebhookRouteArgs {
+  enabled?: boolean;
+  instructions: string;
+  target?: WebhookRouteTarget;
+  webhookId: string;
+}
+
+export interface RemoveWebhookRouteArgs {
+  routeId?: string;
+  target?: WebhookRouteTarget;
+  webhookId: string;
+}
+
+export interface WebhookRouteState {
+  route: WebhookRouteSummary;
+  webhook: WebhookSummary;
 }
 
 // ── sendTestWebhook (required)

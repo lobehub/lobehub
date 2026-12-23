@@ -33,6 +33,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 
 import type { GoalNodeView } from '../goalGraphViewModel';
@@ -392,7 +393,7 @@ interface GroupStatus {
 
 const StatusText = memo<GroupStatus>(({ color, icon, running, text }) => (
   <span className={styles.status} style={{ color }}>
-    {running ? <RunningGlyph size={13} /> : <Icon icon={icon} size={13} />}
+    {running ? <RunningGlyph size="1em" /> : <Icon icon={icon} />}
     {text}
   </span>
 ));
@@ -419,13 +420,18 @@ const GroupShell = memo<{
     <div className={styles.group}>
       <GroupHandles />
       <div className={styles.groupHead}>
-        <Flexbox horizontal align={'center'} gap={7} style={{ minWidth: 0, overflow: 'hidden' }}>
-          <Icon color={iconColor} icon={icon} size={14} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          gap={7}
+          style={{ fontSize: 13, minWidth: 0, overflow: 'hidden' }}
+        >
+          <Icon color={iconColor} icon={icon} />
           <span className={styles.groupTitle}>{title}</span>
           {hint && (
             <Tooltip title={hint}>
               <span data-hint className={cx('nodrag', styles.hint)} role="img">
-                <Icon icon={Info} size={13} />
+                <Icon icon={Info} />
               </span>
             </Tooltip>
           )}
@@ -641,7 +647,7 @@ const ProbeCell = memo<{ onSelect: (id: string) => void; probe: BatchProbe; view
               className={styles.glyph}
               style={{ background: KIND_COLOR.task.soft, color: KIND_COLOR.task.line }}
             >
-              <Icon icon={KIND_ICON.task} size={14} />
+              <Icon icon={KIND_ICON.task} size={ICON_SIZE.sm} />
             </span>
             <Flexbox style={{ flex: 1, minWidth: 0 }}>
               <span className={styles.cardTitle} title={probe.title}>
@@ -1015,7 +1021,7 @@ const RetroLayer = memo<{
   >
     <Flexbox horizontal align={'center'} gap={7}>
       <span className={styles.glyph} style={{ background: color.soft, color: color.line }}>
-        <Icon icon={icon} size={14} />
+        <Icon icon={icon} size={ICON_SIZE.sm} />
       </span>
       <Flexbox style={{ flex: 1, minWidth: 0 }}>
         <span className={styles.cardTitle}>{title}</span>

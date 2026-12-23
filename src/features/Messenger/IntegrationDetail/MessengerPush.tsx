@@ -176,7 +176,7 @@ export const MessengerPushSection = memo<MessengerPushSectionProps>(
                   disabled={!content.trim() || !canPush}
                   icon={<Icon icon={SendIcon} />}
                   loading={sending}
-                  type="primary"
+                  variant="primary"
                   onClick={handleSend}
                 >
                   {t('messenger.push.send', { platform: name })}

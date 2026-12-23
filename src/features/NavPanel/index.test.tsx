@@ -139,6 +139,24 @@ describe('NavPanel', () => {
     expect(screen.getByTestId('nav-panel')).toHaveAttribute('data-nav-key', 'home');
   });
 
+  it('keeps the Home entry behind the collapsed panel on a full screen artboard page', async () => {
+    pathname = '/lobe-team/artboards/art-1';
+
+    render(
+      <>
+        <NavPanelPortal navKey="home">
+          <div>Home sidebar</div>
+        </NavPanelPortal>
+        <NavPanel />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Home sidebar')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('nav-panel')).toHaveAttribute('data-nav-key', 'home');
+  });
+
   it('shows a route-keyed fallback instead of stale Home content while a dedicated portal loads', async () => {
     pathname = '/lobe-team/community';
 
@@ -182,7 +200,7 @@ describe('NavPanel', () => {
   });
 
   it('shapes the skeleton per nav key: discover is header-plus-nav with no body', async () => {
-    pathname = '/community';
+    pathname = '/marketplace';
 
     render(<NavPanel />);
 
@@ -242,7 +260,7 @@ describe('NavPanelShell', () => {
   });
 
   it('still yields to a dedicated route panel', async () => {
-    pathname = '/community';
+    pathname = '/marketplace';
 
     render(<NavPanelShell />);
 
@@ -270,7 +288,7 @@ describe('SideBarLayout scroll restoration', () => {
   });
 
   it('keeps offsets isolated per nav key', () => {
-    pathname = '/community';
+    pathname = '/marketplace';
     const first = render(<SideBarLayout body={<div>body</div>} />);
     const viewport = getViewport(first.container);
     viewport.scrollTop = 80;

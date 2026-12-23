@@ -64,7 +64,7 @@ const RenameGroupContent = memo<RenameGroupContentProps>(({ id }) => {
       </Flexbox>
       <ModalFooter>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-        <Button loading={loading} type={'primary'} onClick={handleRename}>
+        <Button loading={loading} variant={'primary'} onClick={handleRename}>
           {t('ok', { defaultValue: 'OK', ns: 'common' })}
         </Button>
       </ModalFooter>

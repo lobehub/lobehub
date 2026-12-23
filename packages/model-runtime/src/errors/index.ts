@@ -17,6 +17,10 @@ export {
   type SpecErrorCode,
 } from './specs';
 export {
+  createStreamExecutionError,
+  type StreamExecutionErrorOptions,
+} from './streamExecutionError';
+export {
   CATEGORY_NUMERIC_PREFIX,
   CLOUD_TIER_DIGIT,
   type ErrorAttribution,

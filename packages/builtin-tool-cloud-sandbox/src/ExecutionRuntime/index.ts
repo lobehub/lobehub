@@ -1,5 +1,9 @@
 import { formatSandboxRecreation } from '@lobechat/prompts/fileSystem';
-import { ComputerRuntime } from '@lobechat/tool-runtime';
+import {
+  ComputerRuntime,
+  type RunCommandParams,
+  withShellBackgroundTask,
+} from '@lobechat/tool-runtime';
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
 import type {
@@ -39,6 +43,18 @@ export class CloudSandboxExecutionRuntime extends ComputerRuntime {
     params: Record<string, any>,
   ): Promise<SandboxCallToolResult> {
     return this.sandboxService.callTool(toolName, params);
+  }
+
+  async runCommand(args: RunCommandParams): Promise<BuiltinServerRuntimeOutput> {
+    const output = await super.runCommand(args);
+    return {
+      ...output,
+      state: withShellBackgroundTask(output.state, {
+        command: args.command,
+        description: args.description,
+        host: { kind: 'sandbox' },
+      }),
+    };
   }
 
   // ==================== Cloud-Specific: Code Execution ====================

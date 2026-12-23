@@ -1,6 +1,6 @@
 import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 
-import { channelRouteMeta, channelSettingsRouteMeta } from '@/features/Channels/routeMeta';
+import { projectChannelRoutes } from '@/business/client/channel/routes';
 import { dashboardRouteMeta } from '@/features/Dashboard/routeMeta';
 import {
   projectConversationRouteMeta,
@@ -11,7 +11,7 @@ import {
   projectTasksRouteMeta,
 } from '@/features/Projects/routeMeta';
 import { projectAcceptanceRoute } from '@/spa/router/projectAcceptanceRoutes';
-import { scheduledTaskListLoader } from '@/spa/router/scheduledTaskListLoader';
+import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, ErrorBoundary } from '@/utils/router';
 
 /** Topics used to live under `conversation/`: keep old links and restored tabs working. */
@@ -49,34 +49,14 @@ export const projectWorkspaceRoute: RouteObject = {
       path: 'topic/:topicId?',
     },
     { element: <LegacyProjectConversationRedirect />, path: 'conversation/:topicId?' },
-    {
-      // A thread opened as the page. The Channel page reads it from the path, so moving
-      // between the thread beside the Channel and the thread page keeps the page mounted.
-      children: [{ path: 'threads/:threadId' }],
-      element: dynamicElement(
-        () => import('@/routes/(main)/project/[projectId]/channels/[channelId]'),
-        'Desktop > Project Channel',
-        { preloadId: 'channels' },
-      ),
-      handle: { meta: channelRouteMeta },
-      path: 'channels/:channelId',
-    },
-    {
-      element: dynamicElement(
-        () => import('@/routes/(main)/project/[projectId]/channels/[channelId]/settings'),
-        'Desktop > Project Channel Settings',
-        { preloadId: 'channels' },
-      ),
-      handle: { meta: channelSettingsRouteMeta },
-      path: 'channels/:channelId/settings',
-    },
+    ...projectChannelRoutes,
     {
       element: dynamicElement(
         () => import('@/routes/(main)/project/[projectId]/tasks'),
         'Desktop > Project Tasks',
       ),
       handle: { meta: projectTasksRouteMeta },
-      loader: scheduledTaskListLoader,
+      loader: taskListLoader,
       path: 'tasks',
     },
     {

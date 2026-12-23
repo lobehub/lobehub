@@ -1,23 +1,24 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
-import dayjs from 'dayjs';
 
+import { CRAWL_MAX_URLS } from './const';
 import { systemPrompt } from './systemRole';
 import { WebBrowsingApiName } from './types';
 
 export const WebBrowsingManifest: BuiltinToolManifest = {
   api: [
     {
-      description:
-        'a search service with automatic engine selection. Useful for when you need to answer questions about current events. Input should be a search query. Output is a JSON array of the query results. An empty result is a completed search, not an error: never resend the same query — rewrite it instead (fewer quoted phrases, no site:/language modifiers, more general keywords).',
+      description: 'Search the web with automatic engine selection.',
+      maxCallsPerOperation: 10,
       name: WebBrowsingApiName.search,
       parameters: {
+        additionalProperties: false,
         properties: {
           query: {
-            description: 'The search query',
+            description: 'Search query',
             type: 'string',
           },
           searchCategories: {
-            description: 'The search categories you can set:',
+            description: 'Optional categories',
             items: {
               enum: ['general', 'images', 'news', 'science', 'videos'],
               type: 'string',
@@ -25,7 +26,7 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
             type: 'array',
           },
           searchTimeRange: {
-            description: 'The time range you can set:',
+            description: 'Optional time range',
             enum: ['anytime', 'day', 'week', 'month', 'year'],
             type: 'string',
           },
@@ -35,14 +36,19 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
       },
     },
     {
-      description:
-        'A crawler can visit page content. Output is a JSON object of title, content, url and website. Only pass absolute http(s) URLs of HTML/text document pages; image, SVG, font, video and archive files have no readable content. A 404/410 dead-link result is final — do not retry it.',
+      description: 'Crawl one absolute http(s) HTML/text webpage URL.',
       name: WebBrowsingApiName.crawlSinglePage,
       parameters: {
+        additionalProperties: false,
         properties: {
-          url: {
+          offset: {
             description:
-              'The absolute http(s) URL to crawl, e.g. https://example.com/path — not a bare domain, markdown link or free text',
+              'Omit on first read. To continue a truncated page without saving it again, use the 1-based line number in the result, including 1.',
+            minimum: 1,
+            type: 'integer',
+          },
+          url: {
+            description: 'Absolute http(s) URL to crawl',
             type: 'string',
           },
         },
@@ -51,17 +57,18 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
       },
     },
     {
-      description:
-        'A crawler can visit multi pages. If need to visit multi website, use this one. Output is an array of JSON object of title, content, url and website. Only pass absolute http(s) URLs of HTML/text document pages; image, SVG, font, video and archive files have no readable content. A 404/410 dead-link result is final — do not retry it.',
+      description: 'Crawl multiple absolute http(s) HTML/text webpage URLs.',
       name: WebBrowsingApiName.crawlMultiPages,
       parameters: {
+        additionalProperties: false,
         properties: {
           urls: {
             items: {
-              description:
-                'An absolute http(s) URL to crawl, e.g. https://example.com/path — not a bare domain, markdown link or free text',
+              description: 'Absolute http(s) URL to crawl',
               type: 'string',
             },
+            maxItems: CRAWL_MAX_URLS,
+            minItems: 1,
             type: 'array',
           },
         },
@@ -79,6 +86,6 @@ export const WebBrowsingManifest: BuiltinToolManifest = {
       'Search the web for current information and crawl web pages to extract content. Supports automatic engine selection, categories, and time ranges for comprehensive research.',
     title: 'Web Browsing',
   },
-  systemRole: systemPrompt(dayjs(new Date()).format('YYYY-MM-DD')),
+  systemRole: systemPrompt(),
   type: 'builtin',
 };

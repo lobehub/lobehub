@@ -1,5 +1,7 @@
+import { artboardPagePath } from '@lobechat/types';
+
 import type { TrpcClient } from '../api/client';
-import { resolveServerUrl } from '../settings';
+import { resolveWebUrl } from '../settings/webUrl';
 import { buildAppUrl, resolveAppUrlBuilder, taskPath } from './task/url';
 
 /**
@@ -22,6 +24,8 @@ const docsFilePath = (id: string) => `/resource/file/${seg(id)}`;
 export const resourcePath = {
   acceptance: (id: Id) => (id ? `/acceptance/${seg(id)}` : undefined),
   agent: (id: Id) => (id ? `/agent/${seg(id)}` : undefined),
+  /** A board's own page under Docs; it needs no project. */
+  artboard: (artboard: { id?: Id }) => (artboard.id ? artboardPagePath(artboard.id) : undefined),
   dashboard: (dashboard: { id?: Id; projectId?: Id }) => {
     if (!dashboard.id) return undefined;
     return dashboard.projectId
@@ -117,7 +121,7 @@ export const workspaceUrl = (workspace: { slug?: Id }) =>
   workspace.slug
     ? buildAppUrl({
         pathname: '/',
-        serverUrl: resolveServerUrl(),
+        serverUrl: resolveWebUrl(),
         workspaceSlug: workspace.slug,
       }).replace(/\/$/, '')
     : undefined;

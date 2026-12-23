@@ -2,12 +2,14 @@ import { isLocalOrPrivateUrl } from '@lobechat/utils/url';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
+import { getChannelApi } from '../api/channel';
 import { getTrpcClient } from '../api/client';
 import { resolveServerUrl } from '../settings';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import type { LocalMcpParams } from '../utils/localMcp';
 import { listLocalMcpTools } from '../utils/localMcp';
 import { log } from '../utils/logger';
+import { defaultRequestKey } from '../utils/requestKey';
 import type { StdioLaunch } from '../utils/stdioTrust';
 import { hashStdioLaunch, isStdioLaunchTrusted, trustStdioLaunch } from '../utils/stdioTrust';
 
@@ -297,7 +299,9 @@ export const confirmSharedStdioCommand: ConfirmLocalCommand = async (detail, par
 /**
  * Refresh a connector's tools. Server-reachable connectors use
  * `connector.syncTools`; machine-local ones are listed on this machine and
- * reported through `connector.syncToolsFromClientById`.
+ * reported through `connector.syncToolsFromClientById`. One with no MCP server
+ * (a marketplace-hosted or built-in integration) has nothing to list, so no
+ * request is made.
  */
 export async function syncConnectorTools(
   client: TrpcClient,
@@ -305,6 +309,12 @@ export async function syncConnectorTools(
   connector: ConnectorEndpoint,
   options: { confirmLocalCommand?: ConfirmLocalCommand } = {},
 ): Promise<{ local: boolean; toolCount: number }> {
+  if (!connector.mcpServerUrl && connector.mcpConnectionType !== 'stdio') {
+    throw new Error(
+      'This connector has no MCP server URL to refresh tools from: its tools are provided by the marketplace or a built-in integration. Refresh it in the LobeHub app instead.',
+    );
+  }
+
   if (!isMachineLocalConnector(connector)) {
     const { toolCount } = await client.connector.syncTools.mutate({ id });
     return { local: false, toolCount };
@@ -497,6 +507,72 @@ export function registerConnectorCommand(program: Command) {
         `${pc.green('✓')} ${isNew ? 'Added' : 'Updated'} connector ${pc.bold(input.identifier)} ${pc.dim(`(${id})`)} with ${toolCount} tool(s)${local ? pc.dim(' (synced from this machine)') : ''}`,
       );
     });
+
+  // ── request ───────────────────────────────────────────
+
+  connector
+    .command('request <identifier>')
+    .description(
+      'Inside a Channel run: post a card in the current conversation that the person connects with one click',
+    )
+    .option('--url <url>', 'https MCP endpoint, for a server outside the connector catalog')
+    .option('--name <name>', 'Display name, with --url')
+    .option('--auth <none|oauth>', 'How the --url server authorizes (default oauth)')
+    .option('--reason <text>', 'One short sentence on what you will do with it, shown on the card')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+    )
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      async (
+        identifier: string,
+        options: {
+          auth?: string;
+          json?: string | boolean;
+          name?: string;
+          reason?: string;
+          requestKey?: string;
+          url?: string;
+        },
+      ) => {
+        if (options.auth !== undefined && options.auth !== 'none' && options.auth !== 'oauth')
+          fail(new Error('--auth must be none or oauth'));
+        if ((options.name || options.auth) && !options.url)
+          fail(new Error('--name and --auth only apply with --url'));
+        const channel = await getChannelApi();
+        let result: { messageId: string; name: string; source: string };
+        try {
+          result = await channel.requestConnector.mutate({
+            auth: options.auth as 'none' | 'oauth' | undefined,
+            identifier,
+            name: options.name,
+            reason: options.reason,
+            requestKey:
+              options.requestKey ??
+              defaultRequestKey('connector.request', {
+                auth: options.auth,
+                identifier,
+                name: options.name,
+                reason: options.reason,
+                url: options.url,
+              }),
+            url: options.url,
+          });
+        } catch (error) {
+          fail(error);
+        }
+
+        if (options.json !== undefined) {
+          const fields = typeof options.json === 'string' ? options.json : undefined;
+          outputJson(result, fields);
+          return;
+        }
+        console.log(
+          `${pc.green('✓')} Posted a card asking to connect ${pc.bold(result.name)}. It is usable from your next turn once connected.`,
+        );
+      },
+    );
 
   // ── refresh ───────────────────────────────────────────
 

@@ -31,7 +31,7 @@ describe('buildViewedTaskContextPrompt', () => {
 
   it('resolves legacy route identifiers before the ID-only detail read', async () => {
     vi.mocked(TaskModel.prototype.resolve).mockResolvedValue({ id: 'task_858' } as never);
-    getTaskDetail.mockImplementation(async (id) => (id === 'task_858' ? taskDetail : null));
+    getTaskDetail.mockImplementation(async (id: string) => (id === 'task_858' ? taskDetail : null));
     const prompt = await buildViewedTaskContextPrompt(deps, { scope: 'task' }, 'T-858');
     expect(prompt).toContain('The user is currently viewing the detail page of task T-858');
   });
@@ -54,7 +54,10 @@ describe('buildViewedTaskContextPrompt', () => {
       'task-row-1',
     );
 
-    expect(getTaskDetail).toHaveBeenCalledWith('task-row-1');
+    expect(getTaskDetail).toHaveBeenCalledWith(
+      'task-row-1',
+      expect.objectContaining({ id: 'task-row-1' }),
+    );
     expect(prompt).toContain('The user is currently viewing the detail page of task T-858');
     expect(prompt).toContain('Make images in the task content draggable');
     expect(prompt).toContain('Default Lobe AI agent id: agt_inbox');

@@ -15,6 +15,7 @@ const routerMocks = vi.hoisted(() => ({
   assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
   assertKnowledgeBaseBrowsable: vi.fn(),
   assertCanPerformResourceAction: vi.fn(),
+  assertPersonalDocumentTransferWithinCountLimit: vi.fn(),
   businessFileTransferStorageCheck: vi.fn(),
   filterRestrictedKnowledgeBases: vi.fn(async (_ctx: unknown, items: unknown) => items),
   hasWorkspaceScopedPermission: vi.fn(),
@@ -62,6 +63,12 @@ vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileTransferStorageCheck: routerMocks.businessFileTransferStorageCheck,
 }));
 
+vi.mock('@/server/services/document/writeLimit', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  assertPersonalDocumentTransferWithinCountLimit:
+    routerMocks.assertPersonalDocumentTransferWithinCountLimit,
+}));
+
 vi.mock('@/server/services/workspacePermission', () => ({
   hasWorkspaceScopedPermission: routerMocks.hasWorkspaceScopedPermission,
 }));
@@ -74,6 +81,25 @@ vi.mock('@/server/routers/lambda/_helpers/knowledgeBaseAccess', () => ({
   assertContentsNotInRestrictedKnowledgeBase:
     routerMocks.assertContentsNotInRestrictedKnowledgeBase,
   assertKnowledgeBaseBrowsable: routerMocks.assertKnowledgeBaseBrowsable,
+  // Mirrors the shared helper so the route's model lookups and the restricted
+  // contents gate stay observable through the mocks above.
+  assertKnowledgeItemsAccessible: async (
+    ctx: {
+      documentModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+      fileModel: { findByIds: (ids: string[]) => Promise<unknown[]> };
+    },
+    ids: string[],
+  ) => {
+    const uniqueIds = [...new Set(ids)];
+    const [documents, files] = await Promise.all([
+      ctx.documentModel.findByIds(uniqueIds.filter((id) => id.startsWith('docs_'))),
+      ctx.fileModel.findByIds(uniqueIds.filter((id) => !id.startsWith('docs_'))),
+    ]);
+    if (documents.length + files.length !== uniqueIds.length) {
+      throw new TRPCError({ code: 'NOT_FOUND' });
+    }
+    await routerMocks.assertContentsNotInRestrictedKnowledgeBase(ctx, uniqueIds);
+  },
   filterRestrictedKnowledgeBases: routerMocks.filterRestrictedKnowledgeBases,
   getUseLevelKnowledgeBaseIds: vi.fn().mockResolvedValue([]),
 }));
@@ -486,6 +512,12 @@ describe('knowledgeBaseRouter', () => {
         targetUserId: 'test-user',
         targetWorkspaceId: null,
       });
+      expect(routerMocks.assertPersonalDocumentTransferWithinCountLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetUserId: 'test-user',
+          targetWorkspaceId: null,
+        }),
+      );
       expect(mockKnowledgeBaseModelCopyToWorkspace).toHaveBeenCalledWith(
         'kb-1',
         null,

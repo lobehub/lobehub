@@ -1,6 +1,17 @@
 import isEqual from 'fast-deep-equal';
 
-import { createReplicaSlice, recordLens, singleEntity } from '@/libs/replica';
+import {
+  liveRefreshInterval,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
+import {
+  createReplicaSlice,
+  recordLens,
+  type ReplicaSyncResult,
+  singleEntity,
+} from '@/libs/replica';
 import { topicService } from '@/services/topic';
 import type { ChatStore } from '@/store/chat';
 import type { StoreSetter } from '@/store/types';
@@ -8,7 +19,7 @@ import type { ChatTopic } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { INPUT_LOADING_OPERATION_TYPES } from '../operation/types';
-import { topicDetailResource } from './projection';
+import { topicDetailResource, withoutCachedRun } from './projection';
 import { topicSelectors } from './selectors';
 
 const topicOperations = (state: ChatStore, topicId: string) =>
@@ -43,7 +54,9 @@ export const createTopicDetailSlice = ({
     actionPrefix: setNamespace('t')('topicDetail'),
     effects: {
       onApplied: (topic) => {
-        if (topic?.metadata?.runningOperation && !hasLocalTopicRun(get(), topic.id)) {
+        if (!topic || hasLocalTopicRun(get(), topic.id)) return;
+        const current = topicSelectors.getTopicById(topic.id)(get());
+        if (topic.metadata?.runningOperation || current?.metadata?.runningOperation) {
           onRunningOperation(topic);
         }
       },
@@ -77,7 +90,12 @@ export const createTopicDetailSlice = ({
           snapshot.operationIds !== operationIds(topicId))
       )
         return undefined;
-      if (snapshot && snapshot.topic !== current) {
+      // Nothing was loaded when the read started: a row that appeared since is
+      // the persisted copy (or another read) hydrating, not a local edit, so
+      // the server's answer still wins. Dropping it left a reloaded page on
+      // the stored row — a conversation moved to another runner kept showing
+      // its old folder.
+      if (snapshot && snapshot.topic && snapshot.topic !== current) {
         // Preserve newer local fields while still accepting the server's live
         // marker. The linked entity fans that marker into any loaded lists.
         if (current && topic?.metadata?.runningOperation) {
@@ -92,6 +110,35 @@ export const createTopicDetailSlice = ({
     },
     set,
     stateKey: 'topicDetailReplica',
+    toPersisted: withoutCachedRun,
     view: recordLens<ChatStore, ChatTopic>('topicDetailMap'),
   });
+};
+
+/**
+ * How a view discovers runs started elsewhere. `notices` listens on the user's gateway socket,
+ * which already carries every run of theirs, so it costs no requests. `poll` also polls while
+ * push is down, for topics that something is expected to wake.
+ */
+export type RunWatch = 'notices' | 'poll';
+
+/** By-id detail sync, optionally following runs started elsewhere. */
+export const useTopicDetailSync = (
+  slice: ReturnType<typeof createTopicDetailSlice>,
+  topicId: string | null | undefined,
+  watch?: RunWatch,
+): ReplicaSyncResult => {
+  const realtime = useRealtimeStatus();
+  const sync = slice.useSync(topicId || null, {
+    dedupingInterval: 1000,
+    focusThrottleInterval: 5000,
+    refreshInterval:
+      watch === 'poll' ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS) : 0,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
+  });
+  useRealtimeTopic(watch && topicId ? { kind: 'operation', topicId } : null, () =>
+    sync.revalidate(),
+  );
+  return sync;
 };

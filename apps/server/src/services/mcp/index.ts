@@ -8,6 +8,12 @@ import {
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import {
+  McpCallNotStartedError,
+  type McpElicitationContinuation,
+  type McpElicitationHost,
+  McpInputRequiredError,
+} from '@lobechat/mcp-elicitation';
+import {
   type CheckMcpInstallResult,
   ConnectorErrorCode,
   type CustomPluginMetadata,
@@ -42,8 +48,12 @@ import {
   getMCPLogOrigin,
 } from '@/libs/mcp/utils';
 
-import { type ProcessContentBlocksFn } from './contentProcessor';
-import { contentBlocksToString } from './contentProcessor';
+import {
+  contentBlocksToString,
+  type McpResultImage,
+  type ProcessContentBlocksFn,
+  toMcpResultState,
+} from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
 
 const log = debug('lobe-mcp:service');
@@ -69,6 +79,8 @@ export interface MCPToolCallProcessedResult {
   error?: Error;
   state: {
     content: any[];
+    /** Uploaded image blocks, for vision models (see `uploadedImagesOf`). */
+    images?: McpResultImage[];
     isError?: boolean;
     mcpApp?: McpAppToolState;
   };
@@ -98,6 +110,19 @@ const toMCPConnectionTRPCError = (error: unknown, message: string) => {
   });
 };
 
+/**
+ * The LobeHub account a cached MCP session belongs to. A session carries
+ * server-side state (`Mcp-Session-Id`), so it is only reused for the same
+ * user and workspace, even when the connection params are identical.
+ */
+export interface McpSessionOwner {
+  /** Absent only for a call made without a signed-in user. */
+  userId?: string | null;
+  workspaceId?: string | null;
+}
+
+type ClientCacheOptions = MCPClientOptions & { owner: McpSessionOwner; scope?: string };
+
 const isMcpToolFailure = (error: unknown): error is ProtocolError | SdkError =>
   ProtocolError.isInstance(error) ||
   (SdkError.isInstance(error) &&
@@ -125,7 +150,7 @@ export class MCPService {
     // Convert content blocks to string
     const content = contentBlocksToString(newContent);
 
-    const state = { ...result, content: newContent };
+    const state = toMcpResultState(result, newContent);
 
     return {
       content,
@@ -160,7 +185,7 @@ export class MCPService {
     params: MCPClientParams,
     operationName: string,
     operation: (client: MCPClient) => Promise<T>,
-    { mcpApps = false, mcpEvents = false }: MCPClientOptions = {},
+    { mcpApps = false, mcpEvents = false, owner, scope = 'metadata' }: ClientCacheOptions,
   ): Promise<T> {
     const connection = this.getConnectionLogMetadata(params);
 
@@ -176,11 +201,23 @@ export class MCPService {
           // failure (bad URL/token, stdio spawn error) is NOT a stale-session
           // error, so it must bail immediately instead of retrying — otherwise
           // we'd repeat auth attempts / respawn stdio commands needlessly.
-          const client = await this.getClient(params, skipCache, { mcpApps, mcpEvents });
+          const client = await this.getClient(params, skipCache, {
+            mcpApps,
+            mcpEvents,
+            owner,
+            scope,
+          });
           return await operation(client);
         } catch (error) {
+          if (error instanceof McpInputRequiredError) {
+            bail(error);
+            return undefined as T;
+          }
           // Only retry for NoValidSessionId errors
-          if ((error as Error).message !== 'NoValidSessionId') {
+          if (
+            !(error instanceof McpCallNotStartedError && error.retryable) &&
+            (error as Error).message !== 'NoValidSessionId'
+          ) {
             console.error('MCP operation failed:', {
               ...operationLog,
               error: getMCPErrorLogMetadata(error),
@@ -212,12 +249,17 @@ export class MCPService {
   // --- MCP Interaction ---
 
   // listTools now accepts MCPClientParams
-  async listTools(params: MCPClientParams): Promise<LobeChatPluginApi[]> {
-    return this.withSessionRetry(params, 'listing tools', async (client) => {
-      const result = await client.listTools();
-      log(`Tools listed successfully, result count: %d`, result.length);
-      return this.transformMCPToolToLobeAPI(result);
-    });
+  async listTools(params: MCPClientParams, owner: McpSessionOwner): Promise<LobeChatPluginApi[]> {
+    return this.withSessionRetry(
+      params,
+      'listing tools',
+      async (client) => {
+        const result = await client.listTools();
+        log(`Tools listed successfully, result count: %d`, result.length);
+        return this.transformMCPToolToLobeAPI(result);
+      },
+      { owner },
+    );
   }
 
   // listTools now accepts MCPClientParams
@@ -227,83 +269,100 @@ export class MCPService {
      * List on a session that announces MCP Apps (the user's `mcp_apps` flag):
      * a server may list the tools only its views call just to such a client.
      */
-    { mcpApps = false, mcpEvents = false }: MCPClientOptions = {},
+    {
+      mcpApps = false,
+      mcpEvents = false,
+      owner,
+      refreshCatalog = false,
+    }: MCPClientOptions & { owner: McpSessionOwner; refreshCatalog?: boolean },
   ): Promise<McpTool[]> {
     return this.withSessionRetry(
       params,
       'listing tools',
       async (client) => {
-        const result = await client.listTools();
+        const result = await client.listTools({ refreshCatalog });
         log(`Tools listed successfully, result count: %d`, result.length);
         return result;
       },
-      { mcpApps, mcpEvents },
+      { mcpApps, mcpEvents, owner },
     );
   }
 
   async getEventsCapability(
     params: MCPClientParams,
-    options: MCPClientOptions = { mcpEvents: true },
+    { mcpApps = false, mcpEvents = true, owner }: MCPClientOptions & { owner: McpSessionOwner },
   ) {
     return this.withSessionRetry(
       params,
       'reading events capability',
       async (client) => client.getEventsCapability(),
-      options,
+      { mcpApps, mcpEvents, owner },
     );
   }
 
-  async listEvents(params: MCPClientParams, options: MCPClientOptions = { mcpEvents: true }) {
-    return this.withSessionRetry(
-      params,
-      'listing events',
-      (client) => client.listEvents(),
-      options,
-    );
+  async listEvents(
+    params: MCPClientParams,
+    { mcpApps = false, mcpEvents = true, owner }: MCPClientOptions & { owner: McpSessionOwner },
+  ) {
+    return this.withSessionRetry(params, 'listing events', (client) => client.listEvents(), {
+      mcpApps,
+      mcpEvents,
+      owner,
+    });
   }
 
   async subscribeEvent(
     params: MCPClientParams,
     input: McpSubscribeEventParams,
-    options: MCPClientOptions = { mcpEvents: true },
+    { mcpApps = false, mcpEvents = true, owner }: MCPClientOptions & { owner: McpSessionOwner },
   ) {
     return this.withSessionRetry(
       params,
       'subscribing to event',
       (client) => client.subscribeEvent(input),
-      options,
+      { mcpApps, mcpEvents, owner },
     );
   }
 
   async unsubscribeEvent(
     params: MCPClientParams,
     input: McpUnsubscribeEventParams,
-    options: MCPClientOptions = { mcpEvents: true },
+    { mcpApps = false, mcpEvents = true, owner }: MCPClientOptions & { owner: McpSessionOwner },
   ) {
     return this.withSessionRetry(
       params,
       'unsubscribing from event',
       (client) => client.unsubscribeEvent(input),
-      options,
+      { mcpApps, mcpEvents, owner },
     );
   }
 
   // listResources now accepts MCPClientParams
-  async listResources(params: MCPClientParams): Promise<McpResource[]> {
-    return this.withSessionRetry(params, 'listing resources', async (client) => {
-      const result = await client.listResources();
-      log(`Resources listed successfully, result count: %d`, result.length);
-      return result;
-    });
+  async listResources(params: MCPClientParams, owner: McpSessionOwner): Promise<McpResource[]> {
+    return this.withSessionRetry(
+      params,
+      'listing resources',
+      async (client) => {
+        const result = await client.listResources();
+        log(`Resources listed successfully, result count: %d`, result.length);
+        return result;
+      },
+      { owner },
+    );
   }
 
   // listPrompts now accepts MCPClientParams
-  async listPrompts(params: MCPClientParams): Promise<McpPrompt[]> {
-    return this.withSessionRetry(params, 'listing prompts', async (client) => {
-      const result = await client.listPrompts();
-      log(`Prompts listed successfully, result count: %d`, result.length);
-      return result;
-    });
+  async listPrompts(params: MCPClientParams, owner: McpSessionOwner): Promise<McpPrompt[]> {
+    return this.withSessionRetry(
+      params,
+      'listing prompts',
+      async (client) => {
+        const result = await client.listPrompts();
+        log(`Prompts listed successfully, result count: %d`, result.length);
+        return result;
+      },
+      { owner },
+    );
   }
 
   /**
@@ -312,7 +371,7 @@ export class MCPService {
    * Uses the session that advertised MCP Apps, as the tool call that stored
    * the view did.
    */
-  async readUiResource(params: MCPClientParams, uri: string) {
+  async readUiResource(params: MCPClientParams, uri: string, owner: McpSessionOwner) {
     if (!uri.startsWith('ui://')) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only ui:// resources can be read' });
     }
@@ -327,13 +386,20 @@ export class MCPService {
 
         return withListingUiMeta(result, uri, await client.listResources(), true);
       },
-      { mcpApps: true },
+      { mcpApps: true, owner },
     );
   }
 
   // callTool now accepts an object with clientParams, toolName, argsStr, and processContentBlocks
   async callTool(options: {
     argsStr: any;
+    elicitation?: {
+      host?: McpElicitationHost;
+      continuation?: McpElicitationContinuation;
+      signal?: AbortSignal;
+      interactive?: boolean;
+      timeoutMs?: number;
+    };
     clientParams: MCPClientParams;
     /**
      * The call comes from an MCP App view (`tools/call`), not the model. Only
@@ -348,6 +414,8 @@ export class MCPService {
      * runs as it did before MCP Apps, with no capability and no tool lookup.
      */
     mcpApps?: boolean;
+    /** The account the call runs for; its MCP session is never shared with another. */
+    owner: McpSessionOwner;
     processContentBlocks?: ProcessContentBlocksFn;
     toolName: string;
   }): Promise<any> {
@@ -414,7 +482,9 @@ export class MCPService {
 
       try {
         // Delegate the call to the MCPClient instance
-        const result = await client.callTool(toolName, args); // Pass args directly
+        const result = options.elicitation
+          ? await client.callTool(toolName, args, options.elicitation)
+          : await client.callTool(toolName, args);
 
         // Use the common processing method
         // A view gets the tool's own MCP result: its media stays base64 `data`,
@@ -465,14 +535,18 @@ export class MCPService {
       }
     };
 
-    return this.withSessionRetry(clientParams, `calling tool "${toolName}"`, run, { mcpApps });
+    return this.withSessionRetry(clientParams, `calling tool "${toolName}"`, run, {
+      mcpApps,
+      owner: options.owner,
+      scope: `tool:${options.elicitation?.host ? 'elicitation' : 'plain'}`,
+    });
   }
 
   // Private method to get or initialize a client based on parameters
   private async getClient(
     params: MCPClientParams,
     skipCache = false,
-    { mcpApps = false, mcpEvents = false }: MCPClientOptions = {},
+    { mcpApps = false, mcpEvents = false, owner, scope = 'metadata' }: ClientCacheOptions,
   ): Promise<MCPClient> {
     // Every server caller (including connector sync and agent tool execution)
     // must enforce the same Desktop-only stdio boundary, even for cached clients.
@@ -485,8 +559,10 @@ export class MCPService {
     }
 
     // A session announces its capabilities once, at initialize, so sessions
-    // with and without MCP Apps are cached apart.
-    const key = `${this.serializeParams(params)}${mcpApps ? '#mcp-apps' : ''}${mcpEvents ? '#mcp-events' : ''}`;
+    // with and without MCP Apps are cached apart. It also keeps server-side
+    // state, so each user and workspace gets its own.
+    const ownerKey = JSON.stringify([owner.userId ?? null, owner.workspaceId ?? null]);
+    const key = `${ownerKey}:${scope}:${this.serializeParams(params)}${mcpApps ? '#mcp-apps' : ''}${mcpEvents ? '#mcp-events' : ''}`;
 
     if (!skipCache && this.clients.has(key)) {
       return this.clients.get(key)!;
@@ -495,7 +571,11 @@ export class MCPService {
     const connection = this.getConnectionLogMetadata(params);
     log(`No cached client found, Initializing new client.`);
     try {
-      const client = new MCPClient(params, { mcpApps, mcpEvents });
+      const client = new MCPClient(params, {
+        mcpApps,
+        mcpEvents,
+        ...(scope.endsWith(':elicitation') && { elicitationEnabled: true }),
+      });
       await client.initialize({
         onProgress: (progress) => {
           log(`New client initializing... ${progress.progress}/${progress.total}`);
@@ -534,14 +614,9 @@ export class MCPService {
     const sortedKeys = Object.keys(params).sort();
     const sortedParams: Record<string, any> = {};
 
+    // `args` keeps its order: it is the command line.
     for (const key of sortedKeys) {
-      const value = (params as any)[key];
-      // Sort the 'args' array if it exists
-      if (key === 'args' && Array.isArray(value)) {
-        sortedParams[key] = JSON.stringify(key);
-      } else {
-        sortedParams[key] = value;
-      }
+      sortedParams[key] = (params as any)[key];
     }
 
     return JSON.stringify(sortedParams);
@@ -550,15 +625,17 @@ export class MCPService {
   async getStreamableMcpServerManifest(
     identifier: string,
     url: string,
-    metadata?: CustomPluginMetadata,
-    auth?: {
-      accessToken?: string;
-      token?: string;
-      type: 'none' | 'bearer' | 'oauth2';
-    },
-    headers?: Record<string, string>,
+    metadata: CustomPluginMetadata | undefined,
+    auth:
+      | {
+          accessToken?: string;
+          token?: string;
+          type: 'none' | 'bearer' | 'oauth2';
+        }
+      | undefined,
+    headers: Record<string, string> | undefined,
     /** Discover on a session that announces MCP Apps, so view-only tools are found too. */
-    { mcpApps = false }: { mcpApps?: boolean } = {},
+    { mcpApps = false, owner }: { mcpApps?: boolean; owner: McpSessionOwner },
   ): Promise<ToolManifest> {
     const mcpParams = { name: identifier, type: 'http' as const, url };
 
@@ -572,7 +649,7 @@ export class MCPService {
       (mcpParams as any).headers = headers;
     }
 
-    const rawTools = await this.listRawTools(mcpParams, { mcpApps });
+    const rawTools = await this.listRawTools(mcpParams, { mcpApps, owner });
 
     return this.buildStreamableMcpManifest(identifier, mcpParams, rawTools, metadata, { mcpApps });
   }
@@ -611,9 +688,9 @@ export class MCPService {
 
   async getStdioMcpServerManifest(
     params: Omit<StdioMCPParams, 'type'>,
-    metadata?: CustomPluginMetadata,
+    metadata: CustomPluginMetadata | undefined,
     /** Discover on a session that announces MCP Apps, so view-only tools are found too. */
-    { mcpApps = false }: { mcpApps?: boolean } = {},
+    { mcpApps = false, owner }: { mcpApps?: boolean; owner: McpSessionOwner },
   ): Promise<ToolManifest> {
     const mcpParams = {
       args: params.args,
@@ -623,7 +700,7 @@ export class MCPService {
       type: 'stdio' as const,
     };
 
-    const client = await this.getClient(mcpParams, false, { mcpApps });
+    const client = await this.getClient(mcpParams, false, { mcpApps, owner });
 
     const manifest = await client.listManifests();
 

@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import type { ChatCompletionTool } from '../types/chat';
 import { AgentRuntimeErrorType } from '../types/error';
@@ -58,7 +58,7 @@ interface ProviderToolLimits {
  * Returns `undefined` when the provider isn't registered (custom providers).
  */
 function resolveProviderLimits(providerId: string): ProviderToolLimits | undefined {
-  const provider = DEFAULT_MODEL_PROVIDER_LIST.find((p) => p.id === providerId);
+  const provider = getDefaultModelProviderList().find((p) => p.id === providerId);
   if (!provider?.settings) return undefined;
 
   const { maxToolCount, maxToolPayloadBytes } = provider.settings;

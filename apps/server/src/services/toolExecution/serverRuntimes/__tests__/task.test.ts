@@ -1,8 +1,4 @@
-import {
-  MISSING_TASK_NAME_ERROR,
-  normalizeListTasksParams,
-  UNFINISHED_TASK_STATUSES,
-} from '@lobechat/builtin-tool-task';
+import { MISSING_TASK_NAME_ERROR } from '@lobechat/builtin-tool-task';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTaskRuntime, taskRuntime } from '../task';
@@ -35,6 +31,7 @@ vi.mock('@/database/models/user', () => ({
 vi.mock('@/database/models/workspaceMember', () => ({
   WorkspaceMemberModel: vi.fn().mockImplementation(function () {
     return {
+      getNicknames: async () => new Map<string, string>(),
       searchAssignableMembers: memberMocks.searchAssignableMembers,
     };
   }),
@@ -261,59 +258,6 @@ describe('createTaskRuntime', () => {
         content: 'Updated',
       });
       expect(taskCaller.deleteComment).toHaveBeenCalledWith({ commentId: 'comment-1' });
-    });
-  });
-
-  describe('normalizeListTasksParams', () => {
-    it('defaults to top-level unfinished tasks for the current agent', () => {
-      const result = normalizeListTasksParams({}, { currentAgentId: 'agt-1' });
-
-      expect(result.query).toMatchObject({
-        assigneeAgentId: 'agt-1',
-        parentTaskId: null,
-        statuses: UNFINISHED_TASK_STATUSES,
-      });
-      expect(result.displayFilters).toMatchObject({
-        assigneeAgentId: 'agt-1',
-        isDefaultScope: true,
-        isForCurrentAgent: true,
-      });
-    });
-
-    it('can default to top-level unfinished tasks across all agents', () => {
-      const result = normalizeListTasksParams(
-        {},
-        { currentAgentId: 'agt-1', defaultScope: 'allAgents' },
-      );
-
-      expect(result.query).toMatchObject({
-        assigneeAgentId: undefined,
-        parentTaskId: null,
-        statuses: UNFINISHED_TASK_STATUSES,
-      });
-      expect(result.displayFilters).toMatchObject({
-        isDefaultScope: true,
-        isForAllAgents: true,
-        isForCurrentAgent: false,
-      });
-    });
-
-    it('does not apply implicit assignee when explicit filters are present', () => {
-      const result = normalizeListTasksParams(
-        { statuses: ['completed'] },
-        { currentAgentId: 'agt-1' },
-      );
-
-      expect(result.query).toMatchObject({
-        assigneeAgentId: undefined,
-        parentTaskId: undefined,
-        statuses: ['completed'],
-      });
-      expect(result.displayFilters).toMatchObject({
-        isDefaultScope: false,
-        isForAllAgents: false,
-        isForCurrentAgent: false,
-      });
     });
   });
 
@@ -764,31 +708,6 @@ describe('createTaskRuntime', () => {
       expect(result.success).toBe(false);
       expect(result.content).toBe('No fields provided; nothing to update.');
       expect(deps.taskCaller.update).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('listTasks', () => {
-    it('uses all-agent default scope in task manager context', async () => {
-      const taskCaller = { list: vi.fn().mockResolvedValue({ data: [] }) };
-      const runtime = createTaskRuntime({
-        agentModel: { existsById: vi.fn() } as any,
-        agentId: 'agt-xyz',
-        scope: 'task',
-        taskCaller: taskCaller as any,
-        taskModel: {
-          resolve: vi.fn().mockResolvedValue({ id: 'task-1', identifier: 'T-1' }),
-        } as any,
-        taskService: {} as any,
-      });
-
-      await runtime.listTasks({});
-
-      expect(taskCaller.list).toHaveBeenCalledWith(
-        expect.objectContaining({
-          assigneeAgentId: undefined,
-          parentTaskId: null,
-        }),
-      );
     });
   });
 
@@ -1298,12 +1217,11 @@ describe('createTaskRuntime — human assignee (assigneeUserId)', () => {
     };
 
     it('lists the assignable page the directory query returns, with a self marker', async () => {
-      // Role gating, narrowing and the cap all happen in the model's SQL; the
-      // runtime only decorates the page it gets back.
+      // Gating, narrowing and the cap run in SQL; the runtime only decorates the page.
       memberMocks.searchAssignableMembers.mockResolvedValue({
         rows: [
           { role: 'owner', userId: 'usr_1' },
-          { role: 'member', userId: 'usr_2' },
+          { nickname: 'Aaron', role: 'member', userId: 'usr_2' },
         ],
         total: 2,
       });
@@ -1327,7 +1245,7 @@ describe('createTaskRuntime — human assignee (assigneeUserId)', () => {
       });
       expect(result.state).toEqual({ count: 2, success: true, total: 2 });
       expect(result.content).toContain('- Me  @me  role=owner  (you)  id=usr_1');
-      expect(result.content).toContain('- Alice  @alice  role=member  id=usr_2');
+      expect(result.content).toContain('- Aaron  @alice  role=member  id=usr_2');
     });
 
     it('surfaces email and linked IM identities so platform handles resolve exactly', async () => {

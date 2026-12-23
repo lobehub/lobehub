@@ -13,6 +13,7 @@ export interface TopicListParams {
   excludeStatuses?: string[];
   excludeTriggers?: string[];
   groupId?: string;
+  includeTriggers?: string[];
   isInbox?: boolean;
   onlyMine?: boolean;
   pageSize: number;
@@ -45,6 +46,7 @@ export const normalizeTopicListParams = (
     excludeStatuses,
     excludeTriggers,
     groupId,
+    includeTriggers,
     isInbox,
     onlyMine,
     pageSize,
@@ -59,6 +61,7 @@ export const normalizeTopicListParams = (
     excludeStatuses: excludeStatuses?.length ? excludeStatuses : undefined,
     excludeTriggers: excludeTriggers?.length ? excludeTriggers : undefined,
     groupId,
+    includeTriggers: includeTriggers?.length ? includeTriggers : undefined,
     isInbox,
     onlyMine: onlyMine || undefined,
     pageSize: pageSize || DEFAULT_TOPIC_PAGE_SIZE,
@@ -66,6 +69,21 @@ export const normalizeTopicListParams = (
     withDetails: withDetails || undefined,
   };
 };
+
+// A stored operation may have finished while this tab was closed. Reconnect
+// only from a fresh list or detail response, never from the first cached paint.
+// A persisted null would look like an explicit stop if it hydrates mid-read.
+export const withoutCachedRun = (topic: ChatTopic): ChatTopic => {
+  if (topic.metadata?.runningOperation === undefined) return topic;
+  const { runningOperation: _run, ...metadata } = topic.metadata;
+  return { ...topic, metadata };
+};
+
+// The page-size expansion flag is transient UI state.
+export const toPersistedTopicPage = ({ isExpandingPageSize: _expanding, ...data }: TopicData) => ({
+  ...data,
+  items: data.items.map(withoutCachedRun),
+});
 
 const topicPaging = {
   direction: 'forward',
@@ -85,9 +103,19 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
   key: ({ agentId, groupId }) => topicMapKey({ agentId, groupId }),
   name: 'topicList',
   paging: topicPaging,
-  query: ({ excludeStatuses, excludeTriggers, isInbox, onlyMine, sortBy, withDetails }) => ({
+  query: ({
     excludeStatuses,
     excludeTriggers,
+    includeTriggers,
+    isInbox,
+    onlyMine,
+    sortBy,
+    withDetails,
+  }) => ({
+    excludeStatuses,
+    excludeTriggers,
+    // Omitted when unset so pages persisted before the source filter still match.
+    ...(includeTriggers ? { includeTriggers } : {}),
     isInbox: Boolean(isInbox),
     // Omitted when off so pages persisted before the filter existed still match.
     onlyMine: onlyMine || undefined,
@@ -95,13 +123,14 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
     withDetails: Boolean(withDetails),
   }),
   storage: 'indexedDB',
-  version: 2,
+  version: 3,
 });
 
 /** Query descriptors a fetched page stamps onto its `topicDataMap` bucket. */
 export const topicListViewFields = ({
   excludeStatuses,
   excludeTriggers,
+  includeTriggers,
   isInbox,
   onlyMine,
   sortBy,
@@ -109,6 +138,7 @@ export const topicListViewFields = ({
 }: TopicListParams): Partial<TopicData> => ({
   excludeStatuses,
   excludeTriggers,
+  includeTriggers,
   isInbox: Boolean(isInbox),
   onlyMine,
   sortBy,
@@ -126,11 +156,13 @@ export const topicListFilterOf = (
   data: TopicData | undefined,
 ): SendMessageServerParams['topicFilter'] => {
   if (!data) return undefined;
-  const { excludeStatuses, excludeTriggers, onlyMine } = data;
-  if (!excludeStatuses?.length && !excludeTriggers?.length && !onlyMine) return undefined;
+  const { excludeStatuses, excludeTriggers, includeTriggers, onlyMine } = data;
+  if (!excludeStatuses?.length && !excludeTriggers?.length && !includeTriggers?.length && !onlyMine)
+    return undefined;
   return {
     ...(excludeStatuses?.length ? { excludeStatuses } : {}),
     ...(excludeTriggers?.length ? { excludeTriggers } : {}),
+    ...(includeTriggers?.length ? { includeTriggers } : {}),
     ...(onlyMine ? { onlyMine } : {}),
   };
 };
@@ -160,7 +192,7 @@ export const topicDetailResource = defineReplica<string, ChatTopic, ChatTopic | 
   key: (topicId) => topicId,
   name: 'topicDetail',
   storage: 'indexedDB',
-  version: 1,
+  version: 2,
 });
 
 export type TopicShareVisibility = 'private' | 'link';

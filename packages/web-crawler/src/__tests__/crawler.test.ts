@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Crawler } from '../crawler';
-import { HTTPStatusError, PageNotFoundError } from '../utils/errorType';
+import {
+  BlockedPageError,
+  CrawlerNotConfiguredError,
+  HTTPStatusError,
+  NetworkConnectionError,
+  PageNotFoundError,
+} from '../utils/errorType';
 
 // Move mocks outside of test cases to avoid hoisting issues
 vi.mock('../crawImpl', () => ({
@@ -22,7 +28,7 @@ vi.mock('../utils/appUrlRules', () => ({
 
 describe('Crawler', () => {
   beforeEach(async () => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     // Reset applyUrlRules to default (no impls override)
     const { applyUrlRules } = await import('../utils/appUrlRules');
     vi.mocked(applyUrlRules).mockReturnValue({
@@ -101,6 +107,53 @@ describe('Crawler', () => {
       originalUrl: 'https://example.com',
       transformedUrl: undefined,
     });
+  });
+
+  it('keeps what an earlier impl found out when a later one is not configured', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.naive).mockRejectedValue(new NetworkConnectionError());
+    vi.mocked(crawlImpls.browserless).mockRejectedValue(
+      new CrawlerNotConfiguredError('browserless'),
+    );
+
+    const result = await crawler.crawl({
+      impls: ['naive', 'browserless'],
+      url: 'https://no-such-host.example',
+    });
+
+    expect(result).toMatchObject({
+      crawler: 'naive',
+      data: { errorType: 'NetworkConnectionError' },
+    });
+  });
+
+  it('keeps the page failure when Search1API requires payment', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.naive).mockRejectedValue(new NetworkConnectionError());
+    vi.mocked(crawlImpls.search1api).mockRejectedValue(new HTTPStatusError('billing details', 402));
+
+    const result = await crawler.crawl({
+      impls: ['naive', 'search1api'],
+      url: 'https://no-such-host.example',
+    });
+
+    expect(result).toMatchObject({
+      crawler: 'naive',
+      data: { errorType: 'NetworkConnectionError' },
+    });
+  });
+
+  it('does not expose payment details when Search1API is the only provider', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.search1api).mockRejectedValue(new HTTPStatusError('billing details', 402));
+
+    const result = await crawler.crawl({ impls: ['search1api'], url: 'https://example.com' });
+
+    expect(result.data).toMatchObject({
+      errorMessage: 'The page reading service is unavailable. Try another source.',
+      retryable: false,
+    });
+    expect(JSON.stringify(result)).not.toContain('billing details');
   });
 
   it('should handle transformed urls', async () => {
@@ -400,6 +453,86 @@ describe('Crawler', () => {
       const result = await crawler.crawl({ url: 'https://example.com' });
 
       expect(result.data).toMatchObject({ errorType: 'HTTPStatusError', retryable: false });
+    });
+  });
+
+  describe('anti-bot challenge pages', () => {
+    // What Jina Reader really answers (HTTP 200, code 200) for a Cloudflare-protected page
+    const challengePage = {
+      content:
+        '![Image 1: Icon for blocked.example.com](https://blocked.example.com/favicon.ico)\n\n## blocked.example.com\n\n## Performing security verification\n\nThis website uses a security service to protect against malicious bots. This page is displayed while the website verifies you are not a bot.',
+      contentType: 'text' as const,
+      title: 'Just a moment...',
+      url: 'https://example.com',
+    };
+
+    it('should not accept a challenge page as content and should try the next impl', async () => {
+      const realPage = {
+        content: 'real page content'.padEnd(101, ' '),
+        contentType: 'text' as const,
+        url: 'https://example.com',
+      };
+
+      const { crawlImpls } = await import('../crawImpl');
+      vi.mocked(crawlImpls.jina).mockResolvedValue(challengePage);
+      vi.mocked(crawlImpls.naive).mockResolvedValue(realPage);
+
+      const result = await crawler.crawl({ url: 'https://example.com' });
+
+      expect(result).toMatchObject({ crawler: 'naive', data: realPage });
+    });
+
+    it('should report a blocked page instead of a later unrelated failure', async () => {
+      const { crawlImpls } = await import('../crawImpl');
+      vi.mocked(crawlImpls.jina).mockResolvedValue(challengePage);
+      vi.mocked(crawlImpls.naive).mockResolvedValue(undefined);
+      vi.mocked(crawlImpls.search1api).mockRejectedValue(new HTTPStatusError('401', 401));
+      vi.mocked(crawlImpls.browserless).mockRejectedValue(new Error('BROWSERLESS_URL missing'));
+
+      const result = await crawler.crawl({ url: 'https://example.com' });
+
+      expect(result.crawler).toBe('jina');
+      expect(result.data).toMatchObject({ errorType: 'BlockedPageError', retryable: false });
+      expect(result.data.content).toContain('anti-bot');
+      expect(result.data.content).not.toContain('Performing security verification');
+    });
+
+    it('should treat a BlockedPageError thrown by an impl the same way', async () => {
+      const { crawlImpls } = await import('../crawImpl');
+      vi.mocked(crawlImpls.jina).mockRejectedValue(new BlockedPageError());
+      vi.mocked(crawlImpls.naive).mockRejectedValue(new Error('timeout'));
+
+      const result = await crawler.crawl({ url: 'https://example.com' });
+
+      expect(result.crawler).toBe('jina');
+      expect(result.data).toMatchObject({ errorType: 'BlockedPageError' });
+    });
+
+    it('should let a confirmed dead link outrank an earlier challenge page', async () => {
+      const { crawlImpls } = await import('../crawImpl');
+      vi.mocked(crawlImpls.jina).mockResolvedValue(challengePage);
+      vi.mocked(crawlImpls.naive).mockRejectedValue(new PageNotFoundError('Not Found'));
+
+      const result = await crawler.crawl({ url: 'https://example.com' });
+
+      expect(result.crawler).toBe('naive');
+      expect(result.data).toMatchObject({ errorType: 'PageNotFoundError' });
+    });
+
+    it('should keep a long page that only mentions a challenge phrase', async () => {
+      const article = {
+        content: `Why you see "Performing security verification" on some sites.\n\n${'Explanation. '.repeat(300)}`,
+        contentType: 'text' as const,
+        title: 'How Cloudflare challenges work',
+        url: 'https://example.com',
+      };
+
+      const { crawlImpls } = await import('../crawImpl');
+      vi.mocked(crawlImpls.jina).mockResolvedValue(article);
+
+      const result = await crawler.crawl({ url: 'https://example.com' });
+
+      expect(result).toMatchObject({ crawler: 'jina', data: article });
     });
   });
 });

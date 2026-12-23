@@ -70,47 +70,24 @@ export interface EvalRunModelParams {
  */
 export type EvalRunChatConfig = Pick<
   LobeAgentChatConfig,
-  | 'codexMaxReasoningEffort'
-  | 'deepseekV4GAReasoningEffort'
-  | 'deepseekV4ReasoningEffort'
   | 'disableContextCaching'
-  | 'effort'
   | 'enableAdaptiveThinking'
   | 'enableReasoning'
-  | 'glm5_2ReasoningEffort'
-  | 'glm5_3ReasoningEffort'
-  | 'gpt5_1ReasoningEffort'
-  | 'gpt5_2ProReasoningEffort'
-  | 'gpt5_2ReasoningEffort'
-  | 'gpt5_6ReasoningEffort'
-  | 'gpt5ReasoningEffort'
-  | 'gpt6ReasoningEffort'
-  | 'grok4_20ReasoningEffort'
-  | 'grok4_3ReasoningEffort'
-  | 'grok4_5ReasoningEffort'
-  | 'grok4_6ReasoningEffort'
-  | 'grok4_7ReasoningEffort'
-  | 'hy3ReasoningEffort'
-  | 'kimiK3ReasoningEffort'
-  | 'opus47Effort'
-  | 'preserveThinking'
-  | 'qwen38ReasoningEffort'
   | 'reasoningBudgetToken'
   | 'reasoningBudgetToken32k'
   | 'reasoningBudgetToken80k'
   | 'reasoningEffort'
   | 'reasoningMode'
-  | 'ring2_6ReasoningEffort'
-  | 'step3_5ReasoningEffort'
   | 'textVerbosity'
   | 'thinking'
   | 'thinkingBudget'
-  | 'thinkingLevel'
-  | 'thinkingLevel2'
-  | 'thinkingLevel3'
-  | 'thinkingLevel4'
-  | 'thinkingLevel5'
->;
+> & {
+  /**
+   * Replay historical reasoning. Everywhere else the user's setting for the model
+   * decides; a contender carries its own so on and off can be compared.
+   */
+  preserveThinking?: boolean;
+};
 
 /** Logical mock services required by a case, independent of deployment and credentials. */
 export interface EvalCaseMockConfig {

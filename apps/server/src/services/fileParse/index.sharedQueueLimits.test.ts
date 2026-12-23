@@ -8,12 +8,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { FILE_PARSE_WORKER_PATH_ENV } from './artifact';
 import { createFileParseRunner } from './runner';
 
-// `content` of the dataset job is "busy:<ms>"; real threads run it.
+// `content` of the dataset job is "busy:<ms>"; real processes run it.
 const SCENARIOS = `
-import { parentPort, workerData as job } from 'node:worker_threads';
+const job = await new Promise(resolve => process.once('message', resolve));
 const end = Date.now() + Number(String(job.content).split(':')[1] ?? 0);
 while (Date.now() < end);
-parentPort.postMessage({ type: 'result', value: 'done' });
+process.send({ type: 'result', value: 'done' });
 `;
 
 const SHARED_RUNNER_KEY = Symbol.for('lobehub.fileParse.sharedRunner');

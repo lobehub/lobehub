@@ -1,5 +1,5 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { extractActivatedToolIdsFromMessages, UsageCounter } from '@lobechat/agent-runtime';
+import { extractToolActivationsFromMessages, UsageCounter } from '@lobechat/agent-runtime';
 
 import { type OperationCreationParams } from '../types';
 
@@ -41,12 +41,20 @@ export type OperationInitSlots = Pick<
 export const buildPreInitState = (
   params: OperationCreationParams,
   {
+    artboardWorksAccepted,
     fileWorksAccepted,
+    imageToolErrorCardAccepted,
     llmExecutor,
+    rootAgentId,
   }: {
     /** The client's `file` Works declaration, inherited by a group member. */
     fileWorksAccepted?: boolean;
+    artboardWorksAccepted?: boolean;
+    /** The client's `image_tool_error_card` declaration, inherited by a group member. */
+    imageToolErrorCardAccepted?: boolean;
     llmExecutor?: NonNullable<AgentState['host']>['llmExecutor'];
+    /** See `AgentRunLineage.rootAgentId`; resolved from the parent by `createOperation`. */
+    rootAgentId?: string;
   },
 ): Partial<AgentState> => {
   const {
@@ -60,6 +68,7 @@ export const buildPreInitState = (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
     initialLlmCalls = 0,
@@ -71,7 +80,11 @@ export const buildPreInitState = (
     parentOperationId,
     queueRetries,
     queueRetryDelay,
+    runtimePrompt,
+    shareGrantChatConfig,
     stream,
+    timeLimitMs,
+    toolChoice,
     userId,
     userInterventionConfig,
     userTimezone,
@@ -84,7 +97,9 @@ export const buildPreInitState = (
     // What the host needs to deliver and retry the run. Hooks are stamped
     // right after creation once the dispatcher has serialized them.
     host: {
+      ...(artboardWorksAccepted === true && { acceptsArtboardWorks: true }),
       ...(fileWorksAccepted === true && { acceptsFileWorks: true }),
+      ...(imageToolErrorCardAccepted === true && { acceptsImageToolErrorCard: true }),
       ...(params.clientProtocol === 2 && { clientProtocol: 2 as const }),
       ...(params.includeFinalState === true && { includeFinalState: true }),
       ...(llmExecutor && { llmExecutor }),
@@ -109,6 +124,7 @@ export const buildPreInitState = (
         orchestrationRole: appContext?.orchestrationRole,
         parentOperationId,
         progressAnchor: appContext?.subAgentProgress,
+        rootAgentId,
       },
       projectId: appContext?.projectId,
       scope: appContext?.scope ?? undefined,
@@ -128,6 +144,13 @@ export const buildPreInitState = (
     operationId,
     status: 'idle',
     stepCount: initialStepCount,
+    ...(timeLimitMs &&
+      timeLimitMs > 0 && {
+        timeLimit: {
+          deadline: new Date(Date.now() + timeLimitMs).toISOString(),
+          timeoutMs: timeLimitMs,
+        },
+      }),
     llmCalls: initialLlmCalls,
     // Compat mirror for a rolling deploy: a worker still running the
     // pre-`llmCalls` build reports only `usage.llm.apiCalls`, so a resumed
@@ -163,6 +186,10 @@ export const buildPreInitState = (
     // can pick up a step. The `expertise` mirror is the init's.
     enableExpertise,
     userInterventionConfig,
+    // The caller's own context for this run (Runs API), kept even when empty:
+    // its presence is what makes each step look for a mid-run replacement.
+    ...(additionalContexts && { additionalContexts }),
+    ...(toolChoice && { toolChoice }),
     // What the model is told about the run's world — frozen from here on;
     // the context engine reads it on every step.
     world: {
@@ -174,6 +201,8 @@ export const buildPreInitState = (
       disabledPluginIds,
       enableExpertise,
       eval: evalContext,
+      ...(runtimePrompt && { runtimePrompt }),
+      ...(agentShareVisitor && shareGrantChatConfig && { shareGrantChatConfig }),
       userTimezone,
     },
   } as Partial<AgentState>;
@@ -216,14 +245,14 @@ export const applyOperationInitSlots = (
   const messages = slots.initialMessages ?? [];
 
   const activatableToolIds = new Set(operationToolSet.activatableToolIds ?? []);
-  const restoredActivatedToolIds = extractActivatedToolIdsFromMessages(messages)?.filter((id) =>
+  const restoredActivations = extractToolActivationsFromMessages(messages)?.filter(({ id }) =>
     activatableToolIds.has(id),
   );
-  const activatedStepTools = restoredActivatedToolIds?.length
-    ? restoredActivatedToolIds.map((id) => ({
+  const activatedStepTools = restoredActivations?.length
+    ? restoredActivations.map((activation) => ({
         activatedAtStep: state.stepCount ?? 0,
-        id,
-        manifest: operationToolSet.manifestMap[id],
+        ...activation,
+        manifest: operationToolSet.manifestMap[activation.id],
         source: 'discovery' as const,
       }))
     : undefined;

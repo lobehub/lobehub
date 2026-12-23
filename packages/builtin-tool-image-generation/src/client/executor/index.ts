@@ -4,8 +4,9 @@ import type {
   BuiltinToolResult,
 } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
-import type { AiModelForSelect, AiProviderModelListItem } from 'model-bank';
+import type { AiModelForSelect, AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
+import { isBusinessRoutedImageModel } from '@/business/client/isBusinessRoutedImageModel';
 import { aiModelService } from '@/services/aiModel';
 import { aiProviderService } from '@/services/aiProvider';
 import { generationService } from '@/services/generation';
@@ -43,7 +44,8 @@ const normalizeRawModel = (model: AiProviderModelListItem): ImageGenerationModel
   description: model.description,
   displayName: model.displayName,
   id: model.id,
-  parameters: model.parameters,
+  // Listed with `type: 'image'`, so `parameters` is the image schema, not a chat card's.
+  parameters: model.parameters as ModelParamsSchema | undefined,
   pricing: model.pricing,
   releasedAt: model.releasedAt,
 });
@@ -67,6 +69,7 @@ const createClientImageGenerationRuntime = (topicVisibility?: 'private' | 'publi
         generationId,
       };
     },
+    isServerRoutedModel: isBusinessRoutedImageModel,
     listImageModels: async ({ provider, limit }) => {
       const storeProviders = aiProviderSelectors.enabledImageModelList(getAiInfraStoreState());
       const filteredStoreProviders = provider
@@ -157,11 +160,12 @@ class ImageGenerationExecutor extends BaseExecutor<typeof ImageGenerationApiName
           ? { body: output.error, message: errorMessage ?? content, type: 'PluginServerError' }
           : undefined,
         state: output.state,
+        ...(output.stop && { stop: true }),
         success: false,
       };
     }
 
-    return { content, state: output.state, success: true };
+    return { content, state: output.state, ...(output.stop && { stop: true }), success: true };
   }
 
   listImageModels = async (params: ListImageModelsParams): Promise<BuiltinToolResult> =>

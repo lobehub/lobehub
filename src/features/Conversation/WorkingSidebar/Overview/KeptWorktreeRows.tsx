@@ -16,7 +16,9 @@ import { useSingleton } from '@/hooks/useSingleton';
 import { useClientDataSWR } from '@/libs/swr';
 import { discardOwnedWorktree, keepOwnedWorktree } from '@/services/ownedWorktree';
 import { topicService } from '@/services/topic';
+import { sidebarRow } from '@/styles/density.stylex';
 
+import { overviewLayout } from './layout.stylex';
 import {
   findRemovedWorktree,
   findWorktreesAwaitingChoice,
@@ -26,7 +28,12 @@ import { OverviewRow } from './OverviewRow';
 
 const styles = stylex.create({
   // Lines up with the row's text, past its icon.
-  reason: { paddingInlineStart: '36px', paddingInlineEnd: '8px', wordBreak: 'break-word' },
+  actions: { paddingInline: overviewLayout.inline },
+  reason: {
+    paddingInlineStart: `calc(${overviewLayout.inline} + ${sidebarRow.iconBox} + ${sidebarRow.gap})`,
+    paddingInlineEnd: overviewLayout.inline,
+    wordBreak: 'break-word',
+  },
 });
 
 /**
@@ -178,7 +185,6 @@ const KeptWorktreeRows = memo<KeptWorktreeRowsProps>(({ entries, onChange, topic
           <OverviewRow
             icon={TriangleAlertIcon}
             iconColor={cssVar.colorWarning}
-            iconSize={14}
             title={entry.path}
             value={
               entry.cleanup?.state === 'failed'
@@ -197,11 +203,16 @@ const KeptWorktreeRows = memo<KeptWorktreeRowsProps>(({ entries, onChange, topic
                 {entry.cleanup.reason}
               </Text>
             )}
-          <Flexbox horizontal gap={4} justify={'flex-end'} paddingInline={8}>
+          <Flexbox
+            horizontal
+            className={stylex.props(styles.actions).className}
+            gap={4}
+            justify={'flex-end'}
+          >
             {entry.cleanup?.state === 'failed' && entry.cleanup.reason && (
               <Button
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() =>
                   setDetailsOpen((open) => (open === entry.path ? undefined : entry.path))
                 }
@@ -216,7 +227,7 @@ const KeptWorktreeRows = memo<KeptWorktreeRowsProps>(({ entries, onChange, topic
             <Button
               disabled={busy === entry.path}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => void handleKeep(entry)}
             >
               {t('workingPanel.overview.keptWorktree.keep')}
@@ -225,7 +236,7 @@ const KeptWorktreeRows = memo<KeptWorktreeRowsProps>(({ entries, onChange, topic
               danger
               loading={busy === entry.path}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => handleDiscard(entry)}
             >
               {t('workingPanel.overview.keptWorktree.discard')}
@@ -250,7 +261,6 @@ export const RemovedWorktreeRow = memo<{ entry: OwnedWorktree }>(({ entry }) => 
   return (
     <OverviewRow
       icon={GitBranchIcon}
-      iconSize={14}
       title={t('workingPanel.overview.keptWorktree.removedHint')}
       value={t('workingPanel.overview.keptWorktree.removed', { branch: entry.branch ?? '' })}
     />

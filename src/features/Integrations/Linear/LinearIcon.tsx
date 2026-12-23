@@ -1,12 +1,14 @@
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 interface LinearIconProps {
   size?: number;
   style?: React.CSSProperties;
 }
 
 /** Linear's logomark; `@lobehub/icons` has no Linear brand yet. */
-const LinearIcon = memo<LinearIconProps>(({ size = 24, style }) => (
+const LinearIcon = memo<LinearIconProps>(({ size = ICON_SIZE.xxl, style }) => (
   <svg
     aria-label="Linear"
     fill="currentColor"

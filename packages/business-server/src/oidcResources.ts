@@ -1,0 +1,34 @@
+/**
+ * A protected resource a deployment adds to its OIDC issuer (RFC 8707 resource indicator), such
+ * as its own MCP endpoint. Tokens issued for it carry `audience` and are accepted only on
+ * requests under one of `paths`; the REST API and tRPC refuse them.
+ */
+export interface BusinessResourceServer {
+  /** Access token lifetime in seconds; the issuer's default when unset. */
+  accessTokenTTL?: number;
+  /** The `aud` the token carries; usually the resource URL itself. */
+  audience: string;
+  /** Request paths (exact or below) the token is accepted on. */
+  paths: string[];
+  /** The scope granted with the token. */
+  scope: string;
+}
+
+/**
+ * OAuth Client ID Metadata Documents (CIMD): a client identifies itself with the https URL of its
+ * metadata. A deployment that turns it on decides which documents may be fetched and which
+ * clients they describe may sign in.
+ */
+export interface BusinessClientIdMetadataDocument {
+  /** Whether the fetched client may sign in, e.g. by its redirect URIs. */
+  allowClient: (client: { clientId: string; redirectUris: string[] }) => boolean;
+  /** Whether the issuer may fetch this client id (a URL). */
+  allowFetch: (clientId: string) => boolean;
+}
+
+/** The deployment's extra resources, keyed by resource indicator. The open-source build has none. */
+export const businessResourceServers = (): Record<string, BusinessResourceServer> => ({});
+
+/** CIMD settings, or `undefined` to keep it off, as in the open-source build. */
+export const businessClientIdMetadataDocument = (): BusinessClientIdMetadataDocument | undefined =>
+  undefined;

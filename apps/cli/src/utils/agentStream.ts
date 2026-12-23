@@ -1,4 +1,5 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
+import { delay } from 'es-toolkit';
 import pc from 'picocolors';
 
 import type { AgentRunOutcome } from './agentRunOutcome';
@@ -11,6 +12,8 @@ export type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 
 interface StreamOptions {
   json?: boolean;
+  /** With `json`: print each event as one line when it arrives instead of one array at the end. */
+  jsonl?: boolean;
   verbose?: boolean;
 }
 
@@ -106,8 +109,6 @@ export function replayAgentEvents(
 const TERMINAL_HISTORY_GRACE_ATTEMPTS = 3;
 const TERMINAL_HISTORY_GRACE_DELAY_MS = 500;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const watchForStall = (
   timeoutMs: number,
   onStall: () => Promise<AgentRunOutcome | undefined>,
@@ -132,7 +133,7 @@ const watchForStall = (
         const readTerminal = onFinalCatchUp;
         for (let attempt = 0; attempt < TERMINAL_HISTORY_GRACE_ATTEMPTS; attempt++) {
           if (attempt > 0) {
-            await sleep(TERMINAL_HISTORY_GRACE_DELAY_MS);
+            await delay(TERMINAL_HISTORY_GRACE_DELAY_MS);
             if (stopped) return;
           }
           if (await readTerminal()) return;
@@ -160,6 +161,11 @@ export async function streamAgentEvents(
   options: FollowStreamOptions,
 ): Promise<AgentRunOutcome | undefined> {
   const jsonEvents: AgentStreamEvent[] = [];
+  const collectJson = (event: AgentStreamEvent) => {
+    if (!options.json) return;
+    if (options.jsonl) console.log(JSON.stringify(event));
+    else jsonEvents.push(event);
+  };
   const ctx = createRenderContext();
   let outcome: AgentRunOutcome | undefined;
 
@@ -171,14 +177,14 @@ export async function streamAgentEvents(
       // the supervisor continues after a member finishes.
       onMirroredEvent: (event) => {
         stall?.arm();
-        if (options.json) jsonEvents.push(event);
-        else renderEvent(event, ctx, options);
+        collectJson(event);
+        if (!options.json) renderEvent(event, ctx, options);
       },
     },
     (event) => {
       stall?.arm();
-      if (options.json) jsonEvents.push(event);
-      else renderEvent(event, ctx, options);
+      collectJson(event);
+      if (!options.json) renderEvent(event, ctx, options);
       if (event.type === 'agent_runtime_end') {
         outcome = outcomeFromEndEvent(event);
         if (!options.json) renderEnd(event, outcome);
@@ -207,7 +213,7 @@ export async function streamAgentEvents(
   } finally {
     stall?.stop();
     transport.close();
-    if (options.json) console.log(JSON.stringify(jsonEvents, null, 2));
+    if (options.json && !options.jsonl) console.log(JSON.stringify(jsonEvents, null, 2));
   }
 }
 

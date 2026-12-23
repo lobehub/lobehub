@@ -1,11 +1,16 @@
-import { defaultUninstalledBuiltinTools } from '@lobechat/builtin-tools';
+import { defaultUninstalledBuiltinTools, onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
 import debug from 'debug';
 
 import {
   getActiveWorkspaceId,
   useActiveWorkspaceId,
 } from '@/business/client/hooks/useActiveWorkspaceId';
-import { createReplicaSlice, type ReplicaLens, type ReplicaSyncResult } from '@/libs/replica';
+import {
+  cacheScope,
+  createReplicaSlice,
+  type ReplicaLens,
+  type ReplicaSyncResult,
+} from '@/libs/replica';
 import { userService } from '@/services/user';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
@@ -13,7 +18,9 @@ import { setNamespace } from '@/utils/storeDebug';
 import { type ToolStore } from '../../store';
 import { invokeExecutor } from './executors/index';
 import {
+  confirmedUninstalledBuiltinTools,
   resolveUninstalledBuiltinTools,
+  runtimeUninstalledBuiltinTools,
   UNINSTALLED_BUILTIN_TOOLS_KEY,
   uninstalledBuiltinToolsResource,
 } from './projection';
@@ -67,7 +74,7 @@ export class BuiltinToolActionImpl {
     this.#uninstalledBuiltinTools = createReplicaSlice(uninstalledBuiltinToolsResource, {
       actionPrefix: n('uninstalledBuiltinTools'),
       fetcher: async ({ workspaceId }) => {
-        const userState = await userService.getUserState();
+        const userState = await userService.getUserState(cacheScope.get());
         return resolveUninstalledBuiltinTools(userState?.settings?.tool, workspaceId);
       },
       get,
@@ -146,6 +153,22 @@ export class BuiltinToolActionImpl {
   #isCurrentScope = (scope: string): boolean =>
     this.#uninstalledBuiltinTools.resource.scope.get() === scope;
 
+  getUninstalledBuiltinToolsForRun = async (): Promise<string[]> => {
+    const scope = this.#uninstalledBuiltinTools.resource.scope.get();
+    const confirmed = confirmedUninstalledBuiltinTools(this.#get());
+    if (confirmed) return confirmed;
+
+    try {
+      await this.#uninstalledBuiltinTools.fetch({ workspaceId: getActiveWorkspaceId() }, { scope });
+    } catch (error) {
+      log('Failed to read builtin tool settings for this run: %O', error);
+      return onDemandBuiltinToolIds;
+    }
+    return this.#isCurrentScope(scope)
+      ? runtimeUninstalledBuiltinTools(this.#get())
+      : onDemandBuiltinToolIds;
+  };
+
   /**
    * Toggle a builtin tool's installed state for the active scope (personal or
    * workspace), persisting to the matching slot in user settings.
@@ -165,7 +188,7 @@ export class BuiltinToolActionImpl {
     // before the replica is written (see the guard after the read).
     const scope = this.#uninstalledBuiltinTools.resource.scope.get();
 
-    const userState = await userService.getUserState();
+    const userState = await userService.getUserState(cacheScope.get());
     const tool = userState?.settings?.tool;
     const currentUninstalled = resolveUninstalledBuiltinTools(tool, workspaceId);
 

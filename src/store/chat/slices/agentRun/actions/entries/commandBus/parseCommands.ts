@@ -1,8 +1,11 @@
+import { CredsIdentifier, CredsManifest } from '@lobechat/builtin-tool-creds';
 import type {
   RuntimeMentionedAgent,
   RuntimeSelectedSkill,
   RuntimeSelectedTool,
+  UIChatMessage,
 } from '@lobechat/types';
+import { FILESYSTEM_SKILL_SELECTION_PREFIX } from '@lobechat/types';
 
 import type {
   ActionTagCategory,
@@ -80,11 +83,51 @@ export const parseSelectedSkillsFromEditorData = (
   }, []);
 };
 
+/**
+ * Identifiers of every skill the user selected across these turns. A selection
+ * is persisted on the user message (`metadata.selectedSkillIds`, or the editor
+ * state on older rows), not passed along with the run.
+ */
+export const collectSelectedSkillIds = (
+  messages: readonly Pick<UIChatMessage, 'editorData' | 'metadata' | 'role'>[],
+): string[] =>
+  messages
+    .filter((message) => message.role === 'user')
+    .flatMap(
+      (message) =>
+        message.metadata?.selectedSkillIds ??
+        parseSelectedSkillsFromEditorData(message.editorData ?? undefined).map(
+          (skill) => skill.identifier,
+        ),
+    );
+
+export const parseGatewaySkillIdsFromEditorData = (
+  editorData: Record<string, any> | undefined,
+): string[] => {
+  const ids = new Set<string>();
+  for (const { category, type } of parseActionTagsFromEditorData(editorData)) {
+    if (!type) continue;
+    if (category === 'skill') ids.add(String(type));
+    if (category === 'projectSkill') ids.add(FILESYSTEM_SKILL_SELECTION_PREFIX + type);
+  }
+  return [...ids];
+};
+
+/**
+ * Tools the user selected in the composer. An attached credential selects the
+ * credentials tool, so the run can use it without discovering the tool first.
+ */
 export const parseSelectedToolsFromEditorData = (
   editorData: Record<string, any> | undefined,
 ): RuntimeSelectedTool[] => {
   const actionTags = parseActionTagsFromEditorData(editorData);
-  const selectedTools = actionTags.filter((tag) => tag.category === 'tool');
+  const selectedTools: ParsedActionTag[] = actionTags.filter((tag) => tag.category === 'tool');
+  if (actionTags.some((tag) => tag.category === 'credential'))
+    selectedTools.push({
+      category: 'tool',
+      label: CredsManifest.meta.title ?? CredsIdentifier,
+      type: CredsIdentifier,
+    });
 
   if (selectedTools.length === 0) return [];
 

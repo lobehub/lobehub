@@ -1,5 +1,6 @@
 import { GatewayClient } from '@lobechat/device-gateway-client';
 
+import { CLI_USER_AGENT } from '../../constants/clientIdentity';
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
 import { readConnectRuntimes } from '../../daemon/connectStatus';
 import { readStatus, removePid, removeStatus } from '../../daemon/manager';
@@ -167,6 +168,7 @@ const gatewayHandshake: DoctorCheck = {
     const outcome = await new Promise<CheckOutcome>((resolve) => {
       const client = new GatewayClient({
         autoReconnect: false,
+        clientVersion: cliVersion,
         gatewayUrl,
         serverUrl: credential.serverUrl,
         // A probe connection proves reachability and exits; it must never
@@ -174,6 +176,7 @@ const gatewayHandshake: DoctorCheck = {
         tunnel: false,
         token: credential.token!,
         tokenType: credential.tokenType,
+        userAgent: CLI_USER_AGENT,
         userId: credential.userId!,
       });
 

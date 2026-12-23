@@ -579,6 +579,34 @@ describe('LocalFileProtocolManager', () => {
     expect(mockReadFile).not.toHaveBeenCalled();
   });
 
+  it('rejects a file that grew past the limit after its size was checked', async () => {
+    mockStat.mockResolvedValue({ isFile: () => true, size: 10 });
+    mockReadFile.mockResolvedValue(Buffer.alloc(21));
+    const manager = new LocalFileProtocolManager();
+
+    await expect(
+      manager.readExternalFileForPublish({
+        filePath: '/outside/report.zip',
+        maxBytes: 20,
+        workspaceRoot: '/Users/alice/project',
+      }),
+    ).rejects.toThrow('File is too large to publish');
+  });
+
+  it('rejects a file over the caller’s lower limit before reading it', async () => {
+    mockStat.mockResolvedValue({ isFile: () => true, size: 21 });
+    const manager = new LocalFileProtocolManager();
+
+    await expect(
+      manager.readExternalFileForPublish({
+        filePath: '/outside/report.zip',
+        maxBytes: 20,
+        workspaceRoot: '/Users/alice/project',
+      }),
+    ).rejects.toThrow('File is too large to publish');
+    expect(mockReadFile).not.toHaveBeenCalled();
+  });
+
   it('can approve a project root derived from an already approved nested scope', async () => {
     const manager = new LocalFileProtocolManager();
     await manager.approveWorkspaceRoot('/Users/alice/project/packages/app');

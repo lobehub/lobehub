@@ -18,7 +18,18 @@ describe('buildCanvasComponentReference', () => {
     expect(reference).toContain('- `type` (one of: info | success | warning | error)');
   });
 
+  it('lists the icon names once, after the components', () => {
+    const icons = reference.slice(reference.indexOf('## Icons'));
+
+    expect(reference.indexOf('## Icons')).toBeGreaterThan(reference.lastIndexOf('### <lobe-'));
+    expect(icons).toContain('trending-up');
+    expect(icons).toContain('coins');
+    expect(reference.split('trending-up').length - 1).toBe(1);
+  });
+
   it('explains where option-like children may appear', () => {
-    expect(reference).toContain('Only inside <lobe-select>, <lobe-segmented>, <lobe-radio-group>.');
+    expect(reference).toContain(
+      'Only inside <lobe-select>, <lobe-segmented>, <lobe-radio-group>, <lobe-chip-select>, <lobe-combobox>.',
+    );
   });
 });

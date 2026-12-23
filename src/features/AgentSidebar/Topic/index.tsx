@@ -16,16 +16,22 @@ import { useDocumentVisibility } from 'ahooks';
 import React, { memo, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
+import { useBriefStore } from '@/store/brief';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
+import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import Actions from './Actions';
 import Filter from './Filter';
 import List from './List';
 import ToggleGroups from './ToggleGroups';
 import { useTopicActionsDropdownMenu } from './useDropdownMenu';
+import ViewAllAction from './ViewAllAction';
 
 /**
  * Cadence of the candidate-gated stale-run sweep. A run whose terminal frame
@@ -48,6 +54,7 @@ interface TopicProps {
 }
 
 const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
+  const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation(['topic', 'common']);
   const topicCount = useChatStore((s) => topicSelectors.currentTopicCount(s));
   const cleanupStaleRunningTopics = useChatStore((s) => s.cleanupStaleRunningTopics);
@@ -58,6 +65,10 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
   const documentVisibility = useDocumentVisibility();
   const dropdownMenu = useTopicActionsDropdownMenu();
   const { isRevalidating } = useFetchChatTopics();
+  // Rows mark the conversations with an open decision from the home page's feed.
+  const isLogin = useUserStore(authSelectors.isLogin);
+  const useFetchBriefs = useBriefStore((s) => s.useFetchBriefs);
+  useFetchBriefs(isLogin);
 
   // Sweep on EVERY expand, not once per session. A latched watchdog missed every
   // run that leaked its terminal frame after it had already fired, and such a row
@@ -118,11 +129,9 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
     <AccordionItem value={itemKey}>
       <ContextMenuTrigger items={dropdownMenu}>
         <AccordionHeader>
-          <AccordionTrigger style={{ paddingBlock: 4, paddingInline: '8px 4px' }}>
+          <AccordionTrigger style={sectionTriggerStyle}>
             <Flexbox horizontal align="center" gap={4}>
-              <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-                {t('sidebar.title')}
-              </Text>
+              <SectionTitle>{t('sidebar.title')}</SectionTitle>
               {topicCount > 0 && (
                 <Text fontSize={11} type="secondary">
                   {topicCount}
@@ -136,9 +145,13 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
               'accordion-action',
               accordionStyles.action,
               accordionStyles.actionBorderless,
+              // Touch has no hover to reveal these, and the arrow is the only
+              // entry to the full topic page.
+              isMobileSurface() && accordionStyles.actionAlwaysVisible,
             )}
           >
             <Flexbox horizontal align="center" gap={2}>
+              <ViewAllAction />
               <ToggleGroups />
               <Filter />
               <Actions />
@@ -148,7 +161,7 @@ const Topic = memo<TopicProps>(({ expanded, itemKey }) => {
       </ContextMenuTrigger>
       <AccordionPanel contentStyle={{ padding: 0 }}>
         <Suspense fallback={<SkeletonList />}>
-          <Flexbox gap={1} paddingBlock={1}>
+          <Flexbox data-topic-list-root="" gap={1} paddingBlock={1}>
             <List />
           </Flexbox>
         </Suspense>

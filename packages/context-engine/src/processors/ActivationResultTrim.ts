@@ -19,13 +19,25 @@ const log = debug('context-engine:processor:ActivationResultTrimProcessor');
 /**
  * Wire-format tool identifiers of the activation tools. Literal copies of
  * `LobeActivatorIdentifier` (@lobechat/builtin-tool-activator) and
- * `SkillsIdentifier` (@lobechat/builtin-tool-skills) — both are frozen,
- * persisted in DB message rows, and not importable here without adding
+ * `SkillsIdentifier` / `LegacySkillsIdentifier` (@lobechat/builtin-tool-skills)
+ * — persisted in DB message rows, and not importable here without adding
  * tool-package deps to context-engine (same rationale as agent-runtime's
- * messageSelectors).
+ * messageSelectors). Rows written before the skills tool's rename carry
+ * `lobe-skills`.
  */
 const ACTIVATOR_IDENTIFIER = 'lobe-activator';
-const SKILLS_IDENTIFIER = 'lobe-skills';
+const SKILLS_IDENTIFIERS: ReadonlySet<string | undefined> = new Set([
+  'builtin-skills',
+  'lobe-skills',
+]);
+
+/**
+ * Closing line of an `activateTools` result, as written by the activator and by this
+ * processor's trimmed form. ToolActivationAnchorProcessor replaces it when the
+ * instructions stay with the result instead.
+ */
+export const ACTIVATION_DOCS_IN_SYSTEM_PROMPT_NOTE =
+  'Usage instructions for the activated items are in the system prompt.';
 
 interface ActivatedToolState {
   apiCount?: number;
@@ -163,7 +175,7 @@ export class ActivationResultTrimProcessor extends BaseProcessor {
     // exposes the same API for identifier-based fallbacks.
     if (
       plugin.apiName === 'activateSkill' &&
-      (plugin.identifier === SKILLS_IDENTIFIER || plugin.identifier === ACTIVATOR_IDENTIFIER)
+      (SKILLS_IDENTIFIERS.has(plugin.identifier) || plugin.identifier === ACTIVATOR_IDENTIFIER)
     ) {
       return this.trimActivateSkillResult(message);
     }
@@ -262,7 +274,7 @@ export class ActivationResultTrimProcessor extends BaseProcessor {
       parts.push(`Not found: ${notFound.join(', ')}.`);
     }
 
-    parts.push('Usage instructions for the activated items are in the system prompt.');
+    parts.push(ACTIVATION_DOCS_IN_SYSTEM_PROMPT_NOTE);
 
     return parts.join('\n');
   }

@@ -4,6 +4,8 @@ import {
   type ModifyOperation,
 } from '@lobechat/editor-runtime';
 import type { HeadlessEditor, HeadlessLiteXMLOperation } from '@lobehub/editor/headless';
+import { TRPCError } from '@trpc/server';
+import * as Y from 'yjs';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
@@ -13,12 +15,13 @@ import {
 } from '@/server/services/agentDocuments/headlessEditor';
 import { DocumentService } from '@/server/services/document';
 import type { UpdateDocumentParams, UpdateDocumentResult } from '@/server/services/document/types';
+import { redisService } from '@/server/services/redis';
 
 import { isLegacyPageCollabEnabled, isPageCollabEnabled } from './config';
 import type { SerializedEditor } from './editorData';
 import { runPageExclusive } from './queue';
 import { PageRoomStaleBaseError } from './roomClient';
-import { RoomPageSessions } from './roomSession';
+import { type RoomPageSession, RoomPageSessions } from './roomSession';
 import type { PageWriter } from './session';
 
 export interface PageBody {
@@ -26,6 +29,15 @@ export interface PageBody {
   markdown?: string;
   /** The room carries the title too; one written only to the row would be projected over. */
   title?: string;
+}
+
+export interface PageBodyWriteOptions {
+  /**
+   * Write only while the page is still at this stored version (`updatedAt`). It
+   * is checked against the room the body lands in, on every attempt; otherwise
+   * the write rejects with `DocumentVersionMismatch`, as a row write would.
+   */
+  expectedUpdatedAt?: Date;
 }
 
 // A stale base means another server instance wrote the room after this one
@@ -80,6 +92,87 @@ const applyBody = async (editor: HeadlessEditor, body: PageBody) => {
   }
 };
 
+// A room write runs on the event loop: one that blocks it this long is worth a line.
+const SLOW_ROOM_WRITE_MS = 1000;
+
+const bodyBytesOf = (body: PageBody) =>
+  body.editorData !== undefined
+    ? Buffer.byteLength(JSON.stringify(body.editorData) ?? '')
+    : Buffer.byteLength(body.markdown ?? '');
+
+const logSlowRoomWrite = (
+  documentId: string,
+  roomBytes: number,
+  body: PageBody,
+  result: string,
+  ms: { commit: number; edit: number; open: number },
+) => {
+  const total = ms.open + ms.edit + ms.commit;
+  if (total < SLOW_ROOM_WRITE_MS) return;
+  console.warn(
+    '[page-collab] room write to %s took %dms (roomBytes=%d bodyBytes=%d open=%dms edit=%dms commit=%dms result=%s)',
+    documentId,
+    Math.round(total),
+    roomBytes,
+    bodyBytesOf(body),
+    Math.round(ms.open),
+    Math.round(ms.edit),
+    Math.round(ms.commit),
+    result,
+  );
+};
+
+const versionMismatch = () =>
+  new TRPCError({
+    cause: { data: { code: 'DocumentVersionMismatch' } },
+    code: 'CONFLICT',
+    message: 'Document has been updated by another session',
+  });
+
+/**
+ * The room is at the stored version when the stored page still is and the room
+ * holds nothing the page does not show: it is still at the state the page was
+ * last written from. Runs where the body is about to enter the room, so a write
+ * queued behind another, or retried, sees what came before it.
+ */
+const assertRoomAtVersion = async (
+  db: LobeChatDatabase,
+  documentId: string,
+  session: RoomPageSession,
+  expectedUpdatedAt: Date,
+  writer: PageWriter,
+) => {
+  // The push is what makes the check hold against another server instance.
+  if (session.serverWriteSeq === undefined) {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'This page is open in a room that cannot take conditional writes; send no version',
+    });
+  }
+
+  // Without Redis nobody can tell what the room holds beyond the stored page.
+  const written = await redisService.pageCollab.lastPersistedRoomState(documentId);
+  if (written !== undefined) {
+    const read = Y.decodeStateVector(session.stateVector);
+    const recorded = written && Y.decodeStateVector(written);
+    const roomIsStored =
+      !!recorded &&
+      recorded.size === read.size &&
+      [...read].every(([client, clock]) => recorded.get(client) === clock);
+    if (!roomIsStored) {
+      // Edits typed in the room that the stored page does not show yet (or a room
+      // nobody recorded). Storing them gives the caller a version to read them at.
+      await session.projectAsRead();
+      throw versionMismatch();
+    }
+  }
+
+  const row = await new DocumentService(db, writer.userId, writer.workspaceId).getDocumentById(
+    documentId,
+  );
+  if (row?.updatedAt?.getTime() !== expectedUpdatedAt.getTime()) throw versionMismatch();
+};
+
 /**
  * Writes a page body that a server-side writer (the CLI, an agent tool, a
  * rollback, a client that predates rooms) would otherwise put straight into the
@@ -95,24 +188,44 @@ export const writePageBodyThroughRoom = async (
   documentId: string,
   body: PageBody,
   writer: PageWriter,
+  { expectedUpdatedAt }: PageBodyWriteOptions = {},
 ): Promise<boolean> => {
   if (!(await mayHaveRoom(db, documentId, writer))) return false;
 
+  const writesBody = body.editorData !== undefined || body.markdown !== undefined;
+
   const writeOnce = () =>
     withHeadlessEditorLock(async () => {
-      const session = await new RoomPageSessions(db, writer).openLiveSession(documentId);
+      const startedAt = performance.now();
+      const session = await new RoomPageSessions(db, writer).openLiveSession(documentId, {
+        writesBody,
+      });
       if (!session) return false;
 
+      const openedAt = performance.now();
+      let editedAt: number | undefined;
+      let result = 'ok';
       try {
-        if (body.editorData !== undefined || body.markdown !== undefined) {
-          await applyBody(session.draft.editor, body);
+        if (expectedUpdatedAt) {
+          await assertRoomAtVersion(db, documentId, session, expectedUpdatedAt, writer);
         }
+        if (writesBody) await applyBody(session.draft.editor, body);
         if (body.title !== undefined && body.title !== session.title) session.setTitle(body.title);
+        editedAt = performance.now();
 
         await session.commit();
         return true;
+      } catch (error) {
+        result = (error as Error)?.name || 'Error';
+        throw error;
       } finally {
         session.draft.destroy();
+        const endedAt = performance.now();
+        logSlowRoomWrite(documentId, session.stateBytes, body, result, {
+          commit: editedAt === undefined ? 0 : endedAt - editedAt,
+          edit: (editedAt ?? endedAt) - openedAt,
+          open: openedAt - startedAt,
+        });
       }
     });
 
@@ -124,6 +237,9 @@ export const writePageBodyThroughRoom = async (
         if (!(error instanceof PageRoomStaleBaseError) || retry >= MAX_STALE_BASE_RETRIES) {
           throw error;
         }
+        // Another server wrote the room after this one read it: the page is past
+        // the version the caller named, whatever the stored page says yet.
+        if (expectedUpdatedAt) throw versionMismatch();
         await sleep(STALE_BASE_BACKOFF_MS * (retry + 1) * (0.5 + Math.random()));
       }
     }
@@ -150,7 +266,13 @@ export const updateDocumentThroughRoom = async (
 
   // An editor outside the room carries its lock session. The room's members share
   // the page lock, so this save must not merge over their edits while they hold it.
-  if (params.lockOwnerId) await service.assertCanWriteBody(documentId, params.lockOwnerId);
+  // Only the body is locked: a title-only save passes, like `updateDocument`'s own
+  // guard. The editor acquires the lease on its first body edit, so a rename of an
+  // untouched page carries an ownerId that holds no lease and would always be refused.
+  const writesBody = params.content !== undefined || params.editorData !== undefined;
+  if (writesBody && params.lockOwnerId) {
+    await service.assertCanWriteBody(documentId, params.lockOwnerId);
+  }
 
   const routed = await writePageBodyThroughRoom(
     db,
@@ -161,11 +283,12 @@ export const updateDocumentThroughRoom = async (
       saveSource: params.saveSource ?? 'system',
       writeSource: params.writeSource ?? 'user',
     },
+    { expectedUpdatedAt: params.expectedUpdatedAt },
   );
   if (!routed) return service.updateDocument(documentId, params);
 
-  // The room merged and persisted the body (and title); the version predicate
-  // guarded a row write that no longer happens.
+  // The room took the body (and title) under the version predicate, and its write
+  // moved the stored version on: the rest of the update lands on the new one.
   const {
     content: _content,
     editorData: _editorData,

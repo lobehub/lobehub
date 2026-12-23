@@ -83,13 +83,13 @@ const styles = stylex.create({
   productPrefix: {
     flexShrink: 0,
     marginInlineEnd: '2px',
-    fontSize: '13px',
     fontWeight: 500,
     color: cssVar.colorTextSecondary,
   },
+  root: { fontSize: '13px' },
 });
 
-const GitHubMark = memo<{ size?: number }>(({ size = 14 }) => (
+const GitHubMark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
     aria-hidden="true"
     {...stylex.props(styles.icon)}
@@ -206,7 +206,7 @@ const GitHubInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
     const { branch, primary } = pickChip(effectiveArgs);
 
     return (
-      <div className={inspectorTextStyles.root}>
+      <div className={cx(inspectorTextStyles.root, stylex.props(styles.root).className)}>
         <GitHubMark />
         <span
           className={cx(
@@ -223,7 +223,7 @@ const GitHubInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
               <span {...stylex.props(styles.chipDivider)} />
               <span {...stylex.props(styles.chipValue)}>
                 {primary.iconType === 'number' ? (
-                  <Hash className={stylex.props(styles.chipIcon).className} size={12} />
+                  <Hash className={stylex.props(styles.chipIcon).className} size="1em" />
                 ) : (
                   primary.key && <span {...stylex.props(styles.chipKey)}>{primary.key}:</span>
                 )}
@@ -234,7 +234,7 @@ const GitHubInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
         </span>
         {branch && (
           <span {...stylex.props(styles.branchBadge)} title={branch}>
-            <GitBranch className={stylex.props(styles.chipIcon).className} size={12} />
+            <GitBranch className={stylex.props(styles.chipIcon).className} size="1em" />
             <span {...stylex.props(styles.branchBadgeText)}>{branch}</span>
           </span>
         )}

@@ -94,19 +94,19 @@ class AgentAccountService {
 
   /** A page of summaries; the body and attachments come from {@link getInboxMessage}. */
   listInbox = (params: ListAgentInboxParams): Promise<AgentInboxMessageSummary[]> =>
-    lambdaClient.agentAccount.inbox.list.query(params);
+    lambdaClient.agentAccount.email.list.query(params);
 
   /** Unread across the whole inbox, not just the page a list happened to load. */
   getInboxUnreadCount = async (agentId: string, accountId?: string): Promise<number> =>
-    (await lambdaClient.agentAccount.inbox.unreadCount.query({ accountId, agentId })).unreadCount;
+    (await lambdaClient.agentAccount.email.unreadCount.query({ accountId, agentId })).unreadCount;
 
   getInboxMessage = async (id: string): Promise<AgentInboxMessage> =>
-    toInboxMessage(await lambdaClient.agentAccount.inbox.get.query({ id }));
+    toInboxMessage(await lambdaClient.agentAccount.email.get.query({ id }));
 
-  markInboxRead = (ids: string[]) => lambdaClient.agentAccount.inbox.markRead.mutate({ ids });
+  markInboxRead = (ids: string[]) => lambdaClient.agentAccount.email.markRead.mutate({ ids });
 
   markAllInboxRead = (agentId: string, accountId?: string) =>
-    lambdaClient.agentAccount.inbox.markAllRead.mutate({ accountId, agentId });
+    lambdaClient.agentAccount.email.markAllRead.mutate({ accountId, agentId });
 }
 
 export const agentAccountService = new AgentAccountService();

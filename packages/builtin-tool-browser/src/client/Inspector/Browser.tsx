@@ -7,6 +7,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AppWindow,
   Camera,
   Globe,
   Keyboard,
@@ -15,6 +16,7 @@ import {
   MoveVertical,
   ScanText,
   TextCursorInput,
+  X,
 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +36,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -55,6 +58,7 @@ interface BrowserArgs {
   height?: number;
   key?: string;
   ref?: string;
+  tabId?: string;
   text?: string;
   url?: string;
   width?: number;
@@ -64,7 +68,9 @@ interface BrowserArgs {
 
 const API_ICONS: Record<BrowserApiNameType, LucideIcon> = {
   [BrowserApiName.click]: MousePointerClick,
+  [BrowserApiName.closeTab]: X,
   [BrowserApiName.fill]: TextCursorInput,
+  [BrowserApiName.listTabs]: AppWindow,
   [BrowserApiName.navigate]: Globe,
   [BrowserApiName.press]: Keyboard,
   [BrowserApiName.readPage]: ScanText,
@@ -72,6 +78,7 @@ const API_ICONS: Record<BrowserApiNameType, LucideIcon> = {
   [BrowserApiName.scroll]: MoveVertical,
   [BrowserApiName.setViewport]: Monitor,
   [BrowserApiName.snapshot]: ScanText,
+  [BrowserApiName.switchTab]: AppWindow,
 };
 
 const stripProtocol = (url: string): string => url.replace(/^https?:\/\//i, '');
@@ -103,6 +110,10 @@ const getChipValue = (apiName: BrowserApiNameType, args: BrowserArgs): string =>
     case BrowserApiName.scroll: {
       return formatScroll(args);
     }
+    case BrowserApiName.switchTab:
+    case BrowserApiName.closeTab: {
+      return args.tabId || '';
+    }
     case BrowserApiName.setViewport: {
       const { height, width } = args;
       return typeof width === 'number' && typeof height === 'number' ? `${width}×${height}` : '';
@@ -128,7 +139,7 @@ export const BrowserInspector = memo<BuiltinInspectorProps<BrowserArgs>>(
         </span>
         {value && Icon && (
           <span {...stylex.props(styles.chip)}>
-            <Icon className={stylex.props(styles.icon).className} size={14} />
+            <Icon className={stylex.props(styles.icon).className} size="1em" />
             <span {...stylex.props(styles.value)}>{value}</span>
           </span>
         )}

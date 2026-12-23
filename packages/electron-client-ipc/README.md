@@ -4,7 +4,7 @@ This package is a client-side toolkit for handling IPC (Inter-Process Communicat
 
 ## Introduction
 
-In Electron applications, IPC (Inter-Process Communication) serves as a bridge connecting the Main Process, Renderer Process, and NextJS Process. To better organize and manage these communications, we have split the IPC-related code into two packages:
+In Electron applications, IPC (Inter-Process Communication) serves as a bridge connecting the Main Process, Renderer Process, and the server process. To better organize and manage these communications, we have split the IPC-related code into two packages:
 
 - `@lobechat/electron-client-ipc`: **Client-side IPC package**
 - `@lobechat/electron-server-ipc`: **Server-side IPC package**
@@ -21,7 +21,7 @@ In Electron applications, IPC (Inter-Process Communication) serves as a bridge c
 
 ### electron-server-ipc
 
-- Runtime Environment: Runs in both Electron main process and Next.js server process
+- Runtime Environment: Runs in both the Electron main process and the server process
 - Main Responsibilities:
   - Provides Socket-based IPC communication mechanism
   - Implements server-side (ElectronIPCServer) and client-side (ElectronIpcClient) communication components
