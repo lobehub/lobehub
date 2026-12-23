@@ -24,20 +24,27 @@ beforeEach(() => {
 describe('OwnDeviceQuotaBar', () => {
   it('renders nothing where no limit applies', () => {
     mocks.data = { count: 3, limit: null };
-    const { container } = render(<OwnDeviceQuotaBar listedCount={3} scope={'personal'} />);
+    const { container } = render(<OwnDeviceQuotaBar scope={'personal'} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('shows usage without an upgrade while there is room', () => {
+  it('renders nothing while there is room', () => {
     mocks.data = { count: 1, limit: 2 };
-    render(<OwnDeviceQuotaBar listedCount={1} scope={'personal'} />);
-    expect(screen.getByText('devices.ownQuota.usage(1/2)')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
+    const { container } = render(<OwnDeviceQuotaBar scope={'personal'} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it('offers the upgrade for the pool that is full', () => {
+  it('shows usage and offers the upgrade once the personal pool is full', () => {
+    mocks.data = { count: 2, limit: 2 };
+    render(<OwnDeviceQuotaBar scope={'personal'} />);
+    expect(screen.getByText('devices.ownQuota.usage(2/2)')).toBeInTheDocument();
+    expect(screen.getByText('devices.ownQuota.full')).toBeInTheDocument();
+    expect(screen.getByRole('button')).toHaveTextContent('upgrade:personal');
+  });
+
+  it('shows usage and offers the upgrade once the workspace pool is full', () => {
     mocks.data = { count: 5, limit: 5 };
-    render(<OwnDeviceQuotaBar listedCount={5} scope={'workspace'} />);
+    render(<OwnDeviceQuotaBar scope={'workspace'} />);
     expect(screen.getByText('devices.ownQuota.workspaceUsage(5/5)')).toBeInTheDocument();
     expect(screen.getByText('devices.ownQuota.full')).toBeInTheDocument();
     expect(screen.getByRole('button')).toHaveTextContent('upgrade:workspace');
