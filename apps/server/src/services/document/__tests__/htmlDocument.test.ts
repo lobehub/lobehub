@@ -25,6 +25,7 @@ describe('DocumentService.updateDocument on an HTML document', () => {
 
   beforeEach(() => {
     const db = {
+      execute: vi.fn(),
       transaction: vi.fn(async (callback: (tx: LobeChatDatabase) => Promise<unknown>) =>
         callback(db),
       ),
@@ -125,7 +126,7 @@ describe('DocumentService.updateDocument on an HTML document', () => {
     beforeEach(() => {
       vi.spyOn(EditLockService.prototype, 'canWrite').mockResolvedValue(false);
       service = new DocumentService(
-        { transaction: async (callback: any) => callback({}) } as any,
+        { transaction: async (callback: any) => callback({ execute: vi.fn() }) } as any,
         'user-1',
         'ws-1',
       );

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { documentHistories, documents } from '@lobechat/database/schemas';
 import debug from 'debug';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
@@ -146,6 +146,19 @@ export const deleteDocumentBodies = async (documentId: string) => {
   }
 };
 
+/**
+ * Takes the document's row lock for a write that stores or releases one of its
+ * bodies. Writers take it before uploading and hold it until their row commits;
+ * a release takes it before checking references and holds it while deleting.
+ * Bodies are content-addressed, so a save can re-store the very key a release is
+ * deleting; the lock orders the two, and the release sees the save's reference.
+ */
+export const lockDocumentBodies = async (runner: DatabaseLike, documentId: string) => {
+  await runner.execute(
+    sql`SELECT 1 FROM ${documents} WHERE ${documents.id} = ${documentId} FOR UPDATE`,
+  );
+};
+
 /** The document a body key belongs to, from its `documents/{documentId}/` prefix. */
 const documentIdOfBodyKey = (key: string) => {
   const [prefix, documentId] = key.split('/');
@@ -156,9 +169,10 @@ const documentIdOfBodyKey = (key: string) => {
  * Deletes the bodies at `keys` that no document or version row references any
  * more. Call after the write that dropped them commits. A body is only ever
  * referenced by rows of the document its key names (copies re-store theirs), so
- * the check reads that document's rows only. Best effort.
+ * the check reads that document's rows only, under its row lock (see
+ * {@link lockDocumentBodies}). Best effort.
  */
-export const releaseDocumentBodyKeys = async (db: DatabaseLike, keys: string[]) => {
+export const releaseDocumentBodyKeys = async (db: LobeChatDatabase, keys: string[]) => {
   const candidates = [...new Set(keys)].filter(Boolean);
   if (candidates.length === 0) return;
   const s3 = getBodyS3();
@@ -168,21 +182,26 @@ export const releaseDocumentBodyKeys = async (db: DatabaseLike, keys: string[]) 
     const documentId = documentIdOfBodyKey(key);
     if (!documentId) continue;
     try {
-      const [document] = await db
-        .select({ id: documents.id })
-        .from(documents)
-        .where(and(eq(documents.id, documentId), eq(documents.bodyKey, key)))
-        .limit(1);
-      if (document) continue;
-      const [version] = await db
-        .select({ id: documentHistories.id })
-        .from(documentHistories)
-        .where(
-          and(eq(documentHistories.documentId, documentId), eq(documentHistories.bodyKey, key)),
-        )
-        .limit(1);
-      if (version) continue;
-      await s3.deleteFile(key);
+      await db.transaction(async (tx) => {
+        await lockDocumentBodies(tx, documentId);
+        const [document] = await tx
+          .select({ id: documents.id })
+          .from(documents)
+          .where(and(eq(documents.id, documentId), eq(documents.bodyKey, key)))
+          .limit(1);
+        if (document) return;
+        const [version] = await tx
+          .select({ id: documentHistories.id })
+          .from(documentHistories)
+          .where(
+            and(eq(documentHistories.documentId, documentId), eq(documentHistories.bodyKey, key)),
+          )
+          .limit(1);
+        if (version) return;
+        // Deleted while the lock is held: a save of these bytes waits for it, then
+        // uploads the object again before its row can reference it.
+        await s3.deleteFile(key);
+      });
     } catch (error) {
       console.error('[DocumentBodyStorage] failed to release body %s:', key, error);
     }

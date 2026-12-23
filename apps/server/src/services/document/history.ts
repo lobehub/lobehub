@@ -8,6 +8,7 @@ import {
   DOCUMENT_HISTORY_QUERY_LIST_LIMIT,
   DOCUMENT_HISTORY_SOURCE_LIMITS,
 } from '@/const/documentHistory';
+import type { LobeChatDatabase } from '@/database/type';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 
 import { releaseDocumentBodyKeys, resolveDocumentBody, toStoredDocumentBody } from './bodyStorage';
@@ -64,7 +65,7 @@ export class DocumentHistoryService {
     const released = keys.filter((key): key is string => !!key);
     if (released.length === 0) return;
     if (this.onSupersededBodyKeys) this.onSupersededBodyKeys(released);
-    else await releaseDocumentBodyKeys(this.db, released);
+    else await releaseDocumentBodyKeys(this.db as LobeChatDatabase, released);
   };
 
   private documentsOwnership = () =>

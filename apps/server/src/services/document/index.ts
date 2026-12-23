@@ -45,6 +45,7 @@ import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import {
   deleteDocumentBodies,
+  lockDocumentBodies,
   releaseDocumentBodyKeys,
   resolveOptionalDocumentBody,
   toStoredDocumentBody,
@@ -662,7 +663,7 @@ export class DocumentService {
 
     const normalizedEditorData = normalizeEditorDataDiffNodes(editorData);
     const savedAt = new Date();
-    const history = await this.documentHistoryService.createHistory({
+    const history = await this.createHistoryUnderLock({
       documentId,
       editorData: normalizedEditorData,
       saveSource,
@@ -670,6 +671,29 @@ export class DocumentService {
     });
 
     return { historyId: history.id, savedAt };
+  }
+
+  /**
+   * Records a version under the document's row lock, so a body it stores cannot
+   * be released from under it (see `lockDocumentBodies`); bodies it stops
+   * referencing are released once it commits.
+   */
+  private async createHistoryUnderLock(
+    params: Parameters<DocumentHistoryService['createHistory']>[0],
+  ) {
+    const supersededBodyKeys: string[] = [];
+    const history = await this.db.transaction(async (tx) => {
+      await lockDocumentBodies(tx, params.documentId);
+      const historyService = new DocumentHistoryService(
+        tx as unknown as LobeChatDatabase,
+        this.userId,
+        this.workspaceId,
+        (keys) => supersededBodyKeys.push(...keys),
+      );
+      return historyService.createHistory(params);
+    });
+    await releaseDocumentBodyKeys(this.db, supersededBodyKeys);
+    return history;
   }
 
   /**
@@ -689,7 +713,7 @@ export class DocumentService {
 
       const normalizedEditorData = normalizeEditorDataDiffNodes(editorData);
       const savedAt = new Date();
-      const history = await this.documentHistoryService.createHistory({
+      const history = await this.createHistoryUnderLock({
         documentId,
         editorData: normalizedEditorData,
         saveSource,
@@ -850,6 +874,8 @@ export class DocumentService {
         (keys) => supersededBodyKeys.push(...keys),
       );
 
+      // Before any body is uploaded: see `lockDocumentBodies`.
+      await lockDocumentBodies(transactionDb, id);
       const currentDocument = await resolveOptionalDocumentBody(await documentModel.findById(id));
       if (!currentDocument) {
         throw new Error(`Document not found: ${id}`);
