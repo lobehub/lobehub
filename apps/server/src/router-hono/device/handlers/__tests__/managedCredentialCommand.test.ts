@@ -327,6 +327,29 @@ describe('managed credential command exchange', () => {
       success: true,
     });
     expect(mock.run).toHaveBeenCalledTimes(1);
+
+    // A failure without an exit code says why, in fixed words: the device's own text never passes.
+    for (const [reason, text] of [
+      ['isolation', 'retrying will not help'],
+      ['start', 'was not started'],
+      ['timeout', '20-second limit'],
+      ['output', '64 KB'],
+      [undefined, 'no exit code or reason'],
+      ['device-text', 'no exit code or reason'],
+    ] as const) {
+      mock.run.mockResolvedValueOnce({ error: 'device-text', reason, success: false });
+      const failure = await shell.runCommand(args);
+      expect(failure).toMatchObject({
+        content: expect.stringContaining(text),
+        error: { message: expect.stringContaining(text), type: 'CommandFailed' },
+        success: false,
+      });
+      expect(JSON.stringify(failure)).not.toContain('device-text');
+    }
+    mock.run.mockResolvedValueOnce({ exitCode: 7, stderr: 'fixture stderr', success: false });
+    expect((await shell.runCommand(args)).content).toBe(
+      'Command failed with exit code 7\n\nStderr:\nfixture stderr',
+    );
     expect(
       (await checkDeviceCredential({ ...ctx, activeDeviceScope: 'personal' }, { key: 'fixture' }))
         .success,
