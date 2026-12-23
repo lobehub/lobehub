@@ -249,6 +249,16 @@ export class ConversationControlActionImpl {
   };
 
   /**
+   * The ops a decision replaces with a resumed one. A go-v1 run takes the
+   * decision in place and goes on under the same operation, so retiring it
+   * would hide the rest of the reply.
+   */
+  #getPausedOpIds = (context: ConversationContext) =>
+    this.#getRunningServerOps(context)
+      .filter((op) => !op.metadata?.serverOperationId?.startsWith('op_go_'))
+      .map((op) => op.id);
+
+  /**
    * Whether an op's gateway stream is still open. In a group chat that is the
    * supervisor waiting on its members (e.g. a member parked on the approval
    * being resolved): it is not paused, it will stream the members' continuation
@@ -592,7 +602,7 @@ export class ConversationControlActionImpl {
     }
 
     // Retired only once the resume starts, so a retry still sees Gateway mode.
-    const pausedOpIds = this.#getRunningServerOps(context).map((op) => op.id);
+    const pausedOpIds = this.#getPausedOpIds(context);
     const params = {
       context,
       message: '',
@@ -1033,7 +1043,7 @@ export class ConversationControlActionImpl {
       }
       const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
       // Retire paused operations only after a successful server resume.
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = this.#getPausedOpIds(effectiveContext);
       try {
         const answerResult = toAgentInterventionAnswerResult(response);
         const sourceResolution = answerResult
@@ -1296,7 +1306,7 @@ export class ConversationControlActionImpl {
         return;
       }
       const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = this.#getPausedOpIds(effectiveContext);
       try {
         const sourceResolution = await this.tryResolveAgentInterventionBySource({
           action: { type: 'skip_interaction' },
@@ -1890,7 +1900,7 @@ export class ConversationControlActionImpl {
         completeOperation(operationId);
         return;
       }
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = this.#getPausedOpIds(effectiveContext);
       try {
         const sourceResolution = await this.tryResolveAgentInterventionBySource({
           action: { reason, type: 'reject_continue' },
@@ -2008,7 +2018,7 @@ export class ConversationControlActionImpl {
         return;
       }
 
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = this.#getPausedOpIds(effectiveContext);
       const { operationId } = startOperation({
         type: 'rejectToolCalling',
         context: {

@@ -58,11 +58,16 @@ export const isSamePendingInterventionList = (
   );
 
 /**
- * Requests this conversation can answer through the message itself. The go-v1
- * engine keeps its own requests, shown by `LoopPendingApprovals` and
- * `LoopControls`. Listing them here too would hide the composer those live in
- * and offer a second set of buttons that the server refuses.
+ * The go-v1 engine keeps its owner's requests itself, shown by
+ * `LoopPendingApprovals` and `LoopControls`. Listing them here too would hide
+ * the composer those live in and offer a second set of buttons that the server
+ * refuses. A share visitor has neither surface: their requests carry a batch
+ * and are answered through the message, as on the previous engine.
  */
+const isAnsweredElsewhere = (intervention: ToolIntervention) =>
+  !!intervention.engine && !intervention.batchId;
+
+/** Requests this conversation can answer through the message itself. */
 export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {
@@ -77,7 +82,7 @@ export const getPendingInterventions = (
     if (
       msg.role === 'tool' &&
       msg.pluginIntervention?.status === 'pending' &&
-      !msg.pluginIntervention.engine &&
+      !isAnsweredElsewhere(msg.pluginIntervention) &&
       !msg.pluginState?.mcpElicitation &&
       msg.plugin &&
       !msg.id.startsWith('tmp_') &&
@@ -188,7 +193,7 @@ const collectPendingTools = (
   for (const tool of tools) {
     if (
       tool.intervention?.status === 'pending' &&
-      !tool.intervention.engine &&
+      !isAnsweredElsewhere(tool.intervention) &&
       !tool.result?.state?.mcpElicitation &&
       tool.result_msg_id &&
       !tool.result_msg_id.startsWith('tmp_') &&

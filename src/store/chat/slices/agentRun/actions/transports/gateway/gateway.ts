@@ -83,6 +83,7 @@ import {
 import { resolveInitialTopicMetadata } from './initialTopicMetadata';
 import { notifyLoopSuccessor } from './loopApprovalHints';
 import { createLoopSession, measureLoopStart } from './loopSession';
+import { createVisitorLoop } from './loopVisitor';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -457,6 +458,8 @@ export class GatewayActionImpl {
     const loop =
       go && !agentShareId ? createLoopSession(this.#get, params, eventBuffer.push) : undefined;
     if (loop) client.on('connected', loop.connected);
+    const visitor =
+      go && agentShareId ? createVisitorLoop(this.#get, params, eventBuffer.push) : undefined;
 
     // Track connection in store
     this.#set(
@@ -543,9 +546,8 @@ export class GatewayActionImpl {
         terminalSucceeded = true;
       }
       resync.observeEvent();
-      if (go && agentShareId && ['loop_view', 'tool_execute', 'llm_execute'].includes(event.type))
-        return;
       if (loop) loop.accept(event);
+      else if (visitor) visitor(event);
       else eventBuffer.push(event);
     });
 
