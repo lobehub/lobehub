@@ -32,6 +32,7 @@ import {
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
+import { childTime, timedOutChild } from './childLimits';
 import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
 import { deviceArguments, deviceSearchDenial } from './deviceArguments';
@@ -550,7 +551,11 @@ export async function claim(
       : undefined;
   // The proposal's deadline limits the wait for a decision. The time to run
   // starts now, and nothing after this point uses the earlier limit.
-  const limit = Date.now() + executionTime(definition);
+  const limit =
+    Date.now() +
+    (stored.executor === 'child'
+      ? childTime(proposal.call!.argumentsJson)
+      : executionTime(definition));
   const expiresAt = new Date(
     state.external && plan.budget ? Math.min(limit, Number(plan.budget.deadlineMs)) : limit,
   );
@@ -975,7 +980,10 @@ export async function expireAction(
   options: { mode?: ExpiryMode; notice?: string } = {},
 ) {
   const { db, row, state } = turn;
-  const closed = await expireTools(db, row.id, ids, options);
+  const closed = await expireTools(db, row.id, ids, {
+    ...options,
+    outcome: (action) => timedOutChild(turn, action),
+  });
   for (const action of closed) {
     if (action.executor === 'child' && action.dispatchedAt)
       await enqueueChild(turn, action.id, true);

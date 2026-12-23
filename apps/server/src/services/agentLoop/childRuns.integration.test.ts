@@ -1,9 +1,9 @@
 import './runtime.testHelper';
 
-import { create } from '@bufbuild/protobuf';
+import { create, fromBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { ThreadStatus } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
@@ -13,13 +13,14 @@ import { agentOperations, agents, messages, threads, topics, users } from '@/dat
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
+  ReceiptSchema,
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { AiAgentService } from '../aiAgent';
-import { claim, register } from './actions';
+import { claim, expireAction, register } from './actions';
 import { lockAction } from './actionState';
 import { childInvocation } from './childPolicy';
 import { cancelChildren, cancelNamedChild, deliverChild, launchChild } from './childRuns';
@@ -112,7 +113,7 @@ afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
-async function dispatchChild(runInBackground = false, delegate?: string) {
+async function dispatchChild(runInBackground = false, delegate?: string, timeout?: number) {
   const root = await fixture();
   const { turnId } = root;
   await root.dispatch();
@@ -138,6 +139,7 @@ async function dispatchChild(runInBackground = false, delegate?: string) {
     instruction: 'child task',
     ...(delegate ? { agentId: delegate } : { inheritMessages: true }),
     runInBackground,
+    timeout,
   });
   const call = { id: 'source-call', name: 'child', argumentsJson };
   const argsDigest = Buffer.from(sha256(argumentsJson), 'hex');
@@ -357,6 +359,73 @@ describe('child operation admission and delivery', () => {
     const receipt = Buffer.from(tool!.receipt!, 'base64').toString();
     expect(receipt).toContain('a chart: rising');
     expect(receipt).not.toContain('file_1');
+  });
+
+  const reported = async (turnId: string) => {
+    const tool = await readTool(db, turnId, actionId);
+    return JSON.parse(fromBinary(ReceiptSchema, Buffer.from(tool!.receipt!, 'base64')).resultJson)
+      .content as string;
+  };
+
+  it('keeps the parent call open until a child at its time limit has answered', async () => {
+    const { turnId, source, run } = await dispatchChild(false, undefined, 7_200_000);
+    const { deadlineMs } = await childInvocation(db, deployment, source);
+    const call = await readTool(db, turnId, actionId);
+    expect(call!.expiresAt!.getTime() - deadlineMs).toBe(180_000);
+    expect(deadlineMs).toBeGreaterThan(Date.now() + 7_100_000);
+    const child = await run();
+    await child.dispatch();
+    await child.commit(1n);
+    await db
+      .update(messages)
+      .set({ createdAt: new Date(deadlineMs + 1000) })
+      .where(sql`${messages.metadata}->>'operationId'=${child.turnId}`);
+    await deliverChild(db, deployment, child.turnId);
+    expect(await reported(turnId)).toMatch(
+      /\n\nNote: the sub-agent stopped at its time limit \(120 minutes\) before finishing, so the answer above may be incomplete\.$/,
+    );
+  });
+
+  it('tells the parent that a child stopped at its step limit', async () => {
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    await child.dispatch();
+    await child.commit(1n);
+    await db
+      .update(agentOperations)
+      .set({ maxSteps: 1 })
+      .where(eq(agentOperations.id, child.turnId));
+    const { state } = await readTurn(db, deployment, child.turnId);
+    await db
+      .update(messages)
+      .set({ metadata: { loopLink: { iterationNo: 2 } } as object })
+      .where(eq(messages.id, state.tailMessageId!));
+    await deliverChild(db, deployment, child.turnId);
+    expect(await reported(turnId)).toContain('stopped at its step limit (1 steps) before');
+  });
+
+  it('reports the last words of a child that had to be stopped', async () => {
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    await child.dispatch();
+    await db
+      .update(messages)
+      .set({ content: 'half of the work is done' })
+      .where(sql`${messages.metadata}->>'operationId'=${child.turnId}`);
+    const call = await readTool(db, turnId, actionId);
+    const late = call!.expiresAt!.getTime() + 1;
+    runtimeFixture.heads.get(turnId)!.leaseUntilMs = BigInt(late + 60_000);
+    vi.useFakeTimers({ now: late, toFake: ['Date'] });
+    try {
+      await withLockedTurn(db, deployment, turnId, (turn) => expireAction(turn, [actionId]));
+    } finally {
+      vi.useRealTimers();
+    }
+    const { blockedContent, status } = (await readTool(db, turnId, actionId))!;
+    expect(status).toBe('unknown');
+    expect(blockedContent).toBe(
+      'Sub-agent timed out after 30 minutes and was stopped before it finished. Anything it already did is kept in its thread.\n\nIts last reply before the timeout:\n\nhalf of the work is done',
+    );
   });
 
   it('starts a child and returns its answer without waiting for the next poll', async () => {

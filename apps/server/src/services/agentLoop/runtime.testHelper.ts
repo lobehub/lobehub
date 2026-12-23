@@ -93,6 +93,10 @@ const client = {
       const map = values(turnId!);
       if ((epoch ?? 0n) !== inspect(turnId!).epoch)
         throw new ConnectError('STALE_EPOCH', Code.FailedPrecondition);
+      // The service refuses a worker whose lease ran out, whoever comes next.
+      const { leaseUntilMs, phase } = inspect(turnId!);
+      if (epoch && phase === 'running' && leaseUntilMs && Number(leaseUntilMs) <= Date.now())
+        throw new ConnectError('LEASE_EXPIRED', Code.FailedPrecondition);
       const ids = new Set();
       for (const item of records!) {
         const id = item.collection + ':' + item.id;

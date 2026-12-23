@@ -233,36 +233,49 @@ export async function expireTools(
   db: LobeChatDatabase,
   turnId: string,
   ids?: string[],
-  { mode = 'due', notice }: { mode?: ExpiryMode; notice?: string } = {},
+  {
+    mode = 'due',
+    notice,
+    outcome,
+  }: {
+    mode?: ExpiryMode;
+    notice?: string;
+    /** What a call that already runs reports instead of the usual notice. */
+    outcome?: (tool: ReturnType<typeof hydrate>) => Promise<string | undefined>;
+  } = {},
 ) {
   const store = records(db, turnId);
   const now = new Date();
   const owned = (await store.list<StoredTool>('tool', ids)).filter(
     ({ data }) => data.ownerTurn === turnId,
   );
-  const closed = owned
-    .filter(
-      ({ data: r }) =>
-        unresolved(r) &&
-        (!ids ||
-          mode === 'all' ||
-          (mode === 'wait' && r.status !== 'pending') ||
-          new Date(r.deadline) <= now),
-    )
-    .map((r) => {
+  const due = owned.filter(
+    ({ data: r }) =>
+      unresolved(r) &&
+      (!ids ||
+        mode === 'all' ||
+        (mode === 'wait' && r.status !== 'pending') ||
+        new Date(r.deadline) <= now),
+  );
+  const closed = await Promise.all(
+    due.map(async (r) => {
       const status: LoopActionStatus =
         r.data.status === 'claimed' ? 'unknown' : ids ? 'expired' : 'cancelled';
       return {
         ...r,
         data: {
           ...r.data,
-          blockedContent: status === 'unknown' ? notices.unknown : (notice ?? notices[status]),
+          blockedContent:
+            status === 'unknown'
+              ? ((await outcome?.(hydrate(r))) ?? notices.unknown)
+              : (notice ?? notices[status]),
           status,
           updatedAt: now,
           version: r.data.version + 1,
         },
       };
-    });
+    }),
+  );
   await store.mutate(
     closed.map(({ id, version, data }) => ({ collection: 'tool', id, version, data })),
   );

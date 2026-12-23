@@ -51,9 +51,6 @@ function failureMessage(state: LoopState, reason: string, context?: LoopContext)
     case 'budget': {
       return 'The agent reached its execution budget.';
     }
-    case 'deadline': {
-      return 'The agent reached its execution deadline.';
-    }
     case 'plan_changed': {
       return 'The execution settings changed during a model request.';
     }

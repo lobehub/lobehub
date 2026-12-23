@@ -13,6 +13,7 @@ import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/wor
 import { DEFAULT_SUB_AGENT_MAX_STEPS } from '../aiAgent/subAgentStepBudget';
 import { asAction, lockAction } from './actionState';
 import { lockChildApprovals } from './childApprovals';
+import { childDeadline } from './childLimits';
 import { childLinkSchema, type ChildSource } from './childTypes';
 import { changeTool } from './execution/toolRequests';
 import { appendCommand } from './inbox';
@@ -91,12 +92,7 @@ export async function childInvocation(
   if (!target || (args.inheritMessages && target !== row.agentId)) revoked();
   const depth = plan.budget.depth + 1;
   if (depth > Math.min(8, plan.budget.maxDepth)) revoked();
-  const deadlineMs = Math.min(
-    action.expiresAt.getTime(),
-    action.deadline.getTime(),
-    Number(plan.budget.deadlineMs),
-    action.dispatchedAt.getTime() + (args.timeout ?? 1_800_000),
-  );
+  const deadlineMs = Math.min(childDeadline(action), Number(plan.budget.deadlineMs));
   if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= Date.now()) fenced();
   await assertCanUseWorkspaceAgent({
     db,

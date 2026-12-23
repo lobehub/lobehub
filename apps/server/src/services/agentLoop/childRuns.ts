@@ -11,6 +11,7 @@ import { queueSubAgentSteer } from '../aiAgent/steerQueue/subAgent';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { makeReceipt, record } from './actions';
 import { decisionOwner, lockAction } from './actionState';
+import { limitNote } from './childLimits';
 import { childInvocation, sameScope } from './childPolicy';
 import type { ChildSource } from './childTypes';
 import { childCancelPrefix, childStartPrefix } from './delivery';
@@ -221,8 +222,15 @@ export async function deliverChild(
         row.id,
       );
     const [answer] = await parent.db
-      .select({ content: messages.content, metadata: messages.metadata })
+      .select({
+        content: messages.content,
+        createdAt: messages.createdAt,
+        iterationNo: sql<number>`coalesce((${messages.metadata}->'loopLink'->>'iterationNo')::int,1)`,
+        maxSteps: agentOperations.maxSteps,
+        metadata: messages.metadata,
+      })
       .from(messages)
+      .innerJoin(agentOperations, eq(agentOperations.id, row.id))
       .where(
         and(
           eq(messages.id, state.tailMessageId ?? state.assistantMessageId),
@@ -237,7 +245,8 @@ export async function deliverChild(
       parent,
       source,
       'completed',
-      text.length > 65536 ? text.slice(0, 65536) + '\n[Child answer truncated.]' : text,
+      (text.length > 65536 ? text.slice(0, 65536) + '\n[Child answer truncated.]' : text) +
+        limitNote(current, { ...answer, answeredAt: answer.createdAt }),
       row.id,
       row.threadId,
     );

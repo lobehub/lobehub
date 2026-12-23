@@ -24,7 +24,7 @@ import {
 import { finalizeAttempt } from './attempts';
 import { parkedContext, recentAttempts } from './contextAttempts';
 import { bindRuntime, connection, records } from './execution';
-import { registerRequest } from './execution/modelRequests';
+import { modelRequests, registerRequest } from './execution/modelRequests';
 import { releaseWait, waitRecord } from './execution/waits';
 import { submitCommand } from './inbox';
 import { drainOutbox } from './outbox';
@@ -600,6 +600,27 @@ describe('context attempt history', () => {
     expect(attempts[2].input).toBeUndefined();
     expect(attempts[2].output).toBeUndefined();
     expect(JSON.stringify(attempts)).not.toMatch(/private|request-/);
+  });
+  it('records what a request cost after its worker lost the turn', async () => {
+    await withLockedTurn(db, deployment, 'turn', (turn) => registerRequest(turn, row(1)));
+    const head = runtimeFixture.heads.get('turn')!;
+    head.leaseUntilMs = BigInt(Date.now() - 1);
+    const recorded = finalizeAttempt(
+      db,
+      create(StreamModelRequestSchema, {
+        turnId: 'turn',
+        attemptId: 'try-1',
+        requestKey: 'request-1',
+        epoch: head.epoch,
+      }),
+      'completed',
+      create(TokenUsageSchema, { totalTokens: 73n }),
+    );
+    setTimeout(() => testClaim('turn', head.generation, 'next', 'next', head.epoch + 1n), 800);
+    await recorded;
+    expect((await modelRequests(db, 'turn', ['try-1']))[0].usage).toMatchObject({
+      totalTokens: 73,
+    });
   });
   it('numbers attempts before clipping the window and preserves genuine zeros', async () => {
     await withLockedTurn(db, deployment, 'turn', async (turn) => {

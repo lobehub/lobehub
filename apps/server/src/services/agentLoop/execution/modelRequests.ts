@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { LoopAttemptTiming, ModelUsage } from '@lobechat/types';
 
@@ -92,6 +94,9 @@ export type Aggregate = {
 // lease. Verify the original attempt first. A retry under the current epoch
 // is scoped to these two evidence keys and cannot change the execution head,
 // begin another request, move the cursor or dispatch an action.
+/** How long a finished request waits for a worker to take over its turn. */
+const takeoverMs = 60_000;
+
 export async function completeRequest(
   db: LobeChatDatabase,
   keys: { turnId: string; attemptId: string; epoch: bigint; requestKey: string },
@@ -103,6 +108,8 @@ export async function completeRequest(
 ) {
   const { turnId, attemptId } = keys;
   let epoch = keys.epoch;
+  const abandonedAt = Date.now() + takeoverMs;
+  let waits = 0;
   for (let retry = 0; ; retry++) {
     const store = records(db, turnId, epoch);
     const [prior, previous] = await Promise.all([
@@ -180,6 +187,14 @@ export async function completeRequest(
         throw error;
       const current = await connection(db).dispatch.inspect({ turnId });
       if (!current.found) return;
+      // The worker of this request lost its lease and no other has taken the
+      // turn yet. Only the next owner can record what the provider charged.
+      const ownerless =
+        current.epoch === epoch && !!current.epoch && Number(current.leaseUntilMs) <= Date.now();
+      if (ownerless && Date.now() < abandonedAt) {
+        await delay(Math.min(100 * 2 ** waits++, 2000));
+        retry--;
+      }
       epoch = current.epoch;
       continue;
     }
