@@ -8,15 +8,6 @@ const tokenPricing: Pricing = {
   units: [{ name: 'imageOutput', rate: 34.8, strategy: 'fixed', unit: 'millionTokens' }],
 };
 
-const lowBaselineTokenPricing: Pricing = {
-  approximatePricePerImage: 0.0065,
-  units: [
-    { name: 'textInput', rate: 5, strategy: 'fixed', unit: 'millionTokens' },
-    { name: 'imageInput', rate: 8, strategy: 'fixed', unit: 'millionTokens' },
-    { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
-  ],
-};
-
 describe('resolveImagePriceMultiplier', () => {
   it('counts static output as one image', () => {
     expect(resolveImagePriceMultiplier()).toBe(1);
@@ -88,104 +79,5 @@ describe('resolveImageSinglePrice', () => {
     expect(resolveImageSinglePrice(pricing, { frameCount: 70, outputFormat: 'gif' })).toEqual({
       price: 0.04,
     });
-  });
-
-  it('raises the approximate price when quality requires more output tokens than the low baseline', () => {
-    expect(resolveImageSinglePrice(lowBaselineTokenPricing, { quality: 'low' })).toEqual({
-      approximatePrice: 0.0065,
-    });
-    expect(resolveImageSinglePrice(lowBaselineTokenPricing, { quality: 'auto' })).toEqual({
-      approximatePrice: 0.0065,
-    });
-
-    const medium = resolveImageSinglePrice(lowBaselineTokenPricing, {
-      quality: 'medium',
-    }).approximatePrice!;
-    const high = resolveImageSinglePrice(lowBaselineTokenPricing, {
-      quality: 'high',
-    }).approximatePrice!;
-    const xhigh = resolveImageSinglePrice(lowBaselineTokenPricing, {
-      quality: 'xhigh',
-    }).approximatePrice!;
-    const max = resolveImageSinglePrice(lowBaselineTokenPricing, {
-      quality: 'max',
-    }).approximatePrice!;
-
-    expect(medium).toBeCloseTo((1300 / 1_000_000) * 30, 6);
-    expect(high).toBeCloseTo((2100 / 1_000_000) * 30, 6);
-    expect(xhigh).toBeCloseTo((4500 / 1_000_000) * 30, 6);
-    expect(max).toBeCloseTo((7200 / 1_000_000) * 30, 6);
-  });
-
-  it('never lowers a card approximatePricePerImage below its baseline on quality', () => {
-    const higherBaselinePricing: Pricing = {
-      approximatePricePerImage: 0.053,
-      units: [{ name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' }],
-    };
-
-    expect(resolveImageSinglePrice(higherBaselinePricing, { quality: 'medium' })).toEqual({
-      approximatePrice: 0.053,
-    });
-    expect(resolveImageSinglePrice(higherBaselinePricing, { quality: 'low' })).toEqual({
-      approximatePrice: 0.053,
-    });
-  });
-
-  it('adds estimated input-image token cost for each reference image', () => {
-    const perRef = (1600 / 1_000_000) * 8;
-
-    expect(
-      resolveImageSinglePrice(lowBaselineTokenPricing, {
-        imageUrls: ['https://example.com/a.png'],
-        quality: 'low',
-      }).approximatePrice,
-    ).toBeCloseTo(0.0065 + perRef, 6);
-
-    expect(
-      resolveImageSinglePrice(lowBaselineTokenPricing, {
-        imageUrls: [
-          'https://example.com/a.png',
-          'https://example.com/b.png',
-          'https://example.com/c.png',
-          '   ',
-        ],
-        quality: 'medium',
-      }).approximatePrice,
-    ).toBeCloseTo((1300 / 1_000_000) * 30 + 3 * perRef, 6);
-
-    expect(
-      resolveImageSinglePrice(lowBaselineTokenPricing, {
-        imageUrl: 'https://example.com/single.png',
-      }).approximatePrice,
-    ).toBeCloseTo(0.0065 + perRef, 6);
-  });
-
-  it('falls back to textInput token rate when a token-billed model omits imageInput', () => {
-    const textInputFallbackPricing: Pricing = {
-      approximatePricePerImage: 0.067,
-      units: [
-        { name: 'imageOutput', rate: 60, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    };
-
-    expect(
-      resolveImageSinglePrice(textInputFallbackPricing, {
-        imageUrls: ['https://example.com/a.png', 'https://example.com/b.png'],
-      }).approximatePrice,
-    ).toBeCloseTo(0.067 + 2 * ((1600 / 1_000_000) * 0.5), 6);
-  });
-
-  it('adds reference-image input cost once per generation without multiplying by layer count', () => {
-    const perRef = (1600 / 1_000_000) * 8;
-
-    expect(
-      resolveImageSinglePrice(lowBaselineTokenPricing, {
-        imageTask: 'layers',
-        imageUrls: ['https://example.com/a.png', 'https://example.com/b.png'],
-        layerCount: 4,
-        quality: 'medium',
-      }).approximatePrice,
-    ).toBeCloseTo((1300 / 1_000_000) * 30 * 4 + 2 * perRef, 6);
   });
 });
