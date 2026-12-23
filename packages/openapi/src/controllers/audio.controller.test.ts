@@ -183,7 +183,7 @@ describe('AudioController.handleSpeech', () => {
     });
   });
 
-  it('reports a missing ElevenLabs key as a readable 502, not a silent 500', async () => {
+  it('reports a missing ElevenLabs key as a readable upstream_error, not a silent 500', async () => {
     synthesizeMock.mockRejectedValue(
       new TTSProviderError(
         'ElevenLabs API Key is incorrect or empty, please check your ElevenLabs API Key and try again. Set it in Settings → AI Providers → ElevenLabs, or in the server environment.',
@@ -193,7 +193,7 @@ describe('AudioController.handleSpeech', () => {
 
     const res = await speech({ input: 'hi', model: 'eleven_v4', provider: 'elevenlabs' });
 
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(500);
     expect((await res.json()).error).toMatchObject({
       code: 'InvalidProviderAPIKey',
       message: expect.stringContaining('ElevenLabs API Key is incorrect or empty'),
@@ -215,14 +215,14 @@ describe('AudioController.handleSpeech', () => {
     });
   });
 
-  it('surfaces upstream failures as 502 with a readable message', async () => {
+  it('surfaces upstream failures as a 500 upstream_error with a readable message', async () => {
     synthesizeMock.mockRejectedValue(
       new TTSProviderError('voice id not exist', 'ProviderBizError'),
     );
 
     const res = await speech({ input: 'hi', model: 'lobehub/speech-2.8-hd', voice: 'nope' });
 
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(500);
     expect((await res.json()).error).toMatchObject({
       code: 'ProviderBizError',
       message: 'voice id not exist',

@@ -43,21 +43,21 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ProviderNavKey.O
 
   const items = [
     {
-      icon: <Icon icon={BookOpenIcon} size={16} />,
+      icon: <Icon icon={BookOpenIcon} />,
       key: ProviderNavKey.Overview,
       label: t('providers.details.overview.title'),
     },
     ...(showGuideTab
       ? [
           {
-            icon: <Icon icon={BrainCircuitIcon} size={16} />,
+            icon: <Icon icon={BrainCircuitIcon} />,
             key: ProviderNavKey.Guide,
             label: t('providers.details.guide.title'),
           },
         ]
       : []),
     {
-      icon: <Icon icon={ListIcon} size={16} />,
+      icon: <Icon icon={ListIcon} />,
       key: ProviderNavKey.Related,
       label: t('providers.details.related.title'),
     },
@@ -95,7 +95,7 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ProviderNavKey.O
           target="_blank"
         >
           {t('mcp.details.nav.needHelp')}
-          <Icon icon={SquareArrowOutUpRight} size={12} />
+          <Icon icon={SquareArrowOutUpRight} />
         </a>
         {identifier && (
           <a
@@ -105,12 +105,12 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ProviderNavKey.O
             target="_blank"
           >
             {t('mcp.details.nav.viewSourceCode')}
-            <Icon icon={SquareArrowOutUpRight} size={12} />
+            <Icon icon={SquareArrowOutUpRight} />
           </a>
         )}
         <a {...stylex.props(styles.link)} href={GITHUB_ISSUES} rel="noreferrer" target="_blank">
           {t('mcp.details.nav.reportIssue')}
-          <Icon icon={SquareArrowOutUpRight} size={12} />
+          <Icon icon={SquareArrowOutUpRight} />
         </a>
       </Flexbox>
     </Flexbox>

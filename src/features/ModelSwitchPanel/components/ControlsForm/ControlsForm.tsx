@@ -99,6 +99,10 @@ const ControlsForm = memo<ControlsFormProps>(
     const config = chatConfigProp ?? storeConfig;
 
     const modelExtendParams = useAiInfraStore(aiModelSelectors.modelExtendParams(model, provider));
+    const imageResolutions = useAiInfraStore(
+      aiModelSelectors.modelChatImageResolutions(model, provider),
+      isEqual,
+    );
     const reasoningEffortSettings = useAiInfraStore(
       aiModelSelectors.modelReasoningEffortSettings(model, provider),
       isEqual,
@@ -179,16 +183,6 @@ const ControlsForm = memo<ControlsFormProps>(
         layout: 'horizontal',
         minWidth: undefined,
         name: 'enableReasoning',
-      },
-      {
-        children: <Switch disabled={disabled} size={'small'} />,
-        label: labelWithTooltip(
-          t('extendParams.preserveThinking.title'),
-          t('extendParams.preserveThinking.desc'),
-        ),
-        layout: 'horizontal',
-        minWidth: undefined,
-        name: 'preserveThinking',
       },
       {
         children: <Switch size={'small'} />,
@@ -305,7 +299,7 @@ const ControlsForm = memo<ControlsFormProps>(
         },
       },
       {
-        children: <ImageResolutionSlider />,
+        children: <ImageResolutionSlider levels={imageResolutions} />,
         label: t('extendParams.imageResolution.title'),
         layout: 'horizontal',
         minWidth: undefined,

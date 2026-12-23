@@ -145,7 +145,7 @@ const skillsExportRow = (id: string, path: string) => ({
   arguments: JSON.stringify({ filename: base(path), path }),
   createdAt: new Date(`2026-07-20T00:0${id.length}:00.000Z`),
   id,
-  identifier: 'lobe-skills',
+  identifier: 'builtin-skills',
   state: { fileId: `file-${id}`, filename: base(path), url: `https://f/${id}` },
   toolCallId: `tc-${id}`,
 });
@@ -211,6 +211,15 @@ beforeEach(() => {
 });
 
 describe('registerWorksForOperation', () => {
+  it('hands the loaded operation tree to the caller before the scan', async () => {
+    mockListPlugins.mockResolvedValue([]);
+    const onOperationTreeLoaded = vi.fn();
+
+    await registerWorksForOperation(baseParams, { onOperationTreeLoaded });
+
+    expect(onOperationTreeLoaded).toHaveBeenCalledWith([rootOp]);
+  });
+
   it('fills the cost of agent-written Works even when the run left no plugin records', async () => {
     mockListPlugins.mockResolvedValue([]);
 
@@ -274,7 +283,7 @@ describe('registerWorksForOperation', () => {
         arguments: JSON.stringify({ filename: 'contract.docx', path: '/tmp/lk/contract.docx' }),
         createdAt: new Date('2026-07-20T00:01:00.000Z'),
         id: 'a',
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         state: { fileId: 'file-x', filename: 'contract.docx', url: 'https://f/file-x' },
         toolCallId: 'tc-a',
       },
@@ -600,7 +609,7 @@ describe('registerWorksForOperation', () => {
     });
   });
 
-  it('registers a skill-generated entity artifact from its lobe-skills exportFile record', async () => {
+  it('registers a skill-generated entity artifact from its builtin-skills exportFile record', async () => {
     // A skill flow (e.g. the pptx skill) routes generation through the skills
     // tool: execScript builds the deck, and the skills exportFile — whose
     // state carries no `path` — is the only record with the artifact's location.
@@ -610,7 +619,7 @@ describe('registerWorksForOperation', () => {
         arguments: JSON.stringify({ script: 'node make_deck.mjs' }),
         createdAt: new Date('2026-07-20T00:01:00.000Z'),
         id: 'exec-1',
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         state: { exitCode: 0, success: true },
         toolCallId: 'tc-exec-1',
       },
@@ -626,12 +635,12 @@ describe('registerWorksForOperation', () => {
       filePath: '/workspace/deck.pptx',
       messageId: 'bb',
       title: 'deck.pptx',
-      toolIdentifier: 'lobe-skills',
+      toolIdentifier: 'builtin-skills',
       toolName: 'exportFile',
     });
   });
 
-  it('ignores failed, stateless, and non-entity lobe-skills exportFile records', async () => {
+  it('ignores failed, stateless, and non-entity builtin-skills exportFile records', async () => {
     mockListPlugins.mockResolvedValue([
       skillsExportRow('a', '/workspace/notes.txt'),
       { ...skillsExportRow('bb', '/workspace/bad.pptx'), error: 'export boom' },
@@ -676,7 +685,7 @@ describe('registerWorksForOperation', () => {
         },
       ],
       [
-        'lobe-skills',
+        'builtin-skills',
         {
           ...skillsExportRow('bb', '/workspace/report.docx'),
           state: {

@@ -108,6 +108,8 @@ export interface SandboxServiceOptions extends SandboxSessionContext {
 
 export interface SandboxProviderCapabilities {
   backgroundCommands: boolean;
+  // A status check must not consume output the agent has not read yet.
+  commandOutputPeek?: boolean;
   exportFile: boolean;
   files: boolean;
   languages: string[];
@@ -155,10 +157,13 @@ export interface SandboxProviderFileExportResult {
 }
 
 export interface SandboxCommandResult {
-  exitCode: number;
+  /** Undefined while the command is still running. */
+  exitCode?: number;
   output: string;
   /** The provider recreated the workspace before executing this command. */
   sessionExpiredAndRecreated?: boolean;
+  /** Handle for polling a still-running command with `getCommandOutput`. */
+  shellId?: string;
   stderr?: string;
   success: boolean;
 }

@@ -15,6 +15,7 @@ import {
 import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 
 import {
@@ -270,7 +271,7 @@ const DecisionGraph = memo<DecisionGraphProps>(({ model, result, root }) => {
         <div ref={rootRef} {...stylex.props(styles.card, styles.cardRoot)}>
           <Flexbox horizontal align={'flex-start'} gap={10}>
             <span {...stylex.props(styles.chip)}>
-              <Icon icon={GitBranch} size={14} />
+              <Icon icon={GitBranch} size={ICON_SIZE.sm} />
             </span>
             <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
               {hasContext ? (
@@ -331,7 +332,7 @@ const DecisionGraph = memo<DecisionGraphProps>(({ model, result, root }) => {
               <Flexbox horizontal align={'flex-start'} gap={10}>
                 {/* A radio that fills in when picked: the state reads before the label does. */}
                 <span {...stylex.props(styles.marker, chosen && styles.markerChosen)}>
-                  {chosen && <Icon icon={Check} size={10} style={{ strokeWidth: 3 }} />}
+                  {chosen && <Icon icon={Check} size={ICON_SIZE.xxs} style={{ strokeWidth: 3 }} />}
                 </span>
                 <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                   <Flexbox horizontal align={'center'} gap={8} style={{ rowGap: 2 }} wrap={'wrap'}>
@@ -339,8 +340,13 @@ const DecisionGraph = memo<DecisionGraphProps>(({ model, result, root }) => {
                       {option.label}
                     </Text>
                     {option.recommended && (
-                      <Flexbox horizontal align={'center'} gap={3} style={{ flex: 'none' }}>
-                        <Icon color={vars.colorTextTertiary} icon={Sparkles} size={12} />
+                      <Flexbox
+                        horizontal
+                        align={'center'}
+                        gap={3}
+                        style={{ flex: 'none', fontSize: 12 }}
+                      >
+                        <Icon color={vars.colorTextTertiary} icon={Sparkles} />
                         <Text fontSize={12} style={{ color: 'var(--lobe-color-text-tertiary)' }}>
                           {t('goalProcess.decisions.recommended')}
                         </Text>
@@ -378,7 +384,7 @@ const DecisionGraph = memo<DecisionGraphProps>(({ model, result, root }) => {
                       model.result.effect === 'fail' && styles.chipError,
                     )}
                   >
-                    <Icon icon={EFFECT_ICON[model.result.effect]} size={14} />
+                    <Icon icon={EFFECT_ICON[model.result.effect]} size={ICON_SIZE.sm} />
                   </span>
                   <Text style={{ wordBreak: 'break-word' }} weight={600}>
                     {result.effectLabel[model.result.effect]}

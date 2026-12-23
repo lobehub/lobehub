@@ -6,10 +6,15 @@ import type { QueuedMessage } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 
 import { watchSteerRestart } from '../../lifecycle/steerRestart';
-import { createLocalSteer, startLocalSteer, supportsLocalSteer } from './localSteer';
+import {
+  createLocalSteer,
+  startLocalSteer,
+  supportsLocalSteer,
+  withdrawLocalSteer,
+} from './localSteer';
 
 vi.mock('@/services/electron/heterogeneousAgent', () => ({
-  heterogeneousAgentService: { steerSession: vi.fn() },
+  heterogeneousAgentService: { cancelSteer: vi.fn(), steerSession: vi.fn() },
 }));
 vi.mock('@/services/message', () => ({ messageService: { createMessage: vi.fn() } }));
 const mode = vi.hoisted(() => ({ value: 'steer' as 'queue' | 'steer' }));
@@ -29,7 +34,12 @@ const queued = (
 });
 
 /** A store with just the queue and the calls the steer makes, notifying on queue changes. */
-const createHarness = (messages: QueuedMessage[], waiting = false, ready = { value: true }) => {
+const createHarness = (
+  messages: QueuedMessage[],
+  waiting = false,
+  ready = { value: true },
+  canWithdraw = false,
+) => {
   let queue = [...messages];
   const listeners = new Set<() => void>();
   const setQueue = (next: QueuedMessage[]) => {
@@ -61,6 +71,7 @@ const createHarness = (messages: QueuedMessage[], waiting = false, ready = { val
   let spine = 'assistant-1';
   const rows = { add: vi.fn(), ensureParentPersisted: vi.fn(async () => {}) };
   const steer = createLocalSteer({
+    canWithdraw,
     context: { agentId: 'agent-1', threadId: null, topicId: 'topic-1' },
     contextKey: 'key',
     get: () => store,
@@ -91,6 +102,7 @@ describe('supportsLocalSteer', () => {
   it.each([
     ['claude-code', {}, true],
     ['pi', {}, true],
+    ['devin', {}, true],
     ['codex', { codexAppServer: true }, true],
     ['codex', {}, false],
     ['copilot', {}, false],
@@ -130,6 +142,47 @@ describe('createLocalSteer', () => {
     // The answer opens under the steer message.
     expect(h.getSpine()).toBe(messageId);
     expect(h.getQueue().map((m) => m.id)).toEqual(['q3']);
+  });
+
+  it('takes back a written steer Claude Code has not read, and steers what queues next', async () => {
+    const h = createHarness([queued('q1', 'first')], false, { value: true }, true);
+    await vi.waitFor(() => expect(h.getQueue()[0]).toMatchObject({ localSteerWithdrawable: true }));
+    const { messageId } = steerCall()!;
+    vi.mocked(heterogeneousAgentService.cancelSteer).mockResolvedValue({ status: 'cancelled' });
+
+    await expect(withdrawLocalSteer(messageId)).resolves.toBe(true);
+    expect(heterogeneousAgentService.cancelSteer).toHaveBeenCalledWith({
+      messageId,
+      sessionId: 'ipc-1',
+    });
+    expect(h.getQueue()).toEqual([]);
+    await expect(h.steer.confirm({ uuid: messageId })).resolves.toBe(false);
+
+    h.setQueue([queued('q2', 'second')]);
+    await vi.waitFor(() => expect(steerCall()).toMatchObject({ prompt: 'second' }));
+  });
+
+  it('keeps a steer Claude Code already read', async () => {
+    const h = createHarness([queued('q1', 'first')], false, { value: true }, true);
+    await vi.waitFor(() => expect(h.getQueue()[0]).toMatchObject({ localSteerWithdrawable: true }));
+    const { messageId } = steerCall()!;
+    vi.mocked(heterogeneousAgentService.cancelSteer).mockResolvedValue({ status: 'read' });
+
+    await expect(withdrawLocalSteer(messageId)).resolves.toBe(false);
+    expect(h.getQueue().map((m) => m.id)).toEqual([messageId]);
+    await expect(h.steer.confirm({ uuid: messageId })).resolves.toBe(true);
+    await expect(withdrawLocalSteer(messageId)).resolves.toBe(false);
+  });
+
+  it('offers no take-back for an agent that cannot drop a written steer', async () => {
+    const h = createHarness([queued('q1', 'first')]);
+    await vi.waitFor(() => expect(heterogeneousAgentService.steerSession).toHaveBeenCalled());
+    const { messageId } = steerCall()!;
+    await vi.waitFor(() => expect(h.getQueue()[0].localSteer).toBe('delivering'));
+
+    expect(h.getQueue()[0].localSteerWithdrawable).toBeUndefined();
+    await expect(withdrawLocalSteer(messageId)).resolves.toBe(false);
+    expect(heterogeneousAgentService.cancelSteer).not.toHaveBeenCalled();
   });
 
   it('takes a confirmation that arrives before the write is answered', async () => {

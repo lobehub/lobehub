@@ -35,7 +35,7 @@ export const openChangelogModal = () =>
         }}
       >
         {t('changelog', { ns: 'common' })}
-        <ArrowUpRightIcon size={16} />
+        <ArrowUpRightIcon size="1em" />
       </a>
     ),
     width: 800,

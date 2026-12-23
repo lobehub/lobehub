@@ -1,12 +1,13 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
-import { ToolDispatchRefusedError } from '@lobechat/mecha';
+import { getToolCredentialKeys, ToolDispatchRefusedError } from '@lobechat/mecha';
 import { DEFAULT_TOOL_RESULT_MAX_LENGTH, truncateToolResult } from '@lobechat/prompts/toolResult';
 import {
   type ChatToolPayload,
   connectorIdentifierCandidates,
   type DeviceClient,
 } from '@lobechat/types';
+import { checkToolArguments } from '@lobechat/utils';
 import {
   connectorDeviceBinding,
   isDeviceOnlyMcpEndpoint,
@@ -219,6 +220,7 @@ export class ToolExecutionService {
           topicId: context.topicId,
           identifier,
           apiName,
+          credentialKeys: getToolCredentialKeys(payload),
           expectedBinding: context.executionBinding,
           expectedDeviceId: context.activeDeviceId,
           grantedToolIds: context.grantedToolIds,
@@ -356,6 +358,20 @@ export class ToolExecutionService {
     let args = payload.arguments;
 
     log('Executing MCP tool: %s:%s', identifier, apiName);
+
+    // Same guard as the builtin executor. MCPService parses arguments strictly
+    // and sends `tools/call` without `arguments` when parsing fails, so a call
+    // cut off mid-arguments would otherwise run with its defaults (or fail on a
+    // missing required field) and the model would never learn why.
+    const argsError = checkToolArguments(args);
+    if (argsError) {
+      log('Rejected invalid MCP arguments for %s:%s (%s)', identifier, apiName, argsError.code);
+      return {
+        content: argsError.content,
+        error: { code: argsError.code, message: argsError.message },
+        success: false,
+      };
+    }
 
     // Get the manifest from context
     const manifest = context.toolManifestMap[identifier];
@@ -638,10 +654,15 @@ export class ToolExecutionService {
         argsStr: args,
         clientParams: mcpParams,
         mcpApps: await isMcpAppsEnabled(context.userId),
+        // A connector's session is keyed by the connector's workspace, as its
+        // MCP App view calls (`connector/exec`) are, so they reach this session.
+        owner: {
+          userId: context.userId,
+          workspaceId: relayConnector ? relayConnector.workspaceId : context.workspaceId,
+        },
         processContentBlocks: createRunMcpMediaProcessor(context),
         toolName: apiName,
         elicitation: {
-          scope: JSON.stringify([context.userId, context.workspaceId]),
           signal: context.abortSignal
             ? AbortSignal.any([
                 context.abortSignal,
@@ -876,7 +897,7 @@ export class ToolExecutionService {
     const mcpApps =
       relaysView &&
       (await isMcpAppsEnabled(context.userId)) &&
-      (await resolveMcpDeviceFeatures(context.userId!, target)).includes('apps');
+      !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
       context.operationId && context.assistantMessageId

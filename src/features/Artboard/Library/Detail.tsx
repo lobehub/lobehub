@@ -9,6 +9,7 @@ import { CopyIcon, FrameIcon, GlobeIcon, LockIcon, MessageSquareIcon } from 'luc
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useClientDataSWR } from '@/libs/swr';
 import { artboardService } from '@/services/artboard';
@@ -221,7 +222,7 @@ const Detail = memo<DetailProps>(({ item, onChanged }) => {
     return (
       <aside {...stylex.props(styles.panel)}>
         <div {...stylex.props(styles.empty)}>
-          <Icon icon={FrameIcon} size={24} />
+          <Icon icon={FrameIcon} size={ICON_SIZE.xxl} />
           {t('docs.artboards.detail.empty')}
         </div>
       </aside>

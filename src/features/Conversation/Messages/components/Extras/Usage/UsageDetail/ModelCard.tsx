@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
@@ -53,7 +54,7 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName, hi
         justify={'space-between'}
       >
         <Flexbox horizontal align={'center'} gap={8}>
-          <ModelIcon model={id} size={22} />
+          <ModelIcon model={id} size={ICON_SIZE.xl} />
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} style={{ lineHeight: '12px' }}>
               {displayName || id}

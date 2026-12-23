@@ -109,7 +109,7 @@ const fixture = async () => {
       maxSteps: 24,
       model: 'fixture',
       provider: 'fixture',
-      chatConfig: { reasoning_effort: 'high' },
+      chatConfig: { reasoningEffort: 'high' },
     },
     datasetId: dataset.id,
   });

@@ -1,8 +1,4 @@
-import type {
-  AiModelReasoningConfig,
-  AiModelReasoningEffortSettings,
-  ModelAbilities,
-} from 'model-bank';
+import type { AiModelChatConfig, AiModelReasoningEffortSettings, ModelAbilities } from 'model-bank';
 
 /** The subset of a model card the model-parameter rules read (bundled bank or user-enabled list). */
 export interface ModelCardFacts {
@@ -12,6 +8,8 @@ export interface ModelCardFacts {
   displayName?: string | null;
   extendParams?: string[] | null;
   id: string;
+  /** Chat image resolutions the card lists (`parameters.resolution.enum`); absent means 1K / 2K / 4K. */
+  imageResolutions?: string[] | null;
   knowledgeCutoff?: string | null;
   /** Largest output the card declares; the server runtime caps a step's default `max_tokens` from it. */
   maxOutput?: number | null;
@@ -59,7 +57,7 @@ export interface FrozenModelFacts {
   /** The model the facts were read for; a mismatch (e.g. a compression model) means resolve live. */
   model: string;
   provider: string;
-  /** Absent when the model cannot consume reasoning params at all. */
-  reasoningConfig?: AiModelReasoningConfig;
+  /** Absent when the model consumes none of the user's per-model chat settings. */
+  reasoningConfig?: AiModelChatConfig;
   userModelRow?: UserModelRowFacts;
 }

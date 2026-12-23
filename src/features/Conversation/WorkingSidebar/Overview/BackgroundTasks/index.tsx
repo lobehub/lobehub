@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktop } from '@lobechat/const';
 import { Button, Flexbox } from '@lobehub/ui';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +9,7 @@ import { highlightMessageWhenScrollSettles } from '@/features/Portal/TopicCommen
 import { useChatStore } from '@/store/chat';
 import { displayMessageSelectors } from '@/store/chat/selectors';
 import { getLocalBackgroundTaskStopper } from '@/store/chat/slices/agentRun/actions/transports/hetero/backgroundTasks';
+import { useElectronStore } from '@/store/electron';
 
 import { SectionHeader } from '../SectionHeader';
 import { sectionProps } from '../sectionStyles';
@@ -19,7 +21,9 @@ import {
   resolveStopRoute,
 } from './backgroundTaskList';
 import { BackgroundTaskRow } from './BackgroundTaskRow';
+import { resolveShellTaskTarget } from './shellTaskList';
 import { useBackgroundTasks } from './useBackgroundTasks';
+import { useShellSettledBroadcast } from './useShellTaskWatch';
 
 interface BackgroundTasksSectionProps {
   afterBreak?: boolean;
@@ -41,8 +45,9 @@ const locate = ({ toolCallId }: BackgroundTaskItem) => {
 };
 
 /**
- * Background tasks a Claude Code run started (`run_in_background` Bash,
- * Monitor). Running ones all show; finished ones fold to the most recent few.
+ * Background tasks: what a Claude Code run started (`run_in_background` Bash,
+ * Monitor) and builtin `runCommand` calls still running on a device or in the
+ * sandbox. Running ones all show; finished ones fold to the most recent few.
  */
 export const BackgroundTasksSection = ({
   afterBreak,
@@ -53,6 +58,9 @@ export const BackgroundTasksSection = ({
   const { items, liveOperations } = useBackgroundTasks();
   const [showAllFinished, setShowAllFinished] = useState(false);
   const openLocalFile = useChatStore((s) => s.openLocalFile);
+  const topicId = useChatStore((s) => s.activeTopicId);
+  const localDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
+  useShellSettledBroadcast(items, { isDesktop, localDeviceId });
 
   const viewOutput = useCallback(
     (path: string) =>
@@ -69,19 +77,30 @@ export const BackgroundTasksSection = ({
 
   const { finished, hiddenCount, running } = groupBackgroundTasks(items, showAllFinished);
 
-  const renderRow = (item: BackgroundTaskItem) => (
-    <BackgroundTaskRow
-      item={item}
-      key={item.messageId}
-      stopRoute={resolveStopRoute(
-        liveOperations,
-        item.task.operationId,
-        !!item.task.operationId && !!getLocalBackgroundTaskStopper(item.task.operationId),
-      )}
-      onLocate={locate}
-      onViewOutput={outputReadable ? viewOutput : undefined}
-    />
-  );
+  const renderRow = (item: BackgroundTaskItem) => {
+    const shellTarget = item.shell
+      ? resolveShellTaskTarget(item.shell, { isDesktop, localDeviceId })
+      : undefined;
+    const stopRoute = item.shell
+      ? shellTarget && 'shell'
+      : resolveStopRoute(
+          liveOperations,
+          item.task.operationId,
+          !!item.task.operationId && !!getLocalBackgroundTaskStopper(item.task.operationId),
+        );
+
+    return (
+      <BackgroundTaskRow
+        item={item}
+        key={item.messageId}
+        shellTarget={shellTarget}
+        stopRoute={stopRoute}
+        topicId={topicId}
+        onLocate={locate}
+        onViewOutput={outputReadable ? viewOutput : undefined}
+      />
+    );
+  };
 
   return (
     <Flexbox {...sectionProps(afterBreak)}>

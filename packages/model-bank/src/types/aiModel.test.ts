@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AiModelChatConfigWriteSchema,
   AiModelReasoningConfigSchema,
   AiModelReasoningConfigWriteSchema,
   AiModelSettingsWriteSchema,
@@ -45,6 +46,15 @@ describe('released-client write schemas', () => {
     expect(AiModelReasoningConfigWriteSchema.safeParse({ reasoningEffort: 'ultra' }).success).toBe(
       false,
     );
+  });
+
+  it('accepts preserveThinking on a model write next to the reasoning picks', () => {
+    const value = { gpt5_6ReasoningEffort: 'max', preserveThinking: false };
+    expect(AiModelChatConfigWriteSchema.parse(value)).toEqual(value);
+    // A topic pin shares the reasoning schema and must not carry it.
+    expect(AiModelReasoningConfigWriteSchema.parse(value)).toEqual({
+      gpt5_6ReasoningEffort: 'max',
+    });
   });
 
   it('accepts legacy effort extend params and moves them to settings.reasoningEffort', () => {

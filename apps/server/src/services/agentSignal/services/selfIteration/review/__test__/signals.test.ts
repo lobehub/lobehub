@@ -48,9 +48,14 @@ describe('deriveSelfReviewSignals', () => {
 
   /**
    * @example
-   * Tool activity by itself is telemetry only and should stay weak.
+   * A repeated tool is a reusable workflow in proportion to how many topics repeat it: one
+   * topic stays weak (an idea), two are medium, three or more are strong.
    */
-  it('keeps frequent tool usage weak when there is no document feedback or receipt support', () => {
+  it.each([
+    [['topic-1'], 'weak'],
+    [['topic-1', 'topic-2'], 'medium'],
+    [['topic-1', 'topic-2', 'topic-3'], 'strong'],
+  ] as const)('grades frequent tool usage in %j as %s', (topicIds, strength) => {
     expect(
       deriveSelfReviewSignals({
         documentActivity: createEmptyDocumentActivityForTest(),
@@ -64,17 +69,12 @@ describe('deriveSelfReviewSignals', () => {
             messageIds: ['msg-1', 'msg-2', 'msg-3'],
             sampleArgs: [],
             sampleErrors: [],
-            topicIds: ['topic-1', 'topic-2'],
+            topicIds: [...topicIds],
             totalCount: 3,
           },
         ],
       }),
-    ).toContainEqual(
-      expect.objectContaining({
-        kind: 'frequent_tool_workflow',
-        strength: 'weak',
-      }),
-    );
+    ).toContainEqual(expect.objectContaining({ kind: 'frequent_tool_workflow', strength }));
   });
 
   /**

@@ -8,6 +8,7 @@ import { ImagePlus, X } from 'lucide-react';
 import { type ClipboardEvent, memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 /** 10MB — a screenshot, not a video; keeps the reject payload light. */
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 
@@ -201,7 +202,7 @@ export const AttachmentStrip = memo<AttachmentStripProps>(
                 {...stylex.props(styles.remove)}
                 onClick={() => onRemove(attachment.id)}
               >
-                <Icon icon={X} size={12} />
+                <Icon icon={X} size={ICON_SIZE.xs} />
               </button>
             )}
           </div>

@@ -2,6 +2,8 @@ import type { GoalTickOutcome, GoalTickResult } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  clearSweepBackoff: vi.fn(),
+  recordIdleSweep: vi.fn(),
   createStore: vi.fn(function () {
     return null as unknown;
   }),
@@ -22,6 +24,11 @@ vi.mock('@/database/server', () => ({
 vi.mock('./index', () => ({
   GoalService: vi.fn(function () {
     return { status: mocks.status, tick: mocks.tick };
+  }),
+}));
+vi.mock('@/database/models/goal', () => ({
+  GoalModel: vi.fn(function () {
+    return { clearSweepBackoff: mocks.clearSweepBackoff, recordIdleSweep: mocks.recordIdleSweep };
   }),
 }));
 vi.mock('./traceStore', () => ({ createDefaultGoalTraceStore: mocks.createStore }));
@@ -136,6 +143,81 @@ describe('advanceGoal', () => {
     await advanceGoal({ goalId: 'goal-1', userId: 'owner-9', workspaceId: 'ws-3' });
 
     expect(GoalService).toHaveBeenCalledWith(expect.anything(), 'owner-9', 'ws-3');
+  });
+});
+
+describe('advanceGoal sweep backoff', () => {
+  beforeEach(() => {
+    mocks.tick.mockReset();
+    mocks.recordIdleSweep.mockReset();
+    mocks.clearSweepBackoff.mockReset();
+  });
+
+  const observed =
+    (outcome: GoalTickOutcome, effects: { type: string }[] = []) =>
+    async (_goalId: string, options: any) => {
+      options?.onDecision?.({ effects });
+      return tickResult(outcome);
+    };
+  const sweep = () => advanceGoal({ goalId: 'goal-1', trigger: 'sweep', userId: 'user-1' });
+
+  it('backs the sweep off a goal it found with nothing to do', async () => {
+    mocks.tick.mockImplementation(observed('no_progress'));
+
+    await sweep();
+
+    expect(mocks.recordIdleSweep).toHaveBeenCalledWith('goal-1');
+    expect(mocks.clearSweepBackoff).not.toHaveBeenCalled();
+  });
+
+  it('clears the backoff when the sweep did something', async () => {
+    mocks.tick
+      .mockImplementationOnce(observed('advanced', [{ type: 'released_claim' }]))
+      .mockImplementationOnce(observed('no_progress'));
+
+    await sweep();
+
+    expect(mocks.recordIdleSweep).not.toHaveBeenCalled();
+    expect(mocks.clearSweepBackoff).toHaveBeenCalledWith('goal-1');
+  });
+
+  it('never backs off a goal waiting on the clock, which the sweep is there to notice', async () => {
+    // A Task still inside its lease or an offline device reports
+    // `waiting_external` with no effect; once the lease runs out, only the
+    // sweep reclaims it.
+    mocks.tick.mockImplementation(observed('waiting_external'));
+
+    await sweep();
+
+    expect(mocks.recordIdleSweep).not.toHaveBeenCalled();
+    expect(mocks.clearSweepBackoff).toHaveBeenCalledWith('goal-1');
+  });
+
+  it('never backs off a goal whose tick did not report a decision', async () => {
+    // A managed goal's planner turn returns without an observation; it may be
+    // doing work the sweep cannot see.
+    mocks.tick.mockResolvedValue(tickResult('waiting_external'));
+
+    await sweep();
+
+    expect(mocks.recordIdleSweep).not.toHaveBeenCalled();
+    expect(mocks.clearSweepBackoff).toHaveBeenCalledWith('goal-1');
+  });
+
+  it('lets any event-driven advance bring the sweep back at once', async () => {
+    mocks.tick.mockImplementation(observed('no_progress'));
+
+    await advanceGoal({ goalId: 'goal-1', trigger: 'settle', userId: 'user-1' });
+
+    expect(mocks.recordIdleSweep).not.toHaveBeenCalled();
+    expect(mocks.clearSweepBackoff).toHaveBeenCalledWith('goal-1');
+  });
+
+  it('does not let a failed backoff write fail the advance', async () => {
+    mocks.tick.mockImplementation(observed('no_progress'));
+    mocks.recordIdleSweep.mockRejectedValue(new Error('db down'));
+
+    await expect(sweep()).resolves.toMatchObject({ result: { outcome: 'no_progress' } });
   });
 });
 

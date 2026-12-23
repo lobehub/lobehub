@@ -55,6 +55,7 @@ const styles = stylex.create({
     gap: 8,
     alignItems: 'center',
     minWidth: 0,
+    fontSize: 12,
   },
   author: {
     overflow: 'hidden',
@@ -246,7 +247,7 @@ export const VideoEvidenceDiscussion = ({
                                   count: messages,
                                 })}
                               >
-                                <Icon icon={MessageSquare} size={12} />
+                                <Icon icon={MessageSquare} />
                                 {messages}
                               </span>
                             )}
@@ -255,13 +256,12 @@ export const VideoEvidenceDiscussion = ({
                                 {...stylex.props(styles.meta)}
                                 title={t('acceptance.comments.resolved')}
                               >
-                                <Icon icon={CheckCircle2} size={14} />
+                                <Icon icon={CheckCircle2} />
                               </span>
                             )}
                             <Icon
                               {...stylex.props(styles.chevron, isOpen && styles.chevronOpen)}
                               icon={ChevronRight}
-                              size={14}
                             />
                           </span>
                           {/* Open, the thread below says it in full. */}

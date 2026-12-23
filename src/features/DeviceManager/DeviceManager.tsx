@@ -37,6 +37,7 @@ import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCr
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import SettingsPageActions, {
   SettingsPageActionsContext,
 } from '@/features/Settings/features/SettingsPageActions';
@@ -48,6 +49,7 @@ import { densityVars } from '@/styles/densityVars';
 import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
+import OwnDeviceQuotaBar from './OwnDeviceQuotaBar';
 import { DeviceGridSkeleton } from './Skeleton';
 import { useDeviceListFilter } from './useDeviceListFilter';
 
@@ -219,7 +221,7 @@ const ConnectOption = memo<ConnectOptionProps>(({ icon, title, desc, badge, onCl
     }}
   >
     <span className={styles.optionIcon}>
-      <Icon icon={icon} size={20} />
+      <Icon icon={icon} size={ICON_SIZE.xl} />
     </span>
     <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
       <Flexbox horizontal align={'center'} gap={8}>
@@ -230,7 +232,11 @@ const ConnectOption = memo<ConnectOptionProps>(({ icon, title, desc, badge, onCl
         {desc}
       </Text>
     </Flexbox>
-    <Icon icon={ChevronRightIcon} size={16} style={{ color: cssVar.colorTextQuaternary }} />
+    <Icon
+      icon={ChevronRightIcon}
+      size={ICON_SIZE.md}
+      style={{ color: cssVar.colorTextQuaternary }}
+    />
   </Flexbox>
 ));
 
@@ -262,7 +268,7 @@ const Capabilities = memo(() => {
         {items.map((cap) => (
           <Flexbox className={styles.capabilityCard} gap={12} key={cap.title}>
             <span className={styles.capabilityIcon}>
-              <Icon icon={cap.icon} size={18} />
+              <Icon icon={cap.icon} size={ICON_SIZE.lg} />
             </span>
             <Flexbox gap={4}>
               <Text weight={500}>{cap.title}</Text>
@@ -372,7 +378,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           >
             <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 220 }}>
               <span className={styles.optionIcon}>
-                <Icon icon={TerminalIcon} size={20} />
+                <Icon icon={TerminalIcon} size={ICON_SIZE.xl} />
               </span>
               <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
                 <Text weight={500}>{t('devices.empty.methodCli.title')}</Text>
@@ -417,7 +423,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       <Flexbox className={styles.emptyCard}>
         <Flexbox align={'center'} className={styles.emptyHero} gap={12}>
           <span className={styles.heroIcon}>
-            <Icon icon={isWorkspace ? ServerIcon : MonitorDownIcon} size={28} />
+            <Icon icon={isWorkspace ? ServerIcon : MonitorDownIcon} size={ICON_DISPLAY_SIZE.xs} />
           </span>
           <Text fontSize={18} weight={600}>
             {t(isWorkspace ? 'workspaceSetting.devices.heroTitle' : 'devices.empty.title')}
@@ -697,6 +703,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <Flexbox gap={16}>
       {toolbarSlot}
       {inSettingsFrame && tabs}
+      <OwnDeviceQuotaBar
+        listedCount={devices.length}
+        scope={isWorkspace ? 'workspace' : 'personal'}
+      />
       {list}
     </Flexbox>
   );

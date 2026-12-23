@@ -12,6 +12,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useProviderName } from '@/hooks/useProviderName';
 import { aiProviderService } from '@/services/aiProvider';
@@ -242,7 +243,7 @@ const Checker = memo<ConnectionCheckerProps>(
             optionRender={({ value }) => {
               return (
                 <Flexbox horizontal align={'center'} gap={6}>
-                  <ModelIcon model={value as string} size={20} />
+                  <ModelIcon model={value as string} size={ICON_SIZE.xl} />
                   {value}
                 </Flexbox>
               );

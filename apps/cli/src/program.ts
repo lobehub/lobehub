@@ -8,6 +8,7 @@ import { registerArtboardCommand } from './commands/artboard';
 import { registerArtifactCommand } from './commands/artifact';
 import { registerAutomationCommand } from './commands/automation';
 import { registerBotCommand } from './commands/bot';
+import { registerBriefCommand } from './commands/brief';
 import { registerCardCommand } from './commands/card';
 import { registerChannelCommand } from './commands/channel';
 import { registerCompletionCommand } from './commands/completion';
@@ -29,6 +30,7 @@ import { registerKbCommand } from './commands/kb';
 import { registerLoginCommand } from './commands/login';
 import { registerLogoutCommand } from './commands/logout';
 import { registerManCommand } from './commands/man';
+import { registerMarketCommand } from './commands/market';
 import { registerMeetingCommand } from './commands/meeting';
 import { registerMemoryCommand } from './commands/memory';
 import { registerMessageCommand } from './commands/message';
@@ -47,6 +49,7 @@ import { registerSessionGroupCommand } from './commands/session-group';
 import { registerSkillCommand } from './commands/skill';
 import { registerStatusCommand } from './commands/status';
 import { registerTaskCommand } from './commands/task';
+import { registerTermCommand } from './commands/term';
 import { registerThreadCommand } from './commands/thread';
 import { registerTopicCommand } from './commands/topic';
 import { registerTraceCommand } from './commands/trace';
@@ -63,8 +66,8 @@ import { executeToolCall } from './tools';
 export function createProgram() {
   const program = createBaseProgram();
 
-  const internalToolWorker = program
-    .command('tool-worker')
+  program
+    .command('tool-worker', { hidden: true })
     .description('Internal command for isolated tool execution')
     .requiredOption('--api <name>')
     .requiredOption('--args-b64 <value>')
@@ -82,7 +85,6 @@ export function createProgram() {
       );
       process.stdout.write(JSON.stringify(result));
     });
-  internalToolWorker.helpInformation = () => '';
 
   registerLoginCommand(program);
   registerLogoutCommand(program);
@@ -105,6 +107,7 @@ export function createProgram() {
   registerAgentSignalCommand(program);
   registerAppCommand(program);
   registerBotCommand(program);
+  registerBriefCommand(program);
   registerArtboardCommand(program);
   registerChannelCommand(program);
   registerInboxCommand(program);
@@ -118,6 +121,7 @@ export function createProgram() {
   registerSkillCommand(program);
   registerSessionGroupCommand(program);
   registerTaskCommand(program);
+  registerTermCommand(program);
   registerThreadCommand(program);
   registerTopicCommand(program);
   registerWorkCommand(program);
@@ -132,6 +136,7 @@ export function createProgram() {
   registerWidgetCommand(program);
   registerLegacyPluginCommand(program);
   registerConnectorCommand(program);
+  registerMarketCommand(program);
   registerVaultCommand(program);
   registerWebhookCommand(program);
   registerAutomationCommand(program);
@@ -145,7 +150,9 @@ export function createProgram() {
   registerMigrateCommand(program);
   registerUpdateCommand(program);
 
-  return program;
+  // Only the root owns the CLI version. Enable this after registration so
+  // existing subcommands retain their own option parsing conventions.
+  return program.enablePositionalOptions();
 }
 
 export { cliPackageName, cliVersion } from './pkg';

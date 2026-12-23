@@ -149,28 +149,28 @@ const AgentOwnDeviceRow = ({
           {provider && <Tag size="small">{provider}</Tag>}
           {!ownDevice.sandboxFallback && <Tag size="small">{t('settings.agentDeviceOnly')}</Tag>}
         </Flexbox>
-        <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
+        <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12, minWidth: 0 }}>
           <span style={{ display: 'flex', flex: 'none' }}>
-            {getDeviceIcon(device?.platform ?? folders[0]?.platform ?? undefined, 14)}
+            {getDeviceIcon(device?.platform ?? folders[0]?.platform ?? undefined, '1em')}
           </span>
-          <Text ellipsis fontSize={12} style={{ flex: 'none', maxWidth: 200 }} type="secondary">
+          <Text ellipsis style={{ flex: 'none', maxWidth: 200 }} type="secondary">
             {deviceName}
           </Text>
           <DevicePresence device={device} />
           {presence && (
-            <Text fontSize={12} style={{ flex: 'none' }} type="secondary">
+            <Text style={{ flex: 'none' }} type="secondary">
               {presence}
             </Text>
           )}
-          <Text fontSize={12} style={{ flex: 'none' }} type="secondary">
+          <Text style={{ flex: 'none' }} type="secondary">
             ·
           </Text>
           {folders.length > 0 ? (
-            <Text ellipsis={{ tooltipWhenOverflow: true }} fontSize={12} type="secondary">
+            <Text ellipsis={{ tooltipWhenOverflow: true }} type="secondary">
               {folders.map((folder) => folder.path).join(', ')}
             </Text>
           ) : (
-            <Text ellipsis={{ tooltipWhenOverflow: true }} fontSize={12} type="secondary">
+            <Text ellipsis={{ tooltipWhenOverflow: true }} type="secondary">
               {workingDirectory
                 ? t('settings.agentDeviceWorkingDirectory', { path: workingDirectory })
                 : t('settings.agentDeviceDefaultDirectory')}

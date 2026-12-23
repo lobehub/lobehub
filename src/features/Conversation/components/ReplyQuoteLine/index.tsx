@@ -5,6 +5,8 @@ import { Reply, XIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { REPLY_SOURCE_HIGHLIGHT } from './highlight';
 
 // `::highlight()` is a document-level pseudo-element, so it cannot be a scoped StyleX rule.
@@ -51,7 +53,7 @@ const ReplyQuoteLine = memo<ReplyQuoteLineProps>(
     const { t } = useTranslation('chat');
     const content = (
       <>
-        <Icon {...stylex.props(styles.icon)} icon={Reply} size={12} />
+        <Icon {...stylex.props(styles.icon)} icon={Reply} size={ICON_SIZE.xs} />
         <span {...stylex.props(styles.label)}>{t('messageReply.label', { sender })}</span>
         <span {...stylex.props(styles.text)}>{text}</span>
         {onRemove && (

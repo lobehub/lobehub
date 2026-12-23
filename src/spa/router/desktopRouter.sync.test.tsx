@@ -316,6 +316,34 @@ describe('desktop router shared definition', () => {
   });
 
   it.each(mainAreaVariants)(
+    '%s mounts the memory pages at /memory, in a space too',
+    (_, factory) => {
+      for (const prefix of ['', '/acme']) {
+        const home = matchRoutes(createMainAreaRoutes(factory), `${prefix}/memory`);
+        expect(home?.map((match) => match.route.path)).toContain('memory');
+        expect(home?.at(-1)?.route.index).toBe(true);
+
+        for (const section of ['identities', 'preferences', 'contexts', 'activities', 'rules']) {
+          const matches = matchRoutes(createMainAreaRoutes(factory), `${prefix}/memory/${section}`);
+          expect(matches?.map((match) => match.route.path)).not.toContain('settings');
+          expect(matches?.at(-1)?.route.path).toBe(section);
+        }
+      }
+    },
+  );
+
+  it.each(mainAreaVariants)('%s opens the skills landing at the bare /skills', (_, factory) => {
+    for (const prefix of ['', '/acme']) {
+      const index = matchRoutes(createMainAreaRoutes(factory), `${prefix}/skills`);
+      expect(index?.map((match) => match.route.path)).toContain('skills');
+      expect(index?.at(-1)?.route.index).toBe(true);
+
+      const detail = matchRoutes(createMainAreaRoutes(factory), `${prefix}/skills/skill-1`);
+      expect(detail?.at(-1)?.route.path).toBe(':id');
+    }
+  });
+
+  it.each(mainAreaVariants)(
     '%s personal devices list and detail resolve the devices tab skeleton',
     (_, factory) => {
       for (const [url, leaf] of [

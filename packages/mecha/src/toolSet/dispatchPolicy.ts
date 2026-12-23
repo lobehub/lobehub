@@ -1,7 +1,11 @@
-import { chatModeAllowedToolIds, getUserDisabledToolIds } from '@lobechat/builtin-tools';
+import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
+import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { getUserDisabledToolIds } from '@lobechat/builtin-tools';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type {
   AgentPluginEntry,
+  ChatToolPayload,
   ContextReplayExecutionBinding,
   ConversationMode,
   LobeAgentChatConfig,
@@ -12,12 +16,13 @@ import {
   resolveToolMode,
   withConversationMode,
 } from '@lobechat/types';
+import { safeParseJSON } from '@lobechat/utils';
 
 import { isDeviceToolIdentifier } from './deviceTools';
 
 type ExecutionTarget = 'auto' | 'local' | 'device' | 'sandbox' | 'none';
 
-/** `lobe-skills` APIs that run something; the rest only read skill content. */
+/** `builtin-skills` APIs that run something; the rest read skill content or author skills. */
 const SKILL_EXEC_API_NAMES = new Set(['execScript', 'runCommand', 'exportFile']);
 
 export type ToolDispatchRefusalReason =
@@ -60,10 +65,34 @@ export const bindingDeviceId = (binding: ContextReplayExecutionBinding): string 
 const describeDevice = (deviceId: string | null | undefined) =>
   deviceId ? `device ${deviceId}` : 'no device (cloud sandbox)';
 
+/**
+ * Send only vault references to the dispatch check. In particular, the
+ * command itself must never travel in a policy query. Invalid arguments
+ * are rejected separately by the executor.
+ */
+export const getToolCredentialKeys = (
+  payload: Pick<ChatToolPayload, 'identifier' | 'apiName' | 'arguments'>,
+) => {
+  const { identifier, apiName } = payload;
+  if (identifier === CredsIdentifier) {
+    const args = safeParseJSON<{ key?: unknown; keys?: unknown }>(payload.arguments);
+    if (apiName === CredsApiName.injectCredsToSandbox)
+      return Array.isArray(args?.keys)
+        ? args.keys.filter((key): key is string => typeof key === 'string')
+        : undefined;
+    if (typeof args?.key === 'string') return [args.key];
+  }
+  if (identifier === LocalSystemIdentifier && apiName === 'runCommand') {
+    const key = safeParseJSON<{ credentialKey?: unknown }>(payload.arguments)?.credentialKey;
+    if (typeof key === 'string') return [key];
+  }
+};
+
 export const assertToolDispatchPolicy = (input: {
   apiName: string;
   chatConfig?: LobeAgentChatConfig | null;
   conversationMode?: ConversationMode;
+  credentialKeys?: string[];
   /** The persisted binding now (topic pin, agent device, agent target). */
   currentBinding?: ContextReplayExecutionBinding;
   /** The persisted binding this run started under (`state.binding.executionBinding`). */
@@ -83,8 +112,16 @@ export const assertToolDispatchPolicy = (input: {
   manifest?: LobeToolManifest;
   plugins?: AgentPluginEntry[];
 }) => {
+  const disabled = input.chatConfig?.disabledCredentialKeys;
+  if (disabled?.length && input.credentialKeys?.some((key) => disabled.includes(key)))
+    throw new ToolDispatchRefusedError(
+      'tool_disabled',
+      'A requested credential is disabled for this agent. Ask the user to enable it in the agent’s Credentials settings before trying again.',
+    );
+
   const isDeviceTool = isDeviceToolIdentifier(input.identifier);
-  const isSkillExec = input.identifier === 'lobe-skills' && SKILL_EXEC_API_NAMES.has(input.apiName);
+  const isSkillExec =
+    isSkillsIdentifier(input.identifier) && SKILL_EXEC_API_NAMES.has(input.apiName);
   const needsExecutionEnvironment =
     isDeviceTool || input.identifier === 'lobe-cloud-sandbox' || isSkillExec;
 
@@ -114,11 +151,6 @@ export const assertToolDispatchPolicy = (input: {
   const denied = getUserDisabledToolIds(input.plugins, config);
   if (denied.includes(input.identifier) || denied.includes(baseId))
     throw new ToolDispatchRefusedError('tool_disabled', 'Tool is no longer enabled');
-  if (mode === 'chat' && !chatModeAllowedToolIds.includes(baseId))
-    throw new ToolDispatchRefusedError(
-      'conversation_mode',
-      'Tool is unavailable in this conversation mode',
-    );
   if (
     mode === 'custom' &&
     ![...getOptedInPluginIds(input.plugins), ...(input.grantedToolIds ?? [])].some(

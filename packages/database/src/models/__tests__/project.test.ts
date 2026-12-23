@@ -33,11 +33,16 @@ const userId = 'project-model-user';
 const otherUserId = 'project-model-other-user';
 let projectIdentifierSequence = 0;
 
-const createProject = (repo: ProjectRepository, input: Omit<CreateProjectInput, 'identifier'>) =>
-  repo.create({
+const createProject = async (
+  repo: ProjectRepository,
+  input: Omit<CreateProjectInput, 'identifier'>,
+) => {
+  const project = await repo.create({
     ...input,
     identifier: `P${String(++projectIdentifierSequence).padStart(5, '0')}`,
   });
+  return { ...project, coordinatorAgentId: project.coordinatorAgentId! };
+};
 
 describe('ProjectModel', () => {
   const model = new ProjectModel(serverDB, userId);
@@ -1166,5 +1171,13 @@ describe('ProjectModel', () => {
     expect(byId['t-op'].runStartedAt).toEqual(new Date('2026-01-02T00:00:00Z'));
     expect(byId['t-stamp'].runStartedAt).toEqual(new Date('2026-01-05T00:00:00Z'));
     expect(byId['t-done'].runStartedAt).toBeNull();
+  });
+});
+
+describe('ProjectModel.transferOwner', () => {
+  it('does nothing outside a workspace', async () => {
+    const model = new ProjectModel(serverDB, userId);
+
+    await expect(model.transferOwner('missing-project', otherUserId)).resolves.toBeNull();
   });
 });

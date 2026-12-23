@@ -25,6 +25,16 @@ export interface UploadFileBufferInput {
 }
 
 /**
+ * fetch takes a view of a growable SharedArrayBuffer for a string and sends its UTF-8 text, which
+ * the pre-signed PUT then refuses (403). sharp's WebAssembly build, the one the desktop app's `lh`
+ * can load, hands back exactly such views over its memory, so those bytes are copied out first.
+ */
+const putBody = (buffer: Buffer): Uint8Array<ArrayBuffer> =>
+  buffer.buffer instanceof SharedArrayBuffer
+    ? new Uint8Array(buffer)
+    : (buffer as Uint8Array<ArrayBuffer>);
+
+/**
  * Upload an in-memory buffer to S3 via a pre-signed URL and create the file
  * record — the buffer-based core behind {@link uploadLocalFile}.
  *
@@ -67,7 +77,7 @@ export const uploadFileBuffer = async (
 
       const presignedUrl = typeof presigned === 'string' ? presigned : (presigned as any).url;
       const uploadRes = await fetch(presignedUrl, {
-        body: buffer,
+        body: putBody(buffer),
         headers: { 'Content-Type': fileType },
         method: 'PUT',
       }).catch((error: unknown) => {

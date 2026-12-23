@@ -1,6 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { ModelCardFacts, ModelParamsProviders, UserModelRowFacts } from '@lobechat/mecha';
 import type { AiModelConfig, AiModelSettings, LobeDefaultAiModelListItem } from 'model-bank';
+import { getChatCardImageResolutions } from 'model-bank/aiModel';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import { TopicModel } from '@/database/models/topic';
@@ -24,6 +25,7 @@ const toModelCard = (item: LobeDefaultAiModelListItem): ModelCardFacts => {
     displayName: item.displayName,
     extendParams: settings?.extendParams ?? undefined,
     id: item.id,
+    imageResolutions: getChatCardImageResolutions(item),
     knowledgeCutoff: item.knowledgeCutoff,
     maxOutput: 'maxOutput' in item ? item.maxOutput : undefined,
     providerId: item.providerId,

@@ -8,6 +8,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { shinyTextStyles } from '@/styles';
 import { densityVars } from '@/styles/densityVars';
@@ -375,11 +376,11 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
               </span>
             )}
             {chip && (
-              <Flexbox horizontal align={'center'} gap={5}>
+              <Flexbox horizontal align={'center'} gap={5} style={{ fontSize: 11 }}>
                 {chip.icon ? (
-                  <Icon color={chip.color} icon={chip.icon} size={13} />
+                  <Icon color={chip.color} icon={chip.icon} />
                 ) : chip.icon === null ? null : (
-                  <RunningGlyph size={13} />
+                  <RunningGlyph size="1em" />
                 )}
                 <span className={styles.chipText} style={{ color: chip.color }}>
                   {chip.text}
@@ -402,7 +403,7 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
         )}
         <div className={styles.head}>
           <div className={styles.glyph} style={{ background: palette.soft, color: palette.line }}>
-            <Icon icon={presentation?.icon ?? KIND_ICON[kind]} size={16} />
+            <Icon icon={presentation?.icon ?? KIND_ICON[kind]} size={ICON_SIZE.md} />
           </div>
           <Flexbox gap={2} style={{ flex: 1, minWidth: 0 }}>
             <span className={styles.title}>
@@ -411,7 +412,7 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
               {presentation?.hint && (
                 <Tooltip placement={presentation.hintPlacement} title={presentation.hint}>
                   <span data-hint className={cx('nodrag', styles.hint)} role="img">
-                    <Icon icon={Info} size={13} />
+                    <Icon icon={Info} />
                   </span>
                 </Tooltip>
               )}
@@ -421,8 +422,8 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
             )}
           </Flexbox>
           {presentation?.trailingChip && chip && (
-            <Flexbox horizontal align={'center'} gap={5} style={{ flex: 'none' }}>
-              {chip.icon && <Icon color={chip.color} icon={chip.icon} size={13} />}
+            <Flexbox horizontal align={'center'} gap={5} style={{ flex: 'none', fontSize: 11 }}>
+              {chip.icon && <Icon color={chip.color} icon={chip.icon} />}
               <span className={styles.chipText} style={{ color: chip.color }}>
                 {chip.text}
               </span>
@@ -442,13 +443,13 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
             {node.taskId && (
               <Tooltip title={t('goalProcess.node.verifierTooltip')}>
                 <span className={styles.metric}>
-                  <Icon icon={ShieldCheck} size={13} />
+                  <Icon icon={ShieldCheck} />
                 </span>
               </Tooltip>
             )}
             <Tooltip title={t('goalProcess.node.attemptsTooltip', { count: attempts })}>
               <span className={styles.metric}>
-                <Icon icon={Repeat2} size={13} />
+                <Icon icon={Repeat2} />
                 {attempts}
               </span>
             </Tooltip>
@@ -457,7 +458,7 @@ const GraphNodeView = memo<NodeProps>(({ data }) => {
                 title={t('goalProcess.node.artifactsTooltip', { count: view.artifacts.length })}
               >
                 <span className={styles.metric}>
-                  <Icon icon={FileBox} size={13} />
+                  <Icon icon={FileBox} />
                   {view.artifacts.length}
                 </span>
               </Tooltip>
@@ -498,7 +499,7 @@ export const GhostNodeView = memo(() => {
             className={styles.glyph}
             style={{ background: KIND_COLOR.task.soft, color: KIND_COLOR.task.line }}
           >
-            <Icon icon={KIND_ICON.task} size={16} />
+            <Icon icon={KIND_ICON.task} size={ICON_SIZE.md} />
           </div>
           <Flexbox gap={7} style={{ flex: 1, minWidth: 0, paddingBlockStart: 1 }}>
             <span className={cx(styles.title, shinyTextStyles.shinyText)}>

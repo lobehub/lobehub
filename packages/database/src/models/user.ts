@@ -1,5 +1,7 @@
+import { mergeDismissedCards } from '@lobechat/const/dismissedCards';
 import { mergeIslandDismissals } from '@lobechat/const/goal';
 import type {
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   NotificationSettings,
@@ -13,6 +15,7 @@ import type {
   WidgetDryRunGrant,
 } from '@lobechat/types';
 import {
+  applyFavoriteModel,
   applyHeteroPermissionModeDir,
   applyHeteroPlanModeDir,
   applyWorktreeModeDir,
@@ -47,6 +50,12 @@ import { notTrashed } from '../utils/softDelete';
 import { hasLiveParentTopic } from '../utils/topicVisibility';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
 import { releaseProjectEnvironments } from './utils/projectEnvironmentCleanup';
+
+/** JSON settings columns a partial patch can be merged into. */
+export type UserSettingsMergeableSection = Exclude<
+  keyof UserSettingsItem,
+  'id' | 'keyVaults' | 'createdAt' | 'updatedAt' | 'accessedAt'
+>;
 
 type DecryptUserKeyVaults = (
   encryptKeyVaultsStr: string | null,
@@ -163,6 +172,7 @@ export class UserModel {
       .select({
         avatar: users.avatar,
         agentOnboarding: users.agentOnboarding,
+        createdAt: users.createdAt,
         email: users.email,
         firstName: users.firstName,
         fullName: users.fullName,
@@ -224,6 +234,7 @@ export class UserModel {
     return {
       avatar: state.avatar || undefined,
       agentOnboarding: state.agentOnboarding || undefined,
+      createdAt: state.createdAt,
       email: state.email || undefined,
       firstName: state.firstName || undefined,
       fullName: state.fullName || undefined,
@@ -334,6 +345,35 @@ export class UserModel {
         target: userSettings.id,
       });
   };
+
+  /**
+   * Deep-merge partial settings sections (objects merge key by key, arrays
+   * replace) into the stored ones while the row is locked, so two concurrent
+   * patches of the same section both land instead of the later whole-column
+   * write dropping the earlier change. Credential columns (`keyVaults`) are
+   * not mergeable here; they stay with `updateSetting`.
+   */
+  mergeSettings = async (
+    patch: Partial<Record<UserSettingsMergeableSection, Record<string, unknown>>>,
+  ) =>
+    this.db.transaction(async (trx) => {
+      await trx.insert(userSettings).values({ id: this.userId }).onConflictDoNothing();
+      const [row] = await trx
+        .select()
+        .from(userSettings)
+        .where(eq(userSettings.id, this.userId))
+        .for('update');
+
+      const next = Object.fromEntries(
+        Object.entries(patch).map(([key, value]) => [
+          key,
+          merge((row?.[key as UserSettingsMergeableSection] as object | null) ?? {}, value ?? {}),
+        ]),
+      );
+      if (Object.keys(next).length > 0) {
+        await trx.update(userSettings).set(next).where(eq(userSettings.id, this.userId));
+      }
+    });
 
   /**
    * Atomically merge a partial humanIntervention config into the `tool` settings
@@ -586,6 +626,31 @@ export class UserModel {
         next: next === current ? prev : { ...prev, islandDismissals: next },
         result: next,
       };
+    })) ?? [];
+
+  /**
+   * Add keys to `preference.dismissedCards` and return the stored list. Same row lock as every
+   * other preference writer, so neither two clients closing cards at once nor a concurrent
+   * preference save can drop a key.
+   */
+  addDismissedCards = async (keys: string[]): Promise<string[]> =>
+    (await this.mutatePreference((prev) => {
+      const current = prev.dismissedCards ?? [];
+      const next = mergeDismissedCards(current, keys);
+      return {
+        next: next === current ? prev : { ...prev, dismissedCards: next },
+        result: next,
+      };
+    })) ?? [];
+
+  /**
+   * Star or unstar a model of the model switch panel; returns the stored list. Same row lock as
+   * every other preference writer, so two clients starring at once both keep their star.
+   */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    (await this.mutatePreference((prev) => {
+      const favoriteModels = applyFavoriteModel(prev.favoriteModels, item, favorite);
+      return { next: { ...prev, favoriteModels }, result: favoriteModels };
     })) ?? [];
 
   /**

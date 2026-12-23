@@ -63,6 +63,15 @@ export interface NightlyReviewSourceGuardInput extends NightlyReviewSourcePayloa
 }
 
 /**
+ * Whether a review window carries a repeated tool workflow worth saving as a skill: a
+ * `frequent_tool_workflow` signal across several topics (medium or strong).
+ */
+export const hasNightlySkillSignal = (context: Pick<NightlyReviewContext, 'selfReviewSignals'>) =>
+  (context.selfReviewSignals ?? []).some(
+    (signal) => signal.kind === 'frequent_tool_workflow' && signal.strength !== 'weak',
+  );
+
+/**
  * Result returned by the nightly review source handler.
  */
 export interface NightlyReviewSourceHandlerResult extends Record<string, unknown> {
@@ -78,7 +87,11 @@ export interface NightlyReviewSourceHandlerResult extends Record<string, unknown
   operationId?: string;
   /** Machine-readable skip reason for non-dispatched runs. */
   reason?:
-    'gate_disabled' | 'invalid_payload' | 'topic_quota_exhausted' | 'topic_quota_unavailable';
+    | 'gate_disabled'
+    | 'invalid_payload'
+    | 'no_skill_signal'
+    | 'topic_quota_exhausted'
+    | 'topic_quota_unavailable';
   /** Review window end as an ISO string when payload validation succeeds. */
   reviewWindowEnd?: string;
   /** Review window start as an ISO string when payload validation succeeds. */
@@ -105,6 +118,14 @@ export interface CreateNightlyReviewSourceHandlerDependencies {
   db: LobeChatDatabase;
   /** Enqueues the async self-iteration run. Overridable for tests. */
   dispatch?: typeof enqueueSelfIterationRun;
+  /**
+   * Whether the owner turned on Labs → Self-evolving. Without it the review runs because
+   * nightly review is on by default, and is dispatched only on a day with a skill signal
+   * (see {@link hasNightlySkillSignal}), so a quiet day costs no model call.
+   *
+   * @default treated as on, so callers that do not wire it keep the previous behaviour
+   */
+  isSelfLearningEnabled?: (userId: string) => Promise<boolean>;
   /**
    * Maximum self-iteration runtime steps.
    *
@@ -354,6 +375,28 @@ export const createNightlyReviewSourceHandler = (
               context.topicQuota.reason === 'exhausted'
                 ? 'topic_quota_exhausted'
                 : 'topic_quota_unavailable',
+            status: ReviewRunStatus.Skipped,
+          };
+        }
+
+        // Default-on nightly review (Labs off) only spends a model call on a day that carries
+        // a repeated workflow worth saving as a skill.
+        if (
+          deps.isSelfLearningEnabled &&
+          !hasNightlySkillSignal(context) &&
+          !(await deps.isSelfLearningEnabled(payload.userId))
+        ) {
+          log(
+            'skip nightly review user=%s agent=%s date=%s: no skill signal',
+            payload.userId,
+            payload.agentId,
+            payload.localDate,
+          );
+
+          return {
+            ...baseResult,
+            detail: 'No repeated workflow in the review window.',
+            reason: 'no_skill_signal',
             status: ReviewRunStatus.Skipped,
           };
         }

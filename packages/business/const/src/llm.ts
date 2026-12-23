@@ -30,9 +30,6 @@ export const DEFAULT_BOT_WAKE_PROVIDER = 'openai';
 export const DEFAULT_ASR_MODEL = 'gpt-4o-mini-transcribe';
 export const DEFAULT_ASR_PROVIDER = 'openai';
 
-export const DEFAULT_ONBOARDING_MODEL = 'gemini-3-flash-preview';
-export const DEFAULT_ONBOARDING_PROVIDER = 'google';
-
 /**
  * The model Acceptance review predictions judge evidence screenshots with.
  * MUST be vision-capable — a text-only model silently "accepts on missing

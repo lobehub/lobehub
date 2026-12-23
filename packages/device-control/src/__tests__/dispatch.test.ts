@@ -20,6 +20,7 @@ import {
   APP_UPDATE_UNSUPPORTED_MESSAGE,
   CLI_UPDATE_UNSUPPORTED_MESSAGE,
   DEVICE_RPC_METHODS,
+  DEVICE_SECRET_UNSUPPORTED_MESSAGE,
   deviceRpcClients,
   executeDeviceRpc,
   MCP_UNSUPPORTED_MESSAGE,
@@ -297,6 +298,7 @@ describe('executeDeviceRpc', () => {
         checkAppUpdate: vi.fn(async () => ({ ...state, stage: 'checking' as const })),
         getAppUpdateState: vi.fn(async () => state),
         installAppUpdate: vi.fn(async () => ({ targetVersion: '2.2.0' })),
+        restartApp: vi.fn(async () => ({ restarting: true as const })),
       };
 
       await expect(executeDeviceRpc('getAppUpdateState', undefined, deps)).resolves.toEqual(state);
@@ -306,9 +308,12 @@ describe('executeDeviceRpc', () => {
       await expect(executeDeviceRpc('installAppUpdate', undefined, deps)).resolves.toEqual({
         targetVersion: '2.2.0',
       });
+      await expect(executeDeviceRpc('restartApp', undefined, deps)).resolves.toEqual({
+        restarting: true,
+      });
     });
 
-    it.each(['getAppUpdateState', 'checkAppUpdate', 'installAppUpdate'])(
+    it.each(['getAppUpdateState', 'checkAppUpdate', 'installAppUpdate', 'restartApp'])(
       'rejects %s with a stable reason on a host that cannot update itself',
       async (method) => {
         await expect(executeDeviceRpc(method, undefined, makeDeps())).rejects.toThrow(
@@ -917,6 +922,7 @@ describe('executeDeviceRpc', () => {
     const terminalDeps = () => ({
       closeTerminal: vi.fn(async () => ({ closed: true })),
       createTerminalSession: vi.fn(async () => ({
+        client: 'cli' as const,
         cwd: '/home/dev',
         id: 'term_1',
         pid: 4242,
@@ -984,6 +990,12 @@ describe('deviceRpcClients', () => {
     'getAppUpdateState',
     'checkAppUpdate',
     'installAppUpdate',
+    'restartApp',
+    'createDeviceSecretRequest',
+    'deliverDeviceSecret',
+    'typeDeviceSecret',
+    'cancelDeviceSecretRequest',
+    'pairDeviceSecretClient',
   ];
   const cliOnly = [
     'getCliUpdateState',
@@ -1016,5 +1028,44 @@ describe('deviceRpcClients', () => {
     );
     for (const method of shared) expect(deviceRpcClients(method)).toBeUndefined();
     expect(deviceRpcClients('unknownMethod')).toBeUndefined();
+  });
+});
+
+describe('device secret RPCs', () => {
+  it('reach the host broker, and a host without one refuses them', async () => {
+    const broker = {
+      cancel: vi.fn(() => true),
+      create: vi.fn(async () => ({ id: 'req_1' })),
+      deliver: vi.fn(async () => ({
+        expiresAt: 1,
+        handle: 'secret://h',
+        usage: 'type:terminal-password',
+      })),
+      pair: vi.fn(async () => ({ paired: true })),
+      type: vi.fn(async () => ({ message: 'Typed', ok: true })),
+    };
+    const deps = { deviceSecret: broker } as unknown as DeviceControlDeps;
+
+    const create = { label: 'sudo', runId: 'op_1', target: 'terminal', terminalId: 't' };
+    await expect(executeDeviceRpc('createDeviceSecretRequest', create, deps)).resolves.toEqual({
+      id: 'req_1',
+    });
+    expect(broker.create).toHaveBeenCalledWith(create);
+    await executeDeviceRpc('deliverDeviceSecret', { envelope: { ct: 'x' } }, deps);
+    expect(broker.deliver).toHaveBeenCalledWith({ envelope: { ct: 'x' } });
+    await executeDeviceRpc('typeDeviceSecret', { handle: 'secret://h', runId: 'op_1' }, deps);
+    expect(broker.type).toHaveBeenCalledWith({ handle: 'secret://h', runId: 'op_1' });
+    await expect(
+      executeDeviceRpc('cancelDeviceSecretRequest', { requestId: 'req_1' }, deps),
+    ).resolves.toBe(true);
+    const pair = { clientName: 'Chrome', clientPublicKey: 'pk' };
+    await expect(executeDeviceRpc('pairDeviceSecretClient', pair, deps)).resolves.toEqual({
+      paired: true,
+    });
+    expect(broker.pair).toHaveBeenCalledWith(pair);
+
+    await expect(executeDeviceRpc('typeDeviceSecret', {}, {} as DeviceControlDeps)).rejects.toThrow(
+      DEVICE_SECRET_UNSUPPORTED_MESSAGE,
+    );
   });
 });

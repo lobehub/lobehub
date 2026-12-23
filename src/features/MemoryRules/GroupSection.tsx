@@ -12,6 +12,7 @@ import {
 import { ChevronRightIcon, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { RuleGroup } from '@/services/expertise';
 import { useInterfaceDensity } from '@/styles/density';
 
@@ -50,7 +51,7 @@ const GroupSection = ({ collapsed, count, group, menu, onToggle, onWrite }: Grou
       onClick={onToggle}
     >
       <span className={cx(styles.chevron, !collapsed && styles.chevronOpen)}>
-        <Icon icon={ChevronRightIcon} size={14} />
+        <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} />
       </span>
       <span className={styles.sectionTitle}>{group.domain.title}</span>
       <span className={styles.sectionCount}>{count}</span>

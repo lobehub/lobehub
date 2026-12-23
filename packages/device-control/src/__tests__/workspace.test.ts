@@ -390,6 +390,44 @@ describe('discoverAgentFiles', () => {
     ]);
   });
 
+  it('walks up to the repository root when no working directory is given', async () => {
+    await write(path.join(base, 'AGENTS.md'), 'base rules');
+    const pkg = path.join(repo, 'packages', 'web');
+    await write(path.join(pkg, 'AGENTS.md'), 'web rules');
+
+    const result = await discoverAgentFiles({ path: pkg });
+
+    expect(result.dirs).toEqual([pkg, path.join(repo, 'packages'), repo]);
+    expect(result.instructions.map((item) => item.content)).toEqual(['root rules', 'web rules']);
+  });
+
+  it('discovers AGENTS.override.md alongside AGENTS.md and SKILL.md under .agents and .claude', async () => {
+    const pkg = path.join(repo, 'packages', 'api');
+    await write(path.join(pkg, 'AGENTS.md'), 'api base rules');
+    await write(path.join(pkg, 'AGENTS.override.md'), 'api override rules');
+    await write(
+      path.join(pkg, '.agents', 'skills', 'migrate', 'SKILL.md'),
+      '---\nname: migrate\ndescription: Run DB migrations safely\n---\nSteps\n',
+    );
+    await write(
+      path.join(pkg, '.claude', 'skills', 'audit', 'SKILL.md'),
+      '---\nname: audit\ndescription: Security audit checklist\n---\nSteps\n',
+    );
+
+    const result = await discoverAgentFiles({ path: pkg });
+
+    expect(result.outcome).toBe('found');
+    expect(result.instructions.map((item) => [item.source, item.content])).toEqual([
+      ['AGENTS.md', 'root rules'],
+      ['AGENTS.md', 'api base rules'],
+      ['AGENTS.override.md', 'api override rules'],
+    ]);
+    expect(result.skills.map((skill) => [skill.name, skill.source, skill.description])).toEqual([
+      ['audit', '.claude/skills', 'Security audit checklist'],
+      ['migrate', '.agents/skills', 'Run DB migrations safely'],
+    ]);
+  });
+
   it('scans only the touched directory outside the working directory and any repository', async () => {
     await write(path.join(base, 'AGENTS.md'), 'base rules');
     const loose = path.join(base, 'loose');

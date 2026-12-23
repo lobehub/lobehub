@@ -60,6 +60,9 @@ const styles = stylex.create({
     fontSize: densityTokens['--lobe-density-font-size'],
     fontWeight: 500,
   },
+  titleRow: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+  },
   detailList: {
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
@@ -198,7 +201,7 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
             options={onlineDevices.map((d) => ({
               label: (
                 <div {...stylex.props(styles.deviceItem)}>
-                  <Icon icon={BotIcon} size={14} />
+                  <Icon icon={BotIcon} />
                   <span>{d.hostname}</span>
                   <Tag color="success" style={{ marginInlineEnd: 0 }}>
                     {t('externalAgentConfig.device.online')}
@@ -222,16 +225,16 @@ const ChangeDeviceContent = memo<ChangeDeviceContentProps>(
             </Tag>
           )}
           {capabilityOk && (
-            <Flexbox horizontal align="center" gap={4}>
-              <Icon color="var(--lobe-color-success)" icon={CheckCircle2} size={14} />
+            <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
+              <Icon color="var(--lobe-color-success)" icon={CheckCircle2} />
               <Tag color="success" style={{ marginInlineEnd: 0 }}>
                 {capabilityResult?.version ?? t('externalAgentConfig.availability.available')}
               </Tag>
             </Flexbox>
           )}
           {capabilityBad && (
-            <Flexbox horizontal align="center" gap={4}>
-              <Icon color="var(--lobe-color-error)" icon={XCircle} size={14} />
+            <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
+              <Icon color="var(--lobe-color-error)" icon={XCircle} />
               <Tag color="error" style={{ marginInlineEnd: 0 }}>
                 {t('externalAgentConfig.availability.notInstalled')}
               </Tag>
@@ -375,8 +378,8 @@ const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
       if (!capabilityResult) return null;
       if (capabilityResult.available) {
         return (
-          <Flexbox horizontal align="center" gap={4}>
-            <Icon color="var(--lobe-color-success)" icon={CheckCircle2} size={14} />
+          <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
+            <Icon color="var(--lobe-color-success)" icon={CheckCircle2} />
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
               {capabilityResult.version ?? t('externalAgentConfig.availability.available')}
             </Tag>
@@ -384,8 +387,8 @@ const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
         );
       }
       return (
-        <Flexbox horizontal align="center" gap={4}>
-          <Icon color="var(--lobe-color-error)" icon={XCircle} size={14} />
+        <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
+          <Icon color="var(--lobe-color-error)" icon={XCircle} />
           <Tag color="error" style={{ marginInlineEnd: 0 }}>
             {t('externalAgentConfig.availability.notInstalled')}
           </Tag>
@@ -396,8 +399,8 @@ const ExternalAgentConfigCard = memo<ExternalAgentConfigCardProps>(
     return (
       <Flexbox {...stylex.props(styles.card)} gap={0}>
         <div {...stylex.props(styles.cardHeader)}>
-          <Flexbox horizontal align="center" gap={8}>
-            <Icon icon={MonitorSmartphone} size={16} />
+          <Flexbox {...stylex.props(styles.titleRow)} horizontal align="center" gap={8}>
+            <Icon icon={MonitorSmartphone} />
             <Text strong {...stylex.props(styles.title)}>
               {t('externalAgentConfig.title')}
             </Text>

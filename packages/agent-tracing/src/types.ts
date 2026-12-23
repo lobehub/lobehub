@@ -1,5 +1,15 @@
+export interface ClientToolTiming {
+  callId: string;
+  clientReceivedAt?: string;
+  computeFinishedAt?: string;
+  computeStartedAt?: string;
+  submittedAt: string;
+}
+
 export interface ExecutionSnapshot {
   agentId?: string;
+  /** Times the caller reported for the results of its own tools, by call id. */
+  clientToolTimings?: ClientToolTiming[];
   completedAt?: number;
   completionReason?:
     | 'done'
@@ -28,6 +38,12 @@ export interface ExecutionSnapshot {
   totalTokens: number;
   traceId: string;
   userId?: string;
+}
+
+/** Reference to a sealed chunk of a partial snapshot: `steps` is its step count. */
+export interface PartialChunkRef {
+  id: string;
+  steps: number;
 }
 
 export interface StepSnapshot {
@@ -126,6 +142,7 @@ export interface StepSnapshot {
     apiName: string;
     identifier: string;
     arguments?: string;
+    id?: string;
   }>;
   /**
    * Operation-level tool set baseline. Only present at `stepIndex === 0`.

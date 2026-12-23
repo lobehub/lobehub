@@ -72,7 +72,7 @@ const Category = memo(() => {
                   </Tag>
                 ),
           ...item,
-          icon: <Icon icon={item.icon} size={18} />,
+          icon: <Icon icon={item.icon} />,
           label: <WorkspaceLink to={genUrl(item.key)}>{item.label}</WorkspaceLink>,
         };
       })}

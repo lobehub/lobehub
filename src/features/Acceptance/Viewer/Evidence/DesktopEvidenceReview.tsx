@@ -7,6 +7,8 @@ import { Film, ZoomIn, ZoomOut } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { ZOOM_STEPS } from '../Review/rejectDraft';
 import type { RejectReviewModel } from '../Review/useRejectReview';
 import { AttachmentStrip, AttachmentUploadButton } from './attachments';
@@ -187,7 +189,7 @@ export const DesktopEvidenceReview = memo<DesktopEvidenceReviewProps>(({ model }
             >
               {item.type === 'video' ? (
                 <span {...stylex.props(styles.videoThumb)}>
-                  <Icon icon={Film} size={18} />
+                  <Icon icon={Film} size={ICON_SIZE.lg} />
                 </span>
               ) : (
                 <img alt={''} src={item.fileUrl} {...stylex.props(styles.thumbImage)} />

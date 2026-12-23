@@ -1,14 +1,28 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
-import { createStaticStyles, cx, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import {
+  ActionIcon,
+  createStaticStyles,
+  cx,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
+import { ChevronRightIcon, EyeIcon, FileIcon, FolderIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
 export interface SkillListItem {
+  /** A short tag after the name, e.g. the version; shown with the row actions on hover. */
+  badge?: string;
   description?: string;
   /**
    * Optional file tree for skills that bundle markdown/script assets. When
@@ -22,6 +36,8 @@ export interface SkillListItem {
 }
 
 interface SkillsListProps {
+  /** The row whose page is open, lit like the current document in the document tree. */
+  activeSkillId?: string;
   /** The WorkingSidebar row system. */
   compact?: boolean;
   items: SkillListItem[];
@@ -36,9 +52,60 @@ interface SkillsListProps {
    * (see `writeSkillDragData`), letting the chat input resolve it on drop.
    */
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  /** Trailing content of a row, e.g. a source tag, a version or a row menu. */
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
 }
 
 const COMPACT_CHEVRON_SLOT = 16;
+
+interface SkillRowActionsProps {
+  /** The row's "more" menu; the button is left out when there is nothing to put in it. */
+  menuItems?: DropdownItem[];
+  /** Opens the skill's preview. */
+  onPreview?: () => void;
+}
+
+/**
+ * The trailing buttons every skill row shares, for `renderSkillExtra`: a
+ * preview eye and a "more" menu holding the row's other actions (delete and
+ * the like). Shown while the row is hovered or focused on pointer devices,
+ * always on touch; clicks stay off the row so they never select or open it.
+ */
+export const SkillRowActions = memo<SkillRowActionsProps>(({ menuItems, onPreview }) => {
+  const { t } = useTranslation('chat');
+  if (!onPreview && !menuItems?.length) return null;
+
+  return (
+    // lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row
+    <span
+      data-skill-row-reveal
+      style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {onPreview && (
+        <ActionIcon
+          aria-label={t('agentOwnedSkill.action.preview')}
+          icon={EyeIcon}
+          size={'small'}
+          title={t('agentOwnedSkill.action.preview')}
+          onClick={onPreview}
+        />
+      )}
+      {!!menuItems?.length && (
+        <DropdownMenu items={menuItems} placement={'bottomRight'}>
+          <ActionIcon
+            aria-label={t('agentOwnedSkill.action.more')}
+            icon={MoreHorizontalIcon}
+            size={'small'}
+            title={t('agentOwnedSkill.action.more')}
+          />
+        </DropdownMenu>
+      )}
+    </span>
+  );
+});
+
+SkillRowActions.displayName = 'SkillRowActions';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chevron: css`
@@ -88,6 +155,39 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       color: ${cssVar.colorText};
       background: ${cssVar.colorFillTertiary};
     }
+
+    /*
+     * The badge and row actions only show on hover or keyboard focus, and stay
+     * while the row's menu is open. Keyboard focus only (:focus-visible): the
+     * menu hands focus back to its trigger on close, which must not pin a row
+     * the pointer has left.
+     */
+    @media (hover: hover) {
+      & [data-skill-row-reveal] {
+        opacity: 0;
+        transition: opacity ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
+      }
+
+      &:hover [data-skill-row-reveal],
+      &:focus-visible [data-skill-row-reveal],
+      &:has(:focus-visible) [data-skill-row-reveal],
+      &:has([aria-expanded='true']) [data-skill-row-reveal] {
+        opacity: 1;
+      }
+    }
+  `,
+  itemActive: css`
+    color: ${cssVar.colorText};
+    background: ${cssVar.colorFillSecondary};
+
+    &:hover {
+      background: ${cssVar.colorFillSecondary};
+    }
+  `,
+  badge: css`
+    flex: none;
+    font-size: 12px;
+    color: ${cssVar.colorTextTertiary};
   `,
   itemIcon: css`
     flex-shrink: 0;
@@ -232,7 +332,7 @@ const TreeRow = memo<TreeRowProps>(
               <Icon
                 className={`${styles.chevron} ${isOpen ? styles.chevronExpanded : ''}`}
                 icon={ChevronRightIcon}
-                size={12}
+                size={ICON_SIZE.xs}
               />
             </span>
             {renderIcon(FolderIcon)}
@@ -279,6 +379,7 @@ const TreeRow = memo<TreeRowProps>(
 TreeRow.displayName = 'SkillsListTreeRow';
 
 interface SkillRowProps {
+  active?: boolean;
   compact?: boolean;
   expanded: boolean;
   item: SkillListItem;
@@ -288,6 +389,7 @@ interface SkillRowProps {
   onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
   onToggle: (id: string) => void;
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
   reserveChevronSlot: boolean;
 }
 
@@ -296,6 +398,7 @@ interface SkillRowProps {
 // referentially equal and the memo actually bails out.
 const SkillRow = memo<SkillRowProps>(
   ({
+    active,
     compact,
     expanded,
     item,
@@ -305,6 +408,7 @@ const SkillRow = memo<SkillRowProps>(
     onSkillContextMenu,
     onSkillDragStart,
     onToggle,
+    renderSkillExtra,
     reserveChevronSlot,
   }) => {
     const density = useDensityTokens();
@@ -334,7 +438,7 @@ const SkillRow = memo<SkillRowProps>(
     );
 
     const nameNode = (
-      <Text ellipsis style={{ color: 'inherit', flex: 1, minWidth: 0 }}>
+      <Text ellipsis style={{ color: 'inherit', minWidth: 0 }}>
         {item.name}
       </Text>
     );
@@ -343,7 +447,8 @@ const SkillRow = memo<SkillRowProps>(
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.item, compact && styles.compactItem)}
+        aria-current={active ? 'page' : undefined}
+        className={cx(styles.item, compact && styles.compactItem, active && styles.itemActive)}
         draggable={!!onSkillDragStart}
         gap={compact ? density.gap : 6}
         role={activateSkill ? 'button' : undefined}
@@ -372,7 +477,6 @@ const SkillRow = memo<SkillRowProps>(
             <Icon
               className={`${styles.chevron} ${expanded ? styles.chevronExpanded : ''}`}
               icon={ChevronRightIcon}
-              size={compact ? 12 : 14}
             />
           </Flexbox>
         ) : !onSelectSkill && reserveChevronSlot ? (
@@ -383,18 +487,26 @@ const SkillRow = memo<SkillRowProps>(
             <Icon icon={SkillsIcon} size={density.iconSize} />
           </span>
         ) : (
-          <Icon className={styles.itemIcon} icon={SkillsIcon} size={14} />
+          <Icon className={styles.itemIcon} icon={SkillsIcon} />
         )}
-        {item.description ? (
-          <Tooltip
-            placement={'left'}
-            title={<span className={styles.description}>{item.description}</span>}
-          >
-            {nameNode}
-          </Tooltip>
-        ) : (
-          nameNode
-        )}
+        <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
+          {item.description ? (
+            <Tooltip
+              placement={'left'}
+              title={<span className={styles.description}>{item.description}</span>}
+            >
+              {nameNode}
+            </Tooltip>
+          ) : (
+            nameNode
+          )}
+          {item.badge && (
+            <span data-skill-row-reveal className={styles.badge}>
+              {item.badge}
+            </span>
+          )}
+        </Flexbox>
+        {renderSkillExtra?.(item)}
       </Flexbox>
     );
 
@@ -424,6 +536,7 @@ SkillRow.displayName = 'SkillsListSkillRow';
 
 const SkillsList = memo<SkillsListProps>(
   ({
+    activeSkillId,
     compact,
     items,
     onOpenFile,
@@ -431,6 +544,7 @@ const SkillsList = memo<SkillsListProps>(
     onSelectSkill,
     onSkillContextMenu,
     onSkillDragStart,
+    renderSkillExtra,
   }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
@@ -452,10 +566,12 @@ const SkillsList = memo<SkillsListProps>(
       <Flexbox gap={compact ? 1 : 2}>
         {items.map((item) => (
           <SkillRow
+            active={!!activeSkillId && activeSkillId === item.id}
             compact={compact}
             expanded={expanded.has(item.id)}
             item={item}
             key={item.id}
+            renderSkillExtra={renderSkillExtra}
             reserveChevronSlot={reserveChevronSlot}
             onOpenFile={onOpenFile}
             onOpenSkill={onOpenSkill}

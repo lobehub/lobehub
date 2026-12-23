@@ -2,7 +2,6 @@ import type {
   RoutedSubscriptionAccount,
   SubscriptionAccountRouting,
 } from '../../quota/accountRouting';
-import { codexAgentEnvPicksLogin } from '../codex/quotaRouting';
 
 /**
  * Boolean-ish flags that route Claude Code to a third-party provider (AWS
@@ -55,29 +54,6 @@ export const claudeCodeAgentEnvPicksLogin = (
 ): boolean =>
   CLAUDE_CODE_AGENT_LOGIN_ENV_KEYS.some((key) => agentEnv?.[key]?.trim()) ||
   claudeCodeRoutesExternally(agentEnv);
-
-/**
- * Whether an agent's runs are placed by a subscription account pool: a Claude
- * Code or Codex agent bound to one (`accountPoolId`) whose env does not pick
- * its own login. Such a run takes its account and device from the pool, so the
- * agent's own `boundDeviceId` neither gates nor routes it. The dispatcher, the
- * availability read and the composer all decide by this one rule.
- */
-export const isAccountPoolRouted = (
-  agencyConfig:
-    | {
-        accountPoolId?: string | null;
-        heterogeneousProvider?: { env?: Record<string, string | undefined>; type?: string };
-      }
-    | null
-    | undefined,
-): boolean => {
-  if (!agencyConfig?.accountPoolId) return false;
-  const provider = agencyConfig.heterogeneousProvider;
-  if (provider?.type === 'claude-code') return !claudeCodeAgentEnvPicksLogin(provider.env);
-  if (provider?.type === 'codex') return !codexAgentEnvPicksLogin(provider.env);
-  return false;
-};
 
 /** One account the server routed a Claude Code device run to. */
 export type ClaudeCodeRoutedAccount = RoutedSubscriptionAccount;

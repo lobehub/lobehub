@@ -1,27 +1,21 @@
 'use client';
 
 import { type SkillListItem } from '@lobechat/types';
-import {
-  Button,
-  confirmModal,
-  createModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  stopPropagation,
-} from '@lobehub/ui';
+import { Button, confirmModal, DropdownMenu, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
 import { DownloadIcon, MoreHorizontalIcon, Trash2 } from 'lucide-react';
-import { lazy, memo, Suspense, useState } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import {
   GitHubSkillUpdate,
   GitHubSkillUpdateIndicator,
   hasGitHubSource,
 } from '@/features/AgentSkillDetail/GitHubSkillUpdate';
+import { openAgentSkillDetailModal } from '@/features/AgentSkillDetail/openAgentSkillDetailModal';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
@@ -32,8 +26,6 @@ import { downloadFile } from '@/utils/client/downloadFile';
 import { RowMoreMenu } from './RowActions';
 import SkillListRow, { useSkillListVariant } from './SkillListRow';
 import { styles } from './style';
-
-const AgentSkillDetail = lazy(() => import('@/features/AgentSkillDetail'));
 
 interface AgentSkillItemProps {
   isSelected?: boolean;
@@ -114,7 +106,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
           ...(skill.zipFileHash
             ? [
                 {
-                  icon: <DownloadIcon size={16} />,
+                  icon: <DownloadIcon size="1em" />,
                   key: 'download',
                   label: tc('download'),
                   onClick: handleDownload,
@@ -125,7 +117,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
           {
             danger: true,
             disabled: !canEdit,
-            icon: <Trash2 size={16} />,
+            icon: <Trash2 size="1em" />,
             key: 'uninstall',
             label: tp('store.actions.uninstall'),
             onClick: handleUninstall,
@@ -144,25 +136,13 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
 
   // ===== Detail Modal =====
 
-  const handleOpenDetail = () => {
-    createModal({
-      content: (
-        <Suspense fallback={<div style={{ height: '100%' }} />}>
-          <AgentSkillDetail skillId={skill.id} />
-        </Suspense>
-      ),
-      footer: null,
-      styles: { content: { height: 'calc(100dvh - 200px)', overflow: 'hidden', padding: 0 } },
-      title: tp('dev.title.skillDetails'),
-      width: 960,
-    });
-  };
+  const handleOpenDetail = () => openAgentSkillDetailModal(skill.id);
 
   if (isPage) {
     return (
       <SkillListRow
         active={isSelected}
-        icon={() => renderIcon(20, 40)}
+        icon={() => renderIcon(ICON_SIZE.xl, ICON_DISPLAY_SIZE.md)}
         summary={skill.description}
         title={title}
         extra={
@@ -203,7 +183,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
     return (
       <NavItem
         active={isSelected}
-        icon={() => renderIcon(18)}
+        icon={() => renderIcon(ICON_SIZE.lg)}
         role="button"
         slots={{ titleSuffix: tracked && <GitHubSkillUpdateIndicator id={skill.id} /> }}
         tabIndex={0}
@@ -240,7 +220,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
           style={{ cursor: onSelect ? undefined : 'pointer' }}
           onClick={onSelect ? undefined : handleOpenDetail}
         >
-          <div {...stylex.props(styles.icon)}>{renderIcon(16)}</div>
+          <div {...stylex.props(styles.icon)}>{renderIcon(ICON_SIZE.sm)}</div>
           <span {...stylex.props(styles.title)}>{title}</span>
         </Flexbox>
       </Flexbox>

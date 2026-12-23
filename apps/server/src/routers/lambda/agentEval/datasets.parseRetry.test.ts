@@ -36,7 +36,7 @@ const makeCtx = () => {
       getFileMetadata: vi.fn().mockResolvedValue({ contentLength: 4 }),
     },
     fileUploadService: {
-      assertActiveOrLegacy: vi.fn(async () => {
+      assertActive: vi.fn(async () => {
         if (!active) throw new TRPCError({ code: 'CONFLICT', message: 'no longer active' });
         return { id: 'upload' };
       }),

@@ -82,6 +82,9 @@ const agentDetailId = (s: ChatStoreState): string | undefined => {
   return view?.agentId;
 };
 
+const artboardId = (s: ChatStoreState): string | undefined =>
+  getViewData(s, PortalViewType.Artboard)?.artboardId;
+
 const memoryDetailView = (s: ChatStoreState) => getViewData(s, PortalViewType.MemoryDetail);
 
 // Artifact selectors
@@ -319,6 +322,7 @@ const acceptancePortalId = (s: ChatStoreState) =>
   getViewData(s, PortalViewType.Acceptance)?.acceptanceId;
 const acceptanceCheckPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.AcceptanceCheck);
 const browserPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.Browser);
+const deviceStreamPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.DeviceStream);
 const isPluginUIOpen = (id: string) => (s: ChatStoreState) =>
   toolMessageId(s) === id && showPortal(s);
 
@@ -346,6 +350,8 @@ export const chatPortalSelectors = {
 
   // Agent detail data
   agentDetailId,
+
+  artboardId,
 
   // Artifact data
   currentArtifact,
@@ -426,6 +432,7 @@ export const chatPortalSelectors = {
 
   // Browser data
   browserPortal,
+  deviceStreamPortal,
 };
 
 export * from './selectors/thread';

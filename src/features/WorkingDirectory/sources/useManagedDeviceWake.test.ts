@@ -34,7 +34,9 @@ describe('useManagedDeviceWake', () => {
   beforeEach(() => {
     resetInflightWakes();
     vi.clearAllMocks();
-    vi.mocked(deviceService.wakeManagedDevice).mockReturnValue(new Promise(() => {}));
+    vi.mocked(deviceService.wakeManagedDevice).mockReturnValue(
+      new Promise(() => {}) as unknown as ReturnType<typeof deviceService.wakeManagedDevice>,
+    );
   });
 
   it('shares one wake request between surfaces that need the same machine', async () => {
@@ -47,7 +49,7 @@ describe('useManagedDeviceWake', () => {
   });
 
   it('stops polling once the last surface waiting on the machine has left', async () => {
-    vi.mocked(deviceService.wakeManagedDevice).mockResolvedValue(undefined);
+    vi.mocked(deviceService.wakeManagedDevice).mockResolvedValue({ success: true });
     const { unmount } = renderHook(() => useManagedDeviceWake('cloud-1'));
     await waitFor(() => expect(refreshDevices).toHaveBeenCalled());
 

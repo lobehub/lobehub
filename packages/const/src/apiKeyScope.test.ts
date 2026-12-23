@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   API_KEY_SCOPES,
+  explicitScopesBeyondIssuer,
   hasApiKeyScope,
   HETERO_CALLER_SCOPES,
   INTERNAL_API_KEY_SCOPES,
   isFullAccessApiKey,
   isValidApiKeyScope,
+  normalizeApiKeyScopes,
   requiredApiKeyScopeForPermission,
   requiredApiKeyScopeForTrpc,
   TRPC_NAMESPACE_API_KEY_RULES,
@@ -21,6 +23,24 @@ describe('isValidApiKeyScope', () => {
     expect(isValidApiKeyScope('agent:admin')).toBe(false);
     expect(isValidApiKeyScope('')).toBe(false);
     expect(isValidApiKeyScope('billing:read')).toBe(false);
+  });
+
+  it('keeps running and publishing widgets apart from editing them', () => {
+    expect(hasApiKeyScope(['widget:write'], 'widget:read')).toBe(true);
+    expect(hasApiKeyScope(['widget:write'], 'widget:publish')).toBe(false);
+    expect(hasApiKeyScope(['widget:publish'], 'widget:write')).toBe(false);
+    expect(hasApiKeyScope(['project:write'], 'project:read')).toBe(true);
+    expect(hasApiKeyScope(['dashboard:write'], 'dashboard:read')).toBe(true);
+    expect(hasApiKeyScope(['agent:write'], 'project:write')).toBe(false);
+    expect(isValidApiKeyScope('artifact:publish')).toBe(true);
+    expect(hasApiKeyScope(['file:write'], 'artifact:publish')).toBe(false);
+  });
+
+  it('catalogs the document scopes, with write implying read', () => {
+    expect(isValidApiKeyScope('document:read')).toBe(true);
+    expect(isValidApiKeyScope('document:write')).toBe(true);
+    expect(hasApiKeyScope(['document:write'], 'document:read')).toBe(true);
+    expect(hasApiKeyScope(['knowledge:write'], 'document:read')).toBe(false);
   });
 });
 
@@ -58,7 +78,17 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.browseDirectory', 'query'],
     ['device.getGitBranchDiff', 'query'],
     ['device.readTerminal', 'mutation'],
+    ['device.createTerminalSession', 'mutation'],
     ['device.removeDevice', 'mutation'],
+    // the workspace-wide connect token names no device, so it would let a run
+    // past the per-device operate check `device.mintDeviceExecToken` makes
+    ['device.mintWorkspaceConnectToken', 'mutation'],
+    // waking and the exec ticket are the only device writes a run may make;
+    // renaming, sharing and visibility changes stay with the user
+    ['device.updateDevice', 'mutation'],
+    ['device.updateWorkspaceDevice', 'mutation'],
+    ['device.setWorkspaceDeviceVisibility', 'mutation'],
+    ['device.shareDeviceToWorkspace', 'mutation'],
     // Channels open only the caller's own emojis
     ['channel.list', 'query'],
     ['channel.sendMessage', 'mutation'],
@@ -75,6 +105,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['botMessage.sendMessage', 'mutation'],
     ['botMessage.readMessages', 'query'],
     ['device.listDevices', 'query'],
+    // `lh device wake`, before `lh device exec` on a sleeping cloud device
+    ['device.wakeManagedDevice', 'mutation'],
+    // `lh device exec` on a workspace device (the per-device exec ticket)
+    ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['agentTrace.getSnapshotUrl', 'query'],
     // `lh artboard create|list|read|update|files`
@@ -106,7 +140,8 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
     ['channel.emoji.packs', 'query'],
-    ['device.listDevices', 'query'],
+    ['device.wakeManagedDevice', 'mutation'],
+    ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
     ['artboard.list', 'query'],
     ['artboard.update', 'mutation'],
@@ -114,6 +149,15 @@ describe('HETERO_CALLER_SCOPES', () => {
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);
+  });
+
+  // `device:read` is issuable since the public devices API: a key holding it
+  // lists devices over tRPC as it does over `GET /api/v1/devices`, and still
+  // reaches nothing else in the device namespace.
+  it('lets an issued device:read key list devices and nothing more', () => {
+    expect(reaches(['device:read'], 'device.listDevices', 'query')).toBe(true);
+    expect(reaches(['device:read'], 'device.browseDirectory', 'query')).toBe(false);
+    expect(reaches(['device:read'], 'device.readTerminal', 'mutation')).toBe(false);
   });
 });
 
@@ -145,6 +189,52 @@ describe('hasApiKeyScope', () => {
 
   it('does not cross domains', () => {
     expect(hasApiKeyScope(['agent:write'], 'chat:read')).toBe(false);
+  });
+
+  it('never grants device:operate through full access — only by naming it', () => {
+    // legacy NULL keys, ['*'] keys and every other scope leave it out
+    expect(hasApiKeyScope(null, 'device:operate')).toBe(false);
+    expect(hasApiKeyScope(undefined, 'device:operate')).toBe(false);
+    expect(hasApiKeyScope(['*'], 'device:operate')).toBe(false);
+    expect(hasApiKeyScope(['device:read'], 'device:operate')).toBe(false);
+    expect(
+      hasApiKeyScope(
+        API_KEY_SCOPES.filter((scope) => scope !== 'device:operate'),
+        'device:operate',
+      ),
+    ).toBe(false);
+
+    expect(hasApiKeyScope(['device:operate'], 'device:operate')).toBe(true);
+    expect(hasApiKeyScope(['*', 'device:operate'], 'device:operate')).toBe(true);
+    // full access still reads devices
+    expect(hasApiKeyScope(['*'], 'device:read')).toBe(true);
+  });
+});
+
+describe('explicitScopesBeyondIssuer', () => {
+  it('names the explicit scopes a key would hand out without holding them', () => {
+    expect(explicitScopesBeyondIssuer(['*', 'device:operate'], ['*'])).toEqual(['device:operate']);
+    expect(explicitScopesBeyondIssuer(['device:operate'], null)).toEqual(['device:operate']);
+    expect(explicitScopesBeyondIssuer(['device:operate'], ['*', 'device:operate'])).toEqual([]);
+    // ordinary scopes are left to the existing narrowing rules
+    expect(explicitScopesBeyondIssuer(['*', 'chat:write'], ['chat:read'])).toEqual([]);
+    expect(explicitScopesBeyondIssuer(null, ['*'])).toEqual([]);
+  });
+});
+
+describe('normalizeApiKeyScopes', () => {
+  it('collapses full access but keeps the explicit scopes ticked beside it', () => {
+    expect(normalizeApiKeyScopes(['*', 'chat:read'])).toEqual(['*']);
+    expect(normalizeApiKeyScopes(['chat:read', '*', 'device:operate'])).toEqual([
+      '*',
+      'device:operate',
+    ]);
+    expect(normalizeApiKeyScopes(['chat:read', 'device:operate'])).toEqual([
+      'chat:read',
+      'device:operate',
+    ]);
+    expect(normalizeApiKeyScopes(null)).toBeNull();
+    expect(normalizeApiKeyScopes(undefined)).toBeUndefined();
   });
 });
 
@@ -333,6 +423,41 @@ describe('requiredApiKeyScopeForTrpc', () => {
       blocked: true,
     });
     expect(requiredApiKeyScopeForTrpc('market.oidc.getToken', 'query')).toEqual({ blocked: true });
+    // LobeHub Skill connections run tools on, and manage, linked third-party accounts
+    expect(requiredApiKeyScopeForTrpc('market.connectCallTool', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectRevoke', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectRefresh', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.connectListConnections', 'query')).toEqual({
+      blocked: true,
+    });
+    // Market MCP publisher & GitHub-binding management: account-level publisher authority
+    expect(requiredApiKeyScopeForTrpc('market.mcp.listOwnPlugins', 'query')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.publishPlugin', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.publishPluginVersion', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.updatePluginStatus', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.deletePlugin', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.authorizeGithub', 'mutation')).toEqual({
+      blocked: true,
+    });
+    expect(requiredApiKeyScopeForTrpc('market.mcp.revokeGithub', 'mutation')).toEqual({
+      blocked: true,
+    });
     // gateway token minting: a restricted key must never obtain a user JWT
     // that `oidcAuth` would accept as unscoped auth
     expect(requiredApiKeyScopeForTrpc('aiAgent.refreshGatewayToken', 'query')).toEqual({

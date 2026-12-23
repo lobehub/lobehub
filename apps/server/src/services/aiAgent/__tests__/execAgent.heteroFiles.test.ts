@@ -369,6 +369,8 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       '--speed',
       'fast',
     ]);
+    // The op row carries the model the CLI runs, not the Agent's chat model.
+    expect(recordStartSpy.mock.calls[0][0]).toMatchObject({ model: 'gpt-5.4', provider: 'codex' });
 
     topicMock.findById.mockResolvedValue({
       agentId: 'agent-1',
@@ -426,6 +428,26 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     taskResolveSpy.mockRestore();
   });
 
+  it.each([
+    ['the configured CLI model', { args: ['--model', 'opus'], type: 'claude-code' }, 'opus'],
+    ['NULL for an unresolved device default', { type: 'claude-code' }, null],
+  ])('records %s as the operation model', async (_, heterogeneousProvider, expected) => {
+    Object.assign(heteroAgentConfig.agencyConfig, {
+      boundDeviceId: 'device-1',
+      executionTarget: 'device',
+      heterogeneousProvider,
+    });
+    heteroAgentConfig.model = 'deepseek-flash';
+    heteroAgentConfig.provider = 'lobehub';
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Run it' });
+
+    expect(recordStartSpy.mock.calls[0][0]).toMatchObject({
+      model: expected,
+      provider: 'claude-code',
+    });
+  });
+
   it('keeps the Topic native model when a Task continue sends its runtime snapshot', async () => {
     const taskResolveSpy = vi.spyOn(TaskModel.prototype, 'resolve').mockResolvedValue({
       id: 'task-1',
@@ -456,9 +478,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -494,9 +516,9 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     const args = mockDispatchAgentRun.mock.calls[0][0].args;
     expect(args.slice(0, 2)).toEqual(['--model', 'gpt-5.4']);
     expect(args).not.toContain('gpt-4o-mini');
-    expect(
-      recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig?.fields,
-    ).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
+    const config = recordStartSpy.mock.calls[0][0].metadata?.heterogeneousRuntimeConfig as
+      { fields?: unknown[] } | undefined;
+    expect(config?.fields).toContainEqual({ key: 'model', source: 'topic', value: 'gpt-5.4' });
     taskResolveSpy.mockRestore();
   });
 
@@ -978,7 +1000,7 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       expect.objectContaining({
         resumeFallbackSystemContext: undefined,
         resumeSessionId: 'amp-thread-existing',
-        systemContext: undefined,
+        systemContext: expect.stringMatching(/^<sent_at [^>]+ \/>$/),
       }),
     );
   });

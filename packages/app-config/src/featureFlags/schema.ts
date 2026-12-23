@@ -76,6 +76,17 @@ export const FeatureFlagsSchema = z.object({
   agent_runtime_slim_state: FeatureFlagValue.optional(),
 
   /**
+   * Store the parts of the agent state blob that stay fixed across steps (the
+   * tool set, `world`, `initialContext`, the pinned `binding` snapshots) once
+   * under the hash of their content, so a step rewrites only what changed and
+   * operations with an identical part share one copy. Turn it on only after
+   * every instance can load that layout. Server only;
+   * `AGENT_RUNTIME_STATE_PARTS=0|1` overrides it. Array values are user ids
+   * (the operation's owner).
+   */
+  agent_runtime_state_parts: FeatureFlagValue.optional(),
+
+  /**
    * Dashboards: monitoring widgets built by the `builtin-dashboard` agent tool,
    * the home / project dashboard pages, the widget Portal and in-chat widget
    * previews. Off: none of it is reachable and the tool is never offered;
@@ -141,34 +152,25 @@ export const FeatureFlagsSchema = z.object({
    */
   cloud_device_bundle_workspaces: z.array(z.string()).optional(),
   /**
+   * Optional business rollout read by the server only. Off: every entry and API of it refuses.
+   * Array values are user ids (with an optional `rollout:<n>` token).
+   */
+  subscription_account: FeatureFlagValue.optional(),
+  /**
+   * The same rollout scoped to workspaces, read by the server: `true` opens it in every workspace,
+   * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  subscription_account_workspaces: FeatureFlagValue.optional(),
+  /**
    * Optional business rollout scoped to workspaces, read by the server. `true`: every workspace;
    * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
    */
   workspace_unified_plans: FeatureFlagValue.optional(),
-
   /**
-   * Master gate for subscription account pools in a personal scope: the pool settings, the
-   * agent's pool binding, and routing runs through a pool. Array values are user ids (or
-   * `rollout:<n>`). Unset or false: off — pools are hidden, their API refuses the call, and a
-   * bound agent runs on its own device as if unbound.
+   * The same rollout named by user: array values are user ids (or `rollout:<n>`), matched against
+   * the user creating a workspace and the primary owner of an existing one. Unset or false: off.
    */
-  account_pool: FeatureFlagValue.optional(),
-  /**
-   * The same gate for workspace pools. `true`: every workspace; an array lists workspace ids
-   * (never user ids, no `rollout:<n>` token). Unset or false: off.
-   */
-  account_pool_workspaces: FeatureFlagValue.optional(),
-  /**
-   * Rollout gate for setting an account pool's priority order by drag and drop, in a personal
-   * scope. Array values are user ids (or `rollout:<n>`). Off: the pool keeps the priority number
-   * field, and the reorder API refuses the call.
-   */
-  account_pool_reorder: FeatureFlagValue.optional(),
-  /**
-   * The same gate for workspace pools. `true`: every workspace; an array lists workspace ids
-   * (never user ids, no `rollout:<n>` token). Unset or false: off.
-   */
-  account_pool_reorder_workspaces: FeatureFlagValue.optional(),
+  workspace_unified_plans_users: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
 
@@ -269,6 +271,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   agent_deferred_init: false,
   agent_deferred_hetero_dispatch: false,
   agent_runtime_slim_state: false,
+  agent_runtime_state_parts: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   dashboard: false,
@@ -289,6 +292,10 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until an admin publishes a user allowlist or flips it to true.
   cloud_device_bundle: false,
+
+  // Off until an admin publishes a user allowlist or flips it to true.
+  subscription_account: false,
+  subscription_account_workspaces: false,
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
@@ -348,6 +355,11 @@ export const mapFeatureFlagsEnvToState = (
       config.agent_runtime_slim_state,
       userId,
       'agent_runtime_slim_state',
+    ),
+    enableAgentStateParts: evaluateFeatureFlag(
+      config.agent_runtime_state_parts,
+      userId,
+      'agent_runtime_state_parts',
     ),
     enableDashboard: evaluateFeatureFlag(config.dashboard, userId, 'dashboard'),
     enableMcpApps: evaluateFeatureFlag(config.mcp_apps, userId, 'mcp_apps'),

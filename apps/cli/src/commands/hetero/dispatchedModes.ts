@@ -6,17 +6,30 @@ type SpawnOptions = Parameters<typeof spawnAgent>[0];
 
 /**
  * The run settings the dispatch envelope carried, as spawn options for the
- * agent they belong to: Claude Code's permission mode and appended system
- * prompt, and the Codex Plan switch (collaboration mode).
+ * agent they belong to: Claude Code's permission mode, permission denials and
+ * appended system prompt, the Codex Plan switch (collaboration mode), and
+ * whether the run loads the `lh` guide as a skill.
  */
 export const dispatchedModeSpawnOptions = (
   agentType: string,
-  resolved: Pick<ResolvedPrompt, 'collaborationMode' | 'permissionMode' | 'systemPrompt'>,
-): Pick<SpawnOptions, 'collaborationMode' | 'permissionMode' | 'systemPrompt'> => ({
+  resolved: Pick<
+    ResolvedPrompt,
+    | 'collaborationMode'
+    | 'denyToolPermissions'
+    | 'permissionMode'
+    | 'runtimePrompt'
+    | 'systemPrompt'
+  >,
+): Pick<
+  SpawnOptions,
+  'collaborationMode' | 'denyToolPermissions' | 'lobeHubCli' | 'permissionMode' | 'systemPrompt'
+> => ({
+  ...(agentType === 'claude-code' && resolved.denyToolPermissions && { denyToolPermissions: true }),
   ...(agentType === 'claude-code' &&
     resolved.permissionMode && { permissionMode: resolved.permissionMode }),
   ...(agentType === 'claude-code' &&
     resolved.systemPrompt && { systemPrompt: resolved.systemPrompt }),
   ...(agentType === 'codex' &&
     resolved.collaborationMode && { collaborationMode: resolved.collaborationMode }),
+  ...(resolved.runtimePrompt === 'none' && { lobeHubCli: false }),
 });

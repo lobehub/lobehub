@@ -133,7 +133,7 @@ describe('lh artboard', () => {
       topicId: 'tpc_run',
     });
     expect(log).toHaveBeenCalledWith('artboard art_8f2k · revision 2 · 1 groups · 1 boards');
-    expect(log).toHaveBeenCalledWith('url: https://app.test/acme/resource/artboards/art_8f2k');
+    expect(log).toHaveBeenCalledWith('url: https://app.test/acme/artboards/art_8f2k');
   });
 
   it('creates a board with neither a conversation nor a task', async () => {
@@ -164,7 +164,7 @@ describe('lh artboard', () => {
       artboard: board,
       changedIds: ['brd-1'],
       id: 'art_8f2k',
-      url: 'https://app.test/acme/resource/artboards/art_8f2k',
+      url: 'https://app.test/acme/artboards/art_8f2k',
     });
     // The id and link lead the JSON, so `| head` keeps them.
     expect(Object.keys(output.mock.calls[0][0]).slice(0, 2)).toEqual(['id', 'url']);
@@ -176,7 +176,7 @@ describe('lh artboard', () => {
     await run(['artboard', 'list']);
     expect(list).toHaveBeenCalledWith({ taskId: undefined, topicId: 'tpc_run' });
     expect(log).toHaveBeenCalledWith(
-      'art_8f2k  首次进入  discuss  revision 2  https://app.test/acme/resource/artboards/art_8f2k',
+      'art_8f2k  首次进入  discuss  revision 2  https://app.test/acme/artboards/art_8f2k',
     );
   });
 

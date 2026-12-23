@@ -72,7 +72,7 @@ const CommentThread = memo<CommentThreadProps>(
           onClick={() => setOpenOverride(true)}
         >
           <Flexbox horizontal align={'center'} gap={6}>
-            <Icon icon={CheckCircle2} size={13} />
+            <Icon icon={CheckCircle2} />
             <span>
               {t('acceptance.comments.resolvedSummary', {
                 count: replies.length + 1,

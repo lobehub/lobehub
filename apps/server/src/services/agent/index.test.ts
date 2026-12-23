@@ -897,6 +897,7 @@ describe('AgentService', () => {
       vi.mocked(AgentModel).mockImplementation(function () {
         return {
           getAgentConfigById: vi.fn(async () => agent),
+          getSlugAndModelById: vi.fn(async () => ({ slug: null })),
           updateConfig: vi.fn(async (_id, patch) => {
             agent = { ...agent, ...patch };
           }),
@@ -1138,6 +1139,7 @@ describe('AgentService', () => {
     it('should throw when the updated agent cannot be read back', async () => {
       const mockAgentModel = {
         getAgentConfigById: vi.fn().mockResolvedValue(null),
+        getSlugAndModelById: vi.fn().mockResolvedValue(undefined),
         updateConfig: vi.fn().mockResolvedValue(undefined),
       };
 
@@ -1159,6 +1161,7 @@ describe('AgentService', () => {
     const createPromptService = () => {
       const mockAgentModel = {
         getAgentConfigById: vi.fn().mockResolvedValue({ id: 'agent-1' }),
+        getSlugAndModelById: vi.fn().mockResolvedValue({ slug: null }),
         updateConfig: vi.fn().mockResolvedValue(undefined),
       };
       (AgentModel as any).mockImplementation(function () {

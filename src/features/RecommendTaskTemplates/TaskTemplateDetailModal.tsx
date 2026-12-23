@@ -67,11 +67,9 @@ const TaskTemplateDetailContent = memo<TaskTemplateDetailContentProps>(
               <Text ellipsis fontSize={18} weight={600}>
                 {title}
               </Text>
-              <Flexbox horizontal align={'center'} gap={4}>
-                <Icon color={cssVar.colorTextSecondary} icon={Clock} size={12} />
-                <Text fontSize={12} type={'secondary'}>
-                  {scheduleText}
-                </Text>
+              <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+                <Icon color={cssVar.colorTextSecondary} icon={Clock} />
+                <Text type={'secondary'}>{scheduleText}</Text>
               </Flexbox>
             </Flexbox>
           </Flexbox>

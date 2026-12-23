@@ -1,6 +1,6 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
-import { applyWorkingDirByDevicePatch } from '@lobechat/types';
+import { applyWorkingDirByDevicePatch, isPlatformAgentSlug } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, type SQL } from 'drizzle-orm';
@@ -149,25 +149,35 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
   return result;
 };
 
-type AgentNameFields = { name: string | null; slug: string | null; title: string | null };
+type AgentProfileFields = {
+  avatar: string | null;
+  name: string | null;
+  slug: string | null;
+  title: string | null;
+};
 type AgentWrite = PgUpdateSetSource<typeof agents>;
 
 /**
  * Write an Agent's columns, `where` selecting its row in the caller's scope. A write that sets
- * `name` or `title` also returns the name fields the row had before it, read under the row lock,
- * so the caller can report the rename once its transaction commits.
+ * `name`, `title` or `avatar` also returns the profile fields the row had before it, read under the
+ * row lock, so the caller can report the change once its transaction commits.
  */
 const writeAgent = async (
   db: LobeChatDatabase | Transaction,
   where: SQL | undefined,
   data: AgentWrite,
-): Promise<{ previous?: AgentNameFields; result: unknown }> => {
-  if (data.name === undefined && data.title === undefined)
+): Promise<{ previous?: AgentProfileFields; result: unknown }> => {
+  if (data.name === undefined && data.title === undefined && data.avatar === undefined)
     return { result: await db.update(agents).set(data).where(where) };
 
   return db.transaction(async (tx) => {
     const [previous] = await tx
-      .select({ name: agents.name, slug: agents.slug, title: agents.title })
+      .select({
+        avatar: agents.avatar,
+        name: agents.name,
+        slug: agents.slug,
+        title: agents.title,
+      })
       .from(agents)
       .where(where)
       .for('update');
@@ -177,20 +187,21 @@ const writeAgent = async (
 };
 
 /**
- * Tells `onAgentRenamed` about a committed write that changed `name` or `title`. Called after the
- * write's transaction, so the follow-up never holds the Agent row or rolls the rename back.
+ * Tells `onAgentRenamed` about a committed write that changed `name`, `title` or `avatar`. Called
+ * after the write's transaction, so the follow-up never holds the Agent row or rolls the change back.
  */
 const notifyRename = async (
   db: LobeChatDatabase,
   agentId: string,
-  previous: AgentNameFields | undefined,
+  previous: AgentProfileFields | undefined,
   data: AgentWrite,
 ) => {
   if (!previous) return;
-  const renamed =
+  const changed =
     (data.name !== undefined && data.name !== previous.name) ||
-    (data.title !== undefined && data.title !== previous.title);
-  if (!renamed) return;
+    (data.title !== undefined && data.title !== previous.title) ||
+    (data.avatar !== undefined && data.avatar !== previous.avatar);
+  if (!changed) return;
 
   try {
     await onAgentRenamed({ agentId, db, previous });
@@ -587,7 +598,9 @@ export const updateSlug = async (
   // A builtin agent IS its slug: `getBuiltinAgent` resolves it by that string,
   // so renaming one away would silently mint a second, empty inbox / page
   // agent and strand the original's history on an ordinary agent.
-  if (current.slug && RESERVED_AGENT_SLUGS.has(current.slug))
+  // Same for a platform agent: its slug is what links the row to the
+  // definition, and renaming it would strand the row with a stale snapshot.
+  if (current.slug && (RESERVED_AGENT_SLUGS.has(current.slug) || isPlatformAgentSlug(current.slug)))
     return { reason: 'builtin', success: false };
   if (RESERVED_AGENT_SLUGS.has(next)) return { reason: 'reserved', success: false };
 

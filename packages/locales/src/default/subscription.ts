@@ -49,6 +49,30 @@ export default {
   'billingRecovery.planLocked':
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
+  'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.checkoutDescription': '{{name}}: {{paid}} paid months + {{bonus}} free months',
+  'bonusCampaign.checkoutEnds':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
+  'bonusCampaign.checkoutRenews':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
+  'bonusCampaign.checkoutUpsell':
+    '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total.',
+  'bonusCampaign.claim': 'Claim {{months}} Free Months',
+  'bonusCampaign.countdown.days': 'Days',
+  'bonusCampaign.countdown.hours': 'Hrs',
+  'bonusCampaign.countdown.minutes': 'Min',
+  'bonusCampaign.countdown.seconds': 'Sec',
+  'bonusCampaign.notStackable':
+    'The {{name}} offer does not stack with your current discount, so this change includes no free months.',
+  'bonusCampaign.offer': '{{plan}}: buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerAllPlans': 'Buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerShort': 'Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.planOffers': '{{plan}}: {{offers}}',
+  'bonusCampaign.termBonus': '+{{months}} mo free',
+  'bonusCampaign.termBonusUpTo': 'Up to +{{months}} mo free',
+  'bonusCampaign.totalFor': '{{total}} for {{months}} months',
+  'bonusCampaign.upgradeIncludes':
+    '{{name}}: this change adds {{months}} free months after the paid term.',
   'crossPlatform.desc':
     'This subscription was purchased through the mobile app and cannot be modified here. Please manage your subscription on your mobile device.',
   'crossPlatform.manageOnMobile': 'Manage on mobile device',
@@ -439,6 +463,8 @@ export default {
   'credits.topUp.receipt.bonus': 'First top-up bonus',
   'credits.topUp.receipt.bonusValue': '+{{quantity}}M free',
   'credits.topUp.receipt.credits': '${{quantity}} × ${{price}}',
+  'credits.topUp.receipt.serviceFee': 'Service fee',
+  'credits.topUp.receipt.serviceFeeWithRate': 'Service fee ({{percent}}%)',
   'credits.topUp.receipt.validity': 'Valid for',
   'credits.topUp.receipt.balance': '{{amount}} balance at ${{price}} per $1',
   'credits.topUp.receipt.yearlyDiscount': 'Yearly top-up discount',
@@ -637,7 +663,7 @@ export default {
   'plans.cloudMachine.title': 'Cloud Machines',
   'plans.compare.agentMemory': 'Agent memory',
   'plans.compare.agentRunCredit.runs': '{{runs}} runs (no model usage)',
-  'plans.compare.agentRunFee': 'Fee per agent task',
+  'plans.compare.agentRunFee': 'Agent run fee (per task)',
   'plans.compare.artifactSiteSize': 'Max size per site',
   'plans.compare.artifactSites': 'Active artifact sites',
   'plans.compare.baselineNote':
@@ -657,10 +683,6 @@ export default {
   'plans.compare.noLimit': 'No limit',
   'plans.compare.none': 'None',
   'plans.compare.notIncluded': 'Not included',
-  'plans.compare.modelUsage': 'AI model service',
-  'plans.compare.modelUsage.available': 'Available',
-  'plans.compare.modelUsage.monthly': 'Up to {{amount}} a month',
-  'plans.compare.modelUsage.tooltip': 'Covers LobeHub-hosted model calls and agent run fees.',
   'plans.compare.monthlySpend': 'Monthly limit',
   'plans.compare.monthlySpend.desc': 'Resets at the start of each billing month',
   'plans.compare.monthlySpend.runs': 'About {{runs}} agent tasks',
@@ -702,6 +724,8 @@ export default {
   'plans.legacy.banner.downgrade': 'Switches to {{plan}} when this billing period ends',
   'plans.legacy.banner.title': 'You are on {{plan}}, a legacy plan',
   'plans.legacy.banner.viewBenefits': 'View current benefits',
+  'plans.legacy.banner.yearlyMonthlyDesc':
+    'Upgrading during an annual billing cycle requires yearly billing. To move to a monthly plan, cancel auto-renewal and subscribe again after your current term ends.',
   'plans.legacy.upgradeOnly': 'A legacy plan can only be upgraded to a higher-tier plan',
   'plans.limits.agentMemory.unavailable': 'Agent memory',
   'plans.limits.agentMemory.unlimited': 'Agent memory',
@@ -710,12 +734,16 @@ export default {
   'plans.limits.agentRunCredit.runs': '{{runs}} platform run fees/mo',
   'plans.limits.agentRunCredit.tooltip':
     'Covers platform run fees for agent tasks only, not model usage. LobeHub adds nothing for models on your own API key; LobeHub-hosted models draw on your free allowance and top-ups.',
-  'plans.limits.agentRunFee': '{{value}} per agent task',
+  'plans.limits.agentRunFee': 'Agent run fee {{value}} per task',
   'plans.limits.agentRunFee.tooltip':
-    'Charged from your balance when an agent task you start finishes, on top of its model usage. Tasks that fail, or that you stop within 30 seconds, are free.',
+    'Covers your agents running tasks in LobeHub’s cloud, separate from model usage, and applies on your own API key too. Charged when a task finishes; tasks that fail, or that you stop within 30 seconds, are free.',
   'plans.limits.artifactSiteSize': 'Up to {{value}} per published site',
   'plans.limits.artifactSites': '{{value}} active artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
+  'plans.limits.ownDevices': 'Connect {{value}} of your own computers',
+  'plans.limits.ownDevices.tooltip':
+    'Computers running the desktop app or CLI that agents can work on. Cloud hosts are counted separately.',
+  'plans.limits.ownDevices.unlimited': 'Connect unlimited computers of your own',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
   'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
   'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
@@ -730,7 +758,6 @@ export default {
   'plans.limits.messageChannels.tooltip':
     'Free plan bots go to sleep after two weeks without use; on a paid plan, only after a month. Bots in Webhook mode never sleep.',
   'plans.limits.messageChannels.unlimited': 'IM bots stay on for a month without use',
-  'plans.limits.modelUsage': 'Up to {{amount}} of AI model service a month',
   'plans.limits.monthlyCreditGrant': '{{value}} monthly credit',
   'plans.limits.monthlyCreditGrant.runs': 'About {{runs}} agent tasks a month',
   'plans.limits.autoMonthlySpend.tooltip':
@@ -826,7 +853,13 @@ export default {
   'plans.messageChannels.wechat': 'WeChat channel',
   'plans.mostPicked': 'Most popular',
   'plans.navs.monthly': 'Monthly',
+  'plans.navs.monthlySwitchHint':
+    'Changing plans during an annual billing cycle requires yearly billing. You can switch your current plan to monthly at next renewal.',
+  'plans.navs.monthlyUnavailable': 'Monthly unavailable',
+  'plans.navs.monthlyUnavailableTooltip':
+    'Changing plans during an annual billing cycle requires yearly billing',
   'plans.navs.payonce': 'One-time',
+  'plans.navs.viewYearlyPlans': 'View yearly plans',
   'plans.navs.yearly': 'Yearly',
   'plans.payonce.cancel': 'Cancel',
   'plans.payonce.ok': 'Confirm selection',
@@ -836,7 +869,7 @@ export default {
   'plans.payonce.tooltip':
     'One-time payment only supports upgrading to a higher tier or longer duration',
   'plans.payonce.upgradeCheckoutCredit':
-    'Includes {{credit}} credit from your current plan (list price {{original}})',
+    'Includes {{credit}} credit from your current plan (list price {{original}}).',
   'plans.payonce.upgradeHint.blocked':
     'Your current plan is worth more than this. Choose a longer duration',
   'plans.payonce.upgradeHint.credit': '{{amount}} credit from your current plan applied',
@@ -863,6 +896,12 @@ export default {
   'plans.plan.starter.title': 'Starter',
   'plans.plan.ultimate.desc': 'For heavy users who need complex AI conversations',
   'plans.plan.ultimate.title': 'Ultimate',
+  'plans.plan.ws_max.desc': 'For organizations needing full control and scale',
+  'plans.plan.ws_max.title': 'Max',
+  'plans.plan.ws_plus.desc': 'For small teams collaborating with AI',
+  'plans.plan.ws_plus.title': 'Plus',
+  'plans.plan.ws_pro.desc': 'For growing teams scaling AI workflows',
+  'plans.plan.ws_pro.title': 'Pro',
   'plans.soldOut': 'Sold out',
   'plans.soldOutError': 'This plan just sold out. Choose another plan or try again later.',
   'plans.soldOutTooltip': 'All spots for this plan are taken. Check back later.',
@@ -888,6 +927,9 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plansModal.ownDeviceLimit.desc':
+    'All the devices your plan allows are in use. Upgrade to connect more of your own computers, or remove one you no longer use in Device management.',
+  'plansModal.ownDeviceLimit.title': "You've reached your plan's device limit",
   'plansModal.cloudHost.desc':
     "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
   'plansModal.cloudHost.title': 'Run your agent on a cloud host',
@@ -953,6 +995,17 @@ export default {
   'qa.list.management.a':
     'On the "{{plans}}" page, you can "Upgrade / Downgrade" your current subscription plan, or switch between yearly and monthly billing. Through "{{usage}}-{{management}}" you can go to Stripe for subscription management, and you can cancel your subscription at any time. After cancellation, you will be automatically downgraded to the free version when your current plan expires.',
   'qa.list.management.q': 'How do I change or cancel my subscription?',
+  'qa.list.modelTier.a':
+    'LobeHub-hosted models are grouped by price. Plus models are more capable, higher-priced models, available on {{plus}} and above. Pro models are the flagship models at the top of the price range, available on {{pro}} and above; their usage counts toward your weekly limit and also has a weekly limit of its own. Tiers follow each provider’s pricing, so a model may change tier when its price changes. Models you call with your own API key are not tiered.',
+  'qa.list.modelTier.q': 'What are Plus and Pro models?',
+  'qa.list.runFee.a':
+    'The agent run fee covers your agents running tasks in {{name}}’s cloud. It is charged per task, separately from model usage, whether you use {{name}}-hosted models or your own API key. Tasks that fail, or that you stop within 30 seconds, are free.',
+  'qa.list.runFee.basic':
+    'Only use your own API keys: subscribe to <basicLink>{{basic}}</basicLink>. It includes a monthly run fee allowance, without LobeHub-hosted model usage.',
+  'qa.list.runFee.lead': 'When your credits can’t cover the run fee:',
+  'qa.list.runFee.plans':
+    'Also use LobeHub-hosted models: subscribe to {{plus}}, {{pro}} or {{max}}; run fees count toward your plan’s usage.',
+  'qa.list.runFee.q': 'What is the agent run fee?',
   'qa.support.community': 'Community support',
   'qa.support.email': 'Email support',
   'qa.title': 'FAQ',
@@ -1092,7 +1145,7 @@ export default {
   'tab.plans': 'Subscription plans',
   'tab.referral': 'Referral rewards',
   'tab.spend': 'Usage details',
-  'tab.usage': 'Usage',
+  'tab.usage': 'Usage & balance',
   'upgrade': 'Upgrade',
   'upgradeConfirm.chargeNow':
     'Confirming charges your saved payment method right away. No payment page follows.',
@@ -1124,7 +1177,7 @@ export default {
   'usage.overview.resetsToday': 'Resets today',
   'usage.overview.title': 'Overview',
   'usage.overview.credits.subscription': 'Subscription credits',
-  'usage.overview.credits.topUp': 'Top-up credits',
+  'usage.overview.credits.topUp': 'Top-up balance',
   'usage.limits.device.desc':
     'Runtime is counted by the minute while a machine runs. An idle machine sleeps after 5 minutes and uses none while asleep.',
   'usage.limits.device.monthly': 'Monthly runtime',
@@ -1144,8 +1197,10 @@ export default {
   'usage.limits.pool.other.desc':
     'These limits apply when you pick a model yourself. Everyday tasks can go to Auto model, which has its own limits.',
   'usage.limits.pool.switch': 'Model pool',
-  'usage.overview.section.credits': 'Credits',
-  'usage.overview.section.limits': 'Limits',
+  'usage.overview.section.credits': 'Account balance',
+  'usage.overview.section.creditsDesc': 'Pay-as-you-go after plan limits',
+  'usage.overview.section.limits': 'Plan limits',
+  'usage.overview.section.limitsDesc': 'Resets automatically each cycle',
   'usage.overview.section.storage': 'Storage',
   'usage.storage.embeddings.used': 'Vector storage',
   'usage.storage.file.used': 'File usage',
@@ -1154,11 +1209,11 @@ export default {
   'usage.window.rule.planUltraWeek': 'Pro model weekly limit',
   'usage.storage.sandboxStorage.pool': 'Sandbox drives (workspace pool)',
   'usage.window.credits': 'Balance',
-  'usage.window.overflow.desc': 'When a limit runs out, keep going on your balance.',
+  'usage.window.overflow.desc': 'When plan limits run out, keep going on your account balance.',
   'usage.window.overflow.limit': '{{spent}} / {{limit}} this month',
-  'usage.window.overflow.off': 'Off: requests pause when a limit runs out',
+  'usage.window.overflow.off': 'Off: requests pause when plan limits run out',
   'usage.window.overflow.updateFailed': 'Update failed. Try again.',
-  'usage.window.overflow.title': 'Use balance after limits',
+  'usage.window.overflow.title': 'Use balance after plan limits',
   'usage.window.overflow.belowSpend':
     'Not above the {{spent}} used this month, so your balance stops covering requests.',
   'usage.window.overflow.monthlyLimit': 'Monthly limit',
@@ -1183,7 +1238,7 @@ export default {
   'creditUsageReminder.exhausted': "This billing cycle's subscription usage has run out",
   'creditUsageReminder.window.exhausted': '{{rule}} reached',
   'creditsChip.rolling.topup': 'Top up',
-  'usage.window.referral': 'Referral credits',
+  'usage.window.referral': 'Referral balance',
   'tab.balance': 'Balance',
   'credits.topUp.titleUsd': 'Top up balance',
   'credits.topUp.customHintUsd': 'Any amount from ${{min}}',
@@ -1272,8 +1327,8 @@ export default {
   'credits.autoTopUp.summary': 'Refill to {{target}} when the balance is at or below {{threshold}}',
   'credits.autoTopUp.summaryMonthly': 'Charged this month: {{amount}} / {{limit}}',
   'credits.autoTopUp.summaryNoCard':
-    'Add a card to refill the balance automatically, so requests keep going after your limits run out',
-  'credits.autoTopUp.summaryOff': '{{summary}}, so requests keep going after your limits run out',
+    'Add a card to refill your balance automatically, so requests keep going after plan limits run out',
+  'credits.autoTopUp.summaryOff': '{{summary}}, so requests keep going after plan limits run out',
   'credits.autoTopUp.turnOffFailed': "Couldn't turn off auto top-up. Try again.",
   'credits.costEstimateHint.saveFailedRetry':
     "Couldn't save the alert threshold. Check your connection and try again.",

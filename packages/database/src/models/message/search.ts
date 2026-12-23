@@ -11,6 +11,7 @@ import { nonNull } from '../utils/rows';
 import type { MessageLookupQueries } from './lookup';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 
 /**
  * Topic triggers whose `user` turns are written by the system (task runs, cron
@@ -74,6 +75,8 @@ export interface MessageKeywordSearchItem {
   role: string;
   snippet: string;
   threadId: string | null;
+  /** For the caller's view filter only; strip it before returning the hit. */
+  topic: MessageTopicAccess | null;
   topicId: string | null;
   topicTitle: string | null;
 }
@@ -242,6 +245,7 @@ export class MessageKeywordSearchQueries extends MessageScope {
         role: messages.role,
         summary: messages.summary,
         threadId: messages.threadId,
+        topic: messageTopicAccessColumns,
         topicId: messages.topicId,
         topicTitle: topics.title,
       })

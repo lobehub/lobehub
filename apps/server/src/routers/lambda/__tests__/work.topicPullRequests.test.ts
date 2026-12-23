@@ -1,10 +1,9 @@
 // @vitest-environment node
-import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   assertCanUseTopicTargets: vi.fn(),
-  assertCanViewTopicTargets: vi.fn(),
+  createConversationViewFilter: vi.fn(),
   linkTopicPullRequest: vi.fn(async () => true),
   listTopicsByPullRequest: vi.fn(),
   setTopicPullRequestDismissed: vi.fn(async () => true),
@@ -19,9 +18,11 @@ vi.mock('@/database/core/db-adaptor', () => ({
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', () => ({
   withScopedPermission: () => (opts: { next: () => unknown }) => opts.next(),
 }));
-vi.mock('../_helpers/conversationResourceGuard', () => ({
+vi.mock('../_helpers/conversationResourceGuard', async (importOriginal) => ({
+  // The pure ref builder stays real; only the DB-backed guards are mocked.
+  topicViewRef: (await importOriginal<any>()).topicViewRef,
   assertCanUseTopicTargets: mocks.assertCanUseTopicTargets,
-  assertCanViewTopicTargets: mocks.assertCanViewTopicTargets,
+  createConversationViewFilter: mocks.createConversationViewFilter,
 }));
 const Model = vi.fn(function () {
   return {};
@@ -45,7 +46,10 @@ const caller = () =>
   workRouter.createCaller({ serverDB: {}, userId: 'user-1', workspaceId: 'ws-1' } as any);
 
 describe('workRouter — topic PR links honour conversation access', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createConversationViewFilter.mockReset().mockResolvedValue(() => true);
+  });
 
   it('refuses to link or remove a PR on a topic the caller cannot use', async () => {
     mocks.assertCanUseTopicTargets.mockRejectedValue(new Error('FORBIDDEN'));
@@ -97,10 +101,9 @@ describe('workRouter — topic PR links honour conversation access', () => {
       { agentId: 'agent-1', groupId: null, sessionId: null, title: 'Visible', topicId: 'visible' },
       { agentId: 'agent-2', groupId: null, sessionId: null, title: 'Hidden', topicId: 'hidden' },
     ]);
-    mocks.assertCanViewTopicTargets.mockImplementation(async (_ctx, [topicId]) => {
-      if (topicId === 'hidden') throw new TRPCError({ code: 'FORBIDDEN' });
-      return [];
-    });
+    mocks.createConversationViewFilter.mockResolvedValue(
+      (ref: { agentId?: string }) => ref.agentId !== 'agent-2',
+    );
 
     expect(
       await caller().lookupPullRequest({ url: 'https://github.com/a/b/pull/1/files#diff' }),
@@ -111,29 +114,40 @@ describe('workRouter — topic PR links honour conversation access', () => {
     expect(mocks.listTopicsByPullRequest).toHaveBeenCalledWith('a/b#1');
   });
 
-  it('bounds concurrent permission checks while returning every visible conversation in order', async () => {
-    const topics = Array.from({ length: 21 }, (_, index) => ({
-      agentId: `agent-${index}`,
+  it('decides the whole list in one filter, each ref carrying its own topic row', async () => {
+    const topic = (topicId: string, visibility: 'private' | 'public' | null) => ({
+      agentId: 'agent-private',
       groupId: null,
       sessionId: null,
-      title: `Topic ${index}`,
-      topicId: `topic-${index}`,
-    }));
-    mocks.listTopicsByPullRequest.mockResolvedValue(topics);
-    let active = 0;
-    let peak = 0;
-    mocks.assertCanViewTopicTargets.mockImplementation(async () => {
-      active += 1;
-      peak = Math.max(peak, active);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      active -= 1;
-      return [];
+      title: topicId,
+      topicId,
+      userId: 'other',
+      visibility,
+      workspaceId: 'ws-1',
     });
+    mocks.listTopicsByPullRequest.mockResolvedValue([
+      topic('published', 'public'),
+      topic('someone-private', 'private'),
+    ]);
+    mocks.createConversationViewFilter.mockResolvedValue(
+      (ref: { topic?: { visibility?: string } }) => ref.topic?.visibility === 'public',
+    );
 
     const result = await caller().lookupPullRequest({ url: 'https://github.com/a/b/pull/1' });
 
-    expect(result.data.map((topic) => topic.topicId)).toEqual(topics.map((topic) => topic.topicId));
-    expect(peak).toBeLessThanOrEqual(10);
+    expect(result.data.map(({ topicId }) => topicId)).toEqual(['published']);
+    expect(mocks.createConversationViewFilter).toHaveBeenCalledTimes(1);
+    // The topic's own visibility rides on the ref, so the filter decides it
+    // from the loaded row instead of only the shared agent's verdict.
+    expect(mocks.createConversationViewFilter).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({
+        agentId: 'agent-private',
+        topic: expect.objectContaining({ id: 'published', visibility: 'public' }),
+      }),
+      expect.objectContaining({
+        topic: expect.objectContaining({ id: 'someone-private', visibility: 'private' }),
+      }),
+    ]);
   });
 
   it('rejects links to GitHub issues before looking up associations', async () => {

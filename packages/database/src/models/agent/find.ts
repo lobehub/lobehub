@@ -98,6 +98,23 @@ export const getAgentModelConfig = async (
 };
 
 /**
+ * An agent's slug and stored model selection, in one narrow SELECT — enough to
+ * tell a platform agent row (`platform:<id>`) apart without loading its config.
+ */
+export const getSlugAndModelById = async (
+  ctx: AgentModelContext,
+  id: string,
+): Promise<{ model: string | null; provider: string | null; slug: string | null } | undefined> => {
+  const rows = await ctx.db
+    .select({ model: agents.model, provider: agents.provider, slug: agents.slug })
+    .from(agents)
+    .where(and(ctx.ownership(), eq(agents.id, id)))
+    .limit(1);
+
+  return rows[0];
+};
+
+/**
  * Single-SELECT lookup of an agent's `agencyConfig`.
  *
  * The task runner needs the target the agent would use on its own — and
@@ -320,6 +337,7 @@ export const getAgentToolPolicy = async (ctx: AgentModelContext, id: string) => 
       plugins: agents.plugins,
       chatConfig: agents.chatConfig,
       agencyConfig: agents.agencyConfig,
+      createdAt: agents.createdAt,
       slug: agents.slug,
       userId: agents.userId,
       visibility: agents.visibility,

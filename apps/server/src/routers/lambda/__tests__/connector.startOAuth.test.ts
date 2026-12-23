@@ -32,7 +32,8 @@ vi.mock('@/server/services/connector/stateStore', () => ({
 }));
 // The authorization server below is a stubbed global fetch; the SSRF boundary
 // is covered by oauth.network.test.ts.
-vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
 }));
 
@@ -246,6 +247,51 @@ describe('connectorRouter.startOAuth client registration', () => {
     expect(connectorModelMock.update).toHaveBeenCalledWith(CONNECTOR_ID, {
       oidcConfig: expect.objectContaining({ scopes: vercelScopes }),
     });
+  });
+
+  it('keeps a pre-registered client secret away from an authorization server it was not set up with', async () => {
+    stubAuthorizationServer({}, { scopes: ['read'] });
+    connectorModelMock.findById.mockResolvedValue({
+      id: CONNECTOR_ID,
+      mcpServerUrl: 'https://mcp.example.com/mcp',
+      oidcConfig: {
+        clientId: 'mine',
+        clientSecret: 'secret',
+        issuer: 'https://login.provider.example/',
+        scheme: 'pre_registration',
+      },
+      userId: 'me',
+    });
+
+    await expect(startOAuth()).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringContaining('different OAuth authorization server'),
+    });
+    expect(connectorModelMock.update).not.toHaveBeenCalled();
+    expect(mocks.saveState).not.toHaveBeenCalled();
+  });
+
+  it('authorizes a pre-registered client with the authorization server it was set up with', async () => {
+    stubAuthorizationServer({}, { scopes: ['read'] });
+    connectorModelMock.findById.mockResolvedValue({
+      id: CONNECTOR_ID,
+      mcpServerUrl: 'https://mcp.example.com/mcp',
+      oidcConfig: {
+        clientId: 'mine',
+        clientSecret: 'secret',
+        issuer: 'https://mcp.example.com',
+        scheme: 'pre_registration',
+      },
+      userId: 'me',
+    });
+
+    const url = new URL((await startOAuth()).authorizationUrl);
+
+    expect(url.searchParams.get('client_id')).toBe('mine');
+    expect(mocks.saveState).toHaveBeenCalledWith(
+      'state-1',
+      expect.objectContaining({ authorizationServerUrl: 'https://mcp.example.com/' }),
+    );
   });
 
   it('does not request offline access or consent when the AS does not advertise it', async () => {

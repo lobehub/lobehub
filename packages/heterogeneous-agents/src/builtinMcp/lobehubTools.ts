@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
+import { LOBEHUB_EXEC_TOOL_NAME, LOBEHUB_SEARCH_TOOL_NAME } from './constants';
 import type { McpExtraTool, McpToolResult } from './LobeBuiltinMcpServer';
 
-export const LOBEHUB_SEARCH_TOOL_NAME = 'lobehub_search';
-export const LOBEHUB_EXEC_TOOL_NAME = 'lobehub_exec';
+export { LOBEHUB_EXEC_TOOL_NAME, LOBEHUB_SEARCH_TOOL_NAME } from './constants';
 
 export interface LobeHubToolCategory {
   apiCount: number;

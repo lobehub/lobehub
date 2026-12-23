@@ -16,6 +16,23 @@ import { formatErrorForMetadata, formatSubAgentErrorReason } from './utils';
 
 const log = debug('lobe-server:agent-runtime-service');
 
+/**
+ * The supervisor's anchor (or group tool) message is not visible in the
+ * caller's scope: deleted, or in the recycle bin with its topic. Retrying the
+ * same report cannot change that, unlike a failed write.
+ */
+export class GroupMemberAnchorNotFoundError extends Error {
+  constructor(
+    readonly messageId: string,
+    readonly parentOperationId: string,
+  ) {
+    super(
+      `Group-member bridge: supervisor message ${messageId} for parent ${parentOperationId} not found`,
+    );
+    this.name = 'GroupMemberAnchorNotFoundError';
+  }
+}
+
 /** What this module reads off the service. */
 export type GroupMemberDeps = Pick<
   AgentRuntimeServiceContext,
@@ -262,6 +279,9 @@ export async function completeGroupActionMember(
     ...(blocked && { replacePluginState: true }),
   });
   if (!anchorBackfill.success) {
+    if (anchorBackfill.notFound) {
+      throw new GroupMemberAnchorNotFoundError(anchorMessageId, parentOperationId);
+    }
     throw new Error(
       `Group-member bridge: failed to backfill anchor ${anchorMessageId} for parent ${parentOperationId}`,
     );
@@ -331,6 +351,9 @@ export async function completeGroupMemberBarrier(
       }),
     });
     if (!groupBackfill.success) {
+      if (groupBackfill.notFound) {
+        throw new GroupMemberAnchorNotFoundError(groupToolMessageId, parentOperationId);
+      }
       throw new Error(
         `Group-member bridge: failed to backfill group tool ${groupToolMessageId} for parent ${parentOperationId}`,
       );

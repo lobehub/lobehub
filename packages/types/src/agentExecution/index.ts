@@ -8,7 +8,7 @@ import type { EvalToolForwardingConfig } from '../eval/agentEval';
 import type { EvalMemoryReference } from '../eval/evalMemory';
 import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
 import type { ComposerUserMessage, TaskDetail, UIChatMessage } from '../message';
-import type { ChatTopic } from '../topic';
+import type { ChatTopic, ChatTopicBotContext } from '../topic';
 
 export * from './credentialFacts';
 export * from './initRequest';
@@ -99,6 +99,13 @@ export interface AgentSignalOperationMarker {
   sourceId?: string;
   /** Topic the run is scoped to. */
   topicId?: string;
+  /**
+   * Who started the run. `'user'` marks a run the user asked for explicitly (the
+   * conversation's "Save as skill" entry): its completion is projected even when
+   * Labs → Self-evolving is off, because the user, not a background policy,
+   * started it. Absent for background self-iteration.
+   */
+  trigger?: 'user';
   /**
    * Causal message source for the signal. For user-feedback flows this is the
    * user message that triggered the receipt; it is not necessarily the message
@@ -360,6 +367,13 @@ export interface ExecAgentParams {
   /** Optional existing message IDs to include in context */
   existingMessageIds?: string[];
   /**
+   * Deployment-specific parameters of the NEW topic this run opens
+   * (`lh topic send --new --ext key=value`), handed to the deployment's
+   * `resolveExecAgentExtensions` before the topic is written. The open-source
+   * build ignores them; so does a run that continues an existing topic.
+   */
+  extensions?: Record<string, string>;
+  /**
    * File IDs of already-uploaded attachments to attach to the new user message.
    * Resolved server-side via FileModel.findByIds into imageList / videoList / fileList.
    * Use this when files were uploaded separately via the file upload flow
@@ -405,6 +419,14 @@ export interface ExecAgentParams {
   replacesOperationId?: string;
   /** The agent slug to run (either agentId or slug is required) */
   slug?: string;
+  /**
+   * The device the user sent this message from: the desktop app's own gateway
+   * device id, sent with every target. Kept only when the sender owns the
+   * device, then stamped on the user message (`metadata.sourceDevice`); the
+   * `auto` target routes to it while it is online. Unlike `localDeviceId` it
+   * never changes the target or pins the run.
+   */
+  sourceDeviceId?: string;
   /**
    * The operation the launcher's run belongs to, when another agent started this
    * run. Every runtime hands its process its own `LOBEHUB_OPERATION_ID` but
@@ -636,6 +658,12 @@ export interface ExecGroupAgentResponse {
 export interface ExecSubAgentParams {
   /** The agent ID to execute */
   agentId: string;
+  /**
+   * The IM sender of the parent run, when a bot message started it. The child
+   * works for the same person, so it resolves device access and bot tools
+   * from the same context as its parent. Unset for first-party parents.
+   */
+  botContext?: ChatTopicBotContext;
   /** The Group ID (optional, only for Group mode) */
   groupId?: string;
   /** Instruction/prompt for the agent */
@@ -670,6 +698,8 @@ export interface ExecVirtualSubAgentParams {
    * answer is delivered to the parent as a separate message on completion.
    */
   background?: boolean;
+  /** See {@link ExecSubAgentParams.botContext}. */
+  botContext?: ChatTopicBotContext;
   /**
    * chatConfig overrides (thinking / reasoning-effort extend params) for the
    * sub-agent run, from the parent agent's `agencyConfig.subagent.chatConfig`.
@@ -685,13 +715,16 @@ export interface ExecVirtualSubAgentParams {
   /**
    * What the child inherits when the parent runs inside an eval attempt: the
    * attempt's prompt context (session clock), its runtime (tool forwarding,
-   * Memory scope) and its step cap. Without these the child leaves the sandbox:
+   * Memory scope), its step cap and the contender's choice on replaying
+   * reasoning. Without these the child leaves the sandbox:
    * it reaches real services, the caller's own Memory and the wall clock, and
    * runs with no step limit.
    */
   eval?: {
     context?: { envPrompt?: string; sessionDate?: string; timezone?: string };
     maxSteps?: number;
+    /** The contender's choice on replaying reasoning; `null` sends none. */
+    preserveThinkingOverride?: boolean | null;
     runtime?: {
       /** The parent's tool allowlist; the child may not reach past it either. */
       allowedTools?: string[];

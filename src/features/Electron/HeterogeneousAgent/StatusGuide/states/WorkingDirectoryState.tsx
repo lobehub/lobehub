@@ -3,6 +3,8 @@ import { FolderX, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import GuideActions from '../GuideActions';
 import GuideShell from '../GuideShell';
 import type { HeterogeneousAgentGuideStateProps } from '../types';
@@ -29,7 +31,7 @@ const WorkingDirectoryState = ({
   return (
     <GuideShell
       headerDescription={<Text type="secondary">{t('workingDirectoryGuide.desc')}</Text>}
-      icon={<FolderX size={24} />}
+      icon={<FolderX size={ICON_SIZE.xxl} />}
       title={t('workingDirectoryGuide.title')}
       variant={variant}
       actions={
@@ -38,7 +40,7 @@ const WorkingDirectoryState = ({
           // so it leads; a bare retry would only spawn in the dead checkout again.
           <Flexbox horizontal gap={8} justify="flex-end">
             <Button
-              icon={<Undo2 size={14} />}
+              icon={<Undo2 size="1em" />}
               loading={resetting}
               variant="primary"
               onClick={handleReset}

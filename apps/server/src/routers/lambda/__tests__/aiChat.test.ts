@@ -447,7 +447,7 @@ describe('aiChatRouter', () => {
               apiName: 'runSkill',
               arguments: '{"name":"Grep"}',
               id: 'tool-call-1',
-              identifier: 'lobe-skills',
+              identifier: 'builtin-skills',
               type: 'builtin',
             },
           ],
@@ -457,7 +457,7 @@ describe('aiChatRouter', () => {
           plugin: {
             apiName: 'runSkill',
             arguments: '{"name":"Grep"}',
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             type: 'builtin',
           },
           role: 'tool',
@@ -494,7 +494,7 @@ describe('aiChatRouter', () => {
         parentId: 'm-preload-assistant',
         plugin: expect.objectContaining({
           apiName: 'runSkill',
-          identifier: 'lobe-skills',
+          identifier: 'builtin-skills',
         }),
         role: 'tool',
         sessionId: 's1',

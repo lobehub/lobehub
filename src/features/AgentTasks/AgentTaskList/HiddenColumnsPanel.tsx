@@ -4,6 +4,7 @@ import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import TaskStatusIcon from '../features/TaskStatusIcon';
@@ -61,6 +62,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 10px 8px;
     padding-inline: 6px;
 
+    font-size: 13px;
     color: ${cssVar.colorTextSecondary};
   `,
   list: css`
@@ -122,7 +124,7 @@ const HiddenColumnsPanel = memo<HiddenColumnsPanelProps>(
         >
           <Tooltip title={title}>
             <div className={styles.collapsedHeader}>
-              <Icon icon={PanelRightOpen} size={16} />
+              <Icon icon={PanelRightOpen} size={ICON_SIZE.md} />
               <Text className={styles.verticalLabel} type={'secondary'}>
                 {title}
               </Text>
@@ -141,7 +143,7 @@ const HiddenColumnsPanel = memo<HiddenColumnsPanelProps>(
           <Text className={styles.count} fontSize={12}>
             {columns.length}
           </Text>
-          <Icon icon={PanelRightClose} size={16} />
+          <Icon icon={PanelRightClose} />
         </div>
         <div className={styles.list}>
           {columns.map((column) => (
@@ -151,7 +153,9 @@ const HiddenColumnsPanel = memo<HiddenColumnsPanelProps>(
               title={t('taskList.kanban.showColumn')}
               onClick={() => onRestore(column.columnKey)}
             >
-              {column.statusIcon && <TaskStatusIcon size={16} status={column.statusIcon} />}
+              {column.statusIcon && (
+                <TaskStatusIcon size={ICON_SIZE.xs} status={column.statusIcon} />
+              )}
               <Text fontSize={13}>{column.label}</Text>
               <Text className={styles.count} fontSize={12}>
                 {column.total}

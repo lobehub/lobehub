@@ -36,6 +36,7 @@ import { DndContextWrapper } from '@/features/ResourceManager/DndContextWrapper'
 import { usePlatform } from '@/hooks/usePlatform';
 import CmdkLazy from '@/layout/GlobalProvider/CmdkLazy';
 import dynamic from '@/libs/next/dynamic';
+import AppShellSkeleton from '@/spa/BootShell/AppShellSkeleton';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import ClientLlmWaitResume from './ClientLlmWaitResume';
@@ -63,7 +64,7 @@ const Layout: FC = () => {
     <HotkeysProvider initiallyActiveScopes={[HotkeyScopeEnum.Global]}>
       <DesktopAutoOidcOnFirstOpen />
       <AuthRequiredModal />
-      <WorkspaceContextSlot>
+      <WorkspaceContextSlot fallback={<AppShellSkeleton />}>
         <ActiveConversationBridge />
         <TabCacheBridges />
         <Suspense fallback={null}>

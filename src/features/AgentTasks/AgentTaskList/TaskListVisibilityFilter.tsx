@@ -61,7 +61,7 @@ const TaskListVisibilityFilter = memo(() => {
         const OptionIcon = option.icon;
         return {
           extra: renderMenuCheck(option.key === visibility),
-          icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} size={16} />,
+          icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} />,
           key: option.key,
           label: t(option.labelKey as never),
           onClick: ({ domEvent }: MenuInfo) => {

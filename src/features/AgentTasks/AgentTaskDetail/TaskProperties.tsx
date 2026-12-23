@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import TaskLabelPicker from '@/features/TaskLabels/TaskLabelPicker';
 import { useTaskStore } from '@/store/task';
@@ -18,6 +19,7 @@ import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
 import ProjectSelector from '../features/ProjectSelector';
 import TaskPriorityTag from '../features/TaskPriorityTag';
 import TaskProjectValue from '../features/TaskProjectValue';
+import { getTaskStatusMeta } from '../features/taskStatusMeta';
 import TaskStatusTag from '../features/TaskStatusTag';
 import TaskTriggerTag from '../features/TaskTriggerTag';
 import { UnassignedAssigneeIcon } from '../features/UnassignedAssigneeIcon';
@@ -29,20 +31,6 @@ import TaskExecutionConfig from './TaskExecutionConfig';
 import TaskModelConfig from './TaskModelConfig';
 import TaskScheduleConfig from './TaskScheduleConfig';
 import { useTaskAcceptanceWait } from './useTaskAcceptanceWait';
-
-interface StatusMeta {
-  labelKey: string;
-}
-
-const STATUS_META: Record<TaskStatus, StatusMeta> = {
-  backlog: { labelKey: 'status.backlog' },
-  canceled: { labelKey: 'status.canceled' },
-  completed: { labelKey: 'status.completed' },
-  failed: { labelKey: 'status.failed' },
-  paused: { labelKey: 'status.paused' },
-  running: { labelKey: 'status.running' },
-  scheduled: { labelKey: 'status.scheduled' },
-};
 
 interface PriorityMeta {
   labelKey: string;
@@ -88,14 +76,15 @@ const TaskProperties = memo(() => {
 
   if (!taskId) return null;
 
-  const statusMeta = status ? STATUS_META[status] : STATUS_META.backlog;
+  const scheduled = !!automationMode;
+  const statusMeta = getTaskStatusMeta(status ?? 'backlog', scheduled);
   const priorityMeta = PRIORITY_META[priority as TaskPriority] ?? PRIORITY_META[0];
 
   return (
     <div className={styles.properties}>
       <section className={styles.propertyGroup}>
         <div className={styles.propertyGroupTitle}>{t('taskDetail.properties')}</div>
-        <TaskStatusTag status={status} taskIdentifier={taskId}>
+        <TaskStatusTag scheduled={scheduled} status={status} taskIdentifier={taskId}>
           <Block
             clickable
             horizontal
@@ -106,11 +95,19 @@ const TaskProperties = memo(() => {
           >
             {/* `running` covers both an executing agent and a stopped one whose
                 acceptance round has yet to settle; only the first is "in progress". */}
-            {acceptanceWait ? (
-              <Icon color={cssVar.colorWarning} icon={Stamp} size={16} />
-            ) : (
-              <TaskStatusTag disableDropdown size={16} status={status} taskIdentifier={taskId} />
-            )}
+            <span className={styles.propertyIcon}>
+              {acceptanceWait ? (
+                <Icon color={cssVar.colorWarning} icon={Stamp} size={ICON_SIZE.sm} />
+              ) : (
+                <TaskStatusTag
+                  disableDropdown
+                  scheduled={scheduled}
+                  size={ICON_SIZE.sm}
+                  status={status}
+                  taskIdentifier={taskId}
+                />
+              )}
+            </span>
             <Text style={{ fontSize: 'inherit' }} weight={500}>
               {acceptanceWait
                 ? t('taskDetail.status.awaitingAcceptance')
@@ -129,7 +126,9 @@ const TaskProperties = memo(() => {
             gap={8}
             variant={'borderless'}
           >
-            <Icon color={cssVar.colorTextTertiary} icon={ArchiveIcon} size={16} />
+            <span className={styles.propertyIcon}>
+              <Icon color={cssVar.colorTextTertiary} icon={ArchiveIcon} />
+            </span>
             <Text style={{ color: cssVar.colorTextSecondary, fontSize: 'inherit' }} weight={500}>
               {t('taskList.archived')}
             </Text>
@@ -144,12 +143,14 @@ const TaskProperties = memo(() => {
             gap={8}
             variant={'borderless'}
           >
-            <TaskPriorityTag
-              disableDropdown
-              priority={priority}
-              size={16}
-              taskIdentifier={taskId}
-            />
+            <span className={styles.propertyIcon}>
+              <TaskPriorityTag
+                disableDropdown
+                priority={priority}
+                size={ICON_SIZE.sm}
+                taskIdentifier={taskId}
+              />
+            </span>
             <Text
               weight={priority ? 500 : undefined}
               style={{
@@ -186,7 +187,9 @@ const TaskProperties = memo(() => {
                 </>
               ) : (
                 <>
-                  <UnassignedAssigneeIcon kind={'human'} size={16} />
+                  <span className={styles.propertyIcon}>
+                    <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
+                  </span>
                   <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                     {t('taskDetail.assignee')}
                   </Text>
@@ -254,7 +257,9 @@ const TaskProperties = memo(() => {
               <TaskLabelChips wrap labels={labels} max={6} />
             ) : (
               <>
-                <Icon color={cssVar.colorTextTertiary} icon={TagIcon} size={16} />
+                <span className={styles.propertyIcon}>
+                  <Icon color={cssVar.colorTextTertiary} icon={TagIcon} />
+                </span>
                 <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                   {t('taskLabel.add')}
                 </Text>
@@ -285,7 +290,7 @@ const TaskProperties = memo(() => {
             >
               <TaskProjectValue
                 emptyLabel={t('taskProject.add')}
-                iconSize={16}
+                iconSize={ICON_SIZE.md}
                 projectId={projectId}
                 textStyle={{ fontSize: 'inherit' }}
                 weight={projectId ? 500 : undefined}

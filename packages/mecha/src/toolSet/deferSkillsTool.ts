@@ -8,6 +8,7 @@ import {
   systemPrompt as activatorSystemPrompt,
 } from '@lobechat/builtin-tool-activator';
 import {
+  LegacySkillsIdentifier,
   resolveSkillsShellManifest,
   SKILL_BOUND_API_NAMES,
   SkillsIdentifier,
@@ -28,13 +29,13 @@ export interface SkillsToolDeferralRequest {
 }
 
 /**
- * Whether a run may start without the skill APIs of `lobe-skills`.
+ * Whether a run may start without the skill APIs of `builtin-skills`.
  *
  * Only an Agent-mode run that is known to have no skill qualifies, and only
  * while the conversation has never used one: a provider rejects a history that
  * calls a function the request no longer declares, and a skill loaded earlier
  * still needs `readReference` / `execScript` after it was uninstalled. Earlier
- * shell calls do not count, since `runCommand` / `exportFile` stay declared.
+ * shell and authoring calls do not count, since those APIs stay declared.
  */
 export const canDeferSkillsTool = ({
   chatConfig,
@@ -43,7 +44,10 @@ export const canDeferSkillsTool = ({
 }: SkillsToolDeferralRequest): boolean =>
   hasSkills === false &&
   resolveToolMode(chatConfig) === 'agent' &&
-  !hasHistoricalToolInvocation(messages, SkillsIdentifier, SKILL_BOUND_API_NAMES) &&
+  // History written before the rename calls the same APIs as `lobe-skills`.
+  ![SkillsIdentifier, LegacySkillsIdentifier].some((identifier) =>
+    hasHistoricalToolInvocation(messages, identifier, SKILL_BOUND_API_NAMES),
+  ) &&
   !extractActivatedSkillsFromMessages(messages)?.length;
 
 export interface SkillsToolDeferral {
@@ -54,15 +58,15 @@ export interface SkillsToolDeferral {
   /** Function-calling names that leave `tools[]`. */
   removedToolNames: ReadonlySet<string>;
   /**
-   * What stays enabled: the sandbox shell and `exportFile`. Absent when the
-   * resolved manifest offers neither (desktop-local), and the whole tool
-   * leaves the enabled set.
+   * What stays enabled: the sandbox shell, `exportFile` and the authoring
+   * APIs. Absent when the resolved manifest offers none of them (Agent
+   * Share), and the whole tool leaves the enabled set.
    */
   shellManifest?: LobeToolManifest;
 }
 
 /**
- * Work out what deferring `lobe-skills` does to a tool set, without touching
+ * Work out what deferring `builtin-skills` does to a tool set, without touching
  * it. Both hosts apply the same plan to their own structures, so the server
  * and client runtimes cannot disagree on which APIs a run without skills keeps.
  */

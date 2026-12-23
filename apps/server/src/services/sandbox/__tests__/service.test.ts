@@ -68,6 +68,42 @@ describe('normalizeSandboxCommandResult', () => {
   });
 });
 
+describe('normalizeSandboxCommandResult while a command is running', () => {
+  it('reports a command without an exit code as still running with its handle', async () => {
+    const { normalizeSandboxCommandResult } = await import('../service');
+
+    expect(
+      normalizeSandboxCommandResult({
+        result: { commandId: 'cmd-1', stdout: 'partial' },
+        success: true,
+      }),
+    ).toEqual({ output: 'partial', shellId: 'cmd-1', stderr: undefined, success: true });
+  });
+
+  it('keeps a poll that is still running from reading as exit 0', async () => {
+    const { normalizeSandboxCommandResult } = await import('../service');
+
+    const result = normalizeSandboxCommandResult({
+      result: { output: 'step 1', running: true, success: true },
+      success: true,
+    });
+
+    expect(result.exitCode).toBeUndefined();
+    expect(result.success).toBe(true);
+  });
+
+  it('treats a finished poll without an exit code as completed', async () => {
+    const { normalizeSandboxCommandResult } = await import('../service');
+
+    expect(
+      normalizeSandboxCommandResult({
+        result: { output: 'done', running: false, success: true },
+        success: true,
+      }),
+    ).toMatchObject({ exitCode: 0, output: 'done', success: true });
+  });
+});
+
 describe('SandboxMiddlewareService', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -323,6 +359,38 @@ describe('SandboxMiddlewareService', () => {
     );
   });
 
+  it('keeps a filename with path separators inside the topic folder', async () => {
+    const { SandboxMiddlewareService: TestSandboxMiddlewareService } = await import('../service');
+    const provider = {
+      capabilities: pythonSandboxCapabilities(),
+      callTool: vi.fn(),
+      exportFileToUploadUrl: vi.fn(async () => ({ result: {}, success: true })),
+      kind: 'onlyboxes',
+    } satisfies SandboxProvider;
+    const fileService = {
+      createPreSignedUpload: vi.fn(async () => ({
+        headers: {},
+        url: 'https://uploads.example.com/put',
+      })),
+      createFileRecord: vi.fn(async () => ({ fileId: 'file-1', url: '/f/file-1' })),
+      getFileMetadata: vi.fn(async () => ({ contentLength: 1, contentType: 'text/plain' })),
+    } as unknown as FileService;
+
+    const service = new TestSandboxMiddlewareService(provider, uploadServiceOptions(fileService));
+
+    const result = await service.exportAndUploadFile('/workspace/a.txt', '../../nested\\x/a.txt');
+
+    expect(result.filename).toBe('../../nested\\x/a.txt');
+    expect(fileService.createPreSignedUpload).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^code-interpreter-exports\/\d{4}-\d{2}-\d{2}\/topic-1\/[\da-f-]{36}-\.\._\.\._nested_x_a\.txt$/,
+      ),
+    );
+    expect(fileService.createFileRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '../../nested\\x/a.txt' }),
+    );
+  });
+
   it('gives every default export of the same filename its own object key', async () => {
     const { SandboxMiddlewareService: TestSandboxMiddlewareService } = await import('../service');
     const provider = {
@@ -331,7 +399,7 @@ describe('SandboxMiddlewareService', () => {
       exportFileToUploadUrl: vi.fn(async () => ({ success: true })),
       kind: 'onlyboxes',
     } satisfies SandboxProvider;
-    const createPreSignedUpload = vi.fn(async () => ({
+    const createPreSignedUpload = vi.fn(async (_key: string) => ({
       headers: {},
       url: 'https://u.example/put',
     }));
@@ -477,7 +545,9 @@ describe('SandboxMiddlewareService readFile images', () => {
         success: true,
       });
       // Ordinary runs stamp no share provenance on the file record.
-      expect(fileService.createFileRecord.mock.calls[0][0]).not.toHaveProperty('metadata');
+      expect(vi.mocked(fileService.createFileRecord).mock.calls[0][0]).not.toHaveProperty(
+        'metadata',
+      );
     },
   );
 

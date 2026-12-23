@@ -8,6 +8,8 @@ import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { AcceptanceDrawer } from '../../AcceptanceDrawer';
 import { useAcceptanceScope } from '../AcceptanceScope';
 import DeferredFallback from '../DeferredFallback';
@@ -79,7 +81,7 @@ const CollaboratorConversationRail = () => {
           onClick={() => onExpandChange(true)}
           {...stylex.props(styles.toggle)}
         >
-          <Icon icon={MessagesSquare} size={14} />
+          <Icon icon={MessagesSquare} size={ICON_SIZE.sm} />
         </Flexbox>
       )}
       {isNarrowViewport ? (

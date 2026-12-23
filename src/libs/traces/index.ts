@@ -42,6 +42,10 @@ export class TraceClient {
     return new TraceEventClient(trace);
   }
 
+  get enabled() {
+    return !!this._client;
+  }
+
   createTrace(param: CreateLangfuseTraceBody) {
     return this._client?.trace({ ...param });
   }

@@ -153,7 +153,10 @@ export const executeContextCompression = async (
     const { model, provider } = topicModel?.provider
       ? topicModel
       : agentSelectors.getAgentConfigById(agentId)(agentState);
-    const compressionPayload = chainCompressContext(messagesToSummarize, result.existingSummary);
+    // `beforeMessageId` keeps that message and everything after it verbatim.
+    const compressionPayload = chainCompressContext(messagesToSummarize, result.existingSummary, {
+      hasKeptRecentHistory: Boolean(options.beforeMessageId),
+    });
     let summaryContent = '';
     let summaryError: Error | undefined;
 

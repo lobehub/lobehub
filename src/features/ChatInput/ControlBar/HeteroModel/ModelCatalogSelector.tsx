@@ -41,6 +41,7 @@ import {
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { useMenuContentLifecycle } from '../useMenuContentLifecycle';
@@ -178,11 +179,15 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
 
     // The persisted id can be an opaque tuple (DeepSeek Harness). Show the
     // catalog label when it is loaded, otherwise derive a readable name.
-    const triggerModelLabel =
+    const resolvedModelLabel =
       currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
         ? t('heteroAgent.modelSelector.default')
         : (data?.models.find((item) => item.id === currentModel)?.label ??
           getModelLabel(currentModel, t('heteroAgent.modelSelector.default')));
+    const standaloneTriggerLabel =
+      currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION
+        ? t('heteroAgent.modelSelector.defaultModel')
+        : resolvedModelLabel;
 
     const handleOpenChangeComplete = useCallback(
       (nextOpen: boolean) => {
@@ -197,11 +202,11 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
         {...stylex.props(styles.trigger, disabled && styles.triggerDisabled)}
         aria-label={t('heteroAgent.cliModel.ariaLabel', {
           name: agentName,
-          model: triggerModelLabel,
+          model: resolvedModelLabel,
         })}
       >
-        <span {...stylex.props(styles.triggerLabel)}>{triggerModelLabel}</span>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <span {...stylex.props(styles.triggerLabel)}>{standaloneTriggerLabel}</span>
+        <Icon icon={ChevronDownIcon} />
       </div>
     );
 
@@ -221,7 +226,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
           <Input
             autoFocus
             placeholder={t('heteroAgent.cliModel.search')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} />}
             size="small"
             value={search}
             variant="borderless"
@@ -255,7 +260,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
               </DropdownMenuItemLabelGroup>
               {currentModel === HETEROGENEOUS_AGENT_DEFAULT_SELECTION && (
                 <DropdownMenuItemExtra className={stylex.props(styles.check).className}>
-                  <Icon icon={CheckIcon} size={14} />
+                  <Icon icon={CheckIcon} size={ICON_SIZE.sm} />
                 </DropdownMenuItemExtra>
               )}
             </DropdownMenuItemContent>
@@ -312,7 +317,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
                       </DropdownMenuItemLabelGroup>
                       {item.id === currentModel && (
                         <DropdownMenuItemExtra className={stylex.props(styles.check).className}>
-                          <Icon icon={CheckIcon} size={14} />
+                          <Icon icon={CheckIcon} size={ICON_SIZE.sm} />
                         </DropdownMenuItemExtra>
                       )}
                     </DropdownMenuItemContent>
@@ -332,10 +337,7 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
           onOpenChange={handleOpenChange}
           onOpenChangeComplete={handleOpenChangeComplete}
         >
-          <DropdownMenuSubmenuTrigger
-            label={t('heteroAgent.modelSelector.model')}
-            openOnHover={false}
-          >
+          <DropdownMenuSubmenuTrigger label={t('heteroAgent.modelSelector.model')}>
             <DropdownMenuItemContent>
               {desc ? (
                 <DropdownMenuItemLabelGroup>
@@ -350,10 +352,10 @@ export const ModelCatalogSelector = memo<ModelCatalogSelectorProps>(
                 </DropdownMenuItemLabel>
               )}
               <DropdownMenuItemExtra className={stylex.props(styles.submenuMeta).className}>
-                {triggerModelLabel}
+                {resolvedModelLabel}
               </DropdownMenuItemExtra>
               <DropdownMenuSubmenuArrow>
-                <Icon icon={ChevronRightIcon} size={12} />
+                <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} />
               </DropdownMenuSubmenuArrow>
             </DropdownMenuItemContent>
           </DropdownMenuSubmenuTrigger>

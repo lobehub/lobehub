@@ -43,9 +43,15 @@ const StatusGroup = memo<StatusGroupProps>(({ group }) => {
     <AccordionItem value={group.key}>
       <AccordionHeader>
         <AccordionTrigger style={{ paddingBlock: 4, paddingInline: 4 }}>
-          <Flexbox horizontal align="center" gap={8} height={24} style={{ overflow: 'hidden' }}>
+          <Flexbox
+            horizontal
+            align="center"
+            gap={8}
+            height={24}
+            style={{ fontSize: 13, overflow: 'hidden' }}
+          >
             <Center flex={'none'} height={24} width={24}>
-              <Icon color={meta.color} icon={meta.icon} size={{ size: 14, strokeWidth: 1.75 }} />
+              <Icon color={meta.color} icon={meta.icon} size={{ size: '1em', strokeWidth: 1.75 }} />
             </Center>
             <Text ellipsis fontSize={13} style={{ color: cssVar.colorTextSecondary, flex: 1 }}>
               {t(meta.titleKey as 'taskList.kanban.backlog')}

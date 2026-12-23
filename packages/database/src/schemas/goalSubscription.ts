@@ -67,6 +67,8 @@ export const goalSubscriptions = pgTable(
       .on(t.userId, t.goalId)
       .where(sql`${t.workspaceId} IS NULL`),
     index('goal_subscriptions_workspace_idx').on(t.workspaceId, t.goalId),
+    // The unique indexes on `goal_id` are partial, so a goal's deletion cannot use them.
+    index('goal_subscriptions_goal_id_idx').on(t.goalId),
     index('goal_subscriptions_metric_id_idx').on(t.metricId),
     index('goal_subscriptions_confirmed_version_id_idx').on(t.confirmedVersionId),
     index('goal_subscriptions_reconcile_idx')

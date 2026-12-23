@@ -12,7 +12,9 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import { usableBackground } from '@/components/Avatar/fallback';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import BackgroundSwatches from '@/features/AgentSetting/AgentMeta/BackgroundSwatches';
+import { createAgentPersonaTab } from '@/features/ChiefAgent/PersonaTab';
 import { usePermission } from '@/hooks/usePermission';
 import SupervisorAvatar from '@/routes/(main)/group/features/GroupAvatar';
 import { useAgentStore } from '@/store/agent';
@@ -189,10 +191,11 @@ const AgentHeader = memo<AgentHeaderProps>(({ readOnly, disabled: disabledProp }
         )}
         customTabs={[
           createAgentCharacterTab(agentId),
+          createAgentPersonaTab(t('settingAgent.avatar.persona', { ns: 'setting' })),
           {
             label: (
               <Tooltip title={t('settingAgent.backgroundColor.title', { ns: 'setting' })}>
-                <Icon icon={PaletteIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                <Icon icon={PaletteIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
               </Tooltip>
             ),
             render: () => (

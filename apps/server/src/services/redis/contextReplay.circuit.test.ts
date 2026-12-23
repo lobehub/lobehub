@@ -12,6 +12,11 @@ const { fakeRedis, tryInitializeRedisWithPrefix } = vi.hoisted(() => {
   const values = new Map<string, string>();
   const fakeRedis = {
     values,
+    eval: vi.fn(async (_script: string, numkeys: number, ...args: (string | number)[]) => {
+      const { runConditionalGetScript } =
+        await import('@/server/modules/Redis/conditionalGet.fake');
+      return runConditionalGetScript(values, numkeys, args);
+    }),
     expire: vi.fn(async () => 1),
     get: vi.fn(async (key: string) => values.get(key) ?? null),
     mget: vi.fn(async (...keys: string[]) => keys.map((key) => values.get(key) ?? null)),
@@ -44,10 +49,8 @@ const message = (id: string, role: 'assistant' | 'user') =>
 /** Fresh module state per test: the circuit cooldowns live at module scope in `client.ts`. */
 const load = async () => {
   vi.resetModules();
-  const [{ redisService }, { getRedisServiceClient }] = await Promise.all([
-    import('./index'),
-    import('./client'),
-  ]);
+  const [{ redisService }, { DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient }] =
+    await Promise.all([import('./index'), import('./client')]);
   /** One agent step as the server builds it: read the replay store, build, commit. */
   const buildStep = async (invocationId: string, history: UIChatMessage[]) => {
     const { snapshots, storeFailed } = await redisService.contextReplay.getMany(userId, [
@@ -60,7 +63,6 @@ const load = async () => {
         invocationId,
         runtimeContext: { deviceId: 'device-1', environment: 'local' },
       },
-      enableSystemDate: false,
       messages: withContextReplays(history, snapshots),
       model: 'claude-sonnet',
       provider: 'anthropic',
@@ -69,7 +71,7 @@ const load = async () => {
     await redisService.contextReplay.commit(userId, result.metadata.contextReplaySnapshot!);
     return { messages: result.messages, storeFailed };
   };
-  return { buildStep, getRedisServiceClient };
+  return { buildStep, DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient };
 };
 
 describe('context replay store circuit', () => {
@@ -103,17 +105,25 @@ describe('context replay store circuit', () => {
   });
 
   it('fails fast after its own Redis outage without a new client per call', async () => {
-    const { buildStep } = await load();
+    const { buildStep, DEFAULT_REDIS_CIRCUIT_POLICY } = await load();
     await buildStep('a1', [u1]);
 
     // Redis stops answering: every command fails (the provider's command timeout).
+    fakeRedis.eval.mockRejectedValue(new Error('Command timed out'));
     fakeRedis.mget.mockRejectedValue(new Error('Command timed out'));
     fakeRedis.set.mockRejectedValue(new Error('Command timed out'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const first = await buildStep('a2', [u1, a1]);
-    expect(first.storeFailed).toBe(true);
-    const commands = fakeRedis.mget.mock.calls.length + fakeRedis.set.mock.calls.length;
+    // A single failed step is no outage; a run of failed commands opens the circuit.
+    for (let i = 0; i < DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold; i++) {
+      const failed = await buildStep(`a2-${i}`, [u1, a1]);
+      expect(failed.storeFailed).toBe(true);
+    }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"event":"redis.circuit_open"'));
+    const commands =
+      fakeRedis.eval.mock.calls.length +
+      fakeRedis.mget.mock.calls.length +
+      fakeRedis.set.mock.calls.length;
     const clients = tryInitializeRedisWithPrefix.mock.calls.length;
 
     const startedAt = performance.now();
@@ -122,7 +132,11 @@ describe('context replay store circuit', () => {
 
     expect(second.storeFailed).toBe(true);
     expect(elapsed).toBeLessThan(50);
-    expect(fakeRedis.mget.mock.calls.length + fakeRedis.set.mock.calls.length).toBe(commands);
+    expect(
+      fakeRedis.eval.mock.calls.length +
+        fakeRedis.mget.mock.calls.length +
+        fakeRedis.set.mock.calls.length,
+    ).toBe(commands);
     expect(tryInitializeRedisWithPrefix.mock.calls.length).toBe(clients);
     warn.mockRestore();
   });

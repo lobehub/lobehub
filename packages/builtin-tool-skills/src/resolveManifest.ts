@@ -28,7 +28,10 @@ const EXEC_API_NAMES = new Set<string>([
  * page scope auto-approves. Offered a second, always-confirmed `runCommand`
  * here, models picked it for nearly every page edit, so each edit asked first.
  */
-const PAGE_HIDDEN_API_NAMES = new Set<string>([SkillsApiName.runCommand]);
+const PAGE_HIDDEN_API_NAMES = new Set<string>([
+  SkillsApiName.getCommandOutput,
+  SkillsApiName.runCommand,
+]);
 
 /**
  * Per-environment description preambles for the exec-class APIs. Descriptions
@@ -110,7 +113,7 @@ const resolveUnroutedTexts = (
 };
 
 /**
- * Context-aware manifest for the lobe-skills tool: prefixes the exec-class API
+ * Context-aware manifest for the builtin-skills tool: prefixes the exec-class API
  * descriptions with where they actually run, derived from the resolved
  * execution plan (see `BuiltinToolResolveContext.executionEnv`). The remote
  * device exports through the gateway, not through a sandbox or a CLI login.
@@ -133,7 +136,8 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
 
   const isDeviceRun = executionEnv === 'device';
   const isHidden = (name: string) =>
-    (isDeviceRun && name === SkillsApiName.runCommand) ||
+    (isDeviceRun &&
+      (name === SkillsApiName.runCommand || name === SkillsApiName.getCommandOutput)) ||
     (context.executionEnv === 'local' && name === SkillsApiName.exportFile) ||
     (isPageScope && PAGE_HIDDEN_API_NAMES.has(name));
   const unrouted =

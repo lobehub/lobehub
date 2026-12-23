@@ -3,6 +3,8 @@ import { Button, cssVar, Flexbox, Icon, Image, Text } from '@lobehub/ui';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { getProviderMeta } from './providerMeta';
 import {
   ConnectorConnectionMarketAuthRequiredError,
@@ -44,7 +46,12 @@ export const ConnectorAuthRow = memo<ConnectorAuthRowProps>(({ disabled, spec, o
         {typeof meta.icon === 'string' ? (
           <Image alt={meta.label} height={16} src={meta.icon} style={{ flex: 'none' }} width={16} />
         ) : (
-          <Icon color={cssVar.colorText} fill={cssVar.colorText} icon={meta.icon} size={16} />
+          <Icon
+            color={cssVar.colorText}
+            fill={cssVar.colorText}
+            icon={meta.icon}
+            size={ICON_SIZE.md}
+          />
         )}
         <Text ellipsis fontSize={13}>
           {meta.label}

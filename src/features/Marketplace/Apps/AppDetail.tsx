@@ -174,7 +174,7 @@ const InfoCard = memo<{ app: MarketplaceApp }>(({ app }) => {
             <Text type={'secondary'}>{t('apps.detail.website')}</Text>
             <a href={vendorUrl} rel={'noreferrer'} target={'_blank'} {...stylex.props(styles.link)}>
               {hostOf(vendorUrl)}
-              <Icon icon={ExternalLink} size={14} />
+              <Icon icon={ExternalLink} />
             </a>
           </>
         )}

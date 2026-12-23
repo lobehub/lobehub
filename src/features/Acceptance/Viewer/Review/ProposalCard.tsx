@@ -100,8 +100,8 @@ const ProposalCard = memo<ProposalCardProps>(
           gap={6}
           onClick={() => onToggle(!open)}
         >
-          <Icon icon={open ? ChevronDown : ChevronRight} size={14} />
-          <Icon icon={Sparkles} size={14} />
+          <Icon icon={open ? ChevronDown : ChevronRight} />
+          <Icon icon={Sparkles} />
           <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
             {t('acceptance.proposal.title')}
           </Text>

@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Icon, MaterialFileTypeIcon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -59,13 +60,17 @@ export const FilePathDisplay = memo<FilePathDisplayProps>(({ filePath, isDirecto
     <>
       {name &&
         (isImage && !isDirectory ? (
-          <Icon className={stylex.props(styles.icon).className} icon={ImageIcon} size={16} />
+          <Icon
+            className={stylex.props(styles.icon).className}
+            icon={ImageIcon}
+            size={ICON_SIZE.md}
+          />
         ) : (
           <MaterialFileTypeIcon
             className={stylex.props(styles.icon).className}
             fallbackUnknownType={false}
             filename={name}
-            size={16}
+            size={ICON_SIZE.md}
             type={isDirectory ? 'folder' : 'file'}
             variant={'raw'}
           />

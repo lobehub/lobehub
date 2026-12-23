@@ -7,7 +7,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../../../api/client';
 import { PERSONAL_SCOPE_ENV_VALUE, resolveWorkspaceId } from '../../../api/workspace';
-import { resolveServerUrl } from '../../../settings';
+import { resolveWebUrl } from '../../../settings/webUrl';
 import { ensureAcceptanceDirIgnoredFor } from '../../../utils/acceptanceDir';
 import { outputJson } from '../../../utils/format';
 import { log } from '../../../utils/logger';
@@ -379,7 +379,7 @@ export async function ingestReportAction(reportDir: string, options: IngestRepor
   }
   const acceptanceUrl = new URL(
     `/acceptance/${encodeURIComponent(acceptanceId)}`,
-    resolveServerUrl(),
+    resolveWebUrl(),
   ).toString();
   const roundUrl =
     roundIndex === null ? null : `${acceptanceUrl}?r=${encodeURIComponent(String(roundIndex))}`;

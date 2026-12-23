@@ -88,7 +88,7 @@ const IntegrationCard: FC<IntegrationCardProps> = ({ applicationType, clientId, 
             </Text>
           </Flexbox>
           <Button
-            icon={<CopyIcon size={14} />}
+            icon={<CopyIcon size="1em" />}
             style={{ flex: 'none' }}
             variant={'primary'}
             onClick={copyPrompt}

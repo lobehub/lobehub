@@ -9,6 +9,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
@@ -161,7 +162,7 @@ const ProjectAgentSelect = memo<ProjectAgentSelectProps>(
               {meta.name}
             </Text>
           )}
-          <ChevronDownIcon size={12} {...stylex.props(styles.chevron)} />
+          <ChevronDownIcon size={ICON_SIZE.xs} {...stylex.props(styles.chevron)} />
         </Button>
       </Popover>
     );

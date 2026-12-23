@@ -303,7 +303,7 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
     expect(disabledPluginIdsArg()).not.toContain('lobe-video-generation');
   });
 
-  it('offers a pinned media tool up front in Chat mode, which has no activator', async () => {
+  it('normalizes legacy enableAgentMode=false to Agent mode activator while keeping custom mode up front', async () => {
     mockGetAgentConfig.mockResolvedValue({
       chatConfig: { enableAgentMode: false },
       id: 'agent-1',
@@ -315,7 +315,7 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
 
-    expect(agentConfigPluginsArg()).toEqual(['lobe-image-generation']);
+    expect(agentConfigPluginsArg()).toEqual([]);
     expect(disabledPluginIdsArg()).not.toContain('lobe-image-generation');
   });
 
@@ -365,6 +365,27 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
 
     expect(installedPluginsArg().map((p) => p.identifier)).toEqual(['plugin-a', 'custom-b']);
+  });
+
+  it('keeps a legacy custom plugin discoverable on an existing pre-cutoff agent unless disabled', async () => {
+    mockPluginQuery.mockResolvedValue([
+      pluginManifest('plugin-a'),
+      { ...pluginManifest('custom-a'), type: 'customPlugin' },
+      { ...pluginManifest('custom-off'), type: 'customPlugin' },
+    ]);
+    mockGetAgentConfig.mockResolvedValue({
+      chatConfig: {},
+      createdAt: new Date('2026-11-25T00:00:00Z'),
+      id: 'agent-1',
+      model: 'gpt-4',
+      plugins: [{ identifier: 'custom-off', mode: 'disabled' }],
+      provider: 'openai',
+      systemRole: 'You are a helper',
+    });
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+    expect(installedPluginsArg().map((p) => p.identifier)).toEqual(['plugin-a', 'custom-a']);
   });
 
   it('keeps unlisted installed plugins discoverable alongside legacy string entries', async () => {

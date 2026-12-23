@@ -332,6 +332,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
                 tracingId: generation.tracingId,
               });
             }
+            // The service already refreshed the agent's own skills (skills tab, `/` menu).
             await mutate();
             return undefined;
           } catch (error) {
@@ -438,21 +439,21 @@ const DocumentExplorerTree = memo<Props>((props) => {
       if (isFolder && !isSkill && !isMulti) {
         items.push(
           {
-            icon: <FolderPlusIcon size={14} />,
+            icon: <FolderPlusIcon size={'1em'} />,
             key: 'new-folder',
             label: t('workingPanel.resources.tree.newFolder'),
             onClick: () => handleCreateFolder(targetParentId),
             sfSymbol: 'folder.badge.plus',
           },
           {
-            icon: <FilePlusIcon size={14} />,
+            icon: <FilePlusIcon size={'1em'} />,
             key: 'new-document',
             label: t('workingPanel.resources.tree.newDocument'),
             onClick: () => handleCreateDocument(targetParentId),
             sfSymbol: 'doc.badge.plus',
           },
           {
-            icon: <FileUpIcon size={14} />,
+            icon: <FileUpIcon size={'1em'} />,
             key: 'upload-file',
             label: t('workingPanel.resources.tree.uploadFile'),
             onClick: () => openFolderFilePicker(targetParentId),
@@ -467,14 +468,14 @@ const DocumentExplorerTree = memo<Props>((props) => {
       if (isPlainDocument && !isMulti) {
         items.push(
           {
-            icon: <FilePlusIcon size={14} />,
+            icon: <FilePlusIcon size={'1em'} />,
             key: 'new-sub-document',
             label: t('workingPanel.resources.tree.newSubDocument'),
             onClick: () => handleCreateDocument(node.id),
             sfSymbol: 'doc.badge.plus',
           },
           {
-            icon: <FolderPlusIcon size={14} />,
+            icon: <FolderPlusIcon size={'1em'} />,
             key: 'new-sub-folder',
             label: t('workingPanel.resources.tree.newFolder'),
             onClick: () => handleCreateFolder(node.id),
@@ -486,7 +487,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
 
       if (!isSkill && !isMulti) {
         items.push({
-          icon: <PenLineIcon size={14} />,
+          icon: <PenLineIcon size={'1em'} />,
           key: 'rename',
           label: t('workingPanel.resources.tree.rename'),
           onClick: () => startInlineRename(node.id),
@@ -498,7 +499,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
       // into the full-page document route — the standalone view agent links open.
       if (!isFolder && !isSkill && !isMulti && node.data?.documentId) {
         items.push({
-          icon: <Maximize2Icon size={14} />,
+          icon: <Maximize2Icon size={'1em'} />,
           key: 'open-as-page',
           label: t('agentDocument.openAsPage'),
           onClick: () => navigate(buildAgentDocumentPath(agentId, node.data!.documentId)),
@@ -516,7 +517,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
         node.data?.category === AGENT_DOCUMENT_CATEGORY;
       if (isConvertibleToSkill && !isMulti) {
         items.push({
-          icon: <Icon icon={SkillsIcon} size={14} />,
+          icon: <Icon icon={SkillsIcon} />,
           key: 'convert-to-skill',
           label: t('workingPanel.resources.tree.convertToSkill'),
           onClick: () => handleConvertToSkill(node.data!),
@@ -526,7 +527,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
 
       items.push({
         danger: true,
-        icon: <Trash2Icon size={14} />,
+        icon: <Trash2Icon size={'1em'} />,
         key: 'delete',
         label: isMulti
           ? t('workingPanel.resources.tree.deleteSelected', { count: deleteIds.length })

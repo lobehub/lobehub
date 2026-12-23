@@ -19,7 +19,7 @@ import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { densityVars } from '@/styles/densityVars';
 
-import { STATUS_META } from './taskStatusMeta';
+import { getTaskStatusMeta, isScheduledTask } from './taskStatusMeta';
 
 const styles = createStaticStyles(({ css }) => ({
   actions: css`
@@ -54,6 +54,7 @@ interface TaskStatusCascadeModalContentProps {
 }
 
 export interface TaskStatusCascadeItem {
+  automationMode?: string | null;
   identifier: string;
   name?: string | null;
   status?: string;
@@ -132,7 +133,7 @@ const TaskStatusCascadeModalContent = ({
         <ScrollArea className={styles.list}>
           {subtasks.map((task) => {
             const status = task.status as TaskStatus | undefined;
-            const meta = status ? STATUS_META[status] : STATUS_META.backlog;
+            const meta = getTaskStatusMeta(status ?? 'backlog', isScheduledTask(task));
 
             return (
               <Flexbox
@@ -142,12 +143,12 @@ const TaskStatusCascadeModalContent = ({
                 gap={10}
                 key={task.identifier}
               >
-                <Icon color={meta.color} icon={meta.icon} size={16} />
+                <Icon color={meta.color} icon={meta.icon} />
                 <Flexbox flex={1}>
                   <Text ellipsis>{task.name || task.identifier}</Text>
                 </Flexbox>
                 <Text color={cssVar.colorTextTertiary}>
-                  {t(`taskDetail.status.${status ?? 'backlog'}`, { defaultValue: meta.label })}
+                  {t(`taskDetail.${meta.labelKey}` as never, { defaultValue: meta.label })}
                 </Text>
               </Flexbox>
             );

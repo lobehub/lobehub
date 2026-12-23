@@ -12,6 +12,10 @@ const styles = stylex.create({
   // Greedy wrapping leaves a lone character (or a two-character word) on the
   // second line when a sentence barely overflows. Balanced lines never do.
   balanced: { textWrap: 'balance' },
+  // Balancing a multi-line description narrows every line to the average
+  // width, leaving a blank band before the action. `pretty` keeps full-width
+  // lines and still avoids a lone last character.
+  pretty: { textWrap: 'pretty' },
 });
 
 /**
@@ -20,6 +24,7 @@ const styles = stylex.create({
  */
 const centeredClass = stylex.props(styles.centered).className;
 const balancedClass = stylex.props(styles.balanced).className;
+const prettyClass = stylex.props(styles.pretty).className;
 
 const join = (...classNames: (string | undefined)[]) => classNames.filter(Boolean).join(' ');
 
@@ -28,7 +33,7 @@ const join = (...classNames: (string | undefined)[]) => classNames.filter(Boolea
  * title, an optional second line, one action and an optional close button.
  *
  * It keeps the action and the close button centered against the text and
- * balances the wrapped lines. Everything else is `Alert`'s own behavior.
+ * balances a wrapped title. Everything else is `Alert`'s own behavior.
  */
 export const NoticeAlert = memo<AlertProps>(({ classNames, ...rest }) => (
   <Alert
@@ -37,7 +42,7 @@ export const NoticeAlert = memo<AlertProps>(({ classNames, ...rest }) => (
       ...classNames,
       action: join(centeredClass, classNames?.action),
       close: join(centeredClass, classNames?.close),
-      description: join(balancedClass, classNames?.description),
+      description: join(prettyClass, classNames?.description),
       title: join(balancedClass, classNames?.title),
     }}
   />

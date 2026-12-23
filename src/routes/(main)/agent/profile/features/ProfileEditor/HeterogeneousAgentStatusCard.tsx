@@ -247,7 +247,7 @@ const LocalRuntimeStatusCard = memo<{ provider: HeterogeneousProviderConfig }>((
       <div {...stylex.props(styles.cardHeader)}>
         <div {...stylex.props(styles.cardTitleWrap)}>
           <div {...stylex.props(styles.cardTitle)}>
-            {AgentIcon && <AgentIcon size={16} />}
+            {AgentIcon && <AgentIcon size="1em" />}
             <Text strong>{providerConfig?.title || provider.type}</Text>
           </div>
           <Flexbox horizontal align="center" {...stylex.props(styles.metaRow)} gap={8}>
@@ -268,7 +268,6 @@ const LocalRuntimeStatusCard = memo<{ provider: HeterogeneousProviderConfig }>((
               <Icon
                 color={configured ? 'var(--lobe-color-success)' : 'var(--lobe-color-warning)'}
                 icon={configured ? CheckCircle2 : KeyRound}
-                size={16}
               />
               <Text>
                 {t(
@@ -616,8 +615,8 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
 
       if (!status || !status.available) {
         return (
-          <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap' }}>
-            <Icon color="var(--lobe-color-error)" icon={XCircle} size={16} />
+          <Flexbox horizontal align="center" gap={8} style={{ flexWrap: 'wrap', fontSize: 13 }}>
+            <Icon color="var(--lobe-color-error)" icon={XCircle} />
             <Text {...stylex.props(styles.unavailableText)}>
               {t('heterogeneousStatus.unavailable', { name: displayName })}
             </Text>
@@ -957,7 +956,7 @@ const CliHeterogeneousAgentStatusCard = memo<HeterogeneousAgentStatusCardProps>(
         <div {...stylex.props(styles.cardHeader)}>
           <div {...stylex.props(styles.cardTitleWrap)}>
             <div {...stylex.props(styles.cardTitle)}>
-              {AgentIcon && <AgentIcon size={16} />}
+              {AgentIcon && <AgentIcon size="1em" />}
               <Text strong>{`${displayName} CLI`}</Text>
             </div>
             <div {...stylex.props(styles.metaRow)}>

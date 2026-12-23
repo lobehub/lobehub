@@ -6,6 +6,8 @@ import { ChevronRight } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import Divider from './Divider';
 
 const styles = stylex.create({
@@ -40,10 +42,10 @@ const Cell = memo<CellProps>(({ label, icon, onClick, type }) => {
       onClick={onClick}
     >
       <Flexbox horizontal align={'center'} gap={12}>
-        {icon && <Icon color={cssVar.colorPrimaryBorder} icon={icon} size={{ size: 20 }} />}
+        {icon && <Icon color={cssVar.colorPrimaryBorder} icon={icon} />}
         {label}
       </Flexbox>
-      <Icon color={cssVar.colorBorder} icon={ChevronRight} size={{ size: 16 }} />
+      <Icon color={cssVar.colorBorder} icon={ChevronRight} size={{ size: ICON_SIZE.md }} />
     </Flexbox>
   );
 });

@@ -1,5 +1,5 @@
 import type { ContextReplaySnapshot, UIChatMessage } from '@lobechat/types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MessagesEngine } from './MessagesEngine';
 import type { MessagesEngineParams } from './types';
@@ -15,7 +15,6 @@ const assistant = (snapshot?: ContextReplaySnapshot) =>
 const run = (overrides: Partial<MessagesEngineParams> = {}) =>
   new MessagesEngine({
     contextReplay: { invocationId: 'a1' },
-    enableSystemDate: false,
     messages: [user('u1')],
     model: 'gpt-4',
     provider: 'openai',
@@ -31,6 +30,61 @@ const webTool = {
 } as never;
 
 describe('context replay after source changes', () => {
+  it('reports a history reset once, with the source that forced it', async () => {
+    const first = await run();
+    const onHistoryReset = vi.fn();
+    const next = await run({
+      contextReplay: {
+        invocationId: 'a2',
+        onHistoryReset,
+        validateSources: async (ids) => ids.filter((id) => id === 'file:'),
+      },
+      // A mount the caller cannot see, as it reached the engine before the builder filtered it.
+      knowledge: { fileContents: [{ content: 'MOUNTED', fileId: '', filename: 'a.md' }] },
+      messages: [user('u1'), assistant(first.metadata.contextReplaySnapshot), user('u2')],
+    });
+    expect(JSON.stringify(next.messages)).not.toContain('EARLIER ANSWER');
+    expect(onHistoryReset).toHaveBeenCalledTimes(1);
+    expect(onHistoryReset).toHaveBeenCalledWith({
+      invalidatedSnapshots: 0,
+      keptMessages: 1,
+      requested: false,
+      revokedSourceIds: ['file:'],
+      totalMessages: 3,
+    });
+  });
+
+  it('counts the snapshots the host invalidated on load as the reset cause', async () => {
+    const first = await run();
+    const onHistoryReset = vi.fn();
+    await run({
+      contextReplay: { invocationId: 'a2', onHistoryReset },
+      messages: [
+        user('u1'),
+        assistant({
+          ...first.metadata.contextReplaySnapshot!,
+          changes: [],
+          invalidated: true,
+          sourceIds: [],
+        }),
+        user('u2'),
+      ],
+    });
+    expect(onHistoryReset).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidatedSnapshots: 1, keptMessages: 1, revokedSourceIds: [] }),
+    );
+  });
+
+  it('reports nothing when only a withholdable source is gone', async () => {
+    const first = await run({ toolsConfig: { manifests: [webTool] } });
+    const onHistoryReset = vi.fn();
+    await run({
+      contextReplay: { invocationId: 'a2', onHistoryReset },
+      messages: [user('u1'), assistant(first.metadata.contextReplaySnapshot), user('u2')],
+    });
+    expect(onHistoryReset).not.toHaveBeenCalled();
+  });
+
   it('keeps the conversation when a tool is no longer enabled', async () => {
     const first = await run({ toolsConfig: { manifests: [webTool] } });
     expect(first.metadata.contextReplaySnapshot?.sourceIds).toContain('tool:web');
@@ -135,7 +189,7 @@ describe('context replay after source changes', () => {
       apiName: 'activateSkill',
       arguments: '{"name":"reply"}',
       id: 'call_1',
-      identifier: 'lobe-skills',
+      identifier: 'builtin-skills',
       type: 'builtin',
     };
     const messages = [
@@ -448,6 +502,174 @@ describe('context replay after source changes', () => {
     const rendered = JSON.stringify(result.messages);
     expect(rendered).not.toContain('SUMMARY QUOTING GONE FILE');
     expect(rendered).not.toContain('NEW BODY');
+    expect(rendered).toContain('"u2"');
+  });
+  it('keeps the history when an agent document read in an earlier turn was deleted since', async () => {
+    // Production: an agent whose document was soft-deleted weeks ago reset its history
+    // on every later turn, because the deleted read was also denied as a `document:`
+    // source, which is not withholdable. The read alone must be withheld.
+    const read = {
+      apiName: 'readDocument',
+      arguments: '{"id":"binding-gone"}',
+      id: 'call_doc',
+      identifier: 'lobe-agent-documents',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      { id: 'a-read', agentId: 'agt_1', content: '', role: 'assistant', tools: [read] },
+      {
+        id: 't-read',
+        agentId: 'agt_1',
+        content: 'DELETED DOC BODY',
+        plugin: read,
+        role: 'tool',
+        tool_call_id: 'call_doc',
+      },
+      { id: 'a-reply', content: 'Dear Customer, EARLIER REPLY', role: 'assistant' },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: { actorId: 'agt_1', invocationId: 'a3', validateSources: async () => [] },
+      messages,
+      revokedDocumentReads: [{ documentIds: ['binding-gone'] }],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('"u1"');
+    expect(rendered).toContain('EARLIER REPLY');
+    expect(rendered).toContain('"u2"');
+    expect(rendered).not.toContain('DELETED DOC BODY');
+    expect(result.metadata.contextReplaySnapshot?.historyStartId).toBeUndefined();
+  });
+
+  it('keeps the history when a deleted document has no read left in the visible history', async () => {
+    const result = await run({
+      contextReplay: { actorId: 'agt_1', invocationId: 'a3', validateSources: async () => [] },
+      messages: [user('u1'), assistant(), user('u2')],
+      revokedDocumentReads: [{ documentIds: ['binding-gone'] }],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('"u1"');
+    expect(rendered).toContain('EARLIER ANSWER');
+    expect(result.metadata.contextReplaySnapshot?.historyStartId).toBeUndefined();
+  });
+
+  it('does not reset group history when another member holds a live binding or deleted its own document', async () => {
+    const liveRead = {
+      apiName: 'readDocument',
+      arguments: '{"id":"docs_shared"}',
+      id: 'call_live',
+      identifier: 'lobe-agent-documents',
+      type: 'builtin',
+    };
+    const deletedRead = {
+      apiName: 'readDocument',
+      arguments: '{"id":"docs_member_gone"}',
+      id: 'call_gone',
+      identifier: 'lobe-agent-documents',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      {
+        id: 'a-member',
+        agentId: 'agt_member',
+        content: '',
+        role: 'assistant',
+        tools: [liveRead, deletedRead],
+      },
+      {
+        id: 't-live',
+        agentId: 'agt_member',
+        content: 'LIVE MEMBER DOC BODY',
+        plugin: liveRead,
+        role: 'tool',
+        tool_call_id: 'call_live',
+      },
+      {
+        id: 't-gone',
+        agentId: 'agt_member',
+        content: 'DELETED MEMBER DOC BODY',
+        plugin: deletedRead,
+        role: 'tool',
+        tool_call_id: 'call_gone',
+      },
+      { id: 'a-reply', content: 'EARLIER GROUP REPLY', role: 'assistant' },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        actorId: 'agt_supervisor',
+        invocationId: 'a3',
+      },
+      messages,
+      revokedDocumentReads: [
+        { documentIds: ['docs_shared', 'docs_unrelated'] },
+        { agentId: 'agt_member', documentIds: ['docs_member_gone'] },
+      ],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('EARLIER GROUP REPLY');
+    expect(rendered).toContain('LIVE MEMBER DOC BODY');
+    expect(rendered).not.toContain('DELETED MEMBER DOC BODY');
+    expect(rendered).toContain('revoked_document_content');
+  });
+
+  it('keeps history when a deleted read inside a compressed group was already withheld before summarizing', async () => {
+    const bindingId = '3f2c4b1a-0000-4000-8000-000000000002';
+    const read = {
+      apiName: 'readDocument',
+      arguments: JSON.stringify({ id: bindingId }),
+      id: 'call_old',
+      identifier: 'lobe-agent-documents',
+      type: 'builtin',
+    };
+    const messages = [
+      {
+        id: 'g1',
+        content: 'CLEAN SUMMARY WITHOUT DELETED DOC',
+        role: 'compressedGroup',
+        metadata: { withheldDocumentReads: [bindingId] },
+        compressedMessages: [
+          user('u1'),
+          {
+            id: 'a-old',
+            agentId: 'agt_1',
+            content: '',
+            role: 'assistant',
+            tools: [read],
+            metadata: {
+              contextReplay: {
+                changes: [],
+                invocationId: 'a-old',
+                sessionKey: 'x',
+                sourceIds: [`document-read:${bindingId}`],
+                version: 1,
+              },
+            },
+          },
+          {
+            id: 't-old',
+            agentId: 'agt_1',
+            content: 'DELETED AGENT DOC BODY',
+            plugin: read,
+            role: 'tool',
+            tool_call_id: 'call_old',
+          },
+        ],
+      },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: {
+        actorId: 'agt_1',
+        invocationId: 'a3',
+        validateSources: async (ids) => ids.filter((id) => id === `document-read:${bindingId}`),
+      },
+      messages,
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('CLEAN SUMMARY WITHOUT DELETED DOC');
     expect(rendered).toContain('"u2"');
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { resolveServerUrl } from '../settings';
 import type { StoredCredentials } from './credentials';
 import { loadCredentials, saveCredentials } from './credentials';
@@ -302,7 +303,7 @@ describe('getValidToken', () => {
       'https://my-server.com/oidc/token',
       expect.objectContaining({
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: { ...cliClientHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
       }),
     );
 

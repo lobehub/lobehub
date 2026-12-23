@@ -11,6 +11,7 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import Avatar from '@/components/Avatar';
 import { CredsListSkeleton } from '@/components/Skeleton/Settings/tabs/Creds';
 import { matchesVisibilityFilter, type VisibilityFilterValue } from '@/components/VisibilityFilter';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { usePermission } from '@/hooks/usePermission';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
@@ -221,7 +222,10 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
                       flex: 'none',
                     }}
                   >
-                    <Icon icon={cred.visibility === 'private' ? LockIcon : UsersIcon} size={14} />
+                    <Icon
+                      icon={cred.visibility === 'private' ? LockIcon : UsersIcon}
+                      size={ICON_SIZE.sm}
+                    />
                   </span>
                 </Tooltip>
               }

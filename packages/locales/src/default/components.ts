@@ -129,6 +129,9 @@ export default {
     'Vector storage is full, so this file was not embedded. Upgrade your plan or delete files you no longer need to free up space, then retry.',
   'FileParsingStatus.chunks.embeddingStatus.success': 'All current text chunks have been embedded',
   'FileParsingStatus.chunks.embeddings': 'Embedding',
+  'FileParsingStatus.chunks.status.empty': '0 chunks',
+  'FileParsingStatus.chunks.status.emptyResult':
+    "Parsing finished but found no text to split into chunks, so this file can't be searched. It may be a scanned or image-only file. Convert it to text and upload it again, or retry.",
   'FileParsingStatus.chunks.status.error': 'Chunking failed',
   'FileParsingStatus.chunks.status.errorResult':
     'Chunking failed, please check and try again. Error detail:',
@@ -209,6 +212,7 @@ export default {
   'ModelSelect.staleModel.restricted.tag': 'Restricted',
   'ModelSelect.staleModel.restricted.tooltip':
     'This model is above the model tier your workspace admin allows you. Please choose another model.',
+  'ModelSwitchPanel.addFavorite': 'Add to Favorites',
   'ModelSwitchPanel.detail.abilities': 'Abilities',
   'ModelSwitchPanel.detail.abilities.audio': 'Audio',
   'ModelSwitchPanel.detail.abilities.files': 'Files',
@@ -289,6 +293,10 @@ export default {
   'ModelSwitchPanel.detail.rating.modal.title': 'Model benchmarks',
   'ModelSwitchPanel.detail.releasedAt': 'Released {{date}}',
   'ModelSwitchPanel.emptyProvider': 'No enabled providers. Please go to settings to enable one.',
+  'ModelSwitchPanel.favorites': 'Favorites',
+  'ModelSwitchPanel.favoriteSaveFailed': 'Could not save your favorite. Please try again.',
+  'ModelSwitchPanel.favoritesEmpty':
+    'No favorites yet. Click the star next to a model to add it here.',
   'ModelSwitchPanel.free': 'Free',
   'ModelSwitchPanel.meta.price': 'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
   'ModelSwitchPanel.meta.price.credits':
@@ -298,7 +306,9 @@ export default {
   'ModelSwitchPanel.manageProvider': 'Manage provider',
   'ModelSwitchPanel.provider': 'Provider',
   'ModelSwitchPanel.providerRail': 'Model providers',
+  'ModelSwitchPanel.removeFavorite': 'Remove from Favorites',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
+  'ModelSwitchPanel.settings': 'Model settings',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
   'MultiImagesUpload.actions.uploadMore': 'Click or drag to upload more',

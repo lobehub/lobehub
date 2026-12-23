@@ -126,6 +126,11 @@
   "responseLanguage.title": "W jakim języku chcesz się ze mną komunikować?",
   "responseLanguage.title2": "Zacznijmy od języka, by zbudować prawdziwe zrozumienie.",
   "responseLanguage.title3": "Pozwól mi mówić jasno i lepiej Cię rozumieć~",
+  "scenario.personal.desc": "Tylko dla mnie — skonfiguruj własnego asystenta",
+  "scenario.personal.title": "Osobisty",
+  "scenario.team.desc": "Utwórz przestrzeń roboczą i wspólnie skonfiguruj mój zespół",
+  "scenario.team.title": "Zespół lub firma",
+  "scenario.title": "Jak będziesz z niego głównie korzystać?",
   "telemetry.agreement": "Wszystkie zbierane dane są anonimowe i służą wyłącznie poprawie jakości produktu. Kontynuując, potwierdzasz, że rozumiesz i akceptujesz <terms>Regulamin</terms> oraz <privacy>Politykę prywatności</privacy>.",
   "telemetry.desc": "Jestem Twoim agentem-konsjerżem — pomogę Ci myśleć, tworzyć i zarządzać Agentami oraz Grupami.",
   "telemetry.next": "Zaczynajmy",
@@ -146,5 +151,13 @@
   "username.placeholder": "Wpisz swoje imię...",
   "username.title": "A tak przy okazji, jak mam się do Ciebie zwracać?",
   "username.title2": "Poznajmy się najpierw!",
-  "username.title3": "Dzięki temu nasze rozmowy będą bardziej naturalne~"
+  "username.title3": "Dzięki temu nasze rozmowy będą bardziej naturalne~",
+  "workspaceCreate.addDescription": "Dodaj opis",
+  "workspaceCreate.customized.description": "Opis",
+  "workspaceCreate.desc": "Przestrzeń robocza to miejsce, w którym Twój zespół udostępnia agentów, pliki i wiedzę. Nazwę możesz zmienić później.",
+  "workspaceCreate.hint": "Start bezpłatny. Możesz zaprosić członków zespołu i wybrać plan w kolejnych krokach.",
+  "workspaceCreate.limitReached": "Osiągnięto limit bezpłatnych przestrzeni roboczych. Ulepsz istniejącą lub usuń jedną, aby utworzyć kolejną.",
+  "workspaceCreate.placeholder": "np. Acme Design Team",
+  "workspaceCreate.submit": "Utwórz przestrzeń roboczą",
+  "workspaceCreate.title": "Jak nazwiemy Twój zespół?"
 }

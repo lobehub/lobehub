@@ -196,7 +196,7 @@ const RunDetail = memo(() => {
                     )}
                     {canBatchResume && (
                       <Button
-                        icon={<Play size={14} />}
+                        icon={<Play size="1em" />}
                         size="small"
                         onClick={() =>
                           createBatchResumeModal({
@@ -210,7 +210,7 @@ const RunDetail = memo(() => {
                     )}
                     {canRetry && (
                       <Button
-                        icon={<RotateCcw size={14} />}
+                        icon={<RotateCcw size="1em" />}
                         loading={retrying}
                         size="small"
                         onClick={() => {

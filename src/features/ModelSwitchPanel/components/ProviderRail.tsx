@@ -1,12 +1,22 @@
-import { Tooltip } from '@lobehub/ui';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
+import { Icon, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { type FC, type KeyboardEvent, useLayoutEffect, useRef } from 'react';
+import { SettingsIcon, StarIcon } from 'lucide-react';
+import {
+  type FC,
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderLogo } from '@/components/ProviderLogo';
 import { densityTokens } from '@/styles/density.stylex';
 
+import { FAVORITES_TAB } from '../hooks/useBuildListItems';
 import { type ProviderSummary } from '../types';
 import { getRevealScrollTop } from '../utils';
 
@@ -46,14 +56,18 @@ const styles = stylex.create({
     outlineOffset: -2,
     outlineColor: cssVar.colorPrimaryBorder,
   },
+  divider: {
+    flexShrink: 0,
+    width: '60%',
+    height: 1,
+    marginBlock: densityTokens['--lobe-density-space2xs'],
+    backgroundColor: cssVar.colorBorderSecondary,
+  },
   itemActive: {
     color: cssVar.colorText,
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillSecondary },
   },
   root: {
-    overflowX: 'hidden',
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
     display: 'flex',
     flexDirection: 'column',
     flexShrink: 0,
@@ -64,30 +78,85 @@ const styles = stylex.create({
     paddingBlock: densityTokens['--lobe-density-space-xs'],
     borderInlineEndWidth: 1,
     borderInlineEndStyle: 'solid',
-    borderInlineEndColor: cssVar.colorBorderSecondary,
+    // Same divider as the footer: colorBorderSecondary vanishes against the dark popup
+    borderInlineEndColor: cssVar.colorSplit,
+  },
+  tabs: {
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: densityTokens['--lobe-density-space2xs'],
+    alignItems: 'center',
+
+    width: '100%',
+    minHeight: 0,
   },
 });
 
 interface ProviderRailProps {
-  /** Highlighted provider; `undefined` while a search spans every provider. */
+  /**
+   * Highlighted tab, a provider id or `FAVORITES_TAB`; `undefined` while a search spans every
+   * provider.
+   */
   activeProvider?: string;
+  /** Opens the provider settings page; the settings button is pinned to the rail's bottom. */
+  onOpenSettings: () => void;
   onProviderChange: (provider: string) => void;
   /** Id of the list element the selected tab controls. */
   panelId: string;
   providers: ProviderSummary[];
+  /** Puts a Favorites tab above the providers. */
+  showFavorites?: boolean;
+  /**
+   * Whether to list tabs at all. A single provider without Favorites leaves nothing to switch
+   * between, but the rail still carries the settings button.
+   */
+  showTabs?: boolean;
+}
+
+interface RailTab {
+  icon: ReactNode;
+  id: string;
+  name: string;
 }
 
 const NAVIGATION_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home']);
 
-/** Left rail of the model switch panel: one icon per provider, like an app's tab bar. */
+/**
+ * Left rail of the model switch panel: one icon per provider, like an app's tab bar, below an
+ * optional Favorites tab.
+ */
 export const ProviderRail: FC<ProviderRailProps> = ({
   activeProvider,
+  onOpenSettings,
   onProviderChange,
   panelId,
   providers,
+  showFavorites,
+  showTabs = true,
 }) => {
   const { t } = useTranslation('components');
   const railRef = useRef<HTMLDivElement>(null);
+  const allTabs: RailTab[] = [
+    ...(showFavorites
+      ? [
+          {
+            icon: <Icon icon={StarIcon} size={ICON_SIZE.md} />,
+            id: FAVORITES_TAB,
+            name: t('ModelSwitchPanel.favorites'),
+          },
+        ]
+      : []),
+    ...providers.map((provider) => ({
+      icon: <ProviderLogo {...provider} />,
+      id: provider.id,
+      name: provider.name,
+    })),
+  ];
+  const tabs = showTabs ? allTabs : [];
 
   // The panel opens on the current model's provider, which sits below the rail's fold when many
   // providers are enabled. Scroll only the rail, and leave an already-visible selection in place.
@@ -107,19 +176,19 @@ export const ProviderRail: FC<ProviderRailProps> = ({
   // spans them all), and the arrow keys move between providers, as a vertical tablist does.
   const focusIndex = Math.max(
     0,
-    providers.findIndex((item) => item.id === activeProvider),
+    tabs.findIndex((item) => item.id === activeProvider),
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!NAVIGATION_KEYS.has(event.key) || providers.length === 0) return;
+    if (!NAVIGATION_KEYS.has(event.key) || tabs.length === 0) return;
     // The rail sits inside a dropdown menu, whose own arrow-key navigation would move focus away.
     event.preventDefault();
     event.stopPropagation();
 
-    const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const from = current === -1 ? focusIndex : current;
-    const count = providers.length;
+    const count = tabs.length;
     const next =
       event.key === 'Home'
         ? 0
@@ -129,40 +198,60 @@ export const ProviderRail: FC<ProviderRailProps> = ({
             ? (from + 1) % count
             : (from - 1 + count) % count;
 
-    tabs[next]?.focus();
-    onProviderChange(providers[next].id);
+    buttons[next]?.focus();
+    onProviderChange(tabs[next].id);
   };
 
-  return (
-    <div
-      aria-label={t('ModelSwitchPanel.providerRail')}
-      aria-orientation="vertical"
-      ref={railRef}
-      role="tablist"
-      {...stylex.props(styles.root)}
-      onKeyDown={handleKeyDown}
-    >
-      {providers.map((provider, index) => {
-        const active = provider.id === activeProvider;
+  const settingsLabel = t('ModelSwitchPanel.settings');
 
-        return (
-          <Tooltip key={provider.id} placement="right" title={provider.name}>
-            <button
-              aria-controls={panelId}
-              aria-label={provider.name}
-              aria-selected={active}
-              role="tab"
-              tabIndex={index === focusIndex ? 0 : -1}
-              type="button"
-              {...stylex.props(styles.item, active && styles.itemActive)}
-              onClick={() => onProviderChange(provider.id)}
-            >
-              <ProviderLogo {...provider} />
-              {active && <span {...stylex.props(styles.indicator)} />}
-            </button>
-          </Tooltip>
-        );
-      })}
+  return (
+    <div {...stylex.props(styles.root)}>
+      <div
+        aria-label={t('ModelSwitchPanel.providerRail')}
+        aria-orientation="vertical"
+        ref={railRef}
+        role="tablist"
+        {...stylex.props(styles.tabs)}
+        onKeyDown={handleKeyDown}
+      >
+        {tabs.map((tab, index) => {
+          const active = tab.id === activeProvider;
+
+          return (
+            <Fragment key={tab.id}>
+              <Tooltip placement="right" title={tab.name}>
+                <button
+                  aria-controls={panelId}
+                  aria-label={tab.name}
+                  aria-selected={active}
+                  role="tab"
+                  tabIndex={index === focusIndex ? 0 : -1}
+                  type="button"
+                  {...stylex.props(styles.item, active && styles.itemActive)}
+                  onClick={() => onProviderChange(tab.id)}
+                >
+                  {tab.icon}
+                  {active && <span {...stylex.props(styles.indicator)} />}
+                </button>
+              </Tooltip>
+              {/* Sets the user's own list apart from the providers below it. */}
+              {tab.id === FAVORITES_TAB && providers.length > 0 && (
+                <div aria-hidden {...stylex.props(styles.divider)} />
+              )}
+            </Fragment>
+          );
+        })}
+      </div>
+      <Tooltip placement="right" title={settingsLabel}>
+        <button
+          aria-label={settingsLabel}
+          type="button"
+          {...stylex.props(styles.item)}
+          onClick={onOpenSettings}
+        >
+          <Icon icon={SettingsIcon} size={ICON_SIZE.md} />
+        </button>
+      </Tooltip>
     </div>
   );
 };

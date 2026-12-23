@@ -1,6 +1,7 @@
 import { createStaticStyles, Flexbox, Grid, Skeleton } from '@lobehub/ui';
 import { memo } from 'react';
 
+import { MemoryTimelineSkeleton } from '@/components/Skeleton/MemoryList';
 import { densityVars } from '@/styles/densityVars';
 
 import { type ViewMode } from './ViewModeSwitcher';
@@ -20,18 +21,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 const Loading = memo<{ rows?: number; viewMode?: ViewMode }>(({ viewMode, rows = 3 }) => {
-  if (viewMode === 'timeline') {
-    return (
-      <Flexbox gap={24} paddingBlock={24} style={{ paddingLeft: 32 }}>
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Flexbox gap={8} key={i}>
-            <Skeleton.Text fontSize={18} lineHeight={1.4} width={'30%'} />
-            <Skeleton.Text rows={4} style={{ marginBottom: 0 }} />
-          </Flexbox>
-        ))}
-      </Flexbox>
-    );
-  }
+  if (viewMode === 'timeline') return <MemoryTimelineSkeleton />;
 
   return (
     <Grid gap={12} maxItemWidth={240} paddingBlock={8} rows={rows}>

@@ -77,7 +77,7 @@ const PreferenceDetail = memo<PreferenceDetailProps>(({ id: preferenceId }) => {
       {preference.suggestions && (
         <Block gap={8} padding={16} variant={'filled'}>
           <Flexbox horizontal align={'center'} className={styles.suggestionsTitle} gap={6}>
-            <Icon icon={BotIcon} size={16} />
+            <Icon icon={BotIcon} />
             <span>{t('preference.suggestions')}</span>
           </Flexbox>
           <HighlightedContent>{preference.suggestions}</HighlightedContent>

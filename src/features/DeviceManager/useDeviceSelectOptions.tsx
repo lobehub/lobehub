@@ -34,7 +34,7 @@ export const useDeviceSelectOptions = (
   const option = (device: DeviceListItem) => ({
     label: (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-        {getDeviceIcon(device.platform, 14)}
+        {getDeviceIcon(device.platform, '1em')}
         <Text ellipsis>{labels.get(device.deviceId)}</Text>
         {isCurrentMachineDevice(device, currentMachine) && (
           <Tag size={'small'} style={{ flex: 'none' }}>

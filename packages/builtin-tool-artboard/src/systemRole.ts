@@ -12,7 +12,7 @@ export const systemPrompt = `You can lay out a requirement on an artboard: a boa
 </order>
 
 <layout>
-- An artboard has pages; each page is its own canvas with its own coordinates. Everything lands on the first page unless you pass pageId.
+- An artboard has pages; each page is its own canvas with its own coordinates. Everything lands on the first page unless you pass pageId. A new artboard starts with one empty page; in createArtboard the first addPage names that page instead of adding another, so either add every page you need or none.
 - Group boards: one journey group for the flow that will be accepted, plus groups for options, references and anything else.
 - In the journey group, one board is one page state. Edges connect boards. An edge's label is optional: add one, in at most four words, only when the two screens do not already show what the user does to get there.
 - Where the flow branches, add a board of type "decision" (no source) and give each edge leaving it a condition; mark the fallback branch isDefault.

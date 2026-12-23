@@ -13,11 +13,17 @@ import { BriefModel } from '@/database/models/brief';
 import type { BriefItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AGENT_SIGNAL_DEFAULTS } from '@/server/services/agentSignal/constants';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import {
+  isAgentSignalEnabledForUser,
+  isNightlyReviewEnabledForUser,
+} from '@/server/services/agentSignal/featureGate';
 import { runMemoryActionAgent } from '@/server/services/agentSignal/policies/analyzeIntent/actions/userMemory';
 import { listAgentSignalReceipts } from '@/server/services/agentSignal/services/receiptService';
 import { redisSourceEventStore } from '@/server/services/agentSignal/store/adapters/redis/sourceEventStore';
-import { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import {
+  getSkillWriteForbiddenReason,
+  SkillManagementService,
+} from '@/server/services/skillManagement';
 
 import { projectRun } from '../projection';
 import type { CreateServerSelfIterationPolicyOptions } from '../server';
@@ -426,10 +432,12 @@ export interface ReviewRuntimePrimitiveDeps {
   briefModel: BriefModel;
   db: LobeChatDatabase;
   localDate: string;
+  /** Agent runtime operation id, recorded as the origin of registry skill versions. */
+  operationId?: string;
   proposalBriefWriter: ReturnType<typeof createServerSelfReviewBriefWriter>;
   reviewWindowEnd: string;
   reviewWindowStart: string;
-  skillDocumentService: SkillManagementDocumentService;
+  skillDocumentService: SkillManagementService;
   sourceId: string;
   userId: string;
   workspaceId?: string;
@@ -454,6 +462,7 @@ export const createReviewRuntimePrimitives = (
     briefModel,
     db,
     localDate,
+    operationId,
     proposalBriefWriter,
     reviewWindowEnd,
     reviewWindowStart,
@@ -462,6 +471,31 @@ export const createReviewRuntimePrimitives = (
     userId,
     workspaceId,
   } = deps;
+  const skillOrigin = {
+    agentId,
+    kind: 'system' as const,
+    ...(operationId ? { operationId } : {}),
+  };
+  /**
+   * A run's user without edit access to the agent may not write its registry
+   * skills: skip the write instead of failing the review.
+   */
+  const skipForbiddenSkillWrite = (error: unknown, resourceId?: string) => {
+    const reason = getSkillWriteForbiddenReason(error);
+    if (!reason) throw error;
+
+    console.warn(
+      '[AgentSignal] Skipped nightly-review skill write for agent %s: %s',
+      agentId,
+      reason,
+    );
+
+    return {
+      ...(resourceId ? { resourceId } : {}),
+      status: 'skipped_unsupported',
+      summary: `Skipped skill write: ${reason}`,
+    };
+  };
 
   const isSkillNameAvailable = async ({
     agentId: targetAgentId,
@@ -577,13 +611,20 @@ export const createReviewRuntimePrimitives = (
         };
       }
 
-      const result = await skillDocumentService.createSkill({
-        agentId,
-        bodyMarkdown: input.bodyMarkdown,
-        description: input.description ?? 'Agent Signal managed skill.',
-        name: input.name,
-        title: input.title ?? input.name,
-      });
+      let result: Awaited<ReturnType<typeof skillDocumentService.createSkill>>;
+      try {
+        result = await skillDocumentService.createSkill({
+          agentId,
+          bodyMarkdown: input.bodyMarkdown,
+          description: input.description ?? 'Agent Signal managed skill.',
+          name: input.name,
+          note: 'Created by Agent Signal nightly review.',
+          origin: skillOrigin,
+          title: input.title ?? input.name,
+        });
+      } catch (error) {
+        return skipForbiddenSkillWrite(error);
+      }
 
       return {
         resourceId: result.bundle.agentDocumentId,
@@ -680,12 +721,19 @@ export const createReviewRuntimePrimitives = (
         };
       }
 
-      const result = await skillDocumentService.replaceSkillIndex({
-        agentDocumentId: enriched.skillDocumentId,
-        agentId,
-        bodyMarkdown: enriched.bodyMarkdown,
-        description: enriched.description,
-      });
+      let result: Awaited<ReturnType<typeof skillDocumentService.replaceSkillIndex>>;
+      try {
+        result = await skillDocumentService.replaceSkillIndex({
+          agentDocumentId: enriched.skillDocumentId,
+          agentId,
+          bodyMarkdown: enriched.bodyMarkdown,
+          description: enriched.description,
+          origin: skillOrigin,
+          updateReason: enriched.summary ?? 'Refined by Agent Signal nightly review.',
+        });
+      } catch (error) {
+        return skipForbiddenSkillWrite(error, enriched.skillDocumentId);
+      }
 
       if (!result) throw new Error('Skill target not found');
 
@@ -696,6 +744,9 @@ export const createReviewRuntimePrimitives = (
           ? { expectedCurrentDocumentUpdatedAt: result.expectedCurrentDocumentUpdatedAt }
           : {}),
         ...(result.preMutationHistoryId ? { historyId: result.preMutationHistoryId } : {}),
+        ...(result.store === 'registry' && result.version
+          ? { skillId: result.bundle.agentDocumentId, skillVersion: result.version }
+          : {}),
         resourceId: result.bundle.agentDocumentId,
         summary: `Refined managed skill ${result.name}.`,
         target: {
@@ -796,7 +847,7 @@ export const createServerSelfReviewPolicyOptions = ({
   const nightlyReviewModel = new AgentSignalNightlyReviewModel(db);
   const reviewContextModel = new AgentSignalReviewContextModel(db, userId, workspaceId);
   const briefModel = new BriefModel(db, userId, workspaceId);
-  const skillDocumentService = new SkillManagementDocumentService(db, userId, workspaceId);
+  const skillDocumentService = new SkillManagementService(db, userId, workspaceId);
   const collector = createSelfReviewContextService({
     // One Redis set per user and local review date bounds the topics every agent's review
     // (and the nightly expertise pass) may process that night.
@@ -1056,7 +1107,7 @@ export const createServerSelfReviewPolicyOptions = ({
       if (!selfIterationEnabled) return false;
       if (input.userId !== userId) return false;
       if (agentId && input.agentId !== agentId) return false;
-      if (!(await isAgentSignalEnabledForUser(db, userId))) return false;
+      if (!(await isNightlyReviewEnabledForUser(db, userId))) return false;
       if (!(await reviewContextModel.canAgentRunSelfIteration(input.agentId))) return false;
 
       const targets = await nightlyReviewModel.listActiveAgentTargets(userId, {
@@ -1070,6 +1121,7 @@ export const createServerSelfReviewPolicyOptions = ({
     },
     collectContext: (input) => collector.collect(input),
     db,
+    isSelfLearningEnabled: (targetUserId) => isAgentSignalEnabledForUser(db, targetUserId),
     workspaceId,
   };
 };

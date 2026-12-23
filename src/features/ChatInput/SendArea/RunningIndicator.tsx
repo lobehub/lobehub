@@ -3,6 +3,8 @@ import { LoaderCircleIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useChatInputStore } from '../store';
 
 /**
@@ -27,7 +29,7 @@ const RunningIndicator = memo(() => {
         data-testid="chat-input-running-indicator"
         icon={LoaderCircleIcon}
         role={'status'}
-        size={14}
+        size={ICON_SIZE.sm}
       />
     </Tooltip>
   );

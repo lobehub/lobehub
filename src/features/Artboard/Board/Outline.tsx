@@ -12,6 +12,8 @@ import {
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { useBoard } from '../BoardContext';
 import { artboardActions, useArtboardStore } from '../store';
 import { floatStyles } from '../Viewport/floatStyles';
@@ -195,10 +197,10 @@ const Outline = () => {
           {...stylex.props(styles.button, styles.page)}
         >
           <span {...stylex.props(styles.pageIcon)}>
-            <File size={15} />
+            <File size={ICON_SIZE.sm} />
           </span>
           <span {...stylex.props(styles.grow, styles.name)}>{current.name}</span>
-          {model.pages.length > 1 && <ChevronsUpDown size={13} />}
+          {model.pages.length > 1 && <ChevronsUpDown size="1em" />}
         </button>
       )}
       {picker ? (
@@ -217,7 +219,7 @@ const Outline = () => {
             >
               <span {...stylex.props(styles.count)}>{String(i + 1).padStart(2, '0')}</span>
               <span {...stylex.props(styles.grow)}>{p.name}</span>
-              {p.id === model.pageId && <Check size={13} />}
+              {p.id === model.pageId && <Check size="1em" />}
             </button>
           ))}
         </div>
@@ -240,7 +242,11 @@ const Outline = () => {
                 }
                 {...stylex.props(styles.button, styles.toggle)}
               >
-                {anyOpen ? <FoldVertical size={14} /> : <UnfoldVertical size={14} />}
+                {anyOpen ? (
+                  <FoldVertical size={ICON_SIZE.sm} />
+                ) : (
+                  <UnfoldVertical size={ICON_SIZE.sm} />
+                )}
               </button>
             )}
           </div>
@@ -255,7 +261,10 @@ const Outline = () => {
                     onClick={() => toggle(g.id)}
                     {...stylex.props(styles.button, styles.caret)}
                   >
-                    <ChevronRight size={12} {...stylex.props(isOpen(g.id) && styles.open)} />
+                    <ChevronRight
+                      size={ICON_SIZE.xs}
+                      {...stylex.props(isOpen(g.id) && styles.open)}
+                    />
                   </button>
                   <button
                     type="button"
@@ -284,7 +293,7 @@ const Outline = () => {
                           selected === b.id && styles.active,
                         )}
                       >
-                        <RectangleHorizontal size={11} {...stylex.props(styles.fixed)} />
+                        <RectangleHorizontal size="1em" {...stylex.props(styles.fixed)} />
                         <span {...stylex.props(styles.name)}>{b.title}</span>
                       </button>
                     ))}

@@ -42,7 +42,7 @@ describe('agent credential relays', () => {
   });
 
   it('checks a provided secret without installing it, and the installed one otherwise', async () => {
-    const invokeRpc = vi.fn(async () => ({
+    const invokeRpc = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
       data: { checkedAt: 'now', checkedProvidedSecret: true, installed: false, ok: true },
       success: true,
     }));

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     buildDeviceLhEnv: vi.fn(),
+    signDeviceRunToken: vi.fn(async () => undefined),
     checkHash: vi.fn(),
     createSandboxService: vi.fn(function () {
       return sandboxService;
@@ -133,6 +134,7 @@ vi.mock('@/server/services/toolExecution/preprocessLhCommand', () => ({
   buildDeviceLhEnv: mocks.buildDeviceLhEnv,
   isLhCommand: mocks.isLhCommand,
   preprocessLhCommand: mocks.preprocessLhCommand,
+  signDeviceRunToken: mocks.signDeviceRunToken,
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -161,7 +163,7 @@ const createRuntimeContext = () => ({
 });
 
 /**
- * `lark-cli` in the `lobe-skills` sandbox shell: commands get the user's
+ * `lark-cli` in the `builtin-skills` sandbox shell: commands get the user's
  * Feishu connector credentials like `lobe-cloud-sandbox` ones do
  * (`preprocessLarkCliCommand`), since the `lark-cli` skill runs through both.
  */

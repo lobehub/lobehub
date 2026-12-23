@@ -1,6 +1,11 @@
 export * from './agents';
 export * from './chains';
-export { buildChannelPrompt, CHANNEL_INSTRUCTIONS } from './chains/channel';
+export type { ChannelActiveWork, ChannelPromptAttachment } from './chains/channel';
+export {
+  buildChannelPrompt,
+  CHANNEL_CLI_INSTRUCTIONS,
+  CHANNEL_INSTRUCTIONS,
+} from './chains/channel';
 export * from './chains/goalExplore';
 export * from './chains/goalSupervisor';
 export * from './contexts';

@@ -13,8 +13,8 @@ describe('MemoryManifest', () => {
   it('does not publish the retired experience write to the model', () => {
     const apiNames = MemoryManifest.api.map((api) => api.name);
 
-    expect(apiNames).not.toContain(MemoryApiName.addExperienceMemory);
-    expect(systemPrompt).not.toContain(MemoryApiName.addExperienceMemory);
+    expect(apiNames.some((name) => name.toLowerCase().includes('experience'))).toBe(false);
+    expect(systemPrompt.toLowerCase()).not.toContain('addexperiencememory');
   });
 
   /**
@@ -69,5 +69,29 @@ describe('MemoryManifest', () => {
 
     expect(search?.maxCallsPerOperation).toBe(20);
     expect(systemPrompt).toContain('Stop searching once two or three focused searches');
+  });
+
+  it('publishes update and remove for the context, preference and activity layers', () => {
+    const byName = new Map(MemoryManifest.api.map((api) => [api.name, api]));
+
+    for (const layer of ['Context', 'Preference', 'Activity']) {
+      const update = byName.get(`update${layer}Memory`)?.parameters as {
+        properties: { set: { properties: Record<string, unknown> } };
+        required: string[];
+      };
+      const remove = byName.get(`remove${layer}Memory`)?.parameters as { required: string[] };
+
+      expect(update.required).toEqual(['id', 'set']);
+      expect(Object.keys(update.properties.set.properties)).toContain(`with${layer}`);
+      expect(remove.required).toEqual(['id', 'reason']);
+      expect(systemPrompt).toContain(`**update${layer}Memory**`);
+      expect(systemPrompt).toContain(`**remove${layer}Memory**`);
+    }
+  });
+
+  it('publishes a manifest entry for every API name', () => {
+    expect(MemoryManifest.api.map((api) => api.name).sort()).toEqual(
+      Object.values(MemoryApiName).sort(),
+    );
   });
 });

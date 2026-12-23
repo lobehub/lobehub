@@ -174,11 +174,10 @@ export const GitHubSkillSource = memo<{ skill: SkillListItem }>(({ skill }) => {
             </a>
           )}
           {trackingLabel && (
-            <Flexbox horizontal align="center" gap={4}>
+            <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
               <Icon
                 color={cssVar.colorTextSecondary}
                 icon={pinned ? GitCommitHorizontal : GitBranch}
-                size={14}
               />
               <Text fontSize={12} type="secondary">
                 {trackingLabel}

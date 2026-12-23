@@ -29,6 +29,7 @@ import React, { memo, Suspense, useCallback, useEffect, useMemo, useState } from
 import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDropdown';
 import ComposioServerItem from '@/features/ChatInput/ActionBar/Tools/ComposioServerItem';
 import ComposioSkillIcon, {
@@ -70,6 +71,7 @@ import { type ItemDetail } from './ItemDetailPanel';
 import PluginTag from './PluginTag';
 import PopoverContent from './PopoverContent';
 import { getVisibleProfileToolIds } from './profileToolVisibility';
+import { buildSkillSourceMap, resolveUserSkillSource } from './skillSource';
 import { selectProfileToolCatalogsSynced, useStalePluginAutoResolve } from './staleProfilePlugins';
 import ToolListGroup, { type ToolGroupMeta } from './ToolListGroup';
 
@@ -179,9 +181,10 @@ const AgentTool = memo<AgentToolProps>(
         : builtinToolSelectors.metaList,
       isEqual,
     );
-    // A user-defined MCP is left out: it is on only once this agent turns it on.
+    const createdAt = useAgentStore((s) => s.agentMap?.[effectiveAgentId]?.createdAt);
+    // A user-defined MCP is left out unless this agent predates opt-in along with the MCP.
     const storeConnectedIds = useToolStore((s) => {
-      const optIn = new Set(getOptInConnectorIds(s, effectiveAgentId));
+      const optIn = new Set(getOptInConnectorIds(s, effectiveAgentId, createdAt));
       return getConnectedConnectorIds(s, effectiveAgentId).filter((id) => !optIn.has(id));
     }, isEqual);
     const connectedIds = useMemo(
@@ -202,7 +205,6 @@ const AgentTool = memo<AgentToolProps>(
       ],
       isEqual,
     );
-    const createdAt = useAgentStore((s) => s.agentMap[effectiveAgentId]?.createdAt);
     const implicitSkills = getImplicitBuiltinSkillIds(createdAt, config?.chatConfig);
     const implicitToolIds = useMemo(
       () =>
@@ -453,13 +455,19 @@ const AgentTool = memo<AgentToolProps>(
               ),
               popoverContent: (
                 <ToolItemDetailPopover
-                  icon={<ComposioSkillIcon icon={type.icon} label={type.label} size={36} />}
                   identifier={type.identifier}
                   sourceLabel={type.author}
                   title={type.label}
                   description={t(`tools.composio.servers.${type.identifier}.description` as any, {
                     defaultValue: type.description,
                   })}
+                  icon={
+                    <ComposioSkillIcon
+                      icon={type.icon}
+                      label={type.label}
+                      size={ICON_DISPLAY_SIZE.sm}
+                    />
+                  }
                 />
               ),
             }))
@@ -489,13 +497,19 @@ const AgentTool = memo<AgentToolProps>(
               ),
               popoverContent: (
                 <ToolItemDetailPopover
-                  icon={<LobehubSkillIcon icon={provider.icon} label={provider.label} size={36} />}
                   identifier={provider.id}
                   sourceLabel={provider.author}
                   title={provider.label}
                   description={t(`tools.lobehubSkill.providers.${provider.id}.description` as any, {
                     defaultValue: provider.description,
                   })}
+                  icon={
+                    <LobehubSkillIcon
+                      icon={provider.icon}
+                      label={provider.label}
+                      size={ICON_DISPLAY_SIZE.sm}
+                    />
+                  }
                 />
               ),
             }))
@@ -564,7 +578,7 @@ const AgentTool = memo<AgentToolProps>(
                     style={{ flex: 'none', marginInlineEnd: 0 }}
                   />
                 ) : (
-                  <Icon icon={SkillsIcon} size={36} />
+                  <Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />
                 )
               }
               title={t(`tools.builtins.${skill.identifier}.title` as any, {
@@ -612,10 +626,14 @@ const AgentTool = memo<AgentToolProps>(
       [marketAgentSkills, isToolEnabled, handleToggleTool, t],
     );
 
-    // User Agent Skills list items (grouped under Custom)
-    const userAgentSkillItems = useMemo(
-      () =>
-        userAgentSkills.map((skill) => ({
+    // User Agent Skills list items (partitioned into GitHub vs Custom)
+    const { customAgentSkillItems, githubAgentSkillItems } = useMemo(() => {
+      const githubItems: ItemType[] = [];
+      const customItems: ItemType[] = [];
+
+      for (const skill of userAgentSkills) {
+        const isGithub = resolveUserSkillSource(skill) === 'github';
+        const item = {
           icon: <Icon icon={SkillsIcon} size={SKILL_ICON_SIZE} />,
           key: skill.identifier,
           label: (
@@ -633,15 +651,23 @@ const AgentTool = memo<AgentToolProps>(
           popoverContent: (
             <ToolItemDetailPopover
               description={skill.description}
-              icon={<Icon icon={SkillsIcon} size={36} />}
+              icon={<Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />}
               identifier={skill.identifier}
-              sourceLabel={t('skillStore.tabs.custom')}
               title={skill.name}
+              sourceLabel={
+                isGithub ? t('settingAgent.skills.source.github') : t('skillStore.tabs.custom')
+              }
             />
           ),
-        })),
-      [userAgentSkills, isToolEnabled, handleToggleTool, t],
-    );
+          searchText: skill.name,
+        };
+
+        if (isGithub) githubItems.push(item);
+        else customItems.push(item);
+      }
+
+      return { customAgentSkillItems: customItems, githubAgentSkillItems: githubItems };
+    }, [userAgentSkills, isToolEnabled, handleToggleTool, t]);
 
     // Merge Builtin Agent Skills, builtin tools, LobeHub Skill Providers, and Composio servers
     const builtinItems = useMemo(
@@ -750,7 +776,7 @@ const AgentTool = memo<AgentToolProps>(
               title={item.title}
               icon={
                 isMcp ? (
-                  <Icon icon={McpIcon} size={36} />
+                  <Icon icon={McpIcon} size={ICON_DISPLAY_SIZE.sm} />
                 ) : (
                   <Avatar
                     avatar={item.avatar}
@@ -807,7 +833,7 @@ const AgentTool = memo<AgentToolProps>(
             popoverContent: (
               <ToolItemDetailPopover
                 description={connector.mcpServerUrl ?? ''}
-                icon={<Icon icon={McpIcon} size={36} />}
+                icon={<Icon icon={McpIcon} size={ICON_DISPLAY_SIZE.sm} />}
                 identifier={connector.identifier}
                 sourceLabel={t('skillStore.tabs.custom')}
                 title={connector.name || connector.identifier}
@@ -818,10 +844,10 @@ const AgentTool = memo<AgentToolProps>(
       [customConnectors, enabledIds, togglePlugin, t],
     );
 
-    // Custom group children (User Agent Skills + custom plugins + custom connectors)
+    // Custom group children (Custom User Agent Skills + custom plugins + custom connectors)
     const customGroupChildren = useMemo(
-      () => [...userAgentSkillItems, ...customPluginItems, ...customConnectorItems],
-      [userAgentSkillItems, customPluginItems, customConnectorItems],
+      () => [...customAgentSkillItems, ...customPluginItems, ...customConnectorItems],
+      [customAgentSkillItems, customPluginItems, customConnectorItems],
     );
 
     // All tab items (marketplace tab)
@@ -849,7 +875,18 @@ const AgentTool = memo<AgentToolProps>(
               },
             ]
           : []),
-        // Custom group (User Agent Skills + custom plugins)
+        // GitHub group (GitHub-imported Agent Skills)
+        ...(githubAgentSkillItems.length > 0
+          ? [
+              {
+                children: githubAgentSkillItems,
+                key: 'github',
+                label: t('settingAgent.skills.source.github'),
+                type: 'group' as const,
+              },
+            ]
+          : []),
+        // Custom group (Custom User Agent Skills + custom plugins)
         ...(customGroupChildren.length > 0
           ? [
               {
@@ -861,7 +898,7 @@ const AgentTool = memo<AgentToolProps>(
             ]
           : []),
       ],
-      [builtinItems, communityGroupChildren, customGroupChildren, t],
+      [builtinItems, communityGroupChildren, githubAgentSkillItems, customGroupChildren, t],
     );
 
     const button = (
@@ -1002,13 +1039,15 @@ const AgentTool = memo<AgentToolProps>(
 
     // Where a skill comes from, for the label on its row.
     const skillSource = useMemo(() => {
+      const kinds = buildSkillSourceMap({
+        builtinSkills: installedBuiltinSkills,
+        marketSkills: marketAgentSkills,
+        userSkills: userAgentSkills,
+      });
       const map = new Map<string, string>();
-      for (const skill of installedBuiltinSkills)
-        map.set(skill.identifier, t('settingAgent.skills.source.builtin'));
-      for (const skill of marketAgentSkills)
-        map.set(skill.identifier, t('settingAgent.skills.source.community'));
-      for (const skill of userAgentSkills)
-        map.set(skill.identifier, t('settingAgent.skills.source.custom'));
+      for (const [identifier, source] of kinds) {
+        map.set(identifier, t(`settingAgent.skills.source.${source}`));
+      }
       return map;
     }, [installedBuiltinSkills, marketAgentSkills, userAgentSkills, t]);
 

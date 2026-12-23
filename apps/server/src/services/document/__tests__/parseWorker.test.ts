@@ -1,6 +1,9 @@
+import { inspect } from 'node:util';
+
 import { type LobeChatDatabase } from '@lobechat/database';
 import { FileParseBudgetError } from '@lobechat/file-loaders';
 import { TRPCError } from '@trpc/server';
+import { DrizzleQueryError } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DocumentModel } from '@/database/models/document';
@@ -117,6 +120,47 @@ describe('DocumentService parsing through the worker boundary', () => {
     });
     expect(cleanupFinished).toBe(true);
   });
+
+  it.each(['parseFile', 'parseDocument'] as const)(
+    '%s keeps document content out of persistence errors and logs',
+    async (operation) => {
+      const marker = 'synthetic-private-sheet-cell';
+      const databaseError = new DrizzleQueryError(
+        'insert into "documents" ("content") values ($1)',
+        [marker],
+        Object.assign(new Error(`Driver message contains ${marker}`), { code: '22001' }),
+      );
+      vi.mocked(parseFileInWorker).mockResolvedValue({
+        content: marker,
+        createdTime: new Date(0),
+        filename: 'report.xlsx',
+        fileType: 'xlsx',
+        metadata: {},
+        modifiedTime: new Date(0),
+        source: '/tmp/x/report.xlsx',
+        totalCharCount: marker.length,
+        totalLineCount: 1,
+      });
+      createdDocument.mockRejectedValue(databaseError);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const error = await service[operation]('file-1').catch((failure: unknown) => failure);
+
+      expect(inspect(logged.mock.calls)).not.toContain(marker);
+      expect(inspect(logged.mock.calls)).not.toContain(databaseError.query);
+      expect(logged.mock.calls.flat()).toContainEqual(
+        expect.objectContaining({ fileId: 'file-1', operation, sqlstate: '22001' }),
+      );
+      expect(error).toBeInstanceOf(TRPCError);
+      expect(error).toMatchObject({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: expect.stringMatching(/^Internal server error \(ref: db_[a-f0-9]+\)$/),
+      });
+      expect(inspect(error)).not.toContain(marker);
+      expect(inspect(error)).not.toContain(databaseError.query);
+      expect(cleanupFinished).toBe(true);
+    },
+  );
 
   it('maps a budget refusal to a non-500 error that keeps reason, limit and actual as its cause', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});

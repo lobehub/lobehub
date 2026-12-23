@@ -21,6 +21,7 @@ import { RouteMetaBridge } from '@/features/RouteMeta';
 import { usePlatform } from '@/hooks/usePlatform';
 import CmdkLazy from '@/layout/GlobalProvider/CmdkLazy';
 import dynamic from '@/libs/next/dynamic';
+import AppShellSkeleton from '@/spa/BootShell/AppShellSkeleton';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import DesktopHome from '../home';
@@ -46,7 +47,7 @@ const Layout: FC = () => {
     <HotkeysProvider initiallyActiveScopes={[HotkeyScopeEnum.Global]}>
       {isDesktop && <DesktopAutoOidcOnFirstOpen />}
       {isDesktop && <AuthRequiredModal />}
-      <WorkspaceContextSlot>
+      <WorkspaceContextSlot fallback={<AppShellSkeleton />}>
         <RouteMetaBridge />
         <Suspense fallback={null}>{showCloudPromotion && <CloudBanner />}</Suspense>
         <DndContextWrapper>

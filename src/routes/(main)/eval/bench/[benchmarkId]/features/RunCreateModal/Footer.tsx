@@ -13,6 +13,8 @@ import { ChevronDown } from 'lucide-react';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   // Joined split-button: main action + dropdown chevron, sharing a border like
   // antd's Dropdown.Button. Both <button>s are direct children because
@@ -62,7 +64,7 @@ const RunCreateFooter: FC<FooterProps> = ({ loading, onCreateAndStart, onCreateO
           {t('run.create.createOnly')}
         </Button>
         <DropdownMenu items={menuItems}>
-          <Button icon={<ChevronDown size={14} />} loading={loading} variant="primary" />
+          <Button icon={<ChevronDown size={ICON_SIZE.sm} />} loading={loading} variant="primary" />
         </DropdownMenu>
       </Flexbox>
     </ModalFooter>

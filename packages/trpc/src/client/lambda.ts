@@ -33,7 +33,7 @@ const isPublicShareRoute = () =>
   typeof location !== 'undefined' && location.pathname.startsWith('/share/');
 
 // `@trpc/client` throws `TransformResultError` when a response body parses as
-// JSON but is not a `TRPCResponse` — the desktop proxy's 502 network envelope
+// JSON but is not a `TRPCResponse` — the desktop proxy's 5xx network envelope
 // (`{ errorType, body }`), a gateway/WAF JSON error page, and so on. Its message
 // is an internal transport detail, yet every surface that renders `err.message`
 // prints it verbatim: that is how "Unable to transform response from server"
@@ -151,12 +151,12 @@ const errorHandlingLink: TRPCLink<LambdaRouter> = () => {
 };
 
 // Desktop backend proxy serializes upstream network failures (offline, timeout,
-// DNS, refused) as a 502 JSON ErrorResponse — surface those as a network-problem
-// toast so users don't read their own connectivity issues as app bugs.
-// `X-Proxy-Error` is set only by the desktop proxy's failure paths, so a real
-// server-side 502 (no header) is never mistaken for a local network problem.
+// DNS, refused) as a 5xx JSON ErrorResponse (500; 502 before) — surface those as
+// a network-problem toast so users don't read their own connectivity issues as
+// app bugs. `X-Proxy-Error` is set only by the desktop proxy's failure paths, so
+// a real server-side 5xx (no header) is never mistaken for a local network problem.
 const isProxyNetworkFailure = (response: Response) =>
-  response.status === 502 && response.headers.has('X-Proxy-Error');
+  response.status >= 500 && response.headers.has('X-Proxy-Error');
 
 /**
  * Network error types already toasted during the current outage. While offline,

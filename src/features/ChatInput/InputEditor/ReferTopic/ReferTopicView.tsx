@@ -48,7 +48,7 @@ export const ReferTopicView = memo<ReferTopicViewProps>(({ topicId, fallbackTitl
       }}
       onClick={handleClick}
     >
-      <Tag color="blue" icon={<MessageSquareQuoteIcon size={12} />} variant="borderless">
+      <Tag color="blue" icon={<MessageSquareQuoteIcon size="1em" />} variant="borderless">
         {title || t('defaultTitle')}
       </Tag>
     </span>

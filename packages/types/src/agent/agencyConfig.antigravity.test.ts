@@ -17,6 +17,27 @@ describe('Antigravity model and effort selection', () => {
     );
   });
 
+  it('forwards a topic’s explicit none over a legacy variant through both launch paths', () => {
+    const model = 'gemini-4-neon-xhigh';
+    const effective = applyTopicModelToHeterogeneousProvider(
+      { args: ['--effort=high'], model, type: 'antigravity' },
+      { effort: 'none' },
+    );
+    expect(effective.effort).toBe('none');
+    expect(buildHeteroSpawnArgs(effective)).toEqual(['--model', model, '--effort', 'none']);
+    expect(buildHeteroExecArgs(effective)).toEqual(['--model', model, '--effort', 'none']);
+  });
+
+  it('recognizes none in agy args without widening Claude-compatible effort levels', () => {
+    const source = { args: ['--effort=none'], effort: 'high' };
+    expect(getHeteroSelectorCapability('antigravity')?.effort?.resolve(source)).toBe('none');
+    for (const type of ['claude-code', 'codebuddy'] as const) {
+      expect(getHeteroSelectorCapability(type)?.effort?.resolve(source)).toBe('default');
+      expect(buildHeteroSpawnArgs({ effort: 'none', type })).toBeUndefined();
+      expect(buildHeteroExecArgs({ effort: 'none', type })).toBeUndefined();
+    }
+  });
+
   it('passes the complete model variant through native and CLI wrapper launches', () => {
     const provider = { type: 'antigravity' as const, model: 'gemini-4-argon-high' };
     expect(buildHeteroSpawnArgs(provider)).toEqual(['--model', 'gemini-4-argon-high']);

@@ -19,6 +19,19 @@ const createClient = (ids: string[]): ElasticsearchFtsSearchClient => ({
   }),
 });
 
+const sentBoolQuery = (client: ElasticsearchFtsSearchClient) =>
+  (
+    vi.mocked(client.search).mock.calls[0][0].body as {
+      query: {
+        bool: {
+          filter?: Record<string, unknown>[];
+          must: Array<{ multi_match: { fields: string[] } }>;
+          must_not?: Record<string, unknown>[];
+        };
+      };
+    }
+  ).query.bool;
+
 const documentRequest = (
   documentKind: 'fileContent' | 'page',
   mode?: FtsSearchBackendRequest['mode'],
@@ -68,14 +81,14 @@ describe('ElasticsearchFtsSearchBackend file content', () => {
 
     await backend.search(documentRequest('fileContent', 'candidates'));
 
-    const { body } = vi.mocked(client.search).mock.calls[0][0];
-    expect(body.query.bool.filter).toEqual(
+    const boolQuery = sentBoolQuery(client);
+    expect(boolQuery.filter).toEqual(
       expect.arrayContaining([{ exists: { field: 'file_id' } }, { term: { source_type: 'file' } }]),
     );
-    expect(body.query.bool.must_not).toContainEqual({
+    expect(boolQuery.must_not).toContainEqual({
       term: { file_type: DOCUMENT_FOLDER_TYPE },
     });
-    expect(body.query.bool.must[0].multi_match.fields).toEqual(['content']);
+    expect(boolQuery.must[0].multi_match.fields).toEqual(['content']);
   });
 
   it('hydrates document hits into their files with a snippet around the match', async () => {
@@ -112,8 +125,8 @@ describe('ElasticsearchFtsSearchBackend file content', () => {
 
     await backend.search(documentRequest('page', 'candidates', true));
 
-    const { body } = vi.mocked(client.search).mock.calls[0][0];
-    expect(body.query.bool.must_not).toContainEqual({
+    const boolQuery = sentBoolQuery(client);
+    expect(boolQuery.must_not).toContainEqual({
       bool: { filter: [{ term: { source_type: 'file' } }, { exists: { field: 'file_id' } }] },
     });
   });

@@ -1,14 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { TerminalSessionManager } from './terminal';
+import { type TerminalPty, type TerminalPtyModule, TerminalSessionManager } from './terminal';
 
 interface FakePty {
   emitData: (data: string) => void;
   emitExit: (exitCode: number) => void;
-  kill: ReturnType<typeof vi.fn>;
+  kill: Mock<TerminalPty['kill']>;
   pid: number;
-  resize: ReturnType<typeof vi.fn>;
-  write: ReturnType<typeof vi.fn>;
+  resize: Mock<TerminalPty['resize']>;
+  write: Mock<TerminalPty['write']>;
 }
 
 const ptys: FakePty[] = [];
@@ -22,10 +22,10 @@ const fakePtyModule = {
     const pty: FakePty = {
       emitData: (data) => dataHandler?.(data),
       emitExit: (exitCode) => exitHandler?.({ exitCode }),
-      kill: vi.fn(),
+      kill: vi.fn<TerminalPty['kill']>(),
       pid: 4000 + ptys.length,
-      resize: vi.fn(),
-      write: vi.fn(),
+      resize: vi.fn<TerminalPty['resize']>(),
+      write: vi.fn<TerminalPty['write']>(),
     };
     ptys.push(pty);
     return {
@@ -39,7 +39,7 @@ const fakePtyModule = {
     };
   },
 };
-const loadPty = async () => fakePtyModule;
+const loadPty = async (): Promise<TerminalPtyModule> => fakePtyModule;
 
 const decode = (base64: string) => Buffer.from(base64, 'base64').toString('utf8');
 
@@ -104,7 +104,7 @@ describe('TerminalSessionManager', () => {
 
     const written = pty.write.mock.calls[0][0];
     expect(Buffer.isBuffer(written)).toBe(true);
-    expect(written.toString('utf8')).toBe('TituPass123!\n');
+    expect((written as Buffer).toString('utf8')).toBe('TituPass123!\n');
   });
 
   it('keeps a shell that exited readable so its last output is not swallowed', async () => {

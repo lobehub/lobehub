@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { describeError } from '@/features/EnvironmentManager/errorMessage';
 import {
   DriveBreadcrumb,
@@ -293,11 +294,10 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, readOnly, 
             onNavigate={setPath}
           />
           {/* Who else sees what is here: the one fact that tells the two drives apart. */}
-          <Flexbox horizontal align={'center'} gap={4}>
+          <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
             <Icon
               className={stylex.props(styles.muted).className}
               icon={scope === 'public' ? UsersIcon : LockIcon}
-              size={12}
             />
             <Text fontSize={12} type={'secondary'}>
               {t(`drive.scope.${scope}`)}
@@ -425,7 +425,7 @@ const DriveExplorer = memo<DriveExplorerProps>(({ drive, isWorkspace, readOnly, 
                   <FileIcon
                     fileName={entry.isGitRepository ? '.git' : entry.name}
                     isDirectory={entry.isDirectory}
-                    size={16}
+                    size={ICON_SIZE.md}
                   />
                 </span>
                 <Text ellipsis fontSize={13} style={{ flex: 1, minWidth: 0 }}>

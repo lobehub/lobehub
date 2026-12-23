@@ -12,7 +12,7 @@ import {
   findProjectReviewScope,
   resolveProjectReviewRole,
 } from '@/server/services/acceptanceReview/projectAccess';
-import { findSiteForOrigin } from '@/server/services/projectReview/sites';
+import { findSiteByAcceptanceId, findSiteForOrigin } from '@/server/services/projectReview/sites';
 
 import { reviewError } from './errors';
 
@@ -81,6 +81,12 @@ export const reviewAuth: MiddlewareHandler<ReviewEnv> = async (c, next) => {
       ? await resolveReviewAccess(db, claims.userId, claims.acceptanceId)
       : null;
     if (!access) return reviewError(c, 404, 'NOT_FOUND', 'Acceptance not found');
+    // A site's standing acceptance can be opened through an activation link, whose
+    // token has no site claim. Resolve the site so review rounds still work.
+    if (access.acceptance.subjectType === 'site') {
+      const site = await findSiteByAcceptanceId(db, access.acceptance.id);
+      if (site) c.set('site', { id: site.id, name: site.name });
+    }
     c.set('access', access);
   }
 

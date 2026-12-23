@@ -84,10 +84,10 @@ const TaskListGroupHeader = ({
           <AccordionItem value={groupKey}>
             <AccordionHeader>
               <AccordionTrigger style={{ paddingBlock: sub ? 6 : 8, paddingInline: 10 }}>
-                <Flexbox horizontal align={'center'} flex={1} gap={6}>
+                <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ fontSize }}>
                   <AccordionArrowIcon
                     isOpen={!collapsed}
-                    size={16}
+                    size="1em"
                     style={{ color: cssVar.colorTextDescription }}
                   />
                   <Flexbox

@@ -55,7 +55,7 @@ export const RunTaskInspector = memo<BuiltinInspectorProps<RunTaskParams, RunTas
 
     return (
       <div className={inspectorTextStyles.root} style={{ flexWrap: 'wrap', gap: 4 }}>
-        <Icon icon={Play} size={12} style={{ color: cssVar.colorWarning }} />
+        <Icon icon={Play} style={{ color: cssVar.colorWarning }} />
         <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
           {t('builtins.lobe-task.apiName.runTask')}
         </span>

@@ -19,6 +19,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { AttachmentUploadButton } from '@/features/AttachmentInput';
 import { mentionPlainClassName } from '@/features/ChatInput/InputEditor/mentionStyle';
 import { richTextImageRenderers } from '@/features/Conversation/Messages/User/components/richTextImageRenderers';
@@ -178,7 +179,7 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
           </ActivityAuthorProfile>
         ) : (
           <div className={styles.activityAvatar}>
-            <MessageCircle size={12} />
+            <MessageCircle size={ICON_SIZE.xs} />
           </div>
         )}
         <Text weight={500}>

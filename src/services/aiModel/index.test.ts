@@ -48,7 +48,7 @@ describe('AiModelService', () => {
         {
           displayName: 'LobeHub Onboarding',
           enabled: true,
-          id: 'lobehub-onboarding-v1',
+          id: 'hidden-chat-model',
           type: 'chat',
           visible: false,
         },

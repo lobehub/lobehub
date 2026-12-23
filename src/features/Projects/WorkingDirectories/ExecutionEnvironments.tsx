@@ -17,6 +17,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { useSingleton } from '@/hooks/useSingleton';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
@@ -221,7 +222,7 @@ export function ExecutionEnvironments({
   // for every runner.
   const renderSandbox = () =>
     card({
-      icon: <Icon icon={BoxIcon} size={20} />,
+      icon: <Icon icon={BoxIcon} size={ICON_SIZE.xl} />,
       meta: metaText(t('settings.sandboxRunnerDesc')),
       title: t('settings.cloudSandboxGroup'),
     });
@@ -248,7 +249,7 @@ export function ExecutionEnvironments({
           />
         </>
       ) : undefined,
-      icon: getDeviceIcon(device?.platform ?? directory.platform ?? undefined, 20),
+      icon: getDeviceIcon(device?.platform ?? directory.platform ?? undefined, ICON_SIZE.xl),
       meta: (
         <>
           <DevicePresence device={device} />

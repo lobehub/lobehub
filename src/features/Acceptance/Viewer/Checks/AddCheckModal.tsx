@@ -145,7 +145,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
                       }
                     >
                       <Flexbox horizontal align={'flex-start'} gap={8}>
-                        <Icon icon={selected ? Check : Plus} size={14} />
+                        <Icon icon={selected ? Check : Plus} />
                         <Flexbox align={'flex-start'} gap={2}>
                           <Text>{criterion.title}</Text>
                           {criterion.description && (
@@ -172,8 +172,8 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
           borderRadius: 8,
         }}
       >
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon icon={CircleDashed} size={14} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon icon={CircleDashed} />
           <Text fontSize={12} type={'secondary'}>
             {tv('acceptance.checkCreate.previewState')}
           </Text>

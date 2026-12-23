@@ -9,6 +9,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
@@ -136,7 +137,7 @@ const PluginRow = memo<{ identifier: string }>(({ identifier }) => {
     return (
       <div {...stylex.props(styles.skill)}>
         <IconTile size={36}>
-          <Icon color={cssVar.colorTextSecondary} icon={Puzzle} size={18} />
+          <Icon color={cssVar.colorTextSecondary} icon={Puzzle} size={ICON_SIZE.lg} />
         </IconTile>
         <Text ellipsis type={'secondary'}>
           {identifier}
@@ -160,7 +161,7 @@ const PluginRow = memo<{ identifier: string }>(({ identifier }) => {
           {skill.description}
         </Text>
       </span>
-      <Icon color={cssVar.colorTextTertiary} icon={ChevronRight} size={16} />
+      <Icon color={cssVar.colorTextTertiary} icon={ChevronRight} />
     </div>
   );
 });
@@ -276,8 +277,8 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
               )}
             </div>
           </Flexbox>
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Icon color={cssVar.colorTextTertiary} icon={UsersRound} size={14} />
+          <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+            <Icon color={cssVar.colorTextTertiary} icon={UsersRound} />
             <Text fontSize={13} type={'secondary'}>
               {t(
                 verified
