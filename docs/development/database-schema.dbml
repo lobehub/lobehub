@@ -2455,7 +2455,9 @@ table document_histories {
   document_id varchar(255) [not null]
   user_id text [not null]
   workspace_id text
-  editor_data jsonb [not null]
+  editor_data jsonb
+  body_key text
+  body_bytes integer
   save_source text [not null]
   editor_ids text[]
   operation_id text
@@ -2920,6 +2922,8 @@ table documents {
   user_id text [not null]
   client_id text
   editor_data jsonb
+  body_key text
+  body_bytes integer
   slug varchar(255)
   workspace_id text
   created_by_agent_id text
