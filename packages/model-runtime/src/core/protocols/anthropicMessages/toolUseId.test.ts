@@ -1,12 +1,15 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { params as anthropic } from '../../../providers/anthropic';
 import { params as kimiCodingPlan } from '../../../providers/kimiCodingPlan';
 import { anthropicParams as moonshot } from '../../../providers/moonshot';
 import type { ChatStreamPayload, GenerateObjectPayload, OpenAIChatMessage } from '../../../types';
+import { createAnthropicCompatibleRuntime } from '../../anthropicCompatible';
 import { buildAnthropicGenerateObjectRequest } from './generateObject';
-import { buildDefaultAnthropicPayload } from './payload';
+
+// Pricing lookup loads the model list, which needs Redis inside the Cloud superproject
+vi.mock('@lobechat/business-model-bank/model-config', () => ({ loadModels: async () => [] }));
 
 /** The format the Messages API documents for `tool_use.id` and `tool_use_id`. */
 const ACCEPTED = /^[\w-]+$/;
@@ -29,6 +32,22 @@ const payload = (messages: OpenAIChatMessage[], model = 'claude-sonnet-5-5') =>
     model,
   }) as ChatStreamPayload;
 
+/** The body a chat sends to the endpoint. */
+const send = async (
+  input: ChatStreamPayload,
+  { modelIdMapping, params = anthropic }: { modelIdMapping?: object; params?: any } = {},
+) => {
+  const runtime = new (createAnthropicCompatibleRuntime(params))({
+    apiKey: 'test',
+    modelIdMapping,
+  });
+  const create = vi
+    .spyOn(runtime.client.messages, 'create')
+    .mockImplementation(() => Promise.resolve(new ReadableStream()) as never);
+  await runtime.chat(input);
+  return create.mock.calls[0][0];
+};
+
 type Block = { content?: { text: string }[]; id?: string; tool_use_id?: string; type: string };
 const blocks = (request: { messages: { content: unknown }[] }) =>
   request.messages.flatMap(({ content }) => (Array.isArray(content) ? (content as Block[]) : []));
@@ -44,7 +63,7 @@ const answers = (request: { messages: { content: unknown }[] }) =>
 
 describe('tool call IDs of another provider', () => {
   it('sends Claude the calls a Kimi model made in a format it accepts', async () => {
-    const request = await buildDefaultAnthropicPayload(
+    const request = await send(
       payload([...step('functions.search:0', 'functions.search:1'), ...step('functions.search:2')]),
     );
 
@@ -60,7 +79,7 @@ describe('tool call IDs of another provider', () => {
 
   it('keeps apart IDs that differ only in characters Claude refuses', async () => {
     const raw = ['a.b', 'a:b', 'a_b', 'a b', '调用', '工具'];
-    const request = await buildDefaultAnthropicPayload(payload(step(...raw)));
+    const request = await send(payload(step(...raw)));
 
     const ids = callIds(request);
     expect(new Set(ids).size).toBe(raw.length);
@@ -71,8 +90,8 @@ describe('tool call IDs of another provider', () => {
   // Claude caches the prompt by prefix, so a later step must not rename earlier calls
   it('gives a call the same ID in every later request', async () => {
     const first = step('functions.search:0');
-    const before = await buildDefaultAnthropicPayload(payload(first));
-    const after = await buildDefaultAnthropicPayload(
+    const before = await send(payload(first));
+    const after = await send(
       payload([...first, ...step('functions_search_0'), ...step('functions.search:1')]),
     );
 
@@ -81,7 +100,7 @@ describe('tool call IDs of another provider', () => {
 
   it('leaves IDs that Claude accepts alone', async () => {
     const raw = ['toolu_01A09q90qw90lq917835lq9', 'call_abc-123', 'search_0'];
-    const request = await buildDefaultAnthropicPayload(payload(step(...raw)));
+    const request = await send(payload(step(...raw)));
 
     expect(callIds(request)).toEqual(raw);
   });
@@ -91,13 +110,24 @@ describe('tool call IDs of another provider', () => {
     ['Kimi Coding Plan', kimiCodingPlan, 'k2p5'],
     ['an Anthropic provider that points at a Kimi endpoint', anthropic, 'moonshotai/kimi-k3'],
   ])('sends a Kimi model its own IDs through %s', async (_, params, model) => {
-    const request = await params.chatCompletion!.handlePayload!(
-      payload(step('functions.search:0'), model),
-      {} as never,
-    );
+    const request = await send(payload(step('functions.search:0'), model), { params });
 
     expect(callIds(request)).toEqual(['functions.search:0']);
     expect(answers(request)).toEqual({ 'functions.search:0': 'result of functions.search:0' });
+  });
+
+  // A channel can serve a model under another name; the endpoint reads the mapped one
+  it.each([
+    ['kimi-latest', 'claude-sonnet-5-5', 'functions_x2e_search_x3a_0'],
+    ['my-model', 'kimi-k2.6', 'functions.search:0'],
+  ])('follows the model a channel maps %s to', async (model, mapped, id) => {
+    const request = await send(payload(step('functions.search:0'), model), {
+      modelIdMapping: { [model]: mapped },
+    });
+
+    expect(request.model).toBe(mapped);
+    expect(callIds(request)).toEqual([id]);
+    expect(answers(request)).toEqual({ [id]: 'result of functions.search:0' });
   });
 
   it('follows the model that structured output is requested from', async () => {

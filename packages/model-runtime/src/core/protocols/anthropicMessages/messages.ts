@@ -10,7 +10,6 @@ import {
   type InlineImageBudgetOptions,
   inlineImagesWithinBudget,
 } from '../../contextBuilders/inlineImageBudget';
-import { isKimiModel, withAnthropicToolUseIds } from './toolUseId';
 
 const ANTHROPIC_SUPPORTED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -340,17 +339,10 @@ export const buildAnthropicMessages = async (
     enabledContextCaching?: boolean;
     /** Overrides for the inline image budget, e.g. a provider's lower body limit. */
     imageBudget?: Partial<InlineImageBudgetOptions>;
-    /** The model that reads the messages. Kimi keeps the tool call IDs it writes. */
-    model?: string;
   } = {},
 ): Promise<Anthropic.Messages.MessageParam[]> => {
   // Every image is inlined as base64, so keep the request under the body limit first.
-  const oaiMessages = await inlineImagesWithinBudget(
-    options.model && isKimiModel(options.model)
-      ? inputMessages
-      : withAnthropicToolUseIds(inputMessages),
-    options.imageBudget,
-  );
+  const oaiMessages = await inlineImagesWithinBudget(inputMessages, options.imageBudget);
   const messages: Anthropic.Messages.MessageParam[] = [];
 
   // === Two-pass strategy to guarantee tool_use / tool_result pairing ===

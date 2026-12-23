@@ -323,6 +323,37 @@ describe('LobeBedrockAI', () => {
         expect(JSON.parse(commandInput.body)).not.toHaveProperty('thinking');
       });
 
+      it("should send another provider's tool call IDs in the format Claude accepts", async () => {
+        vi.spyOn(instance['client'], 'send').mockResolvedValue(
+          Promise.resolve(createReadableStream([])) as any,
+        );
+
+        await instance.chat({
+          messages: [
+            { content: 'hi', role: 'user' },
+            {
+              content: '',
+              role: 'assistant',
+              tool_calls: [
+                {
+                  function: { arguments: '{}', name: 'search' },
+                  id: 'functions.search:0',
+                  type: 'function',
+                },
+              ],
+            },
+            { content: 'found', role: 'tool', tool_call_id: 'functions.search:0' },
+          ],
+          model: 'global.anthropic.claude-sonnet-5-5',
+        } as any);
+
+        const { body } = (InvokeModelWithResponseStreamCommand as unknown as Mock).mock.calls[0][0];
+        expect(body.match(/functions[^"]+/g)).toEqual([
+          'functions_x2e_search_x3a_0',
+          'functions_x2e_search_x3a_0',
+        ]);
+      });
+
       it('should drop assistant prefill when a logical id maps to a Claude 5 Bedrock id', async () => {
         // The channel modelIdMapping resolves the actually-sent Bedrock model
         // id; the prefill guard must follow it, not the logical id.

@@ -17,16 +17,25 @@ export const toAnthropicToolUseId = (id: string) =>
  * Kimi writes `functions.<tool>:<n>` itself, so on a Messages-compatible
  * endpoint it gets its IDs back unchanged. `k2p5` is Kimi Coding Plan's alias.
  */
-export const isKimiModel = (model: string) => /kimi|moonshot|^k\d+p\d+$/i.test(model);
+const isKimiModel = (model: string) => /kimi|moonshot|^k\d+p\d+$/i.test(model);
 
-/** Apply {@link toAnthropicToolUseId} to the calls and the results that answer them. */
-export const withAnthropicToolUseIds = (messages: OpenAIChatMessage[]): OpenAIChatMessage[] =>
-  messages.map((message) => ({
-    ...message,
-    ...(message.tool_calls && {
-      tool_calls: message.tool_calls.map((call) =>
-        call.id ? { ...call, id: toAnthropicToolUseId(call.id) } : call,
-      ),
-    }),
-    ...(message.tool_call_id && { tool_call_id: toAnthropicToolUseId(message.tool_call_id) }),
-  }));
+/**
+ * The messages with tool call IDs the model accepts, on the calls and on the
+ * results that answer them. `requestModel` is the model the endpoint is asked
+ * for, after a channel's model mapping.
+ */
+export const withAcceptedToolUseIds = (
+  messages: OpenAIChatMessage[],
+  requestModel: string,
+): OpenAIChatMessage[] =>
+  isKimiModel(requestModel)
+    ? messages
+    : messages.map((message) => ({
+        ...message,
+        ...(message.tool_calls && {
+          tool_calls: message.tool_calls.map((call) =>
+            call.id ? { ...call, id: toAnthropicToolUseId(call.id) } : call,
+          ),
+        }),
+        ...(message.tool_call_id && { tool_call_id: toAnthropicToolUseId(message.tool_call_id) }),
+      }));

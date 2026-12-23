@@ -89,7 +89,7 @@ export const buildDefaultAnthropicPayload = async (
 
   const postMessages = stripUnsupportedClaudeAssistantPrefill(
     model,
-    await buildAnthropicMessages(userMessages, { enabledContextCaching, model }),
+    await buildAnthropicMessages(userMessages, { enabledContextCaching }),
   );
 
   let postTools = buildAnthropicTools(tools, { enabledContextCaching }) as
