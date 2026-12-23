@@ -18,7 +18,7 @@ import type {
 
 /**
  * Page and artifact publishing are implemented by the cloud business layer,
- * and agent sharing is switched off outside it (`assertAgentShareVisitorEnabled`).
+ * and agent sharing is switched off outside it (`assertAgentShareEnabled`).
  */
 const CLOUD_ONLY: ReadonlySet<ShareLinkResourceType> = new Set(['agent', 'artifact', 'page']);
 

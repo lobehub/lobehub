@@ -47,7 +47,7 @@ import { assertAgentRelayHop } from '../sourceAttribution';
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
 import { claimApprovalResume, tryReuseInterventionContinuation } from './approvalResume';
-import { isDeferredInitEnabled, shouldDeferOperationInit } from './deferInitGate';
+import { shouldDeferOperationInit } from './deferInitGate';
 import { dispatchHeteroAgent } from './heteroDispatch';
 import {
   buildOperationInitRequest,
@@ -721,7 +721,7 @@ export const execAgentTurn = async (
 
   // Every caller that is not the plain composer (bots, group members,
   // sub-agents, evals, share visitors, …): only a plain send may answer before
-  // its init (`agent_deferred_init`) or device dispatch
+  // its init or device dispatch
   // (`agent_deferred_hetero_dispatch`) has run.
   const hasOrchestration = !!(
     appContext?.agentSignal ||
@@ -910,16 +910,13 @@ export const execAgentTurn = async (
   });
 
   // A plain chat send returns here and leaves the init to the step-0 worker.
-  const deferInit = await shouldDeferOperationInit(
-    {
-      autoStart,
-      hasOrchestration,
-      queueRuntimeEnabled: appEnv.enableQueueAgentRuntime === true,
-      request: initRequest,
-      trigger,
-    },
-    () => isDeferredInitEnabled(deps.userId),
-  );
+  const deferInit = shouldDeferOperationInit({
+    autoStart,
+    hasOrchestration,
+    queueRuntimeEnabled: appEnv.enableQueueAgentRuntime === true,
+    request: initRequest,
+    trigger,
+  });
   const init: StartOperationInit = deferInit
     ? { pendingRequest: toPersistedInitRequest(initRequest) }
     : await traceSendStage('operation_init', () =>
