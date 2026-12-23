@@ -57,6 +57,39 @@ const SIMPLE_LH_PREFIX = /^\s*(?:lh|lobe|lobehub)(?=\s|$)/;
 const needsCliEnv = (command: string, sandbox?: boolean): boolean =>
   SIMPLE_LH_PREFIX.test(command) || (!sandbox && runsCliInCommandPosition(command));
 
+const GATEWAY_SANDBOX_CLI_ENV_KEYS = [
+  'LOBEHUB_AGENT_ID',
+  'LOBEHUB_DEVICE_ID',
+  'LOBEHUB_JWT',
+  'LOBEHUB_MODEL',
+  'LOBEHUB_OPERATION_ID',
+  'LOBEHUB_PROVIDER',
+  'LOBEHUB_SERVER',
+  'LOBEHUB_TOPIC_ID',
+  'LOBEHUB_WORKSPACE_ID',
+] as const;
+
+const pickGatewaySandboxCliEnv = (env?: Record<string, string>): Record<string, string> => {
+  if (!env) return {};
+  const picked: Record<string, string> = {};
+  for (const key of GATEWAY_SANDBOX_CLI_ENV_KEYS) {
+    if (Object.hasOwn(env, key) && env[key] !== undefined) {
+      picked[key] = env[key];
+    }
+  }
+  return picked;
+};
+
+const resolveCliRouteBaseEnv = (
+  env: Record<string, string>,
+  managedEnv: Record<string, string>,
+  { allowAppSignIn, sandbox }: { allowAppSignIn: boolean; sandbox: boolean },
+): Record<string, string> => {
+  if (!sandbox) return env;
+  if (allowAppSignIn) return managedEnv;
+  return { ...pickGatewaySandboxCliEnv(env), ...managedEnv };
+};
+
 export default class ShellCommandCtr extends ControllerModule {
   static override readonly groupName = 'shellCommand';
 
@@ -265,6 +298,17 @@ export default class ShellCommandCtr extends ControllerModule {
 
   @IpcMethod()
   async handleRunCommand(params: RunCommandParams): Promise<RunCommandResult> {
+    return this.executeRunCommand(params, { allowAppSignIn: true });
+  }
+
+  async handleGatewayRunCommand(params: RunCommandParams): Promise<RunCommandResult> {
+    return this.executeRunCommand(params, { allowAppSignIn: false });
+  }
+
+  private async executeRunCommand(
+    params: RunCommandParams,
+    { allowAppSignIn }: { allowAppSignIn: boolean },
+  ): Promise<RunCommandResult> {
     const owner = {
       topicId: params.topicId,
       agentId: params.agentId,
@@ -277,25 +321,14 @@ export default class ShellCommandCtr extends ControllerModule {
     if (needsCliEnv(params.command, params.sandbox)) {
       const cliCtr = this.app.getController(CliCtr);
       if (cliCtr && (await this.canUseCliRoute(params))) {
-        // Deliberate carve-out: `lh` keeps its in-app route even for a
-        // sandboxed run. It is LobeHub's own control-plane CLI — it needs the
-        // injected `LOBEHUB_JWT` and the server it talks to, both of which the
-        // sandbox strips (env allowlist) and blocks (no network). Sandboxing it
-        // would not harden anything the model can reach through it; it would
-        // just break agent self-management. The sandbox's promise is about
-        // model-authored shell commands, and this is not one — which only
-        // holds while the command is the CLI call alone (see `canUseCliRoute`).
-        //
-        // Otherwise it is an ordinary command: same shell (PowerShell on
-        // Windows), the caller's `cwd` / `timeout`, and the same result shape —
-        // a non-zero exit carries its output, and a command still running at
-        // the deadline is reported as running, not killed. Only the
-        // environment differs: the bundled CLI first on `PATH`, plus the
-        // credentials it authenticates with. A sandboxed run does not get the
-        // caller's `env` here: outside the sandbox nothing would filter it,
-        // and variables such as `NODE_OPTIONS` reach the CLI's own runtime.
         logger.debug('Running lh command with the embedded CLI environment');
-        const env = await cliCtr.buildCliEnv(params.sandbox ? managedEnv : params.env);
+        const cliBaseEnv = resolveCliRouteBaseEnv(params.env ?? {}, managedEnv, {
+          allowAppSignIn,
+          sandbox: Boolean(params.sandbox),
+        });
+        const env = allowAppSignIn
+          ? await cliCtr.buildCliEnv(cliBaseEnv)
+          : await cliCtr.buildCliEnv(cliBaseEnv, { injectAppSignIn: false });
         return runCommand({ ...params, env }, { logger, processManager, spawnProcess });
       }
     }
