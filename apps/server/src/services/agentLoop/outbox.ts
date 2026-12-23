@@ -20,52 +20,66 @@ import { reconcileStarts, repairDecisions } from './outboxClaims';
 import { drainSignals } from './signals';
 import { cancelToolSessions, drainToolSessions } from './toolSessions/resume';
 import { TurnStore } from './turnStore';
-import { acknowledge, claim, retry } from './work';
+import { acknowledge, claim, type Pending, retry } from './work';
 
 const intervalMs = 5000;
+const leaseMs = 120000;
+
+async function runEvent(db: LobeChatDatabase, deployment: LoopDeployment, event: Pending) {
+  const store = new TurnStore(db, deployment);
+  try {
+    if (event.kind === 'deadline')
+      await deliverDeadline(db, deployment, event.turnId, event.handoff ?? null);
+    else if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
+    else if (event.kind === 'child-start')
+      await launchChild(db, deployment, event.turnId, event.eventId, (scope, params) =>
+        new AiAgentService(db, scope.userId, {
+          workspaceId: scope.workspaceId ?? undefined,
+          withholdGatewayToken: true,
+        }).execAgent(params),
+      );
+    else if (event.kind === 'child-complete') await deliverChild(db, deployment, event.turnId);
+    else if (event.kind === 'child-cancel')
+      await cancelExpiredChild(db, deployment, event.turnId, event.eventId);
+    else if (event.kind === 'cancel-children') {
+      await cancelToolSessions(db, event.turnId);
+      await cancelChildren(db, deployment, event.turnId);
+    } else if (event.kind === 'settle') await store.settle(event.turnId);
+    else if (event.kind === 'retire') await store.retireClosed(event.turnId);
+    else if (event.kind === 'followUp') await drainFollowUps(db, event.turnId);
+    else if (event.kind === 'final') await reconcileParents(db, event.turnId);
+    else throw new Error('Unknown turn delivery');
+    await acknowledge(db, event);
+  } catch (error) {
+    if (error instanceof ConnectError && error.code === Code.NotFound) {
+      await acknowledge(db, event);
+      return;
+    }
+    await retry(db, event);
+    console.warn('[AgentLoop] Recovery deferred', { eventId: event.eventId });
+  }
+}
 
 async function drainInteractive(
   db: LobeChatDatabase,
   deployment: LoopDeployment,
   queue: 'settlement' | 'delivery',
 ) {
-  const store = new TurnStore(db, deployment);
   const capacity = queue === 'delivery' ? 32 : 16;
-  const batch = await claim(db, queue, capacity, 120000);
-  for (const event of batch) {
-    try {
-      if (event.kind === 'deadline')
-        await deliverDeadline(db, deployment, event.turnId, event.handoff ?? null);
-      else if (event.kind === 'hook') await deliverCompletion(db, deployment, event.turnId);
-      else if (event.kind === 'child-start')
-        await launchChild(db, deployment, event.turnId, event.eventId, (scope, params) =>
-          new AiAgentService(db, scope.userId, {
-            workspaceId: scope.workspaceId ?? undefined,
-            withholdGatewayToken: true,
-          }).execAgent(params),
-        );
-      else if (event.kind === 'child-complete') await deliverChild(db, deployment, event.turnId);
-      else if (event.kind === 'child-cancel')
-        await cancelExpiredChild(db, deployment, event.turnId, event.eventId);
-      else if (event.kind === 'cancel-children') {
-        await cancelToolSessions(db, event.turnId);
-        await cancelChildren(db, deployment, event.turnId);
-      } else if (event.kind === 'settle') await store.settle(event.turnId);
-      else if (event.kind === 'retire') await store.retireClosed(event.turnId);
-      else if (event.kind === 'followUp') await drainFollowUps(db, event.turnId);
-      else if (event.kind === 'final') await reconcileParents(db, event.turnId);
-      else throw new Error('Unknown turn delivery');
-      await acknowledge(db, event);
-    } catch (error) {
-      if (error instanceof ConnectError && error.code === Code.NotFound) {
-        await acknowledge(db, event);
-        continue;
-      }
-      await retry(db, event);
-      console.warn('[AgentLoop] Recovery deferred', { eventId: event.eventId });
-    }
-  }
+  const batch = await claim(db, queue, capacity, leaseMs);
+  for (const event of batch) await runEvent(db, deployment, event);
   return batch.length === capacity;
+}
+
+/** Run one delivery now, unless the poller or another host already took it. */
+export async function deliverEvent(
+  db: LobeChatDatabase,
+  deployment: LoopDeployment,
+  turnId: string,
+  eventId: string,
+) {
+  const [event] = await claim(db, 'delivery', 1, leaseMs, turnId, eventId);
+  if (event) await runEvent(db, deployment, event);
 }
 
 function recoveryQueues(db: LobeChatDatabase, deployment: LoopDeployment) {

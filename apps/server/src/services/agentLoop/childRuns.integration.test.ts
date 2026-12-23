@@ -16,7 +16,9 @@ import {
   RegisterRequestSchema,
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { AiAgentService } from '../aiAgent';
 import { claim, register } from './actions';
 import { lockAction } from './actionState';
 import { childInvocation } from './childPolicy';
@@ -355,6 +357,53 @@ describe('child operation admission and delivery', () => {
     const receipt = Buffer.from(tool!.receipt!, 'base64').toString();
     expect(receipt).toContain('a chart: rising');
     expect(receipt).not.toContain('file_1');
+  });
+
+  it('starts a child and returns its answer without waiting for the next poll', async () => {
+    const deferred: (() => unknown)[] = [];
+    vi.mocked(afterUnscoped).mockImplementation((work) => void deferred.push(work));
+    const exec = vi.spyOn(AiAgentService.prototype, 'execAgent').mockImplementation(
+      (params) =>
+        send({
+          ...(params as Parameters<typeof send>[0]),
+          clientIds: undefined,
+          commandId: undefined,
+          interactiveStart: false,
+        }) as never,
+    );
+    const flush = () => Promise.allSettled(deferred.splice(0).map(async (work) => work()));
+    try {
+      const { turnId } = await dispatchChild();
+      await flush();
+      const [row] = await db
+        .select({ id: agentOperations.id })
+        .from(agentOperations)
+        .where(eq(agentOperations.parentOperationId, turnId));
+      expect(row).toBeDefined();
+      expect(deliveries(turnId).map((item) => item.kind)).not.toContain('child-start');
+      const child = await createTurnFixture({
+        db,
+        deployment,
+        send: async () => ({ generation: 1, operationId: row.id }) as never,
+        store,
+        userId,
+      })();
+      await child.dispatch();
+      deferred.length = 0;
+      await child.commit(1n);
+      // The worker still has to record that it received the confirmation.
+      const returned = flush();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect((await readTool(db, turnId, actionId))!.receipt).toBeFalsy();
+      runtimeFixture.heads.get(child.turnId)!.phase = 'notifying';
+      await returned;
+      expect((await readTool(db, turnId, actionId))!.receipt).toBeTruthy();
+      expect(deliveries(child.turnId).map((item) => item.kind)).not.toContain('child-complete');
+      expect(exec).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(afterUnscoped).mockReset();
+      exec.mockRestore();
+    }
   });
 
   it('closes a child that the worker never started and reports it to the parent', async () => {

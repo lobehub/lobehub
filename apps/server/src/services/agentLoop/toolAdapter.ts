@@ -29,6 +29,7 @@ import { isSkillScript } from './deviceSkill';
 import { type BuiltinEvidence } from './execution/toolRequests';
 import { changeTool } from './execution/toolRequests';
 import { appendCommand } from './inbox';
+import { startChildSoon } from './promptDelivery';
 import { refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
@@ -247,6 +248,7 @@ export async function* invokeTool(
   signal.throwIfAborted();
   const input = await begin(db, config, request);
   const { actionId, dispatchId } = request;
+  if (input.startChild) startChildSoon(db, config, request.turnId, input.actionId);
   if (input.startChild || input.activationReceipt) {
     yield create(InvokeToolResponseSchema, { accepted: true, dispatchId, seq: 1n });
     yield create(InvokeToolResponseSchema, {

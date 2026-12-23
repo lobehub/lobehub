@@ -23,6 +23,7 @@ import { after, afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import { hookDispatcher } from '../agentRuntime/hooks';
 import { runVerifyOnCompletion } from '../verify/lifecycle';
 import { readTool } from './execution/toolRequests';
+import { drainFollowUps } from './followUps';
 import { deliverCompletion } from './hostHooks';
 import { drainOutbox } from './outbox';
 import { storePlan } from './plan';
@@ -42,6 +43,7 @@ import { sha256 } from './state';
 import { finishToolCard, openToolCard } from './toolCard';
 import { readPlan, withLockedTurn } from './transaction';
 import { actionPhases, runBrowserAction } from './turnCost.testHelper';
+import { runtimeFixture } from './turnFixture';
 
 const scheduled: Promise<unknown>[] = [];
 const run = (work: () => unknown) => {
@@ -54,6 +56,10 @@ vi.mock('@/business/server/operationAnalysis', async (original) => ({
   ...(await original<object>()),
   analyzeOperation: vi.fn(),
   isOperationAnalysisEnabled: () => true,
+}));
+vi.mock('./followUps', async (original) => ({
+  ...(await original<object>()),
+  drainFollowUps: vi.fn(),
 }));
 vi.mock('../verify/lifecycle', async (original) => ({
   ...(await original<object>()),
@@ -355,5 +361,19 @@ describe('what a finished turn hands to the rest of the product', () => {
     expect(last.metadata?.work).toEqual(
       used ? { rootOperationId: turnId, userMessageId: appContext!.sourceMessageId } : undefined,
     );
+  });
+
+  it('sends the next queued message without waiting for the next poll', async () => {
+    const { turnId, dispatch, commit } = await fixture();
+    await dispatch();
+    vi.mocked(drainFollowUps).mockClear();
+    vi.mocked(afterUnscoped).mockImplementation(run);
+    await commit(1n);
+    runtimeFixture.heads.get(turnId)!.phase = 'notifying';
+    await flush();
+    expect(drainFollowUps).toHaveBeenCalledExactlyOnceWith(db, turnId);
+    // The poller finds nothing left to repeat.
+    await drain();
+    expect(drainFollowUps).toHaveBeenCalledTimes(1);
   });
 });

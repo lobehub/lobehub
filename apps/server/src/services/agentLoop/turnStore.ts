@@ -45,6 +45,7 @@ import type { HistoryOmissions } from './historyOmissions';
 import { releasePrefix } from './modelInput';
 import { closeIfRevoked, writeOutcome } from './outcome';
 import { parkedView } from './parkedView';
+import { deliverOutcomeSoon } from './promptDelivery';
 import { refreshPlan } from './sourceRefresh';
 import { PlanChanged } from './sources';
 import {
@@ -579,6 +580,7 @@ export class TurnStore {
     await this.settle(turnId).catch(() =>
       console.warn('[AgentLoop] Settlement deferred', { turnId }),
     );
+    if (committed) deliverOutcomeSoon(this.db, this.deployment, turnId, committed);
     if (!committed) revoked();
     if (startedAtMs !== undefined) {
       hostSpan('turn.wall', startedAtMs, Date.now());
