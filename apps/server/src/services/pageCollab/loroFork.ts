@@ -4,7 +4,7 @@ import { LoroDoc, type TreeID, VersionVector } from 'loro-crdt';
 import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/headlessEditor';
 
 import type { SerializedEditor } from './editorData';
-import { ILoroService, LoroPlugin } from './editorLoro';
+import { ILoroService, LoroPlugin, ReadOnlyPlugin } from './editorLoro';
 import { liteXMLIdOf, PAGE_META_KEY } from './fork';
 import type { PageDraft } from './session';
 
@@ -64,10 +64,13 @@ export const openLoroPageFork = async (
   const baseVersion = base.encode();
 
   const editor = createDocumentHeadlessEditor({
-    additionalPlugins: [[LoroPlugin, { commitMessage, doc, id: 'page', undo: false }]],
+    // Nobody types into a fork, so it needs no trailing paragraph (see the Yjs fork); it is
+    // read-only before the plugin pulls the room.
+    additionalPlugins: [
+      ReadOnlyPlugin,
+      [LoroPlugin, { commitMessage, doc, id: 'page', undo: false }],
+    ],
   });
-  // Nobody types into a fork, so it needs no trailing paragraph (see the Yjs fork).
-  editor.kernel.setEditable(false);
   if (bootstrapFrom) editor.hydrateEditorData(bootstrapFrom, { keepId: true });
   await settle();
 
