@@ -21,6 +21,7 @@ import {
   type SignalingChannel,
   type SignalMessage,
 } from '../transport/signaling';
+import { prepareTurn } from '../transport/turnTunnel';
 import type { HostCommand, HostEvent } from './hostCommands';
 import { type ConsentAnswer, PublisherController } from './publisherController';
 import { STREAM_TOOLS_DIR_ENV } from './shellModules';
@@ -35,7 +36,7 @@ const signalListeners = new Set<(message: SignalMessage) => void>();
 const emit = (event: HostEvent) => process.parentPort.postMessage(event);
 
 const localNetwork = createLocalNetworkWatch(() => {
-  console.warn('[streamHost] macOS refused local network traffic (EHOSTUNREACH)');
+  console.warn('[streamHost] ICE candidate unreachable (EHOSTUNREACH)');
   emit({ type: 'local-network-blocked' });
 });
 nodeDataChannel.initLogger('Warning', localNetwork.onLog);
@@ -171,7 +172,14 @@ const startViewer = (
   return bridge;
 };
 
+// Binding the loopback socket is asynchronous. Preserve IPC order so the first offer
+// and trickled candidates cannot arrive before the peer has subscribed.
+let commands = Promise.resolve();
 process.parentPort.on('message', (event) => {
+  commands = commands.then(() => handleCommand(event));
+});
+
+async function handleCommand(event: Electron.MessageEvent) {
   const command = event.data as HostCommand;
   try {
     switch (command.type) {
@@ -196,24 +204,29 @@ process.parentPort.on('message', (event) => {
       case 'start': {
         stop();
         localNetwork.reset();
+        const tunnel = await prepareTurn(command.iceServers);
+        resources.push(tunnel);
         if (command.role === 'publisher') {
-          startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
-        } else if (command.relayOnly) {
-          traceRelay();
-          const signaling = relayOnlySignaling(parentSignaling, () =>
-            logRelay('the streamed Mac offered its relay'),
-          );
+          startPublisher(parentSignaling, tunnel.servers, requestConsentFromMain);
+        } else {
+          if (command.relayOnly) traceRelay();
+          const signaling = command.relayOnly
+            ? relayOnlySignaling(parentSignaling, () =>
+                logRelay('the streamed Mac offered its relay'),
+              )
+            : parentSignaling;
           const bridge = startViewer(
             signaling,
-            command.iceServers,
+            tunnel.servers,
             undefined,
             command.unattendedCredential,
             (state) => {
-              if (state === 'connected') logRelay(`connected over ${bridge.session.link}`);
+              if (state !== 'connected') return;
+              const message = `connected over ${bridge.session.link}`;
+              if (command.relayOnly) logRelay(message);
+              else console.info('[streamHost]', message);
             },
           );
-        } else {
-          startViewer(parentSignaling, command.iceServers, undefined, command.unattendedCredential);
         }
         break;
       }
@@ -248,4 +261,4 @@ process.parentPort.on('message', (event) => {
     } satisfies HostToViewerMessage);
     console.error('[streamHost]', error);
   }
-});
+}

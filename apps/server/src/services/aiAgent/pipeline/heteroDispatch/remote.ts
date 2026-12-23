@@ -7,6 +7,7 @@ import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory'
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 
+import { signalRunMeter } from '../../../agentRuntime/runMeterReport';
 import {
   humanizeHeteroDispatchError,
   resolveHeteroDispatchErrorType,
@@ -205,5 +206,8 @@ export const dispatchToPlatformDevice = async (
     );
   }
 
+  // The device accepted the task and starts on it. Some of these agents report
+  // nothing until they are done, so this is what tells their work from queueing.
+  await signalRunMeter({ operationId, state: 'working', userId: deps.userId });
   return undefined;
 };

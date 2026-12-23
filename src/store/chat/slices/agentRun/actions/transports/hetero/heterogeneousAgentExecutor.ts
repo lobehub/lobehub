@@ -90,6 +90,7 @@ import { preserveSkippedIntervention } from './interventionAck';
 import { buildLocalResumeReplay } from './localResumeReplay';
 import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
+import { trackLocalRunWaiting } from './localRunHeartbeat';
 import { type LocalSteer, startLocalSteer } from './localSteer';
 import {
   buildLocalHeterogeneousSystemContext,
@@ -1895,6 +1896,8 @@ export const executeHeterogeneousAgent = async (
       if (get().operations?.[operationId]?.metadata?.streamRetry) {
         get().updateOperationMetadata?.(operationId, { streamRetry: undefined });
       }
+
+      trackLocalRunWaiting(runFee, event);
 
       // Requests, ACKs and tool/runtime completion share one state machine so a missing
       // bridge response cannot leave a completed question pending. A settled one frees steers.

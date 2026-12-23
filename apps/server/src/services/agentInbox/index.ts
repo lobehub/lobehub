@@ -13,6 +13,7 @@ import { agentOperations, agents } from '@/database/schemas';
 import { legacyOperation } from '@/database/utils/operationSource';
 import { createAgentNotifyRouter } from '@/server/routers/lambda/agentNotify';
 import { HETERO_OPERATION_SILENCE_MS } from '@/server/services/agentRuntime/operationLease';
+import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 
 import { EXTERNAL_INBOX_METADATA_KEY, type ExternalInboxEntry, isInboxAgent } from './entry';
 import {
@@ -196,7 +197,7 @@ export class AgentInboxService {
     if (fresh.length > 0) {
       // Reading a run is the agent showing up for it: refresh the run's lease too, so a hosted
       // agent that answers slowly is not retired as silent while it works.
-      await this.db
+      const taken = await this.db
         .update(agentOperations)
         .set({ metadata: takenPatch(new Date().toISOString()), updatedAt: new Date() })
         .where(
@@ -208,7 +209,9 @@ export class AgentInboxService {
             eq(agentOperations.status, 'running'),
             legacyOperation(),
           ),
-        );
+        )
+        .returning({ id: agentOperations.id, userId: agentOperations.userId });
+      await Promise.all(taken.map((run) => this.markWorking(run)));
     }
 
     const ctx = this.context;
@@ -221,6 +224,11 @@ export class AgentInboxService {
       queuedAt,
       state,
     }));
+  };
+
+  /** The agent took the run, so its time counts from here. */
+  private markWorking = async ({ id, userId }: { id: string; userId: string | null }) => {
+    if (userId) await signalRunMeter({ operationId: id, state: 'working', userId });
   };
 
   /** One of the agent's open runs queued on an operation; 404 or 409 otherwise. */
@@ -284,6 +292,7 @@ export class AgentInboxService {
           eq(agentOperations.status, 'running'),
         ),
       );
+    await this.markWorking(operation);
     return { expiresAt: new Date(now.getTime() + HETERO_OPERATION_SILENCE_MS).toISOString() };
   };
 

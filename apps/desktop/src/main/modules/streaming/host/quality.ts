@@ -12,7 +12,7 @@ export const qualityChange = (
 ): 'none' | 'reopen' | 'retune' => {
   const bitrate = previous.maxBitrate !== next.maxBitrate;
   if (kind === 'android') return bitrate ? 'reopen' : 'none';
-  const resized = previous.maxShortSide !== next.maxShortSide;
+  const resized = previous.maxShortSide !== next.maxShortSide || previous.scale !== next.scale;
   if (resized && (kind === 'display' || kind === 'window')) return 'reopen';
   return bitrate ? 'retune' : 'none';
 };

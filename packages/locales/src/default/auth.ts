@@ -457,6 +457,8 @@ export default {
   'profile.emailInvalid': 'Please enter a valid email address',
   'profile.emailNotAllowed':
     "This email isn't allowed on this site. Use an address your administrator permits.",
+  'profile.bio': 'Bio',
+  'profile.bioPlaceholder': 'Introduce yourself in a sentence or two…',
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',

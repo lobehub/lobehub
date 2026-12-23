@@ -49,6 +49,10 @@ describe('parseControlMessage', () => {
     expect(parse({ maxBitrate: 0 })).toBeUndefined();
     expect(parse({ maxBitrate: 1e12 })).toBeUndefined();
     expect(parse({ maxShortSide: 2 })).toBeUndefined();
+    expect(parse({ scale: 2 })).toEqual({ scale: 2, type: 'quality' });
+    expect(parse({ scale: 1 })).toEqual({ scale: 1, type: 'quality' });
+    expect(parse({ scale: 3 })).toBeUndefined();
+    expect(parse({ scale: 1.5 })).toBeUndefined();
   });
 
   it("accepts the publisher's encoder report, with or without a known path", () => {
