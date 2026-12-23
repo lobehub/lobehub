@@ -18,7 +18,6 @@ import { richTextMentionRenderers } from './richTextMentionRenderers';
 
 interface RichTextMessageProps {
   editorState: unknown;
-  variant?: 'chat' | 'default';
 }
 
 const LINE_HEIGHT = 1.6;
@@ -34,7 +33,7 @@ const EXTRA_NODES = [
 const PREVIEW_OPTIONS = { onDownload: downloadPreviewImage };
 const RENDERERS = { ...richTextImageRenderers, ...richTextMentionRenderers };
 
-const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'chat' }) => {
+const RichTextMessage = memo<RichTextMessageProps>(({ editorState }) => {
   const value = useMemo(() => {
     if (!editorState || typeof editorState !== 'object') return null;
     if (Object.keys(editorState as Record<string, unknown>).length === 0) return null;
@@ -51,7 +50,7 @@ const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'ch
         overrides={RENDERERS}
         style={style}
         value={value}
-        variant={variant}
+        variant={'chat'}
       />
     </PreviewGroup>
   );

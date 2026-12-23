@@ -127,22 +127,7 @@ const imageRefEditorState = {
 };
 
 describe('RichTextMessage', () => {
-  it('should let document comments use the document layout, sized by their container', async () => {
-    const { container } = render(
-      <RichTextMessage editorState={mentionEditorState} variant={'default'} />,
-    );
-
-    await act(async () => {
-      await moment();
-    });
-
-    const root = container.firstElementChild as HTMLElement;
-    expect(root.dataset.lobeEditorVariant).toBe('document');
-    // The renderer's container query picks the body size; an inline size would pin it.
-    expect(root.style.getPropertyValue('--common-font-size')).toBe('');
-  });
-
-  it('should keep chat messages on the inline chat scale', async () => {
+  it('should render on the chat scale', async () => {
     const { container } = render(<RichTextMessage editorState={mentionEditorState} />);
 
     await act(async () => {
@@ -206,9 +191,7 @@ describe('RichTextMessage', () => {
   // Regression: the renderer's stock image node is a bare <img>,
   // so an image inside a published comment could not be enlarged.
   it('should open the image viewer when a rendered image is clicked', async () => {
-    const { container } = render(
-      <RichTextMessage editorState={blockImageEditorState} variant={'default'} />,
-    );
+    const { container } = render(<RichTextMessage editorState={blockImageEditorState} />);
 
     await act(async () => {
       await moment();

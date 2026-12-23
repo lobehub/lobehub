@@ -156,6 +156,7 @@ const InternalEditor = memo<InternalEditorProps>(
     slashItems,
     style,
     toolbarExtraItems,
+    variant,
   }) => {
     const { t } = useTranslation('file');
     const editorState = useEditorState(editor);
@@ -464,6 +465,7 @@ const InternalEditor = memo<InternalEditorProps>(
             plugins={plugins}
             slashOption={customPlugins && slashItems ? { items: slashItems } : undefined}
             type={'text'}
+            variant={variant}
             style={{
               paddingBottom: 32,
               ...style,

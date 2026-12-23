@@ -6,6 +6,7 @@ import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
+import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
@@ -70,13 +71,6 @@ const shouldRestoreEditorScroll = ({
   nextScrollTop === 0 &&
   maxScrollTop >= previousScrollTop &&
   !isUserInteractingWithEditor;
-
-// @lobehub/editor lays a document out as an article (16px body, the larger
-// heading scale) once the editor is at least 720px wide, and as the 14px panel
-// below that. The reading column gives the editor exactly that measure: the
-// block gutters and WideScreenContainer's 16px inline padding sit outside it.
-const PAGE_ARTICLE_MEASURE = 720;
-const PAGE_COLUMN_WIDTH = PAGE_ARTICLE_MEASURE + 2 * DEFAULT_BLOCK_ANCHOR_PADDING + 2 * 16;
 
 const styles = StyleSheet.create({
   artifactContent: {
