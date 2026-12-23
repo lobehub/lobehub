@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "تخمینی {{rate}}/ساعت",
   "devices.managed.create.custom.memoryLabel": "حافظه",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub این دستگاه را در ابر برای شما اجرا می‌کند. وقتی بیکار است می‌خوابد و وقتی عاملی به آن نیاز دارد بیدار می‌شود.",
   "devices.managed.create.failed": "ساخت دستگاه ابری ممکن نشد. دوباره تلاش کنید.",
   "devices.managed.create.forbidden": "فقط اعضای فضای کاری که می‌توانند دستگاه اضافه کنند می‌توانند دستگاه ابری بسازند.",
   "devices.managed.create.fundsExhausted": "زمان اجرای دستگاه ابری باقی نمانده است. موجودی و تنظیمات هزینه‌کرد خود را بررسی کنید.",

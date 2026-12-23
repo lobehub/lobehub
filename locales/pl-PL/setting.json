@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "Szacunkowo {{rate}}/godz.",
   "devices.managed.create.custom.memoryLabel": "Pamięć",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub uruchamia to urządzenie w chmurze dla Ciebie. Zasypia, gdy jest bezczynne, i budzi się, gdy potrzebuje go agent.",
   "devices.managed.create.failed": "Nie udało się utworzyć urządzenia chmurowego. Spróbuj ponownie.",
   "devices.managed.create.forbidden": "Tylko członkowie przestrzeni roboczej, którzy mogą dodawać urządzenia, mogą tworzyć urządzenie chmurowe.",
   "devices.managed.create.fundsExhausted": "Brak pozostałego czasu działania urządzenia chmurowego. Sprawdź saldo i ustawienia wydatków.",

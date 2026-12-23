@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "Ước tính {{rate}}/giờ",
   "devices.managed.create.custom.memoryLabel": "Bộ nhớ",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub vận hành thiết bị này trên đám mây cho bạn. Thiết bị sẽ ngủ khi rảnh và thức dậy khi tác nhân cần.",
   "devices.managed.create.failed": "Không thể tạo thiết bị đám mây. Hãy thử lại.",
   "devices.managed.create.forbidden": "Chỉ thành viên không gian làm việc có quyền thêm thiết bị mới có thể tạo thiết bị đám mây.",
   "devices.managed.create.fundsExhausted": "Đã hết thời gian chạy thiết bị đám mây. Hãy kiểm tra số dư và cài đặt chi tiêu.",

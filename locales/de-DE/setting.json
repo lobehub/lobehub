@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "Geschätzt {{rate}}/Std.",
   "devices.managed.create.custom.memoryLabel": "Arbeitsspeicher",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub betreibt dieses Gerät für dich in der Cloud. Es schläft im Leerlauf und wird geweckt, wenn ein Agent es benötigt.",
   "devices.managed.create.failed": "Das Cloud-Gerät konnte nicht erstellt werden. Versuche es erneut.",
   "devices.managed.create.forbidden": "Nur Mitglieder des Arbeitsbereichs, die Geräte hinzufügen dürfen, können ein Cloud-Gerät erstellen.",
   "devices.managed.create.fundsExhausted": "Keine Laufzeit für Cloud-Geräte mehr verfügbar. Prüfe dein Guthaben und deine Ausgabeneinstellungen.",

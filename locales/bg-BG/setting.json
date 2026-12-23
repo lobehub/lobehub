@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "Приблизително {{rate}}/ч",
   "devices.managed.create.custom.memoryLabel": "Памет",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub управлява това устройство в облака вместо вас. То заспива при бездействие и се събужда, когато агент се нуждае от него.",
   "devices.managed.create.failed": "Облачното устройство не можа да бъде създадено. Опитайте отново.",
   "devices.managed.create.forbidden": "Само членове на работното пространство, които могат да добавят устройства, могат да създават облачно устройство.",
   "devices.managed.create.fundsExhausted": "Не остана време за работа на облачното устройство. Проверете баланса и настройките за разходи.",

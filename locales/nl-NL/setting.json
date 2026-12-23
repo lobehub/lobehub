@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "Geschat {{rate}}/uur",
   "devices.managed.create.custom.memoryLabel": "Geheugen",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub draait dit apparaat in de cloud voor je. Het slaapt wanneer het inactief is en wordt wakker wanneer een agent het nodig heeft.",
   "devices.managed.create.failed": "Kan het cloudapparaat niet aanmaken. Probeer het opnieuw.",
   "devices.managed.create.forbidden": "Alleen werkruimteleden die apparaten kunnen toevoegen, kunnen een cloudapparaat aanmaken.",
   "devices.managed.create.fundsExhausted": "Geen runtime voor cloudapparaten meer over. Controleer je saldo en uitgaveninstellingen.",

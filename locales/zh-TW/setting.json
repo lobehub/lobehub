@@ -755,7 +755,6 @@
   "devices.managed.create.custom.estimatedRate": "預估 {{rate}}/小時",
   "devices.managed.create.custom.memoryLabel": "記憶體",
   "devices.managed.create.custom.memoryValue": "{{gib}} GiB",
-  "devices.managed.create.desc": "LobeHub 在雲端為您運行此裝置。閒置時會休眠，代理需要時會喚醒。",
   "devices.managed.create.failed": "無法建立雲端裝置。請再試一次。",
   "devices.managed.create.forbidden": "只有可新增裝置的工作區成員才能建立雲端裝置。",
   "devices.managed.create.fundsExhausted": "雲端裝置執行時間已用盡。請檢查您的餘額與支出設定。",
