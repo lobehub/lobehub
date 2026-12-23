@@ -18,8 +18,9 @@ import {
 import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import {
-  notAutomatedPromptMessage,
+  notAutomatedPromptMessageRef,
   notHiddenSystemTopic,
+  notHiddenSystemTopicRef,
   searchableMessageText,
 } from '../../../utils/searchableMessage';
 import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/shareVisitor';
@@ -171,7 +172,6 @@ export async function searchTopics(
       score: score.as('score'),
       sessionId: topics.sessionId,
       title: topics.title,
-      trigger: topics.trigger,
       updatedAt: topics.updatedAt,
       workspaceId: topics.workspaceId,
     })
@@ -184,6 +184,7 @@ export async function searchTopics(
         // the creator's command-menu search.
         notShareVisitorTopic(),
         notChannelTopic(),
+        notHiddenSystemTopic(),
         agentId && !context.liftsAgentFilter ? eq(topics.agentId, agentId) : undefined,
         timeRangeWhere(topics, timeRange),
         dialect.match(TOPIC_FIELDS, preparedQuery),
@@ -230,7 +231,6 @@ export async function searchTopics(
     .where(
       and(
         context.liftedScopeWhere(hits.workspaceId),
-        notHiddenSystemTopic(hits.trigger),
         agentId ? eq(hits.agentId, agentId) : undefined,
       ),
     )
@@ -306,6 +306,8 @@ export async function searchMessages(
         // userId and are only identifiable through their parent topic.
         notShareVisitorMessage(),
         notChannelTopicRef(messages.topicId),
+        notHiddenSystemTopicRef(messages.topicId),
+        notAutomatedPromptMessageRef(messages.role, messages.topicId),
         agentId && !context.liftsAgentFilter ? eq(messages.agentId, agentId) : undefined,
         timeRangeWhere(messages, timeRange),
         dialect.match(MESSAGE_FIELDS, preparedQuery),
@@ -356,8 +358,6 @@ export async function searchMessages(
         // match content @@@, so filtering after the candidate pool preserves eligible hits.
         searchableMessageText(hits.content, hits.summary),
         or(isNull(hits.topicId), isNotNull(topics.id)),
-        notHiddenSystemTopic(topics.trigger),
-        notAutomatedPromptMessage(hits.role),
       ),
     )
     .orderBy(desc(hits.score))

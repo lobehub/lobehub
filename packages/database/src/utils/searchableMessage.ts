@@ -1,4 +1,4 @@
-import type { SQLWrapper } from 'drizzle-orm';
+import type { AnyColumn, SQLWrapper } from 'drizzle-orm';
 import { and, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { messages, topics } from '../schemas';
@@ -55,3 +55,28 @@ export const notAutomatedPromptMessage = (roleColumn: SQLWrapper = messages.role
     and(isNull(topics.trigger), sql`COALESCE(${topics.metadata} ->> 'taskId', '') = ''`),
     notInArray(topics.trigger, [...AUTOMATED_PROMPT_TOPIC_TRIGGERS]),
   )!;
+
+/**
+ * Twin of {@link notHiddenSystemTopic} for message-table scans without a
+ * `topics` join so filters run before candidate `.limit()` cutoffs.
+ * Topic-less messages are kept.
+ */
+export const notHiddenSystemTopicRef = (topicIdColumn: AnyColumn = messages.topicId) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${topics} WHERE ${sql.raw('"topics"."id"')} = ${topicIdColumn} AND ${sql.raw('"topics"."trigger"')} IN (${sql.join(
+    HIDDEN_SYSTEM_TOPIC_TRIGGERS.map((trigger) => sql`${trigger}`),
+    sql`, `,
+  )}))`;
+
+/**
+ * Twin of {@link notAutomatedPromptMessage} for message-table scans without
+ * a `topics` join so automated prompts cannot crowd out real messages before
+ * candidate `.limit()` cutoffs. Assistant turns and topic-less messages pass.
+ */
+export const notAutomatedPromptMessageRef = (
+  roleColumn: AnyColumn = messages.role,
+  topicIdColumn: AnyColumn = messages.topicId,
+) =>
+  sql`(${roleColumn} <> 'user' OR NOT EXISTS (SELECT 1 FROM ${topics} WHERE ${sql.raw('"topics"."id"')} = ${topicIdColumn} AND (${sql.raw('"topics"."trigger"')} IN (${sql.join(
+    AUTOMATED_PROMPT_TOPIC_TRIGGERS.map((trigger) => sql`${trigger}`),
+    sql`, `,
+  )}) OR (${sql.raw('"topics"."trigger"')} IS NULL AND COALESCE(${sql.raw('"topics"."metadata"')} ->> 'taskId', '') <> ''))))`;

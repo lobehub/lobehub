@@ -142,5 +142,94 @@ export const describeFtsSearchAutomatedPromptBehavior = ({
         'pg-m-task-assistant',
       ]);
     });
+
+    it('filters hidden system topics and automated user prompts before candidate cutoff', async () => {
+      const olderTime = new Date('2026-01-01T00:00:00Z');
+      const noiseCount = 25;
+
+      const noiseTopics = Array.from({ length: noiseCount }, (_, index) => ({
+        createdAt: new Date(Date.UTC(2026, 5, 1, 0, 0, index)),
+        id: `auto-cutoff-signal-topic-${index}`,
+        title: `Quasar noise topic ${index}`,
+        trigger: 'agent_signal',
+        updatedAt: new Date(Date.UTC(2026, 5, 1, 0, 0, index)),
+        userId,
+      }));
+
+      await db.insert(topics).values([
+        {
+          createdAt: olderTime,
+          id: 'auto-cutoff-real-topic',
+          title: 'Quasar real topic',
+          trigger: 'chat',
+          updatedAt: olderTime,
+          userId,
+        },
+        {
+          createdAt: olderTime,
+          id: 'auto-cutoff-task-topic',
+          title: 'Quasar task topic',
+          trigger: 'task',
+          updatedAt: olderTime,
+          userId,
+        },
+        {
+          createdAt: olderTime,
+          id: 'auto-cutoff-verify-topic',
+          title: 'Quasar verify topic',
+          trigger: 'verify',
+          updatedAt: olderTime,
+          userId,
+        },
+        ...noiseTopics,
+      ]);
+
+      const noiseTriggers = ['task', 'verify', 'agent_signal'] as const;
+      const noiseTopicIds = [
+        'auto-cutoff-task-topic',
+        'auto-cutoff-verify-topic',
+        'auto-cutoff-signal-topic-0',
+      ];
+      const noiseMessages = Array.from({ length: noiseCount }, (_, index) => ({
+        content: `Quasar automated prompt ${index}`,
+        createdAt: new Date(Date.UTC(2026, 5, 1, 0, 0, index)),
+        id: `auto-cutoff-noise-msg-${index}`,
+        role: 'user' as const,
+        topicId: noiseTopicIds[index % noiseTriggers.length],
+        updatedAt: new Date(Date.UTC(2026, 5, 1, 0, 0, index)),
+        userId,
+      }));
+
+      await db.insert(messages).values([
+        {
+          content: 'Quasar real user message',
+          createdAt: olderTime,
+          id: 'auto-cutoff-real-msg',
+          role: 'user',
+          topicId: 'auto-cutoff-real-topic',
+          updatedAt: olderTime,
+          userId,
+        },
+        ...noiseMessages,
+      ]);
+
+      const repo = createRepo(db, userId);
+
+      // Default limitPerType is 5 (candidateLimit = 20); 25 newer noise rows must not hide real hits.
+      const topicResults = await repo.search({
+        limitPerType: 5,
+        query: 'Quasar',
+        type: 'topic',
+      });
+      expect(topicResults.map((r) => r.id)).toContain('auto-cutoff-real-topic');
+      expect(topicResults.every((r) => !r.id.startsWith('auto-cutoff-signal-topic-'))).toBe(true);
+
+      const messageResults = await repo.search({
+        limitPerType: 5,
+        query: 'Quasar',
+        type: 'message',
+      });
+      expect(messageResults.map((r) => r.id)).toEqual(['auto-cutoff-real-msg']);
+    });
   });
 };

@@ -11,7 +11,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useGlobalStore } from '@/store/global';
 
-import { useCommandMenuAnalytics } from './analytics';
+import { buildSearchQueryKey, useCommandMenuAnalytics } from './analytics';
 import AskAgentCommands from './AskAgentCommands';
 import AskAIMenu from './AskAIMenu';
 import { CommandMenuProvider, useCommandMenuContext } from './CommandMenuContext';
@@ -66,7 +66,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     setTypeFilter,
     typeFilter,
   } = useCommandMenuContext();
-  const analyticsResultKey = searchQuery ? `${searchQuery}\u0000${typeFilter ?? 'all'}` : '';
+  const analyticsResultKey = buildSearchQueryKey(searchQuery, typeFilter, activeAgentId);
   const [visibleSearchResults, setVisibleSearchResults] = useState<VisibleSearchResults>();
   const handleVisibleResultCountChange = useCallback(
     (count: number) => {
@@ -79,6 +79,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   );
   const hasVisibleResultCount = visibleSearchResults?.key === analyticsResultKey;
   const searchAnalytics = useCommandMenuAnalytics({
+    activeAgentId,
     enabled: !page && !selectedAgent && !search.trimStart().startsWith('@'),
     hasError: Boolean(searchError),
     hasResponse: hasSearchResponse && hasVisibleResultCount,
