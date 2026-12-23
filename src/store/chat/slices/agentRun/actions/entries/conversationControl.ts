@@ -1,5 +1,9 @@
 // Disable the auto sort key eslint rule to make the code more logic and readable
-import { type AgentRuntimeContext } from '@lobechat/agent-runtime';
+import {
+  type AgentRuntimeContext,
+  type HumanApprovedToolPayload,
+  toolCallFromMessage,
+} from '@lobechat/agent-runtime';
 import { MESSAGE_CANCEL_FLAT } from '@lobechat/const';
 import {
   type ChatTopicStatus,
@@ -683,7 +687,8 @@ export class ConversationControlActionImpl {
     const intervention = toolMessage.pluginIntervention ?? toolMessage.plugin?.intervention;
     if (intervention?.resolving || (intervention?.status && intervention.status !== 'pending'))
       return;
-    let approvedToolCall = toolMessage.plugin;
+    const toolCallId = toolMessage.tool_call_id;
+    if (!toolCallId) return console.warn('[approveToolCalling] missing tool_call_id; skipping');
     const effectiveContext: ConversationContext = context ?? {
       agentId: this.#get().activeAgentId,
       topicId: this.#get().activeTopicId,
@@ -709,18 +714,15 @@ export class ConversationControlActionImpl {
       });
       throw error;
     };
+    // Only the source claim carries staged edits; every other path runs what the row stores.
+    let stagedEdits = options?.editedArguments && options.onLegacyEditFallback;
+    const saveStagedEdits = async () => {
+      await stagedEdits?.();
+      stagedEdits = undefined;
+    };
     if (
       await resolveGatewayResume(effectiveContext, [toolMessageId], this.#get).catch(failApproval)
     ) {
-      const toolCallId = toolMessage.tool_call_id;
-      if (!toolCallId) {
-        console.warn(
-          '[approveToolCalling][server] tool message missing tool_call_id; skipping resume',
-        );
-        rollbackLocalDecision();
-        completeOperation(operationId);
-        return;
-      }
       // Shared agents use the visitor's local allow list. Server-side remember
       // would write the owner's allow list, which the share endpoint rejects.
       const remembersOnServer = !!options?.rememberToolKey && !effectiveContext.agentShareId;
@@ -742,11 +744,7 @@ export class ConversationControlActionImpl {
             }
           },
           operationId,
-          prepareLegacy: async () => {
-            if (!options?.editedArguments) return;
-            await options.onLegacyEditFallback?.();
-            approvedToolCall = getTool(this.#get())?.plugin ?? approvedToolCall;
-          },
+          prepareLegacy: saveStagedEdits,
           resumeLegacy: async (params) => {
             await this.#get().executeGatewayAgent({
               ...params,
@@ -773,6 +771,7 @@ export class ConversationControlActionImpl {
       parentMessageId: toolMessageId,
       runtimeType: 'client',
     });
+    await saveStagedEdits().catch(failApproval);
     await this.#get()
       .optimisticUpdateMessagePlugin(
         toolMessageId,
@@ -802,10 +801,10 @@ export class ConversationControlActionImpl {
       ...initialContext,
       phase: 'human_approved_tool',
       payload: {
-        approvedToolCall,
+        approvedToolCall: toolCallFromMessage(getTool(this.#get()) ?? toolMessage),
         parentMessageId: toolMessageId,
         skipCreateToolMessage: true,
-      },
+      } satisfies HumanApprovedToolPayload,
     };
 
     try {
@@ -2081,7 +2080,7 @@ export class ConversationControlActionImpl {
     }
 
     // Client-mode path: reject first (persists rejection + updates content),
-    // then spin up a local runtime with phase='user_input' to continue.
+    // then spin up a local runtime from the rejected tool's result to continue.
     await this.#get().rejectToolCalling(messageId, reason, context);
 
     // Create an operation to manage the continue execution
@@ -2118,10 +2117,11 @@ export class ConversationControlActionImpl {
       operationId,
     });
 
-    // Override context with 'userInput' phase to continue as if user provided feedback
+    // `tool_result` parks again while siblings are undecided; `user_input` would call the model.
     const agentRuntimeContext: AgentRuntimeContext = {
       ...initialContext,
-      phase: 'user_input',
+      phase: 'tool_result',
+      payload: { parentMessageId: messageId },
     };
 
     // Execute agent runtime from rejected tool message position to continue
