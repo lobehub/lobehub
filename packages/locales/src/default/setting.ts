@@ -763,9 +763,17 @@ export default {
   // Heterogeneous agent — execution environment and its bound device
   'heterogeneousStatus.device.afterInstall':
     'After installing, run `{{command}}` on that device once to sign in, then check again.',
+  'heterogeneousStatus.device.detecting': 'Checking {{name}} CLI on {{device}}…',
+  'heterogeneousStatus.device.installDesc':
+    'Run one of these commands in a terminal on {{device}}:',
+  'heterogeneousStatus.device.installTitle': 'Install on {{device}}',
+  'heterogeneousStatus.device.missing':
+    'The bound device is no longer available. Choose another execution environment above.',
+  'heterogeneousStatus.device.offline': '{{device}} is offline. Check again once it reconnects.',
   'heterogeneousStatus.device.openDocs': 'Installation guide',
   'heterogeneousStatus.device.scanFailed':
     'Couldn’t check {{name}} CLI on {{device}}. Update LobeHub on that device and try again.',
+  'heterogeneousStatus.device.scanFailedTag': 'Unknown',
   'heterogeneousStatus.device.showDetails': 'Show details',
   'heterogeneousStatus.device.unavailable': '{{name}} CLI not found on {{device}}',
   'heterogeneousStatus.sandbox.desc':
