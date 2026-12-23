@@ -7,12 +7,15 @@ const mocks = vi.hoisted(() => ({
   captureSkill: vi.fn(),
   dismissSkillCapture: vi.fn(),
   navigate: vi.fn(),
+  telemetry: true,
   track: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('@/libs/analytics/client', () => ({
-  useAnalytics: () => ({ analytics: { track: mocks.track } }),
+vi.mock('@/libs/analytics/client', () => ({ analyticsClient: { track: mocks.track } }));
+vi.mock('@/store/user', () => ({ getUserStoreState: () => ({}) }));
+vi.mock('@/store/user/selectors', () => ({
+  userGeneralSettingsSelectors: { telemetry: () => mocks.telemetry },
 }));
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => mocks.navigate,
@@ -46,21 +49,44 @@ const renderBar = (topicId: string, suggestion: unknown = offer) =>
     />,
   );
 
+/** Observers of the mounted bars, so a test decides when the offer scrolls into view. */
+const observers = new Set<(entries: { isIntersecting: boolean }[]) => void>();
+
+class IntersectionObserverStub {
+  private readonly callback: (entries: { isIntersecting: boolean }[]) => void;
+
+  constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+    this.callback = callback;
+  }
+
+  disconnect = () => observers.delete(this.callback);
+  observe = () => observers.add(this.callback);
+}
+
+const reportVisibility = (isIntersecting: boolean) => {
+  for (const callback of observers) callback([{ isIntersecting }]);
+};
+
 const eventsNamed = (name: string) =>
   mocks.track.mock.calls.map(([event]) => event).filter((event) => event.name === name);
 
 describe('SkillCaptureBar analytics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('IntersectionObserver', IntersectionObserverStub);
+    observers.clear();
+    mocks.telemetry = true;
     mocks.captureSkill.mockResolvedValue(withState({ status: 'running' }).state);
     mocks.dismissSkillCapture.mockResolvedValue(withState({ status: 'dismissed' }).state);
   });
 
   /** The bar unmounts while a reply generates; the click rate needs one count per offer. */
   it('counts an offer once per topic, however often the bar remounts', () => {
-    renderBar('t-once').unmount();
-    renderBar('t-once').unmount();
-    renderBar('t-other');
+    for (const topicId of ['t-once', 't-once', 't-other']) {
+      const { unmount } = renderBar(topicId);
+      reportVisibility(true);
+      unmount();
+    }
 
     expect(eventsNamed('skill_capture_offer_shown')).toEqual([
       {
@@ -73,8 +99,29 @@ describe('SkillCaptureBar analytics', () => {
 
   it.each(['running', 'done', 'failed'])('does not count a %s state as an offer', (status) => {
     renderBar(`t-${status}`, withState({ status }));
+    reportVisibility(true);
 
     expect(eventsNamed('skill_capture_offer_shown')).toEqual([]);
+  });
+
+  /** The virtualized list mounts the footer before it is scrolled to. */
+  it('counts an offer only once it scrolls into view', () => {
+    renderBar('t-offscreen');
+    reportVisibility(false);
+    expect(eventsNamed('skill_capture_offer_shown')).toEqual([]);
+
+    reportVisibility(true);
+    expect(eventsNamed('skill_capture_offer_shown')).toHaveLength(1);
+  });
+
+  it('sends nothing when the user turned telemetry off, and still saves', async () => {
+    mocks.telemetry = false;
+    renderBar('t-opt-out');
+    reportVisibility(true);
+    fireEvent.click(screen.getByText('skillCapture.save'));
+
+    await waitFor(() => expect(mocks.captureSkill).toHaveBeenCalledOnce());
+    expect(mocks.track).not.toHaveBeenCalled();
   });
 
   it('tracks save, retry and dismiss apart', async () => {
@@ -108,6 +155,7 @@ describe('SkillCaptureBar analytics', () => {
   });
 
   it('still saves when tracking throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.track.mockImplementation(() => {
       throw new Error('blocked');
     });

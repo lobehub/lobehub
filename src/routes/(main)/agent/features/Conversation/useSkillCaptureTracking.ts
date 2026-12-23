@@ -1,6 +1,6 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-import { useAnalytics } from '@/libs/analytics/client';
+import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
 
 /**
  * Analytics of the "Save as skill" entry: how often the offer is shown and what people do with
@@ -23,8 +23,11 @@ const SKILL_CAPTURE_EVENTS = {
  */
 const countedOfferTopics = new Set<string>();
 
+/** Share of the offer that must be on screen before it counts as shown. */
+const OFFER_VISIBLE_RATIO = 0.5;
+
 interface SkillCaptureTrackingInput {
-  /** True while the offer itself (not a running or finished state) is on screen. */
+  /** True while the entry shows the offer itself, not a running or finished state. */
   isOffer: boolean;
   /** Topics that share the workflow; 0 once the entry has a state, and then not reported. */
   topicCount: number;
@@ -36,28 +39,38 @@ export const useSkillCaptureTracking = ({
   topicCount,
   topicId,
 }: SkillCaptureTrackingInput) => {
-  const { analytics } = useAnalytics();
+  const [offerElement, offerRef] = useState<HTMLElement | null>(null);
 
   const track = useCallback(
     (event: keyof typeof SKILL_CAPTURE_EVENTS, properties?: { retry?: boolean }) => {
       const { name, spm } = SKILL_CAPTURE_EVENTS[event];
-      try {
-        void analytics?.track({
-          name,
-          properties: { spm, ...(topicCount > 0 && { topic_count: topicCount }), ...properties },
-        });
-      } catch {
-        // Tracking must never get in the way of saving the skill.
-      }
+      // Honors the user's telemetry setting, and never rejects into the save flow.
+      void trackProductUsageEvent({
+        name,
+        properties: { spm, ...(topicCount > 0 && { topic_count: topicCount }), ...properties },
+      });
     },
-    [analytics, topicCount],
+    [topicCount],
   );
 
+  // The message list renders its footer up to a screen ahead of the viewport, so a mounted offer
+  // may never have been seen. Count it once at least half of it is on screen.
   useEffect(() => {
-    if (!isOffer || !analytics || countedOfferTopics.has(topicId)) return;
-    countedOfferTopics.add(topicId);
-    track('offerShown');
-  }, [analytics, isOffer, topicId, track]);
+    if (!isOffer || !offerElement || countedOfferTopics.has(topicId)) return;
 
-  return track;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        countedOfferTopics.add(topicId);
+        track('offerShown');
+      },
+      { threshold: OFFER_VISIBLE_RATIO },
+    );
+    observer.observe(offerElement);
+
+    return () => observer.disconnect();
+  }, [isOffer, offerElement, topicId, track]);
+
+  return { offerRef, track };
 };

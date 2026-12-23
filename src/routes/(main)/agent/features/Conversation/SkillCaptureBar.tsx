@@ -45,7 +45,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
   const refreshThreads = useChatStore((s) => s.refreshThreads);
   const openThreadInPortal = useChatStore((s) => s.openThreadInPortal);
   const { state } = suggestion;
-  const track = useSkillCaptureTracking({
+  const { offerRef, track } = useSkillCaptureTracking({
     isOffer: !state,
     topicCount: suggestion.topicCount,
     topicId,
@@ -163,7 +163,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
   }
 
   return (
-    <Flexbox paddingBlock={8} paddingInline={16}>
+    <Flexbox paddingBlock={8} paddingInline={16} ref={offerRef}>
       <NoticeAlert
         showIcon
         icon={SparklesIcon}
