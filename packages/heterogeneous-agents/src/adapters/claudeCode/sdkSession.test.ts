@@ -253,7 +253,7 @@ describe('ClaudeAgentSdkSession plugins', () => {
     expect(options.extraArgs?.['plugin-dir']).toBeUndefined();
   });
 
-  it('disables the same built-in tools as a CLI spawn, including CronCreate', async () => {
+  it('disables the same built-in tools as a CLI spawn', async () => {
     const options = await optionsFor([]);
 
     expect(options.disallowedTools).toEqual([
@@ -261,6 +261,13 @@ describe('ClaudeAgentSdkSession plugins', () => {
       'Monitor',
       'ScheduleWakeup',
       'CronCreate',
+      'CronDelete',
+      'CronList',
+      'RemoteTrigger',
+      'PushNotification',
+      'ReportFindings',
+      'SavePlugin',
+      'ListAgents',
     ]);
   });
 
