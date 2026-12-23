@@ -32,6 +32,7 @@ import {
 
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
+import { announceApprovals } from './approvalNotice';
 import { childTime, timedOutChild } from './childLimits';
 import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
@@ -393,12 +394,14 @@ async function ensureReviews(turn: LockedTurn, values: StoredAction[], request: 
   const cards = values.filter((v) => ['pending', 'limited', 'rejected'].includes(v.status));
   if (!cards.length) return;
   const { plan } = await readPlanBundle(turn);
+  const waiting: Parameters<typeof announceApprovals>[1] = [];
   for (const value of cards) {
     const { call, definitionVersion } = decode(ProposalSchema, value.proposal);
     const tool = plan.tools.find((t) => t.name === call?.name && t.version === definitionVersion);
     await openToolCard(turn, value, tool);
+    if (value.status === 'pending') waiting.push({ actionId: value.id, name: call!.name, tool });
   }
-  await requestReviews(db, row, pending);
+  announceApprovals(turn, waiting, await requestReviews(db, row, pending));
 }
 
 export async function claimForWorker(

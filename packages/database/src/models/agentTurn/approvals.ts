@@ -32,8 +32,9 @@ const revision = (actionId: string, digest: string) =>
 // permission for one tool from authorizing the rest of its parallel group.
 // Only notification-safe identifiers belong here. The private proposal is
 // read from the original request after an authorization check.
+// Returns the batches that are new, so that a retry announces nothing.
 export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending: Approval[]) {
-  if (!pending.length) return;
+  if (!pending.length) return [];
   const values: NewAgentIntervention[] = pending.map((p) => {
     const id = key(owner.id, p.actionId);
     return {
@@ -60,7 +61,12 @@ export async function requestReviews(db: LobeChatDatabase, owner: Owner, pending
       sanitizedRequest: { apiName: p.apiName },
     };
   });
-  await db.insert(items).values(values).onConflictDoNothing({ target: items.id });
+  const created = await db
+    .insert(items)
+    .values(values)
+    .onConflictDoNothing({ target: items.id })
+    .returning({ batchId: items.batchId });
+  return created.map(({ batchId }) => batchId);
 }
 
 // The operation and action locks are held by the caller. The decision,
