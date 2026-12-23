@@ -9,6 +9,9 @@ const log = debug('lobe-server:agent-space');
 /** Bounds the work one access can trigger; the next access continues. */
 const MAX_BATCHES_PER_ACCESS = 5;
 
+/** Someone is waiting for the whole library here, so it goes much further in one go. */
+const MAX_BATCHES_PER_OPEN = 50;
+
 interface AgentSpaceMigrationParams {
   agentId: string;
   db: LobeChatDatabase;
@@ -34,13 +37,14 @@ export interface AgentSpaceMigrationTotals {
 export const migrateAgentSpace = async ({
   agentId,
   db,
+  maxBatches = MAX_BATCHES_PER_ACCESS,
   userId,
   workspaceId,
-}: AgentSpaceMigrationParams): Promise<AgentSpaceMigrationTotals> => {
+}: AgentSpaceMigrationParams & { maxBatches?: number }): Promise<AgentSpaceMigrationTotals> => {
   const repository = new AgentSpaceRepository(db, userId, workspaceId);
   const totals: AgentSpaceMigrationTotals = { ejected: 0, migrated: 0 };
 
-  for (let batch = 0; batch < MAX_BATCHES_PER_ACCESS; batch += 1) {
+  for (let batch = 0; batch < maxBatches; batch += 1) {
     const { done, ejected, migrated, skipped } = await repository.migrateBatch(agentId);
     totals.ejected += ejected;
     totals.migrated += migrated;
@@ -52,6 +56,26 @@ export const migrateAgentSpace = async ({
   }
 
   return totals;
+};
+
+/**
+ * Makes an agent's library ready to browse: creates it on first use and moves in the
+ * documents still waiting outside, so it does not open half empty.
+ *
+ * Returns:
+ * - The knowledge base id, or undefined when the agent is not visible to the caller.
+ */
+export const openAgentSpace = async (
+  params: AgentSpaceMigrationParams,
+): Promise<string | undefined> => {
+  const { agentId, db, userId, workspaceId } = params;
+  // Resolves access to the agent, which the migration leaves to its caller.
+  const spaceId = await new AgentSpaceRepository(db, userId, workspaceId).ensure(agentId);
+  if (!spaceId) return undefined;
+
+  await migrateAgentSpace({ ...params, maxBatches: MAX_BATCHES_PER_OPEN });
+
+  return spaceId;
 };
 
 /**

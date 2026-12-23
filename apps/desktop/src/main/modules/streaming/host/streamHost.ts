@@ -15,6 +15,7 @@ import nodeDataChannel from 'node-datachannel';
 
 import type { IceServerInput } from '../transport/iceServers';
 import { createLocalNetworkWatch } from '../transport/localNetwork';
+import { relayOnlySignaling } from '../transport/relayOnly';
 import {
   createLoopbackSignaling,
   type SignalingChannel,
@@ -38,6 +39,20 @@ const localNetwork = createLocalNetworkWatch(() => {
   emit({ type: 'local-network-blocked' });
 });
 nodeDataChannel.initLogger('Warning', localNetwork.onLog);
+
+const logRelay = (message: string) => console.info(`[streamHost] relay only: ${message}`);
+
+/** Logs each distinct thing libjuice says about TURN; at `Warning` a silent relay logs nothing. */
+const traceRelay = () => {
+  const logged = new Set<string>();
+  nodeDataChannel.initLogger('Info', (level, message) => {
+    localNetwork.onLog(level, message);
+    const line = message.replace(/^rtc::\S+: (?:juice: )?/, '');
+    if (!/TURN|STUN/.test(line) || logged.has(line)) return;
+    logged.add(line);
+    logRelay(line);
+  });
+};
 
 /** Signaling through the main process, which relays it over Device Gateway. */
 const parentSignaling: SignalingChannel = {
@@ -108,12 +123,14 @@ const startViewer = (
   iceServers: IceServerInput[],
   publisher?: PublisherController,
   unattendedCredential?: string,
+  onPeerState?: (state: string) => void,
 ) => {
   if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
   const port = viewerPort;
   const bridge = new ViewerBridge(port, {
     iceServers,
     onPeerState: (state) => {
+      onPeerState?.(state);
       emit({ state, type: 'peer-state' });
       port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
     },
@@ -151,6 +168,7 @@ const startViewer = (
     bridge.post(stats);
   }, STATS_INTERVAL_MS);
   resources.push({ close: () => clearInterval(timer) });
+  return bridge;
 };
 
 process.parentPort.on('message', (event) => {
@@ -180,6 +198,20 @@ process.parentPort.on('message', (event) => {
         localNetwork.reset();
         if (command.role === 'publisher') {
           startPublisher(parentSignaling, command.iceServers, requestConsentFromMain);
+        } else if (command.relayOnly) {
+          traceRelay();
+          const signaling = relayOnlySignaling(parentSignaling, () =>
+            logRelay('the streamed Mac offered its relay'),
+          );
+          const bridge = startViewer(
+            signaling,
+            command.iceServers,
+            undefined,
+            command.unattendedCredential,
+            (state) => {
+              if (state === 'connected') logRelay(`connected over ${bridge.session.link}`);
+            },
+          );
         } else {
           startViewer(parentSignaling, command.iceServers, undefined, command.unattendedCredential);
         }

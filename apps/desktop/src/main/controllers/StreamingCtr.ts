@@ -4,6 +4,7 @@ import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
+import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
 import { relaunchApp } from '@/utils/relaunchApp';
@@ -35,12 +36,14 @@ export default class StreamingCtr extends ControllerModule {
 
   /**
    * Streams another device of this account over Device Gateway in a new viewer window; `udid`
-   * picks one of its Simulators, otherwise its first booted one.
+   * picks one of its Simulators, otherwise its first booted one. `relayOnly` (DevDock) connects
+   * through TURN only.
    */
   @IpcMethod()
   async openStreamViewer(params: {
     deviceId: string;
     deviceName?: string;
+    relayOnly?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
     return this.streaming.openViewer(params);
@@ -51,10 +54,13 @@ export default class StreamingCtr extends ControllerModule {
    * Portal; ends its previous one.
    */
   @IpcMethod()
-  async openStreamPortal(params: { deviceId?: string }): Promise<{ sessionId: string }> {
+  async openStreamPortal(params: {
+    deviceId?: string;
+    relayOnly?: boolean;
+  }): Promise<{ sessionId: string }> {
     const sender = getIpcContext()?.sender;
     if (!sender) throw new Error('openStreamPortal needs a calling page');
-    return this.streaming.openPortalViewer(sender, params.deviceId);
+    return this.streaming.openPortalViewer(sender, params.deviceId, params.relayOnly);
   }
 
   @IpcMethod()
@@ -70,6 +76,12 @@ export default class StreamingCtr extends ControllerModule {
     const sender = getIpcContext()?.sender;
     if (!sender || !(width > 0) || !(height > 0) || !(chromeHeight >= 0)) return;
     fitViewerWindow(sender.id, { height, width }, chromeHeight);
+  }
+
+  /** The USDZ package the viewer draws a foldable Simulator with, from this Mac's Xcode. */
+  @IpcMethod()
+  async readFoldableModel(): Promise<Uint8Array | undefined> {
+    return readFoldableModel();
   }
 
   /**

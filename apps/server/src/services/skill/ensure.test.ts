@@ -2,7 +2,12 @@
 import { MarketAPIError } from '@lobehub/market-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ensureMarketSkills, ensureMarketSkillsInputSchema } from './ensure';
+import {
+  collectMarketSkillCandidateIds,
+  ensureAgentPluginMarketSkills,
+  ensureMarketSkills,
+  ensureMarketSkillsInputSchema,
+} from './ensure';
 import { SkillImportError } from './errors';
 
 vi.mock('@lobechat/builtin-skills/manifests', () => ({
@@ -184,5 +189,45 @@ describe('ensureMarketSkills', () => {
       identifiers.map((identifier) => ({ identifier, status: 'installed' })),
     );
     expect(peak).toBe(4);
+  });
+});
+
+describe('ensureAgentPluginMarketSkills', () => {
+  const db = {} as never;
+
+  it('skips empty, builtin and catalog connector plugins without touching storage or Market', async () => {
+    expect(collectMarketSkillCandidateIds(undefined)).toEqual([]);
+    expect(collectMarketSkillCandidateIds(['builtin-tool', 'builtin-skill', 'github'])).toEqual([]);
+
+    const result = await ensureAgentPluginMarketSkills({
+      db,
+      deps,
+      plugins: ['builtin-tool', { identifier: 'builtin-skill', mode: 'auto' }, 'github'],
+      userId: 'user-1',
+    });
+
+    expect(result).toEqual([]);
+    expect(deps.skillModel.findByIdentifier).not.toHaveBeenCalled();
+    expect(deps.marketService.getSkillDetail).not.toHaveBeenCalled();
+  });
+
+  it('dedupes and installs Market skill candidates across string and object plugin entries', async () => {
+    const result = await ensureAgentPluginMarketSkills({
+      db,
+      deps,
+      plugins: [
+        'builtin-tool',
+        'minimax-ai-skills-pptx-generator',
+        { identifier: 'minimax-ai-skills-ppt-orchestra-skill', mode: 'auto' },
+        'minimax-ai-skills-pptx-generator',
+      ],
+      userId: 'user-1',
+    });
+
+    expect(result).toEqual([
+      { identifier: 'minimax-ai-skills-pptx-generator', status: 'installed' },
+      { identifier: 'minimax-ai-skills-ppt-orchestra-skill', status: 'installed' },
+    ]);
+    expect(deps.skillImporter.importFromUrl).toHaveBeenCalledTimes(2);
   });
 });

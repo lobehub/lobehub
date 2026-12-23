@@ -9,6 +9,7 @@ import { MessageModel } from '@/database/models/message';
 import { type LobeChatDatabase } from '@/database/type';
 import { appEnv } from '@/envs/app';
 import { AgentRuntimeCoordinator, createStreamEventManager } from '@/server/modules/AgentRuntime';
+import { resolveRunActiveDeviceId } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { type IStreamEventManager } from '@/server/modules/AgentRuntime/types';
 import { mcpService } from '@/server/services/mcp';
 import type { ClientMcpStep } from '@/server/services/mcp/elicitation/clientStep';
@@ -593,6 +594,17 @@ export class AgentRuntimeService {
   async findParkedToolMessageId(operationId: string, toolCallId: string) {
     const state = await this.coordinator.loadAgentState(operationId);
     return state?.pendingToolMessageIds?.[toolCallId];
+  }
+
+  /**
+   * The device a paused operation was running on, so a continuation started
+   * from it (an approval, an answered question) resumes on the same machine.
+   * Read through the run's device gate, like every executor does. `undefined`
+   * when the state is gone or the run had no device.
+   */
+  async findOperationDeviceId(operationId: string): Promise<string | undefined> {
+    const state = await this.coordinator.loadAgentState(operationId);
+    return state ? resolveRunActiveDeviceId(state) : undefined;
   }
 
   /**

@@ -334,6 +334,7 @@ export class GatewayHttpClient {
   }
 
   async dispatchAgentRun(params: {
+    agentEnv?: Record<string, string>;
     agentId?: string;
     agentType: string;
     assistantMessageId: string;

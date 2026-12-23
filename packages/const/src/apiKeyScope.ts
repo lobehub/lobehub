@@ -530,6 +530,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // Personal sidebar shortcuts, like other per-user preferences.
   favorite: rw('user:read', 'user:write'),
   file: rw('file:read', 'file:write'),
+  // called by the editor in the file preview only
+  fileEditor: 'blocked',
   // a link share opens one file to anyone holding the link — the same authority
   // as the file itself
   fileShare: rw('file:read', 'file:write'),

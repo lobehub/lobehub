@@ -45,6 +45,7 @@ import { buildEnabledImageProviderModels } from './defaultModel';
 import type { DynamicImageParamAdjustment } from './utils';
 import {
   applyLookupPricingParamDefaults,
+  countReferenceImages,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
@@ -101,6 +102,11 @@ const createImageInputSchema = z.object({
     .passthrough(),
   /** Omit to use the first enabled provider serving `model`, or the default image model. */
   provider: z.string().optional(),
+  /**
+   * The user's own request in their words, sent by the chat image tool. Only informs server-side
+   * model routing; it is neither stored on the batch nor sent to the image provider.
+   */
+  userRequest: z.string().optional(),
 });
 export type CreateImageServicePayload = z.infer<typeof createImageInputSchema>;
 
@@ -155,18 +161,17 @@ export const imageRouter = router({
         }
         return enabledProviderModelsPromise;
       };
-      const hasReferenceImage =
-        (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
-        (Array.isArray(params.imageUrls) &&
-          params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
+      const referenceImageCount = countReferenceImages(params);
 
       const businessSelection = await resolveBusinessImageModel({
         getEnabledProviderModels,
-        hasReferenceImage,
+        hasReferenceImage: referenceImageCount > 0,
         model,
         prompt: params.prompt,
         provider,
+        referenceImageCount,
         userId,
+        userRequest: input.userRequest?.trim() || undefined,
         workspaceId: wsId,
       });
 
@@ -175,6 +180,9 @@ export const imageRouter = router({
         provider = businessSelection.provider;
         routedRequestedModelId = businessSelection.requestedModelId;
         isDynamicallyRouted = true;
+        if (businessSelection.overrideParams) {
+          params = { ...params, ...businessSelection.overrideParams };
+        }
         log('Resolved business image model selection: %s/%s', provider, model);
       } else if (!model || !provider) {
         const enabledProviderModels = await getEnabledProviderModels();

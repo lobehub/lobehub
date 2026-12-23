@@ -86,5 +86,6 @@ export const arrangeDevice = (arrangement: Arrangement) => {
     seat,
     width: picture.width,
   });
+  device.pictureMoved?.();
   return { roundness };
 };

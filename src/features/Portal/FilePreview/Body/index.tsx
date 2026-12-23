@@ -41,7 +41,7 @@ const FilePreview = () => {
     selection && selection.topicKey === topicKey && selection.file === file
       ? selection.tab
       : initialTab;
-  const { data, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const { data, Editor, error, fromSource, isLoading, mutate } = usePreviewFileItem();
 
   if (isLoading) return <Loading />;
   // The backend answers a deleted / access-revoked file with 404 (and a
@@ -53,6 +53,18 @@ const FilePreview = () => {
   if (error || !data) return <FileNotFound />;
 
   const showChunk = tab === FilePreviewTab.Chunk && !!chunkText;
+  const viewer = (
+    // Image editing and chunk highlights act on the viewer's own library file.
+    <FileViewer
+      {...data}
+      imageTools={fromSource ? undefined : <ImageEditTools />}
+      showChunkHighlights={!fromSource}
+      videoSeek={videoSeek}
+    />
+  );
+  // An editor has its own toolbar and scrolling, so it takes the whole panel.
+  if (Editor && !chunkText) return <Editor fallback={viewer} />;
+
   return (
     <Flexbox
       height={'100%'}
@@ -87,13 +99,7 @@ const FilePreview = () => {
         <Markdown style={{ overflow: 'scroll', paddingInline: 8 }}>{chunkText}</Markdown>
       ) : (
         <Flexbox flex={1} paddingBlock={8} style={{ overflow: 'scroll' }}>
-          {/* Image editing and chunk highlights act on the viewer's own library file. */}
-          <FileViewer
-            {...data}
-            imageTools={fromSource ? undefined : <ImageEditTools />}
-            showChunkHighlights={!fromSource}
-            videoSeek={videoSeek}
-          />
+          {viewer}
         </Flexbox>
       )}
     </Flexbox>

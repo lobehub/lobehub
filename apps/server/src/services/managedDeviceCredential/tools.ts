@@ -186,6 +186,26 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
   }
 }
 
+// Why the computer returned no exit code. The code comes from the device, so only
+// these texts reach the model, never the device's own words.
+const NO_RESULT = new Map<string | undefined, string>([
+  [
+    'isolation',
+    'this computer cannot isolate a command that uses a saved credential, so the command was not started. The credential itself is fine and retrying will not help. Tell the user this computer needs a platform fix before it can use saved credentials.',
+  ],
+  ['output', 'the command was stopped because it printed more than 64 KB. Reduce its output.'],
+  [
+    'start',
+    'the command was not started: its shell or working directory is unavailable on this computer.',
+  ],
+  [
+    'timeout',
+    'the command was stopped at the 20-second limit for commands that use a saved credential. It may have taken partial effect.',
+  ],
+]);
+const NO_RESULT_UNKNOWN =
+  'the computer reported no exit code or reason, so the command may not have started. Do not retry automatically.';
+
 const commandArgs = z.strictObject({
   command: z.string().min(1).max(32_768),
   credentialKey: z.string().min(1).max(100),
@@ -224,14 +244,18 @@ export async function runWithDeviceCredential(ctx: ToolExecutionContext, args: u
       return fail(
         'The managed computer did not return a result. Do not retry automatically or fall back to another device.',
       );
-    const { exitCode, stderr, stdout, success } = result;
-    const content = formatCommandResult({ exitCode, stderr, stdout, success });
+    const { exitCode, reason, stderr, stdout, success } = result;
+    const error =
+      success || exitCode !== undefined ? undefined : (NO_RESULT.get(reason) ?? NO_RESULT_UNKNOWN);
+    const content = formatCommandResult({ error, exitCode, stderr, stdout, success });
     return {
       content,
       ...(!success && {
         error: {
           kind: 'stop',
-          message: 'Managed credential command failed',
+          message: error
+            ? `Managed credential command failed: ${error}`
+            : 'Managed credential command failed',
           type: 'CommandFailed',
         },
       }),

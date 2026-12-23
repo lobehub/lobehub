@@ -40,6 +40,24 @@ describe('agentBrowserSessionName', () => {
 });
 
 describe('buildAgentBrowserCommands', () => {
+  it('refuses tab calls instead of acting on its single page', () => {
+    for (const [apiName, args] of [
+      ['listTabs', {}],
+      ['switchTab', { tabId: 'abc' }],
+      ['closeTab', { tabId: 'abc' }],
+      ['navigate', { newTab: true, url: 'https://example.com' }],
+      ['snapshot', { tabId: 'abc' }],
+    ] as const) {
+      expect(() => buildAgentBrowserCommands(apiName, args, '/s.png')).toThrow(
+        /only available in the desktop app/,
+      );
+    }
+    expect(buildAgentBrowserCommands('snapshot', { tabId: 'main' }, '/s.png')[0]).toEqual([
+      'snapshot',
+      '-i',
+    ]);
+  });
+
   it('keeps flag-like text as a literal argv element', () => {
     expect(
       buildAgentBrowserCommands('fill', { ref: 'e1', submit: true, text: '--headed' }, '/s.png'),

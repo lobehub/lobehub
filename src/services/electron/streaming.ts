@@ -14,12 +14,21 @@ class ElectronStreamingService {
   }
 
   /** Opens a viewer window streaming another Mac of this account. */
-  openStreamViewer(params: { deviceId: string; deviceName?: string; udid?: string }) {
+  openStreamViewer(params: {
+    deviceId: string;
+    deviceName?: string;
+    /** Connect through TURN only (DevDock). */
+    relayOnly?: boolean;
+    udid?: string;
+  }) {
     return this.ipc.streaming.openStreamViewer(params);
   }
 
   /** Streams another Mac of this account, or this one without `deviceId`, into this page's Portal. */
-  openStreamPortal(params: { deviceId?: string }): Promise<{ sessionId: string }> {
+  openStreamPortal(params: {
+    deviceId?: string;
+    relayOnly?: boolean;
+  }): Promise<{ sessionId: string }> {
     return this.ipc.streaming.openStreamPortal(params);
   }
 
@@ -30,6 +39,11 @@ class ElectronStreamingService {
   /** Fits the calling viewer window to a source of `width` × `height` below its toolbar. */
   fitViewerWindow(params: { chromeHeight: number; height: number; width: number }) {
     return this.ipc.streaming.fitViewerWindow(params);
+  }
+
+  /** The USDZ package of a foldable iPhone from this Mac's Xcode, if it has one. */
+  readFoldableModel(): Promise<Uint8Array | undefined> {
+    return this.ipc.streaming.readFoldableModel();
   }
 
   restartApp() {

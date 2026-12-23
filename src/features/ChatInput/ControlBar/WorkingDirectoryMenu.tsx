@@ -203,6 +203,7 @@ interface WorkingDirectoryMenuProps {
   selectedDir?: string;
   targetDeviceId?: string;
   variant?: 'chip' | 'field';
+  withEnvironment?: boolean;
 }
 
 export const WorkingDirectoryMenu = ({
@@ -215,6 +216,7 @@ export const WorkingDirectoryMenu = ({
   selectedDir,
   targetDeviceId,
   variant = 'chip',
+  withEnvironment = variant === 'chip',
 }: WorkingDirectoryMenuProps) => {
   const { t } = useTranslation('device');
   const [open, setOpen] = useState(false);
@@ -440,7 +442,7 @@ export const WorkingDirectoryMenu = ({
           // (topic / agent override first), not the bare home folder.
           defaultCwd={selectedDir || deviceDefaultCwd}
           deviceId={targetDeviceId}
-          withEnvironment={variant === 'chip'}
+          withEnvironment={withEnvironment}
           onBeforeOpen={() => changeOpen(false)}
           onPick={pick}
         />

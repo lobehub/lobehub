@@ -62,6 +62,7 @@ import {
   findQuotedMessage,
   refineRejectionFields,
 } from './rejectionObservation';
+import { routeObservations } from './routeObservations';
 
 const log = debug('lobe-server:expertise-ingestion');
 
@@ -207,7 +208,7 @@ interface ExpertiseRunDescriptor {
 }
 
 /** An observation ready to persist, after whichever analysis produced it. */
-interface PersistableObservation {
+export interface PersistableObservation {
   /**
    * The user correction this observation was read from. One correction yields at most one new
    * standard: every further new observation from it joins that standard as an example instead.
@@ -515,21 +516,38 @@ export class ExpertiseIngestionService {
       // Everything this domain saw rested on a failed turn: leave no run, so the platform's
       // failure is neither a lesson nor a data point on the curve.
       if (result.observations.length > 0 && gate.observations.length === 0) continue;
+      const reflectionKey = input.ingestionKey
+        ? `topic:${input.topicId}:${input.ingestionKey}`
+        : `topic:${input.topicId}:operation:${input.operationId}`;
+      const routed = await routeObservations(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        {
+          agentId: input.agentId,
+          keyPrefix: `${reflectionKey}:${domain.id}`,
+          topicId: input.topicId,
+        },
+        gate.observations,
+      );
+      // Everything this domain saw was reference data, now in the agent's reference document:
+      // no lesson to store, so no run either.
+      if (gate.observations.length > 0 && routed.lessons.length === 0) {
+        await routed.record();
+        continue;
+      }
       await this.persistDomainRun({
         domain,
-        observations: gate.observations,
+        observations: routed.lessons,
         run: {
           actorId: input.agentId,
           actorType: 'agent',
           hadHumanInLoop: topicContext.hadHumanInLoop,
           operationId: input.operationId,
-          reflectionKey: input.ingestionKey
-            ? `topic:${input.topicId}:${input.ingestionKey}`
-            : `topic:${input.topicId}:operation:${input.operationId}`,
+          reflectionKey,
           subjectId: input.topicId,
           subjectType: 'topic',
         },
       });
+      await routed.record();
       ingested += 1;
     }
 

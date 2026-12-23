@@ -322,7 +322,9 @@ const synthesizeAndApply = async (
   const unplaced = ids.filter((id) => !placed.has(id));
   if (unplaced.length > 0) {
     // Not part of any ongoing matter: keep the legacy row as it is, but do not route it again.
-    await s.markRouted(Object.fromEntries(unplaced.map((id) => [id, 'drop' as const])));
+    await s.markRouted(Object.fromEntries(unplaced.map((id) => [id, 'drop' as const])), {
+      keepVisible: true,
+    });
     out.unplaced = unplaced.length;
   }
   return out;

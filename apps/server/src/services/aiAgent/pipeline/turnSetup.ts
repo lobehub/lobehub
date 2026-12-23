@@ -11,6 +11,7 @@ import type {
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
+  allowsAgentWorkingDirectory,
   ordinaryFileAccessScope,
   resolveHeterogeneousModelOverride,
   resolveHeterogeneousProviderTopicModel,
@@ -29,6 +30,7 @@ import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
+import { isDirectUserTurn } from '@/server/services/agentSignal/directUserTurn';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { toTitleText } from '@/utils/markdownToTxt';
@@ -432,12 +434,14 @@ export const setupTurn = async (
       throw new Error('Project directory access denied');
   };
   /** Pin the run to the device a project directory lives on — only it can honour the run. */
-  const routeToProjectDirectory = async (directory: { deviceId: string | null }) => {
+  const routeToProjectDirectory = async (directory: { deviceId: string | null; path: string }) => {
     if (
       agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
       agentConfig.agencyConfig.boundDeviceId !== directory.deviceId
     )
       throw new Error('Agent is fixed to another execution target');
+    if (!allowsAgentWorkingDirectory(agentConfig.agencyConfig, directory))
+      throw new Error('Agent is fixed to another working directory');
     // Reject an unavailable device *here*, before the user/assistant rows are
     // persisted: the client treats a rejected send as never accepted, keeps the
     // draft and rolls back its optimistic pair, so a later rejection would leave
@@ -1002,12 +1006,16 @@ export const setupTurn = async (
   // never be conditional on it: any share configuration would otherwise let a
   // link visitor mutate the creator's account via this out-of-band channel.
   //
+  // The same holds for any prompt the user did not write (a Channel run, a task, a schedule, a
+  // sub-agent, a stranger messaging the bot): see `isDirectUserTurn`.
+  //
   // There is no per-agent gate: every agent feeds this channel, and the user's
   // Labs → Self-evolving switch is checked inside the enqueue.
   if (
     userMessageRecord &&
     !isHeteroAgent &&
     !shareGate &&
+    isDirectUserTurn({ agentSender, appContext, botContext, trigger }) &&
     !shouldSuppressSignal({ appContext, slug: agentSlug ?? undefined })
   ) {
     void enqueueAgentSignalSourceEvent(
@@ -1031,6 +1039,9 @@ export const setupTurn = async (
       {
         agentId: resolvedAgentId,
         userId: deps.userId,
+        // The scope this turn runs in. Without it a workspace agent is looked up in the
+        // caller's personal scope, is not found, and the event is lost.
+        workspaceId: deps.workspaceId,
       },
       {
         // The agent row this turn already loaded, and the preference read it
@@ -1045,7 +1056,8 @@ export const setupTurn = async (
         userPreference: deps.runFacts?.userPreference(),
       },
     ).catch((error) => {
-      log('execAgent: failed to enqueue user message Agent Signal source event: %O', error);
+      // Never fails the turn, but the event is gone for good, so it must show in production logs.
+      console.error('[AgentSignal] Failed to enqueue the user message source event:', error);
     });
   }
 

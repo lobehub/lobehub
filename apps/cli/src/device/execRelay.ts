@@ -307,7 +307,14 @@ export function handleExecSessionOpen(
   );
 
   return new Promise<void>((resolve) => {
-    ws.once('close', () => resolve());
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    ws.once('close', done);
+    ws.once('error', done);
   });
 }
 

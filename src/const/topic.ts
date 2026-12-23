@@ -67,7 +67,7 @@ export const SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = [
 ];
 
 /** What the sidebar shows until the user picks other sources. */
-export const DEFAULT_SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = ['chat', 'bot'];
+export const DEFAULT_SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = ['chat', 'channel', 'bot'];
 
 /**
  * Triggers that never show in the agent sidebar whatever sources are picked:

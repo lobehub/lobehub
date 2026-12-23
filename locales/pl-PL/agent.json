@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Twój obecny model korzysta z innego dostawcy. Wybierz model dostarczony przez LobeHub, a następnie włącz udostępnianie.",
   "share.settings.link.modelDisabledTitle": "Zmień dostawcę modelu, aby włączyć udostępnianie",
   "share.settings.link.offHint": "Udostępnianie jest wyłączone. Włącz je, aby uzyskać link, który możesz przekazać — wyłączenie go ponownie tylko je wstrzymuje, a ten sam link zostanie wznowiony, gdy ponownie je włączysz.",
-  "share.settings.link.publishDisabled": "Udostępnianie nie jest jeszcze dostępne na Twoim koncie. Nadal możesz wyłączyć udostępnienie, które już opublikowałeś.",
   "share.settings.link.slugError.invalid": "Używaj tylko małych liter, cyfr i myślników, i nie zaczynaj ani nie kończ myślnikiem.",
   "share.settings.link.slugError.reserved": "To słowo jest zarezerwowane. Wybierz inne.",
   "share.settings.link.slugError.taken": "Ten niestandardowy link jest już zajęty.",

@@ -1052,8 +1052,6 @@ export default {
   'share.settings.link.disableConfirmTitle': 'Turn off sharing?',
   'share.settings.link.offHint':
     'Sharing is off. Turn it on to get a link you can hand out — turning it off again only pauses it, and the same link resumes whenever you turn it back on.',
-  'share.settings.link.publishDisabled':
-    'Sharing is not available on your account yet. You can still turn off a share you already published.',
   'share.settings.link.modelDisabledTitle': 'Switch model providers to enable sharing',
   'share.settings.link.changeModel': 'Change model',
   'share.settings.modelRestriction.title':

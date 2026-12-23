@@ -18,7 +18,7 @@ import {
   place,
   RIM,
 } from './deviceParts';
-import { foldPose } from './foldPose';
+import { foldPose, type FoldSize } from './foldPose';
 import type { PictureShape } from './screenPicture';
 
 export type FoldableBody = DeviceBody & { fold: NonNullable<DeviceBody['fold']> };
@@ -37,8 +37,27 @@ const INNER_EDGE = 3;
 const TURNING_ROOM = 0.35;
 const HINGE_COVER = { depth: 2, width: 9 };
 
-const hingeLeft = (far: number, hinge: number): CornerRadii => [far, hinge, hinge, far];
+export const hingeLeft = (far: number, hinge: number): CornerRadii => [far, hinge, hinge, far];
 const hingeRight = (far: number, hinge: number): CornerRadii => [hinge, far, far, hinge];
+
+export interface HeldFoldable {
+  fold: number;
+  view: DeviceModel['view'];
+}
+
+/** Turns and centres `held` for a foldable of `size` opened by `angle` degrees. */
+export const holdFoldable = (
+  held: Group,
+  angle: number,
+  towardOuter: number,
+  { height, ...size }: FoldSize & { height: number },
+): HeldFoldable => {
+  const pose = foldPose(angle, towardOuter, size);
+  held.rotation.y = pose.yaw;
+  held.position.set(pose.x, 0, pose.z);
+  const front = Math.max(pose.front, size.halfWidth * TURNING_ROOM);
+  return { fold: pose.fold, view: { front, height, width: pose.width } };
+};
 
 /**
  * A foldable in points: two halves around a hinge on the y axis, the right one with the cameras and
@@ -220,16 +239,15 @@ export const buildFoldable = (body: FoldableBody, picture: Material): FoldableMo
       return shape;
     },
     pose: (angle, towardOuter) => {
-      const pose = foldPose(angle, towardOuter, { depth, halfWidth, spine: SPINE });
+      const pose = holdFoldable(held, angle, towardOuter, {
+        depth,
+        halfWidth,
+        height,
+        spine: SPINE,
+      });
       left.rotation.y = pose.fold;
       spine.rotation.y = pose.fold / 2;
-      held.rotation.y = pose.yaw;
-      held.position.set(pose.x, 0, pose.z);
-      view = {
-        front: Math.max(pose.front, halfWidth * TURNING_ROOM),
-        height,
-        width: pose.width,
-      };
+      view = pose.view;
     },
     showOn: (display) => {
       lit = display === 'inner' ? inner : [outer];

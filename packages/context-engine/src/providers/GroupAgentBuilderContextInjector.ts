@@ -249,7 +249,7 @@ const defaultFormatGroupContext = (context: GroupAgentBuilderContext): string =>
   }
 
   return `<current_group_context>
-<instruction>This is the current group's configuration context. Use this information when the user asks about or wants to modify group settings. Use inviteAgent/removeAgent to manage members, updatePrompt to modify the group's system prompt, or updateGroupConfig to set opening message and opening questions.</instruction>
+<instruction>This is the current group's configuration context. Use this information when the user asks about or wants to modify group settings. Use inviteAgent/removeAgent to manage members, updateGroupPrompt to modify the group's shared prompt, or updateGroup to set the title, avatar, opening message and opening questions.</instruction>
 ${parts.join('\n')}
 </current_group_context>`;
 };

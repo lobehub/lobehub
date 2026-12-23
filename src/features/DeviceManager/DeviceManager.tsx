@@ -51,6 +51,7 @@ import DeviceGrid from './DeviceGrid';
 import { getDeviceListBoundary } from './deviceListBoundary';
 import { DeviceGridSkeleton } from './Skeleton';
 import { useDeviceListFilter } from './useDeviceListFilter';
+import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
 const styles = createStaticStyles(({ css }) => ({
   // ─── Onboarding empty state ───
@@ -186,10 +187,15 @@ const styles = createStaticStyles(({ css }) => ({
     border-radius: 999px;
 
     font-size: ${cssVar.fontSizeSM};
+    font-variant-numeric: tabular-nums;
     font-weight: 500;
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  sectionCountFull: css`
+    color: ${cssVar.colorWarningText};
+    background: ${cssVar.colorWarningBg};
   `,
 }));
 
@@ -303,10 +309,10 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const { onConnect, onOpenDevice, scope } = props;
   const { t } = useTranslation('setting');
   const isWorkspace = scope === 'workspace';
-  // The `managed_cloud_device` flag gates only the entry that creates a managed
-  // device. Managed devices that already exist still list and open here.
+  // Only the entry that creates a managed device is a business feature. Managed
+  // devices that already exist still list and open here.
   const showManagedDeviceCreate = useServerConfigStore(
-    serverConfigSelectors.enableManagedCloudDevice,
+    serverConfigSelectors.enableBusinessFeatures,
   );
   const managedFeatured = useManagedDeviceFeatured(scope);
   const isManagedFeatured = showManagedDeviceCreate && managedFeatured;
@@ -342,6 +348,12 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // A persisted copy with no row for this scope is not proof the pool is
   // empty: wait for the server (or its error) before showing onboarding.
   const boundary = getDeviceListBoundary(deviceList, devices.length === 0);
+
+  // Preheat the own-device quota cache so opening the connect modal has zero
+  // layout jump, and surface a compact usage ratio on the own-devices tab/toolbar.
+  const { data: ownDeviceQuota } = useOwnDeviceQuota(isWorkspace ? 'workspace' : 'personal');
+  const ownQuotaFull = isOwnDeviceQuotaFull(ownDeviceQuota);
+  const hasOwnQuotaLimit = ownDeviceQuota?.limit !== null && ownDeviceQuota?.limit !== undefined;
 
   // The machine the user is on right now (desktop only) — personal pool only;
   // a workspace device is never "this machine" in the personal sense.
@@ -474,6 +486,18 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
 
   const isCurrent = (id: string) => !!currentDeviceId && id === currentDeviceId;
 
+  // Cloud / own tabs. Default to cloud when the user has any; an explicit pick
+  // sticks. With one kind only there is nothing to switch, so no tabs show.
+  const [pickedTab, setTab] = useState<DeviceTab>();
+  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
+  const activeTab: DeviceTab = !hasBothKinds
+    ? managedCount > 0
+      ? 'cloud'
+      : 'own'
+    : (pickedTab ?? 'cloud');
+  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
+  const showOwn = ownDevices.length > 0 && activeTab === 'own';
+
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
   const renderActions = (size?: 'small') => (
@@ -543,21 +567,14 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     </Flexbox>
   );
 
-  // Cloud / own tabs. Default to cloud when the user has any; an explicit pick
-  // sticks. With one kind only there is nothing to switch, so no tabs show.
-  const [pickedTab, setTab] = useState<DeviceTab>();
-  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
-  const activeTab: DeviceTab = !hasBothKinds
-    ? managedCount > 0
-      ? 'cloud'
-      : 'own'
-    : (pickedTab ?? 'cloud');
-  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
-  const showOwn = ownDevices.length > 0 && activeTab === 'own';
-
   // Both kinds exist: one tab each, so a long cloud list never pushes the own
   // devices off screen. The counts follow the search, so the user sees which
   // tab holds the matches.
+  const ownTabCountLabel =
+    !isSearching && hasOwnQuotaLimit
+      ? `${ownDeviceQuota.count}/${ownDeviceQuota.limit}`
+      : ownDevices.length;
+
   const tabs = hasBothKinds && (
     // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
     <div style={{ flex: '0 1 auto', maxWidth: '100%', minWidth: 0, overflowX: 'auto' }}>
@@ -580,10 +597,22 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
             key: 'own',
             label: (
-              <Flexbox horizontal align={'center'} gap={6}>
-                {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
-                <span className={styles.sectionCount}>{ownDevices.length}</span>
-              </Flexbox>
+              <Tooltip title={ownQuotaFull ? t('devices.ownQuota.pillFullHint') : undefined}>
+                <Flexbox horizontal align={'center'} gap={6}>
+                  {t(
+                    isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own',
+                  )}
+                  <span
+                    className={
+                      ownQuotaFull && !isSearching
+                        ? `${styles.sectionCount} ${styles.sectionCountFull}`
+                        : styles.sectionCount
+                    }
+                  >
+                    {ownTabCountLabel}
+                  </span>
+                </Flexbox>
+              </Tooltip>
             ),
           },
         ]}

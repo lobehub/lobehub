@@ -16,6 +16,7 @@ import {
   Clock3Icon,
   Copy,
   ExternalLink,
+  Folder,
   Hash,
   Maximize2,
   PencilLine,
@@ -52,6 +53,7 @@ import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 interface TopicInfoHeaderProps {
   authorName: string;
@@ -310,18 +312,6 @@ export const useMenu = ({ share }: UseMenuOptions = {}): {
         });
       }
 
-      if (isDesktop && workingDirectory) {
-        items.push({
-          icon: <Icon icon={Copy} />,
-          key: 'copyWorkingDirectory',
-          label: t('actions.copyWorkingDirectory', { ns: 'topic' }),
-          onClick: () => {
-            void navigator.clipboard.writeText(workingDirectory);
-            toast.success(t('actions.copyWorkingDirectorySuccess', { ns: 'topic' }));
-          },
-        });
-      }
-
       if (isDesktop && activeAgentId && !pathname.startsWith('/popup')) {
         items.push({
           icon: <Icon icon={ExternalLink} />,
@@ -333,16 +323,49 @@ export const useMenu = ({ share }: UseMenuOptions = {}): {
         });
       }
 
-      items.push(
+      const mobile = isMobileSurface();
+      const hasWorkingDirectoryCopy = isDesktop && Boolean(workingDirectory);
+      const groupCopy = !mobile && hasWorkingDirectoryCopy;
+      const copyItems: DropdownItem[] = [
         {
           icon: <Icon icon={Hash} />,
           key: 'copySessionId',
-          label: t('actions.copySessionId', { ns: 'topic' }),
+          label: groupCopy
+            ? t('actions.copyMenu.topicId', { ns: 'topic' })
+            : t('actions.copySessionId', { ns: 'topic' }),
           onClick: async () => {
             await copyToClipboard(topicId);
             toast.success(t('actions.copySessionIdSuccess', { ns: 'topic' }));
           },
         },
+        ...(hasWorkingDirectoryCopy && workingDirectory
+          ? [
+              {
+                icon: <Icon icon={Folder} />,
+                key: 'copyWorkingDirectory',
+                label: groupCopy
+                  ? t('actions.copyMenu.workingDirectory', { ns: 'topic' })
+                  : t('actions.copyWorkingDirectory', { ns: 'topic' }),
+                onClick: async () => {
+                  await copyToClipboard(workingDirectory);
+                  toast.success(t('actions.copyWorkingDirectorySuccess', { ns: 'topic' }));
+                },
+              },
+            ]
+          : []),
+      ];
+
+      items.push(
+        ...(groupCopy
+          ? [
+              {
+                children: copyItems,
+                icon: <Icon icon={Copy} />,
+                key: 'copy',
+                label: t('copy', { ns: 'common' }),
+              },
+            ]
+          : copyItems),
         ...(enableTopicBugReport && bugReportItem ? [bugReportItem] : []),
         { type: 'divider' as const },
       );

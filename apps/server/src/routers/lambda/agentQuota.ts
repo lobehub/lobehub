@@ -187,6 +187,7 @@ export const agentQuotaRouter = router({
   ingestSnapshot: quotaProcedure
     .input(
       z.object({
+        configDir: z.string().nullable().optional(),
         deviceId: z.string().optional(),
         extraUsage: z
           .object({
@@ -215,9 +216,13 @@ export const agentQuotaRouter = router({
       // raw gateway id would fail the uuid/foreign-key check and take the whole
       // ingest down with it, silently stranding the reading.
       const deviceRowId = await deviceRowIdOf(ctx, input.deviceId);
+      const trimmedConfigDir = input.configDir?.trim() || null;
 
       return ctx.quotaService.ingestSnapshot({
-        credentialRef: { origin: 'keychain' },
+        ...(input.configDir !== undefined && { configDir: trimmedConfigDir }),
+        credentialRef: trimmedConfigDir
+          ? { configDir: trimmedConfigDir, origin: 'config-dir' }
+          : { origin: 'keychain' },
         deviceId: deviceRowId,
         extraUsage: input.extraUsage,
         identity: input.identity,

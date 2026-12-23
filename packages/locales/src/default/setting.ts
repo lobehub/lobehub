@@ -557,6 +557,8 @@ export default {
   'permission.page.entry': 'Permissions',
   'permission.page.groupTransferDesc':
     'Hand this group to another workspace member. It moves to them once they accept.',
+  'permission.page.groupWorkingDirectoryPolicyDesc':
+    "Whether members can switch the working directory in this group's runs.",
   'permission.page.kbAccessibleWhenShared': 'Can access when shared',
   'permission.page.kbNoAccessWhenShared': 'No access when shared',
   'permission.page.libraryAccessLevelPrivateHint':
@@ -631,6 +633,16 @@ export default {
   'permission.page.visibilityCreatorOnlyDesc':
     'Only the creator can make a shared agent private again',
   'permission.page.visibilityDesc': 'Who in the workspace can see and use this agent',
+  'permission.page.workingDirectoryPolicyDesc':
+    'Whether members can switch the working directory in their own runs.',
+  'permission.page.workingDirectoryPolicyFixedDesc':
+    'Members can only run in the directory you set',
+  'permission.page.workingDirectoryPolicyMemberDesc':
+    'Members can pick their own working directory',
+  'permission.page.workingDirectoryPolicyNeedsFixedDevice':
+    'Fix the execution environment to a device first — a directory only exists on one machine.',
+  'permission.page.workingDirectoryPolicyUnset':
+    'Pick a working directory on the fixed device first, then you can fix it here.',
   'permission.saveNoEditPermission':
     'You have view-only access to this page, so your changes were not saved',
   'permission.updateError': 'Failed to update permission',
@@ -662,7 +674,8 @@ export default {
   // Heterogeneous agent CLI status (shown on agent profile page in integration mode)
   'heterogeneousStatus.account.label': 'Account',
   'heterogeneousStatus.apiMode.configureProvider': 'Go to provider settings',
-  'heterogeneousStatus.apiMode.localOnly': 'Available only for desktop local execution',
+  'heterogeneousStatus.apiMode.localOnly':
+    'API runs only in the desktop app on This computer. Other environments use Subscription.',
   'heterogeneousStatus.apiMode.defaultProvider': 'LobeHub',
   'heterogeneousStatus.apiMode.model': 'Model',
   'heterogeneousStatus.apiMode.modelPlaceholder': 'Select a model',
@@ -691,6 +704,8 @@ export default {
   'heterogeneousStatus.apiMode.serverDefault.unsupported':
     'The deployment provider does not expose a compatible model for this CLI.',
   'heterogeneousStatus.auth.api': 'API',
+  'heterogeneousStatus.auth.desc':
+    'Subscription uses the account signed in where it runs. API uses your provider’s key.',
   'heterogeneousStatus.auth.label': 'Auth method',
   'heterogeneousStatus.auth.subscription': 'Subscription',
   'heterogeneousStatus.command.edit': 'Edit command',
@@ -1022,6 +1037,38 @@ export default {
   'devices.empty.methodDesktop.title': 'Connect via desktop',
   'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
+  'devices.ownQuota.full': 'Limit reached: new devices will not connect.',
+  'devices.ownQuota.gate.cloudExemptHint':
+    'Cloud machines don’t count toward this limit; existing devices can still reconnect.',
+  'devices.ownQuota.gate.countBadge': '{{count}} / {{limit}}',
+  'devices.ownQuota.gate.desc':
+    'Your current plan includes up to {{limit}} own devices. Upgrade to connect more computers and unlock higher usage limits, or remove a device below to free a slot.',
+  'devices.ownQuota.gate.hiddenWorkspaceDevices':
+    '{{count}} more private device(s) belong to other members and can only be removed by their owner or a workspace admin.',
+  'devices.ownQuota.gate.overDesc':
+    'Your current plan includes up to {{limit}} own devices, and {{count}} are currently registered (existing devices stay connected). Upgrade to add more computers right away, or remove {{removeCount}} devices below to free a slot.',
+  'devices.ownQuota.gate.reconnectHint':
+    'Reconnecting or adding CLI on an already-registered computer does not use a new slot. Brand-new computers will be refused until a slot is available.',
+  'devices.ownQuota.gate.reconnectToggle':
+    'Already in the list? Reconnect or set up CLI on an existing device',
+  'devices.ownQuota.gate.removeHeading': 'Or remove a device you no longer use',
+  'devices.ownQuota.gate.removeManyHeading': 'Or remove {{removeCount}} devices to free a slot',
+  'devices.ownQuota.gate.slotFreed':
+    'Slot available ({{count}} / {{limit}}). You can connect your new device now.',
+  'devices.ownQuota.gate.title': 'Device limit reached',
+  'devices.ownQuota.gate.workspaceDesc':
+    'This workspace plan includes up to {{limit}} own devices. Upgrade the workspace plan to connect more machines, or remove an unused device below to free a slot.',
+  'devices.ownQuota.gate.workspaceOverDesc':
+    'This workspace plan includes up to {{limit}} own devices, and {{count}} are currently registered (existing devices stay connected). Upgrade the workspace plan to add more right away, or remove {{removeCount}} devices below to free a slot.',
+  'devices.ownQuota.gate.workspaceTitle': 'Workspace device limit reached',
+  'devices.ownQuota.pillFullHint':
+    'Device limit reached. Upgrade your plan or remove an unused device to free a slot.',
+  'devices.ownQuota.usage': 'Your devices: {{count}} of {{limit}}',
+  'devices.ownQuota.workspaceUsage': 'Workspace devices: {{count}} of {{limit}}',
+  'devices.errors.ownDeviceLimitReached':
+    'Your plan allows {{limit}} devices and all are in use. Remove a device you no longer use, or upgrade your plan.',
+  'devices.errors.workspaceDeviceLimitReached':
+    "This workspace's plan allows {{limit}} devices and all are in use. Remove a device from the workspace, or upgrade the workspace plan.",
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',
@@ -1115,7 +1162,7 @@ export default {
   'devices.managed.create.custom.memoryLabel': 'Memory',
   'devices.managed.create.custom.memoryValue': '{{gib}} GiB',
   'devices.managed.create.desc':
-    'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
+    'A cloud computer for your agents—tasks keep running even when your laptop is closed. Files persist, and it sleeps at no cost when idle and wakes when needed.',
   'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
     'Only workspace members who can add devices can create a cloud machine.',
@@ -1692,8 +1739,6 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
-  'settingAgent.driver.title': 'Driver',
-  'settingAgent.engine.desc': 'What runs this agent, and where it works.',
   'settingAgent.engine.heteroHint':
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',
@@ -1703,9 +1748,7 @@ export default {
   'settingAgent.heteroDefaults.title': 'Default model and reasoning',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
-  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
   'settingAgent.envPage.modes.cloud.title': 'Cloud machine',
-  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
   'settingAgent.envPage.modes.cloud.desc':
     'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
   'settingAgent.envPage.modes.sandbox.title': 'Cloud sandbox',
@@ -1715,49 +1758,64 @@ export default {
   'settingAgent.envPage.modes.device.title': 'My devices',
   'settingAgent.envPage.modes.device.desc':
     'Runs on your own computer. Pauses when offline or asleep.',
-  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
-  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
-  'settingAgent.envPage.cloud.createAction': 'Create cloud machine',
-  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated cloud machine',
-  'settingAgent.envPage.cloud.emptyDesc':
-    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
-  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
-  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
-  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
-  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
-  'settingAgent.envPage.cloud.manageDetail': 'Manage',
-  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
-  'settingAgent.envPage.cloud.sleepingNote':
-    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
-  'settingAgent.envPage.device.listTitle': 'Select a connected device',
+  'settingAgent.envPage.configDir.codingPlanHint':
+    'Credentials are injected by your Coding Plan; this directory stores sessions and settings.',
+  'settingAgent.envPage.configDir.defaultTag': 'Default',
+  'settingAgent.envPage.configDir.edit': 'Edit',
+  'settingAgent.envPage.configDir.editHint':
+    "Leave empty or enter {{defaultPath}} to use the device's default profile directory.",
+  'settingAgent.envPage.configDir.resetDefault': 'Reset to default',
+  'settingAgent.envPage.configDir.title': 'Config directory',
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
+  'settingAgent.envPage.envVars.add': 'Add variable',
+  'settingAgent.envPage.envVars.count': '{{count}} vars',
+  'settingAgent.envPage.envVars.countWithReadonly': '{{count}} vars · {{readonlyCount}} read-only',
+  'settingAgent.envPage.envVars.effectOnNextRun': 'Takes effect on the next run',
+  'settingAgent.envPage.envVars.emptyCount': 'None',
+  'settingAgent.envPage.envVars.errorEmptyKey': 'Variable name is required',
+  'settingAgent.envPage.envVars.errorEmptyValue': 'Value is required',
+  'settingAgent.envPage.envVars.errorInvalidKey':
+    'Use letters, numbers, and underscores only (must not start with a number)',
+  'settingAgent.envPage.envVars.errorManagedByPlan':
+    '{{key}} is injected by the Coding Plan and cannot be edited here',
+  'settingAgent.envPage.envVars.errorReservedKey':
+    '{{key}} is reserved by the runtime and cannot be overridden',
+  'settingAgent.envPage.envVars.errorUseConfigDir':
+    'Configure {{key}} in the Config directory row above',
+  'settingAgent.envPage.envVars.hideValue': 'Hide value',
+  'settingAgent.envPage.envVars.injectedByPlan': 'Managed by Coding Plan',
+  'settingAgent.envPage.envVars.keyPlaceholder': 'KEY',
+  'settingAgent.envPage.envVars.planProvided': 'Provided by plan',
+  'settingAgent.envPage.envVars.secretTag': 'Secret',
+  'settingAgent.envPage.envVars.showValue': 'Show value',
+  'settingAgent.envPage.envVars.title': 'Environment variables',
+  'settingAgent.envPage.envVars.valuePlaceholder': 'Value',
+  'settingAgent.envPage.deviceDetail': 'Device details',
+  'settingAgent.envPage.deviceOffline':
+    '{{device}} is offline. New topics can’t run until it reconnects.',
+  'settingAgent.envPage.envVars.collapse': 'Hide',
+  'settingAgent.envPage.envVars.expand': 'View',
+  'settingAgent.envPage.policyAction': 'Permissions',
+  'settingAgent.envPage.policyHint': 'Whether members can change this is set in',
+  'settingAgent.envPage.resetToDefault': 'Use workspace default',
+  'settingAgent.envPage.row.selfDesc': 'Affects only you',
+  'settingAgent.envPage.row.singleTitle': 'Runs on',
+  'settingAgent.envPage.row.workspaceDesc': 'For all members',
+  'settingAgent.envPage.runtime.desc': 'Kept when you switch devices',
+  'settingAgent.envPage.runtime.descShared': 'Shared by all members, kept when you switch devices',
+  'settingAgent.envPage.runtime.title': '{{name}} runtime',
+  'settingAgent.envPage.saved': 'New topics will run on {{name}}',
+  'settingAgent.envPage.savedFollow': 'Now following the workspace default',
+  'settingAgent.envPage.undo': 'Undo',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
-  'settingAgent.envScope.banner.managerFixed':
-    'Fixed for everyone: members can’t change it, and nobody can pick their own.',
-  'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
-  'settingAgent.envScope.banner.self':
-    'Only your runs change. Everyone else stays on the workspace default ({{name}}).',
-  'settingAgent.envScope.banner.workspace':
-    'You’re editing the workspace default. It applies to every member who hasn’t picked Only me.',
-  'settingAgent.envScope.banner.workspaceOwnPick':
-    'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
-  'settingAgent.envScope.banner.workspaceReadOnly':
-    'Admins set this for everyone. Pick your own under Only me.',
-  'settingAgent.envScope.followDefault.desc':
-    'Now {{name}}. Follows the workspace default when it changes.',
+  'settingAgent.envPage.workingDirectory.desc':
+    'Folder where new conversations start on this device. Each conversation can still switch folders on its own.',
+  'settingAgent.envPage.workingDirectory.title': 'Default working directory',
   'settingAgent.envScope.followDefault.title': 'Same as workspace default',
-  'settingAgent.envScope.memberPolicy.off':
-    'Everyone runs on the default and only admins can change it. Only me picks are paused and come back when you turn this on.',
-  'settingAgent.envScope.memberPolicy.on':
-    'Members can change the workspace default, or pick their own under Only me.',
-  'settingAgent.envScope.memberPolicy.title': 'Members can change the environment',
   'settingAgent.envScope.privateOwner':
     'Only you use this agent for now. Once it’s published, this becomes the workspace default. If you picked this computer, it stays your Only me choice.',
-  'settingAgent.envScope.runsOn': 'Your new topics run on',
-  'settingAgent.envScope.source.default': 'Workspace default',
   'settingAgent.envScope.source.fixed': 'Fixed by admins',
-  'settingAgent.envScope.source.self': 'Only me',
   'settingAgent.envScope.tab.self': 'Only me',
   'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
@@ -1813,6 +1871,7 @@ export default {
     'Private device: only you can reach it. Pick it under Only me',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
+  'settingAgent.workingDirectoryPolicy.title': 'Working directory',
   'settingAgent.device.label': 'Device',
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':
@@ -5999,8 +6058,12 @@ When I am ___, I need ___
   'taskLabels.form.saveFailedRetry': "Couldn't save the label. Check your network and try again.",
   'workspace.billing.paymentMethods.portalFailedRetry':
     "Couldn't open the billing portal. Check your network and try again.",
+  'workspace.billingPage.billing.changeAuthenticationRequired':
+    "Your bank needs to verify this payment, which can't be done here, so this change wasn't applied. Update your payment method and try again.",
   'workspace.billingPage.billing.changeFailedRetry':
-    "Couldn't update the subscription. Check your connection and try again.",
+    "Couldn't update the subscription. Try again later.",
+  'workspace.billingPage.billing.changePaymentDeclined':
+    "Payment failed, so this change wasn't applied. Check your balance or update your payment method, then try again.",
   'workspace.billingPage.billing.keepPlanSuccess':
     'Plan cancellation undone. Your plan will renew normally.',
   'workspace.billingPage.billing.manage.cancelPlanItem': 'Cancel plan',

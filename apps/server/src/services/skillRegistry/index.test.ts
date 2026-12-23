@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { eq } from 'drizzle-orm';
 import { sha256 } from 'js-sha256';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +9,7 @@ import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import {
   agents,
   agentSkills,
+  agentSkillVersions,
   globalFiles,
   users,
   workspaceMembers,
@@ -419,6 +421,36 @@ describe('SkillRegistryService', () => {
         service().rollbackAgentSkill({ agentId, baseVersion: 3, skillId: v1.id, toVersion: 9 }),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
+  });
+
+  it('releases the packages of the versions an update and a rollback drop', async () => {
+    const release = vi.spyOn(skillRegistryStorage, 'releaseZips').mockResolvedValue();
+    const v1 = await createBom();
+    // 99 more versions, each sharing the current package.
+    await serverDB.insert(agentSkillVersions).values(
+      Array.from({ length: 99 }, (_, index) => ({
+        content: v1.content ?? '',
+        manifest: v1.manifest,
+        resources: v1.resources,
+        skillId: v1.id,
+        userId,
+        version: index + 2,
+        zipFileHash: v1.zipFileHash,
+      })),
+    );
+    await serverDB.update(agentSkills).set({ latestVersion: 100 }).where(eq(agentSkills.id, v1.id));
+
+    await service().updateAgentSkill({ agentId, body: 'v101', target: { id: v1.id } });
+    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [v1.zipFileHash]);
+
+    release.mockClear();
+    await service().rollbackAgentSkill({
+      agentId,
+      baseVersion: 101,
+      skillId: v1.id,
+      toVersion: 50,
+    });
+    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [v1.zipFileHash]);
   });
 
   describe('in a workspace', () => {

@@ -9,12 +9,13 @@ export const toWindowEntries = (windows: MacWindow[]): StreamWindowEntry[] =>
 
 /**
  * The capture size for a window: its points at the main display's backing scale, fitted to the
- * viewer's screen and 4K like the display.
+ * viewer's screen, 4K and the viewer's chosen resolution like the display.
  */
 export const fitWindowSize = (
   frame: ScreenFrame,
   display: Pick<MainDisplay, 'pixelWidth' | 'width'>,
   viewport?: { height: number; width: number },
+  maxShortSide?: number,
 ) => {
   const scale = display.width > 0 ? display.pixelWidth / display.width : 1;
   return fitDisplaySize(
@@ -23,6 +24,7 @@ export const fitWindowSize = (
       pixelWidth: Math.max(2, Math.round(frame.width * scale)),
     },
     viewport,
+    maxShortSide,
   );
 };
 

@@ -531,6 +531,19 @@ describe('gatherContextFacts', () => {
       expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('lobe-agent-builder');
     });
 
+    it('leaves tools gated off for the user out of the plugin catalog', async () => {
+      const catalog = async (gated: string[]) =>
+        (
+          await gatherContextFacts(request({ enabledToolIds: ['lobe-agent-management'] }), {
+            listGatedToolIds: async () => gated,
+          })
+        ).step.agentManagementContext!.availablePlugins!.map((p) => p.identifier);
+
+      const all = await catalog([]);
+      const gated = all[0];
+      expect(await catalog([gated])).toEqual(all.filter((id) => id !== gated));
+    });
+
     // Regression: providers came in database order and only five were kept, so a
     // user with old rows for aihubmix/azure/bedrock/... never saw LobeHub, and the
     // builder created agents on a provider the workspace had no key for.

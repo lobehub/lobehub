@@ -85,6 +85,27 @@ describe('StreamingSessionManager', () => {
       ]);
     });
 
+    it('starts only the session asked for it through the relay', () => {
+      const relayed = manager.openViewer('mac', { relayOnly: true });
+      const direct = manager.openViewer('mini');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        sessionId: relayed.sessionId,
+      });
+      gateway.deliver({
+        fromDeviceId: 'mini',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        sessionId: direct.sessionId,
+      });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, relayOnly: true, role: 'viewer', type: 'start' },
+      ]);
+      expect(hosts[1].commands).toEqual([{ iceServers: ICE, role: 'viewer', type: 'start' }]);
+    });
+
     it('forwards its own answer and candidates to the publisher', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });

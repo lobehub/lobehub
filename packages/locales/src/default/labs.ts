@@ -54,6 +54,11 @@ export default {
   'features.taskVerify.desc':
     'Add an Acceptance section to the task detail: describe acceptance in one sentence and let AI generate editable verify criteria.',
   'features.taskVerify.title': 'Acceptance',
+  'features.nightlyReview.desc':
+    'Each night, agents look back at the day and save tool workflows they repeated across conversations as skills. On by default.',
+  'features.nightlyReview.note':
+    'Model calls run only on days with a repeated workflow and use a little quota. Each night covers up to 50 conversations.',
+  'features.nightlyReview.title': 'Nightly review',
   'features.selfLearning.desc':
     'Agents learn from your conversations in the background and review their day each night. See the results under Memory → Self-evolving.',
   'features.selfLearning.note':

@@ -1,3 +1,4 @@
+import { sha256 } from 'js-sha256';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SkillResourceService } from './resource';
@@ -8,6 +9,7 @@ const mockGetFileContentByHash = vi.fn().mockResolvedValue('file content');
 const mockGetFileByteArrayByHash = vi
   .fn()
   .mockResolvedValue(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+const mockIsContentStored = vi.fn().mockResolvedValue(false);
 const mockUploadBuffer = vi.fn().mockResolvedValue({ key: 'mock-key' });
 
 // Mock FileService only (no longer need FileModel)
@@ -17,6 +19,7 @@ vi.mock('@/server/services/file', () => ({
       createGlobalFile: mockCreateGlobalFile,
       getFileByteArrayByHash: mockGetFileByteArrayByHash,
       getFileContentByHash: mockGetFileContentByHash,
+      isContentStored: mockIsContentStored,
       uploadBuffer: mockUploadBuffer,
     };
   }),
@@ -206,6 +209,29 @@ describe('SkillResourceService', () => {
       expect(result['pkg/__init__.py'].fileHash).toBe(result['pkg/sub/__init__.py'].fileHash);
       expect(result['pkg/sub/__init__.py'].size).toBe(0);
       expect(result['pkg/main.py'].fileHash).not.toBe(result['pkg/__init__.py'].fileHash);
+    });
+
+    it('uploads only the content no version stored before', async () => {
+      const kept = Buffer.from('unchanged rules');
+      mockUploadBuffer.mockClear();
+      mockCreateGlobalFile.mockClear();
+      mockIsContentStored.mockImplementation(async (hash) => hash === sha256(kept));
+      const service = new SkillResourceService({} as any, 'user-1');
+
+      const result = await service.storeResources(
+        'zip-next',
+        new Map([
+          ['learnings/LOG.md', Buffer.from('tick 2')],
+          ['references/rules.md', kept],
+        ]),
+      );
+      mockIsContentStored.mockResolvedValue(false);
+
+      expect(mockUploadBuffer.mock.calls.map(([key]) => key)).toEqual([
+        'skills/source_files/zip-next/learnings/LOG.md',
+      ]);
+      expect(mockCreateGlobalFile).toHaveBeenCalledTimes(1);
+      expect(result['references/rules.md']).toEqual({ fileHash: sha256(kept), size: kept.length });
     });
 
     it('should pass correct metadata to createGlobalFile', async () => {

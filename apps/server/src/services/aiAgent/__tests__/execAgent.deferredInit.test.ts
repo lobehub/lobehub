@@ -369,9 +369,8 @@ describe('AiAgentService.runDeferredInit - parity with the send path', () => {
     expect(run.deferred.state.messages).toEqual(throughRedis(run.created.initialMessages));
   });
 
-  describe('a send inside the rollout', () => {
+  describe('a plain send on the queue runtime', () => {
     beforeEach(() => {
-      mockFeatureFlags.mockResolvedValue({ enableDeferredInit: true });
       mockAppEnv.enableQueueAgentRuntime = true;
     });
 

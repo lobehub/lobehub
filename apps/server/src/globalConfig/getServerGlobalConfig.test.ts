@@ -19,6 +19,7 @@ interface MockGlobalConfigOptions {
   agentGatewayProtocol?: number;
   agentGatewayUrl?: string;
   appUrl?: string;
+  edgeUrl?: string;
   enableAgentGateway?: boolean;
   enablePageCollab?: boolean;
   enableWorkspacePageCollab?: boolean;
@@ -50,6 +51,7 @@ const mockGlobalConfigDependencies = (
         : { AGENT_GATEWAY_PROTOCOL: options.agentGatewayProtocol }),
       ...(options.agentGatewayUrl ? { AGENT_GATEWAY_URL: options.agentGatewayUrl } : {}),
       ...(options.appUrl ? { APP_URL: options.appUrl } : {}),
+      ...(options.edgeUrl ? { EDGE_URL: options.edgeUrl } : {}),
       ...(options.lobehubUrl ? { LOBEHUB_URL: options.lobehubUrl } : {}),
       ...(options.enableAgentGateway === undefined
         ? {}
@@ -339,6 +341,21 @@ describe('getServerGlobalConfig', () => {
       loadServerConfig(false, { lobehubUrl: 'https://files.example.com/' }),
     ).resolves.toHaveProperty('fileLinkOrigin', 'https://files.example.com');
     await expect(loadServerConfig(false)).resolves.not.toHaveProperty('fileLinkOrigin');
+  });
+
+  it('should expose the EDGE_URL origin ahead of LOBEHUB_URL', async () => {
+    await expect(
+      loadServerConfig(false, {
+        edgeUrl: 'https://edge.example.com',
+        lobehubUrl: 'https://files.example.com',
+      }),
+    ).resolves.toHaveProperty('fileLinkOrigin', 'https://edge.example.com');
+  });
+
+  it('should not expose an origin when LOBEHUB_URL carries a path, which an origin cannot express', async () => {
+    await expect(
+      loadServerConfig(false, { lobehubUrl: 'https://cdn.example.com/lobehub' }),
+    ).resolves.not.toHaveProperty('fileLinkOrigin');
   });
 
   it('should omit the OIDC issuer when APP_URL is not configured', async () => {

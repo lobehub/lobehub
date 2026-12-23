@@ -45,6 +45,8 @@ import {
   users,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { notDeletedFromAgentSpace } from '../../utils/agentSpaceOwnership';
+import { notAgentShareDocument } from '../../utils/documentVisibility';
 import { buildDocumentCategoryFilter, buildFileCategoryFilter } from '../../utils/fileTypeCategory';
 import { notAgentShareFile, ownChatAttachment } from '../../utils/fileVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
@@ -411,7 +413,9 @@ export class KnowledgeRepo {
       notAgentShareFile(f.metadata),
     );
 
-  private documentScope = () => buildWorkspaceWhere(this.scope(), d);
+  /** Ownership, minus what an Agent Share visitor produced: that belongs to the visitor. */
+  private documentScope = () =>
+    and(buildWorkspaceWhere(this.scope(), d), notAgentShareDocument(d.metadata));
 
   /**
    * `has_children` for one arm. It depends on the caller's scope, so it can't
@@ -637,6 +641,7 @@ export class KnowledgeRepo {
         knowledgeBaseId
           ? sql`NOT (${d.filename} IS NOT DISTINCT FROM ${AGENT_TOOL_RESULTS_DIR_NAME} AND ${inArray(d.sourceType, [...AGENT_ARTIFACT_SOURCE_TYPES])})`
           : undefined,
+        knowledgeBaseId ? notDeletedFromAgentSpace(this.db, d) : undefined,
         !knowledgeBaseId && excludeKnowledgeBaseIds?.length
           ? or(isNull(d.knowledgeBaseId), notInArray(d.knowledgeBaseId, excludeKnowledgeBaseIds))
           : undefined,

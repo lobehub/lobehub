@@ -779,6 +779,11 @@ export interface ChannelListItem {
    * Channel list. Personal: other members never see it.
    */
   pinnedAt?: Date | null;
+  /**
+   * Server-computed: the Channel its project started with (`metadata.projectDefault`). Set by the
+   * Channel list; absent on older payloads and on default Channels from before the mark.
+   */
+  projectDefault?: boolean;
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**

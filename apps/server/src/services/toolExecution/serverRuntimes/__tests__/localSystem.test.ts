@@ -288,6 +288,27 @@ describe('localSystemRuntime', () => {
       });
     };
 
+    it('refuses a home-wide search before it reaches the device', async () => {
+      const proxy = buildProxy(undefined);
+      const result = await proxy[LocalSystemApiName.runCommand]({
+        command: 'find ~ -maxdepth 6 -name ".vercel" -type d',
+        timeout: 120_000,
+      });
+
+      expect(mockExecuteToolCall).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ error: { code: 'UNBOUNDED_SEARCH' }, success: false });
+      expect(result.content).toContain('ask the user which directory to use');
+    });
+
+    it('lets a search scoped to the bound directory through', async () => {
+      const proxy = buildProxy('/Users/me/repo');
+      await proxy[LocalSystemApiName.runCommand]({
+        command: 'grep -rn --exclude-dir={node_modules,.git} "vercel env" .',
+      });
+
+      expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
+    });
+
     it('injects cwd into runCommand when the model omits it', async () => {
       const proxy = buildProxy('/Users/me/repo');
       await proxy[LocalSystemApiName.runCommand]({ command: 'git status' });

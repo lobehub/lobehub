@@ -105,6 +105,7 @@ export class SourceManager {
     this.sentPhones = JSON.stringify(android);
     this.deps.sendControl({
       display: this.deps.display(),
+      quality: true,
       simulators: simulators.list,
       ...('reason' in simulators && { simulatorsUnavailableReason: simulators.reason }),
       ...(android && { android: android.list }),

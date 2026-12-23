@@ -4,7 +4,11 @@ import {
   type ContextMemoryItemSchema,
   type PreferenceMemoryItemSchema,
   type RemoveIdentityActionSchema,
+  type RemoveMemoryAction,
+  type UpdateActivityToolParsed,
+  type UpdateContextToolParsed,
   type UpdateIdentityToolInputSchema,
+  type UpdatePreferenceToolParsed,
 } from '@lobechat/memory-user-memory/schemas';
 import {
   type ActivityListParams,
@@ -18,11 +22,17 @@ import {
   type LayersEnum,
   type QueryTaxonomyOptionsParams,
   type QueryTaxonomyOptionsResult,
+  type RemoveActivityMemoryResult,
+  type RemoveContextMemoryResult,
   type RemoveIdentityMemoryResult,
+  type RemovePreferenceMemoryResult,
   type SearchMemoryParams,
   type SearchMemoryResult,
   type TypesEnum,
+  type UpdateActivityMemoryResult,
+  type UpdateContextMemoryResult,
   type UpdateIdentityMemoryResult,
+  type UpdatePreferenceMemoryResult,
 } from '@lobechat/types';
 import { type z } from 'zod';
 
@@ -140,6 +150,40 @@ class UserMemoryService {
     params: z.output<typeof UpdateIdentityToolInputSchema>,
   ): Promise<UpdateIdentityMemoryResult> => {
     return lambdaClient.userMemories.toolUpdateIdentityMemory.mutate(params);
+  };
+
+  updateContextMemory = async (
+    params: UpdateContextToolParsed,
+  ): Promise<UpdateContextMemoryResult> => {
+    return lambdaClient.userMemories.toolUpdateContextMemory.mutate(params);
+  };
+
+  removeContextMemory = async (params: RemoveMemoryAction): Promise<RemoveContextMemoryResult> => {
+    return lambdaClient.userMemories.toolRemoveContextMemory.mutate(params);
+  };
+
+  updatePreferenceMemory = async (
+    params: UpdatePreferenceToolParsed,
+  ): Promise<UpdatePreferenceMemoryResult> => {
+    return lambdaClient.userMemories.toolUpdatePreferenceMemory.mutate(params);
+  };
+
+  removePreferenceMemory = async (
+    params: RemoveMemoryAction,
+  ): Promise<RemovePreferenceMemoryResult> => {
+    return lambdaClient.userMemories.toolRemovePreferenceMemory.mutate(params);
+  };
+
+  updateActivityMemory = async (
+    params: UpdateActivityToolParsed,
+  ): Promise<UpdateActivityMemoryResult> => {
+    return lambdaClient.userMemories.toolUpdateActivityMemory.mutate(params);
+  };
+
+  removeActivityMemory = async (
+    params: RemoveMemoryAction,
+  ): Promise<RemoveActivityMemoryResult> => {
+    return lambdaClient.userMemories.toolRemoveActivityMemory.mutate(params);
   };
 }
 

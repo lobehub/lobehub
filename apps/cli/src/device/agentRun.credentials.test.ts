@@ -108,6 +108,37 @@ describe('spawnHeteroAgentRun with an installed agent credential', () => {
     expect(env).not.toHaveProperty('ANTHROPIC_BASE_URL');
   });
 
+  it('drops agent-configured env that would outrank the installed Claude Code token', async () => {
+    await installClaude('2026-07-01T00:00:00.000Z');
+
+    const env = await spawnedEnv({
+      ...baseParams,
+      agentEnv: {
+        ANTHROPIC_API_KEY: 'sk-agent-api-key',
+        ANTHROPIC_BASE_URL: 'https://proxy.example.com',
+        CLAUDE_CODE_USE_BEDROCK: '1',
+        DISABLE_TELEMETRY: '1',
+      },
+      agentType: 'claude-code',
+    });
+
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN);
+    expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(env).not.toHaveProperty('ANTHROPIC_BASE_URL');
+    expect(env).not.toHaveProperty('CLAUDE_CODE_USE_BEDROCK');
+    expect(env.DISABLE_TELEMETRY).toBe('1');
+  });
+
+  it('keeps the agent-configured API key when no credential is selected', async () => {
+    const env = await spawnedEnv({
+      ...baseParams,
+      agentEnv: { ANTHROPIC_API_KEY: 'sk-agent-api-key' },
+      agentType: 'claude-code',
+    });
+
+    expect(env.ANTHROPIC_API_KEY).toBe('sk-agent-api-key');
+  });
+
   it('wins over Claude Code account routing, even a pin the device lacks', async () => {
     await installClaude('2026-07-01T00:00:00.000Z');
 
@@ -154,7 +185,11 @@ describe('spawnHeteroAgentRun with an installed agent credential', () => {
     vi.stubEnv('CODEX_API_KEY', 'sk-local');
     vi.stubEnv('OPENAI_API_KEY', 'sk-openai-local');
 
-    const env = await spawnedEnv({ ...baseParams, agentType: 'codex' });
+    const env = await spawnedEnv({
+      ...baseParams,
+      agentEnv: { CODEX_API_KEY: 'sk-agent', OPENAI_API_KEY: 'sk-openai-agent' },
+      agentType: 'codex',
+    });
 
     expect(env.CODEX_HOME).toBe(path.join(credentialRoot.dir, 'codex', 'home'));
     expect(env).not.toHaveProperty('CODEX_API_KEY');

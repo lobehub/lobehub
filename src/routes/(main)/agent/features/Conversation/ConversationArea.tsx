@@ -19,6 +19,7 @@ import { VLIST_CLASS_NAME } from '@/features/Conversation/ChatList/constants';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
+import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
@@ -35,15 +36,17 @@ import { useTopicRunEvents } from '@/hooks/useTopicRunEvents';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { threadSelectors, topicSelectors } from '@/store/chat/selectors';
+import { operationSelectors, threadSelectors, topicSelectors } from '@/store/chat/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import ExposeMainEditor from './ExposeMainEditor';
 import HeterogeneousChatInput from './HeterogeneousChatInput';
 import MainChatInput from './MainChatInput';
 import MessageFromUrl from './MainChatInput/MessageFromUrl';
+import SkillCaptureBar from './SkillCaptureBar';
 import ThreadHydration from './ThreadHydration';
 import { useActionsBarConfig } from './useActionsBarConfig';
+import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 
 const FLOATING_HEADER_SPACE = 44;
 
@@ -139,6 +142,21 @@ const Conversation = memo(() => {
       : undefined,
   );
   useGatewayReconnect(context.topicId, runningOperation, context.agentId);
+
+  // The "Save as skill" entry belongs to a finished main-line run of a LobeHub agent (a CLI
+  // agent's tools are not LobeHub skills); it is re-checked each time a reply finishes.
+  const isGenerating = useChatStore(operationSelectors.isAgentRuntimeRunningByContext(context));
+  const skillCapture = useSkillCaptureSuggestion({
+    agentId: context.agentId,
+    enabled:
+      !isGenerating &&
+      !runningOperation &&
+      !isSubagentThread &&
+      !isHeterogeneousAgent &&
+      !context.threadId,
+    topicId: context.topicId,
+  });
+
   // A run started on another device pushes here, so it streams without a refetch.
   useTopicRunEvents(context.topicId, context.agentId);
 
@@ -170,6 +188,10 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const { reportActivity } = useConversationManagedDeviceKeepAlive({
+    agentId: context.agentId,
+    topicId: context.topicId,
+  });
 
   const hooks = useMemo(
     () =>
@@ -200,6 +222,9 @@ const Conversation = memo(() => {
             overflowY: 'auto',
             position: 'relative',
           }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+          onWheelCapture={reportActivity}
         >
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={context.agentId} topicId={context.topicId} />
@@ -211,7 +236,14 @@ const Conversation = memo(() => {
                 messageDeepLink={messageDeepLink}
                 welcome={<AgentHome />}
                 footerSlot={
-                  isSubagentThread ? (
+                  skillCapture.suggestion ? (
+                    <SkillCaptureBar
+                      agentId={context.agentId!}
+                      mutate={skillCapture.mutate}
+                      suggestion={skillCapture.suggestion}
+                      topicId={context.topicId!}
+                    />
+                  ) : isSubagentThread ? (
                     <Flexbox
                       horizontal
                       align={'center'}
@@ -237,11 +269,17 @@ const Conversation = memo(() => {
         </Flexbox>
       </SplitDropZone>
       {!isSubagentThread && !topicPending && (
-        <MessageForwardFooter>
-          <div ref={composerRef} style={{ flex: 'none' }}>
-            {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
-          </div>
-        </MessageForwardFooter>
+        <div
+          style={{ display: 'contents' }}
+          onKeyDownCapture={reportActivity}
+          onPointerDownCapture={reportActivity}
+        >
+          <MessageForwardFooter>
+            <div ref={composerRef} style={{ flex: 'none' }}>
+              {isHeterogeneousAgent ? <HeterogeneousChatInput /> : <MainChatInput />}
+            </div>
+          </MessageForwardFooter>
+        </div>
       )}
       {topicPending && (
         <Flexbox horizontal align={'center'} justify={'center'} paddingBlock={6} paddingInline={16}>

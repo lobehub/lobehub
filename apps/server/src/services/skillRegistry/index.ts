@@ -430,13 +430,16 @@ export class SkillRegistryService {
         name: target.name,
       });
 
+      const droppedZips: string[] = [];
       const result = await this.model.publishVersion(target.id, latest, {
         ...pkg,
+        droppedZips,
         note: params.note,
         origin: params.origin,
       });
       if (result !== 'stale') {
         if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);
+        await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
         return result;
       }
 
@@ -509,9 +512,11 @@ export class SkillRegistryService {
         `Skill "${skill.name}" has no version ${params.toVersion}.`,
       );
 
+    const droppedZips: string[] = [];
     const result = await this.model.publishVersion(skill.id, params.baseVersion, {
       content: target.content,
       description: target.manifest?.description ?? skill.description,
+      droppedZips,
       manifest: target.manifest,
       note: params.note ?? `Rolled back to version ${params.toVersion}.`,
       origin: { fromVersion: params.toVersion, kind: 'rollback' },
@@ -524,6 +529,7 @@ export class SkillRegistryService {
         `Skill "${skill.name}" changed after version ${params.baseVersion}; it was not rolled back.`,
       );
     if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
+    await skillRegistryStorage.releaseZips(this.owner(), droppedZips);
     return result;
   };
 

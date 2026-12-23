@@ -210,7 +210,7 @@ describe.skipIf(process.platform === 'win32')(
       const relay = await startMockExecRelay();
       try {
         relay.setOnOpen((msg) => {
-          handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [tmp]);
+          void handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [tmp]);
         });
 
         const bridge = await createExecSocketBridge({

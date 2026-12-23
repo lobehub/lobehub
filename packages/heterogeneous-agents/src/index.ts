@@ -82,6 +82,12 @@ export {
   usesHeterogeneousAgentSystemRole,
   usesHeterogeneousSessionInitialModel,
 } from './config';
+export {
+  DEVICE_AGENT_ENV_INTERNAL_KEYS,
+  isBlockedDeviceAgentEnvKey,
+  isSecretEnvKey,
+  sanitizeDeviceAgentEnv,
+} from './deviceAgentEnv';
 export type {
   HeteroErrorAttribution,
   HeteroErrorCategory,

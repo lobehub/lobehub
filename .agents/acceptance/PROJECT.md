@@ -116,8 +116,7 @@ stale standalone install: a recently added workspace package fails to resolve â€
 
 - **Env / port resolution:** `.agents/acceptance/scripts/test-env.sh` is the source
   of truth for local test ports â€” do NOT hard-code a port table. It reads the
-  current shell plus `.env` files with the same precedence as
-  `scripts/runWithEnv.mts` and prints `APP_URL`, `PORT`, `SERVER_URL`,
+  current shell plus `.env` files and prints `APP_URL`, `PORT`, `SERVER_URL`,
   `AUTH_TRUSTED_ORIGINS`, `SPA_PORT`, `MOBILE_SPA_PORT`, `DESKTOP_PORT`.
 
   ```bash
@@ -440,7 +439,7 @@ support is not implemented. Native Windows is unsupported. See the skill's
 
 - **Server restart picks up server-side code changes.** Next.js hot-reload may
   miss changes in workspace packages. Restart when changing `apps/server/src/`,
-  `src/server/`, `packages/database/`, `packages/types/`, `packages/prompts/`;
+  `packages/database/`, `packages/types/`, `packages/prompts/`;
   `apps/cli/` needs none (runs from source).
 
 - **OS-capture surfaces are macOS-only** (bot channels, `capture-app-window.sh`,

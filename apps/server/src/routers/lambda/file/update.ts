@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import { onFileVisibilityChanged } from '@/business/server/workFiles';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { router } from '@/libs/trpc/lambda';
@@ -101,6 +102,10 @@ export const updateRouter = router({
       if (file.visibility === 'public') return { success: true };
 
       await ctx.fileModel.publishToWorkspace(input.id);
+      await onFileVisibilityChanged(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        { fileId: input.id, visibility: 'public' },
+      );
       return { success: true };
     }),
   /**
@@ -136,6 +141,10 @@ export const updateRouter = router({
       if (file.visibility === input.visibility) return { success: true };
 
       await ctx.fileModel.setVisibility(input.id, input.visibility);
+      await onFileVisibilityChanged(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        { fileId: input.id, visibility: input.visibility },
+      );
       return { success: true };
     }),
 });

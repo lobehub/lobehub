@@ -12,7 +12,10 @@ import {
   readDefaultCodexIdentity,
 } from '@lobechat/device-control/codex-account-routing';
 import type { AgentRunRequestMessage } from '@lobechat/device-gateway-client';
-import { buildClaudeCodeEntrypointEnv } from '@lobechat/heterogeneous-agents/protocol';
+import {
+  buildClaudeCodeEntrypointEnv,
+  sanitizeDeviceAgentEnv,
+} from '@lobechat/heterogeneous-agents/protocol';
 import { app as electronApp } from 'electron';
 
 import type { GatewayRunSettlement } from './gatewayRunSettlement';
@@ -152,24 +155,28 @@ export const executeGatewayAgentRun = async (
           : await resolveClaudeAccountEnv(heterogeneousAgentCtr, request);
     if (account.kind === 'reject') return { reason: account.reason, status: 'rejected' };
 
+    // A credential's own conflicts, or the API keys a pool-routed Codex run must
+    // not use: neither the inherited env nor the agent's own env may supply them.
+    const unsetEnv =
+      credential.kind === 'spawn'
+        ? credential.unsetEnv
+        : 'unsetEnv' in account
+          ? [...account.unsetEnv]
+          : undefined;
+
     // The embedded CLI handles spawn -> adapt -> BatchIngester ->
     // heteroIngest/heteroFinish -> server -> Gateway -> clients. Wait until
     // the process has actually spawned (or emitted an early error) before
     // acknowledging the server request.
     return await heterogeneousAgentCtr.spawnLhHeteroExec({
       accountEnv: {
+        ...sanitizeDeviceAgentEnv(request.agentEnv, unsetEnv),
         ...account.env,
         ...(request.agentType === 'claude-code'
           ? buildClaudeCodeEntrypointEnv(request.claudeCodeEntrypoint)
           : {}),
       },
-      // A credential's own conflicts, or the API keys a pool-routed Codex run must not inherit.
-      accountUnsetEnv:
-        credential.kind === 'spawn'
-          ? credential.unsetEnv
-          : 'unsetEnv' in account
-            ? [...account.unsetEnv]
-            : undefined,
+      accountUnsetEnv: unsetEnv,
       agentId: request.agentId,
       agentType: request.agentType,
       assistantMessageId: request.assistantMessageId,

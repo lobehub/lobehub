@@ -10,6 +10,7 @@ import {
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
   type StreamLink,
+  type StreamQuality,
   type StreamWindowEntry,
   type ViewerInput,
   type ViewerToHostMessage,
@@ -20,6 +21,7 @@ import type { ClipboardSyncPreference } from './clipboardSyncPreference';
 import { HingeControl } from './hingeControl';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
 import { attachPointerInput, type PointLocator } from './pointerInput';
+import { compactQuality, type QualityPreference } from './qualityPreference';
 import type { RemoteCursor } from './remoteCursor';
 import { TapProbe } from './tapProbe';
 import {
@@ -92,6 +94,8 @@ export interface ViewerSnapshot {
   files: FileTransfer[];
   /** At least one frame of the current source was drawn. */
   hasPicture: boolean;
+  /** The limits chosen for the picture; undefined where this viewer does not offer them. */
+  quality?: StreamQuality;
   screenLocked: boolean;
   /** The picker value: what the user (or the first listing) chose. */
   selected?: string;
@@ -133,6 +137,8 @@ export interface ViewerClientOptions {
   onSourceSize?: (size: { height: number; width: number }) => void;
   preferredUdid?: string;
   probe: boolean;
+  /** Offers the picture limits and keeps them. */
+  quality?: QualityPreference;
   /** Leaves the desktop out of what is opened first, for hosts that do not offer it. */
   simulatorsOnly?: boolean;
   viewerName: string;
@@ -184,6 +190,7 @@ export class ViewerClient {
 
   constructor(private readonly options: ViewerClientOptions) {
     this.snapshot.clipboardSync = options.clipboardSync?.read();
+    this.snapshot.quality = options.quality?.read();
     if (options.probe) {
       this.probe = new TapProbe(
         (input) => this.sendInput(input),
@@ -281,6 +288,14 @@ export class ViewerClient {
 
   setSound(enabled: boolean) {
     this.send({ enabled, type: 'audio' });
+  }
+
+  /** Changes the limits in `patch`; one set to undefined is automatic again. */
+  setQuality(patch: StreamQuality) {
+    const quality = compactQuality({ ...this.snapshot.quality, ...patch });
+    this.options.quality?.write(quality);
+    this.set({ quality });
+    this.send({ ...quality, type: 'quality' });
   }
 
   /** Presses and releases a hardware button of the streamed Simulator or phone. */
@@ -419,6 +434,8 @@ export class ViewerClient {
         width: Math.round(screen.width * devicePixelRatio),
       },
     });
+    const { quality } = this.snapshot;
+    if (quality && Object.keys(quality).length > 0) this.send({ ...quality, type: 'quality' });
   }
 
   private onHostMessage(data: HostToViewerMessage) {

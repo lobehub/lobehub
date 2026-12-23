@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as fileEditor from '@/business/client/hooks/useBusinessFileEditor';
 import type { FileListItem } from '@/types/files';
 
 /** Records what each host hands to the shared viewer. */
@@ -54,14 +55,11 @@ vi.mock('@/features/Conversation/hooks/useOpenConversationFilePreview', () => ({
 }));
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (s: unknown) => unknown) =>
-    selector({ activeTopicId: 'tpc_1', chunkText: undefined, previewFileId: 'file_img' }),
+  useChatStore: (selector: (s: unknown) => unknown) => selector({ activeTopicId: 'tpc_1' }),
 }));
 vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: {
     currentFile: () => openCitation.mock.lastCall?.[0] ?? { fileId: 'file_img' },
-    previewFileId: (s: { previewFileId?: string }) => s.previewFileId,
-    previewFileSource: () => undefined,
   },
 }));
 
@@ -100,7 +98,29 @@ describe('image tool hosts', () => {
 describe('conversation file preview', () => {
   afterEach(() => {
     openCitation.mockClear();
+    vi.restoreAllMocks();
   });
+
+  it('switches from the editor to the player for an answer timestamp without a transcript', async () => {
+    const { default: PortalFilePreview } = await import('@/features/Portal/FilePreview/Body');
+    vi.spyOn(fileEditor, 'useBusinessFileEditor').mockReturnValue({
+      editor: {
+        Editor: () => <div>Video editor</div>,
+        file: { fileId: 'edited', name: 'edited.mp4', url: '/edited.mp4' },
+        revalidate: vi.fn(),
+      },
+      isLoading: false,
+    });
+    openCitation({ fileId: 'file_video' });
+    const { rerender } = render(<PortalFilePreview />);
+    expect(screen.getByText('Video editor')).toBeInTheDocument();
+
+    openCitation({ fileId: 'file_video', videoSeek: { startTime: 42 } });
+    rerender(<PortalFilePreview />);
+    expect(screen.getByTestId('file-viewer')).toBeInTheDocument();
+    expect(viewerProps.at(-1)).toMatchObject({ name: 'lecture.ts', videoSeek: { startTime: 42 } });
+  });
+
   it('opens the player at the citation and keeps its transcript available', async () => {
     const { default: ChunkItem } =
       await import('@/features/Conversation/Messages/components/FileChunks/ChunkItem');
