@@ -3,6 +3,7 @@ import type { LoopAttemptTiming, ModelUsage } from '@lobechat/types';
 
 import type { LobeChatDatabase } from '@/database/type';
 
+import { type AttemptOutput, outputId } from '../attemptOutput';
 import { connection, records } from '../execution';
 import { type LockedTurn, reused } from '../state';
 
@@ -24,6 +25,8 @@ export type ModelRequest = {
   disposition?: Disposition;
   usage?: ModelUsage;
   timing?: LoopAttemptTiming;
+  /** The host keeps more of this answer than the worker carries. */
+  hasOutput?: true;
 };
 
 // Separate immutable keys fence both attempt retries and requests replayed
@@ -90,6 +93,7 @@ export async function completeRequest(
   db: LobeChatDatabase,
   keys: { turnId: string; attemptId: string; epoch: bigint; requestKey: string },
   result: Pick<ModelRequest, 'status' | 'disposition' | 'timing' | 'usage' | 'upstreamId'>,
+  output?: AttemptOutput,
   version = 1n,
 ) {
   const { turnId, attemptId } = keys;
@@ -118,7 +122,13 @@ export async function completeRequest(
       // failed. Reconcile the stored evidence, never the replay's payload.
       if (revision === recorded) return !!old.usage;
     }
-    const { calls, input, output, cost, tokens } = previous?.data ?? {
+    const {
+      calls,
+      input,
+      output: written,
+      cost,
+      tokens,
+    } = previous?.data ?? {
       calls: 0,
       input: 0,
       output: 0,
@@ -129,12 +139,19 @@ export async function completeRequest(
     const change = (key: keyof ModelUsage) => (usage?.[key] ?? 0) - (old.usage?.[key] ?? 0);
     const completed = {
       ...old,
-      ...(first && { ...result, completedAt: new Date() }),
+      ...(first && {
+        ...result,
+        completedAt: new Date(),
+        ...(output && { hasOutput: true as const }),
+      }),
       usage,
       evidenceVersion: String(revision),
     };
     try {
       await store.mutate([
+        ...(first && output
+          ? [{ collection: 'context' as const, id: outputId(attemptId), data: output }]
+          : []),
         { collection: 'model', id: attemptId, data: completed, version: prior.version },
         {
           collection: 'context',
@@ -143,7 +160,7 @@ export async function completeRequest(
           data: {
             calls: calls + Number(first),
             input: input + change('totalInputTokens'),
-            output: output + change('totalOutputTokens'),
+            output: written + change('totalOutputTokens'),
             tokens: tokens + change('totalTokens'),
             cost: cost + change('cost'),
           },

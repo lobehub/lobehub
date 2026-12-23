@@ -1,15 +1,22 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentRuntimeErrorType, type LoopContext, loopContextSchema } from '@lobechat/types';
+import {
+  AgentRuntimeErrorType,
+  type ChatMessageError,
+  type LoopContext,
+  loopContextSchema,
+} from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 
+import { sanitizeVisitorError } from '@/database/models/message';
 import { recomputeTopicUsage } from '@/database/models/topicUsage';
-import { agentOperations, topics } from '@/database/schemas';
+import { type AgentOperationError, agentOperations, topics } from '@/database/schemas';
 import type { Transaction } from '@/database/type';
 import { branchHead, writeBranch } from '@/database/utils/loopBranch';
 import { type ModelResult, ModelResultSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { freezeSettlement } from './admission';
+import { readOutput } from './attemptOutput';
 import { parseUsage, summarizeAttempts } from './attempts';
 import { budgetFeedback, canCompactAfterFailure } from './budgetFeedback';
 import { channelDeviceDigest } from './channelDevices';
@@ -68,6 +75,18 @@ function failureMessage(state: LoopState, reason: string, context?: LoopContext)
   }
 }
 
+const publicErrorBytes = 16 * 1024;
+
+/** The error the worker announces with the end of the turn. The full record
+ * stays in the database, where every reader applies its own access rules. */
+function publicError(error: ChatMessageError | null, visitor: boolean) {
+  if (!error) return;
+  const visible = visitor ? sanitizeVisitorError(error) : error;
+  if (JSON.stringify(visible).length <= publicErrorBytes) return visible;
+  const { message, type } = visible!;
+  return { message: message?.slice(0, 2048), type };
+}
+
 // Caller holds the operation lock. Losing permission anywhere between
 // Acquire and the final write must not expose the uncommitted output, accept
 // a transfer receipt or leave a live lease waiting for another owner.
@@ -117,9 +136,16 @@ export async function writeOutcome(
       invalid();
     }
   }
-  const error =
+  const attempt = evidence?.attempts.get(result.attemptId);
+  // What the provider answered, in the shape the previous engine stored it. The
+  // reasons this engine ends a turn for have their own explanation.
+  const providerError =
+    failed && !stopped && result.finishReason === 'error' && attempt?.hasOutput
+      ? (await readOutput(db, row.id, attempt.attemptId))?.error
+      : undefined;
+  const error: ChatMessageError | null =
     failed && !stopped
-      ? {
+      ? (providerError ?? {
           message: failureMessage(state, result.finishReason, context),
           ...(canCompactAfterFailure(state, result.finishReason, context?.blocked)
             ? {
@@ -127,7 +153,7 @@ export async function writeOutcome(
                 body: { code: 'context_budget' },
               }
             : { type: 'ServerAgentRuntimeError' }),
-        }
+        })
       : null;
   const now = new Date();
   const finished: LoopState = {
@@ -194,7 +220,7 @@ export async function writeOutcome(
     agentId: row.agentId,
     completedAt,
     completionReason,
-    error: error ?? undefined,
+    error: publicError(error, !!state.agentShare),
     model,
     operationId: row.id,
     provider,
@@ -211,7 +237,7 @@ export async function writeOutcome(
       ...totals,
       completedAt: now,
       completionReason,
-      error,
+      error: error as AgentOperationError | null,
       model,
       provider,
       status,

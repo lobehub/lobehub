@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import type { OnFinishData } from '@lobechat/model-runtime';
+import { ModelEmptyError, type OnFinishData } from '@lobechat/model-runtime';
 import {
   type LoopAttemptTiming,
   type ModelUsage,
@@ -16,6 +16,7 @@ import {
   TokenUsageSchema,
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
+import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
 import {
   initModelRuntimeFromDB,
   resolveProviderResponseApiMode,
@@ -23,6 +24,12 @@ import {
 import { hostPhase, observeAttemptTiming } from '@/server/utils/loopHostObservation';
 
 import { ClientRelayUnavailable } from './admissionError';
+import {
+  type AttemptOutput,
+  OutputParts,
+  restoreReasoningItems,
+  storedReasoning,
+} from './attemptOutput';
 import { finalizeAttempt } from './attempts';
 import { finishTiming, noteOutput } from './attemptTiming';
 import { notifyStep } from './hostHooks';
@@ -73,6 +80,7 @@ type Attempt = AttemptBoundary & {
   completion?: OnFinishData;
   grounding?: unknown;
   fileIds?: string[];
+  stored?: AttemptOutput;
   answerSalvagedFromReasoning?: boolean;
 };
 type Frame = Partial<
@@ -116,6 +124,7 @@ async function callModel(
       hostPhase('adapter.render', () => payloadFor(db, owner, input)),
     ]),
   );
+  await restoreReasoningItems(db, operationId, input, payload);
   boundary.payload = payload;
   const changes = await ToolChanges.prepare(input, owner, payload, priorTools(input));
   const native = new NativePolicy(payload, changes);
@@ -130,24 +139,31 @@ async function callModel(
   let streamedText = false;
   let streamedReasoning = false;
   let thinking = '';
-  const imageUploads: Promise<string>[] = [];
-  const image = (data: string, mimeType?: string) => {
+  const answerParts = new OutputParts();
+  const thoughtParts = new OutputParts();
+  const image = (parts: OutputParts, data: string, mimeType?: string) => {
     if (!data) return;
     timing.firstUsefulAtMs ??= Date.now();
     timing.lastUsefulAtMs = Date.now();
     boundary.output = true;
-    const upload = saveGeneratedImage(db, owner, data, mimeType);
-    // Await the ordered set at completion. A fast rejection during the stream
-    // must not become an unhandled promise.
-    upload.catch(() => undefined);
-    imageUploads.push(upload);
+    parts.image(saveGeneratedImage(db, owner, data, mimeType));
   };
   const textDelta = async (text: string) => {
     if (!text) return;
     if (text.trim()) noteOutput(timing, 'text');
     streamedText = true;
     boundary.output = true;
+    answerParts.text(text);
     await emit({ textDelta: text });
+  };
+  const thinkingDelta = async (reasoning: string) => {
+    if (!reasoning) return;
+    if (reasoning.trim()) noteOutput(timing, 'reasoning');
+    thinking += reasoning;
+    streamedReasoning = true;
+    boundary.output = true;
+    thoughtParts.text(reasoning);
+    await emit({ reasoningDelta: reasoning });
   };
   // The provider can report usage before a failed trailer, or repeat only
   // part of it on completion. These are cumulative snapshots for one
@@ -177,11 +193,15 @@ async function callModel(
           boundary.grounding = value;
         },
         onBase64Image: async ({ image: value }) => {
-          image(value.data);
+          image(answerParts, value.data);
         },
         onContentPart: async (part) => {
-          if (part.partType === 'image') image(part.content, part.mimeType);
+          if (part.partType === 'image') image(answerParts, part.content, part.mimeType);
           else await textDelta(part.content);
+        },
+        onReasoningPart: async (part) => {
+          if (part.partType === 'image') image(thoughtParts, part.content, part.mimeType);
+          else await thinkingDelta(part.content);
         },
         onUsage: noteUsage,
         onFinishReason: () => {
@@ -215,14 +235,7 @@ async function callModel(
           failed = true;
         },
         onText: textDelta,
-        onThinking: async (reasoning) => {
-          if (!reasoning) return;
-          if (reasoning.trim()) noteOutput(timing, 'reasoning');
-          thinking += reasoning;
-          streamedReasoning = true;
-          boundary.output = true;
-          await emit({ reasoningDelta: reasoning });
-        },
+        onThinking: thinkingDelta,
       },
       metadata: {
         billingAgentId: owner.billingAgentId ?? agentId,
@@ -254,7 +267,8 @@ async function callModel(
   // A syntactically valid tool fragment is still provisional. Only the
   // completion can authorize the assembled parameters for this attempt.
   const calls = completion?.toolsCalling;
-  if (imageUploads.length) boundary.fileIds = [...new Set(await Promise.all(imageUploads))];
+  if (answerParts.hasImages) boundary.fileIds = await answerParts.fileIds();
+  await thoughtParts.fileIds();
   // Match the server runtime's terminal answer-in-thinking recovery. Never
   // promote a partial stream, a tool call, or a failed completion.
   const answer = completion?.reasoning?.content ?? thinking;
@@ -267,6 +281,7 @@ async function callModel(
     !streamedText &&
     !completion.text?.trim() &&
     !boundary.fileIds?.length &&
+    !thoughtParts.hasImages &&
     answer.trim()
   ) {
     boundary.answerSalvagedFromReasoning = true;
@@ -286,6 +301,17 @@ async function callModel(
           ? classifyFailure(boundary, failure)
           : { errorClass: 'empty', disposition: 'unknown' }),
     );
+    boundary.stored = {
+      error: formatErrorForState(
+        failed
+          ? failure
+          : new ModelEmptyError(undefined, {
+              finishReason: completion?.finishReason,
+              model: input.model,
+              provider,
+            }),
+      ),
+    };
     await emit({
       complete: true,
       errorMessage: 'Model request failed',
@@ -294,6 +320,12 @@ async function callModel(
     });
     return;
   }
+  const reasoning = storedReasoning(thoughtParts, completion.reasoning);
+  if (reasoning || answerParts.hasImages)
+    boundary.stored = {
+      ...(reasoning && { reasoning }),
+      ...(answerParts.hasImages && { content: answerParts.serialize() }),
+    };
   if (!streamedReasoning && completion.reasoning?.content) {
     noteOutput(timing, 'reasoning');
     await emit({ reasoningDelta: completion.reasoning.content });
@@ -417,6 +449,7 @@ export async function* streamModel(
           boundary.diagnostics.providerResponse?.requestId,
         clocks,
         frame?.evidence?.disposition ?? 'unknown',
+        boundary.stored,
       ),
     );
   };
@@ -484,7 +517,8 @@ export async function* streamModel(
   const producer = callModel(db, owner, input, cancellation, emit, boundary, timing)
     .catch(async (error: unknown) => {
       if (finished) return;
-      if (!cancellation.aborted)
+      if (!cancellation.aborted) {
+        boundary.stored = { error: formatErrorForState(error) };
         await emit({
           complete: true,
           errorMessage: 'Model request failed',
@@ -496,7 +530,7 @@ export async function* streamModel(
               : classifyFailure(boundary, error),
           ),
         });
-      else if (owner.plan) await finish('unknown');
+      } else if (owner.plan) await finish('unknown');
     })
     .finally(() => writer.close())
     .catch(() => {

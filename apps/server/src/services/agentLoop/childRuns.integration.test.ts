@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acquireAgentRunSlot } from '@/business/server/agent-run/runConcurrency';
 import { holdAgentRunFee } from '@/business/server/agent-run/runFee';
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, threads, topics, users } from '@/database/schemas';
+import { agentOperations, agents, messages, threads, topics, users } from '@/database/schemas';
 import {
   ClaimRequestSchema,
   InvokeToolRequestSchema,
@@ -333,6 +333,30 @@ describe('child operation admission and delivery', () => {
       expect((await readTurn(db, deployment, child.turnId)).state.stopRequested).toBe(true);
     },
   );
+  it('reports the words of a child answer that also holds pictures', async () => {
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    await child.dispatch();
+    await child.commit(1n);
+    const { state } = await readTurn(db, deployment, child.turnId);
+    await db
+      .update(messages)
+      .set({
+        content: JSON.stringify([
+          { text: 'a chart: ', type: 'text' },
+          { image: '/f/file_1', type: 'image' },
+          { text: 'rising', type: 'text' },
+        ]),
+        metadata: { isMultimodal: true },
+      })
+      .where(eq(messages.id, state.tailMessageId!));
+    await deliverChild(db, deployment, child.turnId);
+    const tool = await readTool(db, turnId, actionId);
+    const receipt = Buffer.from(tool!.receipt!, 'base64').toString();
+    expect(receipt).toContain('a chart: rising');
+    expect(receipt).not.toContain('file_1');
+  });
+
   it('closes a child that the worker never started and reports it to the parent', async () => {
     const { turnId, admit } = await dispatchChild();
     // Admitted in PostgreSQL, but the first Start never reached the worker.

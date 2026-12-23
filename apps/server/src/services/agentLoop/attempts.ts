@@ -9,6 +9,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import type { AttemptOutput } from './attemptOutput';
 import { completeRequest, modelRequests, registerRequest } from './execution/modelRequests';
 import { reconcileUsage } from './lateUsage';
 import { readModelChannel } from './modelRoute';
@@ -144,6 +145,7 @@ export async function finalizeAttempt(
   upstreamId?: string,
   timing?: LoopAttemptTiming,
   disposition?: string,
+  output?: AttemptOutput,
 ) {
   const late = await completeRequest(
     db,
@@ -161,6 +163,7 @@ export async function finalizeAttempt(
       usage: parseUsage(usage),
       upstreamId,
     },
+    output,
     usage?.evidenceVersion,
   );
   if (late) await reconcileUsage(db, input.turnId, input.attemptId);

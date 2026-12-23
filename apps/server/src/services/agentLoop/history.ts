@@ -14,6 +14,7 @@ import {
 } from '@/server/modules/AgentLoop/proto/loop_pb';
 import type { Plan } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { readOutput } from './attemptOutput';
 import { parseUsage, type summarizeAttempts } from './attempts';
 import { messageScope } from './spineRows';
 import { fenced, invalid, type LockedTurn, sha256 } from './state';
@@ -174,6 +175,7 @@ export async function saveAssistant(
     if (existing.attempt !== logicalId || existing.turnId !== row.id) fenced();
     if (!final || existing.final) return id;
   }
+  const output = attempt?.hasOutput ? await readOutput(db, row.id, run.attemptId) : undefined;
   const usage = attempt?.usage ?? parseUsage(run.usage);
   const tools: ChatToolPayload[] = response.toolCalls.map((call) => {
     const tool = plan?.tools.find((item) => item.name === call.name);
@@ -225,12 +227,16 @@ export async function saveAssistant(
       content:
         stopped && !response.content && !response.reasoning && !tools.length && !run.fileIds.length
           ? undefined
-          : response.content,
+          : (output?.content ?? response.content),
       tools: tools.length ? tools : null,
       ...(reparent && { parentId: state.tailMessageId, createdAt: new Date() }),
       reasoning:
-        response.reasoning || response.signature
-          ? { content: response.reasoning, signature: response.signature || undefined }
+        response.reasoning || response.signature || output?.reasoning
+          ? {
+              content: response.reasoning,
+              signature: response.signature || undefined,
+              ...output?.reasoning,
+            }
           : null,
       search: run.searchJson ? GroundingSearchSchema.parse(object(run.searchJson)) : undefined,
       error: final?.error ?? null,
@@ -241,7 +247,8 @@ export async function saveAssistant(
       updatedAt: new Date(),
     })
     .where(answerWhere(turn, id));
-  await attachFiles(turn, id, run.fileIds);
+  // Ordered parts already place each picture, like the previous engine does.
+  if (!output?.content) await attachFiles(turn, id, run.fileIds);
   if (!existing.turnId || n > (turn.state.completedIteration ?? 0))
     await writeState(turn, {
       ...turn.state,

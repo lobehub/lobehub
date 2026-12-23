@@ -6,6 +6,7 @@ import { agentOperations, messages, threads } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 
+import { extractTextFromMessage } from '../agentRuntime/CompletionLifecycle/messageContent';
 import { queueSubAgentSteer } from '../aiAgent/steerQueue/subAgent';
 import type { InternalExecAgentParams } from '../aiAgent/types';
 import { makeReceipt, record } from './actions';
@@ -220,7 +221,7 @@ export async function deliverChild(
         row.id,
       );
     const [answer] = await parent.db
-      .select({ content: messages.content })
+      .select({ content: messages.content, metadata: messages.metadata })
       .from(messages)
       .where(
         and(
@@ -231,7 +232,7 @@ export async function deliverChild(
       );
     if (!answer)
       return complete(parent, source, 'failed', 'The child answer is unavailable.', row.id);
-    const text = answer.content ?? '';
+    const text = extractTextFromMessage(answer) ?? '';
     return complete(
       parent,
       source,
