@@ -35,6 +35,7 @@ const reachLock = () => new Promise((resolve) => setTimeout(resolve, 200));
 let objects: Set<string>;
 const deleteObjects = async (keys: string[]) => {
   for (const item of keys) objects.delete(item);
+  return [];
 };
 
 beforeEach(async () => {
@@ -64,7 +65,7 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillZipRepository races', 
     const release = repository.releaseUnused([zip.hashId], async (keys) => {
       deleting.resolve();
       await proceed.promise;
-      await deleteObjects(keys);
+      return deleteObjects(keys);
     });
     await deleting.promise;
 

@@ -3,7 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agents, agentSkills, agentSkillVersions, users } from '../../schemas';
+import { agents, agentSkills, agentSkillVersions, globalFiles, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { MAX_SKILL_VERSIONS } from '../../utils/skillVersionRetention';
 import { AgentSkillModel } from '../agentSkill';
@@ -67,6 +67,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await serverDB.delete(users).where(eq(users.id, userId));
+  await serverDB.delete(globalFiles).where(eq(globalFiles.hashId, 'same'));
 });
 
 describe('skill version retention', () => {
@@ -115,5 +116,23 @@ describe('skill version retention', () => {
 
     expect(await versionsOf(skill.id)).toEqual([3, ...range(7, MAX_SKILL_VERSIONS + 6)]);
     expect((await registry.findVersion(skill.id, 3))?.content).toBe('# v3');
+  });
+
+  it('still drops versions that share a package stored again on every publish', async () => {
+    await serverDB
+      .insert(globalFiles)
+      .values({ creator: userId, fileType: 'application/zip', hashId: 'same', size: 1, url: 'u' });
+    const skill = await seedSkill('repeat', MAX_SKILL_VERSIONS + 5, agentId);
+    await serverDB
+      .update(agentSkillVersions)
+      .set({ zipFileHash: 'same' })
+      .where(eq(agentSkillVersions.skillId, skill.id));
+
+    await registry.publishVersion(skill.id, MAX_SKILL_VERSIONS + 5, {
+      ...pkg('# next'),
+      zipFileHash: 'same',
+    });
+
+    expect(await versionsOf(skill.id)).toEqual(range(7, MAX_SKILL_VERSIONS + 6));
   });
 });

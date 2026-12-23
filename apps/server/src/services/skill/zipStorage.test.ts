@@ -53,6 +53,28 @@ describe('skill zip storage', () => {
     expect(mocks.deleteFiles).toHaveBeenCalledWith(['key']);
   });
 
+  it('names the objects storage refused to delete, so their rows are kept', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failed: string[][] = [];
+    mocks.releaseUnused.mockImplementation(async (_hashes, deleteObjects) => {
+      failed.push(await deleteObjects(['a', 'b', 'c']));
+    });
+
+    mocks.deleteFiles.mockResolvedValueOnce({ Deleted: [{ Key: 'a' }] });
+    await releaseSkillZips(owner, ['hash']);
+    mocks.deleteFiles.mockResolvedValueOnce({
+      Errors: [
+        { Code: 'AccessDenied', Key: 'b' },
+        { Code: 'NoSuchKey', Key: 'c' },
+      ],
+    });
+    await releaseSkillZips(owner, ['hash']);
+    mocks.deleteFiles.mockResolvedValueOnce({ Errors: [{ Code: 'InternalError' }] });
+    await releaseSkillZips(owner, ['hash']);
+
+    expect(failed).toEqual([[], ['b'], ['a', 'b', 'c']]);
+  });
+
   it('keeps stored objects when the deployment opts out of removing them', async () => {
     mocks.env.REMOVE_GLOBAL_FILE = false;
     await releaseSkillZips(owner, ['hash']);

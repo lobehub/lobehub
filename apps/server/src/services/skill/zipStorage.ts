@@ -35,6 +35,21 @@ export const storeSkillZip = async (
 };
 
 /**
+ * Deletes objects and returns the keys that are still there. A batch delete
+ * resolves even when storage refuses some keys, and lists those in `Errors`.
+ */
+const deleteObjects = async (fileService: FileService, keys: string[]): Promise<string[]> => {
+  const result: { Errors?: { Code?: string; Key?: string }[] } | undefined =
+    await fileService.deleteFiles(keys);
+  const errors = (result?.Errors ?? []).filter((error) => error.Code !== 'NoSuchKey');
+  if (errors.length === 0) return [];
+
+  console.error('[SkillZip] Storage refused to delete some packages:', errors);
+  // An error that names no key could be about any of them.
+  return errors.every((error) => error.Key) ? errors.map((error) => error.Key!) : keys;
+};
+
+/**
  * Deletes the packages of dropped skill versions that nothing else uses. Call
  * it once the write that dropped them has committed. That write already
  * succeeded, so a failure here is logged and leaves the packages in storage.
@@ -46,7 +61,9 @@ export const releaseSkillZips = async (
   if (hashes.length === 0 || !serverDBEnv.REMOVE_GLOBAL_FILE) return;
   try {
     const fileService = new FileService(db, userId, workspaceId);
-    await new SkillZipRepository(db).releaseUnused(hashes, (keys) => fileService.deleteFiles(keys));
+    await new SkillZipRepository(db).releaseUnused(hashes, (keys) =>
+      deleteObjects(fileService, keys),
+    );
   } catch (error) {
     console.error('[SkillZip] Failed to release the packages of dropped versions:', error);
   }

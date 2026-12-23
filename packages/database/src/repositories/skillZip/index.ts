@@ -9,13 +9,15 @@ import {
   type NewGlobalFile,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { skillZipReservedSince } from '../../utils/skillVersionRetention';
 
 /** Where skill packages live in object storage; nothing outside it is ever released here. */
 const SKILL_ZIP_PREFIX = 'skills/zip/';
 /** Packages one transaction locks while it deletes their objects. */
 const RELEASE_BATCH_SIZE = 200;
-/** How long a reserved package is safe from release while its version is still being published. */
-const RESERVATION = sql`interval '10 minutes'`;
+
+/** Deletes objects by key, and names the keys storage refused to delete. */
+export type DeleteObjects = (keys: string[]) => Promise<string[]>;
 
 /**
  * The `global_files` rows of skill packages (`skills/zip/<hash>.zip`).
@@ -48,10 +50,7 @@ export class SkillZipRepository {
    * Returns:
    * - The hashes released.
    */
-  releaseUnused = async (
-    hashes: string[],
-    deleteObjects: (keys: string[]) => Promise<unknown>,
-  ): Promise<string[]> => {
+  releaseUnused = async (hashes: string[], deleteObjects: DeleteObjects): Promise<string[]> => {
     const candidates = [...new Set(hashes)];
     const released: string[] = [];
     for (let i = 0; i < candidates.length; i += RELEASE_BATCH_SIZE)
@@ -61,10 +60,7 @@ export class SkillZipRepository {
     return released;
   };
 
-  private releaseBatch = (
-    hashes: string[],
-    deleteObjects: (keys: string[]) => Promise<unknown>,
-  ): Promise<string[]> =>
+  private releaseBatch = (hashes: string[], deleteObjects: DeleteObjects): Promise<string[]> =>
     this.db.transaction(async (tx) => {
       // The lock waits for a version being inserted with one of these hashes
       // (its foreign key holds the row), so the check below sees it.
@@ -75,7 +71,7 @@ export class SkillZipRepository {
           and(
             inArray(globalFiles.hashId, hashes),
             like(globalFiles.url, `${SKILL_ZIP_PREFIX}%`),
-            lt(globalFiles.accessedAt, sql`now() - ${RESERVATION}`),
+            lt(globalFiles.accessedAt, skillZipReservedSince()),
           ),
         )
         .orderBy(globalFiles.hashId)
@@ -91,8 +87,10 @@ export class SkillZipRepository {
 
       // Before the commit: once the row is gone another writer may upload the
       // same package again, and a later delete would take that upload.
-      await deleteObjects(unused.map((row) => row.url));
-      const released = unused.map((row) => row.hash);
+      // An object storage kept needs its row, or nothing would name it again.
+      const failed = new Set(await deleteObjects(unused.map((row) => row.url)));
+      const released = unused.filter((row) => !failed.has(row.url)).map((row) => row.hash);
+      if (released.length === 0) return [];
       await tx.delete(globalFiles).where(inArray(globalFiles.hashId, released));
       return released;
     });

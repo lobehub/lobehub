@@ -7,7 +7,7 @@ import { AgentSkillModel } from '../../../models/agentSkill';
 import { agentSkills, agentSkillVersions, files, globalFiles, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { MAX_SKILL_VERSIONS } from '../../../utils/skillVersionRetention';
-import { SkillZipRepository } from '../index';
+import { type DeleteObjects, SkillZipRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 const repository = new SkillZipRepository(serverDB);
@@ -50,10 +50,10 @@ const createSkill = async (name: string, owner: string, zipFileHash: string | nu
   return skill;
 };
 
-const deleteObjects = vi.fn<(keys: string[]) => Promise<void>>();
+const deleteObjects = vi.fn<DeleteObjects>();
 
 beforeEach(async () => {
-  deleteObjects.mockReset().mockResolvedValue();
+  deleteObjects.mockReset().mockResolvedValue([]);
   await serverDB.insert(users).values([{ id: userId }, { id: otherUserId }]);
 });
 
@@ -124,6 +124,41 @@ describe('SkillZipRepository', () => {
       'storage down',
     );
     expect(await storedHashes()).toEqual(['unused']);
+  });
+
+  it('keeps only the rows of the objects storage refused to delete', async () => {
+    await storeZips(zip('deleted'), zip('refused'));
+    deleteObjects.mockResolvedValue(['skills/zip/refused.zip']);
+
+    expect(await repository.releaseUnused(['deleted', 'refused'], deleteObjects)).toEqual([
+      'deleted',
+    ]);
+    expect(await storedHashes()).toEqual(['refused']);
+  });
+
+  it('releases a package dropped while reserved on a later publish', async () => {
+    const skill = await createSkill('rapid', userId);
+    const model = new AgentSkillModel(serverDB, userId);
+    const publish = async (version: number) => {
+      const droppedZips: string[] = [];
+      await repository.reserve(zip(`zip-${version}`));
+      await model.update(
+        skill.id,
+        { content: `# ${version}`, zipFileHash: `zip-${version}` },
+        { droppedZips },
+      );
+      await repository.releaseUnused(droppedZips, deleteObjects);
+    };
+    for (let version = 2; version <= MAX_SKILL_VERSIONS + 5; version++) await publish(version);
+    expect(deleteObjects).not.toHaveBeenCalled();
+
+    await serverDB.update(globalFiles).set({ accessedAt: sql`now() - interval '1 day'` });
+    await publish(MAX_SKILL_VERSIONS + 6);
+
+    const stored = await storedHashes();
+    expect(stored).toHaveLength(MAX_SKILL_VERSIONS);
+    expect(stored).not.toContain('zip-6');
+    expect(stored).toContain('zip-7');
   });
 
   it('releases what a publish past the version limit dropped, and only that', async () => {
