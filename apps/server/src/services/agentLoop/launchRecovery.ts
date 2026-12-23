@@ -201,7 +201,7 @@ async function compile(
   const startedAt = row.startedAt ?? row.createdAt;
   const deadline = startedAt.getTime() + defaultTimeLimitMs;
   if (deadline <= Date.now()) unavailable('Original deadline expired');
-  const { plan, sources } = await buildPlan(
+  const { history, plan, sources } = await buildPlan(
     deps,
     request,
     input,
@@ -239,7 +239,7 @@ async function compile(
     slotRenewedAtMs: slotMode === 'exempt' ? undefined : startedAt.getTime(),
   };
   await assertStillAuthorized(turn);
-  await storePlan(db, row.id, state.branchId, plan, undefined, sources, turn);
+  await storePlan(db, row.id, state.branchId, plan, undefined, sources, turn, history);
   return plan;
 }
 

@@ -39,8 +39,7 @@ import { scheduleWait } from './deadlines';
 import { connection, records } from './execution';
 import { readTool } from './execution/toolRequests';
 import { releaseWait, waitDigest } from './execution/waits';
-import { loadSpine } from './history';
-import type { HistoryOmissions } from './historyOmissions';
+import { turnHistory } from './loadSpine';
 import { releasePrefix } from './modelInput';
 import { closeIfRevoked, writeOutcome } from './outcome';
 import { parkedView } from './parkedView';
@@ -202,8 +201,6 @@ export class TurnStore {
           throw new ConnectError('UNSUPPORTED_PLAN', Code.FailedPrecondition);
         }
         const epoch = Number(request.epoch);
-        const historyOmissions: HistoryOmissions | undefined =
-          fresh && plan?.tracePolicy === 'full' && !state.agentShare ? {} : undefined;
         const systemRole =
           plan?.materials
             .filter((item) => item.kind === 'system')
@@ -214,7 +211,7 @@ export class TurnStore {
           epoch: BigInt(epoch),
           messages: state.external
             ? []
-            : await hostPhase('history.load', () => loadSpine({ ...turn, historyOmissions }, plan)),
+            : (await hostPhase('history.load', () => turnHistory(turn, plan))).messages,
           model: plan?.route?.model ?? row.model,
           provider: plan?.route?.provider ?? row.provider,
           systemRole,
@@ -265,10 +262,6 @@ export class TurnStore {
                   : undefined,
             }),
             epoch,
-            historyOmissions:
-              historyOmissions && Object.keys(historyOmissions).length
-                ? historyOmissions
-                : undefined,
             inputDigest,
             leaseUntilMs,
             phase: 'claimed',

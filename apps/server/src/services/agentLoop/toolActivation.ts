@@ -62,7 +62,12 @@ export function selectedHistory<T extends PlanTurn>(turn: T) {
   let id = turn.priorHeadId;
   while (id) {
     const message = byId.get(id);
-    if (!message) break;
+    if (!message) {
+      // What was summarized is no longer loaded, only its group. That still
+      // lists the tools and skills the summarized messages activated.
+      selected.push(...history.filter((row) => row.role === 'compressedGroup').reverse());
+      break;
+    }
     byId.delete(id);
     selected.push(message);
     id = message.parentId;
@@ -116,8 +121,7 @@ export async function historicalToolIds(
         { ...scope, topicId: turn.topicId },
         selectedThread,
         turn.priorHeadId,
-        sourceOnly ? 1 : 2147483647,
-        false,
+        sourceOnly,
       )
     : sourceOnly
       ? sql`SELECT id FROM ${messages} WHERE ${where} AND id=${turn.priorHeadId}`

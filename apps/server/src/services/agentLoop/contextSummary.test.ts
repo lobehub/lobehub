@@ -28,7 +28,10 @@ vi.mock('./previewContext', () => ({ previewContext: deps.estimateBranch }));
 vi.mock('./views', () => ({ authorizeProjection: deps.authorizeProjection }));
 vi.mock('./actionState', () => ({ loadActions: deps.loadActions }));
 vi.mock('./transaction', () => ({ readPlan: deps.readPlan, readTurn: deps.readTurn }));
-vi.mock('./history', () => ({ loadSpine: deps.loadSpine }));
+vi.mock('./loadSpine', () => ({
+  loadSpine: deps.loadSpine,
+  turnHistory: async (...args: unknown[]) => ({ messages: await deps.loadSpine(...args) }),
+}));
 vi.mock('./delivery', () => ({
   contextService: () => ({ preview: deps.preview }),
   viewService: () => ({ getSnapshot: deps.getSnapshot }),

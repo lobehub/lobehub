@@ -7,7 +7,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { agentOperations, agents, messages, threads, topics, users } from '@/database/schemas';
 import { branchHead } from '@/database/utils/loopBranch';
 
-import { loadSpine } from './history';
+import { loadSpine } from './loadSpine';
 import { withLockedTurn, writeState } from './transaction';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -181,7 +181,8 @@ describe('selected legacy thread boundaries', () => {
             ? [source, head]
             : [head];
       expect(await selected()).toEqual(expected);
-      expect(await selected(branch, 1)).toEqual([head]);
+      // The setting counts what precedes the current message.
+      expect(await selected(branch, 0)).toEqual([head]);
       await db.update(messages).set({ parentId: null }).where(eq(messages.id, head));
       expect(await selected()).toEqual(expected);
     },

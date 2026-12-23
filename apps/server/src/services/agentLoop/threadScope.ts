@@ -101,8 +101,7 @@ export function threadedSpine(
   scope: Scope & { topicId: string },
   threadId: string,
   head: string,
-  limit: number,
-  extended: boolean,
+  headOnly = false,
 ) {
   const messageScope = and(
     eq(messages.topicId, scope.topicId),
@@ -118,20 +117,23 @@ export function threadedSpine(
   ELSE ${messages.parentId} END`;
   const edge = sql`${messages.threadId},${threads.type},${threads.sourceMessageId},${threads.parentThreadId}`;
   const crossed = sql`${messages.threadId} IS DISTINCT FROM chain.thread_id`;
-  return sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path,thread_id,mode,source_id,source_thread) AS (
-   SELECT ${messages.id},${parent},${messages.role},1,ARRAY[${messages.id}],${edge}
+  const start = sql`SELECT ${messages.id},${parent} AS parent_id,${edge}
      FROM ${messages} ${threadJoin}
-     WHERE ${messageScope} AND ${messages.id}=${head} AND ${threads.id}=${threadId}
-   UNION ALL
+     WHERE ${messageScope} AND ${messages.id}=${head} AND ${threads.id}=${threadId}`;
+  if (headOnly) return sql`SELECT id,parent_id FROM (${start}) AS head`;
+  // UNION ends a cycle. Carrying the visited path instead makes a topic of a
+  // few thousand messages take half a second.
+  return sql`WITH RECURSIVE chain(id,parent_id,thread_id,mode,source_id,source_thread) AS (
+   ${start}
+   UNION
    SELECT ${messages.id},CASE WHEN chain.mode='standalone' AND ${crossed} THEN NULL ELSE ${parent} END,
-     ${messages.role},chain.depth+1,chain.path||${messages.id},${edge}
+     ${edge}
      FROM chain JOIN ${messages} ON ${messages.id}=chain.parent_id ${threadJoin}
-     WHERE ${messageScope} AND NOT ${messages.id}=ANY(chain.path)
+     WHERE ${messageScope}
        AND (${messages.threadId} IS NULL OR ${threads.id} IS NOT NULL)
        AND (NOT (${crossed}) OR (
          chain.mode IN ('standalone','continuation') AND chain.source_id=${messages.id}
          AND chain.source_thread IS NOT DISTINCT FROM ${messages.threadId}
        ))
-       AND (chain.depth<${limit} OR (${extended} AND chain.kind='tool' AND ${messages.role} IN ('tool','assistant')))
    ) SELECT id,parent_id FROM chain`;
 }

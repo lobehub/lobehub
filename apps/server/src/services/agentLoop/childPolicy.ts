@@ -15,8 +15,8 @@ import { asAction, lockAction } from './actionState';
 import { lockChildApprovals } from './childApprovals';
 import { childLinkSchema, type ChildSource } from './childTypes';
 import { changeTool } from './execution/toolRequests';
-import { loadSpine } from './history';
 import { appendCommand } from './inbox';
+import { turnHistory } from './loadSpine';
 import { version } from './sources';
 import { fenced, revoked, type Scope, sha256 } from './state';
 import { assertStillAuthorized, readCurrentPlan, readTurn } from './transaction';
@@ -164,8 +164,8 @@ export async function constrainChildPlan(
   lockChildApprovals(plan.tools);
   plan.versions.tools = version(plan.tools);
   if (!link.args.inheritMessages) return;
-  const spine = await loadSpine(link.parent);
-  const items = spine
+  const { rows } = await turnHistory(link.parent);
+  const items = rows
     .filter((item) => item.role === 'assistant' || item.role === 'user')
     .map(({ id, role, content }) => ({ id, role, content }));
   if (!items.length) revoked();

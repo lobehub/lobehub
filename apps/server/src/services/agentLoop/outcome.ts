@@ -26,7 +26,13 @@ import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './st
 import { policyNotice } from './terminalHistory';
 import { closeToolCard } from './toolCard';
 import { terminalSnapshot } from './traceDestination';
-import { assertStillAuthorized, businessMetadata, readPlan, writeState } from './transaction';
+import {
+  assertSourceMessage,
+  assertStillAuthorized,
+  businessMetadata,
+  readPlan,
+  writeState,
+} from './transaction';
 
 function failureMessage(state: LoopState, reason: string, context?: LoopContext) {
   if (state.external) return 'External agent execution failed.';
@@ -75,6 +81,7 @@ function failureMessage(state: LoopState, reason: string, context?: LoopContext)
 export async function closeIfRevoked(turn: LockedTurn) {
   try {
     await assertStillAuthorized(turn);
+    await assertSourceMessage(turn);
     return false;
   } catch (error) {
     if (

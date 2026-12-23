@@ -17,7 +17,7 @@ import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgen
 import { createUserTurnAnchor } from '../aiAgent/pipeline/resolveUserMessageParentId';
 import { publicEstimate } from './contextEstimate';
 import { contextService } from './delivery';
-import { loadSpine } from './history';
+import { loadSpine } from './loadSpine';
 import { checkSelection, compactThrough, saveSelection, staleSelection } from './manualCompaction';
 import { resolveRoute, version } from './plan';
 import { revoked, type Scope, scopeKey, sha256 } from './state';

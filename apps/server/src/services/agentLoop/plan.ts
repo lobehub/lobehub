@@ -42,13 +42,14 @@ import { deviceSkill, isSkillScript, skillDeviceFeature } from './deviceSkill';
 import { records } from './execution';
 import type { prepareExternal } from './external/plan';
 import { instructionVersion } from './frozenContext';
+import { dropHistory, type HistorySnapshot, writeHistory } from './historySnapshot';
 import { interventionFor } from './intervention';
 import { defaultMaxRuns, defaultTimeLimitMs } from './launchSource';
 import { buildMaterials, scopedDocuments, selectedContext } from './materials';
 import { buildPrompt } from './modelContext';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature } from './modelToolChanges';
-import { readLaunch } from './planProjection';
+import { type Launch, readLaunch } from './planProjection';
 import { baseFeatures } from './protocol';
 import {
   bindToolGrants,
@@ -105,6 +106,10 @@ export type PlanTurn = Pick<
   | 'topicId'
   | 'userMessageId'
 > & {
+  /** The stored history of a turn that is being projected again. */
+  historyRows?: HistorySnapshot['rows'];
+  /** Keep the context the turn already injected: only its tools are new. */
+  keepContext?: boolean;
   requestTriggerMetadata: Pick<TurnSetupResult['requestTriggerMetadata'], 'trigger'>;
 };
 export type PlanInput = Pick<
@@ -523,6 +528,7 @@ async function prepareProjection(
         tools: enabled,
         materials: previous.materials,
         contextJson: activatedContext(previous, enabled, pool.discovery, activation),
+        history: undefined,
         deviceDirectory,
       };
     }
@@ -791,8 +797,14 @@ export async function buildPlan(
       message: 'Plan inputs changed during admission. Retry the command.',
     });
   const sources = prepared?.sources ?? checked.sources;
-  const { tools, materials, deviceDirectory, contextJson } = external
-    ? { tools: [external.tool], materials: [], deviceDirectory: undefined, contextJson: undefined }
+  const { tools, materials, deviceDirectory, contextJson, history } = external
+    ? {
+        tools: [external.tool],
+        materials: [],
+        deviceDirectory: undefined,
+        contextJson: undefined,
+        history: undefined,
+      }
     : prepared
       ? await prepared.finish(deps)
       : await projectSources(
@@ -860,7 +872,7 @@ export async function buildPlan(
       route: version(route.routeRef),
     },
   });
-  return { plan, sources };
+  return { history, plan, sources };
 }
 
 const signalFeature = 'agent_signal.v1';
@@ -888,13 +900,13 @@ export async function storePlan(
   hostContext?: string,
   sources?: HostSources,
   restoredHead?: Pick<LockedTurn, 'headVersion' | 'state'>,
+  history?: HistorySnapshot,
 ) {
   if (sources && !sources.revision) await recordPlanChange(db, turnId, plan, sources, 1);
   const store = records(db, turnId);
-  const existing = await store.get<{ hostContext?: string; sources?: HostSources }>(
-    'launch',
-    'plan',
-  );
+  const existing = await store.get<Launch>('launch', 'plan');
+  const previous = existing?.data.history;
+  const stored = history ? await writeHistory(db, turnId, history, previous) : previous;
   const encoded = encode(PlanSchema, plan);
   const data = {
     branchId,
@@ -902,6 +914,7 @@ export async function storePlan(
     plan: encoded,
     digest: sha256(encoded),
     hostContext: hostContext ?? existing?.data.hostContext,
+    history: stored,
     sources: sources ?? existing?.data.sources,
   };
   if (restoredHead) {
@@ -915,6 +928,7 @@ export async function storePlan(
       { collection: 'launch', id: 'plan', data, version: existing?.version },
     ]);
   } else await store.write('launch', 'plan', data, existing?.version);
+  if (previous && previous.digest !== stored?.digest) await dropHistory(db, turnId, previous);
 }
 
 export async function prepareSwitch(turn: LockedTurn, plan: Plan, model: string, provider: string) {

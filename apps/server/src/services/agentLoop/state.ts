@@ -11,7 +11,6 @@ import type { InspectResponse } from '@/server/modules/AgentLoop/proto/dispatch_
 import { ConflictDetailSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 
 import { childLinkSchema } from './childTypes';
-import { historyOmissionsSchema } from './historyOmissions';
 
 // Timing is shared by the durable queue deadline and the transfer lease.
 export const queueTimeoutMs = 120_000;
@@ -95,7 +94,6 @@ export const stateSchema = z.object({
     .optional(),
   traceRef: z.string().optional(),
   historyCount: z.number().optional(),
-  historyOmissions: historyOmissionsSchema.optional(),
   historyRev: z.number().int().positive().default(1),
   inputDigest: z.string().optional(),
   modelDeployment: z.string().optional(),
@@ -297,4 +295,12 @@ export function assertEpoch(
 export function assertRevision(state: LoopState, historyRev: bigint, seq: bigint) {
   if (historyRev !== BigInt(state.historyRev)) conflict(state, 'HISTORY_CHANGED');
   if (seq !== BigInt(state.acceptedSeq)) conflict(state, 'INBOX_AHEAD');
+}
+
+/** Nothing stored can restart this turn, so its admission has to be closed. */
+export class UnrecoverableLaunchError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'UnrecoverableLaunchError';
+  }
 }

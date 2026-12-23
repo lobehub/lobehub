@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { AgentShareModel } from '@/database/models/agentShare';
 import { messages } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { type Plan, PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
@@ -16,6 +17,7 @@ import { lockChildApprovals } from './childApprovals';
 import { frozenContext, instructionVersion } from './frozenContext';
 import { frozenIntervention } from './intervention';
 import { type PlanDeps, projectSources } from './plan';
+import { readTurnHistory } from './planProjection';
 import { planServices } from './planServices';
 import { bindToolGrants, type HostSources, version } from './sources';
 import { type LockedTurn, revoked } from './state';
@@ -91,12 +93,22 @@ export async function resolvePlanScope(turn: LockedTurn, instructions?: string) 
   return { deps, input, shareGate, topicId, agentId };
 }
 
+async function sourcePrompt(db: LobeChatDatabase, topicId: string, id?: string) {
+  if (!id) return '';
+  const [source] = await db
+    .select({ content: messages.content })
+    .from(messages)
+    .where(and(eq(messages.id, id), eq(messages.topicId, topicId)));
+  return source?.content ?? '';
+}
+
 export async function reproject(
   turn: LockedTurn,
   deployment: LoopDeployment,
   plan: Plan,
   sources: HostSources,
   activation?: Activation,
+  keepContext = true,
 ) {
   const { db, row, state } = turn;
   if (!plan.route) revoked();
@@ -105,12 +117,12 @@ export async function reproject(
     frozenContext(plan)?.instructions,
   );
   const userMessageId = row.appContext?.sourceMessageId;
-  const [source] = userMessageId
-    ? await db
-        .select({ content: messages.content })
-        .from(messages)
-        .where(and(eq(messages.id, userMessageId), eq(messages.topicId, topicId)))
-    : [];
+  // The turn answers what it was admitted with. Reading the message or its
+  // history again would mix in edits made while it runs.
+  const historyRows = (await readTurnHistory(db, row.id))?.rows;
+  const prompt = historyRows
+    ? (historyRows.find((item) => item.id === userMessageId)?.content ?? '')
+    : await sourcePrompt(db, topicId, userMessageId);
   return projectSources(
     deps,
     {
@@ -133,7 +145,7 @@ export async function reproject(
       selectedToolIds: sources.selectedToolIds,
       trigger: state.trigger,
       userInterventionConfig: frozenIntervention(plan),
-      prompt: source?.content ?? '',
+      prompt,
       shareGate,
       instructions:
         frozenContext(plan)?.instructions ??
@@ -146,6 +158,8 @@ export async function reproject(
       operationTaskId: sources.taskId,
     },
     {
+      historyRows,
+      keepContext,
       topicId,
       projectId: sources.projectId,
       userMessageId,

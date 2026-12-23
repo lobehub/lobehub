@@ -7,7 +7,7 @@ import { loadActions } from './actionState';
 import { parkedContext, recentAttempts } from './contextAttempts';
 import { publicEstimate } from './contextEstimate';
 import { contextService, viewService } from './delivery';
-import { loadSpine } from './history';
+import { loadSpine, turnHistory } from './loadSpine';
 import { previewContext } from './previewContext';
 import { type LockedTurn, revoked, type Scope } from './state';
 import { readPlan, readTurn } from './transaction';
@@ -91,7 +91,9 @@ export async function contextSummary(turn: LockedTurn, deployment: LoopDeploymen
     });
   }
   const [messages, pending, parked, timeline, live] = await Promise.all([
-    loadSpine(turn, plan, active ? undefined : state.tailMessageId),
+    active
+      ? turnHistory(turn, plan).then((history) => history.messages)
+      : loadSpine(turn, plan, state.tailMessageId),
     loadActions(turn, true),
     state.phase === 'parked' ? parkedContext(turn) : undefined,
     recentAttempts(turn),

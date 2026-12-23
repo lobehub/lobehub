@@ -2,7 +2,14 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 
-import { agentOperations, agents, agentShares, threads, topics } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  agentShares,
+  messages,
+  threads,
+  topics,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { matchesSource } from '@/database/utils/operationSource';
 import { notTrashed } from '@/database/utils/softDelete';
@@ -230,7 +237,7 @@ export async function readPlan(turn: LockedTurn) {
 export async function readPlanBundle(turn: LockedTurn) {
   const { db, row, state } = turn;
   if (!row.agentId) revoked();
-  const { plan, sources: raw } = await readLaunch(db, row.id);
+  const { plan, sources: raw, history } = await readLaunch(db, row.id);
   const sources = raw ? hostSources.parse(raw) : undefined;
   const directory = sources?.deviceDirectory;
   const stamp = directory
@@ -257,7 +264,7 @@ export async function readPlanBundle(turn: LockedTurn) {
     .where(eq(agentOperations.id, row.id));
   if (!stored) revoked();
   const snapshot = sha256(stored.clock);
-  const changed =
+  const stale =
     !!sources &&
     (sources.snapshot !== snapshot ||
       (!!sources.delegation?.directory &&
@@ -272,7 +279,17 @@ export async function readPlanBundle(turn: LockedTurn) {
       (!!sources.deviceDirectory &&
         (!stored.directoryRevision ||
           sha256(stored.directoryRevision) !== sources.deviceDirectory.revision)));
-  return { plan, sources, snapshot, clock: stored.clock, changed };
+  // A turn the engine started by itself reads its history at its first claim.
+  const unread = !!sources && !history && !plan.delegatedCall && !state.external;
+  return {
+    plan,
+    sources,
+    snapshot,
+    clock: stored.clock,
+    changed: stale || unread,
+    /** Only the history is missing: every grant still stands. */
+    unread: unread && !stale,
+  };
 }
 
 export async function readCurrentPlanBundle(turn: LockedTurn) {
@@ -304,6 +321,20 @@ export async function readCommands({ db, row, state }: LockedTurn, lastApplied: 
     }
   }
   return commands;
+}
+
+/** Edits made while a turn runs do not reach it, but there is nothing left to
+ * answer once the message it answers has been deleted. */
+export async function assertSourceMessage({ db, row }: LockedTurn) {
+  const id = row.appContext?.sourceMessageId;
+  if (!id || !row.topicId) return;
+  const [source] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(eq(messages.id, id), eq(messages.topicId, row.topicId), notTrashed(messages.isDeleted)),
+    );
+  if (!source) revoked();
 }
 
 export async function assertStillAuthorized({ db, row, state }: LockedTurn) {

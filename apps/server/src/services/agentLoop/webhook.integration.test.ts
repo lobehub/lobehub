@@ -58,7 +58,11 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
 vi.mock('@/server/services/redis', async (orig) => ({
   ...(await orig<object>()),
   redisService: {
-    contextReplay: { getMany: async () => ({ snapshots: {}, storeFailed: false }) },
+    contextReplay: {
+      commit: async (_userId: string, snapshot: unknown) => snapshot,
+      getMany: async () => ({ snapshots: {}, storeFailed: false }),
+      discard: async () => {},
+    },
     inboundWebhook: {
       countDelivery: async () => 1,
       claimDelivery: async () => true,

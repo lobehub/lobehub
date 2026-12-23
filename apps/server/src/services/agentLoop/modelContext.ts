@@ -8,12 +8,8 @@ import {
   type OperationToolSet,
 } from '@lobechat/context-engine';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
-import type {
-  AgentShareVisitorContext,
-  ChatToolPayload,
-  RuntimeInitialContext,
-  UIChatMessage,
-} from '@lobechat/types';
+import type { AgentShareVisitorContext, RuntimeInitialContext } from '@lobechat/types';
+import isEqual from 'fast-deep-equal';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { ExpertiseModel } from '@/database/models/expertise';
@@ -23,6 +19,7 @@ import { buildServerCallLlmContext } from '@/server/modules/AgentRuntime/adapter
 import { resolveServerCallLlmTooling } from '@/server/modules/AgentRuntime/adapters/serverCallLlmTooling';
 import { resolveStepMaxTokens } from '@/server/modules/AgentRuntime/adapters/stepOutputCap';
 import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
+import { redisService } from '@/server/services/redis';
 
 import { buildArtboardCommentsPrompt } from '../aiAgent/pipeline/artboardContext';
 import { operationMediaCapabilities } from '../aiAgent/pipeline/operationInitSlots';
@@ -39,11 +36,12 @@ import {
 import { buildViewedGoalOverview } from '../aiAgent/pipeline/viewedGoalContext';
 import { buildViewedTaskContextPrompt } from '../aiAgent/pipeline/viewedTaskContext';
 import type { InternalExecAgentParams } from '../aiAgent/types';
-import { freezePrompt } from './frozenContext';
+import type { FrozenContext } from './frozenContext';
+import { projectMessages } from './historyMessages';
+import { fileUrls, flattenHistory, readHistoryRows } from './historyRows';
 import { interventionFor } from './intervention';
-import { loadPromptHistory } from './loadSpine';
 import type { PlanDeps, PlanInput, PlanTurn } from './plan';
-import { historicalAnchors } from './toolAnchors';
+import { bindAnchor, historicalAnchors } from './toolAnchors';
 
 interface PromptInput {
   deps: PlanDeps;
@@ -141,12 +139,15 @@ async function pageContext(
   };
 }
 
-async function readPromptHistory({ deps, params, input, turn, tools }: PromptInput) {
-  const { db, userId, workspaceId } = deps;
-  const { topicId, userMessageId } = turn;
-  if (!userMessageId) return { history: [], messages: [], rows: [] };
+async function readPromptHistory({ deps, params, input, turn }: PromptInput) {
+  if (turn.historyRows) return turn.historyRows;
+  const { db, userId, workspaceId, messageModel } = deps;
+  const { topicId } = turn;
+  // A delayed or repeated send answers a row that already exists.
+  const userMessageId = turn.userMessageId ?? params.parentMessageId;
+  if (!userMessageId) return [];
   const config = input.agentConfig.chatConfig;
-  const { rows, history } = await loadPromptHistory(
+  return readHistoryRows(
     {
       db,
       row: {
@@ -161,44 +162,12 @@ async function readPromptHistory({ deps, params, input, turn, tools }: PromptInp
         historyCount: config?.enableHistoryCount ? (config.historyCount ?? undefined) : undefined,
       },
     },
-    { tools },
+    {
+      messageModel,
+      prior: turn.priorMessages,
+      resolveUrl: fileUrls(db, userId, workspaceId),
+    },
   );
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const messages = history.map((message) => {
-    const row = byId.get(message.id);
-    const metadata = row?.metadata as UIChatMessage['metadata'];
-    const toolCalls = Array.isArray(row?.tools) ? (row.tools as ChatToolPayload[]) : undefined;
-    return {
-      id: message.id,
-      agentId: row?.agentId ?? undefined,
-      createdAt: row?.createdAt?.valueOf() ?? 0,
-      updatedAt: row?.updatedAt?.valueOf() ?? 0,
-      content: message.content,
-      role: message.role,
-      model: row?.model ?? undefined,
-      provider: row?.provider ?? undefined,
-      parentId: message.parentId || undefined,
-      metadata: metadata
-        ? {
-            ...metadata,
-            contextSelections: undefined,
-            pageSelections: undefined,
-            localSystemToolSnapshots: undefined,
-          }
-        : undefined,
-      ...(toolCalls && { tools: toolCalls }),
-      ...(message.role === 'tool' && {
-        tool_call_id: message.toolCallId,
-        plugin: {
-          identifier: row?.identifier ?? '',
-          apiName: row?.apiName ?? '',
-          arguments: '{}',
-          type: row?.pluginType ?? 'default',
-        },
-      }),
-    } as UIChatMessage;
-  });
-  return { messages, history, rows };
 }
 
 /** One complete legacy context build at admission. Only the resulting prompt
@@ -223,7 +192,7 @@ export async function buildPrompt(input: PromptInput) {
   const operationId = turn.assistantMessageId;
   const toolSet = operationToolSet(input);
   const agentShareVisitor = visitor(params);
-  const [{ history, messages, rows }, initialContext, persona, expertise] = await Promise.all([
+  const [rows, initialContext, persona, expertise] = await Promise.all([
     readPromptHistory(input),
     pageContext(input, toolSet.enabledToolIds),
     !restricted &&
@@ -238,9 +207,8 @@ export async function buildPrompt(input: PromptInput) {
         ).catch(() => undefined)
       : undefined,
   ]);
-  const anchors = discovery
-    ? historicalAnchors(rows, history, tools, discovery, model, provider)
-    : [];
+  const messages = flattenHistory(rows);
+  const anchors = discovery ? historicalAnchors(rows, tools, discovery, model, provider) : [];
   if (anchors.length) {
     const anchored = new Set(anchors.flatMap((anchor) => anchor.names));
     const initial = new Set(tools.filter((t) => !anchored.has(t.name)).map((t) => t.namespace));
@@ -284,7 +252,7 @@ export async function buildPrompt(input: PromptInput) {
     origin: {
       agentId: restricted ? undefined : run.resolvedAgentId,
       assistantMessageId: turn.assistantMessageId,
-      sourceMessageId: turn.userMessageId,
+      sourceMessageId: turn.userMessageId ?? params.parentMessageId,
       topicId,
       threadId: params.appContext?.threadId ?? undefined,
       editingAgentId: params.appContext?.editingAgentId,
@@ -329,26 +297,44 @@ export async function buildPrompt(input: PromptInput) {
     state,
     tools.map((t) => t.name),
   );
-  const result = await buildServerCallLlmContext({
-    ctx,
-    state,
-    tooling,
-    model,
-    provider,
-    llmPayload: { messages, model, provider, tools: tooling.tools ?? [], isFirstMessage: true },
-    contextReplay: restricted ? undefined : { invocationId: operationId },
-  });
+  const assemble = () =>
+    buildServerCallLlmContext({
+      ctx,
+      state,
+      tooling,
+      model,
+      provider,
+      llmPayload: { messages, model, provider, tools: tooling.tools ?? [], isFirstMessage: true },
+      contextReplay: restricted ? undefined : { invocationId: operationId },
+    });
+  // An admission, or a changed instruction source, starts from current facts. A
+  // snapshot left by an admission that failed must not be repeated.
+  if (!turn.keepContext) await redisService.contextReplay.discard(userId, operationId);
+  let result = await assemble();
+  // Keep what this prompt injected, so the next turn repeats it in place
+  // instead of moving it and losing the cached prefix. The first one wins.
+  const snapshot = result.contextReplaySnapshot;
+  if (snapshot) {
+    const winner = await redisService.contextReplay.commit(userId, snapshot, operationId);
+    if (!isEqual(winner, { ...snapshot, createdBy: winner.createdBy })) result = await assemble();
+  }
   const stepMaxTokens = resolveStepMaxTokens({
     cards: modelFacts?.cards,
     model,
     provider,
     requested: agent.params?.max_tokens,
   });
-  return freezePrompt(result, history, {
-    anchors,
+  const { materials, messages: history } = projectMessages(
+    result.processedMessages,
+    result.sourceMessageIds,
+    rows,
+  );
+  const context: FrozenContext = {
+    anchors: anchors.map((anchor) => bindAnchor(anchor, history)),
     instructions: params.instructions,
     workingDirectory,
     mediaCapabilities: operationMediaCapabilities(modelMediaCapabilities ?? {}),
+    replayReasoning: result.shouldReplayAssistantReasoning,
     modelParameters: {
       ...(result.resolvedExtendParams as Partial<ChatStreamPayload>),
       ...(stepMaxTokens && { max_tokens: stepMaxTokens }),
@@ -357,5 +343,10 @@ export async function buildPrompt(input: PromptInput) {
       }),
       ...(typeof result.stream === 'boolean' && { stream: result.stream }),
     },
-  });
+  };
+  return {
+    contextJson: JSON.stringify(context),
+    history: { messages: history, rows },
+    materials,
+  };
 }

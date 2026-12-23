@@ -16,9 +16,9 @@ import type { Plan, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan
 import { resolveTurnProjectId } from '../aiAgent/pipeline/topicProject';
 import type { ToolExecutionResult } from '../toolExecution/types';
 import { type BuiltinEvidence, builtinEvidence, readTodoReceipt } from './execution/toolRequests';
+import { turnHistory } from './loadSpine';
 import type { PlanTurn } from './plan';
 import type { HostSources } from './sources';
-import { readSelectedHistory } from './spineRows';
 import { decode, fenced, type LockedTurn, revoked, sha256 } from './state';
 
 function skillRef(skill?: Record<string, unknown> | StepActivatedSkill) {
@@ -28,7 +28,7 @@ function skillRef(skill?: Record<string, unknown> | StepActivatedSkill) {
 
 export function historicalSkills(turn: PlanTurn, userId: string, workspace: boolean) {
   const selected = turn.priorMessages?.filter(
-    (m) => !workspace || ('userId' in m && m.userId === userId),
+    (m) => !workspace || m.role === 'compressedGroup' || ('userId' in m && m.userId === userId),
   );
   if (!selected?.length) return;
   return extractActivatedSkillsFromMessages(selected)?.flatMap((s) => skillRef(s) ?? []);
@@ -147,12 +147,13 @@ async function currentTodos(turn: LockedTurn) {
     return todos.items;
   }
 
-  const { rows: selected } = await readSelectedHistory(turn, { projection: 'todos' });
-  for (let i = selected.length - 1; i >= 0; i--) {
-    const item = selected[i];
-    if (!item.todo || !isTodoMutationCall(item.identifier ?? undefined, item.apiName ?? undefined))
-      continue;
-    const todos = normalizeTodosState(item.todo, '');
+  // A summarized stretch keeps the state of its todo results.
+  const { rows } = await turnHistory(turn);
+  const results = rows.flatMap((row) => [...(row.compressedMessages ?? []), row]);
+  for (const { error, plugin, pluginError, pluginState } of results.reverse()) {
+    if (error || pluginError || !isTodoMutationCall(plugin?.identifier, plugin?.apiName)) continue;
+    if (!['completed', 'success', undefined].includes(pluginState?.status)) continue;
+    const todos = normalizeTodosState(pluginState?.todos, '');
     if (todos) return todos.items;
   }
 }

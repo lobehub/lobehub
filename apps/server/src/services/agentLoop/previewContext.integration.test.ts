@@ -86,8 +86,8 @@ describe('pre-send preview', () => {
           role: 'assistant',
           parentId: 'root',
           tools: [
-            { id: 'a', arguments: '{}' },
-            { id: 'b', arguments: '{}' },
+            { id: 'a', apiName: 'read', arguments: '{}', identifier: 'notes', type: 'builtin' },
+            { id: 'b', apiName: 'read', arguments: '{}', identifier: 'notes', type: 'builtin' },
           ],
         },
         { ...base, id: 'result', role: 'tool', parentId: 'call', content: 'known' },
@@ -102,7 +102,9 @@ describe('pre-send preview', () => {
         .values({ ...base, id: threadId, type: 'continuation', sourceMessageId });
       const read = async () => {
         await previewContext(db, deployment, caller, { ...input, topicId, threadId });
-        return (preview.mock.calls.at(-1)?.[0] as PreviewRequest).messages.map((m) => m.id);
+        // The messages engine answers a call without a result itself.
+        const { messages: sent } = preview.mock.calls.at(-1)?.[0] as PreviewRequest;
+        return sent.map((m) => m.id).filter((id) => !id.startsWith('context:'));
       };
       const prefix = sourceMessageId === 'call' ? ['root', 'call'] : ['root', 'call', 'result'];
       expect(await read()).toEqual(prefix);

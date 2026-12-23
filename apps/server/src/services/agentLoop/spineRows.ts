@@ -1,5 +1,3 @@
-import { resolveHistoryCount } from '@lobechat/mecha';
-import type { TopicTranscriptMessage } from '@lobechat/types';
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 
 import { messagePlugins, messages } from '@/database/schemas';
@@ -7,116 +5,54 @@ import type { LobeChatDatabase } from '@/database/type';
 import { selectInlineToolResults } from '@/database/utils/inlineToolResults';
 import { notTrashed } from '@/database/utils/softDelete';
 
-import type { HistoryOmissions } from './historyOmissions';
 import { fenced, type LockedTurn } from './state';
 import { threadedSpine } from './threadScope';
 
 export const selectionVersion = sql<string>`${messages}.xmin::text || '/' || coalesce(${messagePlugins}.xmin::text, '')`;
 
 type Options = {
-  actor: string;
-  projection: 'messages' | 'todos';
   chain: SQL;
   extend: boolean;
   head: string;
+  headOnly: boolean;
   inheritedBoundary: boolean;
-  limit: number;
-  omissions: boolean;
   where: SQL;
   versions?: Map<string, string>;
 };
 
-export type Row = Pick<
-  TopicTranscriptMessage,
-  'id' | 'threadId' | 'parentId' | 'content' | 'role' | 'provider' | 'toolCallId'
-> & {
-  // Read raw JSON here. The projection validates it before sending any tool calls.
-  metadata: unknown;
-  agentId?: string | null;
-  model?: string | null;
-  pluginType?: string | null;
-  createdAt?: Date;
-  updatedAt?: Date;
-  tools: unknown;
-  todo?: unknown;
-  images?: unknown;
-  activatedTools?: unknown;
-  apiName?: string | null;
-  identifier?: string | null;
+/** A link of the selected branch. Bodies come from the regular message reader. */
+export type Row = {
+  createdAt: Date;
+  id: string;
+  messageGroupId: string | null;
+  parentId: string | null;
+  role: string;
   selectionVersion?: string;
-  ownRow?: boolean;
-  privateReasoning?: boolean;
-  privateSignature?: boolean;
+  threadId: string | null;
+  toolCallId: string | null;
+  tools: unknown;
+  updatedAt: Date;
 };
 
-// Before the first successful todo write of a turn, reuse precisely the
-// selected chain and inline result rules. Keep message bodies, arguments,
-// attachments and arbitrary plugin state out of this lookup.
-function columns({ actor, omissions, versions, projection }: Options) {
-  const todos = projection === 'todos';
+function columns({ versions }: Options) {
   return {
     ...(versions && { selectionVersion }),
-    ...(omissions && {
-      ownRow: sql<boolean>`${messages.userId} = ${actor}`,
-      privateReasoning: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'content'), false)`,
-      privateSignature: sql<boolean>`coalesce(jsonb_exists(${messages.reasoning}, 'signature'), false)`,
-    }),
-    ...(!todos && {
-      agentId: messages.agentId,
-      model: messages.model,
-      pluginType: messagePlugins.type,
-      createdAt: messages.createdAt,
-      updatedAt: messages.updatedAt,
-      activatedTools: sql<unknown>`CASE WHEN ${messages.role}='tool' AND ${messagePlugins.userId}=${actor}
-        AND ${messagePlugins.identifier}='lobe-activator' AND ${messagePlugins.apiName}='activateTools'
-        AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
-        THEN ${messagePlugins.state}->'activatedTools' END`,
-      images: sql<unknown>`CASE WHEN ${messages.role}='tool'
-        AND ${messagePlugins.userId}=${messages.userId}
-        AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
-        THEN ${messagePlugins.state}->'images' END`,
-    }),
-    apiName: messagePlugins.apiName,
-    identifier: messagePlugins.identifier,
-    ...(todos && {
-      todo: sql<unknown>`CASE WHEN ${messages.role}='tool'
-        AND ${messagePlugins.userId}=${messages.userId}
-        AND ${messagePlugins.workspaceId} IS NOT DISTINCT FROM ${messages.workspaceId}
-        AND ${messagePlugins.identifier}='lobe-agent'
-        AND ${messagePlugins.error} IS NULL
-        AND coalesce(${messagePlugins.state}->>'status','completed') IN ('completed','success')
-        THEN ${messagePlugins.state}->'todos' END`,
-    }),
-    content: todos ? sql<null>`null::text` : messages.content,
+    createdAt: messages.createdAt,
     id: messages.id,
-    metadata: todos ? sql<null>`null::jsonb` : messages.metadata,
+    messageGroupId: messages.messageGroupId,
     parentId: messages.parentId,
-    provider: messages.provider,
     role: messages.role,
     threadId: messages.threadId,
     toolCallId: messagePlugins.toolCallId,
-    tools: todos
-      ? sql<unknown>`CASE WHEN jsonb_typeof(${messages.tools})='array' THEN
+    tools: sql<unknown>`CASE WHEN jsonb_typeof(${messages.tools})='array' THEN
       (SELECT jsonb_agg(jsonb_build_object('id',item->'id','result_msg_id',item->'result_msg_id') ORDER BY ord)
-       FROM jsonb_array_elements(${messages.tools}) WITH ORDINALITY AS calls(item,ord)) END`
-      : messages.tools,
+       FROM jsonb_array_elements(${messages.tools}) WITH ORDINALITY AS calls(item,ord)) END`,
+    updatedAt: messages.updatedAt,
   };
 }
 
-// The chain is newest first. Only a result inside the window can pull in
-// its parent. Do not extend an orphan to an unrelated older assistant.
-function completesExchange(history: Row[], limit: number) {
-  const parent = history.at(-1);
-  if (parent?.role !== 'assistant' || !Array.isArray(parent.tools)) return false;
-  const calls = new Set(parent.tools.map((call) => call?.id ?? ''));
-  for (let i = limit - 1; i >= 0 && history[i].role === 'tool'; i--) {
-    if (calls.has(history[i].toolCallId ?? '')) return true;
-  }
-  return false;
-}
-
 async function readSpine(db: LobeChatDatabase, options: Options): Promise<Row[]> {
-  const { chain, extend, head, limit, versions, where } = options;
+  const { chain, extend, head, versions, where } = options;
   const rows = await db
     .select({
       ...columns(options),
@@ -134,12 +70,10 @@ async function readSpine(db: LobeChatDatabase, options: Options): Promise<Row[]>
   while (current) {
     selected.push(current);
     byId.delete(current.id);
-    if (!current.parentId || (selected.length >= limit && (!extend || current.role !== 'tool')))
-      break;
+    if (!current.parentId || options.headOnly) break;
     current = byId.get(current.parentId);
-    if (!current && selected.length < limit) fenced();
+    if (!current) fenced();
   }
-  if (selected.length > limit && !completesExchange(selected, limit)) selected.length = limit;
   selected.reverse();
   const result = extend ? await withInlineResults(db, options, selected) : selected;
   if (versions) for (const row of result) versions.set(row.id, row.selectionVersion!);
@@ -210,7 +144,6 @@ async function withInlineResults(db: LobeChatDatabase, options: Options, rows: R
 
 export type SpineSource = {
   db: LockedTurn['db'];
-  historyOmissions?: HistoryOmissions;
   /** Captured by manual compression only. Never part of the persisted Plan. */
   selectionVersions?: Map<string, string>;
   /** Empty standalone previews can expose only the explicit source, even if a tool. */
@@ -228,30 +161,15 @@ export const messageScope = ({ row }: SpineSource) =>
     : and(eq(messages.userId, row.userId), isNull(messages.workspaceId));
 
 /** Walk the chosen parent chain in the database. In particular, sibling
- * regenerations and other workspace topics never enter the model request. */
-export async function readSelectedHistory(
-  turn: SpineSource,
-  {
-    selectedHead,
-    projection = 'messages',
-  }: {
-    selectedHead?: string;
-    projection?: Options['projection'];
-  },
-) {
+ * regenerations and other workspace topics never enter the model request.
+ * The context engine applies the configured history limit to the result. */
+export async function readSelectedHistory(turn: SpineSource, selectedHead?: string) {
   const { db, row, state } = turn;
   const { topicId } = row;
   const head = selectedHead ?? row.appContext?.sourceMessageId;
   if (!topicId || !head) fenced();
   const extended = !!state.branchId || !!selectedHead;
-  // A preview head has no new user message yet. A real send includes that
-  // message in addition to the configured number of historical messages.
-  const count = selectedHead ? state.historyCount : resolveHistoryCount(state.historyCount);
-  const limit = Math.max(
-    selectedHead ? 0 : 1,
-    Math.min(turn.sourceOnly ? 1 : 2147483647, count ?? 2147483647),
-  );
-  if (!limit) return { extended, head, rows: [], topicId };
+  const headOnly = !!turn.sourceOnly;
   if (state.child && !row.threadId) fenced();
   const where = and(
     messageScope(turn),
@@ -263,34 +181,27 @@ export async function readSelectedHistory(
         ? undefined
         : isNull(messages.threadId),
   )!;
-  // A history limit may land halfway through parallel results. Extend only
-  // along the authorized parent chain, through the remaining tool rows and
-  // their assistant. A matching call ID on a sibling is never a parent.
-  const extend = extended && !turn.sourceOnly;
+  const extend = extended && !headOnly;
   const chain =
     row.threadId && !state.child
-      ? threadedSpine({ ...row, topicId }, row.threadId, head, limit, extend)
-      : sql`WITH RECURSIVE chain(id,parent_id,kind,depth,path) AS (
-    SELECT id,parent_id,role,1,ARRAY[id] FROM ${messages} WHERE ${where} AND id=${head}
-    UNION ALL
-    SELECT messages.id,messages.parent_id,messages.role,chain.depth+1,chain.path||messages.id
-      FROM ${messages} JOIN chain ON messages.id=chain.parent_id
-      WHERE ${where} AND NOT messages.id=ANY(chain.path)
-        AND (chain.depth<${limit} OR
-          (${extend} AND chain.kind='tool' AND messages.role IN ('tool','assistant')))
+      ? threadedSpine({ ...row, topicId }, row.threadId, head, headOnly)
+      : headOnly
+        ? sql`SELECT id,parent_id FROM ${messages} WHERE ${where} AND id=${head}`
+        : sql`WITH RECURSIVE chain(id,parent_id) AS (
+    SELECT id,parent_id FROM ${messages} WHERE ${where} AND id=${head}
+    UNION
+    SELECT messages.id,messages.parent_id FROM ${messages}
+      JOIN chain ON messages.id=chain.parent_id WHERE ${where}
   ) SELECT id,parent_id FROM chain`;
   const rows = await readSpine(db, {
-    actor: row.userId,
-    projection,
     chain,
     extend,
     head,
     inheritedBoundary: !!turn.inheritedBoundary,
-    limit,
-    omissions: !!turn.historyOmissions,
+    headOnly,
     versions: turn.selectionVersions,
     where,
   });
   if (!extended && rows.at(-1)?.role !== 'user') fenced();
-  return { extended, head, rows, topicId };
+  return rows;
 }

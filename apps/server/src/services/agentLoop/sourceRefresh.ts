@@ -48,7 +48,7 @@ export async function refreshPlan(
     await switchRoute(turn, current.plan, requested.model, requested.provider);
     current = await readPlanBundle(turn);
   }
-  const { plan: previous, sources, snapshot, changed, clock } = current;
+  const { plan: previous, sources, snapshot, changed, clock, unread } = current;
   if (activation && changed) revoked();
   if ((!changed && !activation) || !sources) return previous;
   // A running delegate owns a frozen lease. Never reinterpret it as an LLM
@@ -56,16 +56,18 @@ export async function refreshPlan(
   if (previous.delegatedCall) return previous;
   const { db, row, state } = turn;
   if (!state.branchId || !previous.versions || !previous.route) revoked();
-  const { materials, tools, deviceDirectory, contextJson } = await reproject(
+  const { deviceDirectory, contextJson, history, materials, ...projected } = await reproject(
     turn,
     deployment,
     previous,
     sources,
     activation,
+    !changed,
   );
   if (activation && !activation.changed) return previous;
+  const tools = unread ? previous.tools : projected.tools;
   sources.deviceDirectory = deviceDirectory;
-  bindToolGrants(tools, clock);
+  if (!unread) bindToolGrants(tools, clock);
   if (turn.state.child) lockChildApprovals(tools);
   const inherited = previous.materials.find((item) => item.id === 'parent-context');
   if (turn.state.child && inherited && !activation) materials.push(inherited);
@@ -106,7 +108,7 @@ export async function refreshPlan(
   sources.projectedModel = [previous.route.provider, previous.route.model];
   sources.snapshot = snapshot;
   await recordPlanChange(db, row.id, plan, sources, state.acceptedSeq, previous);
-  await storePlan(db, row.id, state.branchId, plan, undefined, sources);
+  await storePlan(db, row.id, state.branchId, plan, undefined, sources, undefined, history);
   if (plan.versions.tools !== previous.versions.tools) await expireChangedGrants(turn, plan);
   return plan;
 }

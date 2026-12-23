@@ -6,6 +6,7 @@ import {
 } from '@lobechat/context-engine';
 import { createVariableGenerators } from '@lobechat/mecha';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
+import type { UIChatMessage } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { z } from 'zod';
 
@@ -15,7 +16,6 @@ import type { Plan, ToolDefinition } from '@/server/modules/AgentLoop/proto/plan
 import type { ToolDiscoveryResult } from '../aiAgent/pipeline/toolDiscovery';
 import { frozenContext } from './frozenContext';
 import { canonical } from './sources';
-import type { Row } from './spineRows';
 import { sha256 } from './state';
 import type { Activation } from './toolActivation';
 
@@ -98,37 +98,42 @@ export function activatedContext(
   return JSON.stringify({ ...context, anchors: [...(context.anchors ?? []), anchor] });
 }
 
+/** The definitions an earlier turn activated, at the result that did so.
+ * Rows that no longer match the current installation are left to the plan. */
 export function historicalAnchors(
-  rows: Row[],
-  history: ModelMessage[],
+  rows: UIChatMessage[],
   tools: ToolDefinition[],
   discovery: ToolDiscoveryResult,
   model: string,
   provider: string,
 ) {
-  const anchors: ToolAnchor[] = [];
-  const byId = new Map(rows.map((row) => [row.id, row]));
+  const anchors: Omit<ToolAnchor, 'contentHash'>[] = [];
   const seen = new Set<string>();
-  let assistant: ModelMessage | undefined;
-  for (const msg of history) {
-    if (msg.role !== 'tool') {
-      assistant = msg.role === 'assistant' ? msg : undefined;
+  let assistant: UIChatMessage | undefined;
+  for (const row of rows) {
+    if (row.role !== 'tool') {
+      assistant = row.role === 'assistant' ? row : undefined;
       continue;
     }
-    const row = byId.get(msg.id);
+    const metadata: unknown = assistant?.metadata;
+    const routeRef = isRecord(metadata) ? metadata.loopRoute : undefined;
+    const activated: unknown = isRecord(row.pluginState)
+      ? row.pluginState.activatedTools
+      : undefined;
     if (
-      !row ||
-      row.identifier !== LobeActivatorIdentifier ||
-      row.apiName !== ActivatorApiName.activateTools ||
-      !assistant?.routeRef ||
-      assistant.provider !== provider ||
-      byId.get(assistant.id)?.model !== model ||
-      !assistant.toolCalls.some((c) => c.id === msg.toolCallId) ||
-      !Array.isArray(row.activatedTools)
+      row.plugin?.identifier !== LobeActivatorIdentifier ||
+      row.plugin.apiName !== ActivatorApiName.activateTools ||
+      typeof routeRef !== 'string' ||
+      !routeRef ||
+      assistant?.provider !== provider ||
+      assistant.model !== model ||
+      !row.tool_call_id ||
+      !assistant.tools?.some((call) => call.id === row.tool_call_id) ||
+      !Array.isArray(activated)
     )
       continue;
     const selected: ToolDefinition[] = [];
-    for (const item of row.activatedTools) {
+    for (const item of activated) {
       const parsed = stamp.safeParse(item);
       if (!parsed.success || seen.has(parsed.data.identifier)) continue;
       const group = tools.filter((t) => t.namespace === parsed.data.identifier);
@@ -138,14 +143,22 @@ export function historicalAnchors(
     }
     if (selected.length)
       anchors.push({
-        callId: msg.toolCallId,
-        contentHash: sha256(msg.content),
-        routeRef: assistant.routeRef,
+        callId: row.tool_call_id,
+        routeRef,
         names: selected.map((t) => t.name),
         instructions: describe(discovery, selected, model, provider),
       });
   }
   return anchors;
+}
+
+/** Bind an anchor to the result text the model actually receives. */
+export function bindAnchor(
+  anchor: Omit<ToolAnchor, 'contentHash'>,
+  history: ModelMessage[],
+): ToolAnchor {
+  const result = history.find((m) => m.role === 'tool' && m.toolCallId === anchor.callId);
+  return { ...anchor, contentHash: sha256(result?.content ?? '') };
 }
 
 /** Keep only exact, complete pairs from this route. If compression or a route

@@ -691,7 +691,7 @@ export async function acceptLoopTurn(
             appContext?.threadId,
             preview?.historyRev ?? params.historyRev,
           ));
-        const { plan, sources } = await buildPlan(
+        const { history, plan, sources } = await buildPlan(
           {
             ...readers,
             getMarketService: (facts, options) => deps.getMarketService(facts, options),
@@ -809,7 +809,7 @@ export async function acceptLoopTurn(
         // The host can now recover a crash between SQL commit and Start.
         // The provisional record cannot be claimed until Start publishes it.
         await records(db, operationId).write('head', 'state', state);
-        await storePlan(db, operationId, branch.id, plan, hostContext, sources);
+        await storePlan(db, operationId, branch.id, plan, hostContext, sources, undefined, history);
         if (webhook)
           await webhook.accept(db, operationId, {
             userId,

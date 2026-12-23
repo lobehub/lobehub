@@ -12,6 +12,7 @@ import { FileService } from '@/server/services/file';
 
 import { attachmentMaterial, readAttachments } from './attachments';
 import { frozenContext } from './frozenContext';
+import { carriedFields } from './historyMessages';
 import { deploymentOptions } from './modelDeployment';
 import { UnsupportedFeature } from './modelEvidence';
 import { PrefixComparison, type PrefixSample } from './modelPrefix';
@@ -307,7 +308,6 @@ export async function payloadFor(
   };
   if (systemRole) payload.messages.push({ content: systemRole, role: 'system' });
   const attached = await attachments(db, owner, input);
-  const history = new Map(frozen?.sources?.map((source) => [source.id, source]));
   for (const item of input.messages) {
     const { role, content, toolCalls, toolCallId, reasoning, signature } = item;
     if (role !== 'user' && role !== 'assistant' && role !== 'system' && role !== 'tool') invalid();
@@ -322,24 +322,36 @@ export async function payloadFor(
     if ((toolCallId || toolCalls.length || role === 'tool') && !supports('tools'))
       throw new UnsupportedFeature();
     if (toolCallId) message.tool_call_id = toolCallId;
-    const historical = history.get(item.id);
     if (role === 'tool' && item.name) message.name = item.name;
-    if (role === 'assistant' && historical) {
-      if (historical.model) message.model = historical.model;
-      if (historical.provider) message.provider = historical.provider;
-    }
     if (toolCalls.length)
       message.tool_calls = toolCalls.map((call) => ({
         function: { name: call.name, arguments: call.argumentsJson },
         id: call.id,
         type: 'function',
-        thoughtSignature: scoped && call.signature ? call.signature : undefined,
+        thoughtSignature: !frozen && scoped && call.signature ? call.signature : undefined,
       }));
-    if ((reasoning && sameChannel && supports('reasoning')) || (signature && scoped))
+    if (frozen) {
+      // A step of this turn is repeated the way the messages engine repeats a
+      // stored one, so it reads the same when the next turn loads it. That
+      // leaves out the signature of a call.
+      if (sameChannel && frozen.replayReasoning && (reasoning || signature)) {
+        message.reasoning = { content: reasoning, ...(signature && { signature }) };
+        if (signature)
+          message.content = [
+            { signature, thinking: reasoning, type: 'thinking' },
+            { text: content, type: 'text' },
+          ];
+      }
+    } else if ((reasoning && sameChannel && supports('reasoning')) || (signature && scoped))
       message.reasoning = {
         content: supports('reasoning') ? reasoning : '',
         signature: scoped && signature ? signature : undefined,
       };
+    const carried = carriedFields(item);
+    if (carried) {
+      payload.messages.push({ ...message, ...carried });
+      continue;
+    }
     if (item.parts.length) {
       const visibleImages = item.parts.filter(
         (part) => part.kind === 'tool-image' && visiblePart(owner, input, part),

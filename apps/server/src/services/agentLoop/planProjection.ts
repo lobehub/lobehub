@@ -4,8 +4,11 @@ import type { LobeChatDatabase } from '@/database/type';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { records } from './execution';
+import { type HistoryRef, readHistory } from './historySnapshot';
 import type { HostSources } from './sources';
-import { decode, sha256 } from './state';
+import { decode, sha256, UnrecoverableLaunchError } from './state';
+
+export { UnrecoverableLaunchError } from './state';
 
 export type Launch = {
   branchId: string;
@@ -14,14 +17,8 @@ export type Launch = {
   digest: string;
   sources?: HostSources;
   hostContext?: string;
+  history?: HistoryRef;
 };
-
-export class UnrecoverableLaunchError extends Error {
-  constructor(reason: string) {
-    super(reason);
-    this.name = 'UnrecoverableLaunchError';
-  }
-}
 
 // The private plan survives a replica replacement. Its mutable sources and
 // authorization are checked against the business database on every use.
@@ -41,4 +38,11 @@ export async function readLaunch(db: LobeChatDatabase, turnId: string) {
   const launch = await findLaunch(db, turnId);
   if (!launch) throw new ConnectError('Missing or invalid launch plan', Code.FailedPrecondition);
   return launch;
+}
+
+/** The history this turn was admitted with. Absent only until the first
+ * projection of a turn the engine started by itself. */
+export async function readTurnHistory(db: LobeChatDatabase, turnId: string) {
+  const launch = (await records(db, turnId).get<Launch>('launch', 'plan'))?.data;
+  return launch?.history && readHistory(db, turnId, launch.history);
 }

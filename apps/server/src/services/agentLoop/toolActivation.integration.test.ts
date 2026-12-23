@@ -42,6 +42,7 @@ import { records } from './execution';
 import { readTool } from './execution/toolRequests';
 import { frozenContext } from './frozenContext';
 import { storePlan } from './plan';
+import { readTurnHistory } from './planProjection';
 import { saveProgress } from './progress';
 import { acceptWorkerReceipt } from './receipt.testHelper';
 import { singleConnectionTestDB } from './singleConnection.testHelper';
@@ -368,12 +369,13 @@ async function start(apiName: string, args: object, options?: Parameters<typeof 
   return { turnId, plan, invoke, sync, bundle, finish };
 }
 
-const directory = (plan: Plan) => {
+/** The stored prompt belongs to the plan returned last. */
+const directory = async (turnId: string, plan: Plan) => {
   const text = [
     ...plan.materials.map((m) => m.text),
-    ...(frozenContext(plan)?.insertions.map((item) => item.content) ?? []),
+    ...((await readTurnHistory(db, turnId))?.messages.map((item) => item.content) ?? []),
   ].join('\n');
-  return text.match(/<available_tools[^>]*>[\s\S]*?<\/available_tools>/)?.[0] ?? '';
+  return text.match(/<available_tools[^>]*>(?!`)[\s\S]*?<\/available_tools>/)?.[0] ?? '';
 };
 async function pendingKinds(turnId: string) {
   return [...runtimeFixture.scheduled.values()]
@@ -589,9 +591,10 @@ describe('scoped activation', () => {
       reason: 'read',
     });
     expect(plan.tools.map((t) => t.namespace)).toEqual(['lobe-activator']);
-    expect(directory(plan)).toContain('catalog');
-    expect(directory(plan)).toContain('second');
-    expect(directory(plan)).not.toContain('private tool schema');
+    const initial = await directory(turnId, plan);
+    expect(initial).toContain('catalog');
+    expect(initial).toContain('second');
+    expect(initial).not.toContain('private tool schema');
     expect(plan.materials.some((item) => item.text.includes('reference for catalog'))).toBe(false);
     const result = await invoke();
     expect(await pendingKinds(turnId)).not.toContain('receipt');
@@ -604,7 +607,7 @@ describe('scoped activation', () => {
     const after = await sync();
     expect(after.plan?.tools.map((t) => t.namespace)).toEqual(['lobe-activator', 'catalog']);
     expect(frozenContext(after.plan)?.anchors?.[0].instructions).toContain('reference for catalog');
-    expect(directory(after.plan!)).toBe(directory(plan));
+    expect(await directory(turnId, after.plan!)).toBe(initial);
     expect((await sync(after.plan?.versions)).plan).toBeUndefined();
     expect((await bundle()).sources?.activatedToolIds).toEqual(['catalog']);
     const completed = await readTool(db, turnId, 'directory-action');
@@ -695,7 +698,7 @@ describe('scoped activation', () => {
       query: 'entry',
       offset: 32,
     });
-    expect(directory(plan)).toContain('entry00');
+    expect(await directory(turnId, plan)).toContain('entry00');
     const result = JSON.parse((await invoke()).content);
     expect(result.items).toHaveLength(8);
     expect(await pendingKinds(turnId)).not.toContain('receipt');
@@ -721,7 +724,7 @@ describe('scoped activation', () => {
     await expect(bundle()).rejects.toThrow();
     const next = await sync(prior.versions);
     expect(next.plan!.tools.map((t) => t.namespace)).toEqual(['lobe-activator']);
-    expect(directory(next.plan!)).toBe('');
+    expect(await directory(turnId, next.plan!)).toBe('');
     expect((await bundle()).sources?.projectedModel).toEqual(['provider', 'text-model']);
   });
 });

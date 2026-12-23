@@ -62,9 +62,9 @@ const dispatch = create(StreamModelRequestSchema, {
   attemptId: 'attempt-one',
   epoch: 1n,
   messages: [
-    { role: 'user', content: 'question' },
-    { role: 'assistant', content: 'answer' },
-    { role: 'user', content: 'more' },
+    { id: 'q', role: 'user', content: 'question' },
+    { id: 'a', role: 'assistant', content: 'answer' },
+    { id: 'prompt', role: 'user', content: 'more' },
   ],
   model: 'model',
   provider: 'provider',

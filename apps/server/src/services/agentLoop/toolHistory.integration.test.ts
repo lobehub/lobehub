@@ -15,6 +15,7 @@ import {
 } from '@/database/schemas';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { carriedFields } from './historyMessages';
 import { loadSpine } from './loadSpine';
 import { historicalToolIds } from './toolActivation';
 import { toolDisplay } from './toolHistory';
@@ -44,6 +45,10 @@ const read = (user = userId, workspace: string | null = null) =>
 const ack =
   '{"actionId":"spine-action","state":"pending_approval","executed":false,"instruction":"可继续独立工作，等待本动作的后续通知。"}';
 const image = { url: 'https://images.example.test/one.png', mediaType: 'image/png' };
+const withImage = (text: string) => [
+  ...(text ? [{ text, type: 'text' }] : []),
+  { image_url: { detail: 'auto', url: image.url }, type: 'image_url' },
+];
 const extra = 'private structured display state';
 
 beforeEach(async () => {
@@ -123,10 +128,8 @@ describe('business history after execution records expire', () => {
       await complete(content);
       const history = await read();
       expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
-      expect(history[2].content === content).toBe(true);
-      expect(history[2].parts.map((p) => [p.kind, JSON.parse(p.text)])).toEqual([
-        ['tool-image', image],
-      ]);
+      expect(history[2].content === content.trim()).toBe(true);
+      expect(carriedFields(history[2])?.content).toEqual(withImage(content.trim()));
       expect(history[2].parts[0].text).not.toContain(extra);
     },
   );
@@ -178,7 +181,7 @@ describe('business history after execution records expire', () => {
           'assistant',
         ]);
         expect(history[3].content).toBe('Tool update for inspect (spine-call): edited');
-        expect(history[3].parts.map((p) => JSON.parse(p.text))).toEqual([image]);
+        expect(carriedFields(history[3])?.content).toEqual(withImage(history[3].content));
       }
     },
   );
@@ -204,12 +207,6 @@ describe('business history after execution records expire', () => {
       expect(shared.map((m) => m.content).join(' ')).not.toContain(extra);
     },
   );
-  it('refuses media from a plugin row outside the owner scope', async () => {
-    await complete('allowed');
-    await db.insert(users).values({ id: collaborator });
-    await db.update(messagePlugins).set({ userId: collaborator }).where(eq(messagePlugins.id, id));
-    expect((await read())[2].parts).toEqual([]);
-  });
   it('decodes raw payloads only at receipt ingestion', () => {
     expect(toolDisplay(ack)).toMatchObject({
       ack,

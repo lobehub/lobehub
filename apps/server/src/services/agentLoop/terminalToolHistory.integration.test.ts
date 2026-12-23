@@ -21,7 +21,8 @@ import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
 import { bindEpoch, bindRuntime } from './execution';
 import { completeTool, registerTools } from './execution/toolRequests';
-import { ensureAssistant, loadSpine, persistHistory, saveAssistant } from './history';
+import { ensureAssistant, persistHistory, saveAssistant } from './history';
+import { loadSpine } from './loadSpine';
 import { encode, loopState, sha256, stateSchema } from './state';
 import { finishToolCard, openToolCard } from './toolCard';
 import { writeState } from './transaction';
@@ -207,21 +208,22 @@ describe('durable tool inputs', () => {
     async (reason) => {
       await complete(reason);
       const history = await read();
+      // An answer that never started is a placeholder, and is not replayed.
+      const answered = reason !== 'interrupted';
       expect(history.map((entry) => entry.role)).toEqual([
         'user',
         'assistant',
         'tool',
         'user',
-        'assistant',
+        ...(answered ? ['assistant'] : []),
         'user',
       ]);
       expect(history[1].toolCalls.map((item) => item.id)).toEqual([call.id]);
       expect(history[2].toolCallId).toBe(call.id);
       expect(history[2].content).toBe(result.content);
       expect(history[3].content).toBe('still here');
-      expect(history[4].content).toMatch(
-        reason === 'interrupted' ? /^$/ : reason === 'max_steps' ? /step limit/ : /no progress/,
-      );
+      if (answered)
+        expect(history[4].content).toMatch(reason === 'max_steps' ? /step limit/ : /no progress/);
       const rows = await db.select().from(messages).where(eq(messages.topicId, topicId));
       expect(rows.filter((m) => m.role === 'assistant' && m.usage)).toHaveLength(0);
       const [card] = await db

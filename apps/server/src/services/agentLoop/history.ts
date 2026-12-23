@@ -21,8 +21,6 @@ import { policyNotice } from './terminalHistory';
 import { projectNotification, toolSource, toolType } from './toolCard';
 import { writeState } from './transaction';
 
-export { loadSpine } from './loadSpine';
-
 type Evidence = Awaited<ReturnType<typeof summarizeAttempts>>;
 function answerId(turn: LockedTurn, n: number) {
   return n === 1

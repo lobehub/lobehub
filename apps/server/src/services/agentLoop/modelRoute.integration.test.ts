@@ -377,7 +377,6 @@ describe('provider channel isolation', () => {
           expect(frames.map((frame) => frame.textDelta).join('')).toBe('answer');
           expect(Number(final.evidence!.encodedBytes)).toBe(received.at(-1)?.length);
           const mapping = final.evidence!.mappingJson;
-          expect(JSON.parse(mapping).historyOmissions).toEqual({ unknownMetadataFields: 1 });
           for (const marker of ['futureField', 'legacy-private-note']) {
             expect(mapping.includes(marker) || received.at(-1)!.includes(marker)).toBe(false);
           }

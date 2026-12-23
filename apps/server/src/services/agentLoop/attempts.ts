@@ -15,7 +15,12 @@ import { readModelChannel } from './modelRoute';
 import { switchRoute, unappliedSwitch } from './plan';
 import { PlanChanged } from './sources';
 import { assertEpoch, encode, fenced, invalid, type LockedTurn, reused, sha256 } from './state';
-import { assertStillAuthorized, readCurrentPlan, writeState } from './transaction';
+import {
+  assertSourceMessage,
+  assertStillAuthorized,
+  readCurrentPlan,
+  writeState,
+} from './transaction';
 
 export function parseUsage(raw?: TokenUsage): ModelUsage | undefined {
   if (!raw) return;
@@ -60,6 +65,7 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
   assertEpoch(state, input.epoch);
   if (row.status !== 'running' || !row.topicId || !row.agentId || state.stopRequested) fenced();
   await assertStillAuthorized(turn);
+  await assertSourceMessage(turn);
   const plan = state.branchId ? await readCurrentPlan(turn) : undefined;
   const owner = {
     userId: row.userId,
@@ -120,7 +126,6 @@ export async function reserveAttempt(turn: LockedTurn, input: StreamModelRequest
     agentId: row.agentId,
     agentShare: state.agentShare,
     billingAgentId: state.billingAgentId ?? row.agentId,
-    ...(state.historyOmissions && { historyOmissions: state.historyOmissions }),
     hasHooks: state.hasHooks,
     trigger: state.trigger,
     operationId: row.id,

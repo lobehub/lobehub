@@ -9,7 +9,6 @@ import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import * as engine from '@/server/modules/Mecha/ContextEngineering';
 
-import { loadSpine } from './loadSpine';
 import { buildPrompt } from './modelContext';
 import { payloadFor } from './modelInput';
 import { planServices } from './planServices';
@@ -23,7 +22,6 @@ const assistantMessageId = 'msg_answer';
 const prompt = 'A real question';
 const systemRole = 'Give precise answers.';
 const scope = { db, userId };
-const source = { db, row: { userId, workspaceId: null, topicId }, state: { branchId: 'selected' } };
 
 beforeEach(async () => {
   await db.insert(users).values({ id: userId });
@@ -58,11 +56,12 @@ async function project(model: string, provider: string) {
     settings: { enableExpertise: false, globalMemoryEnabled: false, uninstalledBuiltinIds: [] },
     tools: [],
   } as unknown as Parameters<typeof buildPrompt>[0]);
+  const { history: stored, ...projected } = compiled;
   const plan = create(PlanSchema, {
-    ...compiled,
+    ...projected,
     route: { model, provider, capabilities: ['text', 'tools'], reservedOutput: 4096n },
   });
-  const history = await loadSpine(source, plan, userMessageId);
+  const history = stored.messages;
   const system = plan.materials.map((m) => m.text).join('\n\n');
   const request = create(StreamModelRequestSchema, {
     model,
@@ -80,11 +79,10 @@ async function project(model: string, provider: string) {
   expect(JSON.stringify(payload.messages)).toContain(prompt);
   expect(payload.max_tokens).not.toBe(4096);
   expect((await payloadFor(db, owner, request)).messages).toEqual(payload.messages);
-  expect(await loadSpine(source, plan, userMessageId)).toEqual(history);
   expect(build).toHaveBeenCalledTimes(1);
   return payload.messages;
 }
-it('freezes one legacy MessagesEngine result and reloads its ordered text without a second build', async () => {
+it('freezes one legacy MessagesEngine result and replays every field without a second build', async () => {
   await project('claude-sonnet-4-6', 'anthropic');
 });
 it.each([

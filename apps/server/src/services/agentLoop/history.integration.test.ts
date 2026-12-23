@@ -1,7 +1,7 @@
-import { create } from '@bufbuild/protobuf';
+import { create, toJson } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { eq, inArray } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
@@ -14,13 +14,14 @@ import {
   topics,
   users,
 } from '@/database/schemas';
-import { StreamModelRequestSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
+import { type ModelMessage, ModelMessageSchema } from '@/server/modules/AgentLoop/proto/loop_pb';
 import { PlanSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { FileService } from '../file';
 import { verifyFiles } from './attachments';
-import { loadSpine } from './history';
-import { evidenceFor } from './modelEvidence';
-import { payloadFor } from './modelInput';
+import { loadSpine } from './loadSpine';
+
+vi.mock('../file', { spy: true });
 
 const db = await getTestDB();
 const userId = 'history-channel-user';
@@ -40,7 +41,7 @@ const resultA = 'msg_loop_history_tool_1';
 const resultB = 'msg_loop_history_tool_2';
 const head = 'msg_loop_history_head';
 const origin = 'msg_loop_history_origin';
-const turns = (historyCount: number) => ({ db, row, state: { historyCount } });
+const turns = () => ({ db, row, state: { branchId: 'main' } });
 const raw = {
   metadata: { operationId: 'older', loopRoute: 'same-channel', future: { body: null } },
   reasoning: { content: 'private reasoning', signature: 'private signature' },
@@ -53,6 +54,11 @@ const raw = {
     opaqueExtension: { value: null },
   })),
 };
+
+/** A call without a stored result is answered by the messages engine itself. */
+const ids = (history: ModelMessage[]) =>
+  history.map((m) => (m.id.startsWith('context:') ? m.role + ' placeholder' : m.id));
+const unanswered = 'tool placeholder';
 
 beforeEach(async () => {
   await db.insert(users).values({ id: userId });
@@ -80,6 +86,7 @@ beforeEach(async () => {
   ]);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await db.delete(users).where(eq(users.id, userId));
 });
 
@@ -96,126 +103,76 @@ describe('canonical history as complete exchanges', () => {
       })
       .where(eq(messages.id, assistant));
     const selectionVersions = new Map<string, string>();
-    const history = await loadSpine({ ...turns(2), selectionVersions }, plan, head);
-    expect(history.map((m) => m.id)).toEqual([assistant, resultA, head]);
-    expect(history[1]).toMatchObject({
-      role: 'tool',
-      toolCallId: 'a',
-      content: '',
-      parentId: assistant,
-    });
+    const history = await loadSpine({ ...turns(), selectionVersions }, plan, head);
+    expect(ids(history)).toEqual([origin, assistant, resultA, unanswered, head]);
+    expect(history[2]).toMatchObject({ role: 'tool', toolCallId: 'a', content: '' });
     expect(selectionVersions.get(resultA)).toBeTruthy();
     expect(selectionVersions.has('msg_other_branch')).toBe(false);
-    const preview = await loadSpine(turns(1), plan, assistant);
-    expect(preview.map((m) => m.id)).toEqual([assistant, resultA]);
-    const single = await loadSpine({ ...turns(3), sourceOnly: true }, plan, assistant);
-    expect(single.map((m) => m.id)).toEqual([assistant]);
+    const preview = await loadSpine(turns(), plan, assistant);
+    expect(ids(preview)).toEqual([origin, assistant, resultA, unanswered]);
+    const single = await loadSpine({ ...turns(), sourceOnly: true }, plan, assistant);
+    expect(single[0].id).toBe(assistant);
+    expect(ids(single)).not.toContain(origin);
     const send = await loadSpine(
       {
         db,
         row: { ...row, appContext: { sourceMessageId: head } },
-        state: { branchId: 'main', historyCount: 1 },
+        state: { branchId: 'main' },
       },
       plan,
     );
-    expect(send.map((m) => m.id)).toEqual([assistant, resultA, head]);
+    expect(send).toEqual(history);
     await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, resultA));
-    expect((await loadSpine(turns(2), plan, head)).map((m) => m.id)).toEqual([assistant, head]);
+    expect(ids(await loadSpine(turns(), plan, head))).not.toContain(resultA);
   });
 
   it('recovers parallel children and chains without extending a retained, complete spine', async () => {
     await db.update(messages).set({ parentId: assistant }).where(eq(messages.id, head));
     // Two unpinned b results exist. Neither one may win by database order.
-    const read = async () => (await loadSpine(turns(2), plan, head)).map((m) => m.id);
-    expect(await read()).toEqual([assistant, resultA, head]);
+    const read = async () => ids(await loadSpine(turns(), plan, head));
+    expect(await read()).toEqual([origin, assistant, resultA, unanswered, head]);
     await db.delete(messages).where(eq(messages.id, 'msg_other_branch'));
-    expect(await read()).toEqual([assistant, resultA, resultB, head]);
+    expect(await read()).toEqual([origin, assistant, resultA, resultB, head]);
     await db.update(messages).set({ parentId: assistant }).where(eq(messages.id, resultB));
     await db.update(messages).set({ parentId: resultA }).where(eq(messages.id, head));
-    const complete = await loadSpine(turns(2), plan, head);
-    expect(complete.map((m) => m.id)).toEqual([assistant, resultA, resultB, head]);
+    const complete = await loadSpine(turns(), plan, head);
+    expect(ids(complete)).toEqual([origin, assistant, resultA, resultB, head]);
     await db.update(messages).set({ parentId: null }).where(eq(messages.id, resultB));
-    expect(await read()).toEqual([assistant, resultA, head]);
+    expect(await read()).toEqual([origin, assistant, resultA, unanswered, head]);
   });
 
-  it('reports fixed omission counts after trimming, without private values, sibling fields or field names', async () => {
+  it('reads the members of a group that is not a compression, and never touches the group', async () => {
+    const group = {
+      ...row,
+      id: 'legacy-group',
+      type: 'parallel' as const,
+      content: 'stale summary with unrelated branch',
+      metadata: { unknown: [1, null] },
+    };
+    await db.insert(messageGroups).values(group);
     await db
       .update(messages)
-      .set({ metadata: { siblingField: true } })
-      .where(eq(messages.id, 'msg_other_branch'));
-    const historyOmissions = {};
-    const read = await loadSpine({ ...turns(2), historyOmissions }, plan, head);
-    const expected = {
-      privateReasoning: 1,
-      privateSignatures: 3,
-      unknownMetadataFields: 1,
-      unknownToolFields: 2,
-    };
-    expect(historyOmissions).toEqual(expected);
-    const details = (trace: boolean) =>
-      JSON.parse(
-        evidenceFor({
-          trace,
-          digest: 'digest',
-          called: true,
-          diagnostics: {},
-          output: false,
-          historyOmissions,
-        }).mappingJson,
-      );
-    expect(details(true).historyOmissions).toEqual(expected);
-    expect(details(false).historyOmissions).toBeUndefined();
-    for (const marker of ['opaqueExtension', 'future', 'private reasoning', 'private signature']) {
-      expect(JSON.stringify([details(true), read])).not.toContain(marker);
-    }
-    const trimmed = {};
-    await loadSpine({ ...turns(1), historyOmissions: trimmed }, plan, head);
-    expect(trimmed).toEqual({});
+      .set({ messageGroupId: group.id })
+      .where(inArray(messages.id, [assistant, resultA, resultB, 'msg_other_branch']));
+    const read = async () => (await loadSpine(turns(), plan, head)).map((entry) => entry.content);
+    expect(await read()).toEqual([
+      'before window',
+      'visible answer',
+      '',
+      'second result',
+      'current',
+    ]);
+    await db.update(messages).set({ content: 'edited member' }).where(eq(messages.id, resultA));
+    expect(await read()).toContain('edited member');
+    const [unchanged] = await db.select().from(messageGroups).where(eq(messageGroups.id, group.id));
+    expect(unchanged).toMatchObject(group);
   });
 
-  it.each(['compression', 'parallel'] as const)(
-    'reconstructs only visible members of a legacy %s group without mutating its UI summary',
-    async (type) => {
-      const group = {
-        ...row,
-        id: 'legacy-group',
-        type,
-        content: 'stale summary with unrelated branch',
-        metadata: { unknown: [1, null] },
-      };
-      await db.insert(messageGroups).values(group);
-      await db
-        .update(messages)
-        .set({ messageGroupId: group.id })
-        .where(inArray(messages.id, [assistant, resultA, resultB, 'msg_other_branch']));
-      const read = async () =>
-        (await loadSpine(turns(5), plan, head)).map((entry) => entry.content);
-      expect(await read()).toEqual([
-        'before window',
-        'visible answer',
-        '',
-        'second result',
-        'current',
-      ]);
-      await db.update(messages).set({ content: 'edited member' }).where(eq(messages.id, resultA));
-      expect(await read()).toEqual([
-        'before window',
-        'visible answer',
-        'edited member',
-        'second result',
-        'current',
-      ]);
-      const [unchanged] = await db
-        .select()
-        .from(messageGroups)
-        .where(eq(messageGroups.id, group.id));
-      expect(unchanged).toMatchObject(group);
-    },
-  );
-
-  it('rechecks the active file and parse after compiling an authorized text substitute', async () => {
+  it('sends the parsed text of an attached document and drops it once the file is deleted', async () => {
     const fileId = 'file_spine_document';
-    const docId = 'doc_spine_parse';
+    vi.mocked(FileService).mockImplementation(function () {
+      return { getFileAccessUrl: async () => 'https://files.test/f' } as never;
+    } as never);
     await db.insert(files).values({
       id: fileId,
       userId,
@@ -226,7 +183,7 @@ describe('canonical history as complete exchanges', () => {
     });
     await db.insert(messagesFiles).values({ fileId, messageId: head, userId });
     await db.insert(documents).values({
-      id: docId,
+      id: 'doc_spine_parse',
       userId,
       fileId,
       fileType: 'custom/document',
@@ -236,97 +193,24 @@ describe('canonical history as complete exchanges', () => {
       source: 'private-key',
       sourceType: 'file',
     });
-    const input = create(StreamModelRequestSchema, {
-      messages: await loadSpine(turns(1), plan, head),
-      plan,
-    });
-    const part = input.messages[0].parts[0];
-    expect(part.kind).toBe('excerpt');
-    part.attachmentRef = '';
-    part.kind = 'text';
-    const payload = () =>
-      payloadFor(
-        db,
-        {
-          userId,
-          topicId,
-          agentId: 'agent',
-          operationId: 'turn',
-          hasHooks: undefined,
-          deploymentId: 'deploy',
-          workspaceId: undefined,
-          plan,
-          trigger: undefined,
-          agentShare: undefined,
-        },
-        input,
-      );
-    expect(JSON.stringify((await payload()).messages)).toContain('report body');
-    await db.update(documents).set({ isDeleted: true }).where(eq(documents.id, docId));
-    await expect(payload()).rejects.toMatchObject({ code: Code.PermissionDenied });
-    expect(
-      (await loadSpine(turns(1), plan, head))[0].parts.map((part) => part.text),
-    ).not.toContainEqual(expect.stringContaining('report body'));
+    const read = async () => (await loadSpine(turns(), plan, head)).at(-1)?.content;
+    expect(await read()).toContain('report body');
     await db.update(files).set({ isDeleted: true }).where(eq(files.id, fileId));
     await expect(verifyFiles(db, row, [fileId])).rejects.toMatchObject({
       code: Code.PermissionDenied,
     });
-    await expect(loadSpine(turns(1), plan, head)).rejects.toMatchObject({
-      code: Code.PermissionDenied,
-    });
-  });
-
-  it('extends a window only to the parent call, never to an identically named sibling or an earlier prompt', async () => {
-    const read = await loadSpine(turns(2), plan, head);
-    expect(read.map((m) => m.id)).toEqual([assistant, resultA, resultB, head]);
-    expect(read[0].toolCalls.map((c) => c.id)).toEqual(['a', 'b']);
-    expect(read[1]).toMatchObject({ role: 'tool', toolCallId: 'a', content: '' });
-    expect(read[2]).toMatchObject({ role: 'tool', toolCallId: 'b', content: 'second result' });
-    expect((await loadSpine(turns(1), plan, head)).map((m) => m.id)).toEqual([head]);
-    expect(await loadSpine(turns(0), plan, head)).toEqual([]);
-  });
-
-  it.each([
-    { label: 'no parent calls', tools: null },
-    { label: 'only an out-of-window match', tools: raw.tools.slice(0, 1) },
-  ])('keeps an orphan result inside the configured window with $label', async ({ tools }) => {
-    await db.update(messages).set({ tools }).where(eq(messages.id, assistant));
-    const read = await loadSpine(turns(2), plan, head);
-    expect(read.map((m) => m.id)).toEqual([resultB, head]);
-    expect(read[0]).toMatchObject({ role: 'tool', toolCallId: 'b', content: 'second result' });
-    expect((await loadSpine(turns(4), plan, head)).map((m) => m.id)).toEqual([
-      assistant,
-      resultA,
-      resultB,
-      head,
-    ]);
-  });
-
-  it('does not extend a broken result chain with more orphan rows', async () => {
-    await db.update(messages).set({ parentId: null }).where(eq(messages.id, resultA));
-    const read = await loadSpine(turns(2), plan, head);
-    expect(read.map((m) => m.id)).toEqual([resultB, head]);
-  });
-
-  it('pairs an anonymous call with its anonymous result at the window boundary', async () => {
-    await db
-      .update(messages)
-      .set({ tools: [raw.tools[0], { ...raw.tools[1], id: '' }] })
-      .where(eq(messages.id, assistant));
-    await db.update(messagePlugins).set({ toolCallId: '' }).where(eq(messagePlugins.id, resultB));
-    const read = await loadSpine(turns(2), plan, head);
-    expect(read.map((m) => m.id)).toEqual([assistant, resultA, resultB, head]);
+    expect(await read()).not.toContain('report body');
   });
 
   it('keeps raw extension fields in storage and excludes private state from the next generation on the same channel', async () => {
-    const read = await loadSpine(turns(4), plan, head);
-    expect(read[0]).toMatchObject({
+    const [, read] = await loadSpine(turns(), plan, head);
+    expect(read).toMatchObject({
       id: assistant,
       content: 'visible answer',
       signature: '',
       reasoning: '',
     });
-    expect(read[0].toolCalls.every((c) => !c.signature)).toBe(true);
+    expect(JSON.stringify(toJson(ModelMessageSchema, read))).not.toMatch(/private|opaque/);
     const [original] = await db
       .select({ metadata: messages.metadata, reasoning: messages.reasoning, tools: messages.tools })
       .from(messages)

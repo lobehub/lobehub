@@ -13,7 +13,7 @@ import { SyncRequestSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 
 import { routeInstructions } from './environment';
 import { records } from './execution';
-import { frozenContext } from './frozenContext';
+import { readTurnHistory } from './planProjection';
 import { PlanChanged } from './sources';
 import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
 import { TurnStore } from './turnStore';
@@ -94,41 +94,41 @@ it('refreshes trusted rules at their original layer and fences a revoked progres
       }),
     );
   const initial = acquired.plan!;
-  const texts = (plan: typeof initial) =>
+  // The stored prompt always belongs to the plan returned last.
+  const texts = async (plan: typeof initial) =>
     [
       ...plan.materials.map((m) => m.text),
-      ...frozenContext(plan)!.insertions.map((m) => m.content),
-      ...frozenContext(plan)!.sources.map((m) => m.content),
+      ...(await readTurnHistory(db, turnId))!.messages.map((m) => m.content),
     ].join('\n');
   expect(initial.materials.map((m) => [m.kind, m.origin])).toEqual([['system', 'messages-engine']]);
-  expect(texts(initial)).toContain('obsolete-rule');
-  expect(texts(initial)).toContain('identity-v4');
-  expect(texts(initial)).toContain(catalog.id);
-  expect(texts(initial)).not.toContain('private-guide');
+  expect(await texts(initial)).toContain('obsolete-rule');
+  expect(await texts(initial)).toContain('identity-v4');
+  expect(await texts(initial)).toContain(catalog.id);
+  expect(await texts(initial)).not.toContain('private-guide');
   await docs.update(identity.id, { content: 'identity-v5' });
   await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
   const second = (await sync()).plan!;
-  expect(texts(second).match(/identity-v5/g)).toHaveLength(1);
-  expect(texts(second)).not.toContain('identity-v4');
-  expect(texts(second)).toContain('obsolete-rule');
+  expect((await texts(second)).match(/identity-v5/g)).toHaveLength(1);
+  expect(await texts(second)).not.toContain('identity-v4');
+  expect(await texts(second)).toContain('obsolete-rule');
   const extra = await docs.create(agentId, 'changes.md', 'private-extra', {
     policyLoad: PolicyLoad.PROGRESSIVE,
   });
   const third = (await sync(second.versions)).plan!;
-  expect(texts(third).split(extra.id).slice(1)).toHaveLength(1);
-  expect(texts(third)).not.toContain('private-extra');
+  expect((await texts(third)).split(extra.id).slice(1)).toHaveLength(1);
+  expect(await texts(third)).not.toContain('private-extra');
   expect((await sync(third.versions)).plan).toBeUndefined();
   await docs.delete(policy.id);
   await docs.delete(catalog.id);
   await expect(store.dispatch({ ...request, plan: third })).rejects.toBeInstanceOf(PlanChanged);
   const last = (await sync(third.versions)).plan!;
-  expect(texts(last)).not.toMatch(
+  expect(await texts(last)).not.toMatch(
     /identity-v4|obsolete-rule|\bguide\b|private-extra|private-guide/,
   );
-  expect(texts(last).match(/run-only-rule/g)).toHaveLength(1);
-  expect(texts(last)).toContain(extra.id);
-  expect(texts(last)).not.toContain(catalog.id);
-  for (const link of links) expect(texts(last)).toContain(link);
+  expect((await texts(last)).match(/run-only-rule/g)).toHaveLength(1);
+  expect(await texts(last)).toContain(extra.id);
+  expect(await texts(last)).not.toContain(catalog.id);
+  for (const link of links) expect(await texts(last)).toContain(link);
   const revisions = (await records(db, turnId).list('grant')).map((row) => row.data);
   expect(revisions).toHaveLength(4);
   expect(JSON.stringify(revisions)).not.toMatch(
@@ -160,10 +160,10 @@ it('retains engine-selected document positions and user-message keyword conditio
     ...always,
     loadRules: { rule: DocumentLoadRule.BY_KEYWORDS, keywords: ['input'] },
   });
-  const { acquired } = await fixture(false, { instructions: 'run-only-rule' });
+  const { acquired, turnId } = await fixture(false, { instructions: 'run-only-rule' });
   const system = acquired.plan!.materials.map((m) => m.text).join('\n');
   expect(system).toContain('unregistered\n\nrole\n\nrun-only-rule');
-  const { insertions } = frozenContext(acquired.plan!)!;
+  const { messages: insertions } = (await readTurnHistory(db, turnId))!;
   const documents = insertions.find((m) =>
     m.content.includes('source="AgentDocumentContextInjector"'),
   );

@@ -53,6 +53,7 @@ import {
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
+import { FileService } from '../file';
 import type { acceptLoopTurn } from './accept';
 import { claim, decide, makeReceipt, record, verifyGrant } from './actions';
 import { lockAction } from './actionState';
@@ -72,7 +73,7 @@ import { deliverCompletion, openHostHooks } from './hostHooks';
 import { payloadFor } from './modelInput';
 import { loopOperationStatus } from './operationStatus';
 import { resolveRoute } from './plan';
-import { readLaunch } from './planProjection';
+import { readLaunch, readTurnHistory } from './planProjection';
 import { PlanChanged } from './sources';
 import { sha256 } from './state';
 import { decideForOwner, deliverDecision } from './successor';
@@ -118,6 +119,7 @@ vi.mock('@/business/server/agent-run/runFee', () => ({
   releaseAgentRunFee: vi.fn(),
   settleAgentRunFee: vi.fn(),
 }));
+vi.mock('../file', { spy: true });
 vi.mock('@/server/services/agentSignal', () => ({ enqueueAgentSignalSourceEvent: vi.fn() }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({ afterUnscoped: vi.fn() }));
 
@@ -314,34 +316,21 @@ describe('admission through the original turn setup', () => {
       NonNullable<Parameters<typeof acceptLoopTurn>[1]['userMessage']>['metadata']
     >;
     const { acquired } = await fixture(false, { userMessage: { metadata } });
-    const [message] = acquired.messages;
+    const message = acquired.messages.find((item) => item.id === userMessageId)!;
     expect(message.role).toBe('user');
     expect(message.content).toContain('quoted &amp; text');
     expect(message.content.indexOf('quoted')).toBeLessThan(message.content.indexOf('user input'));
     expect(message.content).toContain('const x=1');
     expect(message.content.split('primary paragraph')).toHaveLength(2);
-    expect(message.content).toContain('local observation');
     expect(message.toolCalls).toEqual([]);
+    // A file read when the message was sent is repeated as the tool result it was.
+    const snapshot = acquired.messages.find((item) => item.role === 'tool');
+    expect(snapshot?.content).toContain('local observation');
     const [row] = await db
       .select({ content: messages.content })
       .from(messages)
       .where(eq(messages.id, userMessageId));
     expect(row.content).toBe('user input');
-  });
-
-  it('reads older selections even when the normalized array is empty', async () => {
-    const { acquired } = await fixture(false, {
-      userMessage: {
-        metadata: {
-          contextSelections: [],
-          pageSelections: [
-            { id: 'old', pageId: 'legacy', content: 'first paragraph', startLine: 7 },
-          ],
-        },
-      },
-    });
-    expect(acquired.messages[0].content).toContain('first paragraph');
-    expect(acquired.messages[0].content).toContain('lines="7-7"');
   });
 
   it('refuses missing capabilities, incompatible turns and legacy topics before a fee hold', async () => {
@@ -463,11 +452,14 @@ describe('coordinated multi-iteration turn', () => {
       send: prepared,
     })(false, { instructions: 'extra instruction' });
     const initial = acquired.plan!;
-    const text = (plan: typeof initial) =>
-      plan.materials.map((item) => item.text).join('\n') + plan.contextJson;
+    // The stored prompt belongs to the plan returned last.
+    const text = async (plan: typeof initial) =>
+      [...plan.materials.map((item) => item.text), plan.contextJson]
+        .concat((await readTurnHistory(db, turnId))!.messages.map((item) => item.content))
+        .join('\n');
     for (const token of ['role', 'extra instruction', 'private identity', 'personal context'])
-      expect(text(initial)).toContain(token);
-    expect(text(initial)).not.toContain('hidden content');
+      expect(await text(initial)).toContain(token);
+    expect(await text(initial)).not.toContain('hidden content');
     await docs.delete(doc.id);
     await db.update(agents).set({ systemRole: 'updated role' }).where(eq(agents.id, agentId));
     await expect(store.dispatch(request)).rejects.toBeInstanceOf(PlanChanged);
@@ -485,8 +477,8 @@ describe('coordinated multi-iteration turn', () => {
       );
     const fresh = await sync();
     expect(fresh.invalidateFrom).toBe('policy');
-    expect(text(fresh.plan!)).not.toContain('private identity');
-    expect(text(fresh.plan!)).toContain('extra instruction');
+    expect(await text(fresh.plan!)).not.toContain('private identity');
+    expect(await text(fresh.plan!)).toContain('extra instruction');
     expect(fresh.plan?.materials.find((item) => item.kind === 'system')?.text).toContain(
       'updated role',
     );
@@ -834,7 +826,10 @@ describe('scoped attachment inputs', () => {
     ).toEqual([]);
   });
 
-  it('selects the authorized parse, omits storage URLs and checks it again after worker projection', async () => {
+  it('sends the parsed text and a stable link, never the storage key, for the whole turn', async () => {
+    vi.mocked(FileService).mockImplementation(function () {
+      return { getFileAccessUrl: async () => 'https://files.test/f/file_loop_text' } as never;
+    } as never);
     const fileId = 'file_loop_text';
     const url = 'private-file-key';
     await db
@@ -851,24 +846,16 @@ describe('scoped attachment inputs', () => {
       totalLineCount: 1,
       userId,
     });
-    const { acquired, request } = await fixture(false, { fileIds: [fileId] });
-    const part = acquired.messages[0]?.parts[0];
-    expect(part).toMatchObject({
-      id: fileId,
-      kind: 'excerpt',
-      required: true,
-      text: expect.stringContaining('allowed text'),
-    });
-    expect(part.text).not.toContain(url);
+    const { request } = await fixture(false, { fileIds: [fileId] });
     const owner = await store.dispatch(request);
-    part.attachmentRef = '';
-    part.kind = 'text';
-    const rendered = await payloadFor(db, owner, request);
-    expect(JSON.stringify(rendered.messages)).toContain('allowed text');
+    const read = async () => JSON.stringify((await payloadFor(db, owner, request)).messages);
+    expect(await read()).toContain('allowed text');
+    expect(await read()).toContain('https://files.test/f/' + fileId);
+    expect(await read()).not.toContain(url);
+    // The turn keeps the history it was admitted with, like any other edit.
     await db.update(files).set({ isDeleted: true }).where(eq(files.id, fileId));
-    await expect(payloadFor(db, owner, request)).rejects.toMatchObject({
-      code: Code.PermissionDenied,
-    });
+    expect(await read()).toContain('allowed text');
+    vi.mocked(FileService).mockReset();
   });
 });
 
@@ -976,7 +963,8 @@ describe('private lifecycle and delayed starts', () => {
       { role: 'user', parentId: null },
       { role: 'assistant', parentId: userMessageId },
     ]);
-    expect((await store.acquire(acquireRequest(operationId))).messages).toMatchObject([
+    const { messages: prompt } = await store.acquire(acquireRequest(operationId));
+    expect(prompt.filter((item) => !item.id.startsWith('context:'))).toMatchObject([
       { role: 'user', content: 'delayed' },
     ]);
   });
