@@ -43,8 +43,6 @@ export interface GatewayHandlerContext {
   browser?: Awaited<ReturnType<typeof resolveBrowserDevice>>;
   /** Present when `--auv` enabled Computer Use on this device. */
   computerUse?: Awaited<ReturnType<typeof resolveComputerUseDevice>>;
-  /** Signed-in, dedicated Go device connection. */
-  delegated?: boolean;
   deps: DeviceControlDeps;
   error: (msg: string) => void;
   /**
@@ -57,6 +55,8 @@ export interface GatewayHandlerContext {
   getAuth: () => Awaited<ReturnType<typeof resolveToken>>;
   /** Credentials tools may use against the server API (e.g. image upload); none when absent. */
   getToolAuth: () => Awaited<ReturnType<typeof resolveToken>> | undefined;
+  /** Whether this is the connection to the Go gateway. Only it runs durable MCP calls. */
+  goGateway?: boolean;
   info: (msg: string) => void;
   isDaemonChild: boolean;
   maintenance: CliMaintenance;
@@ -123,7 +123,7 @@ export function bindGatewayClientHandlers(
   // Each connection owns its own opaque request IDs. A cancellation is
   // advisory and never grants authority to start or replay a dispatch.
   const activeMcp = new Map<string, AbortController>();
-  if (ctx.delegated && !externalOnly) {
+  if (ctx.goGateway && !externalOnly) {
     client.setCapabilities({ loopMcpV1: true });
     client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
   }
@@ -147,7 +147,7 @@ export function bindGatewayClientHandlers(
       // Do not log a one-shot redemption proof, arguments or MCP output.
       try {
         const deviceId = client.currentDeviceId;
-        if (!ctx.delegated || externalOnly || !deviceId) throw new Error('Unsupported device.');
+        if (!ctx.goGateway || externalOnly || !deviceId) throw new Error('Unsupported device.');
         if (!requestId || activeMcp.has(requestId)) return;
         const stop = new AbortController();
         activeMcp.set(requestId, stop);

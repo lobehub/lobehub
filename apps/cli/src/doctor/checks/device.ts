@@ -46,6 +46,8 @@ const daemon: DoctorCheck = {
       deviceId: status?.deviceId,
       gatewaySource: status?.gatewaySource,
       gatewayUrl: redactUrlCredentials(status?.gatewayUrl),
+      goGatewayStatus: status?.goGateway?.connectionStatus,
+      goGatewayUrl: redactUrlCredentials(status?.goGateway?.gatewayUrl),
       pid,
       runningVersion: status?.cliVersion,
       service,
@@ -114,11 +116,20 @@ const daemon: DoctorCheck = {
         status: 'warn',
       };
 
+    // Runs of the Go engine still reach the device through the device gateway meanwhile.
+    if (status.goGateway && status.goGateway.connectionStatus !== 'connected')
+      return {
+        detail: `${label} ${pid} is connected, but its Go gateway connection is "${status.goGateway.connectionStatus}".`,
+        evidence,
+        fix: `Check the daemon log: ${CLI_PRIMARY_BIN} connect logs`,
+        status: 'warn',
+      };
+
     const via = evidence.gatewayUrl
       ? ` via ${evidence.gatewayUrl}${evidence.gatewaySource ? ` (${evidence.gatewaySource})` : ''}`
       : '';
     return {
-      detail: `${label} ${pid} connected as device ${status.deviceId ?? 'unknown'}${via}.`,
+      detail: `${label} ${pid} connected as device ${status.deviceId ?? 'unknown'}${via}${status.goGateway ? ' and to the Go gateway' : ''}.`,
       evidence,
       status: 'ok',
     };

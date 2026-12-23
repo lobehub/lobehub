@@ -193,7 +193,7 @@ async function localCall(transport: 'sse' | 'streamable' = 'streamable', ledger?
     'tunnel': () => 0,
   });
   const ctx = {
-    delegated: true,
+    goGateway: true,
     getAuth,
     getToolAuth: getAuth,
     info: vi.fn(),

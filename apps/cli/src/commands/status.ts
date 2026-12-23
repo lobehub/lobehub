@@ -12,7 +12,7 @@ import {
 } from '../device/gatewayEndpoint';
 import { cliVersion } from '../pkg';
 import { log, setVerbose } from '../utils/logger';
-import { warnStaleConnectors } from './connectStatus';
+import { reportGoGateway, warnStaleConnectors } from './connectStatus';
 
 /**
  * `status` answers one question — does the gateway accept this machine. When it
@@ -47,6 +47,9 @@ export function registerStatusCommand(program: Command) {
       // running connector executes. Flag that first; it must never block the probe.
       await warnStaleConnectors().catch((error) =>
         log.debug(`Connector version check skipped: ${(error as Error).message}`),
+      );
+      await reportGoGateway().catch((error) =>
+        log.debug(`Go gateway report skipped: ${(error as Error).message}`),
       );
 
       const auth = await resolveToken(options);

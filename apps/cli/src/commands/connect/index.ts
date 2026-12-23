@@ -87,11 +87,12 @@ import { printConnectStatus } from '../connectStatus';
 import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
 import { registerConnectExternalCommand } from './external';
+import { createGoGateway } from './goGateway';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
 import { handleReplaced } from './replaced';
-import { createLoopGatewayOptions, resolveConnectGateway } from './resolveGateway';
+import { resolveConnectGateway } from './resolveGateway';
 import {
   bindWorkspaceShareAuthLifecycle,
   createMainGatewayTokenGetter,
@@ -132,7 +133,7 @@ export function registerConnectCommand(program: Command) {
     .description('Connect to the device gateway and listen for tool calls')
     .option('--token <jwt>', 'JWT access token')
     .option('--gateway <url>', 'Device gateway URL')
-    .option('--gateway-engine <engine>', 'Device gateway engine (legacy or go-v1)')
+    .option('--gateway-engine <engine>', 'go-v1: also connect to the Go gateway (default: legacy)')
     .option('--device-id <id>', 'Device ID (auto-generated if not provided)')
     .option('--workspace <id>', 'Enroll as a device of this workspace (workspace members)')
     .option(
@@ -451,7 +452,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // workspace devices (see `refreshConnectToken`).
   let connectToken = auth.token;
   let connectTokenType: 'apiKey' | 'jwt' | 'serviceToken' = auth.tokenType;
-  if (workspaceId && !loop) {
+  if (workspaceId) {
     try {
       const minted = await mintWorkspaceConnectToken(auth, workspaceId);
       connectToken = minted.token;
@@ -471,7 +472,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     const refreshed = await resolveToken({ unavailableExitCode });
     if (!refreshed) return undefined;
     auth = refreshed;
-    if (workspaceId && !loop) {
+    if (workspaceId) {
       const minted = await mintWorkspaceConnectToken(auth, workspaceId);
       connectToken = minted.token;
       return connectToken;
@@ -496,17 +497,10 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     setConnectToken: (next) => {
       connectToken = next;
     },
-    workspaceId: loop ? undefined : workspaceId,
+    workspaceId,
   });
 
-  const loopGateway = createLoopGatewayOptions({
-    externalOnly: options.externalOnly,
-    getAuth: () => auth,
-    getFreshMainToken,
-    loop,
-  });
   const client = new GatewayClient({
-    ...loopGateway,
     channel,
     clientVersion: cliVersion,
     connectionId: loadOrCreateConnectionId(),
@@ -521,6 +515,17 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
+  });
+
+  const goGateway = createGoGateway({
+    channel,
+    enabled: loop,
+    getAuth: () => auth,
+    getHandlerContext: () => handlerContext,
+    logger: isDaemonChild ? createDaemonLogger() : log,
+    onStatus: () => updateStatus(connectionStatus),
+    processWorkspaceId: workspaceId,
+    setAuth: (next) => (auth = next),
   });
 
   if (managed) {
@@ -541,6 +546,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   info(`  Hostname  : ${os.hostname()}`);
   info(`  Platform  : ${devicePlatform}`);
   info(`  Gateway   : ${gatewayDescription}`);
+  if (goGateway) info('  Go gateway: also connected, at the address the server gives');
   info(`  Auth      : ${managed ? 'managed device token' : auth.tokenType}`);
   if (managed) {
     info(
@@ -563,7 +569,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       deviceId: client.currentDeviceId,
       ...(options.externalOnly && { mode: 'external' as const }),
       gatewaySource: endpoint.source,
-      gatewayUrl: loop ? client.getGatewayUrl() : resolvedGatewayUrl,
+      gatewayUrl: resolvedGatewayUrl,
+      ...(goGateway && { goGateway: goGateway.status() }),
       lastRequestAt,
       pid: process.pid,
       startedAt: startedAt.toISOString(),
@@ -609,7 +616,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     logger: { warn: (message) => info(message) },
   });
 
-  const work = createWork({ client, shares: () => workspaceConnections.values(), terminals });
+  const others = () => [...workspaceConnections.values(), ...(goGateway?.connections() ?? [])];
+  const work = createWork({ client, shares: others, terminals });
 
   const maintenance = new CliMaintenance({
     daemon:
@@ -646,7 +654,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const activity = managed?.config.activityCommand
     ? new ActivityReporter({
         command: managed.config.activityCommand,
-        isBusy: () => isManagedDeviceBusy({ client, terminals, work }),
+        isBusy: () => isManagedDeviceBusy({ terminals, work }),
         logger: { debug },
       })
     : undefined;
@@ -658,7 +666,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     deps: deviceControlDeps,
     error,
     externalOnly: options.externalOnly,
-    delegated: loop && !managed,
     // Read at dispatch time — `auth` may be refreshed mid-session.
     getAuth: () => auth,
     // Never hand a managed-device token to a general-purpose tool.
@@ -815,7 +822,6 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     const wsClient = new GatewayClient({
-      ...loopGateway,
       channel,
       clientVersion: cliVersion,
       connectionId: loadOrCreateConnectionId(),
@@ -873,6 +879,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     });
 
     workspaceConnections.set(wsId, entry);
+    goGateway?.open({ deviceId: wsIdentity.deviceId, workspaceId: wsId });
     await wsClient.connect();
     return wsIdentity;
   };
@@ -920,6 +927,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // or on the personal one — both bind the same deps, so either path lands here.
     deviceControlDeps.unenrollWorkspace = async ({ workspaceId: wsId }) => {
       closeWorkspaceConnection(wsId);
+      goGateway?.close(wsId);
       removeWorkspaceEnrollment(wsId);
       info(`Unenrolled from workspace ${wsId}`);
       return { success: true };
@@ -1080,7 +1088,10 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   const otaHandover = createDesktopOtaHandover({
     client,
     log: info,
-    onKept: () => updateStatus(connectionStatus),
+    onKept: () => {
+      updateStatus(connectionStatus);
+      goGateway?.retry();
+    },
     onTakenOver: onReplaced,
     options,
     work,
@@ -1106,6 +1117,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     // Close share connections but keep the persisted enrollments — the next
     // startup restores them (or clears them if revoked meanwhile).
     for (const wsId of workspaceConnections.keys()) closeWorkspaceConnection(wsId);
+    goGateway?.closeAll();
     void metricsSampler?.stop();
     loginReporters?.stop();
     client.disconnect();
@@ -1171,6 +1183,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
   // Connect
   await client.connect();
+  goGateway?.open({ deviceId: client.currentDeviceId, workspaceId });
 
   // Personal mode: re-open any workspace share connections from a previous run.
   // Best-effort after the main connection — a failed restore never blocks it.

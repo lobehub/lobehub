@@ -146,10 +146,10 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
 
   it('holds the queue until a bound MCP call settles and refuses work after handover', async () => {
     const work = createWork();
-    const delegated = { ...client, currentDeviceId: 'local', setCapabilities: vi.fn() };
-    bindGatewayClientHandlers(delegated as unknown as GatewayClient, {
+    const goClient = { ...client, currentDeviceId: 'local', setCapabilities: vi.fn() };
+    bindGatewayClientHandlers(goClient as unknown as GatewayClient, {
       ...createContext(work),
-      delegated: true,
+      goGateway: true,
     });
     const request = toolCallRequest({ apiName: 'call', identifier: 'lobe-device-mcp' });
     let finish!: () => void;

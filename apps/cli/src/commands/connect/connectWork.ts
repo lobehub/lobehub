@@ -18,7 +18,7 @@ export const createWork = ({
   terminals,
 }: {
   client: TunnelConnection;
-  /** The workspace shares connected right now, next to the main connection. */
+  /** Every connection next to the main one: workspace shares and those to the Go gateway. */
   shares: () => Iterable<{ client: TunnelConnection }>;
   terminals: { readonly liveCount: number };
 }) =>
@@ -35,14 +35,11 @@ export const createWork = ({
   });
 
 export const isManagedDeviceBusy = ({
-  client,
   terminals,
   work,
 }: {
-  client: TunnelConnection;
   terminals: { getActiveSessionCount: (maxIdleMs?: number) => number };
   work: WorkQueue;
 }) =>
-  work.count('agent run', 'shell') > 0 ||
-  client.activeTunnelCount > 0 ||
+  work.count('agent run', 'shell', 'tunnel') > 0 ||
   terminals.getActiveSessionCount(TERMINAL_ACTIVITY_IDLE_MS) > 0;

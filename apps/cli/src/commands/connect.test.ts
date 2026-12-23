@@ -393,22 +393,6 @@ describe('connect command', () => {
     const connect = (...args: string[]) =>
       createProgram().parseAsync(['node', 'test', 'connect', ...args]);
 
-    it('uses a ticket for an explicit Go gateway without advertising or saving another endpoint', async () => {
-      vi.mocked(resolveToken).mockResolvedValue({ ...OFFICIAL_AUTH, serverUrl: SELF_HOSTED });
-      vi.mocked(loadDeviceGatewayUrl).mockReturnValue('https://previous.test');
-      createPublicLambdaClientMock.mockClear();
-      vi.mocked(saveDeviceGatewayUrl).mockClear();
-      await connect('--gateway-engine', 'go-v1');
-      expect(clientOptions.issueLoopTicket).toBeTypeOf('function');
-      expect(clientSetCapabilities).toHaveBeenCalledWith({ loopMcpV1: true });
-      expect(clientEventHandlers.tool_call_cancel).toBeTypeOf('function');
-      expect(createPublicLambdaClientMock).not.toHaveBeenCalled();
-      expect(saveDeviceGatewayUrl).not.toHaveBeenCalled();
-      await expect(
-        connect('--gateway-engine', 'go-v1', '--gateway', 'https://old.test'),
-      ).rejects.toThrow('cannot be combined');
-    });
-
     it("connects to the gateway the token's server advertises when none is saved", async () => {
       vi.mocked(resolveToken).mockResolvedValue({ ...OFFICIAL_AUTH, serverUrl: SELF_HOSTED });
       getGlobalConfig.mockResolvedValue({

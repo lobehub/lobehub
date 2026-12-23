@@ -18,7 +18,6 @@ export interface GatewaySession {
   /** `<serverKey>#<userId>`: scopes persisted workspace enrollments. */
   accountKey?: string;
   endpoint: DeviceGatewayEndpoint;
-  issueLoopTicket?: IssueLoopDeviceTicket;
   serverKey: string;
   serverUrl: string;
   userId: string | null;
@@ -65,26 +64,10 @@ export function loopTicketIssuer(
   };
 }
 
-/** Personal and workspace sockets advertise the exact same host surfaces. */
-export function gatewayCapabilities(
-  { issueLoopTicket }: GatewaySession,
-  tools: boolean,
-  rpc: boolean,
-) {
-  return {
-    issueLoopTicket,
-    loopDirectoryV1: !!issueLoopTicket && tools,
-    loopSkillV1: !!issueLoopTicket && tools,
-    loopFileVersionV1: !!issueLoopTicket && tools && rpc,
-    terminalRpc: !!issueLoopTicket && rpc,
-  };
-}
-export function displayedEndpoint(
-  session: GatewaySession | null,
-  client?: { getGatewayUrl: () => string } | null,
-) {
-  if (!session) return;
-  return session.issueLoopTicket && client
-    ? { ...session.endpoint, url: client.getGatewayUrl() }
-    : session.endpoint;
-}
+/** What the app serves on the Go gateway, the same for this computer and for its shares. */
+export const gatewayCapabilities = (tools: boolean, rpc: boolean) => ({
+  loopDirectoryV1: tools,
+  loopFileVersionV1: tools && rpc,
+  loopSkillV1: tools,
+  terminalRpc: rpc,
+});

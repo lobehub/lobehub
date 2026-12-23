@@ -29,6 +29,8 @@ export type {
   GatewayHttpClientOptions,
 } from './http';
 export { GatewayHttpClient } from './http';
+export type { LoopConnection } from './loopConnection';
+export { keepLoopConnection } from './loopConnection';
 export * from './loopTickets';
 export type { DeviceTunnelHostOptions } from './tunnel';
 export { DeviceTunnelHost } from './tunnel';
