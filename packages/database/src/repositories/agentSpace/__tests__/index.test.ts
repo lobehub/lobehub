@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -10,6 +11,8 @@ import {
   agents,
   agentsKnowledgeBases,
   documents,
+  files,
+  knowledgeBaseFiles,
   knowledgeBases,
   SKILL_MANAGEMENT_SOURCE,
   SKILL_MANAGEMENT_SOURCE_TYPE,
@@ -128,6 +131,126 @@ describe('AgentSpaceRepository', () => {
         { agentId, id: spaceId, title: 'Writer' },
       ]);
       await expect(new AgentSpaceRepository(db, otherUserId).list()).resolves.toEqual([]);
+    });
+
+    it('lists an agent whose documents have not been moved into a space yet', async () => {
+      await insertDocument('doc-waiting');
+
+      await expect(repository.list()).resolves.toMatchObject([
+        { agentId, id: null, itemCount: 1, pending: true, updatedAt: editedAt },
+      ]);
+
+      await repository.migrateBatch(agentId);
+      await expect(repository.list()).resolves.toMatchObject([
+        { agentId, id: expect.any(String), itemCount: 1, pending: false, updatedAt: editedAt },
+      ]);
+    });
+
+    it('counts only what the library shows, before and after the migration', async () => {
+      await insertDocument('doc-live');
+      await insertDocument('doc-deleted', {}, { deletedAt: new Date() });
+      await insertDocument('doc-visitor', { metadata: { agentShare: { shareId: 's' } } });
+      await insertDocument('doc-folder', { fileType: 'custom/folder' });
+      await insertDocument('doc-archive', {
+        fileType: 'custom/folder',
+        filename: '.tool-results',
+      });
+      await insertDocument('doc-archived', { parentId: 'doc-archive' });
+      await insertDocument('doc-skill', {
+        source: SKILL_MANAGEMENT_SOURCE,
+        sourceType: SKILL_MANAGEMENT_SOURCE_TYPE,
+      });
+
+      await expect(repository.list()).resolves.toMatchObject([{ itemCount: 1, pending: true }]);
+      await repository.migrateBatch(agentId);
+      await expect(repository.list()).resolves.toMatchObject([{ itemCount: 1, pending: false }]);
+    });
+
+    it('counts pages and files added to the library by hand', async () => {
+      const spaceId = await repository.ensure(agentId);
+      await insertDocument(
+        'doc-by-hand',
+        { knowledgeBaseId: spaceId, source: 'page', sourceType: 'api' },
+        null,
+      );
+      await db.insert(files).values({
+        fileType: 'application/pdf',
+        id: 'file-by-hand',
+        name: 'a.pdf',
+        size: 1,
+        url: 'a.pdf',
+        userId,
+      });
+      await db
+        .insert(knowledgeBaseFiles)
+        .values({ fileId: 'file-by-hand', knowledgeBaseId: spaceId!, userId });
+
+      await expect(repository.list()).resolves.toMatchObject([{ itemCount: 2, pending: false }]);
+    });
+
+    it('previews the three newest titles across the library and documents still waiting', async () => {
+      const day = (date: number) => new Date(Date.UTC(2024, 0, date));
+      await insertDocument('doc-1', { title: 'Oldest', updatedAt: day(1) });
+      await insertDocument('doc-3', { title: 'Third', updatedAt: day(3) });
+      await repository.migrateBatch(agentId);
+      await insertDocument('doc-4', { title: 'Newest', updatedAt: day(4) });
+      // No title of its own: shown by its file name, as in the library.
+      await insertDocument('doc-2', { filename: 'second.md', title: ' ', updatedAt: day(2) });
+      await insertDocument('doc-5', { title: 'Deleted', updatedAt: day(5) }, { deletedAt: day(5) });
+
+      const [space] = await repository.list();
+      expect(space.recentItems.map(({ title }) => title)).toEqual(['Newest', 'Third', 'second.md']);
+    });
+
+    it('reads excerpt sources only for documents the caller can see', async () => {
+      await insertDocument('doc-body', { content: 'x'.repeat(5000), title: 'Body' });
+
+      const [source] = await repository.readExcerptSources(['doc-body', 'missing']);
+      expect(source).toMatchObject({ id: 'doc-body', title: 'Body' });
+      expect(source.content).toHaveLength(1024);
+      await expect(
+        new AgentSpaceRepository(db, otherUserId).readExcerptSources(['doc-body']),
+      ).resolves.toEqual([]);
+    });
+
+    it('includes the inbox under its default identity, and no other built-in agent', async () => {
+      await db.insert(agents).values([
+        { id: 'agt_inbox', slug: 'inbox', userId, virtual: true },
+        { id: 'agt_builtin', slug: 'page-agent', userId, virtual: true },
+      ]);
+      for (const id of ['agt_inbox', 'agt_builtin'])
+        await insertDocument(
+          `doc-${id}`,
+          { source: `agent-document://${id}/a.md` },
+          { agentId: id },
+        );
+
+      await expect(repository.list()).resolves.toMatchObject([
+        { agentId: 'agt_inbox', avatar: DEFAULT_INBOX_AVATAR, title: DEFAULT_INBOX_TITLE },
+      ]);
+    });
+
+    it('hides agents without documents, and trashed agents', async () => {
+      await expect(repository.list()).resolves.toEqual([]);
+
+      await insertDocument('doc-of-trashed');
+      await db.update(agents).set({ isDeleted: true }).where(eq(agents.id, agentId));
+      await expect(repository.list()).resolves.toEqual([]);
+    });
+  });
+
+  describe('findOwner', () => {
+    it('follows a rename and stays hidden from others', async () => {
+      await repository.ensure(agentId);
+      await db.update(agents).set({ title: 'Editor' }).where(eq(agents.id, agentId));
+
+      await expect(repository.findOwner(agentId)).resolves.toMatchObject({
+        agentId,
+        title: 'Editor',
+      });
+      await expect(
+        new AgentSpaceRepository(db, otherUserId).findOwner(agentId),
+      ).resolves.toBeUndefined();
     });
   });
 

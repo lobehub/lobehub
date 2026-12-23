@@ -20,6 +20,10 @@ class KnowledgeBaseService {
     return lambdaClient.knowledgeBase.getAgentSpaces.query();
   };
 
+  openAgentSpace = async (agentId: string) => {
+    return lambdaClient.knowledgeBase.openAgentSpace.mutate({ agentId });
+  };
+
   getKnowledgeBaseById = async (id: string) => {
     return lambdaClient.knowledgeBase.getKnowledgeBaseById.query({ id });
   };

@@ -1,6 +1,19 @@
-import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
-import { documents, knowledgeBases } from '../schemas';
+import { agentDocuments, documents, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
 
 type Db = LobeChatDatabase | Transaction;
@@ -18,6 +31,38 @@ export const agentSpacesOf = (agentIds: string[]) =>
     eq(knowledgeBases.type, AGENT_SPACE_TYPE),
     inArray(sql<string>`${knowledgeBases.settings} -> 'owner' ->> 'id'`, agentIds),
   );
+
+/**
+ * Keeps a document its agent deleted out of that agent's space.
+ *
+ * Deleting an agent document only stamps the binding, so it can be restored; the
+ * document row stays, in the space. Libraries the user filed the document into
+ * are not the agent's to clean up and keep showing it.
+ */
+export const notDeletedFromAgentSpace = (
+  db: Db,
+  document: { id: AnyPgColumn; knowledgeBaseId: AnyPgColumn },
+) => {
+  // One agent can hold a binding per member, so a live one outweighs a deleted one.
+  const ownerBindings = (state: SQL) =>
+    db
+      .select({ one: sql`1` })
+      .from(agentDocuments)
+      .innerJoin(
+        knowledgeBases,
+        and(
+          eq(knowledgeBases.id, document.knowledgeBaseId),
+          eq(knowledgeBases.type, AGENT_SPACE_TYPE),
+          sql`${knowledgeBases.settings} -> 'owner' ->> 'id' = ${agentDocuments.agentId}`,
+        ),
+      )
+      .where(and(eq(agentDocuments.documentId, document.id), state));
+
+  return or(
+    notExists(ownerBindings(isNotNull(agentDocuments.deletedAt))),
+    exists(ownerBindings(isNull(agentDocuments.deletedAt))),
+  );
+};
 
 /**
  * Member handover: the agent's space follows the agent to the recipient.
