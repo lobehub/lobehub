@@ -15,6 +15,7 @@ import { ToolCallSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { mcpService } from '@/server/services/mcp';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+import { normalizeExecutionError } from '@/server/services/toolExecution/normalizeExecutionError';
 
 import { makeReceipt, stageAdapterReceipt, verifyGrant } from './actions';
 import { lockAction } from './actionState';
@@ -306,7 +307,11 @@ export async function* invokeTool(
         dispatchId,
         'tool:' + dispatchId,
         'unknown',
-        JSON.stringify({ success: false, content: 'Tool result unavailable.' }),
+        JSON.stringify({
+          success: false,
+          content: 'Tool result unavailable.',
+          error: normalizeExecutionError(error, 'Tool result unavailable.'),
+        }),
         started,
         Date.now(),
       );

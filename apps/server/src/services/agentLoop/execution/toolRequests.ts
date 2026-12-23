@@ -18,8 +18,8 @@ export type Job = {
   approvalMode?: UserInterventionConfig['approvalMode'];
   approvalRequired?: boolean;
   blockedContent?: string;
-  /** The model produced a call that cannot run. Nobody declined it. */
-  blockedError?: { code: string; message: string };
+  /** Why the call has no result, when nobody declined it. */
+  blockedError?: Record<string, unknown>;
   /** The definition may be gone from the plan when usage is counted. */
   tool?: { apiName: string; namespace: string };
   blockedReason?: string;
@@ -240,8 +240,10 @@ export async function expireTools(
   }: {
     mode?: ExpiryMode;
     notice?: string;
-    /** What a call that already runs reports instead of the usual notice. */
-    outcome?: (tool: ReturnType<typeof hydrate>) => Promise<string | undefined>;
+    /** What a call reports instead of the usual notice. */
+    outcome?: (
+      tool: ReturnType<typeof hydrate>,
+    ) => Promise<{ content: string; error?: Record<string, unknown> } | undefined>;
   } = {},
 ) {
   const store = records(db, turnId);
@@ -261,14 +263,15 @@ export async function expireTools(
     due.map(async (r) => {
       const status: LoopActionStatus =
         r.data.status === 'claimed' ? 'unknown' : ids ? 'expired' : 'cancelled';
+      const ended = await outcome?.(hydrate(r));
       return {
         ...r,
         data: {
           ...r.data,
           blockedContent:
-            status === 'unknown'
-              ? ((await outcome?.(hydrate(r))) ?? notices.unknown)
-              : (notice ?? notices[status]),
+            ended?.content ??
+            (status === 'unknown' ? notices.unknown : (notice ?? notices[status])),
+          blockedError: ended?.error,
           status,
           updatedAt: now,
           version: r.data.version + 1,

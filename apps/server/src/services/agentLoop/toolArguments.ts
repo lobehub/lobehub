@@ -6,7 +6,7 @@ import Ajv2020 from 'ajv/dist/2020';
 
 import { invalid } from './state';
 
-export type CallError = { code: string; content: string; message: string };
+type CallError = { code: string; content: string; message: string };
 type Checked =
   { args: Record<string, unknown>; error?: never } | { args?: never; error: CallError };
 

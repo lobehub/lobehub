@@ -40,7 +40,7 @@ import { compactContext, contextQuery, previewContext } from './previewContext';
 import { refreshPlan } from './sourceRefresh';
 import { revoked } from './state';
 import { decideForOwner } from './successor';
-import { shortenReceipt } from './toolResult';
+import { prepareReceipt } from './toolResult';
 import { deviceMcpInput, redeemDeviceMcp } from './toolSessions/device';
 import { answerInput, getInput } from './toolSessions/state';
 import { controlledTurn, readPlan, readTurn } from './transaction';
@@ -239,7 +239,7 @@ export const loopApi = router({
         body.startedAtMs,
         body.finishedAtMs,
       );
-      const content = await shortenReceipt(
+      const kept = await prepareReceipt(
         ctx.serverDB,
         config,
         { actionId: input.actionId, turnId: owner },
@@ -258,7 +258,7 @@ export const loopApi = router({
           const stored = await lockAction(turn, input.actionId);
           if (stored.executor !== 'browser') revoked();
           verifyGrant(config, stored, body.grant);
-          return record(turn, stored, receipt, undefined, undefined, undefined, undefined, content);
+          return record(turn, stored, receipt, undefined, undefined, undefined, undefined, kept);
         },
         async (snapshot) => {
           if ((await authorizeProjection(snapshot, ctx, true)) !== 'owner') revoked();

@@ -4,6 +4,7 @@ import { create } from '@bufbuild/protobuf';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { LocalSystemIdentifier, LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { SkillsIdentifier, SkillsManifest } from '@lobechat/builtin-tool-skills';
+import { describeGatewayResponseFailure } from '@lobechat/device-gateway-client';
 import { and, eq, sql } from 'drizzle-orm';
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,7 +30,14 @@ import {
 } from '@/server/modules/AgentLoop/proto/action_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
-import { claimForWorker, decide, makeReceipt, record, registerActionGroup } from './actions';
+import {
+  claimForWorker,
+  decide,
+  expireAction,
+  makeReceipt,
+  record,
+  registerActionGroup,
+} from './actions';
 import { lockAction } from './actionState';
 import { bindDeviceDirectory, directoryFeature } from './deviceDirectory';
 import { changeTool, readTool } from './execution/toolRequests';
@@ -263,6 +271,145 @@ async function setup(
   return { turnId, decideOnce, claimOnce, current, argumentsJson, registerOnce, commit };
 }
 
+describe('failed device calls', () => {
+  const card = async () =>
+    (
+      await db
+        .select({ content: messages.content, error: messagePlugins.error })
+        .from(messages)
+        .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+        .where(eq(messages.topicId, topicId))
+    )[0];
+  const tunnel = (turnId: string) =>
+    withLockedTurn(db, deployment, turnId, async (turn) => {
+      const { plan, sources } = await readPlanBundle(turn);
+      plan.tools[0].scopes.push('mcp.device.v1');
+      delete sources!.deviceDirectory;
+      await storePlan(turn.db, turnId, turn.state.branchId!, plan, undefined, sources);
+    });
+  async function fail(
+    body: Record<string, unknown>,
+    { id = 'device-dispatch-dir', mcp }: { id?: string; mcp?: boolean } = {},
+  ) {
+    const { turnId, decideOnce, claimOnce } = await setup();
+    await decideOnce();
+    if (mcp) await tunnel(turnId);
+    const { grant } = await claimOnce();
+    const receipt = makeReceipt(
+      actionId,
+      'dispatch-dir',
+      id,
+      'failed',
+      JSON.stringify({ success: false, ...body }),
+      1,
+      2,
+    );
+    const saved = await acceptWorkerReceipt(
+      db,
+      deployment,
+      create(InvokeToolRequestSchema, { turnId, epoch: 1n, actionId, grant }),
+      receipt,
+    );
+    return { ...(await card()), seen: saved.content ?? (body.content as string), turnId };
+  }
+
+  it('describes an offline device as the previous engine does', async () => {
+    const result = await fail({
+      content: 'Device offline',
+      error: { code: 'DEVICE_OFFLINE' },
+      executed: false,
+    });
+    const { content } = describeGatewayResponseFailure(503, 'DEVICE_OFFLINE', 'tool call');
+    expect(result.error).toEqual({ kind: 'stop', message: 'DEVICE_OFFLINE' });
+    expect(result.content).toBe(content);
+    expect(result.seen).toBe(content);
+    expect(content).toContain('retrying the same call is safe');
+  });
+
+  it('says that an unreachable gateway never relayed the call', async () => {
+    const result = await fail(
+      { content: 'unreachable', error: { code: 'DEVICE_GATEWAY_UNREACHABLE' }, executed: false },
+      { id: 'local-dispatch-dir' },
+    );
+    expect(result.error).toEqual({
+      kind: 'stop',
+      message: 'DEVICE_GATEWAY_UNREACHABLE: fetch failed',
+    });
+    expect(result.content).toContain('so it never ran on the device');
+    expect(result.seen).toBe(result.content);
+  });
+
+  it.each([false, true])('names a client that cannot run the call (mcp=%s)', async (mcp) => {
+    const result = await fail(
+      { content: 'unsupported', error: { code: 'DEVICE_NO_CAPABLE_CLIENT' }, executed: false },
+      { mcp },
+    );
+    expect(result.error).toEqual({
+      kind: 'stop',
+      message: JSON.stringify({ error: 'NO_CAPABLE_CONNECTION', success: false }),
+      ...(mcp && { code: 'MCP_DEVICE_EXECUTION_ERROR' }),
+    });
+    expect(result.content).toContain('none of its connected clients can run this tool call');
+    expect(result.seen).toBe(result.content);
+  });
+
+  it('normalizes the failure that the device itself reports', async () => {
+    const result = await fail({ content: 'ENOENT: no such file', error: 'command timed out' });
+    expect(result.error).toEqual({ kind: 'stop', message: 'command timed out' });
+    expect(result.seen).toBe('ENOENT: no such file');
+    expect(result.content).toBe('ENOENT: no such file');
+  });
+
+  it('keeps the fields of a structured device error and never invites a replay', async () => {
+    const error = { code: 'RATE_LIMITED', message: 'slow down', path: '/tmp' };
+    const result = await fail({ content: 'slow down', error });
+    expect(result.error).toEqual({ ...error, kind: 'stop' });
+  });
+
+  it('gives the model the error text of a device that returned no output', async () => {
+    const result = await fail({ content: '', error: 'No handler for readFile' });
+    expect(result.error).toEqual({ kind: 'stop', message: 'No handler for readFile' });
+    expect(result.content).toBe('No handler for readFile');
+    expect(result.seen).toBe('No handler for readFile');
+  });
+
+  it('marks a failed MCP call on a device', async () => {
+    const result = await fail({ content: 'no such server', error: 'spawn failed' }, { mcp: true });
+    expect(result.error).toEqual({
+      code: 'MCP_DEVICE_EXECUTION_ERROR',
+      kind: 'stop',
+      message: 'spawn failed',
+    });
+    expect(result.content).toBe('no such server');
+  });
+
+  it('normalizes a call that the worker refused to send', async () => {
+    const content = 'The tool call arguments must be one JSON object.';
+    const error = { code: 'INVALID_ARGUMENTS', message: content };
+    const result = await fail({ content, error, executed: false }, { id: 'local-dispatch-dir' });
+    expect(result.error).toEqual({ ...error, kind: 'stop' });
+    expect(result.content).toBe(content);
+    expect(result.seen).toBe(content);
+  });
+
+  it('explains a call that got no answer in time', async () => {
+    const { turnId, decideOnce, claimOnce } = await setup();
+    await decideOnce();
+    await claimOnce();
+    await withLockedTurn(db, deployment, turnId, async (turn) => {
+      await changeTool(turn.db, actionId, { deadline: new Date(Date.now() - 1) }, turnId);
+      await expireAction(turn, [actionId]);
+    });
+    const stored = await card();
+    expect(stored.error).toEqual({
+      kind: 'stop',
+      message: 'DEVICE_RESPONSE_TIMEOUT: The operation was aborted due to timeout',
+    });
+    expect(stored.content).toContain('timed out before the device answered');
+    expect((await readTool(db, turnId, actionId))?.blockedContent).toBe(stored.content);
+  });
+});
+
 describe('authorized directory and approval', () => {
   it.each([
     { policy: 'fixed', pin: path + '/notes', expected: path },
@@ -321,8 +468,23 @@ describe('authorized directory and approval', () => {
     await db.delete(devices).where(eq(devices.deviceId, deviceId));
     const closed = await claimOnce();
     expect(closed).toMatchObject({ alreadyDispatched: true, grant: '' });
-    expect(closed.action).toMatchObject({ status: 'expired', decisionContent: notices.changed });
-    expect((await readTool(db, turnId, actionId))?.status).toBe('expired');
+    const reason =
+      "The gateway has no connected device matching this tool call's target (gateway responded HTTP 404).";
+    expect(closed.action).toMatchObject({
+      status: 'expired',
+      decisionContent: expect.stringContaining(reason),
+    });
+    expect(await readTool(db, turnId, actionId)).toMatchObject({
+      status: 'expired',
+      blockedError: {
+        code: 'DEVICE_NOT_FOUND',
+        deviceId,
+        kind: 'stop',
+        message: closed.action!.decisionContent,
+        retryable: true,
+        scope: 'personal',
+      },
+    });
   });
 
   it.each([true, false])(

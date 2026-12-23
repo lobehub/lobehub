@@ -209,6 +209,11 @@ export async function closeToolCard(
       },
     })
     .where(and(eq(messagePlugins.id, card.id), unanswered ? waiting : undefined));
+  if (action.blockedError)
+    await db
+      .update(messagePlugins)
+      .set({ error: action.blockedError })
+      .where(eq(messagePlugins.id, card.id));
 }
 
 export async function finishToolCard(

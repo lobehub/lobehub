@@ -26,6 +26,7 @@ import {
 import { CommandSchema } from '@/server/modules/AgentLoop/proto/control_pb';
 import { type Plan, VersionsSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 
+import { normalizeExecutionError } from '../toolExecution/normalizeExecutionError';
 import { checkParents, validateGroup } from './actionDependencies';
 import { asAction, lockAction, type StoredAction } from './actionState';
 import { announceApprovals } from './approvalNotice';
@@ -33,6 +34,7 @@ import { childTime, timedOutChild } from './childLimits';
 import { cancelDeadline, scheduleDeadlines } from './deadlines';
 import { enqueueChild } from './delivery';
 import { deviceArguments, deviceSearchDenial } from './deviceArguments';
+import { describeDeviceTimeout, describeMissingDevice } from './deviceFailure';
 import { deviceSkill } from './deviceSkill';
 import { DeviceSkillGrant } from './deviceSkillArchives';
 import { connection, records } from './execution';
@@ -65,16 +67,17 @@ import {
   revoked,
   sha256,
 } from './state';
-import { type CallError, checkArguments } from './toolArguments';
+import { checkArguments } from './toolArguments';
 import { closeToolCard, finishToolCard, openToolCard } from './toolCard';
 import { notices } from './toolNotices';
-import { keptContent, shortenReceipt, withContent } from './toolResult';
+import { keptContent, type KeptResult, prepareReceipt, withResult } from './toolResult';
 import { retainApp } from './toolSessions/app';
 import { executionTime } from './toolTime';
 import {
   assertStillAuthorized,
   controlledTurn,
   readCurrentPlanBundle,
+  readPlan,
   readPlanBundle,
   withLockedTurn,
   writeState,
@@ -251,13 +254,13 @@ export async function prepareRegistration(
       };
       // Answer an unusable call instead of failing the group. Other calls
       // continue and the model can correct this one in its next request.
-      const refuse = (error: CallError) => {
+      const refuse = (reason: { content: string; error: Record<string, unknown> }) => {
         if (state.external) revoked();
         todoCallStreak = 0;
         return {
           ...job,
-          blockedContent: error.content,
-          blockedError: { code: error.code, message: error.message },
+          blockedContent: reason.content,
+          blockedError: reason.error,
           executor:
             (tool ?? previous?.tools.find((item) => item.name === call.name))?.executor ?? '',
           status: 'rejected' as const,
@@ -266,7 +269,7 @@ export async function prepareRegistration(
       };
       if (!tool && !definitionVersion && !proposal.target) {
         const message = `The tool "${call.name}" does not exist in this conversation, so nothing was executed. Call one of the available tools instead.`;
-        return refuse({ code: 'TOOL_NOT_FOUND', content: message, message });
+        return refuse({ content: message, error: { code: 'TOOL_NOT_FOUND', message } });
       }
       if (
         !tool ||
@@ -275,9 +278,8 @@ export async function prepareRegistration(
         proposal.deviceOwnerId !== tool.deviceOwnerId
       )
         return refuse({
-          code: 'TOOL_CHANGED',
           content: notices.changed,
-          message: notices.changed,
+          error: { code: 'TOOL_CHANGED', message: notices.changed },
         });
       if (
         proposal.deviceOwnerId &&
@@ -291,7 +293,14 @@ export async function prepareRegistration(
       )
         revoked();
       const { args, error } = checkArguments(call.argumentsJson, tool.schemaJson);
-      if (error) return refuse(error);
+      if (error)
+        return refuse({
+          content: error.content,
+          error: normalizeExecutionError(
+            { code: error.code, message: error.message },
+            error.content,
+          ),
+        });
       // This is a reservation under the same lock as the whole group. No
       // count is changed on a duplicate, validation failure or metadata probe.
       let limited = false;
@@ -418,16 +427,21 @@ export async function claimForWorker(
   return skill.attach(result);
 }
 
+function findDevice({ db, row }: LockedTurn, deviceId: string) {
+  const device = new DeviceModel(db, row.userId, row.workspaceId ?? undefined);
+  return row.workspaceId
+    ? device.findWorkspaceDeviceById(deviceId)
+    : device.findPersonalByDeviceId(deviceId);
+}
+
 async function deviceAllowed(
-  { db, row, state }: LockedTurn,
+  turn: LockedTurn,
   config: LoopDeployment,
   plan: Plan,
   proposal: Proposal,
 ) {
-  const device = new DeviceModel(db, row.userId, row.workspaceId ?? undefined);
-  const visible = row.workspaceId
-    ? await device.findWorkspaceDeviceById(proposal.target)
-    : await device.findPersonalByDeviceId(proposal.target);
+  const { db, row, state } = turn;
+  const visible = await findDevice(turn, proposal.target);
   const definition = plan.tools.find((item) => item.name === proposal.call?.name);
   if (
     !visible ||
@@ -817,7 +831,7 @@ export async function record(
   cursor?: number,
   evidence?: BuiltinEvidence,
   stagedApp = false,
-  content?: string,
+  result?: KeptResult,
 ) {
   const { db, row, state } = turn;
   const { dispatchId, receiptId, status, resultJson } = receipt;
@@ -858,7 +872,7 @@ export async function record(
   )
     fenced();
   if (app && !evidenceOnly && status === 'completed') await retainApp(turn, stored, app);
-  const kept = withContent(receipt, content);
+  const kept = withResult(receipt, result);
   // The Redis cursor is authoritative even if an unrelated command raced
   // the callback. Project only after the durable command has been accepted.
   const acceptedSeq =
@@ -888,7 +902,7 @@ export async function record(
     eventId: undefined as string | undefined,
     response: create(RecordReceiptResponseSchema, {
       acceptedSeq: BigInt(acceptedSeq),
-      content,
+      content: result?.content,
       ownerTurn: row.id,
       version: BigInt(updated.version),
     }),
@@ -902,7 +916,7 @@ export async function receive(
 ) {
   const { receipt, turnId, actionId } = input;
   if (!receipt) invalid();
-  const content = await shortenReceipt(db, config, { actionId, turnId }, receipt);
+  const kept = await prepareReceipt(db, config, { actionId, turnId }, receipt);
   const result = await controlledTurn(
     db,
     config,
@@ -945,7 +959,7 @@ export async function receive(
         Number(command.seq),
         staged?.data.evidence,
         staged?.data.hasApp,
-        content,
+        kept,
       );
       if (staged) await clearStage(turn, key, staged.version);
       return projected;
@@ -975,6 +989,30 @@ export async function limitClientCalls(turn: LockedTurn, waiting: StoredAction[]
   }
 }
 
+/** What a call that ends without a result reports instead of a notice. */
+async function endedCall(
+  turn: LockedTurn,
+  action: StoredAction,
+  { mode, notice }: { mode?: ExpiryMode; notice?: string },
+) {
+  if (action.executor === 'child') {
+    const content = await timedOutChild(turn, action);
+    return content ? { content } : undefined;
+  }
+  if (action.executor !== 'device' || turn.state.external) return;
+  const { call, target } = decode(ProposalSchema, action.proposal);
+  if (action.status === 'claimed') {
+    if (mode === 'all' || action.deadline > new Date()) return;
+    const plan = await readPlan(turn);
+    return describeDeviceTimeout(plan.tools.find((item) => item.name === call?.name));
+  }
+  if (notice !== notices.changed || (await findDevice(turn, target))) return;
+  return describeMissingDevice({
+    deviceId: target,
+    workspaceId: turn.row.workspaceId ?? undefined,
+  });
+}
+
 /** End calls that can no longer produce a result. Redis changes before the
  * database, so a retry closes the cards and reviews that an interrupted
  * attempt left open. Every step here can be repeated. */
@@ -986,7 +1024,7 @@ export async function expireAction(
   const { db, row, state } = turn;
   const closed = await expireTools(db, row.id, ids, {
     ...options,
-    outcome: (action) => timedOutChild(turn, action),
+    outcome: (action) => endedCall(turn, action, options),
   });
   for (const action of closed) {
     if (action.executor === 'child' && action.dispatchedAt)
