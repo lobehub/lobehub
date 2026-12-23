@@ -133,7 +133,7 @@ export const toMcpModelContent = (result: any): string => {
       return result.content;
     structured = stringifyWithoutMediaBytes(structuredContent);
   } catch {
-    // Thousands of nested levels overflow the stack of a replacer, but not of plain JSON
+    // A replacer overflows the stack at a depth that plain JSON still handles
     structured = JSON.stringify(structuredContent);
   }
 

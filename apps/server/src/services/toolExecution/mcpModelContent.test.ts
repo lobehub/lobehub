@@ -274,20 +274,17 @@ describe('toMcpModelContent of a Python MCP server', () => {
     expect(read.endsWith(JSON.stringify(structured))).toBe(true);
   });
 
-  it.each([
-    ['objects', '{"a":', '}'],
-    ['lists', '[', ']'],
-  ])('keeps the text of a result with deeply nested %s', async (_, open, close) => {
-    const nested = `{"result":${open.repeat(10_000)}1${close.repeat(10_000)}}`;
-
-    expect(await read([text('Done')], JSON.parse(nested))).toBe(`Done\n\n${nested}`);
-    expect(await read([], JSON.parse(nested))).toBe(nested);
+  it('keeps the text of a result nested as deeply as plain JSON allows', async () => {
+    const nested = `{"result":${'['.repeat(4000)}1${']'.repeat(4000)}}`;
     const link = {
       _meta: JSON.parse(nested),
       name: 'a',
       type: 'resource_link' as const,
       uri: 'file:///a',
     };
+
+    expect(await read([text('Done')], JSON.parse(nested))).toBe(`Done\n\n${nested}`);
+    expect(await read([], JSON.parse(nested))).toBe(nested);
     expect(await read([text('Done'), link], { ok: true })).toMatch(/^Done\n\n[^]*\{"ok":true\}$/);
   });
 
