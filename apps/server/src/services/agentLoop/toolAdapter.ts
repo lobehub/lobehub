@@ -1,8 +1,6 @@
 import { create } from '@bufbuild/protobuf';
-import { isShareToolApiGranted } from '@lobechat/const';
 
 import { AgentModel } from '@/database/models/agent';
-import { AgentShareModel } from '@/database/models/agentShare';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpAppResult, McpDispatch } from '@/libs/mcp/catalog';
 import { McpSuspended } from '@/libs/mcp/continuation';
@@ -18,7 +16,6 @@ import { mcpService } from '@/server/services/mcp';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 
-import { resolveEffectiveShareToolGrants } from '../aiAgent/shareGate/grants';
 import { makeReceipt, stageAdapterReceipt, verifyGrant } from './actions';
 import { lockAction } from './actionState';
 import { builtinContext, collectBuiltinEvidence } from './builtinContext';
@@ -29,6 +26,7 @@ import { isSkillScript } from './deviceSkill';
 import { type BuiltinEvidence } from './execution/toolRequests';
 import { changeTool } from './execution/toolRequests';
 import { appendCommand } from './inbox';
+import { visitorContext } from './shareTools';
 import { refreshedPlan, refreshPlan } from './sourceRefresh';
 import { assertEpoch, decode, encode, fenced, reused, revoked, sha256 } from './state';
 import { type Activation, isCatalogTool } from './toolActivation';
@@ -102,34 +100,7 @@ async function begin(db: LobeChatDatabase, config: LoopDeployment, request: Invo
           success: false,
         }),
       };
-    let agentShareVisitor;
-    if (state.agentShare) {
-      const { shareId, visitorUserId } = state.agentShare;
-      const share = await AgentShareModel.findByShareIdWithAccessCheck(tx, shareId, visitorUserId);
-      if (
-        share.visibility !== 'link' ||
-        share.agentId !== row.agentId ||
-        share.ownerId !== row.userId ||
-        tool.executor !== 'adapter' ||
-        !tool.readOnly ||
-        tool.approvalRequired ||
-        tool.scopes[1] !== 'builtin' ||
-        !isShareToolApiGranted(
-          resolveEffectiveShareToolGrants(share.shareConfig),
-          tool.namespace,
-          tool.apiName,
-        )
-      )
-        revoked();
-      agentShareVisitor = {
-        ...state.agentShare,
-        allowReadMemory: share.shareConfig.allowReadMemory,
-        canUseDevice: false,
-        knowledgeBaseIds: [],
-        toolGrants: share.shareConfig.toolGrants,
-        skillGrants: share.shareConfig.skillGrants,
-      };
-    }
+    const agentShareVisitor = await visitorContext(turn, plan, tool);
     const context =
       tool.executor === 'adapter' && !isCatalogTool(tool)
         ? await builtinContext(turn, plan, tool, bundle.sources, stored.todoCallStreak)
@@ -213,8 +184,11 @@ async function execute(
     return executeConnector(db, run, tool, call.argumentsJson, {
       signal,
       onProgress: progress.report,
-      onAppResult,
-      interaction: interactionFor(db, config, run.operationId, input.actionId),
+      ...(!run.agentShareVisitor && { onAppResult }),
+      // Only the creator could answer the server. A visitor gets a failed call.
+      ...(!run.agentShareVisitor && {
+        interaction: interactionFor(db, config, run.operationId, input.actionId),
+      }),
     });
   }
   if (!input.context) revoked();

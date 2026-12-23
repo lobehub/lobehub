@@ -8,7 +8,11 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import { getOptedInPluginIds, RequestTrigger } from '@lobechat/types';
+import {
+  type AgentShareVisitorContext,
+  getOptedInPluginIds,
+  RequestTrigger,
+} from '@lobechat/types';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
 
@@ -168,6 +172,8 @@ export class HeteroToolBridge {
     private readonly db: LobeChatDatabase,
     private readonly run: HeteroToolRun,
     private readonly options: {
+      /** The call answers a visitor of the shared agent, with the creator's identity. */
+      agentShareVisitor?: AgentShareVisitorContext;
       marketAccessToken?: string;
       approvedConnector?: { identifier: string; api: string };
     } = {},
@@ -366,7 +372,11 @@ export class HeteroToolBridge {
           unattended: !this.hasConnectorDecision(input.identifier, input.api),
           topicId: this.run.topicId,
         },
-        input.dispatch ? { ...ctx, dispatch: input.dispatch } : ctx,
+        {
+          ...ctx,
+          isShareVisitor: !!this.options.agentShareVisitor,
+          ...(input.dispatch && { dispatch: input.dispatch }),
+        },
       )) as { content?: unknown; error?: { message?: string; type?: string }; success?: boolean };
       return toExecResult(result);
     } catch (error) {
@@ -438,6 +448,7 @@ export class HeteroToolBridge {
         // A dispatching run applies its agent's own limit and archives the rest.
         ...(dispatch && { abortSignal: dispatch.signal, skipResultTruncation: true }),
         agentId: this.run.agentId,
+        agentShareVisitor: this.options.agentShareVisitor,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
         billingAgentId: this.run.billingAgentId,
@@ -547,6 +558,7 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      includeShareVisitor: !!this.options.agentShareVisitor,
       topicId: this.run.topicId,
       userId: this.run.userId,
       workspaceId: this.run.workspaceId,

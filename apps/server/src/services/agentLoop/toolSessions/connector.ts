@@ -1,3 +1,5 @@
+import type { AgentShareVisitorContext } from '@lobechat/types';
+
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import type { McpDispatch } from '@/libs/mcp/catalog';
@@ -25,7 +27,7 @@ export function scopedRun({ row, state }: LockedTurn): HeteroToolRun {
  * never carries a session bearer, request headers or a model-provided URL. */
 export async function executeConnector(
   db: LobeChatDatabase,
-  run: HeteroToolRun,
+  { agentShareVisitor, ...run }: HeteroToolRun & { agentShareVisitor?: AgentShareVisitorContext },
   tool: ToolDefinition,
   args: string,
   dispatch: McpDispatch,
@@ -58,6 +60,7 @@ export async function executeConnector(
       : undefined;
   dispatch.signal.throwIfAborted();
   const bridge = new HeteroToolBridge(db, run, {
+    agentShareVisitor,
     marketAccessToken,
     ...(tool.approvalRequired && {
       approvedConnector: { identifier: tool.namespace, api: tool.apiName },

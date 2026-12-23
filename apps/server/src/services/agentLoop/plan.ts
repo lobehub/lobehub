@@ -45,11 +45,12 @@ import { instructionVersion } from './frozenContext';
 import { interventionFor } from './intervention';
 import { defaultMaxRuns, defaultTimeLimitMs } from './launchSource';
 import { buildMaterials, scopedDocuments, selectedContext } from './materials';
-import { buildPrompt } from './modelContext';
+import { buildPrompt, visitor } from './modelContext';
 import { channelStamp, routeFacts, type RouteScope } from './modelRoute';
 import { toolAnchorFeature } from './modelToolChanges';
 import { readLaunch } from './planProjection';
 import { baseFeatures } from './protocol';
+import { visitorMayUse } from './shareTools';
 import {
   bindToolGrants,
   canonical,
@@ -423,11 +424,7 @@ async function prepareProjection(
   const { skills } = await buildMaterials(deps, params, input, turn, result);
   const runSkillIds = skills?.skills.map((skill) => skill.identifier);
   const workspace: Material[] = [];
-  const pool = withDiscoverableTools(
-    result,
-    turn,
-    !!params.shareGate || !!params.exclusivePluginIds,
-  );
+  const pool = withDiscoverableTools(result, turn, !!params.exclusivePluginIds);
   const projected = projectTools(
     pool.discovery,
     deployment,
@@ -465,16 +462,9 @@ async function prepareProjection(
     if (grant) tool.version = version([tool.version, grant]);
     return true;
   });
-  // A visitor cannot exercise a creator's browser, credentials or private
-  // execution environment. Only granted, automatic, read-only builtins run.
+  // The share gate above kept only what the creator granted.
   const eligible = params.shareGate
-    ? projected.filter(
-        (tool) =>
-          tool.executor === 'adapter' &&
-          tool.readOnly &&
-          !tool.approvalRequired &&
-          tool.scopes[1] === 'builtin',
-      )
+    ? projected.filter((tool) => visitorMayUse(tool, intervention))
     : projected.filter(
         (tool) =>
           (tool.executor !== 'child' || grants.canUseChildren) &&
@@ -529,7 +519,8 @@ async function prepareProjection(
               deps: committing,
               discovery: pool.discovery,
               input,
-              // Activation is off for a share visitor and for an explicit list.
+              agentShareVisitor: visitor(params),
+              // Activation is off for an explicit tool list.
               restricted: false,
               settings,
               tools: enabled,
@@ -623,7 +614,6 @@ async function readPlanInputs(
   const sources = hostSources.parse({
     activatedToolIds:
       external ||
-      params.shareGate ||
       params.exclusivePluginIds ||
       params.disableTools ||
       input.agentConfig.chatConfig?.toolMode === 'chat'

@@ -87,7 +87,9 @@ function operationToolSet({ tools, eligible = tools, discovery }: PromptInput): 
   return result;
 }
 
-function visitor({ shareGate }: InternalExecAgentParams): AgentShareVisitorContext | undefined {
+export function visitor({
+  shareGate,
+}: InternalExecAgentParams): AgentShareVisitorContext | undefined {
   if (!shareGate) return;
   return {
     agentId: shareGate.agentId,
