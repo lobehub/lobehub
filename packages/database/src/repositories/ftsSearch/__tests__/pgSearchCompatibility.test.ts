@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../../core/getTestDB';
 import { agents, messages, topics, userMemories, users, workspaces } from '../../../schemas';
 import { PgSearchFtsSearchBackend } from '../pgSearch';
+import type { FtsSearchBackendItem } from '../types';
 
 const db = await getTestDB();
 const userId = 'pg-search-compat-user';
@@ -13,6 +14,11 @@ const agentId = 'pg-search-compat-agent';
 const otherAgentId = 'pg-search-compat-other-agent';
 const workspaceId = 'pg-search-compat-workspace';
 const deletedAt = new Date('2026-01-01');
+
+const getItemId = (item: FtsSearchBackendItem) => {
+  if (!('id' in item)) throw new Error('Expected a topic or message hit');
+  return item.id;
+};
 
 describe.skipIf(process.env.TEST_SERVER_DB !== '1')('pg_search scored scan compatibility', () => {
   const cleanup = async () => {
@@ -47,28 +53,36 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('pg_search scored scan compa
   afterAll(cleanup);
 
   it('filters deleted hits before the candidate cutoff', async () => {
-    await db.insert(topics).values(
-      Array.from({ length: 501 }, (_, index) => ({
+    const text = 'cutoffprobe';
+    const liveId = 'compat-cutoff-live';
+    // All 501 deleted hits must outrank the only live hit, beyond the 500-candidate floor.
+    await db.insert(topics).values([
+      {
+        id: liveId,
+        title: `A long introduction to ${text} and its practical applications`,
+        userId,
+      },
+      ...Array.from({ length: 501 }, (_, index) => ({
+        content: text,
         deletedAt,
+        description: text,
         id: `compat-trash-${index}`,
         isDeleted: true,
-        title: 'Terraform',
+        title: text,
         userId,
       })),
-    );
+    ]);
     const response = await new PgSearchFtsSearchBackend(db, { userId }).search({
       entity: 'topics',
       filters: {},
       pagination: { limit: 1 },
-      query: { text: 'Terraform' },
+      query: { text },
       scope: { userId },
     });
 
-    expect(response.items).toHaveLength(1);
-    expect(['compat-null', 'compat-false', 'compat-description', 'compat-other-agent']).toContain(
-      response.items[0].id,
-    );
-    expect(response.candidates.every(({ score }) => score > 0)).toBe(true);
+    expect(response.items.map(getItemId)).toEqual([liveId]);
+    expect(response.candidates).toHaveLength(1);
+    expect(response.candidates[0].score).toBeGreaterThan(0);
   });
 
   it('scores workspace topics without restricting results to their creator', async () => {
@@ -87,7 +101,7 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('pg_search scored scan compa
       scope,
     });
 
-    expect(response.items.map(({ id }) => id).sort()).toEqual([
+    expect(response.items.map(getItemId).sort()).toEqual([
       'compat-workspace',
       'compat-workspace-other-creator',
     ]);
@@ -139,7 +153,7 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('pg_search scored scan compa
       scope: { userId },
     });
 
-    expect(response.items.map(({ id }) => id).sort()).toEqual(
+    expect(response.items.map(getItemId).sort()).toEqual(
       [
         'compat-null',
         'compat-false',
@@ -176,7 +190,7 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('pg_search scored scan compa
         scope: { userId },
       });
 
-      expect(response.items.map(({ id }) => id).sort()).toEqual(
+      expect(response.items.map(getItemId).sort()).toEqual(
         [
           'compat-msg-null',
           'compat-msg-false',
