@@ -119,16 +119,23 @@ export const toMcpModelContent = (result: any): string => {
   const { mcpApp, structuredContent } = state;
   if (mcpApp || structuredContent === undefined || structuredContent === null)
     return result.content;
-  if (!result.content) return stringifyWithoutMediaBytes(structuredContent);
 
-  const blocks = valuesOfBlocks(Array.isArray(state.content) ? state.content : []);
   const isWrapped =
     Object.keys(structuredContent).length === 1 && structuredContent.result !== undefined;
-  if (
-    carries(result.content, blocks, structuredContent) ||
-    (isWrapped && carries(result.content, blocks, structuredContent.result))
-  )
-    return result.content;
+  let structured: string;
+  try {
+    const blocks = valuesOfBlocks(Array.isArray(state.content) ? state.content : []);
+    if (
+      result.content &&
+      (carries(result.content, blocks, structuredContent) ||
+        (isWrapped && carries(result.content, blocks, structuredContent.result)))
+    )
+      return result.content;
+    structured = stringifyWithoutMediaBytes(structuredContent);
+  } catch {
+    // Thousands of nested levels overflow the stack of a replacer, but not of plain JSON
+    structured = JSON.stringify(structuredContent);
+  }
 
-  return `${result.content}\n\n${stringifyWithoutMediaBytes(structuredContent)}`;
+  return result.content ? `${result.content}\n\n${structured}` : structured;
 };
