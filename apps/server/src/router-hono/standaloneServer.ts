@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Hono } from 'hono';
 
 import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
+import { DEFAULT_SHUTDOWN_TIMEOUT_MS, RESUMABLE_STREAM_PATHS } from './lifecycle/lifecycle';
 
 const DEFAULT_PORT = 3011;
 
@@ -37,7 +38,7 @@ export const resolveStandaloneOptions = (
   // The name the Next standalone server read; production sets it above the ALB's idle timeout.
   keepAliveTimeoutMs: parseInteger(env.KEEP_ALIVE_TIMEOUT, 65_000),
   port: parseInteger(env.HONO_PORT ?? env.PORT, DEFAULT_PORT),
-  shutdownTimeoutMs: parseInteger(env.HONO_SHUTDOWN_TIMEOUT_MS, 10_000),
+  shutdownTimeoutMs: parseInteger(env.HONO_SHUTDOWN_TIMEOUT_MS, DEFAULT_SHUTDOWN_TIMEOUT_MS),
 });
 
 const normalizeRemoteAddress = (address: string | undefined) => address?.replace(/^::ffff:/, '');
@@ -114,10 +115,17 @@ export type ShutdownResult = 'closed' | 'timeout';
 
 export const createStandaloneServer = (app: Hono, options: StandaloneOptions) => {
   const fallbackHost = `${options.host}:${options.port}`;
+  const open = new Map<ServerResponse, IncomingMessage>();
+  let closing: Promise<ShutdownResult> | undefined;
   const server = createServer((request, response) => {
     const controller = new AbortController();
+    open.set(response, request);
+    if (closing) response.shouldKeepAlive = false;
     response.once('close', () => {
+      open.delete(response);
       if (!response.writableFinished) controller.abort();
+      // Its connection would hold the exit until the keep-alive timeout.
+      if (closing) setImmediate(() => server.closeIdleConnections());
     });
 
     void (async () => {
@@ -146,7 +154,6 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
     const { queued, running } = afterTaskStats();
     return queued + running;
   };
-  let closing: Promise<ShutdownResult> | undefined;
 
   const close = () => {
     closing ??= new Promise<ShutdownResult>((resolve) => {
@@ -184,6 +191,12 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
         });
       });
       server.closeIdleConnections();
+      for (const [response, request] of open) {
+        if (!response.headersSent) response.shouldKeepAlive = false;
+        // Subscriptions never end by themselves. Their clients connect again.
+        if (RESUMABLE_STREAM_PATHS.includes(request.url?.split('?', 1)[0] ?? ''))
+          request.socket.destroy();
+      }
     });
 
     return closing;
