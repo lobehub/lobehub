@@ -377,6 +377,7 @@
   "navPanel.moveUp": "Move up",
   "navPanel.openMenu": "Open menu",
   "navPanel.pinned": "Pinned",
+  "navPanel.pinnedTooltip": "Pinned",
   "navPanel.privateAgents": "Private",
   "navPanel.privateTooltip": "Private · only you can see this",
   "navPanel.publicAgents": "Workspace",
