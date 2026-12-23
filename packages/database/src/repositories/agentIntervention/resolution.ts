@@ -144,6 +144,8 @@ export const retireResolvedRuntimeOperation = async (
   if (resolution.action.type === 'stop' || resolution.action.type === 'cancel_interaction') {
     return;
   }
+  // No other operation continues this one: the Go engine goes on with it.
+  if (resolution.operationId.startsWith('op_go_')) return;
   const completedOperation = await tx
     .update(agentOperations)
     .set({ completedAt: at, completionReason: 'done', status: 'done' })

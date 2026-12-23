@@ -466,7 +466,7 @@ export async function isCallSubAgentToolMessage(
   }
 }
 
-const formatTimeoutDuration = (timeoutMs: number): string => {
+export const formatTimeoutDuration = (timeoutMs: number): string => {
   const minutes = Math.round(timeoutMs / 60_000);
   if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const seconds = Math.max(1, Math.round(timeoutMs / 1000));

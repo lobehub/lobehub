@@ -194,6 +194,34 @@ redis.call('EXPIRE', KEYS[1], ARGV[3])
 return length
 `;
 
+/**
+ * Puts entries before everything that waits, in their order. An id that is
+ * queued, on its way to a run or was taken before is left out, so a repeated
+ * call adds nothing.
+ *
+ * KEYS[1] = queue; KEYS[2] = taken ids; KEYS[3] = drained batches;
+ * ARGV[1] = ttl; ARGV[2..] = items
+ */
+const PREPEND_SCRIPT = `${LUA_HELPERS}
+local known = {}
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do known[header(item)] = true end
+for _, batch in ipairs(redis.call('HVALS', KEYS[3])) do
+  local _, items = splitBatch(batch)
+  for _, item in ipairs(items) do known[header(item)] = true end
+end
+local added = 0
+for i = #ARGV, 2, -1 do
+  local id = header(ARGV[i])
+  if not known[id] and redis.call('SISMEMBER', KEYS[2], id) == 0 then
+    redis.call('LPUSH', KEYS[1], ARGV[i])
+    known[id] = true
+    added = added + 1
+  end
+end
+if added > 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return added
+`;
+
 /** KEYS[1] = queue */
 const LIST_SCRIPT = `return redis.call('LRANGE', KEYS[1], 0, -1)`;
 
@@ -532,6 +560,33 @@ export const steerQueue = {
       if (removed === 0) throw new SteerQueueWriteUnknownError(error);
       return 'notStored' as const;
     }
+  },
+
+  /**
+   * Hands entries a run accepted but never used back to the head of the queue, in
+   * order, waiting behind `operationId`. They were counted when they were accepted,
+   * so the bound does not apply. Repeating it is a no-op.
+   *
+   * @throws when Redis is unavailable
+   */
+  async prepend(
+    scope: SteerQueueScope,
+    entries: SteerQueueEntry[],
+    operationId: string,
+  ): Promise<void> {
+    if (!entries.length) return;
+    const redis = await getClient();
+    if (!redis) throw new SteerQueueUnavailableError('return follow-ups');
+
+    await redis.eval(
+      PREPEND_SCRIPT,
+      3,
+      keyOf(scope),
+      takenKeyOf(scope),
+      drainedKeyOf(scope),
+      QUEUE_TTL_SECONDS,
+      ...entries.map((entry) => encode(entry, operationId)),
+    );
   },
 
   /**

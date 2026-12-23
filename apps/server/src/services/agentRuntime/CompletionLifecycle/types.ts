@@ -3,6 +3,7 @@ import type { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 
 import type { SerializedHook } from '../hooks';
+import type { CompletionTransition } from './persistence';
 
 export type SignalEvent = { [key: string]: unknown; type: string };
 
@@ -85,6 +86,13 @@ export interface OperationCompletionInput {
 
 /** Options shared by {@link CompletionLifecycle.completeOperation} / `dispatchHooks`. */
 export interface CompleteOperationOptions {
+  /**
+   * Another writer already stored the result: the operation row, the thread, the
+   * answer or its error. Only the business actions are left. A failure is thrown,
+   * because the caller sends the completion again. The caller settles the run fee,
+   * so that a billing failure does not repeat the hooks.
+   */
+  persisted?: { durationMs?: number; transition?: CompletionTransition };
   /**
    * The durable row was already retired to `abandoned` / `lease_expired` by the
    * caller's own compare-and-set (`settleStaleRunning`). Persist the terminal

@@ -71,6 +71,16 @@ export const abortOperationCards = async (
     }
   }
 
+  await closeOperationReviews(db, { operationId, userId, workspaceId });
+
+  return withdrawn;
+};
+
+/** End the review records a run left open. Its cards are not touched. */
+export const closeOperationReviews = async (
+  db: LobeChatDatabase,
+  { operationId, userId, workspaceId }: Omit<AbortOperationCardsParams, 'topicId'>,
+): Promise<void> => {
   const openBatches = await db
     .selectDistinct({ batchId: agentInterventions.batchId })
     .from(agentInterventions)
@@ -87,6 +97,4 @@ export const abortOperationCards = async (
       await model.markBatchTerminal(operationId, batchId, 'session_ended');
     }
   }
-
-  return withdrawn;
 };
