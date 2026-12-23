@@ -24,7 +24,6 @@ import { appendLog } from '../../daemon/manager';
 import type { WorkQueue } from '../../daemon/workQueue';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
-import { runDelegatedAgent } from '../../device/delegatedRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { runDeviceMcp } from '../../device/loopMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
@@ -170,27 +169,6 @@ export function bindGatewayClientHandlers(
         }
       } catch {
         error('A bound MCP dispatch was not acknowledged.');
-      } finally {
-        endActivity?.();
-      }
-      return;
-    }
-    if (toolCall.identifier === 'lobe-heterogeneous-agent' && toolCall.apiName === 'runAgent') {
-      // Keep session ids, prompts and credentials out of the normal tool logger.
-      try {
-        const deviceId = client.currentDeviceId;
-        if (!ctx.delegated || externalOnly || !deviceId)
-          throw new Error('External execution disabled');
-        await work.run('request', () =>
-          runDelegatedAgent(request, {
-            client,
-            deviceId,
-            getAuth,
-            workspaceId: connectionWorkspaceId,
-          }),
-        );
-      } catch {
-        error('Delegated agent request was not acknowledged.');
       } finally {
         endActivity?.();
       }

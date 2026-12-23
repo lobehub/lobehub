@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { runsExternalAgent } from '@lobechat/const';
 import {
   type ChatTopicMetadata,
   type ExecAgentResult,
@@ -107,11 +108,9 @@ export const sendToConversation = async (
   const loop = topic.metadata?.harness === 'go-v1';
   let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
+    let queued;
     try {
-      const result = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
-      if (result.queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
-      // A definite idle/full/unavailable result means this entry was not stored.
-      // The non-superseding direct start below still cannot interrupt a busy turn.
+      queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
     } catch (error) {
       const code = (error as { data?: { code?: string } })?.data?.code;
       if (
@@ -122,6 +121,15 @@ export const sendToConversation = async (
       // An uncertain append may have landed. Retry only with the same entry ID.
       continue;
     }
+    if (queued.queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
+    if (queued.reason !== 'idle') {
+      throw new Error(
+        queued.reason === 'full'
+          ? `Topic ${topicId} already has too many messages waiting behind its running turn; try again after it finishes.`
+          : `Could not queue the message behind the running turn of ${topicId}; try again.`,
+      );
+    }
+
     try {
       started = await client.aiAgent.execAgent.mutate({
         ...request,
@@ -198,10 +206,11 @@ const resolveTargetDevice = async (
   if (allowOffline) return { asleep: false, deviceId, online: false };
   // The legacy gateway does not see a device connected only to Go. A
   // registered device is still checked for ownership and availability by
-  // the selected gateway. Never reroute to a replacement device.
+  // the selected gateway. Never reroute to a replacement device. An external
+  // agent is dispatched over the legacy gateway, so its device has to be there.
   if (matched.registered && agentId) {
     const config = await client.agent.getAgentConfigById.query({ agentId });
-    if (config?.chatConfig?.newTopicHarness === 'go-v1')
+    if (config?.chatConfig?.newTopicHarness === 'go-v1' && !runsExternalAgent(config))
       return { asleep: false, deviceId, online: false };
   }
   throw new Error(

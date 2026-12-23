@@ -192,11 +192,15 @@ describe('sending into a new conversation', () => {
     expect(exit).not.toHaveBeenCalled();
   });
 
-  it('still refuses a registered offline target under a legacy agent default', async () => {
+  it.each([
+    { chatConfig: {} },
+    // An external agent stays on the legacy gateway whatever the default says.
+    { chatConfig: { newTopicHarness: 'go-v1' }, model: 'claude-code' },
+  ])('still refuses a registered offline target of %j', async (config) => {
     client.device.listDevices.query.mockResolvedValue([
       { deviceId: 'offline', registered: true, online: false },
     ]);
-    client.agent.getAgentConfigById.query.mockResolvedValue({ chatConfig: {} });
+    client.agent.getAgentConfigById.query.mockResolvedValue(config);
     await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
     expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
     expect(errorLogged()).toContain('is not online');
