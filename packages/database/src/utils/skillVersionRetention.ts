@@ -11,33 +11,38 @@ export const MAX_SKILL_VERSIONS = 100;
  * Call it in the transaction that published `latestVersion`. A version an agent
  * pins is kept however old it is: that agent still runs it.
  *
- * Only rows go. The packages are content-addressed (`global_files`) and may be
- * shared with other versions, skills or users, so they stay in storage, as they
- * do when a whole skill is deleted.
+ * Returns:
+ * - The package hashes the dropped versions held. Another version, skill or user
+ *   may share them: pass them to `SkillZipRepository.releaseUnused` once the
+ *   transaction has committed.
  */
 export const pruneSkillVersions = async (
   tx: Transaction,
   skillId: string,
   latestVersion: number,
-) => {
+): Promise<string[]> => {
   const newestExpired = latestVersion - MAX_SKILL_VERSIONS;
-  if (newestExpired < 1) return;
+  if (newestExpired < 1) return [];
 
-  await tx.delete(agentSkillVersions).where(
-    and(
-      eq(agentSkillVersions.skillId, skillId),
-      lte(agentSkillVersions.version, newestExpired),
-      notExists(
-        tx
-          .select({ id: agentSkillBindings.id })
-          .from(agentSkillBindings)
-          .where(
-            and(
-              eq(agentSkillBindings.skillId, agentSkillVersions.skillId),
-              eq(agentSkillBindings.pinnedVersion, agentSkillVersions.version),
+  const dropped = await tx
+    .delete(agentSkillVersions)
+    .where(
+      and(
+        eq(agentSkillVersions.skillId, skillId),
+        lte(agentSkillVersions.version, newestExpired),
+        notExists(
+          tx
+            .select({ id: agentSkillBindings.id })
+            .from(agentSkillBindings)
+            .where(
+              and(
+                eq(agentSkillBindings.skillId, agentSkillVersions.skillId),
+                eq(agentSkillBindings.pinnedVersion, agentSkillVersions.version),
+              ),
             ),
-          ),
+        ),
       ),
-    ),
-  );
+    )
+    .returning({ zipFileHash: agentSkillVersions.zipFileHash });
+  return dropped.flatMap((row) => row.zipFileHash ?? []);
 };

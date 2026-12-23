@@ -32,6 +32,11 @@ export interface SkillPackage {
 }
 
 export interface PublishVersionInput extends SkillPackage {
+  /**
+   * Collects the package hashes of the versions this write drops, for the
+   * caller to release once it has committed (see `pruneSkillVersions`).
+   */
+  droppedZips?: string[];
   note?: string;
   origin?: SkillVersionOrigin;
 }
@@ -367,7 +372,8 @@ export class AgentSkillRegistryModel {
         zipFileHash: input.zipFileHash ?? null,
       }),
     );
-    await pruneSkillVersions(tx, skillId, version);
+    const dropped = await pruneSkillVersions(tx, skillId, version);
+    input.droppedZips?.push(...dropped);
   };
 
   /**
