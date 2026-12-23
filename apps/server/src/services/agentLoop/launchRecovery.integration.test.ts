@@ -316,11 +316,7 @@ describe('committed operation awaiting first launch', () => {
     const [answer] = await db.select().from(messages).where(eq(messages.id, reply));
     expect(answer).toMatchObject({ content: '', error: { type: 'ServerAgentRuntimeError' } });
     expect((await branchHead(db, { userId }, topicId))?.activeTurnId).toBeNull();
-    expect(
-      [...runtimeFixture.scheduled.values()].filter(
-        (item) => item.turnId === id && item.queue === 'settlement',
-      ),
-    ).toHaveLength(1);
+    expect(deliveries(id).filter((item) => item.kind === 'settle')).toHaveLength(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(runtimeFixture.starts.has(id)).toBe(false);
   });

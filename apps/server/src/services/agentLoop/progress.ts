@@ -17,8 +17,9 @@ import { type Aggregate, modelRequests } from './execution/modelRequests';
 import type { Executed } from './execution/toolRequests';
 import { FileVersionBatch } from './fileVersion';
 import { ensureAssistant, saveAssistant } from './history';
+import { closeIfRevoked } from './outcome';
 import { assertEpoch, conflict, fenced, invalid, type LockedTurn, revoked } from './state';
-import { assertStillAuthorized, readPlan, withLockedTurn, writeState } from './transaction';
+import { readPlan, withLockedTurn, writeState } from './transaction';
 
 const heartbeatInterval = 90_000;
 async function progress(turn: LockedTurn, input: SaveProgressRequest) {
@@ -102,7 +103,8 @@ export async function saveProgress(
       assertEpoch(state, epoch);
       if (row.status !== 'running') fenced();
       if (historyRev !== BigInt(state.historyRev)) conflict(state, 'HISTORY_CHANGED');
-      await assertStillAuthorized(turn);
+      // The worker drops the turn on this answer, so finish it here.
+      if (await closeIfRevoked(turn)) return 'revoked' as const;
       if (heartbeat) {
         if (placeholderIteration || proposals.length || run) invalid();
         const now = new Date();
@@ -159,6 +161,6 @@ export async function saveProgress(
     });
   const files = new FileVersionBatch();
   const result = (await enter(files)) ?? (await enter(await files.read(deployment)));
-  if (!result) revoked();
+  if (!result || result === 'revoked') revoked();
   return result;
 }

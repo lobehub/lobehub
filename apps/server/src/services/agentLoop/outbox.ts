@@ -51,6 +51,7 @@ async function drainInteractive(
         await cancelToolSessions(db, event.turnId);
         await cancelChildren(db, deployment, event.turnId);
       } else if (event.kind === 'settle') await store.settle(event.turnId);
+      else if (event.kind === 'retire') await store.retireClosed(event.turnId);
       else if (event.kind === 'followUp') await drainFollowUps(db, event.turnId);
       else if (event.kind === 'final') await reconcileParents(db, event.turnId);
       else throw new Error('Unknown turn delivery');

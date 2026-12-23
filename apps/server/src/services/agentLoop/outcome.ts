@@ -22,7 +22,7 @@ import { finishExternal } from './external/terminal';
 import { persistHistory } from './history';
 import { hasServerHook } from './hostHooks';
 import { ownUsage, rollup } from './operationUsage';
-import { conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
+import { closedByHost, conflict, invalid, type LockedTurn, type LoopState, sha256 } from './state';
 import { policyNotice } from './terminalHistory';
 import { closeToolCard } from './toolCard';
 import { terminalSnapshot } from './traceDestination';
@@ -303,6 +303,7 @@ export async function writeOutcome(
       ),
     );
   await enqueue(db, row.id, finished, 'settle');
+  if (closedByHost(finished)) await enqueue(db, row.id, finished, 'retire');
   if (finished.agentSignals && !finished.agentShare && !finished.accessRevoked)
     await enqueue(db, row.id, finished, 'signal');
   if (state.child) await enqueue(db, row.id, finished, 'child-complete');

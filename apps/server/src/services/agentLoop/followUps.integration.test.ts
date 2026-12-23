@@ -47,8 +47,18 @@ vi.mock('../aiAgent', () => ({
   },
 }));
 vi.mock('./intervention', () => ({ frozenIntervention: () => ({ approvalMode: 'manual' }) }));
+vi.mock('./outcome', () => ({
+  closeIfRevoked: async (turn: LockedTurn) => {
+    try {
+      await controls.authorize(turn);
+      return false;
+    } catch (error) {
+      if (error instanceof ConnectError && error.code === Code.PermissionDenied) return true;
+      throw error;
+    }
+  },
+}));
 vi.mock('./transaction', () => ({
-  assertStillAuthorized: controls.authorize,
   readPlanBundle: async () => ({ plan: { tools: [] }, sources: { deviceId: 'device-1' } }),
   readTurn: async () => turn,
   withLockedTurn: async (

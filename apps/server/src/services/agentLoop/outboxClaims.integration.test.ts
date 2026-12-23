@@ -152,6 +152,11 @@ describe('bounded recovery queues', () => {
       expect(runtimeFixture.values.has(turnId)).toBe(true);
       await drainOutbox(db, deployment);
       expect(settleAgentRunFee).toHaveBeenCalledOnce();
+      // Retirement drops what is still queued, so it follows every other effect.
+      expect(runtimeFixture.values.has(turnId)).toBe(true);
+      expireQueue('settlement');
+      await drainOutbox(db, deployment);
+      expect(settleAgentRunFee).toHaveBeenCalledOnce();
       expect(runtimeFixture.heads.has(turnId)).toBe(false);
       expect(runtimeFixture.values.has(turnId)).toBe(false);
       expect(start).not.toHaveBeenCalled();
@@ -187,6 +192,9 @@ describe('bounded recovery queues', () => {
     await drainOutbox(db, deployment);
     expect(settleAgentRunFee).toHaveBeenCalledOnce();
     expect(releaseAgentRunSlot).toHaveBeenCalledWith(userId, id);
+    expireQueue('settlement');
+    await drainOutbox(db, deployment);
+    expect(runtimeFixture.values.has(id)).toBe(false);
     // A late Start or a repeated stop cannot revive the closed turn.
     await deliver(db, deployment, id);
     expect(runtimeFixture.starts.has(id)).toBe(false);

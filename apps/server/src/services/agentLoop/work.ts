@@ -16,6 +16,7 @@ export type WorkKind =
   | 'receipt'
   | 'admission'
   | 'settle'
+  | 'retire'
   | 'child-start'
   | 'child-complete'
   | 'child-cancel'

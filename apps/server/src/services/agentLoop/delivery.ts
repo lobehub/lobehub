@@ -8,6 +8,7 @@ import { hostPhase } from '@/server/utils/loopHostObservation';
 import { connection } from './execution';
 import { findLaunch, UnrecoverableLaunchError } from './planProjection';
 import {
+  closedByHost,
   finalEventId,
   type LockedTurn,
   type LoopState,
@@ -44,8 +45,11 @@ export function pendingEvent(
   kind: WorkKind,
   seq = state.acceptedSeq,
 ) {
-  const eventId =
-    kind === 'final' ? finalEventId(turnId) : [turnId, kind, state.generation, seq].join(':');
+  const eventId = closedByHost(state)
+    ? [turnId, kind, 'closed'].join(':')
+    : kind === 'final'
+      ? finalEventId(turnId)
+      : [turnId, kind, state.generation, seq].join(':');
   return { acceptedSeq: seq, eventId, generation: state.generation, kind, turnId };
 }
 
@@ -59,10 +63,14 @@ export async function enqueue(
   const event = pendingEvent(turnId, state, kind, seq);
   await schedule(
     db,
-    kind === 'signal' ? 'signal' : kind === 'settle' ? 'settlement' : 'delivery',
+    kind === 'signal'
+      ? 'signal'
+      : kind === 'settle' || kind === 'retire'
+        ? 'settlement'
+        : 'delivery',
     event,
-    0,
-    state.phase === 'committed' && state.epoch > 0,
+    kind === 'retire' ? Date.now() + 10000 : 0,
+    state.phase === 'committed' && state.epoch > 0 && !closedByHost(state),
   );
   return event.eventId;
 }

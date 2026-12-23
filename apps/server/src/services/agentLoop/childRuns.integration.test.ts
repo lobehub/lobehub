@@ -25,12 +25,18 @@ import { childStartPrefix } from './delivery';
 import { clearDeliveries, deliveries } from './delivery.testHelper';
 import { readTool } from './execution/toolRequests';
 import { submitCommand } from './inbox';
+import { reconcileStarts } from './outboxClaims';
 import { storePlan } from './plan';
 import { sha256 } from './state';
 import { invokeTool } from './toolAdapter';
 import { scopedRun } from './toolSessions/connector';
 import { readPlan, readTurn, withLockedTurn } from './transaction';
-import { createAdmissionFixture, createTurnFixture, workerProfile } from './turnFixture';
+import {
+  createAdmissionFixture,
+  createTurnFixture,
+  runtimeFixture,
+  workerProfile,
+} from './turnFixture';
 import { TurnStore } from './turnStore';
 
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
@@ -360,6 +366,30 @@ describe('child operation admission and delivery', () => {
       code: Code.Unavailable,
     });
     expect((await readTurn(db, deployment, child.turnId)).state.stopRequested).toBe(true);
+  });
+  it('reports a child whose execution was lost to its parent and its thread', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { turnId, run } = await dispatchChild();
+    const child = await run();
+    runtimeFixture.heads.delete(child.turnId);
+    runtimeFixture.values.delete(child.turnId);
+    await db
+      .update(agentOperations)
+      .set({ createdAt: new Date(0), updatedAt: new Date(1) })
+      .where(eq(agentOperations.id, child.turnId));
+    await reconcileStarts(db, deployment);
+    const [op] = await db
+      .select()
+      .from(agentOperations)
+      .where(eq(agentOperations.id, child.turnId));
+    expect(op.status).toBe('error');
+    const [thread] = await db.select().from(threads).where(eq(threads.id, op.threadId!));
+    expect(thread.status).toBe(ThreadStatus.Failed);
+    expect(deliveries(child.turnId).map((item) => item.kind)).toContain('child-complete');
+    await deliverChild(db, deployment, child.turnId);
+    expect(await lockAction(await readTurn(db, deployment, turnId), actionId)).toMatchObject({
+      status: 'failed',
+    });
   });
   it('rejects a forged parent, mismatched dispatch and exhausted ancestry', async () => {
     await expect(send({ parentOperationId: 'op_go_forged' })).rejects.toMatchObject({

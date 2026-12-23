@@ -113,6 +113,9 @@ const client = {
       return { items, cursor: '' };
     },
     retire: async ({ turnId, deleted, abandoned }) => {
+      const phase = mock.heads.get(turnId!)?.phase;
+      if (abandoned && phase && phase !== 'rejected')
+        throw new ConnectError('turn still active', Code.FailedPrecondition);
       mock.values.delete(turnId!);
       mock.heads.delete(turnId!);
       mock.commands.delete(turnId!);
@@ -188,6 +191,8 @@ const client = {
         .filter(
           (e) =>
             e.queue === q.queue &&
+            // A sealed event waits for the worker's own confirmed Commit.
+            (q.inspectOnly || !e.afterCommit || inspect(e.turnId).phase !== 'rejected') &&
             (!q.id || key(q) === key(e)) &&
             (q.inspectOnly || e.dueAtMs <= BigInt(Date.now())),
         )

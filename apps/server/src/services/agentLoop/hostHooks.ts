@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { RequestTrigger, serializedAgentHookSchema } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -80,7 +81,9 @@ export async function deliverCompletion(
   turnId: string,
 ) {
   const { state, row } = await readTurn(db, deployment, turnId);
-  if (state.phase !== 'committed' || !row.agentId || !row.topicId) revoked();
+  if (state.phase !== 'committed') revoked();
+  // The conversation was deleted together with whatever waited for it.
+  if (!row.agentId || !row.topicId) return;
   if (state.webhookWake?.channel && row.status === 'done') {
     const source = await currentWebhook(
       db,
@@ -101,7 +104,20 @@ export async function deliverCompletion(
         },
       });
   }
-  const hooks = state.hasHooks ? await readHostHooks(db, turnId) : undefined;
+  const hooks = state.hasHooks
+    ? await readHostHooks(db, turnId).catch((error) => {
+        // The sealed copy is lost with the execution namespace. Other listeners
+        // still need to hear about the end.
+        if (
+          state.commitId !== 'execution-missing' ||
+          !(error instanceof ConnectError) ||
+          error.code !== Code.FailedPrecondition
+        )
+          throw error;
+        console.error('[AgentLoop] Completion callbacks were lost', { turnId });
+        return undefined;
+      })
+    : undefined;
   const [final] = await db
     .select({
       content: messages.content,
