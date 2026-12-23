@@ -3,12 +3,19 @@ import {
   businessResourceServers,
 } from '@/business/server/oidcResources';
 
+/** The `aud` of a token for LobeHub's own API. */
+export const API_AUDIENCE = 'urn:lobehub:chat';
+
 const isUnder = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
 
 /** The deployment's resource registered for this indicator. */
 export const businessResourceFor = (indicator: string): BusinessResourceServer | undefined =>
   businessResourceServers()[indicator];
+
+/** The `aud` of every token issued for one of the deployment's own resources. */
+export const businessAudiences = (): string[] =>
+  Object.values(businessResourceServers()).map(({ audience }) => audience);
 
 /**
  * Whether a token with this audience may be used on this request. Tokens for the deployment's own

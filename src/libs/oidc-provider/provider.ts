@@ -25,7 +25,7 @@ import {
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
 import { DrizzleAdapter } from './adapter';
-import { businessResourceFor } from './businessResources';
+import { API_AUDIENCE, businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
@@ -64,7 +64,7 @@ const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   };
 };
 
-export const API_AUDIENCE = 'urn:lobehub:chat';
+export { API_AUDIENCE };
 
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;

@@ -29,6 +29,9 @@ const { authEnvMock, store } = vi.hoisted(() => ({
   store: new Map<string, any>(),
 }));
 
+const { recordLoginToken } = vi.hoisted(() => ({ recordLoginToken: vi.fn() }));
+
+vi.mock('@lobechat/observability-otel/modules/login-token', () => ({ recordLoginToken }));
 vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
 vi.mock('@/config/db', () => ({ serverDBEnv: { KEY_VAULTS_SECRET: 'test-secret-key' } }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'http://localhost:3010' } }));
@@ -88,6 +91,7 @@ vi.mock('@/libs/oidc-provider/adapter', async () => {
 });
 
 const { createOIDCProvider } = await import('./provider');
+const { validateOIDCJWT } = await import('./jwt');
 
 let provider: Awaited<ReturnType<typeof createOIDCProvider>>;
 let server: Server;
@@ -198,6 +202,21 @@ describe('issuer move', () => {
 
     expect(issuers(await refresh(tokens.refresh_token))).toEqual([NEW_ISSUER, NEW_ISSUER]);
   });
+
+  it.each([true, false])(
+    'issues access tokens the login token audit passes (grant from before the move: %s)',
+    async (beforeMove) => {
+      recordLoginToken.mockClear();
+      const { access_token } = await signIn({ beforeMove });
+
+      await expect(validateOIDCJWT(access_token)).resolves.toMatchObject({ userId: USER_ID });
+      expect(recordLoginToken).toHaveBeenCalledExactlyOnceWith({
+        kind: 'access',
+        surface: 'unknown',
+        verdict: 'pass',
+      });
+    },
+  );
 
   it('serves discovery with the new issuer by default', async () => {
     const response = await fetch(`${origin}/.well-known/openid-configuration`);

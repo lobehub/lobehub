@@ -572,7 +572,7 @@ describe('createLambdaContext', () => {
 
     expect(context.userId).toBeNull();
     expect(context.oidcAuth).toBeUndefined();
-    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token');
+    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token', { surface: 'trpc' });
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 

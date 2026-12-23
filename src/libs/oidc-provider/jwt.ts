@@ -6,6 +6,7 @@ import {
   acceptanceReviewFromResource,
   siteReviewFromResource,
 } from '@lobechat/const';
+import type { LoginTokenSurface } from '@lobechat/observability-otel/modules/login-token';
 import {
   DEVICE_EXEC_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
@@ -25,6 +26,7 @@ import {
   isAcceptanceReviewIssued,
 } from './acceptanceReview';
 import { isAudienceAllowedOn } from './businessResources';
+import { auditLoginToken } from './loginTokenAudit';
 import {
   CLIENT_CREDENTIALS_OWNER_CLAIM,
   CLIENT_CREDENTIALS_WORKSPACE_CLAIM,
@@ -186,6 +188,8 @@ export interface ValidateOIDCJWTOptions {
   allowScopedTokens?: boolean;
   /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
   pathname?: string;
+  /** The entry point the token was presented to, for the login token audit. */
+  surface?: LoginTokenSurface;
 }
 
 /**
@@ -280,6 +284,8 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
         message: 'Device gateway tokens are not accepted here',
       });
     }
+
+    auditLoginToken(payload, options.surface);
 
     return {
       clientId,

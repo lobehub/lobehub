@@ -386,7 +386,7 @@ export const createLambdaContext = async (request: Request): Promise<LambdaConte
       if (oidcAuthToken) {
         // Validate the stateless JWT first, then check the current user state
         // so banned/deleted accounts cannot keep using an already-issued token.
-        const tokenInfo = await validateOIDCJWT(oidcAuthToken);
+        const tokenInfo = await validateOIDCJWT(oidcAuthToken, { surface: 'trpc' });
 
         const operationClaims =
           tokenInfo.tokenData.purpose === HETERO_OPERATION_JWT_PURPOSE

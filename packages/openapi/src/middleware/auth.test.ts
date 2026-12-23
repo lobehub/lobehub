@@ -138,6 +138,7 @@ describe('OpenAPI auth middleware', () => {
       allowClientCredentials: false,
       allowScopedTokens: true,
       pathname: '/protected',
+      surface: 'openapi',
     });
     expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'oidc-user', {
       issuedAt: undefined,
