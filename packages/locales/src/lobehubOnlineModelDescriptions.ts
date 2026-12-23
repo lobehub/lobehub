@@ -31,6 +31,8 @@ export const lobeHubOnlineModelDescriptions = {
     "Claude Opus 4.8 is Anthropic's most capable model, building on Opus 4.7 with improvements across reasoning, agentic coding, and tool use.",
   'lobehub.claude-opus-5-5.description':
     'Beats Fable 5.1 on Terminal-Bench 4.0 (66.4% vs 55.8%) at 40% of its price — $4/$20, and 20% cheaper than Opus 5.',
+  'lobehub.claude-opus-5-6.description':
+    'Beats Fable 5.2 on FrontierCode 2.0 (57.6% vs 50.2%) and Terminal-Bench 4.1 (73.0% vs 68.0%) at half its price — same $4/$20 as Opus 5.5, with sharper vision and spatial coding.',
   'lobehub.claude-opus-5.description':
     "Claude Opus 5 is Anthropic's strongest Opus model, built for deep reasoning, agentic coding, and long-horizon professional work.",
   'lobehub.claude-sonnet-4-5-20250929.description':
@@ -39,6 +41,8 @@ export const lobeHubOnlineModelDescriptions = {
     "Claude Sonnet 4.6 is Anthropic's best combination of speed and intelligence.",
   'lobehub.claude-sonnet-5-5.description':
     "Sonnet 5's price with 30%+ faster output and far fewer tokens per task — up to 30% cheaper for everyday coding, docs and slides, at half the Opus 5.5 rate.",
+  'lobehub.claude-sonnet-5-6.description':
+    'Jumps 10 points over Sonnet 5.5 on FrontierCode 2.0 (52.1% vs 42.2%) and beats Fable 5.2 at a quarter of its price — same $2/$10 rate for fast everyday coding and agents.',
   'lobehub.claude-sonnet-5.description':
     "Claude Sonnet 5 is Anthropic's most agentic Sonnet model, built for sustained coding, tool use, and long-context workflows with Sonnet-tier speed and efficiency.",
   'lobehub.deepseek-flash.description':
