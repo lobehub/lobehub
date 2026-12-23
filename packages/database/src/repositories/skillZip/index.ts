@@ -9,7 +9,7 @@ import {
   type NewGlobalFile,
 } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
-import { type DroppedSkillVersion, skillZipReservedSince } from '../../utils/skillVersionRetention';
+import { skillZipReservedSince } from '../../utils/skillVersionRetention';
 
 /** Where skill packages live in object storage; nothing outside it is ever released here. */
 const SKILL_ZIP_PREFIX = 'skills/zip/';
@@ -22,16 +22,15 @@ const RELEASE_BATCH_SIZE = 200;
 export type DeleteObjects = (keys: string[]) => Promise<string[]>;
 
 /**
- * What skill versions hold in object storage, by content hash (`global_files`):
- * the packages (`skills/zip/<hash>.zip`) and the files beside `SKILL.md`.
+ * The `global_files` rows of skill packages (`skills/zip/<hash>.zip`).
  *
  * A package is stored by content hash, so versions, skills and users share it,
  * and it is stored before the version that references it exists. A writer
  * therefore {@link reserve}s the hash before uploading, and
- * {@link releaseUnusedZips} deletes the object while it holds the row's lock:
+ * {@link releaseUnused} deletes the object while it holds the row's lock:
  * whichever comes second sees what the first one did.
  */
-export class SkillStorageRepository {
+export class SkillZipRepository {
   constructor(private readonly db: LobeChatDatabase) {}
 
   /**
@@ -39,7 +38,7 @@ export class SkillStorageRepository {
    *
    * A skill may ship the same zip as one of its files, which only its
    * `resources` JSON records. The row then stays at that file's key, outside
-   * what {@link releaseUnusedZips} may delete.
+   * what {@link releaseUnused} may delete.
    *
    * Returns:
    * - The key to upload the package to.
@@ -69,7 +68,7 @@ export class SkillStorageRepository {
    * Returns:
    * - The hashes released.
    */
-  releaseUnusedZips = async (hashes: string[], deleteObjects: DeleteObjects): Promise<string[]> => {
+  releaseUnused = async (hashes: string[], deleteObjects: DeleteObjects): Promise<string[]> => {
     const candidates = [...new Set(hashes)];
     const released: string[] = [];
     for (let i = 0; i < candidates.length; i += RELEASE_BATCH_SIZE)
@@ -77,48 +76,6 @@ export class SkillStorageRepository {
         ...(await this.releaseBatch(candidates.slice(i, i + RELEASE_BATCH_SIZE), deleteObjects)),
       );
     return released;
-  };
-
-  /**
-   * Storage keys of the file copies only these dropped versions left behind.
-   *
-   * Files are read by content hash, through the one key its `global_files` row
-   * points at. A publish used to upload every file of a package again under the
-   * package's own prefix and move that pointer, so the earlier copies cannot be
-   * reached by anyone, whichever versions still list the same content. The key
-   * the row points at is never returned: other skills may hold the content, and
-   * only their `resources` say so.
-   */
-  findSupersededFiles = async (versions: DroppedSkillVersion[]): Promise<string[]> => {
-    const copies = versions.flatMap(({ resources, zipFileHash }) =>
-      zipFileHash
-        ? Object.entries(resources ?? {}).map(([path, { fileHash }]) => ({
-            fileHash,
-            key: `${SKILL_FILE_PREFIX}${zipFileHash}/${path}`,
-          }))
-        : [],
-    );
-    if (copies.length === 0) return [];
-
-    const rows = await this.db
-      .select({ hash: globalFiles.hashId, url: globalFiles.url })
-      .from(globalFiles)
-      .where(
-        and(
-          inArray(globalFiles.hashId, [...new Set(copies.map((copy) => copy.fileHash))]),
-          like(globalFiles.url, `${SKILL_FILE_PREFIX}%`),
-        ),
-      );
-    const current = new Map(rows.map((row) => [row.hash, row.url]));
-    const pointedAt = new Set(current.values());
-
-    return [
-      ...new Set(
-        copies
-          .filter(({ fileHash, key }) => current.has(fileHash) && !pointedAt.has(key))
-          .map((copy) => copy.key),
-      ),
-    ];
   };
 
   private releaseBatch = (hashes: string[], deleteObjects: DeleteObjects): Promise<string[]> =>

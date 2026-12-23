@@ -6,15 +6,11 @@ import { getTestDB } from '../../../core/getTestDB';
 import { AgentSkillModel } from '../../../models/agentSkill';
 import { agentSkills, agentSkillVersions, files, globalFiles, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
-import {
-  type DroppedSkillVersion,
-  MAX_DROPPED_VERSIONS_PER_PUBLISH,
-  MAX_SKILL_VERSIONS,
-} from '../../../utils/skillVersionRetention';
-import { type DeleteObjects, SkillStorageRepository } from '../index';
+import { MAX_SKILL_VERSIONS } from '../../../utils/skillVersionRetention';
+import { type DeleteObjects, SkillZipRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
-const repository = new SkillStorageRepository(serverDB);
+const repository = new SkillZipRepository(serverDB);
 
 const userId = 'skill-zip-user';
 const otherUserId = 'skill-zip-other';
@@ -74,13 +70,13 @@ afterEach(async () => {
   await serverDB.delete(globalFiles);
 });
 
-describe('SkillStorageRepository', () => {
+describe('SkillZipRepository', () => {
   it('deletes the row and the object of a package nothing references', async () => {
     await storeZips(zip('unused'), zip('bystander'));
 
-    expect(
-      await repository.releaseUnusedZips(['unused', 'unused', 'missing'], deleteObjects),
-    ).toEqual(['unused']);
+    expect(await repository.releaseUnused(['unused', 'unused', 'missing'], deleteObjects)).toEqual([
+      'unused',
+    ]);
 
     expect(deleteObjects.mock.calls).toEqual([[['skills/zip/unused.zip']]]);
     expect(await storedHashes()).toEqual(['bystander']);
@@ -106,10 +102,7 @@ describe('SkillStorageRepository', () => {
       userId: otherUserId,
     });
 
-    await repository.releaseUnusedZips(
-      ['by-version', 'by-skill', 'by-file', 'unused'],
-      deleteObjects,
-    );
+    await repository.releaseUnused(['by-version', 'by-skill', 'by-file', 'unused'], deleteObjects);
 
     expect(deleteObjects.mock.calls).toEqual([[['skills/zip/unused.zip']]]);
     expect(await storedHashes()).toEqual(['by-file', 'by-skill', 'by-version']);
@@ -119,7 +112,7 @@ describe('SkillStorageRepository', () => {
     await storeZips(zip('returning'));
     await repository.reserve(zip('returning'));
 
-    expect(await repository.releaseUnusedZips(['returning'], deleteObjects)).toEqual([]);
+    expect(await repository.releaseUnused(['returning'], deleteObjects)).toEqual([]);
     expect(deleteObjects).not.toHaveBeenCalled();
     expect(await storedHashes()).toEqual(['returning']);
   });
@@ -131,7 +124,7 @@ describe('SkillStorageRepository', () => {
     expect(await repository.reserve(zip('helper'))).toBe(fileKey);
     await serverDB.update(globalFiles).set({ accessedAt: sql`now() - interval '1 day'` });
 
-    expect(await repository.releaseUnusedZips(['helper'], deleteObjects)).toEqual([]);
+    expect(await repository.releaseUnused(['helper'], deleteObjects)).toEqual([]);
     expect(deleteObjects).not.toHaveBeenCalled();
     expect(await storedHashes()).toEqual(['helper']);
   });
@@ -146,7 +139,7 @@ describe('SkillStorageRepository', () => {
   it('never touches an object outside the skill package prefix', async () => {
     await storeZips(zip('upload', 'files/upload.zip'));
 
-    expect(await repository.releaseUnusedZips(['upload'], deleteObjects)).toEqual([]);
+    expect(await repository.releaseUnused(['upload'], deleteObjects)).toEqual([]);
     expect(await storedHashes()).toEqual(['upload']);
   });
 
@@ -154,7 +147,7 @@ describe('SkillStorageRepository', () => {
     await storeZips(zip('unused'));
     deleteObjects.mockRejectedValue(new Error('storage down'));
 
-    await expect(repository.releaseUnusedZips(['unused'], deleteObjects)).rejects.toThrow(
+    await expect(repository.releaseUnused(['unused'], deleteObjects)).rejects.toThrow(
       'storage down',
     );
     expect(await storedHashes()).toEqual(['unused']);
@@ -164,7 +157,7 @@ describe('SkillStorageRepository', () => {
     await storeZips(zip('deleted'), zip('refused'));
     deleteObjects.mockResolvedValue(['skills/zip/refused.zip']);
 
-    expect(await repository.releaseUnusedZips(['deleted', 'refused'], deleteObjects)).toEqual([
+    expect(await repository.releaseUnused(['deleted', 'refused'], deleteObjects)).toEqual([
       'deleted',
     ]);
     expect(await storedHashes()).toEqual(['refused']);
@@ -174,17 +167,14 @@ describe('SkillStorageRepository', () => {
     const skill = await createSkill('rapid', userId);
     const model = new AgentSkillModel(serverDB, userId);
     const publish = async (version: number) => {
-      const droppedVersions: DroppedSkillVersion[] = [];
+      const droppedZips: string[] = [];
       await repository.reserve(zip(`zip-${version}`));
       await model.update(
         skill.id,
         { content: `# ${version}`, zipFileHash: `zip-${version}` },
-        { droppedVersions },
+        { droppedZips },
       );
-      await repository.releaseUnusedZips(
-        droppedVersions.flatMap((item) => item.zipFileHash ?? []),
-        deleteObjects,
-      );
+      await repository.releaseUnused(droppedZips, deleteObjects);
     };
     for (let version = 2; version <= MAX_SKILL_VERSIONS + 5; version++) await publish(version);
     expect(deleteObjects).not.toHaveBeenCalled();
@@ -218,61 +208,20 @@ describe('SkillStorageRepository', () => {
       })),
     );
 
-    const droppedVersions: DroppedSkillVersion[] = [];
+    const droppedZips: string[] = [];
     await new AgentSkillModel(serverDB, userId).update(
       skill.id,
       { content: '# next' },
-      { droppedVersions },
+      { droppedZips },
     );
-    expect(droppedVersions).toHaveLength(MAX_DROPPED_VERSIONS_PER_PUBLISH);
-    await repository.releaseUnusedZips(
-      droppedVersions.flatMap((version) => version.zipFileHash ?? []),
-      deleteObjects,
-    );
+    expect(droppedZips).toHaveLength(count + 1 - MAX_SKILL_VERSIONS);
+    await repository.releaseUnused(droppedZips, deleteObjects);
 
     const kept = new Set(await storedHashes());
-    expect(kept.size).toBe(count - (MAX_DROPPED_VERSIONS_PER_PUBLISH - 1));
+    expect(deleteObjects.mock.calls.flat(2)).toHaveLength(1019);
     expect(kept.has(hashOf(1))).toBe(true);
-    expect(kept.has(hashOf(2))).toBe(false);
-    expect(kept.has(hashOf(MAX_DROPPED_VERSIONS_PER_PUBLISH))).toBe(false);
-    expect(kept.has(hashOf(MAX_DROPPED_VERSIONS_PER_PUBLISH + 1))).toBe(true);
-  });
-
-  describe('findSupersededFiles', () => {
-    const file = (hash: string, url: string) => ({ ...zip(hash, url), fileType: 'text/plain' });
-    const meta = (fileHash: string) => ({ fileHash, size: 1 });
-
-    it('names the copies the content no longer points at, never the one it does', async () => {
-      await storeZips(
-        file('rules', 'skills/source_files/zip-9/rules.md'),
-        file('log-1', 'skills/source_files/zip-1/LOG.md'),
-      );
-
-      expect(
-        await repository.findSupersededFiles([
-          {
-            resources: { 'LOG.md': meta('log-1'), 'rules.md': meta('rules') },
-            zipFileHash: 'zip-1',
-          },
-          { resources: { 'rules.md': meta('rules') }, zipFileHash: 'zip-2' },
-          { resources: { 'rules.md': meta('rules') }, zipFileHash: 'zip-9' },
-        ]),
-      ).toEqual(['skills/source_files/zip-1/rules.md', 'skills/source_files/zip-2/rules.md']);
-    });
-
-    it('leaves content alone when its current object is unknown or outside the prefix', async () => {
-      await storeZips(file('uploaded', 'files/upload.md'));
-
-      expect(
-        await repository.findSupersededFiles([
-          {
-            resources: { 'a.md': meta('uploaded'), 'b.md': meta('missing') },
-            zipFileHash: 'zip-1',
-          },
-          { resources: { 'a.md': meta('uploaded') }, zipFileHash: null },
-          { resources: null, zipFileHash: 'zip-2' },
-        ]),
-      ).toEqual([]);
-    });
+    expect(kept.has(hashOf(1020))).toBe(false);
+    expect(kept.has(hashOf(1021))).toBe(true);
+    expect(kept.has(hashOf(count))).toBe(true);
   });
 });

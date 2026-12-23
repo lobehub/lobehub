@@ -5,18 +5,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../../core/getTestDB';
 import { agentSkills, agentSkillVersions, globalFiles, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
-import { SkillStorageRepository } from '../index';
+import { SkillZipRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
-const repository = new SkillStorageRepository(serverDB);
+const repository = new SkillZipRepository(serverDB);
 
 const userId = 'skill-zip-concurrency-user';
 const skillId = 'skill-zip-concurrency-skill';
-const key = 'skills/zip/shared.zip';
+// Specific to this file: other suites leave `global_files` rows in the shared database.
+const hash = 'skill-zip-concurrency-package';
+const key = `skills/zip/${hash}.zip`;
 const zip = {
   creator: userId,
   fileType: 'application/zip',
-  hashId: 'shared',
+  hashId: hash,
   size: 1,
   url: key,
 };
@@ -58,11 +60,11 @@ afterEach(async () => {
 });
 
 // Two transactions at once need two connections; PGlite has one.
-describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillStorageRepository races', () => {
+describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillZipRepository races', () => {
   it('keeps the upload of a writer that stores the package while it is being released', async () => {
     const deleting = deferred();
     const proceed = deferred();
-    const release = repository.releaseUnusedZips([zip.hashId], async (keys) => {
+    const release = repository.releaseUnused([zip.hashId], async (keys) => {
       deleting.resolve();
       await proceed.promise;
       return deleteObjects(keys);
@@ -91,7 +93,7 @@ describe.skipIf(process.env.TEST_SERVER_DB !== '1')('SkillStorageRepository race
     });
     await inserted.promise;
 
-    const release = repository.releaseUnusedZips([zip.hashId], deleteObjects);
+    const release = repository.releaseUnused([zip.hashId], deleteObjects);
     await reachLock();
     proceed.resolve();
     await publish;

@@ -21,7 +21,6 @@ import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
-import type { DroppedSkillVersion } from '@/database/utils/skillVersionRetention';
 import {
   GitHub,
   GitHubError,
@@ -46,7 +45,7 @@ import {
 } from './githubUpdates';
 import { SkillParser } from './parser';
 import { SkillResourceService } from './resource';
-import { releaseSkillVersions, storeSkillZip } from './versionStorage';
+import { releaseSkillZips, storeSkillZip } from './zipStorage';
 
 const sourceKey = (info: GitHubRepoInfo) =>
   JSON.stringify([info.owner.toLowerCase(), info.repo.toLowerCase(), info.path ?? '']);
@@ -513,7 +512,7 @@ export class SkillImporter {
       );
     }
 
-    const droppedVersions: DroppedSkillVersion[] = [];
+    const droppedZips: string[] = [];
     const saved = await this.skillModel.withImportLock<SkillImportResult>(async (model) => {
       const { identifier, existing } = await inspect(model, revisionOf(before.existing));
       if (existing && matches(existing)) return { skill: existing, status: 'unchanged' };
@@ -530,7 +529,7 @@ export class SkillImporter {
         const skill = await model.replaceImportedSkill(
           existing,
           { ...data, upstream: tracking },
-          { ...IMPORT_VERSION, droppedVersions },
+          { ...IMPORT_VERSION, droppedZips },
         );
         if (!skill)
           throw new SkillImportError('The installed skill changed. Find skills again.', 'CONFLICT');
@@ -542,7 +541,7 @@ export class SkillImporter {
       );
       return { skill, status: 'created' };
     });
-    await releaseSkillVersions(this.owner, droppedVersions);
+    await releaseSkillZips(this.owner, droppedZips);
     return saved;
   }
 
@@ -892,7 +891,7 @@ export class SkillImporter {
 
       this.assertCanOverwrite(existing);
       log('importFromUrl: skill exists but content changed, updating id=%s', existing.id);
-      const droppedVersions: DroppedSkillVersion[] = [];
+      const droppedZips: string[] = [];
       const skill = await this.skillModel.update(
         existing.id,
         {
@@ -903,9 +902,9 @@ export class SkillImporter {
           ...(resourceMap && { resources: resourceMap }),
           ...(zipFileHash && { zipFileHash }),
         },
-        { ...IMPORT_VERSION, droppedVersions },
+        { ...IMPORT_VERSION, droppedZips },
       );
-      await releaseSkillVersions(this.owner, droppedVersions);
+      await releaseSkillZips(this.owner, droppedZips);
       log('importFromUrl: updated skill id=%s', skill.id);
       return { skill, status: 'updated' };
     }

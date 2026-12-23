@@ -1,5 +1,4 @@
-import type { SkillResourceMeta } from '@lobechat/types';
-import { and, asc, eq, gt, gte, inArray, lte, notExists, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, lte, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { agentSkillBindings, agentSkillVersions, globalFiles } from '../schemas';
@@ -12,20 +11,7 @@ export const MAX_SKILL_VERSIONS = 100;
 export const skillZipReservedSince = () => sql`now() - interval '10 minutes'`;
 
 /**
- * Versions one publish drops at most. Releasing their packages and file copies
- * from storage is part of the publish, so a skill far over the limit comes back
- * to it over several publishes instead of stalling one of them.
- */
-export const MAX_DROPPED_VERSIONS_PER_PUBLISH = 20;
-
-/** What a dropped version held in storage. */
-export interface DroppedSkillVersion {
-  resources: Record<string, SkillResourceMeta> | null;
-  zipFileHash: string | null;
-}
-
-/**
- * Drops the oldest versions of a skill past its newest {@link MAX_SKILL_VERSIONS}.
+ * Drops the versions of a skill older than its newest {@link MAX_SKILL_VERSIONS}.
  * Call it in the transaction that published `latestVersion`. A version an agent
  * pins is kept however old it is: that agent still runs it.
  *
@@ -34,21 +20,21 @@ export interface DroppedSkillVersion {
  * publish drops both.
  *
  * Returns:
- * - What the dropped versions held. Another version, skill or user may share it:
- *   release it with `SkillStorageRepository` once the transaction has committed.
+ * - The package hashes the dropped versions held. Another version, skill or user
+ *   may share them: pass them to `SkillZipRepository.releaseUnused` once the
+ *   transaction has committed.
  */
 export const pruneSkillVersions = async (
   tx: Transaction,
   skillId: string,
   latestVersion: number,
-): Promise<DroppedSkillVersion[]> => {
+): Promise<string[]> => {
   const newestExpired = latestVersion - MAX_SKILL_VERSIONS;
   if (newestExpired < 1) return [];
 
   const newer = alias(agentSkillVersions, 'newer_skill_versions');
-  const expired = tx
-    .select({ id: agentSkillVersions.id })
-    .from(agentSkillVersions)
+  const dropped = await tx
+    .delete(agentSkillVersions)
     .where(
       and(
         eq(agentSkillVersions.skillId, skillId),
@@ -89,11 +75,6 @@ export const pruneSkillVersions = async (
         ),
       ),
     )
-    .orderBy(asc(agentSkillVersions.version))
-    .limit(MAX_DROPPED_VERSIONS_PER_PUBLISH);
-
-  return tx.delete(agentSkillVersions).where(inArray(agentSkillVersions.id, expired)).returning({
-    resources: agentSkillVersions.resources,
-    zipFileHash: agentSkillVersions.zipFileHash,
-  });
+    .returning({ zipFileHash: agentSkillVersions.zipFileHash });
+  return dropped.flatMap((row) => row.zipFileHash ?? []);
 };

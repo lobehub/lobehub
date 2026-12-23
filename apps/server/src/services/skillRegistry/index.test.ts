@@ -424,7 +424,7 @@ describe('SkillRegistryService', () => {
   });
 
   it('releases the packages of the versions an update and a rollback drop', async () => {
-    const release = vi.spyOn(skillRegistryStorage, 'releaseVersions').mockResolvedValue();
+    const release = vi.spyOn(skillRegistryStorage, 'releaseZips').mockResolvedValue();
     const v1 = await createBom();
     // 99 more versions, each sharing the current package.
     await serverDB.insert(agentSkillVersions).values(
@@ -441,9 +441,7 @@ describe('SkillRegistryService', () => {
     await serverDB.update(agentSkills).set({ latestVersion: 100 }).where(eq(agentSkills.id, v1.id));
 
     await service().updateAgentSkill({ agentId, body: 'v101', target: { id: v1.id } });
-    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [
-      { resources: v1.resources, zipFileHash: v1.zipFileHash },
-    ]);
+    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [v1.zipFileHash]);
 
     release.mockClear();
     await service().rollbackAgentSkill({
@@ -452,9 +450,7 @@ describe('SkillRegistryService', () => {
       skillId: v1.id,
       toVersion: 50,
     });
-    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
-      { resources: v1.resources, zipFileHash: v1.zipFileHash },
-    ]);
+    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [v1.zipFileHash]);
   });
 
   describe('in a workspace', () => {

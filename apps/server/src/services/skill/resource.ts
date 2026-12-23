@@ -9,7 +9,7 @@ import debug from 'debug';
 import { sha256 } from 'js-sha256';
 import pMap from 'p-map';
 
-import { SKILL_FILE_PREFIX } from '@/database/repositories/skillStorage';
+import { SKILL_FILE_PREFIX } from '@/database/repositories/skillZip';
 import { FileService } from '@/server/services/file';
 
 import { SkillResourceError } from './errors';
