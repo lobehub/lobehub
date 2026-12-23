@@ -259,6 +259,39 @@ describe('FileUsageRepository.listUsages', () => {
     });
   });
 
+  it('counts the page an image was pasted into, which owns it without a join row', async () => {
+    await addFile('f1');
+    await serverDB
+      .update(files)
+      .set({ ownerId: 'page', ownerType: 'document' })
+      .where(eq(files.id, 'f1'));
+    await serverDB.insert(documents).values({
+      fileType: 'custom/document',
+      id: 'page',
+      source: '',
+      sourceType: 'api',
+      title: 'Launch notes',
+      totalCharCount: 1,
+      totalLineCount: 1,
+      userId,
+    });
+
+    const result = await new FileUsageRepository(serverDB, userId).listUsages('f1');
+
+    expect(result).toEqual({
+      hiddenCount: 0,
+      items: [
+        {
+          id: 'page',
+          kind: 'document',
+          referencedAt: expect.any(Date),
+          sourceType: 'api',
+          title: 'Launch notes',
+        },
+      ],
+    });
+  });
+
   it('names the agent whose documents hold an imported copy of the file', async () => {
     await addFile('f1');
     await serverDB.insert(agents).values([

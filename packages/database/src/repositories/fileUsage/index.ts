@@ -11,6 +11,7 @@ import {
   channelMessages,
   channels,
   documents,
+  files,
   filesToSessions,
   generationBatches,
   generations,
@@ -465,23 +466,32 @@ export class FileUsageRepository {
   };
 
   /**
-   * Pages and agent documents built on the file. A file-sourced document is the
-   * file itself (its mirror, or an agent's copy counted in {@link agentPlaces}).
+   * Pages and agent documents built on the file, and the page that owns it (an
+   * image pasted into a page has no join row; its owner is the only link). A
+   * file-sourced document is the file itself (its mirror, or an agent's copy
+   * counted in {@link agentPlaces}).
    */
   private documentPlaces = async (fileIds: string[]): Promise<Place[]> => {
-    const rows = await this.db
-      .select({
-        fileId: sql<string>`${documents.fileId}`,
-        id: documents.id,
-        referencedAt: documents.createdAt,
-        sourceType: documents.sourceType,
-        title: sql<string | null>`COALESCE(${documents.title}, ${documents.filename})`,
-        visible: visibleWhen(buildWorkspaceWhere(this.scope, documents)),
-      })
-      .from(documents)
-      .where(and(inArray(documents.fileId, fileIds), ne(documents.sourceType, 'file')));
+    const columns = {
+      id: documents.id,
+      referencedAt: documents.createdAt,
+      sourceType: documents.sourceType,
+      title: sql<string | null>`COALESCE(${documents.title}, ${documents.filename})`,
+      visible: visibleWhen(buildWorkspaceWhere(this.scope, documents)),
+    };
+    const [builtOn, owners] = await Promise.all([
+      this.db
+        .select({ ...columns, fileId: sql<string>`${documents.fileId}` })
+        .from(documents)
+        .where(and(inArray(documents.fileId, fileIds), ne(documents.sourceType, 'file'))),
+      this.db
+        .select({ ...columns, fileId: files.id })
+        .from(files)
+        .innerJoin(documents, eq(documents.id, files.ownerId))
+        .where(and(inArray(files.id, fileIds), eq(files.ownerType, 'document'))),
+    ]);
 
-    return rows.map((row) => ({
+    return [...builtOn, ...owners].map((row) => ({
       fileId: row.fileId,
       usage: {
         id: row.id,
