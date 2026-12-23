@@ -80,3 +80,55 @@ it('shows an empty answer as soon as each later model request is reserved', asyn
     { id: placeholder.id, content: 'answer 2' },
   ]);
 });
+
+it('does not repeat the saved answer when the next model request is interrupted', async () => {
+  const { turnId, acquired, request, dispatch } = await fixture();
+  const { epoch, historyRev, model, provider } = acquired;
+  await dispatch();
+  const saved = create(RunRecordSchema, {
+    iterationNo: 1,
+    attemptId: 'model-1',
+    requestKey: 'request1',
+    model,
+    provider,
+    response: {
+      id: 'reply-1',
+      role: 'assistant',
+      content: 'answer 1',
+      reasoning: 'thought 1',
+    },
+  });
+  await saveProgress(
+    db,
+    deployment,
+    create(SaveProgressRequestSchema, { turnId, epoch, historyRev, run: saved }),
+  );
+  await dispatch({ ...request, attemptId: 'model-2', requestKey: 'request2', iterationNo: 2 });
+  // The Worker reports its last saved response as the output of the Turn.
+  const result = create(ModelResultSchema, {
+    attemptId: 'model-1',
+    outputText: 'answer 1',
+    reasoning: 'thought 1',
+    finishReason: 'interrupted',
+    errorMessage: 'Turn ended: interrupted',
+    causeId: acquired.plan!.causeId,
+    runs: [saved],
+  });
+  await store.commit(
+    create(CommitRequestSchema, {
+      turnId,
+      epoch,
+      historyRev,
+      seenSeq: 1n,
+      commitId: 'commit',
+      digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+      delta: { case: 'result', value: result },
+    }),
+  );
+  const [first, interrupted, ...rest] = await answers();
+  expect(rest).toEqual([]);
+  expect(first).toMatchObject({ content: 'answer 1', error: null });
+  expect(first.reasoning).toMatchObject({ content: 'thought 1' });
+  expect(interrupted).toMatchObject({ content: '', reasoning: null });
+  expect(interrupted.error).toBeTruthy();
+});

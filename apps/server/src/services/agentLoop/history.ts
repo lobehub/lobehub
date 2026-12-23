@@ -318,28 +318,27 @@ export async function persistHistory(
   // A proposal cut off by policy has no registered tool or durable card.
   // Leave the immutable model response intact for the diagnostic transcript.
   const blocked = !!notice && !!last?.response?.toolCalls.length && !last.actionIds.length;
+  const saved = !!completed && last?.iterationNo === completed;
   const run =
     last?.response && last.iterationNo > completed && !blocked
       ? last
       : create(RunRecordSchema, {
           model: last?.model,
           provider: last?.provider,
-          contextAccountingJson: last?.iterationNo === completed ? '' : last?.contextAccountingJson,
-          attemptId:
-            pendingPlaceholder && last?.iterationNo !== completed
-              ? last?.attemptId || result.attemptId
-              : '',
+          contextAccountingJson: saved ? '' : last?.contextAccountingJson,
+          attemptId: pendingPlaceholder && !saved ? last?.attemptId || result.attemptId : '',
           iterationNo: Math.max(completed + 1, state.placeholderIteration ?? 1),
           response: create(ModelMessageSchema, {
             role: 'assistant',
-            content: notice ?? result.outputText,
-            reasoning: result.reasoning,
+            // The result repeats the last answer; a saved one has its own message.
+            content: notice ?? (saved ? '' : result.outputText),
+            reasoning: saved ? '' : result.reasoning,
           }),
           usage: completed ? undefined : result.usage,
-          inputs: last?.iterationNo === completed ? [] : (last?.inputs ?? []),
-          metadataJson: last?.iterationNo === completed ? '' : last?.metadataJson,
-          searchJson: last?.iterationNo === completed ? '' : last?.searchJson,
-          fileIds: last?.iterationNo === completed ? [] : last?.fileIds,
+          inputs: saved ? [] : (last?.inputs ?? []),
+          metadataJson: saved ? '' : last?.metadataJson,
+          searchJson: saved ? '' : last?.searchJson,
+          fileIds: saved ? [] : last?.fileIds,
         });
   return saveAssistant(turn, run, plan, evidence, {
     error,
