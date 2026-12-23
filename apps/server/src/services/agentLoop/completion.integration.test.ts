@@ -1,6 +1,6 @@
 import './recoveryMocks.testHelper';
 
-import { create } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +12,11 @@ import { WorkModel } from '@/database/models/work';
 import { agentOperations, messages, verifyRuns } from '@/database/schemas';
 import { ReceiptSchema } from '@/server/modules/AgentLoop/proto/action_pb';
 import { SaveProgressRequestSchema } from '@/server/modules/AgentLoop/proto/dispatch_pb';
+import {
+  CommitRequestSchema,
+  ModelResultSchema,
+  RunRecordSchema,
+} from '@/server/modules/AgentLoop/proto/loop_pb';
 import { ToolDefinitionSchema } from '@/server/modules/AgentLoop/proto/plan_pb';
 import { after, afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -29,12 +34,14 @@ import {
   fixture,
   operation,
   send,
+  store,
   topicId,
   userId,
 } from './recovery.testHelper';
 import { sha256 } from './state';
 import { finishToolCard, openToolCard } from './toolCard';
 import { readPlan, withLockedTurn } from './transaction';
+import { actionPhases, runBrowserAction } from './turnCost.testHelper';
 
 const scheduled: Promise<unknown>[] = [];
 const run = (work: () => unknown) => {
@@ -267,5 +274,86 @@ describe('what a finished turn hands to the rest of the product', () => {
         .from(messages)
         .where(sql`jsonb_exists(${messages.metadata}, 'work')`),
     ).toEqual([{ role: 'assistant', work: { rootOperationId: turnId, userMessageId: source.id } }]);
+  });
+
+  it.each([
+    ['used a tool', true, false],
+    ['used a tool and looked for follow-ups', true, true],
+    ['only talked', false, false],
+  ])('marks where the works of a turn are shown once it %s', async (_name, used, saved) => {
+    const { turnId, acquired, dispatch, request } = await fixture(true);
+    await dispatch();
+    const { historyRev, model, provider } = acquired;
+    const call = { argumentsJson: '{}', id: 'call', name: 'read' };
+    const response = (iterationNo: number, toolCalls = [] as (typeof call)[]) =>
+      create(RunRecordSchema, {
+        attemptId: 'model-' + iterationNo,
+        iterationNo,
+        model,
+        provider,
+        response: { content: 'answer', id: 'reply-' + iterationNo, role: 'assistant', toolCalls },
+      });
+    const seenSeq = used
+      ? await runBrowserAction({
+          approval: true,
+          call,
+          db,
+          deployment,
+          epoch: 1n,
+          historyRev,
+          iterationNo: 1,
+          lastApplied: 1n,
+          measure: (_phase, work) => work(),
+          phases: actionPhases(),
+          run: response(1, [call]),
+          turnId,
+          userId,
+          versions: acquired.plan!.versions,
+        })
+      : 1n;
+    if (saved) {
+      await dispatch({
+        ...request,
+        attemptId: 'model-2',
+        iterationNo: 2,
+        requestKey: 'request2',
+      });
+      await saveProgress(
+        db,
+        deployment,
+        create(SaveProgressRequestSchema, {
+          epoch: 1n,
+          historyRev,
+          registrationId: 'run-model-2',
+          run: response(2),
+          turnId,
+        }),
+      );
+    }
+    // Everything before the last answer has already been saved.
+    const result = create(ModelResultSchema, {
+      attemptId: 'model-2',
+      causeId: acquired.plan!.causeId,
+      finishReason: 'stop',
+      outputText: 'answer',
+      runs: [response(used ? 2 : 1)],
+    });
+    await store.commit(
+      create(CommitRequestSchema, {
+        commitId: 'commit',
+        delta: { case: 'result', value: result },
+        digest: Buffer.from(sha256(toBinary(ModelResultSchema, result)), 'hex'),
+        epoch: 1n,
+        historyRev,
+        seenSeq,
+        turnId,
+      }),
+    );
+    const { appContext, metadata } = await operation(turnId);
+    const { tailMessageId } = metadata!.loop as { tailMessageId: string };
+    const [last] = await db.select().from(messages).where(eq(messages.id, tailMessageId));
+    expect(last.metadata?.work).toEqual(
+      used ? { rootOperationId: turnId, userMessageId: appContext!.sourceMessageId } : undefined,
+    );
   });
 });

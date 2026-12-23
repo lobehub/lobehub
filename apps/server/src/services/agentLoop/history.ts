@@ -208,12 +208,7 @@ export async function saveAssistant(
     },
     ...(events.length > 0 && { loopNotifications: true }),
     ...(final && { loopHistoryRev: state.historyRev + 1 }),
-    ...(final?.work && {
-      work: {
-        rootOperationId: state.child?.parentTurn ?? row.id,
-        userMessageId: row.appContext?.sourceMessageId,
-      },
-    }),
+    ...(final?.work && { work: workAnchor(turn) }),
     loopRoute: response.routeRef || plan?.route?.routeRef,
   };
   const reparent =
@@ -259,6 +254,11 @@ export async function saveAssistant(
   return id;
 }
 
+const workAnchor = ({ row, state }: LockedTurn) => ({
+  rootOperationId: state.child?.parentTurn ?? row.id,
+  userMessageId: row.appContext?.sourceMessageId,
+});
+
 // A Commit only projects the last unfinished answer. Adopted user messages
 // and accepted tools already have permanent, individually addressable rows.
 export async function persistHistory(
@@ -267,6 +267,7 @@ export async function persistHistory(
   plan: Plan | undefined,
   evidence: Evidence | undefined,
   error: unknown,
+  usedTools = false,
 ) {
   const { db, state, row } = turn;
   if (!row.topicId || !row.appContext?.sourceMessageId) return;
@@ -286,11 +287,19 @@ export async function persistHistory(
   const completed = state.completedIteration ?? 0;
   if (last && last.iterationNo < completed) fenced();
   const pendingPlaceholder = (state.placeholderIteration ?? 1) > completed;
-  const hasWork =
-    !!result.actions.length || result.runs.some((run) => run.response?.toolCalls.length);
   const notice = policyNotice(result.finishReason);
-  if (completed && !pendingPlaceholder && (!last || last.iterationNo === completed) && !notice)
+  if (completed && !pendingPlaceholder && (!last || last.iterationNo === completed) && !notice) {
+    // Looking for follow-ups saves the answer before it is known to be the last.
+    const id = answerId(turn, completed);
+    if (usedTools && state.tailMessageId === id && !last?.response?.toolCalls.length)
+      await db
+        .update(messages)
+        .set({
+          metadata: sql`coalesce(${messages.metadata},'{}'::jsonb)||${JSON.stringify({ work: workAnchor(turn) })}::jsonb`,
+        })
+        .where(answerWhere(turn, id));
     return state.tailMessageId;
+  }
   // A proposal cut off by policy has no registered tool or durable card.
   // Leave the immutable model response intact for the diagnostic transcript.
   const blocked = !!notice && !!last?.response?.toolCalls.length && !last.actionIds.length;
@@ -319,7 +328,7 @@ export async function persistHistory(
         });
   return saveAssistant(turn, run, plan, evidence, {
     error,
-    work: hasWork,
+    work: usedTools,
     reason: result.finishReason,
   });
 }

@@ -214,7 +214,8 @@ export async function writeOutcome(
           ? 'waiting_for_human'
           : status;
     finished.tailMessageId =
-      external?.tailId ?? (await persistHistory(turn, result, plan, evidence, error));
+      external?.tailId ??
+      (await persistHistory(turn, result, plan, evidence, error, tools.length > 0));
   }
   finished.summaryJson = JSON.stringify({
     agentId: row.agentId,
