@@ -10,8 +10,13 @@ import { cleanupTestUser, createTestTopic, createTestUser } from './integration/
 
 let testDB: LobeChatDatabase;
 
-const { holdAgentRunFee, settleAgentRunFee } = vi.hoisted(() => ({
+const { holdAgentRunFee, meter, settleAgentRunFee } = vi.hoisted(() => ({
   holdAgentRunFee: vi.fn(),
+  meter: {
+    finishAgentRunMeter: vi.fn(),
+    signalAgentRunMeter: vi.fn(),
+    startAgentRunMeter: vi.fn(),
+  },
   settleAgentRunFee: vi.fn(),
 }));
 
@@ -22,6 +27,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 
 vi.mock('@/business/server/agent-run/runFee', () => ({ holdAgentRunFee, settleAgentRunFee }));
+vi.mock('@/business/server/agent-run/runMeter', () => meter);
 
 describe('local heterogeneous run fee', () => {
   let topicId: string;
@@ -36,6 +42,7 @@ describe('local heterogeneous run fee', () => {
     topicId = await createTestTopic(testDB, userId);
     holdAgentRunFee.mockResolvedValue(undefined);
     settleAgentRunFee.mockResolvedValue(undefined);
+    for (const fn of Object.values(meter)) fn.mockResolvedValue(undefined);
   });
 
   afterEach(async () => {
@@ -62,11 +69,70 @@ describe('local heterogeneous run fee', () => {
     await expect(caller().beginLocalHeteroRunFee({ topicId })).rejects.toMatchObject({
       message: ChatErrorType.InsufficientBudgetForAgentRunFee,
     });
+    expect(meter.startAgentRunMeter).not.toHaveBeenCalled();
   });
 
-  it('exempts a Workspace run', async () => {
-    await expect(caller('ws_1').beginLocalHeteroRunFee({})).resolves.toEqual({ feeId: null });
+  it('holds no fee for a Workspace run but measures its time', async () => {
+    const { feeId } = await caller('ws_1').beginLocalHeteroRunFee({});
+
     expect(holdAgentRunFee).not.toHaveBeenCalled();
+    expect(meter.startAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: feeId,
+        runtime: 'local',
+        state: 'working',
+        userId,
+        workspaceId: 'ws_1',
+      }),
+    );
+  });
+
+  it('reports the run as working or waiting on each heartbeat', async () => {
+    const { feeId } = await caller().beginLocalHeteroRunFee({ agentType: 'claude-code', topicId });
+    await caller().heartbeatLocalHeteroRun({ feeId, waiting: true });
+    await caller().heartbeatLocalHeteroRun({ feeId });
+
+    expect(meter.startAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'claude-code', topicId }),
+    );
+    expect(meter.signalAgentRunMeter.mock.calls.map(([args]) => args)).toEqual([
+      { operationId: feeId, state: 'waiting', userId },
+      { operationId: feeId, state: 'working', userId },
+    ]);
+  });
+
+  it('measures a continuation under its own id without holding a fee', async () => {
+    const { feeId } = await caller().measureLocalHeteroRun({ agentType: 'codex', topicId });
+    await caller().finishLocalHeteroRunFee({ feeId, reason: 'done' });
+
+    expect(holdAgentRunFee).not.toHaveBeenCalled();
+    expect(meter.startAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: feeId, provider: 'codex', state: 'working', topicId }),
+    );
+    expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: feeId, reason: 'done' }),
+    );
+  });
+
+  it('holds and settles the fee without waiting for a meter that hangs', async () => {
+    for (const fn of Object.values(meter)) fn.mockReturnValue(new Promise(() => {}));
+
+    const { feeId } = await caller().beginLocalHeteroRunFee({ topicId });
+    await caller().finishLocalHeteroRunFee({ feeId, reason: 'done' });
+
+    expect(holdAgentRunFee).toHaveBeenCalledWith({ holderId: feeId, userId });
+    expect(settleAgentRunFee).toHaveBeenCalledWith(expect.objectContaining({ operationId: feeId }));
+  });
+
+  it('runs and settles as usual when measuring fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const fn of Object.values(meter)) fn.mockRejectedValue(new Error('db down'));
+
+    const { feeId } = await caller().beginLocalHeteroRunFee({ topicId });
+    await caller().heartbeatLocalHeteroRun({ feeId });
+    await caller().finishLocalHeteroRunFee({ feeId, reason: 'done' });
+
+    expect(settleAgentRunFee).toHaveBeenCalledWith(expect.objectContaining({ operationId: feeId }));
   });
 
   it("rejects another user's topic without holding", async () => {
@@ -89,7 +155,7 @@ describe('local heterogeneous run fee', () => {
     const { feeId } = await caller().beginLocalHeteroRunFee({ topicId });
     vi.setSystemTime(new Date('2026-11-10T00:00:45Z'));
 
-    await caller().finishLocalHeteroRunFee({ feeId: feeId!, reason: 'interrupted' });
+    await caller().finishLocalHeteroRunFee({ feeId, reason: 'interrupted' });
 
     expect(settleAgentRunFee).toHaveBeenCalledWith({
       durationMs: 45_000,
@@ -107,16 +173,19 @@ describe('local heterogeneous run fee', () => {
 
     await caller().finishLocalHeteroRunFee({
       durationMs: 28_000,
-      feeId: feeId!,
+      feeId,
       reason: 'interrupted',
     });
     await caller().finishLocalHeteroRunFee({
       durationMs: 90_000,
-      feeId: feeId!,
+      feeId,
       reason: 'interrupted',
     });
 
     expect(settleAgentRunFee.mock.calls.map(([args]) => args.durationMs)).toEqual([28_000, 35_000]);
+    expect(meter.finishAgentRunMeter.mock.calls[0][0].endedAt).toEqual(
+      new Date('2026-11-10T00:00:28Z'),
+    );
   });
 
   it('will not settle a fee id it did not mint', async () => {

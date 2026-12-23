@@ -4,6 +4,8 @@ import { ChatErrorType } from '@lobechat/types';
 
 import { aiAgentService } from '@/services/aiAgent';
 
+import { startLocalRunHeartbeat } from './localRunHeartbeat';
+
 /**
  * The run fee of an external agent this desktop spawns itself. Such a run
  * never passes through the server's `execAgent`, so the executor reports it:
@@ -11,12 +13,16 @@ import { aiAgentService } from '@/services/aiAgent';
  * once it ends.
  */
 export interface LocalRunFeeClaim {
-  /** Set while a fee is held; cleared once it is settled. */
+  /** Id the server follows the run under; cleared once the run is settled. */
   feeId?: string | null;
+  /** Repeats the run's sign of life until it is settled. */
+  heartbeat?: ReturnType<typeof setInterval>;
   /** When the hold was requested, the start of the duration Desktop reports. */
   startedAt?: number;
   /** When the user stopped the run; cleanup after it does not count toward its duration. */
   stoppedAt?: number;
+  /** The CLI asked the user something and has no answer yet. */
+  waiting?: boolean;
   /** Scope the run started in; the fee is held and settled there, whatever the UI switches to. */
   workspaceId?: string | null;
 }
@@ -30,22 +36,21 @@ export const LOCAL_RUN_FEE_HOLD_TIMEOUT_MS = 5000;
 export const LOCAL_RUN_FEE_SETTLE_TIMEOUT_MS = 10_000;
 
 /**
- * Whether this run reports its fee, with the exemptions of the server's
- * `shouldHoldRunFee`: a continuation of a run that already held one (restart
- * recovery, continue-after-error, transcript replay) and a sub-agent or group
- * member, which are steps of their root run. Workspace runs are exempted by the
- * server.
+ * Whether the server follows this run. A sub-agent or group member is a step of
+ * its root run, and a transcript replay does no work.
+ *
+ * A continuation (restart recovery, continue-after-error) is followed for its
+ * time but holds no fee, since the run it continues already held one; the
+ * server exempts Workspace runs from the fee. Same exemptions as the server's
+ * `shouldHoldRunFee`.
  */
-export const shouldClaimLocalRunFee = ({
+export const shouldReportLocalRun = ({
   context,
-  continuesRun,
   replayTranscript,
 }: {
   context: ConversationContext;
-  continuesRun?: boolean;
   replayTranscript?: boolean;
 }): boolean =>
-  !continuesRun &&
   !replayTranscript &&
   context.scope !== 'sub_agent' &&
   !context.isSubAgent &&
@@ -75,6 +80,7 @@ export const claimLocalRunFee = async (
   run: {
     context: ConversationContext;
     continuesRun?: boolean;
+    heterogeneousProvider?: { type?: string };
     replayTranscript?: boolean;
     workspaceId?: string | null;
   },
@@ -82,20 +88,26 @@ export const claimLocalRunFee = async (
   abortSignal?: AbortSignal,
 ): Promise<ChatMessageError | 'stopped' | undefined> => {
   if (abortSignal?.aborted) return 'stopped';
-  if (!shouldClaimLocalRunFee(run)) return;
+  if (!shouldReportLocalRun(run)) return;
   claim.startedAt = Date.now();
   claim.workspaceId = run.workspaceId ?? null;
   abortSignal?.addEventListener('abort', () => (claim.stoppedAt ??= Date.now()), { once: true });
   const timeout = AbortSignal.timeout(LOCAL_RUN_FEE_HOLD_TIMEOUT_MS);
   try {
-    const { feeId } = await aiAgentService.beginLocalHeteroRunFee(
-      { topicId: run.context.topicId ?? undefined },
-      {
-        signal: abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout,
-        workspaceId: claim.workspaceId,
-      },
-    );
+    const params = {
+      agentId: run.context.agentId || undefined,
+      agentType: run.heterogeneousProvider?.type,
+      topicId: run.context.topicId ?? undefined,
+    };
+    const options = {
+      signal: abortSignal ? AbortSignal.any([timeout, abortSignal]) : timeout,
+      workspaceId: claim.workspaceId,
+    };
+    const { feeId } = run.continuesRun
+      ? await aiAgentService.measureLocalHeteroRun(params, options)
+      : await aiAgentService.beginLocalHeteroRunFee(params, options);
     claim.feeId = feeId;
+    if (feeId && !abortSignal?.aborted) claim.heartbeat = startLocalRunHeartbeat(claim);
   } catch (error) {
     if ((error as Error)?.message === ChatErrorType.InsufficientBudgetForAgentRunFee)
       return unfundedRunFeeError();
@@ -121,6 +133,8 @@ export const settleLocalRunFee = async (
     terminal?: AgentStreamEvent | null;
   },
 ) => {
+  clearInterval(claim.heartbeat);
+  claim.heartbeat = undefined;
   const feeId = claim.feeId;
   if (!feeId) return;
   claim.feeId = undefined;

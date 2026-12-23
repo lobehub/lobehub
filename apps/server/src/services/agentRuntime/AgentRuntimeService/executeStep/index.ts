@@ -48,6 +48,7 @@ import {
 import { dispatchAfterStepHooks, dispatchBeforeStepHooks, persistStepTracking } from './hooks';
 import { publishDeferredMessagePatch, stepMessagesScopeKey } from './messagePatch';
 import { prepareStepInput } from './prepare';
+import { startRunMeterSignal } from './runMeterSignal';
 import { startRunSlotLease } from './runSlotLease';
 import { runAndReconcileStep, saveAndPublishStep } from './runStep';
 import { logSlowStepPhases } from './slowStepLog';
@@ -221,6 +222,7 @@ export async function executeStep(
   // orphaned poll would keep reading Redis for a step that is long gone.
   let abortPoll: StepAbortPoll | undefined;
   let stopRunSlotLease: (() => void) | undefined;
+  let stopRunMeterSignal: (() => void) | undefined;
 
   // Hoisted so the error-path snapshot finalize can record an
   // approximate startedAt for the failing step. The inner `startAt` at the
@@ -267,6 +269,8 @@ export async function executeStep(
       let deferredInitContext: AgentRuntimeContext | undefined;
       const pendingRequest = agentState.request;
       if (pendingRequest) {
+        // Preparing the turn is the run's work too, and only a run that has not started has one.
+        stopRunMeterSignal = startRunMeterSignal(deps.userId, agentState);
         // The init writes this turn's messages and may end the step; neither
         // belongs to the previous step's patch.
         await timer.time('messagePatch', () => flushPendingMessagePatch());
@@ -374,6 +378,9 @@ export async function executeStep(
           skipped,
         );
       }
+
+      // Only a step that runs reports work: a redelivered one can find the run parked.
+      stopRunMeterSignal ??= startRunMeterSignal(deps.userId, agentState);
 
       const beforeStepSignalEvents = await timer.time('beforeStepHooks', () =>
         dispatchBeforeStepHooks(deps, {
@@ -548,6 +555,8 @@ export async function executeStep(
       );
 
       if (!shouldContinue) {
+        // The run parks or ends now; a later tick would report it at work again.
+        stopRunMeterSignal?.();
         await timer.time('finishOperation', () =>
           finishOperation(deps, { invokeAgentSpan, operationId, stepIndex, stepResult }),
         );
@@ -564,6 +573,7 @@ export async function executeStep(
     });
   } catch (error) {
     stepObservation.exit = 'failed';
+    stopRunMeterSignal?.();
     // Ahead of the failure's own events, `agent_runtime_end` among them.
     await timer.time('messagePatch', () => flushPendingMessagePatch());
     return await timer.time('failStep', () =>
@@ -588,6 +598,7 @@ export async function executeStep(
     );
     abortPoll?.stop();
     stopRunSlotLease?.();
+    stopRunMeterSignal?.();
     stopStepLockHeartbeat();
     // Any exit above that neither published nor handed the patch on, e.g. a
     // replayed intervention lifecycle.

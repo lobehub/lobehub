@@ -9,6 +9,7 @@ import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
+import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '@/server/services/aiAgent/helpers/agentFactory';
 
 import type { FunctionCallOutputItem, OutputItem } from '../types/responses.type';
@@ -330,6 +331,7 @@ export const stopParkedClientTools = async ({
     completionReason: 'interrupted',
     status: 'interrupted',
   });
+  await endRunMeter({ operationId, reason: 'interrupted', userId });
   return { callIds: callerCalls.map((tool) => tool.id) };
 };
 

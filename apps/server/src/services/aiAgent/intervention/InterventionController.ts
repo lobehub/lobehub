@@ -20,6 +20,7 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
 
+import { endRunMeter } from '../../agentRuntime/runMeterReport';
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
 import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
 import { releaseHeteroSteers } from '../steerQueue/hetero';
@@ -315,6 +316,11 @@ export class InterventionController {
       // racing terminal callback cannot settle the fee twice.
       if (settled) {
         await this.settleInterruptedRunFee(resolvedOperationId);
+        await endRunMeter({
+          operationId: resolvedOperationId,
+          reason: 'interrupted',
+          userId: this.deps.userId,
+        });
         const row = await readOperationRow();
         await settleHeteroTrace({
           db: this.deps.db,
@@ -527,6 +533,7 @@ export class InterventionController {
         status: 'interrupted',
       });
     }
+    await endRunMeter({ operationId, reason: 'interrupted', userId: this.deps.userId });
 
     // A group member stopped on its approval never reaches its own completion,
     // so its bridge never fires and the supervisor stays parked on the member

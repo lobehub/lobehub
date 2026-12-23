@@ -15,6 +15,7 @@ import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE } from '@/server/services/inboundWebhook
 
 import { isAbortError, throwIfAborted } from '../abort';
 import { hookDispatcher, parseSerializedHooks } from '../hooks';
+import { endRunMeter } from '../runMeterReport';
 import {
   type GroupActionMemberBridgeParams,
   type OperationCreationParams,
@@ -43,6 +44,7 @@ export type CreateOperationDeps = Pick<
   | 'persistInterventionDispatchAck'
   | 'queueService'
   | 'resolveLlmExecutor'
+  | 'userId'
   | 'workspaceId'
 >;
 
@@ -66,6 +68,7 @@ export async function createOperation(
     userId,
     autoStart = true,
     initialMessages = [],
+    continuesOperationId,
     interventionResolution,
     onInterventionPrepared,
     appContext,
@@ -131,6 +134,7 @@ export async function createOperation(
   const operationGrant = webhookRouteGrant && { ...webhookRouteGrant, operationId };
   const operationStartPersisted = await traceStartStage('record_start', () =>
     deps.completionLifecycle.recordStart({
+      ...(continuesOperationId && { continuesOperationId }),
       requireReservation: reservedOperation,
       agentId: appContext?.agentId ?? null,
       appContext: {
@@ -428,6 +432,7 @@ export async function createOperation(
             operationId,
             error instanceof Error ? error.message : String(error),
           );
+          await endRunMeter({ operationId, reason: 'error', userId: deps.userId });
         }
         throw error;
       });

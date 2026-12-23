@@ -304,7 +304,12 @@ describe('requiredApiKeyScopeForTrpc', () => {
       scopes: ['agent:write', 'chat:write', 'model:invoke'],
     });
     // a desktop-local run fee spends real balance, like the run entries
-    for (const path of ['aiAgent.beginLocalHeteroRunFee', 'aiAgent.finishLocalHeteroRunFee']) {
+    for (const path of [
+      'aiAgent.beginLocalHeteroRunFee',
+      'aiAgent.finishLocalHeteroRunFee',
+      'aiAgent.heartbeatLocalHeteroRun',
+      'aiAgent.measureLocalHeteroRun',
+    ]) {
       expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
         scopes: ['agent:write', 'chat:write', 'model:invoke'],
       });
