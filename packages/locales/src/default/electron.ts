@@ -149,6 +149,8 @@ export default {
     "Couldn't load this server's configuration. Check your connection and retry.",
   'gateway.error.deviceLimitReached':
     "This computer can't connect: your plan's device limit is reached. Remove a device you no longer use, or upgrade your plan, then retry.",
+  'gateway.error.deviceLimitReachedAction': 'Manage or upgrade',
+  'gateway.error.deviceLimitReachedTitle': 'Device limit reached',
   'gateway.error.invalidAddress':
     'The device gateway address is invalid. Check the desktop environment or existing configuration, or ask your server administrator to check the gateway address.',
   'gateway.error.notSignedIn': 'Sign in to connect this device.',

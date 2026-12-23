@@ -7,10 +7,13 @@ import { useDeviceCardMutations } from './useDeviceCardMutations';
 
 interface MutationOptions {
   onError: (error: unknown) => void;
+  onSuccess: () => void;
 }
 
-const { mutation } = vi.hoisted(() => ({
+const { mutation, refreshDeviceList, refreshOwnDeviceQuota } = vi.hoisted(() => ({
   mutation: (name: string) => vi.fn((options: MutationOptions) => ({ name, options })),
+  refreshDeviceList: vi.fn(),
+  refreshOwnDeviceQuota: vi.fn(),
 }));
 
 vi.mock('@/libs/trpc/client', () => ({
@@ -26,7 +29,7 @@ vi.mock('@lobehub/ui', () => ({ toast: { error: vi.fn() } }));
 vi.mock('i18next', () => ({
   t: (key: string, options?: { ns?: string }) => `${options?.ns}:${key}`,
 }));
-vi.mock('./const', () => ({ refreshDeviceList: vi.fn() }));
+vi.mock('./const', () => ({ refreshDeviceList, refreshOwnDeviceQuota }));
 
 const fixedAgentRefusal = Object.assign(new Error('This device is fixed to workspace agents.'), {
   data: { code: 'PRECONDITION_FAILED', errorData: { code: DEVICE_BOUND_TO_FIXED_AGENT } },
@@ -58,4 +61,16 @@ describe('useDeviceCardMutations', () => {
 
     expect(toast.error).toHaveBeenCalledWith('setting:devices.errors.boundToFixedAgent');
   });
+
+  it.each(['workspace', 'personal'] as const)(
+    'refreshes both device list and own-device quota after %s removal',
+    (scope) => {
+      const { result } = renderHook(() => useDeviceCardMutations(scope));
+
+      (result.current.removeDevice as unknown as { options: MutationOptions }).options.onSuccess();
+
+      expect(refreshDeviceList).toHaveBeenCalledTimes(1);
+      expect(refreshOwnDeviceQuota).toHaveBeenCalledTimes(1);
+    },
+  );
 });
