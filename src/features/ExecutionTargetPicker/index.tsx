@@ -12,7 +12,7 @@ import {
   CloudIcon,
   LaptopIcon,
   MonitorOffIcon,
-  MonitorSmartphoneIcon,
+  RouteIcon,
 } from 'lucide-react';
 import { memo } from 'react';
 
@@ -298,9 +298,10 @@ export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
   ({ devicePlatform, isCloud, size = ICON_SIZE.sm, target }) => {
     switch (target) {
       case 'auto': {
-        // A device family, not sparkles: `auto` picks among the user's
-        // devices, and sparkles read as an AI mode next to the model picker.
-        return <Icon icon={MonitorSmartphoneIcon} size={size} />;
+        // A route, not a device family: `auto` routes each run to one of the
+        // user's devices, and the device family already stands for My Devices.
+        // Not sparkles either: they read as an AI mode next to the model picker.
+        return <Icon icon={RouteIcon} size={size} />;
       }
       case 'device': {
         if (isCloud) return <Icon icon={CloudIcon} size={size} />;

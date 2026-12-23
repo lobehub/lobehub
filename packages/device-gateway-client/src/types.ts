@@ -374,6 +374,12 @@ export interface ExecSessionOpenMessage {
 
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
+  /**
+   * Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * user-defined vars). Spread below run/account credentials and `LOBEHUB_*`.
+   * Omitted by older servers; ignored by older clients.
+   */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /**
